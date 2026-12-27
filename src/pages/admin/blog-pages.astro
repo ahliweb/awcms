@@ -35,23 +35,12 @@
  *   `deleted_at IS NULL`, so both 404 on a binned page;
  * - **Purge** — BOTH, because `canPurgePage` accepts archived OR soft-deleted.
  *
- * ## A body editor, and one absence worth naming
+ * ## The body, and one absence worth naming
  *
- * This screen shipped WITHOUT one, and that was a working-feature defect
- * rather than a scope decision: the create form sent `contentJson: {}` with
- * `contentText: ""`, `validateContentTextField` requires a non-empty
- * `contentText`, so every create from this screen was answered 400 and no page
- * could be authored through the CMS at all. The repair is the missing INPUT —
- * a plain-paragraph `<textarea>` converted by `lib/ui/blog-body-editor` —
- * never a laxer validator: `content-quality-checklist.ts` has no
- * "body present" rule, so an empty body accepted at write time reaches
- * `publish` unchallenged.
- *
- * The editor writes `paragraph` blocks only, and REFUSES to touch a page whose
- * stored document holds a gallery or a video embed: those blocks have no
- * authoring surface anywhere in this repo, and a textarea that rewrote them as
- * paragraphs would destroy them on the first save. Structure — page type, menu
- * order — remains editable for such a page; only the body field is withheld.
+ * The body is Portable Text (ADR-0100). A new page is typed in a plain
+ * `<textarea>`, one block per paragraph; a stored body opens in the block
+ * editor the post screen uses, `PortableTextEditor.astro` (Issue #2424). The
+ * server derives `contentText` and refuses it when it is sent.
  *
  * `parent_page_id` is displayed but not editable here. Re-parenting is a tree
  * operation: it needs cycle detection the API does not currently perform, and
@@ -78,6 +67,7 @@ import AdminLayout from "../../layouts/AdminLayout.astro";
 import AdminTime from "../../components/AdminTime.astro";
 import ReasonPanel from "../../components/ReasonPanel.astro";
 import RowActions from "../../components/RowActions.astro";
+import PortableTextEditor from "../../components/PortableTextEditor.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -100,7 +90,8 @@ import {
   MAX_EXCERPT_LENGTH,
   MAX_TITLE_LENGTH
 } from "../../modules/blog-content/domain/content-validation";
-import { readParagraphBodyText } from "../../lib/ui/blog-body-editor";
+import { resolveEditableBody } from "../../modules/blog-content/domain/editable-body";
+import { toEditorRows } from "../../lib/ui/portable-text-editor";
 import { getTranslatorFor } from "../../lib/i18n";
 import {
   blogContentStatusLabel,
@@ -290,14 +281,11 @@ const pageColumns = 5 + (showsRowActions ? 1 : 0);
 const editingPage = screen.state === "allowed" ? screen.data.editingPage : null;
 
 /**
- * `null` when the stored document holds a block this plain-paragraph textarea
- * cannot represent — a gallery, a video embed. The screen then offers NO body
- * field for that page, so those blocks survive a save of its structure. `""`
- * is the different, legitimate answer for a page with no blocks.
+ * `null` when the stored body cannot be converted: the form then shows a notice
+ * instead of an editor that could only overwrite it (Issue #2216).
  */
-const editingBodyText = editingPage
-  ? readParagraphBodyText(editingPage.contentJson)
-  : null;
+const editableBody = editingPage ? resolveEditableBody(editingPage) : [];
+const editorRows = editableBody ? toEditorRows(editableBody) : null;
 ---
 
 <AdminLayout title={t("Blog pages")}>
@@ -694,23 +682,14 @@ const editingBodyText = editingPage
           />
         </label>
 
-        {editingBodyText === null ? (
-          <p class="form-legend">
+        {editorRows ? (
+          <PortableTextEditor rows={editorRows} />
+        ) : (
+          <p class="state-notice" id="edit-body-unavailable">
             {t(
-              "The body of this page holds blocks this plain-text editor cannot represent \u2014 an image gallery or a video embed. Structure and excerpt are still editable; the body is left untouched, because saving it from here would drop those blocks."
+              "This page's body is stored in an older format that cannot be converted, so it cannot be edited here. Saving the other fields leaves it unchanged. Ask an administrator to repair it."
             )}
           </p>
-        ) : (
-          <label for="edit-body">
-            {t("Body")}
-            <textarea
-              id="edit-body"
-              name="body"
-              rows="14"
-              required
-              set:text={editingBodyText}
-            />
-          </label>
         )}
 
         <button type="submit" id="page-edit-submit">
@@ -728,10 +707,8 @@ const editingBodyText = editingPage
       <form method="post" id="page-create-form" class="admin-create-form">
         <p class="form-legend">
           {t(
-            "Creates a draft. Separate paragraphs with a blank line \u2014 each one becomes a"
-          )}{" "}
-          <code>{t("paragraph")}</code>{" "}
-          {t("block, the only block type this editor writes.")}
+            "Creates a draft. Separate paragraphs with a blank line. Formatting can be added when the page is opened for editing."
+          )}
         </p>
         <p
           id="page-create-error"
@@ -816,9 +793,7 @@ const editingBodyText = editingPage
           />
         </label>
 
-        {/* The field whose absence made this form unusable: the API requires
-              a non-empty `contentText`, and the screen sent `""`. No
-              `maxlength` — the validator imposes no bound on the body, and a
+        {/* No `maxlength`: the validator imposes no bound on one field, and a
               hand-typed one would be a limit no server enforces. */}
         <label for="create-body">
           {t("Body")}
@@ -859,20 +834,14 @@ const editingBodyText = editingPage
   } from "../../lib/ui/admin-form-client";
   import { confirmAction } from "../../lib/ui/confirm-dialog-client";
   import { submitWithFieldErrors } from "../../lib/ui/admin-field-errors-client";
-  import {
-    buildContentJsonFromBodyText,
-    buildContentTextFromBodyText
-  } from "../../lib/ui/blog-body-editor";
+  import { buildPortableTextFromBodyText } from "../../lib/ui/blog-body-editor";
+  import { wirePortableTextEditor } from "../../lib/ui/portable-text-editor-client";
 
   const actionError = messageBox("pages-action-error");
   const createError = messageBox("page-create-error");
   const editError = messageBox("page-edit-error");
 
-  /**
-   * API field -> the control the operator can actually fix. `contentJson` and
-   * `contentText` are one textarea, so a body the validator rejects on both
-   * counts is reported once.
-   */
+  /** API field -> the control the operator can actually fix. */
   const FIELD_LABELS: Record<string, string> = {
     title: "Title",
     slug: "Slug",
@@ -881,8 +850,7 @@ const editingBodyText = editingPage
     visibility: "Visibility",
     pageType: "Page type",
     menuOrder: "Menu order",
-    contentJson: "Body",
-    contentText: "Body"
+    bodyPortableText: "Body"
   };
 
   const CONFLICT = "A page with that slug and locale already exists.";
@@ -961,6 +929,11 @@ const editingBodyText = editingPage
     }
   );
 
+  const editBodyEditor = document.getElementById("edit-body-editor");
+  const readChangedBody = editBodyEditor
+    ? wirePortableTextEditor(editBodyEditor)
+    : null;
+
   onSubmit("page-edit-form", async ({ data, submit }) => {
     const idField = document.getElementById(
       "edit-page-id"
@@ -979,22 +952,17 @@ const editingBodyText = editingPage
       excerpt: field(data, "excerpt") || null
     };
 
-    // Absent when the stored document holds blocks this editor cannot
-    // represent: the field is not rendered, so the body is not sent, so those
-    // blocks survive the save.
-    if (data.has("body")) {
-      const bodyText = String(data.get("body") ?? "");
-      const contentText = buildContentTextFromBodyText(bodyText);
-
-      if (contentText === "") {
+    // Sent only when it was changed. Absent, the stored body is left alone.
+    const bodyPortableText = readChangedBody?.();
+    if (bodyPortableText) {
+      if (bodyPortableText.length === 0) {
         editError.show(
           "The body cannot be empty — write at least one paragraph."
         );
         return;
       }
 
-      body.contentJson = buildContentJsonFromBodyText(bodyText);
-      body.contentText = contentText;
+      body.bodyPortableText = bodyPortableText;
     }
 
     await submitWithFieldErrors(
@@ -1013,13 +981,14 @@ const editingBodyText = editingPage
   });
 
   onSubmit("page-create-form", async ({ data, submit }) => {
-    const bodyText = String(data.get("body") ?? "");
-    const contentText = buildContentTextFromBodyText(bodyText);
+    const bodyPortableText = buildPortableTextFromBodyText(
+      String(data.get("body") ?? "")
+    );
 
     // Checked here as well as by `required`, because `required` accepts a
     // textarea holding only whitespace and the validator does not — this is
     // the one rejection the form can name before the round trip.
-    if (contentText === "") {
+    if (bodyPortableText.length === 0) {
       createError.show(
         "The body cannot be empty — write at least one paragraph."
       );
@@ -1034,12 +1003,7 @@ const editingBodyText = editingPage
       visibility: String(data.get("visibility") ?? "public"),
       pageType: String(data.get("pageType") ?? "standard"),
       menuOrder: Number(data.get("menuOrder") ?? 0),
-      // `{ blocks: [...] }` — the shape `content-block-rendering.ts` defines
-      // and every reader of `content_json` expects. This used to be `{}` with
-      // an empty `contentText`, which `validateContentTextField` refuses: every
-      // create from this form was answered 400.
-      contentJson: buildContentJsonFromBodyText(bodyText),
-      contentText
+      bodyPortableText
     };
     // Omitted rather than sent as "": an empty string is a value, and the
     // validator treats absent as "no excerpt".
