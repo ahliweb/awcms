@@ -1156,6 +1156,7 @@ export const ID_CATALOG: CompiledCatalog = {
   "Encrypted at rest": ["Terenkripsi saat disimpan"],
   "End on": ["Akhiri pada"],
   "Ended": ["Berakhir"],
+  "Ending this scope assignment would leave this person without a scope limit, now or later. Only an owner, or someone who is not limited to a scope, can end it.": ["Bila penetapan cakupan ini diakhiri, orang ini tidak lagi dibatasi pada suatu cakupan, sekarang atau nanti. Hanya owner, atau orang yang tidak dibatasi pada suatu cakupan, yang dapat mengakhirinya."],
   "Endpoint": ["Endpoint"],
   "Ends": ["Berakhir"],
   "Ends at": ["Berakhir pada"],

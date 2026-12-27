@@ -83,10 +83,7 @@ const ADDENDUM_ENV: Record<string, string> = {
   HR_PAYROLL_DPIA_ADDENDUM_REF: "invented-test-deployment",
   HR_PAYROLL_DPIA_ADDENDUM_APPROVED_ON: "2026-01-02",
   HR_PAYROLL_DPIA_ADDENDUM_SHA256: "a".repeat(64),
-  // Issue #1449 adds the adopted DPIA version to the record.
-  HR_PAYROLL_DPIA_ADOPTED_VERSION: String(
-    (addendumGate as Record<string, unknown>).PAYROLL_DPIA_VERSION ?? "1.0"
-  )
+  HR_PAYROLL_DPIA_ADOPTED_VERSION: addendumGate.PAYROLL_DPIA_VERSION
 };
 
 type Envelope = {

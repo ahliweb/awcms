@@ -2198,7 +2198,7 @@ Grants a subject a role/permission context restricted to one business scope. The
 - **operationId**: `revokeBusinessScopeAssignment`
 - **Security**: bearerAuth + tenantHeader
 
-Revokes an active business-scope assignment (transitions it to `revoked`; append-only lifecycle history is recorded). Revocation takes effect on the next authorization decision immediately. Gated on `identity_access.business_scope_assignments.revoke`. Requires `Idempotency-Key`.
+Revokes an active business-scope assignment (transitions it to `revoked`; append-only lifecycle history is recorded). Revocation takes effect on the next authorization decision immediately. Gated on `identity_access.business_scope_assignments.revoke`. Requires `Idempotency-Key`. Somebody who is confined to some business scopes does not end a live confinement of a person unless another one stays that ends no earlier (ADR-0191 amendment 5, see 409).
 
 **Parameters**
 
@@ -2211,15 +2211,27 @@ Revokes an active business-scope assignment (transitions it to `revoked`; append
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The revoked business-scope assignment.                                                                         | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | The assignment is not active, or the Idempotency-Key was reused with a different request.                      | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+- **200**
+  - Description: The revoked business-scope assignment.
+  - Schema: object
+- **400**
+  - Description: Validation error.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **401**
+  - Description: Missing or invalid session.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **403**
+  - Description: Access denied by RBAC/ABAC.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **404**
+  - Description: Resource not found.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **409**
+  - Description: The assignment is not active, or the Idempotency-Key was reused with a different request. Also, only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce`: the caller is confined, and without this assignment the person would become unrestricted, now or later (`LAST_SCOPE_ASSIGNMENT`). A refusal stores no idempotency record, so the same key can be used again.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **429**
+  - Description: RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.
+  - Schema: [`ApiError`](#standard-error-envelope)
 
 ### `GET /api/v1/identity/business-scope/conflicts` — List the SoD conflict evaluation log (Issue #181).
 
@@ -15215,6 +15227,76 @@ Clears the restriction Meta reported for a WABA (`{id}` is the WABA account) aft
 | 409    | `NOT_RESTRICTED` (nothing to clear) or `IDEMPOTENCY_CONFLICT`.                                                 | [`ApiError`](#standard-error-envelope) |
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
+### `GET /api/v1/whatsapp/meta-template-identities` — The name a template has at Meta, per WABA.
+
+- **operationId**: `listWhatsappMetaTemplateIdentities`
+- **Security**: bearerAuth + tenantHeader
+
+A module declares a template with one Meta name for every tenant. This lists where an operator set another one for a WABA account (Issue #2254), with what is recorded for that name and whether it can be sent now. A template that is not listed has the name its module declares. Only WABA accounts the caller may see (`channel_accounts` assignments and business-scope confinement). Requires `whatsapp_delivery.meta_templates.read`.
+
+**Responses**
+
+| Status | Description                 | Schema                                 |
+| ------ | --------------------------- | -------------------------------------- |
+| 200    | The names set per WABA.     | object                                 |
+| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
+
+### `PUT /api/v1/whatsapp/meta-template-identities` — Set the name a template has at Meta on one WABA.
+
+- **operationId**: `setWhatsappMetaTemplateIdentity`
+- **Security**: bearerAuth + tenantHeader
+
+The name and language ONE registered template has at Meta on ONE WABA account. It replaces the name the module declares, for the numbers of that WABA only. It approves nothing: while the name is not recorded as approved there (`PUT /api/v1/whatsapp/meta-templates`), no message of this template goes out through those numbers, and the declared name is not used instead. The name is read again before each send, so it also counts for messages that wait. HIGH-RISK (it chooses the text people get): audited at `warning`, `Idempotency-Key` required, refused for a machine credential. Requires `whatsapp_delivery.meta_templates.configure` and the `operator` assignment on the WABA account.
+
+**Parameters**
+
+| Name              | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ----------------- | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Idempotency-Key` | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Request body** (required): [`WhatsappMetaTemplateIdentityRequest`](#schema-whatsappmetatemplateidentityrequest)
+
+**Responses**
+
+| Status | Description                                                                                                                                                                                                                                                                      | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The name as now stored.                                                                                                                                                                                                                                                          | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 409    | `IDEMPOTENCY_CONFLICT`: the key was already used with a different request.                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 413    | Request body too large.                                                                                                                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 422    | `CONTAINER_NOT_FOUND`: not a live WABA account of this tenant that the caller operates. `TEMPLATE_UNKNOWN`: no such registered template. `TEMPLATE_NOT_SUPPORTED`: the template carries a file or multi-line text, or it is a code template without exactly one secret variable. | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+
+### `DELETE /api/v1/whatsapp/meta-template-identities` — Go back to the name the module declares.
+
+- **operationId**: `removeWhatsappMetaTemplateIdentity`
+- **Security**: bearerAuth + tenantHeader
+
+Removes the name set for one template on one WABA account. Messages of that template then need an approval of the declared name. A template without a row answers `removed: false`. Same permission, assignment, `Idempotency-Key` and audit as `PUT`.
+
+**Parameters**
+
+| Name                 | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| -------------------- | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `containerAccountId` | query  | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `templateKey`        | query  | yes      | string        |                                                                                                                                                                                                                 |
+| `Idempotency-Key`    | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Responses**
+
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The template has the declared name again.                                                                      | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | `IDEMPOTENCY_CONFLICT`: the key was already used with a different request.                                     | [`ApiError`](#standard-error-envelope) |
+| 422    | `CONTAINER_NOT_FOUND`: not a live WABA account of this tenant that the caller operates.                        | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+
 ### `GET /api/v1/whatsapp/meta-templates` — Meta template approvals per WABA, and each WABA's signals.
 
 - **operationId**: `listWhatsappMetaTemplates`
@@ -27056,6 +27138,26 @@ Enum values: `queued`, `retry_wait`, `sending`, `sent`, `failed`, `cancelled`, `
 
 ```json
 "queued"
+```
+
+### Schema: WhatsappMetaTemplateIdentityRequest
+
+| Field                | Type          | Required | Nullable | Description |
+| -------------------- | ------------- | -------- | -------- | ----------- |
+| `containerAccountId` | string (uuid) | yes      | no       |             |
+| `templateKey`        | string        | yes      | no       |             |
+| `name`               | string        | yes      | no       |             |
+| `language`           | string        | yes      | no       |             |
+
+**Example**
+
+```json
+{
+  "containerAccountId": "00000000-0000-0000-0000-000000000000",
+  "templateKey": "booking.reminder",
+  "name": "string",
+  "language": "string"
+}
 ```
 
 ### Schema: WhatsappMetaTemplateRequest

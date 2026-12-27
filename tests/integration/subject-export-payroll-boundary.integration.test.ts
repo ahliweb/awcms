@@ -439,9 +439,7 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
       HR_PAYROLL_DPIA_ADDENDUM_REF: "invented-test-deployment",
       HR_PAYROLL_DPIA_ADDENDUM_APPROVED_ON: "2026-01-02",
       HR_PAYROLL_DPIA_ADDENDUM_SHA256: "a".repeat(64),
-      HR_PAYROLL_DPIA_ADOPTED_VERSION: String(
-        (addendumGate as Record<string, unknown>).PAYROLL_DPIA_VERSION ?? "1.0"
-      )
+      HR_PAYROLL_DPIA_ADOPTED_VERSION: addendumGate.PAYROLL_DPIA_VERSION
     };
     const prior = Object.fromEntries(
       Object.keys(ENV).map((name) => [name, process.env[name]])

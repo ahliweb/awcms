@@ -95,6 +95,14 @@ import {
 import { pinTelegramConsentStateReader } from "./lib/telegram-consent-state-reader-guards";
 import { pinConsentLedgers } from "./lib/crm-follow-up-consent-ledger-guards";
 import {
+  CRM_LEAD_ERASURE_NOTICE_FUNCTION,
+  CRM_LEAD_NOTICE_READER_COLUMN_GRANTS,
+  CRM_LEAD_NOTICE_READER_FLOOR_POLICIES,
+  CRM_LEAD_NOTICE_READER_ROLE,
+  checkCrmLeadNoticeReader,
+  findNonUtcDefaults
+} from "./lib/crm-lead-erasure-notice-readiness";
+import {
   CRM_LEAD_REKEY_COLUMN_GRANTS,
   CRM_LEAD_REKEY_FLOOR_POLICIES,
   CRM_LEAD_REKEY_ROLE,
@@ -1605,6 +1613,7 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     EMAIL_SENDERS_VERIFY_COLUMN_GRANTS,
     SESSION_CONTAINMENT_COLUMN_GRANTS,
     CRM_LEAD_RETAINER_COLUMN_GRANTS,
+    CRM_LEAD_NOTICE_READER_COLUMN_GRANTS,
     CRM_LEAD_REKEY_COLUMN_GRANTS,
     WORKFLOW_PURGE_OWNER_COLUMN_GRANTS,
     WORKFLOW_PURGE_JOB_COLUMN_GRANTS,
@@ -2156,6 +2165,9 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // WABA is banned. `whatsapp:queue:purge` deletes closed service windows and
   // old webhook receipts (the DELETE is the one to notice, per sql/091).
   awcms_whatsapp_meta_templates: ["SELECT"],
+  // Issue #2254 (sql/1060) - read-only: the name of a template at Meta decides
+  // the text people get.
+  awcms_whatsapp_meta_template_identities: ["SELECT"],
   awcms_whatsapp_meta_sender_signals: ["SELECT"],
   awcms_whatsapp_service_windows: ["DELETE", "SELECT"],
   awcms_whatsapp_webhook_receipts: ["DELETE", "SELECT"],
@@ -13226,6 +13238,10 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // SELECT on the lead tables and the windows, column UPDATE of the erasure
   // columns, bounded by eighteen RESTRICTIVE policies, nothing else.
   "awcms_crm_lead_retainer",
+  // sql/1080 (Issue #2378): owns the read of the leads the sweep above erases
+  // within 7 days; column SELECT on four tables, bounded by two RESTRICTIVE
+  // policies to those leads, nothing else.
+  "awcms_crm_lead_notice_reader",
   // sql/720 (Issue #1674, option A): owns the website-form intake function, the
   // ONLY way the event dispatcher makes a lead; column SELECT on what it reads,
   // column INSERT of the lead, its first touch and its `created` transition,
@@ -13728,7 +13744,7 @@ export async function checkPayrollAddendumOnRecord(
         name,
         severity,
         status: "pass",
-        evidence: `Addendum "${deploy.ref}" exists, matches its recorded digest, and its gate record is approved and signed off.`
+        evidence: `Addendum "${deploy.ref}" exists, matches its recorded digest, and its gate record is approved, signed off and records the adoption of the current DPIA.`
       };
     }
 
@@ -13741,7 +13757,7 @@ export async function checkPayrollAddendumOnRecord(
           name,
           severity,
           status: "fail",
-          evidence: `${enabled} tenant row(s) have a payroll-gated module enabled but no approved DPIA addendum is recorded (the runtime refuses them; the rows should not exist).`
+          evidence: `${enabled} tenant row(s) have a payroll-gated module enabled but the adoption of the DPIA and its addendum is not recorded (the runtime refuses them; the rows should not exist).`
         }
       : {
           name,
@@ -17374,6 +17390,96 @@ export async function checkCrmLeadRetentionSweep(): Promise<SecurityCheckResult>
 }
 
 /**
+ * sql/1080 (Issue #2378): the one way the background role gets a contact value,
+ * as ciphertext, of a lead whose data is erased within 7 days. Its function,
+ * its owner role and the two floors that bound that role, pinned exactly.
+ */
+export async function checkCrmLeadErasureNotice(): Promise<SecurityCheckResult> {
+  const name =
+    "Lead erasure notice: function, owner role, column privileges and 7-day floors pinned";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = getDatabaseClient();
+    const findings: string[] = [];
+    const pinned = await pinDefinerFunction(
+      sql,
+      CRM_LEAD_ERASURE_NOTICE_FUNCTION
+    );
+
+    if (pinned) findings.push(pinned);
+
+    for (const pin of CRM_LEAD_NOTICE_READER_FLOOR_POLICIES) {
+      const finding = await pinPolicyExpression(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    findings.push(...(await checkCrmLeadNoticeReader(sql)));
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `The function matches its pin and is executable by ${WORKER_ROLE} alone; ${CRM_LEAD_NOTICE_READER_ROLE} holds exactly its reviewed column reads and is bounded by its two RESTRICTIVE floors (sql/1080).`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the lead erasure notice: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
+ * sql/1080 (Issue #2378): the notice counts months in UTC, the retention sweep in
+ * the zone of its session. A warning, because a tenant that announces nothing
+ * loses nothing by it.
+ */
+export async function checkCrmLeadSweepTimeZone(): Promise<SecurityCheckResult> {
+  const name =
+    "Lead erasure notice: the retention sweep counts months in UTC too";
+  const severity: CheckSeverity = "warning";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const findings = await findNonUtcDefaults(getDatabaseClient());
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `The default TimeZone of the database and of ${WORKER_ROLE} is UTC.`
+        }
+      : {
+          name,
+          severity,
+          status: "fail",
+          evidence: `${findings.join("; ")}. At the end of a month the retention sweep can erase a lead up to three days before the date a person was told. Set it to UTC (ALTER ROLE ${WORKER_ROLE} SET TimeZone TO 'UTC'), or send no erasure notices.`
+        };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not read the default time zones: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
  * sql/954 (Issue #1683, ADR-0182 section 9): the dedicated login role of the
  * crm_leads contact-point rekey job, its exact column privileges, the two
  * RESTRICTIVE floors that bound it to a live row, and the pinned body of the
@@ -18785,6 +18891,8 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkSessionContainmentFunction(),
     await checkRetainedProfileAnonymization(),
     await checkCrmLeadRetentionSweep(),
+    await checkCrmLeadErasureNotice(),
+    await checkCrmLeadSweepTimeZone(),
     await checkCrmLeadContactRekeyRole(),
     await checkChannelSecretCiphertextAccess(),
     await checkCrmLeadFunnelBoundary(),

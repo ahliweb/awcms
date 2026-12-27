@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "75fa6c985e1bc46a16af8c7f556ec1d0a66c11a6f5470e9b3e4fae41d9b203ba",
-  "contentSha256": "6b084a4b66daaaa52030c6118941509f10f23ac3fcbed3b0e8a2ec89cc99ab89",
+  "contractSha256": "037ca1fb9b22464195e88dba2b75999a1e6eed6a1f3ddc4c382cad5bfb9a2dd3",
+  "contentSha256": "b52a950faa680b3b272739bfd0aed09018c5bfa2b260bbf031e2d8eee25995ed",
   "summary": {
-    "operations": 801,
-    "fixtures": 2000,
-    "declared": 93,
-    "generated": 1907,
+    "operations": 804,
+    "fixtures": 2009,
+    "declared": 97,
+    "generated": 1912,
     "skipped": 9
   },
   "sharedResponses": {
@@ -27863,16 +27863,12 @@
         },
         "409": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": false,
             "error": {
-              "code": "example",
-              "message": "example"
-            },
-            "meta": {
-              "correlationId": "example",
-              "requestId": "example"
+              "code": "LAST_SCOPE_ASSIGNMENT",
+              "message": "Ending this scope assignment would leave the person without a scope limit, now or later. Only an owner, or someone who is not confined to a scope, can revoke it."
             }
           }
         },
@@ -47300,6 +47296,194 @@
         }
       },
       "operationId": "clearWhatsappMetaRestriction"
+    },
+    "GET /api/v1/whatsapp/meta-template-identities": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "items": [
+                {
+                  "containerAccountId": "5b0c1a52-7d0e-4a53-9a64-0c2f4b8d1e11",
+                  "templateKey": "booking.reminder",
+                  "name": "example_visit_reminder",
+                  "language": "id",
+                  "approval": {
+                    "providerStatus": "APPROVED",
+                    "category": "UTILITY"
+                  },
+                  "sendable": true,
+                  "updatedAt": "2026-12-27T03:00:00.000Z"
+                }
+              ],
+              "itemsTruncated": false
+            },
+            "meta": {}
+          }
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        }
+      },
+      "operationId": "listWhatsappMetaTemplateIdentities"
+    },
+    "PUT /api/v1/whatsapp/meta-template-identities": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "containerAccountId": "5b0c1a52-7d0e-4a53-9a64-0c2f4b8d1e11",
+              "templateKey": "booking.reminder",
+              "name": "example_visit_reminder",
+              "language": "id",
+              "approval": {
+                "providerStatus": "APPROVED",
+                "category": "UTILITY"
+              },
+              "sendable": true,
+              "updatedAt": "2026-12-27T03:00:00.000Z"
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "413": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "422": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "setWhatsappMetaTemplateIdentity",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "containerAccountId": "00000000-0000-4000-8000-000000000000",
+          "templateKey": "booking.reminder",
+          "name": "example",
+          "language": "USD"
+        }
+      }
+    },
+    "DELETE /api/v1/whatsapp/meta-template-identities": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "containerAccountId": "5b0c1a52-7d0e-4a53-9a64-0c2f4b8d1e11",
+              "templateKey": "booking.reminder",
+              "removed": true
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "422": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "removeWhatsappMetaTemplateIdentity"
     },
     "GET /api/v1/whatsapp/meta-templates": {
       "responses": {

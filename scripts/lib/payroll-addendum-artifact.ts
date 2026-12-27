@@ -2,9 +2,10 @@
  * Deploy-time half of the payroll DPIA-addendum gate (Issue #1449).
  *
  * The runtime half (`src/modules/_shared/payroll-dpia-addendum-gate.ts`) only
- * sees three environment variables, because the production image has no `docs/`
+ * sees four environment variables, because the production image has no `docs/`
  * directory. This half reads the named artifact from the repository checkout,
- * hashes it and checks its gate record. `bun run config:validate` and
+ * hashes it and checks its gate record, including the adoption of the DPIA
+ * against the version the DPIA document states. `bun run config:validate` and
  * `bun run security:readiness` run it; neither runs in the request path.
  *
  * No variable set is fine ("payroll deliberately off"): the runtime gate then
@@ -16,6 +17,7 @@ import { join } from "node:path";
 
 import {
   PAYROLL_ADDENDUM_DIRECTORY,
+  PAYROLL_DPIA_DOCUMENT,
   payrollAddendumArtifactProblems,
   readPayrollAddendumFromEnv,
   type EnvBag
@@ -60,10 +62,13 @@ export async function checkPayrollAddendumArtifact(
   }
 
   const bytes = new Uint8Array(await file.arrayBuffer());
+  const dpia = Bun.file(join(root, PAYROLL_DPIA_DOCUMENT));
   const problems = payrollAddendumArtifactProblems({
     markdown: new TextDecoder().decode(bytes),
     actualSha256: sha256Hex(bytes),
-    expected: parsed.record
+    expected: parsed.record,
+    dpiaMarkdown: (await dpia.exists()) ? await dpia.text() : null,
+    now: options.now
   });
 
   return problems.length > 0

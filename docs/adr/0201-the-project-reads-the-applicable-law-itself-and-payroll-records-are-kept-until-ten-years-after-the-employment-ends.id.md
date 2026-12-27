@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md)
 
-<!-- i18n-source-hash: sha256:8d7a7b4937117efe1e2e79660f79b4919b0ae4477d671878e2151dea38c7f23e -->
+<!-- i18n-source-hash: sha256:cf37d5454ca138d28f1ddff2527714b9497822dc0533361585feb78a790e5466 -->
 
 # ADR-0201 — Proyek membaca sendiri hukum yang berlaku, dan catatan penggajian disimpan sampai sepuluh tahun setelah hubungan kerja berakhir
 
@@ -136,6 +136,10 @@ Semua dibaca pada 27 Desember 2026. Tautan, keadaan, dan pasalnya ada di
 - **Negatif:** gerbang go-live masih meminta tanggal tinjauan penasihat hukum dan belum
   memeriksa adopsi DPIA. Sampai kodenya berubah, gerbang itu lebih ketat pada butir
   pertama dan lebih lemah pada butir kedua daripada keputusan ini.
+- **Catatan amandemen (27 Desember 2026, #1449):** dua perbedaan pada butir di atas
+  sudah dibangun. Gerbang kini mewajibkan catatan adopsi versi DPIA yang berlaku dan
+  memperlakukan tinjauan penasihat hukum sebagai opsional. Butir di atas
+  menggambarkan keadaan saat ADR ini ditulis.
 - **Rollback:** kembalikan dokumennya. Belum ada data dan kode yang bergantung pada ADR
   ini.
 

@@ -222,8 +222,8 @@ This section gives the reasons. A legal hold always stops a purge.
   a processing agreement, a notice or a retention schedule. It was a rule of this
   project. It is now **optional**; the controller's own signature stays.
 - **Status:** answered; the change of the project rule is decided by the owner.
-- **Limit:** the payroll go-live gate still demands a review date in its record
-  until the code changes. Decided, not built.
+- **In the gate (#1449):** the payroll go-live gate asks for no review date; a date
+  that is given must be real and not in the future.
 
 #### G2. Who makes the DPIA, and does it go to an authority?
 
@@ -665,7 +665,7 @@ This section gives the reasons. A legal hold always stops a purge.
   The text of a converted lead is not part of the notice.
 - **What remains:** that text can hold personal data (Inference), so leaving it out is a
   small risk.
-- **Status:** decided by the owner. The 7-day answer is not built (#2378).
+- **Status:** decided by the owner. The 7-day answer is built (#2378, `sql/1080`).
 
 #### CRM-4. The same duty for other automatic erasures
 

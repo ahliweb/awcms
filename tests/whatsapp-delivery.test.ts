@@ -1334,6 +1334,7 @@ describe("module descriptor", () => {
         ...purged,
         "awcms_whatsapp_sender_policies",
         "awcms_whatsapp_meta_templates",
+        "awcms_whatsapp_meta_template_identities",
         "awcms_whatsapp_meta_sender_signals"
       ].sort()
     );
