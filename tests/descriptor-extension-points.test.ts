@@ -29,6 +29,7 @@ import {
   validateEmailCategoryDeclarations,
   validateWhatsappAttachmentSourceDeclarations,
   validateWhatsappInboundHandlerDeclarations,
+  validateWhatsappMediaReceiverDeclarations,
   validateWhatsappTemplateDeclarations
 } from "../src/modules/_shared/extension-point-declarations";
 import type { ModuleDescriptor } from "../src/modules/_shared/module-contract";
@@ -497,6 +498,40 @@ describe("sources of files for WhatsApp replies (#2342)", () => {
 
     expect(templateIssues("at_most_once")).toEqual([]);
     expect(templateIssues()).toHaveLength(1);
+  });
+});
+
+describe("whatsappMediaReceivers (Issue #2359)", () => {
+  const issuesOf = (
+    receivers: unknown[],
+    dependencies: string[] = ["whatsapp_delivery"]
+  ) =>
+    validateWhatsappMediaReceiverDeclarations([
+      {
+        ...listModules()[0]!,
+        key: "it_media",
+        dependencies,
+        whatsappMediaReceivers: receivers as never
+      }
+    ]);
+  const good = {
+    key: "it_media.store",
+    description: "Stores what a customer sent.",
+    receive: async () => {}
+  };
+
+  test("a complete declaration passes, and the platform itself declares none", () => {
+    expect(issuesOf([good])).toEqual([]);
+    expect(
+      listModules().filter((module) => module.whatsappMediaReceivers?.length)
+    ).toEqual([]);
+  });
+
+  test("a wrong key, no function, the same key twice and a missing dependency are refused", () => {
+    expect(issuesOf([{ ...good, key: "other.store" }])).toHaveLength(1);
+    expect(issuesOf([{ ...good, receive: undefined }])).toHaveLength(1);
+    expect(issuesOf([good, good])).toHaveLength(1);
+    expect(issuesOf([good], [])).toHaveLength(1);
   });
 });
 

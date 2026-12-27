@@ -156,6 +156,50 @@ describe("sendEdgeCachePurge on the wire", () => {
     }
   });
 
+  test("only status 200 is success", async () => {
+    for (const status of [201, 202, 204]) {
+      respondWith = status;
+
+      expect(
+        await sendEdgeCachePurge("t:abc", { config: configFor(endpoint()) })
+      ).toMatchObject({ ok: false, kind: "unexpected" });
+    }
+  });
+
+  test("a redirect is not followed and is not success", async () => {
+    let followed = 0;
+    const redirecting = Bun.serve({
+      port: 0,
+      fetch(request) {
+        if (new URL(request.url).pathname === "/elsewhere") {
+          followed += 1;
+          return new Response("", { status: 200 });
+        }
+
+        return new Response("", {
+          status: respondWith,
+          headers: { location: "/elsewhere" }
+        });
+      }
+    });
+
+    try {
+      for (const status of [301, 302, 303, 307, 308]) {
+        respondWith = status;
+
+        expect(
+          await sendEdgeCachePurge("t:abc", {
+            config: configFor(`http://127.0.0.1:${redirecting.port}`)
+          })
+        ).toMatchObject({ ok: false, kind: "unexpected" });
+      }
+
+      expect(followed).toBe(0);
+    } finally {
+      redirecting.stop(true);
+    }
+  });
+
   test("the 500 of a refused ban keeps the purge out of done (Issue #2225)", async () => {
     // The bundled VCL answers 500 when Varnish refuses the ban expression. The
     // job marks a row done only for `ok: true`, and gives up at once only for
