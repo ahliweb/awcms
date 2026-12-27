@@ -127,6 +127,27 @@ describe("the gate", () => {
     );
   });
 
+  test("a condition the engine does not know fails, `isNull: false` too", () => {
+    for (const condition of [
+      { column: "status", isNull: false },
+      { column: "created_at", before: "today" },
+      { column: "status" }
+    ]) {
+      const statement = {
+        rows: "only",
+        anyOf: [[condition]],
+        reason: "test"
+      } as unknown as LifecyclePurgeableRows;
+
+      expect(gate(withStatement(statement)).join()).toContain(
+        "a condition must be one of"
+      );
+      expect(() =>
+        purgeCandidates(withStatement(statement), TENANT, CUTOFF)
+      ).toThrow(MissingPurgeableRowsError);
+    }
+  });
+
   test("a delegated descriptor must not carry a statement the engine never applies", () => {
     expect(
       gate({

@@ -145,8 +145,32 @@ function server(serverId: string, status: string, updatedDays: number) {
     server_id: text(serverId),
     hostname: text(`${serverId}.example.com`),
     status: text(status),
-    created_at: ago(400),
+    created_at: ago(Math.max(400, updatedDays)),
     updated_at: ago(updatedDays)
+  });
+}
+
+/** A `pending` row from before sql/158: its CHECK is NOT VALID, so it may exist. */
+function enrollmentWithoutChallenge(createdDays: number): Promise<string> {
+  return getAdminSql().begin(async (tx) => {
+    const name = "awcms_omes_enrollments_pending_challenge_check";
+    const [check] = (await tx`
+      SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint
+      WHERE conname = ${name}
+    `) as { definition: string }[];
+    await tx.unsafe(
+      `ALTER TABLE awcms_omes_enrollments DROP CONSTRAINT ${name}`
+    );
+    const [row] = (await tx.unsafe(
+      `INSERT INTO awcms_omes_enrollments (tenant_id, server_id, worker_id, status, created_at)
+       VALUES ('${TENANT}', 'srv-live', '${unique("worker")}', 'pending', ${ago(createdDays)})
+       RETURNING id`
+    )) as { id: string }[];
+    await tx.unsafe(
+      `ALTER TABLE awcms_omes_enrollments ADD CONSTRAINT ${name} ${check!.definition}`
+    );
+
+    return row!.id;
   });
 }
 
@@ -232,10 +256,9 @@ suite("the age purge spares rows that still count (#2434)", () => {
 
   function workerTest(name: string, body: () => Promise<void>): void {
     test(name, async () => {
+      // Not a skip: a green result without the role would prove nothing.
       if (!workerRoleActivated) {
-        console.warn(`SKIPPED (awcms_worker is not activated): ${name}`);
-
-        return;
+        throw new Error("awcms_worker is not activated; apply sql/ first.");
       }
 
       await body();
@@ -282,6 +305,8 @@ suite("the age purge spares rows that still count (#2434)", () => {
         expired: await enrollment("expired", 31),
         pendingOpen: await enrollment("pending", 399, -1),
         pendingLapsed: await enrollment("pending", 399, 31),
+        pendingNoEnd: await enrollmentWithoutChallenge(31),
+        pendingNoEndYoung: await enrollmentWithoutChallenge(29),
         ofRetired: await enrollment("enrolled", 399, 400, "srv-late"),
         ofRetiredLong: await enrollment("enrolled", 399, 400, "srv-gone"),
         // An earlier purge may have deleted the server record by mistake.
@@ -302,6 +327,7 @@ suite("the age purge spares rows that still count (#2434)", () => {
         "enrolled",
         "revokedLately",
         "pendingOpen",
+        "pendingNoEndYoung",
         "ofRetired",
         "serverLost"
       ]);
@@ -405,9 +431,14 @@ suite("the age purge spares rows that still count (#2434)", () => {
   );
 
   workerTest(
-    "OMES: the state of a server that is still listed stays, an open approval too",
+    "OMES: the state of a server goes after it was decommissioned, and an open approval stays",
     async () => {
-      await server("srv-live", "online", 1);
+      const servers = {
+        live: await server("srv-live", "online", 1),
+        // Longer ago than the period of the deployments, not of the postures.
+        retired: await server("srv-late", "decommissioned", 400),
+        retiredLong: await server("srv-gone", "decommissioned", 731)
+      };
       const deployment = (serverId: string) =>
         seed("awcms_omes_deployments", {
           deployment_id: text(unique("dep")),
@@ -444,11 +475,16 @@ suite("the age purge spares rows that still count (#2434)", () => {
         });
       const deployments = {
         live: await deployment("srv-live"),
-        gone: await deployment("srv-gone")
+        retired: await deployment("srv-late"),
+        retiredLong: await deployment("srv-gone"),
+        // An earlier purge may have deleted the server record by mistake.
+        serverLost: await deployment("srv-unknown")
       };
       const postures = {
         live: await posture("srv-live"),
-        gone: await posture("srv-gone")
+        retired: await posture("srv-late"),
+        retiredLong: await posture("srv-gone"),
+        serverLost: await posture("srv-unknown")
       };
       const approvals = {
         pending: await approval("pending", "NULL"),
@@ -459,14 +495,24 @@ suite("the age purge spares rows that still count (#2434)", () => {
       await run();
 
       expect(await left("awcms_omes_deployments", deployments)).toEqual([
-        "live"
+        "live",
+        "serverLost"
       ]);
       expect(await left("awcms_omes_ai_privacy_posture", postures)).toEqual([
-        "live"
+        "live",
+        "retired",
+        "serverLost"
       ]);
       expect(await left("awcms_omes_ai_egress_approvals", approvals)).toEqual([
         "pending",
         "approvedLately"
+      ]);
+
+      // The server record is what its rows are judged by, so it goes last.
+      await run();
+      expect(await left("awcms_omes_servers", servers)).toEqual([
+        "live",
+        "retired"
       ]);
     }
   );
@@ -779,7 +825,26 @@ suite("the age purge spares rows that still count (#2434)", () => {
       const enrollments = {
         enrolled: await enrollment("enrolled", 399),
         pendingOpen: await enrollment("pending", 399, -1),
-        revoked: await enrollment("revoked", 31)
+        revoked: await enrollment("revoked", 31),
+        pendingNoEnd: await enrollmentWithoutChallenge(31)
+      };
+      const grant = (created: number, expires: number) =>
+        seed(
+          "awcms_delegated_access_grants",
+          {
+            partner_tenant_id: "gen_random_uuid()",
+            role_id: "gen_random_uuid()",
+            approved_by_tenant_user_id: "gen_random_uuid()",
+            purpose: text("support"),
+            access_code_hash: text(unique("hash")),
+            created_at: ago(created),
+            expires_at: ago(expires)
+          },
+          false
+        );
+      const grants = {
+        endedLately: await grant(100, 89),
+        endedLongAgo: await grant(100, 91)
       };
       const byAge = (table: string) =>
         withTenantOrThrow(getWorkerRoleSql(), TENANT, (tx) =>
@@ -792,7 +857,11 @@ suite("the age purge spares rows that still count (#2434)", () => {
       await byAge("awcms_newsletter_subscribers");
       await byAge("awcms_omes_servers");
       await byAge("awcms_omes_enrollments");
+      await byAge("awcms_delegated_access_grants");
 
+      expect(await left("awcms_delegated_access_grants", grants)).toEqual([
+        "endedLately"
+      ]);
       expect(await left("awcms_newsletter_subscribers", subscribers)).toEqual([
         "active",
         "unsubscribed",
