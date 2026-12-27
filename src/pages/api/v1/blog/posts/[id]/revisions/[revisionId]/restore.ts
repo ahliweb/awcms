@@ -156,14 +156,15 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
     // live PATCH would be, otherwise `revisions.restore` is a silent
     // bypass of the very validation this issue exists to enforce. Revisions
     // never snapshot `featuredMediaId` (see blog-post-directory.ts's
-    // revision-policy exclusion list), so only `contentJson` needs
-    // re-checking here.
+    // revision-policy exclusion list), so only the body needs re-checking
+    // here, in both of its formats.
     const mediaReferenceValidation =
       await validateNewsMediaReferencesForFullOnlineR2Mode(
         tx,
         tenantId,
         {
           featuredMediaId: undefined,
+          bodyPortableText: revision.bodyPortableText,
           contentJson: revision.contentJson
         },
         mediaLibraryPortAdapter
@@ -205,7 +206,10 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
       await validateVideoNewsThumbnailReferencesForFullOnlineR2Mode(
         tx,
         tenantId,
-        normalizedContentJson,
+        {
+          bodyPortableText: revision.bodyPortableText,
+          contentJson: normalizedContentJson
+        },
         mediaLibraryPortAdapter
       );
 

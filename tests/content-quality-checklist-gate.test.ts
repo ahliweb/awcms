@@ -51,6 +51,7 @@ const BASE_CONTENT = {
   excerpt: "Excerpt",
   metaDescription: "Meta description",
   contentText: "Body",
+  bodyPortableText: [] as unknown[],
   contentJson: { blocks: [{ type: "paragraph", text: "Body" }] },
   featuredMediaId: null as string | null
 };
@@ -144,6 +145,40 @@ describe("evaluateContentQualityChecklistForContent (Issue #640)", () => {
     expect(result.blockers.map((b) => b.ruleId)).toContain(
       "gallery_images_verified"
     );
+  });
+
+  test("the media rules read the canonical body and contentJson", async () => {
+    const image = (fields: object) => [{ mediaType: "image", ...fields }];
+    const result = await evaluateContentQualityChecklistForContent(
+      FAKE_TX,
+      "tenant-a",
+      "post",
+      {
+        ...BASE_CONTENT,
+        bodyPortableText: [
+          { _type: "gallery", items: image({ mediaObjectId: GALLERY_ID }) },
+          { _type: "gallery", items: image({ url: "https://a.example.com/1" }) }
+        ],
+        contentJson: {
+          blocks: [
+            {
+              type: "gallery",
+              items: image({ url: "https://a.example.com/2" })
+            }
+          ]
+        }
+      },
+      1,
+      fakePort({ modeActive: true, resolvable: {} }),
+      {}
+    );
+
+    expect(
+      result.blockers.map((one) => [one.ruleId, one.message.split(" ")[0]])
+    ).toEqual([
+      ["no_external_image_url", "2"],
+      ["gallery_images_verified", "1"]
+    ]);
   });
 
   test("tenant policy override is applied through to the pure evaluator", async () => {

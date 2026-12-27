@@ -433,7 +433,10 @@ suite("the media rule covers every body format", () => {
     expect(await row("post", id)).toMatchObject({ status: "scheduled" });
   });
 
-  test("a revision is not restored when its body breaks the rule", async () => {
+  test.each([
+    ["an image by address", image({ url: PHOTO_URL })],
+    ["a video thumbnail that is not verified", video(NOT_VERIFIED)]
+  ])("a revision with %s in its body is not restored", async (_name, body) => {
     const { id } = (await create("post", [text])).body.data;
     const before = await row("post", id);
     const revisionId = crypto.randomUUID();
@@ -445,7 +448,7 @@ suite("the media rule covers every body format", () => {
          created_by_tenant_user_id)
       VALUES (${revisionId}, ${tenantId}, 'post', ${id}, 900, 'Earlier',
               ${{ note: "summer" }}, 'The harbour.',
-              ${image({ url: PHOTO_URL })}::jsonb, 'draft',
+              ${body}::jsonb, 'draft',
               ${before.author_tenant_user_id as string})
     `;
 
