@@ -253,7 +253,7 @@ const columnCount = 6 + (canConfigure ? 1 : 0);
                   <td data-label={t("Type")}>
                     <span class="admin-status-pill" data-tone="neutral">
                       <span class="admin-status-pill-dot" aria-hidden="true" />
-                      {section.sectionType}
+                      {homepageSectionTypeLabel(t, section.sectionType)}
                     </span>
                   </td>
                   <td data-label={t("Title")}>
@@ -368,7 +368,9 @@ const columnCount = 6 + (canConfigure ? 1 : 0);
           {editing ? (
             <>
               <p class="form-hint">
-                <span set:text={editing.sectionType} />
+                <span
+                  set:text={homepageSectionTypeLabel(t, editing.sectionType)}
+                />
               </p>
               <input
                 type="hidden"

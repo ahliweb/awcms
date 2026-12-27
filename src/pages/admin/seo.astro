@@ -626,8 +626,12 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
             <tr>
               <td data-label={t("Policy")}>{t("URL-change capture")}</td>
               <td data-label={t("Value")}>
-                <span class="cell-code">
-                  {redirectSettings.urlChangeAutoPolicy}
+                <span>
+                  {
+                    URL_CHANGE_POLICY_LABEL[
+                      redirectSettings.urlChangeAutoPolicy
+                    ]
+                  }
                 </span>
               </td>
             </tr>

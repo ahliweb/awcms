@@ -765,7 +765,7 @@ const editingWidget =
                     <span set:text={entry.title} />
                   </td>
                   <td data-label={t("Position")}>
-                    <span class="cell-code">{entry.position}</span>
+                    <span>{widgetPositionLabel(t, entry.position)}</span>
                   </td>
                   <td data-label={t("Order")}>
                     <span class="cell-muted">{entry.sortOrder}</span>

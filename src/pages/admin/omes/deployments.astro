@@ -270,7 +270,7 @@ const staleCount = deployments.filter((deployment) => deployment.stale).length;
                           class="admin-status-pill-dot"
                           aria-hidden="true"
                         />
-                        {deployment.reconciliationStatus}
+                        {RECONCILIATION_LABEL[deployment.reconciliationStatus]}
                       </span>
                       {deployment.stale && (
                         <span class="admin-status-pill" data-tone="warning">

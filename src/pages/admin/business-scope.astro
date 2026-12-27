@@ -512,7 +512,7 @@ const decidedColumns = canRevokeException ? 7 : 6;
                 class="quick-link"
                 href={linkWith({ status: option, conflictCursor: null })}
               >
-                {option}
+                {option === "all" ? t("All") : assignmentStatusLabel(option)}
               </a>
             ))}
           </div>

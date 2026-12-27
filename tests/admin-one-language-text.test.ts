@@ -93,6 +93,32 @@ describe("option lists and names are translated (Issue #2247)", () => {
     expect(found).toEqual([]);
   });
 
+  // The same field as an option list on that screen, shown in a table or link.
+  test.each([
+    ["omes/deployments", "{deployment.reconciliationStatus}"],
+    ["blog-homepage", "{section.sectionType}"],
+    ["blog-homepage", "set:text={editing.sectionType}"],
+    ["blog-ads", "{placement.rotationMode}"],
+    ["blog-ads", "set:text={placement.targetType}"],
+    ["blog-ads", "set:text={placement.contentClass}"],
+    ["blog-pages", "{entry.pageType}"],
+    ["blog-presentation", "{entry.position}"],
+    ["tenant/domains", "{domain.domainType}"],
+    ["tenant/domains", "{domain.routeMode}"],
+    ["seo", "{redirectSettings.urlChangeAutoPolicy}"],
+    ["business-scope", "{option}"]
+  ])("%s does not show the stored value %s", (name, raw) => {
+    const shown = screen(name)
+      .split("\n")
+      .filter((line) =>
+        raw.startsWith("set:text")
+          ? line.includes(raw)
+          : line.trim() === raw || line.includes(`>${raw}</`)
+      );
+
+    expect(shown).toEqual([]);
+  });
+
   test.each([
     ["security", /(?:label|hint): "|\? "Available|: "Off|`(?:Ina|A)ctive \(/],
     ["blog-presentation", /templates: "Templates"/],

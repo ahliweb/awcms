@@ -236,7 +236,7 @@ const filledSlots = bySlot.filter((slot) => slot.placements.length > 0).length;
                           class="admin-status-pill-dot"
                           aria-hidden="true"
                         />
-                        {placement.rotationMode}
+                        {blogAdRotationModeLabel(t, placement.rotationMode)}
                       </span>
                       <span class="cell-muted">
                         {" "}
@@ -244,7 +244,12 @@ const filledSlots = bySlot.filter((slot) => slot.placements.length > 0).length;
                       </span>
                     </td>
                     <td data-label={t("Target")}>
-                      <span class="cell-code" set:text={placement.targetType} />
+                      <span
+                        set:text={blogAdTargetTypeLabel(
+                          t,
+                          placement.targetType
+                        )}
+                      />
                       {placement.targetId && (
                         <span class="cell-muted">
                           {" "}
@@ -258,8 +263,10 @@ const filledSlots = bySlot.filter((slot) => slot.placements.length > 0).length;
                     </td>
                     <td data-label={t("Content class")}>
                       <span
-                        class="cell-code"
-                        set:text={placement.contentClass}
+                        set:text={blogAdContentClassLabel(
+                          t,
+                          placement.contentClass
+                        )}
                       />
                     </td>
                     <td data-label={t("Active")}>

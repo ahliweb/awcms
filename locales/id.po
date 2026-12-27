@@ -14504,7 +14504,7 @@ msgid "empty payload"
 msgstr "muatan kosong"
 
 msgid "tenant-wide"
-msgstr "seluruh tenant"
+msgstr "selingkup tenant"
 
 msgid "{count} field"
 msgid_plural "{count} fields"
@@ -14576,7 +14576,7 @@ msgstr "Label"
 
 msgctxt "register"
 msgid "A dot may only stand between other characters, and the part after the @ must contain one, as in name@example.com."
-msgstr "Titik hanya boleh berada di antara karakter lain, dan bagian sesudah @ harus memuat titik, seperti nama@example.com."
+msgstr "Titik hanya boleh berada di antara karakter lain, dan bagian setelah @ harus memuat titik, seperti nama@contoh.com."
 
 msgctxt "register"
 msgid "Account"
