@@ -22,10 +22,13 @@
  * The cost is one `src/` scan per run, in a gate that used to touch nothing.
  * It is paid deliberately: `data-lifecycle:table-coverage:check`, its immediate
  * neighbour in the chain, already reads `sql/` for the same kind of reason.
+ * Since Issue #2434 this gate reads `sql/` too: see `findPurgeableRowsProblems`.
  */
 import { listModules } from "../src/modules";
+import type { HighVolumeTableDescriptor } from "../src/modules/_shared/module-contract";
 import {
   formatLifecycleRegistryIssue,
+  type LifecycleRegistryIssue,
   validateLifecycleRegistry
 } from "../src/modules/data-lifecycle/domain/lifecycle-registry";
 import {
@@ -37,6 +40,91 @@ import {
   collectTableWrites,
   INFRASTRUCTURE_OWNER
 } from "./table-write-ownership-check";
+import {
+  parseTableColumns,
+  readMigrations
+} from "./subject-data-registry-check";
+
+/**
+ * Column names that say a row is in force or over. Judged by name, because a
+ * name is all a migration gives a reader too: a table with such a column keeps
+ * two kinds of rows, and its owner has to say what happens to each.
+ */
+const STATE_COLUMN_PATTERNS: readonly RegExp[] = [
+  /^(?:.+_)?(?:status|state|decision|outcome)$/,
+  /^(?:is_.+|active|enabled|confirmed|reconciled|revoked|resolved)$/,
+  /_until$/,
+  /^(?:.+_)?(?:accepted|archived|breached|cancelled|closed|completed|confirmed|consumed|deactivated|decided|decommissioned|deleted|disabled|ended|ends|expires|expired|finalized|finished|locked|posted|processed|redeemed|rejected|released|resolved|reviewed|revoked|sent|superseded|suppressed|suspended|terminated|unsubscribed|used|withdrawn)_at$/
+];
+
+export function isStateColumn(column: string): boolean {
+  return STATE_COLUMN_PATTERNS.some((pattern) => pattern.test(column));
+}
+
+/**
+ * `purgeableRows` against the real columns (Issue #2434): every column it names
+ * exists, and a statement that all rows may go names every state-like column of
+ * the table. A state column added later therefore fails this gate instead of
+ * being purged unseen.
+ */
+export function findPurgeableRowsProblems(
+  descriptors: readonly HighVolumeTableDescriptor[],
+  columnsByTable: ReadonlyMap<string, ReadonlySet<string>>
+): LifecycleRegistryIssue[] {
+  const issues: LifecycleRegistryIssue[] = [];
+
+  for (const { key, tableName, purgeableRows, ...descriptor } of descriptors) {
+    if (descriptor.executionMode !== "generic" || !purgeableRows) continue;
+
+    const push = (message: string) =>
+      issues.push({ descriptorKey: key, message });
+    const need = (table: string, columns: readonly string[]) => {
+      for (const column of columns) {
+        if (!columnsByTable.get(table)?.has(column)) {
+          push(`purgeableRows names ${table}.${column}, which does not exist.`);
+        }
+      }
+    };
+
+    if (purgeableRows.rows === "only") {
+      for (const condition of purgeableRows.anyOf.flat()) {
+        if ("column" in condition) {
+          need(tableName, [condition.column]);
+          continue;
+        }
+
+        need(tableName, Object.values(condition.match));
+        need("noRowIn" in condition ? condition.noRowIn : condition.rowIn, [
+          "tenant_id",
+          ...Object.keys(condition.match),
+          ...("where" in condition
+            ? condition.where.map((other) => other.column)
+            : [])
+        ]);
+      }
+    }
+
+    if (purgeableRows.rows !== "all") continue;
+
+    const stated = new Set(purgeableRows.stateColumns ?? []);
+    const real = [...(columnsByTable.get(tableName) ?? [])];
+
+    if (real.length === 0) {
+      push(`the columns of ${tableName} were not found in sql/.`);
+    }
+    need(tableName, [...stated]);
+
+    for (const column of real) {
+      if (isStateColumn(column) && !stated.has(column)) {
+        push(
+          `${tableName}.${column} looks like a state or an end, and purgeableRows says that all old rows may go. Name it in stateColumns if that is right, or state with rows: "only" which rows may go.`
+        );
+      }
+    }
+  }
+
+  return issues;
+}
 
 async function main(): Promise<void> {
   const modules = listModules();
@@ -61,6 +149,10 @@ async function main(): Promise<void> {
 
   const issues = [
     ...moduleResult.issues,
+    ...findPurgeableRowsProblems(
+      moduleResult.descriptors,
+      parseTableColumns(readMigrations())
+    ),
     ...infrastructureResult.issues,
     ...ownershipIssues
   ];

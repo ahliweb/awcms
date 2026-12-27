@@ -269,7 +269,11 @@ export const siteSearchModule = defineModule({
       batchLimit: 5000,
       backupRestoreNotes:
         "No special backup/restore implications: opt-in, derived, purgeable, privacy-minimized telemetry. A restore that omits this table loses only historical query aggregates, never any source-of-truth data.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        reason: "A log of searches without any state."
+      }
     },
     {
       key: SITE_SEARCH_INDEX_FAILURES_LIFECYCLE_KEY,
@@ -307,7 +311,13 @@ export const siteSearchModule = defineModule({
       batchLimit: 5000,
       backupRestoreNotes:
         "No special backup/restore implications: derived, purgeable operational diagnostics. A restore that omits this table loses only historical failure aggregates, which the next reconcile regenerates for any still-failing item.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        stateColumns: ["resolved_at"],
+        reason:
+          "The cursor is the last time the failure happened, so one that still happens stays."
+      }
     }
   ]
 });

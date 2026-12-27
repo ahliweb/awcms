@@ -1,0 +1,170 @@
+/**
+ * Which rows of a table the generic engine may purge (Issue #2434): the ONE
+ * place that turns a descriptor into a WHERE clause. The purge, the archive and
+ * the dry-run count all call `purgeCandidates`, so they cannot disagree.
+ *
+ * The engine used to look at the age alone. A table that keeps rows still in
+ * force beside finished ones (a confirmed newsletter subscriber, an active
+ * server) lost both. A `generic` descriptor therefore has to state which rows
+ * may go (`purgeableRows`). Without that statement the engine refuses the table.
+ *
+ * The statement is typed, never SQL. Table and column names are checked against
+ * a pattern here and against the migrations by
+ * `data-lifecycle:registry:check`; every value is a bound parameter.
+ */
+import type {
+  HighVolumeTableDescriptor,
+  LifecycleColumnCondition,
+  LifecycleRowCondition
+} from "../../_shared/module-contract";
+import { cursorBoundSql } from "./cursor-boundary";
+
+const TABLE_NAME_PATTERN = /^awcms_[a-z][a-z0-9_]*$/;
+const COLUMN_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
+
+export function assertSafeIdentifier(
+  name: string,
+  kind: "table" | "column"
+): string {
+  const pattern = kind === "table" ? TABLE_NAME_PATTERN : COLUMN_NAME_PATTERN;
+
+  if (!pattern.test(name)) {
+    throw new Error(
+      `data-lifecycle: refusing to build SQL from an unsafe ${kind} identifier: ${JSON.stringify(name)}.`
+    );
+  }
+
+  return name;
+}
+
+/**
+ * A generic descriptor without the statement. A named class so that
+ * `lifecycleFailureCode` records a stable, data-free code.
+ */
+export class MissingPurgeableRowsError extends Error {
+  constructor(descriptorKey: string) {
+    super(
+      `data-lifecycle: descriptor "${descriptorKey}" is "generic" but does not say which rows may go (purgeableRows). Refusing to execute.`
+    );
+    this.name = "MissingPurgeableRowsError";
+  }
+}
+
+export type PurgeCandidates = {
+  table: string;
+  cursorColumn: string;
+  /** For `FROM <table> AS r`; uses `$1` (tenant), `$2` (cutoff) and more. */
+  where: string;
+  /**
+   * An extra `AND ...` for the archive pass, or an empty string. The archive
+   * remembers one point in time, not single rows. A row that may not go yet is
+   * skipped, so everything younger has to wait behind it: otherwise that row
+   * would be purged later without ever having been archived. The two
+   * milliseconds are above the 1 ms margin of `applyCursorBoundarySafetyMargin`.
+   */
+  archiveBarrier: string;
+  /** Bound values, starting with the tenant and the cutoff. */
+  params: unknown[];
+};
+
+export function purgeCandidates(
+  descriptor: HighVolumeTableDescriptor,
+  tenantId: string,
+  cutoff: Date
+): PurgeCandidates {
+  const table = assertSafeIdentifier(descriptor.tableName, "table");
+  const tenantColumn = assertSafeIdentifier(
+    descriptor.tenantColumn ?? "tenant_id",
+    "column"
+  );
+  const cursorColumn = assertSafeIdentifier(descriptor.cursorColumn, "column");
+  const params: unknown[] = [tenantId, cutoff];
+  const aged = `r.${tenantColumn} = $1 AND r.${cursorColumn} < ${cursorBoundSql(descriptor.cursorColumnType, 2)}`;
+  const everyRow = {
+    table,
+    cursorColumn,
+    where: aged,
+    archiveBarrier: "",
+    params
+  };
+  const statement = descriptor.purgeableRows;
+
+  if (!statement) {
+    // A delegated table is purged by its owner's own job, and counted by age.
+    if (descriptor.executionMode === "delegated") return everyRow;
+
+    throw new MissingPurgeableRowsError(descriptor.key);
+  }
+
+  if (statement.rows === "all") return everyRow;
+  // The age stays in the clause: PostgreSQL refuses a bound value nobody uses.
+  if (statement.rows === "none") {
+    return { ...everyRow, where: `${aged} AND false` };
+  }
+
+  if (
+    statement.anyOf.length === 0 ||
+    statement.anyOf.some((group) => group.length === 0)
+  ) {
+    throw new MissingPurgeableRowsError(descriptor.key);
+  }
+
+  const onColumn = (
+    alias: string,
+    condition: LifecycleColumnCondition
+  ): string => {
+    const column = `${alias}.${assertSafeIdentifier(condition.column, "column")}`;
+
+    if ("isNull" in condition && condition.isNull === true) {
+      return `${column} IS NULL`;
+    }
+    if ("before" in condition && condition.before === "cutoff") {
+      return `${column} < $2::timestamptz`;
+    }
+    // Also a condition of an unknown shape: refuse it, never guess.
+    if (!("in" in condition) || condition.in.length === 0) {
+      throw new MissingPurgeableRowsError(descriptor.key);
+    }
+
+    return `${column} IN (${condition.in.map((value) => `$${params.push(value)}`).join(", ")})`;
+  };
+  const inOtherTable = (
+    other: string,
+    match: Readonly<Record<string, string>>,
+    where: readonly LifecycleColumnCondition[]
+  ): string => {
+    const pairs = Object.entries(match);
+
+    if (pairs.length === 0) {
+      throw new MissingPurgeableRowsError(descriptor.key);
+    }
+
+    return `EXISTS (SELECT 1 FROM ${assertSafeIdentifier(other, "table")} AS o WHERE ${[
+      `o.tenant_id = r.${tenantColumn}`,
+      ...pairs.map(
+        ([theirs, ours]) =>
+          `o.${assertSafeIdentifier(theirs, "column")} = r.${assertSafeIdentifier(ours, "column")}`
+      ),
+      ...where.map((condition) => onColumn("o", condition))
+    ].join(" AND ")})`;
+  };
+  const toSql = (condition: LifecycleRowCondition): string => {
+    if ("noRowIn" in condition) {
+      return `NOT ${inOtherTable(condition.noRowIn, condition.match, [])}`;
+    }
+    if ("rowIn" in condition) {
+      return inOtherTable(condition.rowIn, condition.match, condition.where);
+    }
+
+    return onColumn("r", condition);
+  };
+  const allowed = `(${statement.anyOf
+    .map((group) => `(${group.map(toSql).join(" AND ")})`)
+    .join(" OR ")})`;
+
+  return {
+    ...everyRow,
+    where: `${aged} AND ${allowed}`,
+    archiveBarrier: ` AND r.${cursorColumn} < COALESCE((SELECT min(r.${cursorColumn}) - interval '2 milliseconds' FROM ${table} AS r WHERE ${aged} AND ${allowed} IS NOT TRUE), 'infinity'::timestamptz)`
+  };
+}
