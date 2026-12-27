@@ -7,6 +7,7 @@
 - **Decision maker:** ahliweb
 - **Extends:** [ADR-0011](0011-capability-ports-for-cross-module-collaboration.md) (consumers depend on a neutral port), [ADR-0034](0034-awcms-family-direct-use-templates-and-derived-pathway-removal.md) (an ERP domain module is built directly in `src/modules/`), [ADR-0063](0063-ownership-grants-run-through-the-authorization-chokepoint.md) (every handler authorizes through the chokepoint), [ADR-0094](0094-a-data-subject-is-answered-per-tenant.md) (every table answers the data-subject question), [ADR-0126](0126-generic-multi-location-stock-ledger-module-admission.md) (the ledger this module posts through)
 - **Related:** Issue #888 (this module); downstream `ahliweb/awcms-one#283`; [`docs/awcms/procurement.md`](../awcms/procurement.md) (PRD-lite, state machine, ERD, permissions/RLS matrix, ledger contract, reconciliation, rollback); `sql/174_awcms_procurement_schema.sql`; `sql/175_awcms_procurement_permissions.sql`; `src/modules/procurement/`
+- **Amended:** 2026-12-27 by [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md), see the amendment at the end.
 
 ## Context
 
@@ -105,3 +106,11 @@ Sixteen route files, no admin screen and **no `navigation` entry** (the navigati
 - **Posting line by line and compensating a partial failure:** a handler that returns a 4xx commits what it wrote. All lines or none, in one savepoint.
 - **Idempotency by header alone:** a retry with a fresh key would post twice; the state check and the ledger identity make the business action idempotent regardless of the key.
 - **A hard dependency on `workflow_approval`:** forces every tenant to enable a module most will never need; soft integration that fails closed gives the same safety.
+
+## Amendment 2026-12-27 — the retention of purchase documents has a legal minimum (ADR-0201)
+
+- **Decision maker:** the owner, in the choice dialogue of 2026-12-27 (ADR-0201).
+- This is the project's own reading of the law, not legal advice: [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.md).
+
+- Section 7 says "retained for the life of the tenant". That phrase names no period. Purchase documents are accounting records: at least **10 years from the end of the financial year** (UU 8/1997 Pasal 11(1); 4,018 days if expressed in days). The period is in ADR-0201 section 3.
+- **Decided, not built.** The present descriptor allows at most 3,650 days, and nothing purges these tables today.

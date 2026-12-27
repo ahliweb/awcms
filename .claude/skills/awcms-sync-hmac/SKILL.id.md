@@ -5,7 +5,7 @@ description: Amankan sinkronisasi offline-online AWCMS dengan HMAC signature dan
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:7544f4f45225cdd66c8c9b9751044f4461d24913debeabd965bf914635a04ea6 -->
+<!-- i18n-source-hash: sha256:353a90d86d239b4a35ea6c2e4f636b3704e0a85ccd6ab48cc04ec63fc355cfb4 -->
 
 # AWCMS — Sync HMAC & Offline Sync
 
@@ -60,7 +60,7 @@ v2 kanonik di **awcms** (base ini), dan sejak ADR-0055 tidak ada repo keluarga
 lain yang membawa implementasi node. Karena itu syaratnya dinyatakan terhadap
 deployment NYATA: **setiap node sync yang benar-benar berjalan** harus mengirim
 materi v2 yang persis sama sebelum servernya di-upgrade ke rilis yang menolak v1.
-Secret per node belum diimplementasikan.
+Secret per node belum diimplementasikan; ADR-0200 (diterima) menjelaskannya.
 
 ## Registrasi node — default `inactive` + approve admin
 

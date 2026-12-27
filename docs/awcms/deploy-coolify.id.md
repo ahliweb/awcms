@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deploy-coolify.md)
 
-<!-- i18n-source-hash: sha256:f4b8e7b2b167c7196df034b1bc3317593372b33917b228abe81269dab8aba300 -->
+<!-- i18n-source-hash: sha256:7ede9add59cd2df9542e42b1e1b1ae53f7eddd9ad6ac1c22b55a2e992e55875d -->
 
 # Deploy Coolify
 
@@ -422,6 +422,8 @@ Generate ulang dengan `bun run jobs:env-allowlist:generate`; `bun run jobs:env-a
 
 **Catatan pembaruan: role `awcms_channel_reply` (`sql/1005`, Issue #2333).** Migrasi membuatnya tanpa LOGIN dan tidak ada job yang memakainya, jadi aplikasi tidak perlu dikonfigurasi. `security:readiness` menguji role ini. Pemeriksaan produksi membutuhkan koneksi superuser, seperti sebelumnya, dan dengan itu tidak ada yang perlu dilakukan. Di luar produksi, login lain melewati pengujian ini dengan peringatan. Bila ingin menjalankannya di sana, daftarkan dulu login itu di `SECURITY_READINESS_DEDICATED_ROLE_MEMBERS`, lalu `GRANT awcms_channel_reply TO <login kesiapan>`; login itu juga harus bisa menulis baris uji, yang dibatalkan lagi sesudahnya.
 
+**Catatan pembaruan: rahasia webhook (`sql/1085`, `sql/1086`, Issue #2352).** Jalankan migrasi sebelum kode baru mulai. Bila kodenya mulai lebih dulu, webhook masuk tetap bekerja: kode itu membaca rahasianya dengan cara lama dan mencatat `channel_accounts.webhook_secret_function_missing` sekali per proses. Fallback itu hanya ada pada rilis ini. Ganti `ops/run-job.sh` di host dari rilis yang sama, karena job rotasi kunci kini membutuhkan login sendiri (lihat di bawah).
+
 **Perintah khusus operator ditolak oleh `run-job.sh` (Issue #1131).** `bench:booking`, `config:validate`, `security:readiness`, `subject-data:coverage:check`, dan `telegram:webhook:register` (`OPERATOR_ONLY_TARGETS` di generator) membutuhkan variabel yang tidak pernah disalin runner, atau merupakan gerbang CI. Di dalam container job, `security:readiness` tidak dapat me-resolve platform tenant dan mencetak laporan yang tampak sungguhan, sehingga `ops/run-job.sh <target>` kini keluar dengan kode 1 untuk perintah-perintah itu sebelum memanggil docker, dengan menyebut alasannya. Daftarnya adalah blok hasil generate di dalam `run-job.sh` di antara penanda `# BEGIN GENERATED` dan `# END GENERATED` (generate ulang dengan `bun run jobs:env-allowlist:generate`; `bun run jobs:env-allowlist:check` gagal bila blok itu basi), jadi ganti `run-job.sh` dari rilis yang sama dengan berkas env. Runner juga menolak target yang bukan nama package script biasa (path seperti `./scripts/security-readiness.ts`, opsi, atau apa pun yang berisi spasi atau `;`), karena `bun run <path>` akan menjalankan berkas dan melewati penolakan berdasarkan nama. Jalankan perintah-perintah ini dengan environment lengkap deployment, seperti sebelumnya.
 
 ### Berkas rahasia khusus job untuk `social-publishing:token-exchange` (ADR-0174 slice S2)
@@ -446,6 +448,14 @@ SOCIAL_TOKEN_DATABASE_URL=postgres://awcms_social_token:<rahasia>@<host>:5432/aw
 ```
 
 Belum ada secret klien penyedia yang terdaftar: belum ada konektor yang mendaftarkan refresher, dan secret yang kelak dibutuhkan sebuah konektor ditambahkan ke entri `JOB_SECRET_FILE` ini dalam perubahan konektor itu, sehingga job refresh tidak memegang yang tidak ia pakai. Kedua job sengaja berkas terpisah: bocornya satu berkas bukan bocornya secret opsional job lain. Sampai konektor mendaftarkan refresher, job ini no-op, tetapi runner tetap menolaknya tanpa berkas itu, seperti job terdaftar mana pun.
+
+**`channel-accounts:secrets:rekey` (Issue #2352) juga punya berkas sendiri**, `${AWCMS_JOB_SECRET_DIR:-/etc/awcms/job-secrets}/channel-accounts:secrets:rekey.env`, dengan aturan yang sama dan tepat satu variabel:
+
+```
+CHANNEL_SECRETS_REKEY_DATABASE_URL=postgres://awcms_channel_secret_rekey:<rahasia>@<host>:5432/awcms   # wajib
+```
+
+Operator membutuhkannya hanya untuk rotasi kunci: beri role itu `LOGIN` dan kata sandi (`ALTER ROLE awcms_channel_secret_rekey LOGIN PASSWORD '...'`), tulis berkasnya, jalankan job sampai keluar dengan 0, lalu kembalikan role ke `NOLOGIN PASSWORD NULL` dan hapus berkasnya. Key ring tetap datang dari container web.
 
 ### Batas waktu keras, jejak dilewati, dan umur sukses terakhir job terjadwal (Issue #2002)
 

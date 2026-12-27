@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0188-profiles-and-identifiers-no-account-owns-are-anonymised-autonomously-90-days-after-a-soft-delete-by-a-definer-function-floored-in-the-database.md)
 
-<!-- i18n-source-hash: sha256:11c06172c79a4e0f05d3867e86c0dbb9f74751f8778bfc08f653950e4d6d8db0 -->
+<!-- i18n-source-hash: sha256:b02702b2c9b09355e2e34a92b724370ed7f9f835e415ec823fa4ff5d37f73330 -->
 
 # ADR-0188 — Profil dan pengenal yang tidak dimiliki akun dianonimkan SECARA OTONOM, 90 hari setelah soft delete, oleh fungsi definer yang dilantai di basis data
 
@@ -10,6 +10,7 @@
 - **Dibangun di atas:** [ADR-0184](0184-the-ninety-day-account-anonymization-sweep-proposes-and-a-human-checker-decides.id.md) (Keputusan pemilik 2 menyerahkan profil dan pengenal tanpa akun ke sub-isu; jam, fungsi "jatuh tempo" dan pola role dipakai ulang), [ADR-0094](0094-a-data-subject-is-answered-per-tenant.id.md) dan [ADR-0108](0108-what-an-export-withholds-and-what-an-erasure-destroys-are-different-questions.id.md) (kolom dan sentinel yang ditulis penghapusan), [ADR-0182](0182-national-and-tax-identifiers-are-stored-as-ciphertext-plus-a-keyed-hash-plus-a-mask-migrated-in-four-releases.id.md) (lima kolom nilai pada tabel pengenal).
 - **Tidak mengamandemen** ADR-0184: kelas akun tetap MENGUSULKAN dan checker manusia memutuskan. ADR ini mencatat satu kelas yang oleh pemilik dipilih berjalan tanpa checker, dan mengapa perbedaannya aman.
 - **Terkait:** Issue [#1843](https://github.com/ahliweb/awcms/issues/1843), epik [#1397](https://github.com/ahliweb/awcms/issues/1397).
+- **Diamandemen:** 2026-12-27 oleh [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md), lihat amandemen di akhir.
 
 ## Konteks
 
@@ -65,3 +66,11 @@ Pertanyaan backlog hari rilis diputuskan: job dikirim TERDAFTAR TETAPI TIDAK AKT
 ## Keputusan terbuka
 
 Tidak ada. (Rekomendasi dicatat dan diimplementasikan: aturan 90 hari berlaku untuk pengenal yang di-soft-delete sendiri bahkan bila profilnya milik akun, sebagaimana teks kebijakan.)
+
+## Amandemen 2026-12-27 — orang yang dapat dihubungi diberi tahu (ADR-0201)
+
+- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-27 (ADR-0201).
+- Ini pembacaan proyek sendiri atas hukum, bukan nasihat hukum: [`legal-basis-and-retention.id.md`](../awcms/legal-basis-and-retention.id.md).
+
+- Mulai 16 Januari 2027, PP 33/2026 Pasal 87(3) dan (5) meminta pemberitahuan sebelum **dan** sesudah penghapusan pada akhir masa retensi. Sapuan di ADR ini tidak mengirim satu pun.
+- Profil di sini tidak dimiliki akun. Bila ada alamat yang dapat dipakai, orangnya mendapat pemberitahuan sebelum dan sesudah; bila tidak ada, pemberitahuan privasi permanen menyebut 90 hari itu. Separuh kedua adalah inferensi. **Diputuskan, belum dibangun** (#2405, tindak lanjut #1397). Angka 90 hari tidak berubah.

@@ -28,8 +28,10 @@
  * It copies NO identifier: the event carries none (ADR-0155 section 6), and this
  * function ignores any key the contract does not name, so a producer that one day
  * put a name or an address into the payload would still not reach a lead. It
- * grants no consent and creates no profile (N2, N3); the submission's consent
- * block is evidence for the consent-reference work of #1676, not read here.
+ * grants no consent and creates no profile (N2, N3). The submission's consent
+ * block is evidence for the consent-reference work of #1676. Only its mode is read,
+ * from the stored row: a rule that states `consent` makes no lead from a
+ * submission that saw a notice (Issue #2379).
  *
  * ## The intake key
  *
@@ -100,7 +102,11 @@ export type WebsiteFormPlan =
   | { outcome: "refuse"; reason: RefuseReason };
 
 export type SkipReason =
-  "no_rule" | "rule_disabled" | "rule_without_legal_basis" | "kind_not_ruled";
+  | "no_rule"
+  | "rule_disabled"
+  | "rule_without_legal_basis"
+  | "kind_not_ruled"
+  | "notice_is_not_consent";
 export type RefuseReason = "ignored" | "forged" | "malformed";
 
 const SUBMISSION_KINDS = ["contact", "lead", "interaction"] as const;
@@ -253,7 +259,12 @@ export function parseWebsiteSubmission(
 export function planWebsiteFormLead(
   event: WebsiteSubmissionEvent,
   rule: WebsiteFormRule | null,
-  context: { tenantId: string; now?: Date }
+  context: {
+    tenantId: string;
+    now?: Date;
+    /** The `consent_mode` of the stored submission; the payload is not trusted for it. */
+    consentMode?: string | null;
+  }
 ): WebsiteFormPlan {
   const parsed = parseWebsiteSubmission(event, context.now ?? new Date());
 
@@ -287,6 +298,12 @@ export function planWebsiteFormLead(
     !rule.kinds.includes(payload.kind as WebsiteFormLeadKind)
   ) {
     return { outcome: "skip", reason: "kind_not_ruled" };
+  }
+
+  // Issue #2379: the website asked for nothing, so the rule may not call it a
+  // consent.
+  if (rule.legalBasis === "consent" && context.consentMode === "notice") {
+    return { outcome: "skip", reason: "notice_is_not_consent" };
   }
 
   return {

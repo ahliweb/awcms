@@ -70,7 +70,7 @@ import {
 import {
   botCapabilityAllowed,
   fetchBotAccount,
-  resolveWebhookSeed
+  resolveWebhookSeedForRequest
 } from "../infrastructure/channel-accounts-bridge";
 import {
   findContactByUser,
@@ -155,7 +155,7 @@ export async function verifyWebhookRequest(
 
         // A savepoint: an undecryptable seed is a refusal, not an abort.
         seed = await tx.savepoint((sp) =>
-          resolveWebhookSeed(sp, token.tenantId, secretId)
+          resolveWebhookSeedForRequest(sp, token.tenantId, secretId)
         );
       } catch {
         return { ok: false, reason: "endpoint_unknown" } as const;

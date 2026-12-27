@@ -19,7 +19,9 @@ and **never** a photo, biometric or device-fingerprint field (owner decision O6)
 and is **off for every tenant** until a person holding
 `hr_workforce.geolocation_evidence.configure` (granted to nobody by default, not
 even the tenant owner) enables it with a DPIA reference, a published notice and a
-geofence. A `self` clock-in/out may then carry one `positionSample`
+geofence. **Do not enable it in any tenant yet:** the executor for a granted erasure
+request is not linked (ADR-0138, amendment of 27 December 2026), and no code enforces
+this. A `self` clock-in/out may then carry one `positionSample`
 (`latitude`, `longitude`, `accuracyMeters`); the server evaluates it in the request
 against the office's geofences and **discards it**. Only a verdict (`inside`,
 `outside`, `not_provided`), a coarse distance band, a coarse accuracy band, the
@@ -38,9 +40,11 @@ there is no supervisor scope or manager-chain read yet, so a supervisor reads
 nothing unless HR assigns the permission (and then reads every employee's
 verdicts). A geofence is a 50 m-5 km circle or a simple polygon (at least 2,500
 m2, at most 10 km), at most 10 live per office, and the last live one cannot be
-deleted while the switch is on. Enabling in any tenant waits for counsel's
-sign-off on erasure (ADR-0138). Erasure follows retention (ADR-0094 + ADR-0142); see ADR-0138 "Status of
-the implementation" for the open legal question.
+deleted while the switch is on. Before a tenant enables it, the tenant
+needs its own DPIA and a recorded balancing test (ADR-0138, amended by ADR-0201). Erasure follows retention (ADR-0094 + ADR-0142); a granted erasure request about a location verdict is run by the operator with
+`awcms_hr_erase_location_evidence`, unless the verdict is on hold. The legal answers are the
+project's reading of the law, not legal advice:
+[`legal-basis-and-retention.md`](../../../docs/awcms/legal-basis-and-retention.md).
 
 Group aggregates of a closed, settled ISO week are cached (Issue #1990) in
 `awcms_hr_workforce_group_aggregates`: aggregate figures after small-group
@@ -347,8 +351,11 @@ computed live instead (`domain/hr-workforce-reporting.ts` explains the split).
 | `awcms_hr_workforce_settings`         | `NO_SUBJECT_DATA` (reason recorded)                                                       | A tenant configuration row; only an `updated_by` stamp.                                                                                                                                                                                                                                                                                                                                                                                 |
 
 Seven of the eight tables are registered with `data_lifecycle` as `delegated`, with no
-purge (the eighth, the derived aggregate cache, has a real 90-day purge): HR history is retained for the employer's legal periods (counsel's, not
-asserted here); archive-then-purge for HR rows is a recorded follow-up.
+purge (the eighth, the derived aggregate cache, has a real 90-day purge). Attendance rows
+are retained until 10 years after the end of their own financial year, the other HR
+history until 10 years after the end of the financial year in which the employment ended
+([ADR-0201](../../../docs/adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md)
+section 3; decided, not built: the present descriptors allow fewer days, #1447).
 
 ## Layout
 
@@ -396,12 +403,10 @@ Open (tracked, not hidden):
   scope adapter is a later issue, as for employments); no domain event; no admin
   screen; the correction workflow's approvers are the definition's fixed assignees,
   not "the requester's manager" (the engine has no such assignee type).
-- **No `data_lifecycle` purge for attendance** (declared `delegated`, class
-  `financial_tax`, period the employer's counsel's); the events list is
+- **No `data_lifecycle` purge for attendance** (declared `delegated`, class `financial_tax`, period in ADR-0201 section 3); the events list is
   keyset-paginated at 100 per page in the meantime.
 - **No `data_lifecycle` purge for shift rows** (declared `delegated`, retention
-  class `financial_tax` as the other HR rows; the period is the employer's
-  counsel's). **No domain event** (`awcms.hr.shift.assigned` stays provisional
+  class `financial_tax` as the other HR rows; the period is in ADR-0201 section 3). **No domain event** (`awcms.hr.shift.assigned` stays provisional
   until Booking consumes it), **no admin screen**, **no template restore** (a
   deleted template frees its code; recreate), and **no assignment on or after a
   termination is refused** (the port simply ignores terms that are not `active`).

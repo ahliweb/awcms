@@ -7,7 +7,8 @@ Flow step 4 (UX before the data model, ADR-0156). Rules and tokens:
 templates, fourteen screen rules, mandatory state pattern, WCAG 2.2 AA). A worked
 example of the same format: [`../billing-payments/02-ux-flows.md`](../billing-payments/02-ux-flows.md).
 Requirements: [01-prd.md](01-prd.md). Threats: [05-threat-model.md](05-threat-model.md).
-Index: [README](README.md).
+Index: [README](README.md). Its legal answers are the project's reading of the law, not
+legal advice.
 
 > **Validation status: NOT VALIDATED. No session has happened.** This is a
 > **written sketch** (lowest fidelity). No clickable prototype exists, no
@@ -579,16 +580,14 @@ before the round and recorded in the findings, not here.
 - **Informed, written consent** before any session: purpose, what is observed,
   that it tests the design and not the person, that participation is voluntary and
   can stop at any time without consequence, and who will read the notes. The
-  consent text and its approval are open (OQ-45); no agency instruction or law is
-  cited here until verified at an official source.
+  controller of the session approves the text (OQ-45, decided).
 - **Minimal data.** Notes use the role code and sequence only; no names, no job
   titles that identify a person, no agency name in findings that leave the
-  pilot agency. Screen or audio **recording only with separate, explicit consent**;
-  otherwise notes only.
-- **Where data lives.** Raw notes and any recording stay outside this repository
+  pilot agency. **No screen or audio recording** (OQ-45).
+- **Where data lives.** Raw notes stay outside this repository
   and outside any AI context; the repository receives only anonymised, aggregated
-  findings (`UXT-*`, when the ID scheme exists). Retention and deletion of raw
-  material is a decision for the owner and the agency (OQ-45).
+  findings (`UXT-*`, when the ID scheme exists). Raw notes are erased within 30 days after the
+  report (OQ-45).
 - **No pressure.** A participant may decline a task, skip a question or leave;
   nothing is reported to a superior; the facilitator does not reveal who took part.
 - **Accessibility of the session itself.** The room, tool and materials are usable
@@ -620,18 +619,18 @@ assumed or decided here. OQ-48 to OQ-55 come from owner decisions 8 and 9 and th
 domain instruction (storage and domains), are recorded in the README, and are not
 repeated here.
 
-| ID    | Question                                                                                                                                                                                          | Needs                    |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| OQ-38 | May a user empty the trash or purge one item early? FR-17 allows purge only by a scheduled job, so the first-slice UI has no such action.                                                         | Owner, records officer   |
-| OQ-39 | When an uploaded name already exists in the folder, what is the default: add as a new version, keep both, or ask every time? FR-02 rejects duplicate names and FR-15 makes a re-upload a version. | Owner, step 4 validation |
-| OQ-40 | Who chooses the data class of an uploaded file: inherited from the space or folder ceiling, chosen by the uploader, or both with the stricter winning? (T-11)                                     | Owner, privacy review    |
-| OQ-41 | Through which channel and to whom are scan failure, quarantine, quota and pruning notices sent (in the app only, or e-mail through the outbox)? FR-38 names the owner and share holders.          | Owner                    |
-| OQ-42 | May a viewer see who else has access, and how far may the people and group picker search (the whole tenant or only the space)? (T-32, T-34)                                                       | Owner, privacy review    |
-| OQ-43 | Are multi-select actions (move, delete, share) and folder download as an archive in the first slice? The PRD does not require them.                                                               | Owner, step 4 validation |
-| OQ-44 | Who may read the reason of a legal hold, and does an ordinary user see only "on hold"?                                                                                                            | Records officer, counsel |
-| OQ-45 | Who approves the consent text for the validation sessions, and how long may raw notes or recordings be kept?                                                                                      | Owner, agency, counsel   |
-| OQ-46 | What does a link recipient see before the password step (agency name, file name, size), given that names may be personal data (A-13)?                                                             | Owner, privacy review    |
-| OQ-47 | Do design system rules 8 and 9 apply unchanged to file actions: a mandatory reason on a reversible "move to trash" and on revoking a link, and step-up for sharing and public links?              | Owner, security review   |
+| ID    | Question                                                                                                                                                                                          | Needs                                           |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| OQ-38 | May a user empty the trash or purge one item early? FR-17 allows purge only by a scheduled job, so the first-slice UI has no such action.                                                         | Owner, records officer                          |
+| OQ-39 | When an uploaded name already exists in the folder, what is the default: add as a new version, keep both, or ask every time? FR-02 rejects duplicate names and FR-15 makes a re-upload a version. | Owner, step 4 validation                        |
+| OQ-40 | Who chooses the data class of an uploaded file: inherited from the space or folder ceiling, chosen by the uploader, or both with the stricter winning? (T-11)                                     | Owner, privacy review                           |
+| OQ-41 | Through which channel and to whom are scan failure, quarantine, quota and pruning notices sent (in the app only, or e-mail through the outbox)? FR-38 names the owner and share holders.          | Owner                                           |
+| OQ-42 | May a viewer see who else has access, and how far may the people and group picker search (the whole tenant or only the space)? (T-32, T-34)                                                       | Owner, privacy review                           |
+| OQ-43 | Are multi-select actions (move, delete, share) and folder download as an archive in the first slice? The PRD does not require them.                                                               | Owner, step 4 validation                        |
+| OQ-44 | Who may read the reason of a legal hold? **Decided:** its owner, the records officer and the auditor; everybody else sees only "held".                                                            | None                                            |
+| OQ-45 | Validation sessions. **Decided:** written consent, no recording, notes without names, erased within 30 days after the report.                                                                     | The controller of the session approves the text |
+| OQ-46 | What does a link recipient see before the password step (agency name, file name, size), given that names may be personal data (A-13)?                                                             | Owner, privacy review                           |
+| OQ-47 | Do design system rules 8 and 9 apply unchanged to file actions: a mandatory reason on a reversible "move to trash" and on revoking a link, and step-up for sharing and public links?              | Owner, security review                          |
 
 ## 12. What this file does not do
 

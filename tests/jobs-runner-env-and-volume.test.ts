@@ -44,6 +44,8 @@ import {
 
 /** Jobs that run as their own database role and receive no shared login (Issues #1146, #1156). */
 const DEDICATED_ROLE_JOBS = new Set([
+  // Issue #2352: the channel-secret rekey runs as awcms_channel_secret_rekey.
+  "channel-accounts:secrets:rekey",
   // Issue #1683: the contact-point rekey runs as awcms_crm_lead_rekey.
   "crm-leads:contacts:rekey",
   "email:senders:verify",

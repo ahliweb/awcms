@@ -516,7 +516,9 @@ export const DEDICATED_ROLE_CLIENT_FILES: Readonly<Record<string, string>> = {
   "src/lib/database/email-senders-verify-client.ts":
     "EMAIL_SENDERS_VERIFY_DATABASE_URL",
   "src/lib/database/workflow-purge-client.ts": "WORKFLOW_PURGE_DATABASE_URL",
-  "src/lib/database/crm-leads-rekey-client.ts": "CRM_LEADS_REKEY_DATABASE_URL"
+  "src/lib/database/crm-leads-rekey-client.ts": "CRM_LEADS_REKEY_DATABASE_URL",
+  "src/lib/database/channel-secrets-rekey-client.ts":
+    "CHANNEL_SECRETS_REKEY_DATABASE_URL"
 };
 
 /** The shared-role client calls a dedicated-role job must not reach. */
@@ -672,6 +674,13 @@ export const JOB_SECRET_FILE: readonly JobSecretFile[] = [
     optional: [],
     reason:
       "the token refresh connects as awcms_social_token (ADR-0174 slice S3) and holds no provider client secret: the one refresher registered (Instagram, Issue #1147) sends none (the documented refresh request carries only the token), and a future connector whose refresh needs one adds it to this entry in that connector's change; the login comes from a 0600 file only the runner reads, never from the web container"
+  },
+  {
+    target: "channel-accounts:secrets:rekey",
+    required: ["CHANNEL_SECRETS_REKEY_DATABASE_URL"],
+    optional: [],
+    reason:
+      "the key rotation connects as awcms_channel_secret_rekey (Issue #2352), a login the web process never needs; it comes from a 0600 file only the runner reads, written for a rotation, never from the web container"
   }
 ];
 
@@ -937,7 +946,7 @@ export const CENTRAL_JOB_SCOPED: readonly JobScopedSecret[] = [
       {
         target: "channel-accounts:secrets:rekey",
         reason:
-          "operator run: re-encrypts channel secrets under the new first key (#1140)"
+          "operator run: re-encrypts channel secrets under the new first key (#1140). It connects ONLY as its own role awcms_channel_secret_rekey (sql/1086, #2352), which may move a row to another key and nothing else; the runner withholds DATABASE_URL, WORKER_DATABASE_URL and SETUP_DATABASE_URL from it unconditionally (dedicatedRoleTargets), and the job refuses to start if one is present or if it is not connected as that role"
       },
       {
         target: "whatsapp:dispatch",
@@ -1083,6 +1092,18 @@ export const CENTRAL_JOB_SCOPED: readonly JobScopedSecret[] = [
     ]
   },
   {
+    name: "CHANNEL_SECRETS_REKEY_DATABASE_URL",
+    reason:
+      "the login of the awcms_channel_secret_rekey role (sql/1086); whoever holds it can read the ciphertext, purpose and key id of every channel secret of every tenant and replace a ciphertext by one under another key id (the guard trigger bounds the shape, not the content), list the tenant ids, and write its own bounded audit rows; it holds no privilege on any other table (Issue #2352)",
+    jobs: [
+      {
+        target: "channel-accounts:secrets:rekey",
+        reason:
+          "its only database connection, with no fallback to another one (#2352, ADR-0148 section 5); delivered by the job-only secret file, never from the app container (JOB_SECRET_FILE)"
+      }
+    ]
+  },
+  {
     name: "CRM_LEADS_REKEY_DATABASE_URL",
     reason:
       "the login of the awcms_crm_lead_rekey role (sql/954); whoever holds it can read the ciphertext, keyed hash, kind and lead of every live lead contact point of every tenant and rewrite exactly the ciphertext and hash columns of a live one (the guard trigger bounds the shape, not the content), list the tenant ids, and write its own bounded audit rows (one per tenant run: a fixed action and seven integer counters); it holds no privilege on any other table (Issue #1683)",
@@ -1097,7 +1118,7 @@ export const CENTRAL_JOB_SCOPED: readonly JobScopedSecret[] = [
   {
     name: "CRM_LEADS_ENCRYPTION_KEYS",
     reason:
-      "a secret: the ring that encrypts lead contact points (ADR-0153, ADR-0137 section 3); whoever holds it can read every stored contact value. Read by the /api/v1/crm-leads routes and by the rekey job; no other job holds it",
+      "a secret: the ring that encrypts lead contact points (ADR-0153, ADR-0137 section 3); whoever holds it can read every stored contact value. Read by the /api/v1/crm-leads routes and by the rekey job; no other job holds it. A product may add ONE more: its notice before the erasure (#2378, ADR-0153 addendum of 27 December 2026), together with the importer list in tests/crm-leads-erasure-notice.test.ts",
     jobs: [
       {
         target: "crm-leads:contacts:rekey",

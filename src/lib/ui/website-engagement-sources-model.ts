@@ -18,6 +18,8 @@
  */
 import type {
   ChallengeMode,
+  ConsentMode,
+  NoticeLawfulBasis,
   SubmissionKind
 } from "../../modules/website-engagement/domain/website-engagement-constants";
 
@@ -25,6 +27,10 @@ export type SourceFormValues = {
   code: string;
   name: string;
   consentCopyVersion: string;
+  consentMode: ConsentMode;
+  /** NULL: nothing chosen. Sent only for a notice (Issue #2379). */
+  noticeLawfulBasis: NoticeLawfulBasis | null;
+  noticeLawfulBasisReference: string | null;
   challengeMode: ChallengeMode;
   acceptedKinds: SubmissionKind[];
   domainIds: string[];
@@ -37,11 +43,42 @@ export type SourceEditSnapshot = Omit<SourceFormValues, "code"> & {
   status: "active" | "paused" | "revoked";
 };
 
-export type CreateBody = SourceFormValues;
+type BasisBody = {
+  noticeLawfulBasis?: NoticeLawfulBasis;
+  noticeLawfulBasisReference?: string;
+};
+
+export type CreateBody = Omit<SourceFormValues, keyof BasisBody> & BasisBody;
 
 export type UpdateBody = Partial<
-  Omit<SourceFormValues, "code"> & { status: "active" | "paused" }
->;
+  Omit<SourceFormValues, "code" | keyof BasisBody> & {
+    status: "active" | "paused";
+  }
+> &
+  BasisBody;
+
+/**
+ * The basis that belongs to the chosen mode. The form hides a field that does
+ * not apply but keeps its text, and the API refuses a field that does not apply.
+ * An empty choice is left out, so the server answers which field is missing.
+ */
+function basisOf(
+  values: Pick<
+    SourceFormValues,
+    "consentMode" | "noticeLawfulBasis" | "noticeLawfulBasisReference"
+  >
+): BasisBody {
+  if (values.consentMode !== "notice" || !values.noticeLawfulBasis) return {};
+
+  const reference = values.noticeLawfulBasisReference?.trim();
+
+  return values.noticeLawfulBasis === "legitimate_interest" && reference
+    ? {
+        noticeLawfulBasis: values.noticeLawfulBasis,
+        noticeLawfulBasisReference: reference
+      }
+    : { noticeLawfulBasis: values.noticeLawfulBasis };
+}
 
 const sorted = (values: readonly string[]): string[] => [...values].sort();
 const sameSet = (a: readonly string[], b: readonly string[]): boolean =>
@@ -53,6 +90,8 @@ export function buildCreateBody(values: SourceFormValues): CreateBody {
     code: values.code.trim(),
     name: values.name.trim(),
     consentCopyVersion: values.consentCopyVersion.trim(),
+    consentMode: values.consentMode,
+    ...basisOf(values),
     challengeMode: values.challengeMode,
     acceptedKinds: sorted(values.acceptedKinds) as SubmissionKind[],
     domainIds: sorted(values.domainIds)
@@ -73,6 +112,26 @@ export function buildUpdateBody(
 
   if (after.consentCopyVersion.trim() !== before.consentCopyVersion) {
     body.consentCopyVersion = after.consentCopyVersion.trim();
+  }
+
+  if (after.consentMode !== before.consentMode) {
+    body.consentMode = after.consentMode;
+  }
+
+  const basis = basisOf(after);
+
+  if (
+    basis.noticeLawfulBasis &&
+    basis.noticeLawfulBasis !== before.noticeLawfulBasis
+  ) {
+    body.noticeLawfulBasis = basis.noticeLawfulBasis;
+  }
+
+  if (
+    basis.noticeLawfulBasisReference &&
+    basis.noticeLawfulBasisReference !== before.noticeLawfulBasisReference
+  ) {
+    body.noticeLawfulBasisReference = basis.noticeLawfulBasisReference;
   }
 
   if (after.challengeMode !== before.challengeMode) {
