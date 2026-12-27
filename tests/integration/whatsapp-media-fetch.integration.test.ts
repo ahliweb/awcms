@@ -26,8 +26,8 @@ import {
 } from "../../src/modules/whatsapp-delivery/application/whatsapp-media-fetch";
 import { requestInboundMedia } from "../../src/modules/whatsapp-delivery/application/whatsapp-media-requests";
 import { eraseWhatsappRecipient } from "../../src/modules/whatsapp-delivery/application/whatsapp-recipient-erasure";
-import { resolveWhatsappMetaApiVersion } from "../../src/modules/whatsapp-delivery/domain/whatsapp-config";
 import type { WhatsappDownloadClient } from "../../src/modules/whatsapp-delivery/infrastructure/whatsapp-http-client";
+import { resolveWhatsappMetaApiVersion } from "../../src/modules/whatsapp-delivery/infrastructure/whatsapp-sender-providers";
 import {
   getAdminSql,
   getWorkerRoleSql,
