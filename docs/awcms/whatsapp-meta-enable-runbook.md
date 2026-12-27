@@ -39,6 +39,7 @@ An approval backfill is **deliberately not automated**. An approval is Meta's fa
 5. Run `bun run db:migrate` (`sql/1060`), then deploy the web app and the jobs together: both decide whether a one-time code may go out, and under which name (Issue #2254).
 6. A business that uses its own template names: do this only after the jobs run this version, because an older dispatcher sends the declared name. Record each approval first, then set the name per WABA (`PUT /api/v1/whatsapp/meta-template-identities`). From then on only that name counts there. Before customers sign in with codes, send one code to a number of your own.
 7. Set `WHATSAPP_ENABLED=true` for the web process and the `whatsapp:dispatch` job. Run the preflight once more (it is cheap) and watch the first pass.
+8. Only when a module of the app wants the files people send: see "A file somebody sent" in the [module README](../../src/modules/whatsapp-delivery/README.md#a-file-somebody-sent-issue-2359).
 
 ## 3. After enabling
 

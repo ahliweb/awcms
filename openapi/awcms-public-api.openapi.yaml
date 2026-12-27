@@ -11727,7 +11727,7 @@ paths:
       tags:
         - Channel Accounts
       summary: Record your own acknowledgement of an unofficial provider's current risk text.
-      description: "The CALLER acknowledges for themselves: the body names the provider and the text version shown, and has no field to name another person (`400` for any other field). A stale version is `409 RISK_TEXT_VERSION_STALE`; while the business owner has not approved the text it is `409 RISK_TEXT_NOT_APPROVED`. The record keeps the provider, the person, the time, the version and the SHA-256 of the exact words. A second acknowledgement of the same version by the same person answers the existing record with `200`. A signed-in person only (a machine credential is `403 INTERACTIVE_SESSION_REQUIRED`). A person who has an MFA factor must also present a fresh step-up (`403 STEP_UP_REQUIRED` otherwise; conditional, ADR-0141 section 4). Audited at `warning`. `Idempotency-Key` required. Requires `channel_accounts.risk_acknowledgements.create`."
+      description: "The CALLER acknowledges for themselves: the body names the provider and the text version shown, and has no field to name another person (`400` for any other field). A stale version is `409 RISK_TEXT_VERSION_STALE`; while the business owner has not approved the text it is `409 RISK_TEXT_NOT_APPROVED`. Unless the deployment sets `WHATSAPP_STARSENDER_ENABLED=true` it is `503 PROVIDER_ADAPTER_DISABLED` and nothing is recorded. The record keeps the provider, the person, the time, the version and the SHA-256 of the exact words. A second acknowledgement of the same version by the same person answers the existing record with `200`. A signed-in person only (a machine credential is `403 INTERACTIVE_SESSION_REQUIRED`). A person who has an MFA factor must also present a fresh step-up (`403 STEP_UP_REQUIRED` otherwise; conditional, ADR-0141 section 4). Audited at `warning`. `Idempotency-Key` required. Requires `channel_accounts.risk_acknowledgements.create`."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -11794,7 +11794,7 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
         "503":
-          description: "`CHANNEL_ACCOUNTS_DISABLED`."
+          description: "`CHANNEL_ACCOUNTS_DISABLED` or `PROVIDER_ADAPTER_DISABLED`."
           content:
             application/json:
               schema:
@@ -39653,13 +39653,102 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /api/v1/tenants/{id}/end-service:
+    post:
+      operationId: endTenantService
+      tags:
+        - Tenant Admin
+      summary: End a tenant's service and record the date (PLATFORM-scoped).
+      description: "Issue #1698, ADR-0201 section 3. Gated by tenant_admin.tenant_lifecycle.retire (scope: platform). The tenant becomes inactive, so it is refused from its next request like a suspended one, and service_ended_at is set on the database clock: the retention period of the tenant's own row counts from it. Only this action sets the date (a suspension does not) and only restore removes it. Asking again keeps the first date and returns changed=false. Nothing is deleted or anonymized. Requires Idempotency-Key. The platform tenant returns 409."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - reason
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+                  description: Recorded in the tenant's status-transition log and audit trail.
+      responses:
+        "200":
+          description: The tenant's service has ended.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - tenantId
+                      - status
+                      - serviceEndedAt
+                      - changed
+                    properties:
+                      tenantId:
+                        type: string
+                        format: uuid
+                      status:
+                        type: string
+                        enum:
+                          - inactive
+                      serviceEndedAt:
+                        type: string
+                        format: date-time
+                      changed:
+                        type: boolean
+              example:
+                success: true
+                data:
+                  tenantId: 00000000-0000-4000-8000-000000000001
+                  status: inactive
+                  serviceEndedAt: 2026-12-31T00:00:00.000Z
+                  changed: true
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: PLATFORM_TENANT_PROTECTED, or IDEMPOTENCY_CONFLICT.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/tenants/{id}/restore:
     post:
       operationId: restoreTenant
       tags:
         - Tenant Admin
       summary: Lift a tenant suspension and resume service (PLATFORM-scoped).
-      description: "ADR-0073. Gated by tenant_admin.tenant_lifecycle.restore — a SEPARATE permission from disable, on purpose: during an incident you want someone who can bring a customer back without being able to cut one off, the same split machine_credentials already draws between create and revoke. Restoring an already-active tenant returns 200 with changed=false."
+      description: "ADR-0073. Gated by tenant_admin.tenant_lifecycle.restore — a SEPARATE permission from disable, on purpose: during an incident you want someone who can bring a customer back without being able to cut one off, the same split machine_credentials already draws between create and revoke. Restoring an already-active tenant returns 200 with changed=false. A tenant whose service has ended (Issue #1698) also needs tenant_admin.tenant_lifecycle.retire, because restoring it removes the end date: without it the answer is 403 SERVICE_END_AUTHORITY_REQUIRED. Every change is audited in the target tenant and in the platform tenant."
       parameters:
         - name: id
           in: path
@@ -39698,7 +39787,11 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: The caller lacks tenant_admin.tenant_lifecycle.restore, or the tenant's service has ended and the caller lacks retire (SERVICE_END_AUTHORITY_REQUIRED).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -39753,7 +39846,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The PLATFORM tenant cannot be suspended (PLATFORM_TENANT_PROTECTED) — it would be refused every action, including the one that lifts the suspension.
+          description: The PLATFORM tenant cannot be suspended (PLATFORM_TENANT_PROTECTED) — it would be refused every action, including the one that lifts the suspension. Or the tenant's service has ended (TENANT_SERVICE_ENDED).
           content:
             application/json:
               schema:

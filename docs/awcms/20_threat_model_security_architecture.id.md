@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](20_threat_model_security_architecture.md)
 
-<!-- i18n-source-hash: sha256:cd8d2e563d022116d5b681e78ff771f618a87bc888861e7afd21f8a9802fd516 -->
+<!-- i18n-source-hash: sha256:47e62edf0be902b94c0df936c3d9cbfee25a257b02207fe92be1a6ed77701852 -->
 
 # Bagian 20 — Threat Model dan Arsitektur Keamanan
 
@@ -285,6 +285,19 @@ Fakta sisa yang dicatat, tidak disembunyikan:
 - **Lantai itu bergantung pada adanya baris delivery; ia tidak mengkodekan "tanpa dead letter dan tanpa replay".** `awcms_worker` sudah memegang UPDATE dan DELETE atas `awcms_domain_event_deliveries` (`sql/022`, `sql/097`), karena dispatcher dan purge delivery membutuhkannya. Kredensial worker yang bocor karena itu bisa menghapus baris delivery, termasuk yang `dead_letter`, lalu menghapus event yang lebih tua dari lantai 120 hari. Ini tetap di dalam apa yang sudah dipercayakan kepada role worker dan bukan eskalasi baru; menyempitkan grant deliveries adalah keputusan terpisah dan tidak diambil di sini.
 - **Node sinkron yang diaktifkan kembali setelah event-nya dipurge butuh sinkron penuh.** Event bertipe replikabel (`SYNC_REPLICABLE_EVENT_TYPES`, kosong hari ini) ditahan hanya selama node _aktif_ belum menariknya; menandai node `inactive` melepaskannya, dan event itu dipurge pada run berikutnya.
 - **Tidak ada batas berapa lama node aktif yang macet boleh menahan event** selama daftar itu kosong. Batas harus diputuskan sebelum tipe event apa pun ditambahkan ke sana.
+
+### Berkas kiriman orang asing lewat WhatsApp (Issue #2359, adendum ADR-0133 dan ADR-0150 tanggal 27 Desember 2026)
+
+`whatsapp:media:fetch` mengunduh berkas kiriman orang asing sambil memegang ring kunci kredensial pengirim setiap tenant. Bawaan mati, dan tidak ada yang diambil kecuali sebuah modul memintanya.
+
+- **Token terkirim ke host lain (SSRF):** host berkasnya satu konstanta, dibandingkan sebagai nama utuh sebelum token dipasang (`isMetaFileAddress`); hanya https, tanpa pengalihan, DNS dipatok, tidak ada yang bisa dikonfigurasi.
+- **Tenant mengambil berkas tenant lain:** nomornya dibaca di bawah RLS, tokennya sendiri yang dipakai, dan Meta hanya menjawab untuk berkas yang dikirim ke nomor itu.
+- **Berkas jahat menyerang job:** berkasnya tidak dibuka. Berkas di-hash, dibandingkan dengan hash yang diumumkan webhook, dan dua belas byte dibaca untuk menentukan jenisnya. Paling banyak 16 MB, satu per satu, dengan batas waktu.
+- **Berkas atau orang muncul di log:** hanya kode dan id milik kita; tanpa alamat, token, id Meta, nama berkas, atau teks galat penerima. Sebuah uji mencari masing-masing di setiap baris log dan setiap tabel.
+- **Banjir permintaan:** 1.000 berkas menunggu per tenant, satu permintaan per berkas, lima percobaan.
+- **Disimpan terlalu lama:** tidak ada berkas yang disimpan di sini. Permintaan kehilangan id dan hash berkasnya ketika berakhir, dihapus setelah delapan hari, dan penghapusan orang membatalkannya.
+
+Fakta sisa: modul yang menerima berkas berjalan di dalam job ini, jadi modul yang mendeklarasikan penerima perlu tinjauan keamanan; tidak ada pemindaian malware di sini; dan berkas yang sudah diserahkan harus dihapus oleh modulnya.
 
 ### Pemberian peran dan eskalasi hak (ADR-0191)
 

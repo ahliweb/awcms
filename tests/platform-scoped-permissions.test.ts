@@ -50,6 +50,9 @@ const EXPECTED_PLATFORM_KEYS = [
   // the same reasoning ADR-0054 §2 used for provisioning. Adding them here is
   // the deliberate edit this list exists to force.
   "tenant_admin.tenant_lifecycle.disable",
+  // ADR-0201, Issue #1698 — ending a tenant's service starts the retention
+  // clock of its records. The deliberate edit, again.
+  "tenant_admin.tenant_lifecycle.retire",
   "tenant_admin.tenant_lifecycle.restore",
   // ADR-0082 — `skip_email_confirmation` mints an account with no proof its
   // holder controls the address. Held at tenant scope, any tenant admin could

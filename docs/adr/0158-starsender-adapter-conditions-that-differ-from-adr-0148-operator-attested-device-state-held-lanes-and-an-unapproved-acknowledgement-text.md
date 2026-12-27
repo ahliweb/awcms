@@ -2,7 +2,7 @@
 
 # ADR-0158 — StarSender adapter: the conditions that differ from ADR-0148 (operator-attested device state, held lanes, unknown outcomes, an unapproved acknowledgement text)
 
-- **Status:** Accepted as a condition (22 November 2026): Q1 to Q3 answered below; Q4 stays OPEN for the owner (a lawyer is not required, 27 December 2026). The adapter stays OFF.
+- **Status:** Accepted as a condition (22 November 2026): Q1 to Q3 answered below; Q4 was decided by the owner on 27 December 2026, see the last amendment. The adapter stays OFF unless a deployment enables it.
 - **Date:** 2026-11-03
 - **Decision maker:** ahliweb (owner). **Q1 to Q3 decided 22 November 2026 by delegation to the orchestrator (see Decision); Q4 not decided.** This ADR records what the implementation of Issue #1142 had to do differently from, or beyond, what the Accepted [ADR-0148](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.md) says, so that the owner can accept, change or reject each point. An agent cannot change an owner decision inside a pull request, and ADR-0148 is therefore **unchanged**.
 - **Extends (when accepted):** [ADR-0148](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.md) section 4 (multi-sender semantics, "a provider's `success` is accepted, never delivered"), section 7 (unofficial-provider rules) and invariant I9 (verified inbound or deferred).
@@ -102,3 +102,17 @@ The adapter stays OFF. Production use only after Q4 is approved and the checklis
 - No law that was read asks a lawyer to approve the acknowledgement text. **Q4 stays open for the owner alone.** The adapter stays off and the text keeps `approval: null`.
 - The owner decided to add one line about personal data: "Recipient numbers and message content are sent to StarSender. You confirm that you have a legal basis, that recipients were told, and that you approve StarSender as a processor." The last part follows from UU PDP Pasal 51(5).
 - Decided, not built (#1142): the line and a new `textVersion` need a code change. The owner approves the text after that.
+
+## Amendment 2026-12-27, second — Q4 is approved
+
+- **Decision maker:** the owner, in the choice dialog of 2026-12-27, about 13:30 WIB ("approve with that line"), and in a second dialog about 14:50 WIB (the confirmation is added, comment on Issue #1142).
+- **Approved:** the five lines of the draft and two more, placed before the last one, as `textVersion` `starsender-2026-12-1`:
+  1. "Message content and the personal data in it, including the recipient number, pass through StarSender and may be stored there."
+  2. "You confirm that you have a legal basis for this, that recipients have been told, and that you approve StarSender as a data processor."
+
+  The Indonesian lines are the ones the owner read; the English lines translate them. The code records the approval as a role, not a name (condition 4).
+
+- **This replaces the wording of the line in the amendment above** and keeps its content: the legal basis, the notice to recipients and the approval of StarSender as a processor (UU PDP Pasal 51(5)) are confirmed by the person who acknowledges. The record proves the confirmation, not that it is true.
+- **The statements above that the text ships with `approval: null`**, or that nothing can be acknowledged, describe the time before this note.
+- **The adapter stays off.** With `WHATSAPP_STARSENDER_ENABLED` unset, an acknowledgement is refused (`503 PROVIDER_ADAPTER_DISABLED`), so the approval changes no send, device or record in such a deployment. The read route now reports the text as approved.
+- Production use still needs the checklist in `docs/awcms/starsender-adapter-runbook.md` section 6.

@@ -230,6 +230,7 @@ describe("queue health job-log line (Issue #1412)", () => {
     const scripts = [
       ["email-dispatch.ts", "email"],
       ["whatsapp-dispatch.ts", "whatsapp"],
+      ["whatsapp-media-fetch.ts", "whatsapp_media"],
       ["telegram-dispatch.ts", "telegram"],
       ["push-dispatch.ts", "push"],
       ["object-sync-dispatch.ts", "object_sync"]

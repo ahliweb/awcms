@@ -94,6 +94,14 @@ export const POST = defineTenantRoute<Prepared>({
       );
     }
 
+    if (result.outcome === "service_ended") {
+      return fail(
+        409,
+        "TENANT_SERVICE_ENDED",
+        "This tenant's service has ended. Restore it first if the end was a mistake."
+      );
+    }
+
     return ok({
       tenantId: targetTenantId,
       status: result.outcome === "changed" ? result.toStatus : result.status,

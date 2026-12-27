@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](whatsapp-meta-enable-runbook.md)
 
-<!-- i18n-source-hash: sha256:211c77dbd0a30975dde709e1fc8abdde171a87eee907dd61bf6b7a4d2708b0de -->
+<!-- i18n-source-hash: sha256:33e0e02361dbd7e69785e045ac65ba96a2817342c363538e9467c2cf6760828d -->
 
 # Pengirim WhatsApp Meta — runbook pengaktifan (Issue #1298)
 
@@ -41,6 +41,7 @@ Backfill persetujuan **sengaja tidak diotomatiskan**. Persetujuan adalah fakta M
 5. Jalankan `bun run db:migrate` (`sql/1060`), lalu deploy aplikasi web dan job bersamaan: keduanya memutuskan apakah kode sekali pakai boleh keluar, dan dengan nama apa (Issue #2254).
 6. Bisnis yang memakai nama templatenya sendiri: lakukan ini hanya setelah job menjalankan versi ini, karena dispatcher yang lebih lama mengirim nama yang dinyatakan modul. Catat dulu setiap persetujuan, lalu tetapkan namanya per WABA (`PUT /api/v1/whatsapp/meta-template-identities`). Sejak itu hanya nama itu yang berlaku di sana. Sebelum pelanggan masuk dengan kode, kirim satu kode ke nomor Anda sendiri.
 7. Setel `WHATSAPP_ENABLED=true` untuk proses web dan job `whatsapp:dispatch`. Jalankan preflight sekali lagi (murah) dan awasi pass pertama.
+8. Hanya bila sebuah modul aplikasi menginginkan berkas yang dikirim orang: lihat "Berkas yang dikirim seseorang" di [README modul](../../src/modules/whatsapp-delivery/README.id.md#berkas-yang-dikirim-seseorang-issue-2359).
 
 ## 3. Setelah dinyalakan
 
