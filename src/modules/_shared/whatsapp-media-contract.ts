@@ -70,7 +70,7 @@ export type ModuleWhatsappMediaReceiver = {
   key: string;
   description: string;
   /**
-   * Called by `bun run whatsapp:media:fetch`, outside any transaction, once a
+   * Called by the job that fetches the file, outside any transaction, once a
    * request has ended with a file or without one. Only for a tenant that has not
    * switched the module off.
    *
