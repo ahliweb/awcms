@@ -41,7 +41,12 @@ import path from "node:path";
 
 import { describe, expect, test } from "bun:test";
 
-import { stripComments } from "../scripts/lib/source-text";
+import {
+  rememberedSourceCount,
+  stripComments,
+  withRememberedSources
+} from "../scripts/lib/source-text";
+import { evaluateSensitiveReadCoverage } from "../src/modules/_shared/sensitive-read-coverage";
 
 /** The implementation this replaced, kept as the oracle and nowhere else. */
 function naiveStripComments(source: string): string {
@@ -194,3 +199,57 @@ async function* walk(dir: string): AsyncGenerator<string> {
     }
   }
 }
+
+describe("withRememberedSources: a source is stripped once per evaluation", () => {
+  const SOURCE = 'const a = "/*"; // note\nconst b = 1; /* x */\n';
+  // A copy the engine cannot recognize as the same object, only as the same text.
+  const copyOf = (text: string): string => text.split("").join("");
+
+  test("the text is the same inside the scope, the second time and outside", () => {
+    const plain = stripComments(SOURCE);
+
+    withRememberedSources(() => {
+      expect(stripComments(SOURCE)).toBe(plain);
+      expect(stripComments(copyOf(SOURCE))).toBe(plain);
+      expect(stripComments(`${SOURCE}// more`)).toBe(`${plain}       `);
+    });
+
+    expect(stripComments(SOURCE)).toBe(plain);
+  });
+
+  test("the outermost scope owns the memory, and it is gone after a failure too", () => {
+    expect(rememberedSourceCount()).toBe(0);
+
+    withRememberedSources(() => {
+      stripComments(SOURCE);
+      withRememberedSources(() => stripComments(copyOf(SOURCE)));
+      expect(rememberedSourceCount()).toBe(1);
+    });
+
+    expect(rememberedSourceCount()).toBe(0);
+    expect(() =>
+      withRememberedSources(() => {
+        stripComments(SOURCE);
+        throw new Error("evaluation failed");
+      })
+    ).toThrow("evaluation failed");
+    expect(rememberedSourceCount()).toBe(0);
+  });
+
+  test("the sensitive-read rules run inside the scope", () => {
+    const sources = [SOURCE, "export {};\n"];
+    let whenSecondIsRead = 0;
+
+    // By the time the rules reach the second source, the first is remembered.
+    Object.defineProperty(sources, 1, {
+      get: () => {
+        whenSecondIsRead = Math.max(whenSecondIsRead, rememberedSourceCount());
+        return "export {};\n";
+      }
+    });
+    evaluateSensitiveReadCoverage([], sources, ["a.ts", "b.ts"]);
+
+    expect(whenSecondIsRead).toBeGreaterThan(0);
+    expect(rememberedSourceCount()).toBe(0);
+  });
+});

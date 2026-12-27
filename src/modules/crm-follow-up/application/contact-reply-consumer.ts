@@ -196,7 +196,8 @@ export async function handleContactReplied(
       kind: "reply_received",
       sourceEventId,
       sourceSequence: row.event_sequence,
-      occurredAt: inboundAt
+      occurredAt: inboundAt,
+      producerModule: CONTACT_REPLIED_PRODUCER_MODULE
     },
     deps
   );

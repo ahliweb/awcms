@@ -49,7 +49,7 @@ const hasAside = Astro.slots.has("aside");
   ]}
   aria-labelledby={headingId}
 >
-  <form id={formId} class="admin-form admin-form-card">
+  <form method="post" id={formId} class="admin-form admin-form-card">
     <Heading id={headingId} class="admin-form-card-title">
       {title}
     </Heading>

@@ -1,11 +1,13 @@
 import type { APIRoute } from "astro";
 
+import { isCredentialShaped } from "../../../../lib/auth/presented-credential";
 import { hashSessionToken } from "../../../../lib/auth/session-token";
 import { SESSION_COOKIE_NAME } from "../../../../lib/auth/ssr-session";
 import { getDatabaseClient } from "../../../../lib/database/client";
 import { recordCounter } from "../../../../lib/observability/metrics-port";
 import {
   checkSharedRateLimit,
+  rateLimitKeyForIp,
   resolveClientIp
 } from "../../../../lib/security/rate-limit";
 import {
@@ -56,10 +58,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export const GET: APIRoute = async ({ request, url, clientAddress }) => {
   const clientIp = resolveClientIp(request, clientAddress);
-  const rate = await checkSharedRateLimit(`comments:list:${clientIp}`, {
-    maxAttempts: 120,
-    windowMs: 60 * 1000
-  });
+  const rate = await checkSharedRateLimit(
+    `comments:list:${rateLimitKeyForIp(clientIp)}`,
+    {
+      maxAttempts: 120,
+      windowMs: 60 * 1000
+    }
+  );
   if (!rate.allowed) {
     return fail(429, "RATE_LIMITED", "Too many requests.", {}, undefined, {
       "retry-after": String(rate.retryAfterSec)
@@ -127,10 +132,13 @@ export const POST: APIRoute = async ({
   locals
 }) => {
   const clientIp = resolveClientIp(request, clientAddress);
-  const rate = await checkSharedRateLimit(`comments:submit:${clientIp}`, {
-    maxAttempts: 20,
-    windowMs: RATE_LIMIT_WINDOW_MS
-  });
+  const rate = await checkSharedRateLimit(
+    `comments:submit:${rateLimitKeyForIp(clientIp)}`,
+    {
+      maxAttempts: 20,
+      windowMs: RATE_LIMIT_WINDOW_MS
+    }
+  );
   if (!rate.allowed) {
     recordCounter("comments_abuse_blocks_total", { reason: "rate_limited" });
     return fail(
@@ -190,7 +198,10 @@ export const POST: APIRoute = async ({
   const sql = getDatabaseClient();
   const now = new Date();
   const sessionToken = cookies.get(SESSION_COOKIE_NAME)?.value ?? null;
-  const tokenHash = sessionToken ? hashSessionToken(sessionToken) : null;
+  const tokenHash =
+    sessionToken && isCredentialShaped(sessionToken)
+      ? hashSessionToken(sessionToken)
+      : null;
   const userAgent = request.headers.get("user-agent");
   const correlationId = locals.correlationId;
 

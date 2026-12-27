@@ -416,7 +416,8 @@ describe("the template registry enforces purpose and the variable allow-list", (
         multilineVariables: ["text"],
         providerTemplate: { name: "x", language: "id" }
       },
-      { ...base, deliveryPolicy: "exactly_once" as "at_most_once" }
+      { ...base, deliveryPolicy: "exactly_once" as "at_most_once" },
+      { ...base, clearContentAtEnd: "yes" as unknown as boolean }
     ]) {
       expect(() => registerWhatsappTemplate(bad)).toThrow(
         WhatsappTemplateRegistrationError

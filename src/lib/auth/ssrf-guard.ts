@@ -80,7 +80,7 @@ export type SsrfFetchOptions = {
   timeoutMs: number;
   maxResponseBytes: number;
   maxRedirects?: number;
-  method?: "GET" | "POST";
+  method?: "GET" | "POST" | "DELETE";
   headers?: Record<string, string>;
   /**
    * `Uint8Array` is accepted alongside `string` (Issue #466): a Web Push body

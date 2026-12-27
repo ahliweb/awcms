@@ -37,7 +37,10 @@ import {
 } from "./harness";
 import { loadAdminScreen } from "../../src/lib/auth/admin-screen";
 import type { SsrContext } from "../../src/lib/auth/ssr-session";
-import { hashSessionToken } from "../../src/lib/auth/session-token";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../../src/lib/auth/session-token";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { appendDomainEvent } from "../../src/modules/domain-event-runtime/application/append-domain-event";
 import { dispatchDomainEventsForTenant } from "../../src/modules/domain-event-runtime/application/dispatch-domain-events";
@@ -172,7 +175,7 @@ async function seedUser(
     INSERT INTO awcms_tenant_users (tenant_id, identity_id)
     VALUES (${tenant}, ${identity[0]!.id}) RETURNING id
   `) as { id: string }[];
-  const token = `ib-${tag}-${Math.random().toString(36).slice(2)}`;
+  const token = generateSessionToken();
 
   await sql`
     INSERT INTO awcms_sessions

@@ -56,6 +56,7 @@ services:
       AUTH_COOKIE_SECURE: "false"
       AUTH_IP_HASH_SECRET: ${LT_APP_SECRET:?}
       IDEMPOTENCY_HMAC_SECRET: ${LT_IDEMPOTENCY_SECRET:?}
+      SETUP_BOOTSTRAP_TOKEN: ${LT_SETUP_TOKEN:?}
       EDGE_CACHE_MODE: ${LT_EDGE_CACHE_MODE:-off}
       # Issue #1508 (ADR-0172): processes per container; 1 is today's behaviour.
       APP_PROCESS_COUNT: ${LT_APP_PROCESS_COUNT:-1}

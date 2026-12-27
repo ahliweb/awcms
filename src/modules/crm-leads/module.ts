@@ -5,6 +5,7 @@ import type {
 } from "../_shared/module-contract";
 import {
   CONTACT_LINKS_ACTIVITY_CODE,
+  CONTACT_POINTS_ACTIVITY_CODE,
   PROFILE_LINKS_ACTIVITY_CODE,
   CONVERSIONS_ACTIVITY_CODE,
   CRM_LEADS_EVENT_TYPES,
@@ -250,6 +251,12 @@ export const crmLeadsModule = defineModule({
         "Export ONE lead's own data for the data subject's access request as JSON (masked contact points only, staff notes as metadata only; requires an enrolled MFA factor; high-risk, audited at critical)"
     },
     {
+      activityCode: CONTACT_POINTS_ACTIVITY_CODE,
+      action: "reveal",
+      description:
+        "Reveal ONE contact point of ONE lead in clear (also needs leads.read for that lead; at most 30 attempts per person in 60 minutes; high-risk, audited at warning)"
+    },
+    {
       activityCode: STAGES_ACTIVITY_CODE,
       action: "update",
       description:
@@ -431,6 +438,12 @@ export const crmLeadsModule = defineModule({
       reason: CRM_LEADS_PRIVILEGE_REASON
     },
     {
+      table: "awcms_crm_lead_contact_reveal_budgets",
+      appMay: ["SELECT", "INSERT", "UPDATE"],
+      reason:
+        "sql/1021 (Issue #2336). The attempts of one person to reveal a contact. DELETE is removed: a removed row would give the person a new hour. INSERT and UPDATE stay (one statement counts an attempt; another stamps the audited refusal; the generic erasure of a person empties both columns)."
+    },
+    {
       table: "awcms_crm_lead_source_touches",
       appMay: ["SELECT", "INSERT"],
       reason: CRM_LEADS_PRIVILEGE_REASON
@@ -499,6 +512,11 @@ export const crmLeadsModule = defineModule({
         table: "awcms_crm_leads_settings",
         reason:
           "ADR-0153 / Issue #1166. One row per tenant (primary key tenant_id), written only by a holder of `pipelines.configure`: the ceiling is the number of tenants. It holds a switch and a window length."
+      },
+      {
+        table: "awcms_crm_lead_contact_reveal_budgets",
+        reason:
+          "Issue #2336. One row per person of a tenant (primary key tenant_id, tenant_user_id) with at most 30 times in it (CHECK), replaced by the next attempt: the ceiling is the number of tenant users, not the traffic."
       },
       {
         table: "awcms_crm_pipelines",
@@ -597,14 +615,19 @@ export const crmLeadsModule = defineModule({
         "updated_by",
         "deleted_by"
       ],
-      rationale: `A pre-customer lead. Its tenant-user columns are the owner and the staff stamps. The five consent_ref* columns (Issue #1676, sql/951) hold the OPAQUE consent reference the consent authority wrote through the lead_consent_reference port, who wrote it and when; it is only a format-checked string (a phone number fits the pattern), so it is erased with the person: the application path clears it and a BEFORE trigger clears it for every writer of an anonymised row, the retention sweep included. ${LEAD_PERSON_NOTE}`,
+      rationale: `A pre-customer lead. Its tenant-user columns are the owner and the staff stamps. The five consent_ref* columns (Issue #1676, sql/951) hold the OPAQUE consent reference the consent authority wrote through the lead_consent_reference port, who wrote it and when; it is only a format-checked string (a phone number fits the pattern), so it is erased with the person: the application path clears it and a BEFORE trigger clears it for every writer of an anonymised row, the retention sweep included. The columns of the reported end of the customer relationship (Issue #2338, sql/1008) are about the lead's person, not the staff member. ${LEAD_PERSON_NOTE}`,
       redactedColumns: [
         "display_name",
         "consent_ref",
         "consent_ref_authority",
         "consent_ref_change_ref",
         "consent_ref_occurred_at",
-        "consent_ref_recorded_at"
+        "consent_ref_recorded_at",
+        "relationship_ended_at",
+        "relationship_end_recorded_at",
+        "relationship_end_change_ref",
+        "relationship_end_occurred_at",
+        "identity_erased_at"
       ]
     }),
     stamps({
@@ -614,6 +637,23 @@ export const crmLeadsModule = defineModule({
       rationale: `A lead's email, phone or platform id as ciphertext, keyed hash and masked form. The only tenant-user column is the stamp of who added it. ${LEAD_PERSON_NOTE}`,
       redactedColumns: ["value_encrypted", "value_hash", "value_masked"]
     }),
+    {
+      key: `${CRM_LEADS_MODULE_KEY}.lead_contact_reveal_budgets`,
+      tableName: "awcms_crm_lead_contact_reveal_budgets",
+      ownerModuleKey: CRM_LEADS_MODULE_KEY,
+      subjectColumns: [
+        {
+          column: "tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        }
+      ],
+      exportable: true,
+      erasure: "anonymize",
+      anonymizedColumns: ["attempted_at", "refusal_audited_at"],
+      rationale:
+        "Up to 30 times at which this STAFF MEMBER asked to reveal a lead's contact, and the time of their last audited refusal (Issue #2336). It is about their own conduct: no lead, no contact point and no value. Times older than 60 minutes are dropped when they ask again, so the last ones stay until then, also after the person has left; an erasure of the person empties both columns and keeps the row, because DELETE is not granted. The audit trail, not this table, is the record of what was revealed."
+    },
     stamps({
       key: "lead_source_touches",
       tableName: "awcms_crm_lead_source_touches",
@@ -743,11 +783,11 @@ export const crmLeadsModule = defineModule({
           "The clock is the lead's own stage_entered_at, a fact set long ago, so every lead already older than its window (12 months unconverted, 6 months lost/disqualified, 90 days since conversion for the free text of a converted lead) is due on the first pass and is anonymised at once and irreversibly. Owner decision of 2026-12-08 (the same as #1843): the operator reviews `--dry-run` per production tenant first, then enables the crontab line."
       },
       purpose:
-        "Anonymises an unconverted lead with no stage change for 12 months and a lost/disqualified lead 6 months after it closed (exactly what the data subject's erasure does: name, contact points, contact-link references, reasons, notes, extension values, milestone evidence), and erases the free text of a converted lead 90 days after it converted; a converted lead itself is never anonymised or deleted (ADR-0153 O4, Issue #1682, ADR-0189). AUTONOMOUS by the owner's decision of 6 and 8 December 2026: there is no checker. A tenant may shorten a window and never lengthen it; a legal hold on the tenant or on a crm_leads descriptor pauses the whole run.",
+        "Anonymises an unconverted lead with no stage change for 12 months and a lost/disqualified lead 6 months after it closed (exactly what the data subject's erasure does: name, contact points, contact-link references, reasons, notes, extension values, milestone evidence), and erases the free text of a converted lead 90 days after it converted. For a tenant that set a period (off by default, Issue #2338) it also erases the name and the contact points of a converted lead once that period has passed since the reported end of the customer relationship, at the earliest 30 days after the report was stored and 30 days after the period was set or shortened; a converted lead itself is never anonymised or deleted (ADR-0153 O4, Issue #1682, ADR-0189). AUTONOMOUS by the owner's decision of 6 and 8 December 2026: there is no checker. A tenant may shorten a window and never lengthen it; a legal hold on the tenant or on a crm_leads descriptor pauses the whole run.",
       recommendedSchedule:
         "Daily via cron/systemd timer. Run with --dry-run first to see how many leads are due per tenant.",
       environmentNotes:
-        "Database-only operation, no external network dependency. The work happens inside awcms_crm_lead_retention_sweep (sql/981), a narrow SECURITY DEFINER function owned by the NOLOGIN role awcms_crm_lead_retainer: awcms_worker holds EXECUTE on it and no write privilege on the lead tables (its reads are the central column grants of ADR-0187 O2), and the owner role is floored by RESTRICTIVE policies (only the rows of a lead past its window, only the erasure values, never a converted lead's own row, no UPDATE on stage_entered_at). Visits every active tenant whether the crm_leads switch is on or off. Safe to run alongside request traffic (bounded per-tenant passes, maintenance work class).",
+        "Database-only operation, no external network dependency. The work happens inside awcms_crm_lead_retention_sweep (sql/981), a narrow SECURITY DEFINER function owned by the NOLOGIN role awcms_crm_lead_retainer: awcms_worker holds EXECUTE on it and no write privilege on the lead tables (its reads are the central column grants of ADR-0187 O2), and the owner role is floored by RESTRICTIVE policies (only the rows of a lead past its window, only the erasure values, of a converted lead's own row only the name once its period is over, no UPDATE on stage_entered_at). Visits every active tenant whether the crm_leads switch is on or off. Safe to run alongside request traffic (bounded per-tenant passes, maintenance work class).",
       safeInOfflineLan: true
     }
   ],
@@ -779,7 +819,7 @@ export const crmLeadsModule = defineModule({
       deletion: {
         mode: "anonymize",
         rationale:
-          "The sweep anonymises an unconverted lead 12 months after its last stage change and a lost/disqualified lead 6 months after it closed (name, contact points, reasons, notes, extension values and the contact-link and milestone references are erased; the row, its stage and its funnel facts stay, so reported figures do not change). A converted lead is never anonymised or deleted: only its free text goes, 90 days after conversion. A tenant may shorten a window, never lengthen it."
+          "The sweep anonymises an unconverted lead 12 months after its last stage change and a lost/disqualified lead 6 months after it closed (name, contact points, reasons, notes, extension values and the contact-link and milestone references are erased; the row, its stage and its funnel facts stay, so reported figures do not change). A converted lead is never anonymised or deleted: its free text goes 90 days after conversion, and its name and contact points go only when the tenant set a period and the end of the relationship was reported (Issue #2338). A tenant may shorten a window, never lengthen it."
       },
       legalHold: {
         applicable: true,

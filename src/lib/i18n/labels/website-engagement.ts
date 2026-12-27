@@ -131,6 +131,10 @@ export function withdrawalReasonLabel(t: T, reason: string): string {
       return t("Consent withdrawn");
     case "controller_decision":
       return t("Controller decision");
+    case "consent_not_confirmed":
+      return t("Consent not confirmed in time");
+    case "erasure_request_executed":
+      return t("Erasure request carried out");
     default:
       return reason;
   }

@@ -175,7 +175,7 @@ function pretty(value: Record<string, unknown>): string {
         >
           <h2 id="module-settings-patch-heading">{t("Change some keys")}</h2>
 
-          <form id="module-settings-form" class="admin-form">
+          <form method="post" id="module-settings-form" class="admin-form">
             <p class="admin-card-hint">
               {t(
                 "This is a PATCH, not a replacement. Keys you write here are merged into the override above; keys you leave out are kept as they are."

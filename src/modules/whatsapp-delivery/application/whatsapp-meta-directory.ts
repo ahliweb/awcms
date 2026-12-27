@@ -568,8 +568,10 @@ async function settleAsSent(
         next_attempt_at = NULL, provider_name = 'whatsapp_cloud',
         provider_message_id = ${providerMessageId},
         failure_code = NULL, last_error = NULL, updated_at = now(),
-        body = CASE WHEN contains_secret THEN '' ELSE body END,
-        variables = CASE WHEN contains_secret THEN '{}'::jsonb
+        body = CASE WHEN contains_secret OR clear_content_at_end
+                        THEN '' ELSE body END,
+        variables = CASE WHEN contains_secret OR clear_content_at_end
+                        THEN '{}'::jsonb
                          ELSE variables END
     WHERE tenant_id = ${tenantId} AND id = ${target.id}
   `;

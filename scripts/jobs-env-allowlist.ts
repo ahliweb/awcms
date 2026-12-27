@@ -1547,6 +1547,33 @@ export const READER_FILE_EXCUSES: readonly {
 ];
 
 /**
+ * The only file that runs a module's `subjectData[].eraser` (Issue #2341).
+ */
+export const SUBJECT_ERASER_RUNNER =
+  "src/modules/data-lifecycle/application/subject-data-executor.ts";
+
+/**
+ * Imports that a module descriptor makes only inside an `eraser`. Every job
+ * loads every descriptor, but only a job that also reaches
+ * {@link SUBJECT_ERASER_RUNNER} can run one, so for any other job the reach
+ * test does not follow this edge. The same file reached another way still
+ * counts. The test proves both halves: the runner is the only caller, and the
+ * descriptor names the file nowhere but in its erasers.
+ */
+export const SUBJECT_ERASER_EDGES: readonly {
+  from: string;
+  to: string;
+  reason: string;
+}[] = [
+  {
+    from: "src/modules/whatsapp-delivery/module.ts",
+    to: "src/modules/whatsapp-delivery/application/whatsapp-recipient-erasure.ts",
+    reason:
+      "finds a person's rows by the keyed hash of their number; an approved data-subject request runs it in the web process"
+  }
+];
+
+/**
  * `import(...)` sites the tracer cannot follow. The reach test fails on any
  * other, so a new computed import cannot quietly hide a reader from the graph.
  *
@@ -1716,6 +1743,11 @@ export const WEB_ONLY: readonly { name: string; reason: string }[] = [
     name: "SETUP_DATABASE_URL",
     reason:
       "the awcms_setup bootstrap connection, used by POST /api/v1/setup/initialize only; handing it to cron jobs would defeat the role split"
+  },
+  {
+    name: "SETUP_BOOTSTRAP_TOKEN",
+    reason:
+      "a secret: the operator's token for the first setup, read only by POST /api/v1/setup/initialize; no job runs setup"
   },
   {
     name: "SETUP_RATE_LIMIT_MAX",

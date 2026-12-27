@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0172-more-than-one-application-process-per-node-is-supervised-inside-the-image-behind-an-opt-in-count-and-is-gated-on-the-state-that-assumes-one-process.md)
 
-<!-- i18n-source-hash: sha256:751cd37c116ee27589e974d80a86195288adc8d8dd890abb47c830c21ae4316c -->
+<!-- i18n-source-hash: sha256:494574b08a48720216203c90f31940bfb7b54b5c7b945fdc78304a3a0f432291 -->
 
 # ADR-0172 — Lebih dari satu proses aplikasi per node disupervisi di dalam image dengan jumlah opt-in, dan digerbangi oleh state yang mengandaikan satu proses
 
@@ -133,3 +133,15 @@ Pemilik menyetujui setiap rekomendasi di "Pertanyaan terbuka". Bagian Keputusan 
 7. **Q7, jumlah bawaan:** nilai produksi yang direkomendasikan tetap 1 proses sampai baseline mirip-produksi (#1281) ada.
 
 Diterimanya ADR tidak mengangkat gerbang apa pun: jumlah baru boleh melebihi 1 di mana pun setelah Keputusan 3 dan rencana pengukuran lulus. Implementasi dipecah menjadi issue di bawah #1454.
+
+## Adendum 26 Desember 2026: timeout sambungan dan drain pada satu proses
+
+Keputusan 1 menyatakan jumlah bawaan 1 tidak mengubah apa pun. Dua hal kini berlaku untuk setiap proses yang melayani, termasuk boot satu proses:
+
+1. `headersTimeout`, `requestTimeout` dan `keepAliveTimeout` dipasang pada server dari `APP_HEADERS_TIMEOUT_MS`, `APP_REQUEST_TIMEOUT_MS` dan `APP_KEEP_ALIVE_TIMEOUT_MS`, dengan `connectionsCheckingInterval` 1 detik. Terukur pada Bun 1.4.5: ketiganya berlaku, tetapi dua yang pertama hanya pada setiap pemeriksaan; Bun juga menutup sendiri header request yang belum lengkap pada sekitar 12 detik, sehingga itulah batas atas timeout header yang diterima.
+2. Drain Keputusan 3.4 juga dipasang pada jumlah 1. Penghentian kini menunggu request yang sedang berjalan, paling lama `APP_SHUTDOWN_TIMEOUT_MS`, bukan memutusnya.
+
+3. Drain mengumumkan dirinya sebelum menutup listener. Event stream berakhir dengan `stream-expired`, seperti pada batas umurnya, sehingga layar yang terbuka tidak menahan penghentian sampai batas waktu; kliennya menyambung ulang.
+4. Entry server dan aplikasi adalah dua bundle. Karena itu pengumuman dan penutup pool dibagi lewat `globalThis` dengan kunci `Symbol.for`; sebelumnya drain hanya menutup pool milik salinan entry sendiri, yang tidak membuka satu pun.
+
+Supervisor tetap tidak dimuat pada jumlah 1.

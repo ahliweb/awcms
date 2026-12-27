@@ -37,9 +37,11 @@ import {
 import { channelAccountPortAdapter } from "../src/modules/channel-accounts/application/channel-account-port-adapter";
 import { channelSenderCredentialAdapter } from "../src/modules/channel-accounts/application/channel-sender-credential-adapter";
 import { snapshotSecretDecryptCounts } from "../src/modules/channel-accounts/application/secret-store";
+import { dispatchWhatsappAttachments } from "../src/modules/whatsapp-delivery/application/whatsapp-attachment-run";
 import {
   dispatchWhatsappQueue,
-  recordWhatsappDispatchFailure
+  recordWhatsappDispatchFailure,
+  type DispatchWhatsappQueueResult
 } from "../src/modules/whatsapp-delivery/application/whatsapp-dispatch";
 
 const MAX_PASSES_PER_TENANT = 20;
@@ -72,6 +74,30 @@ async function main() {
     let totalHeld = 0;
     let failedTenants = 0;
 
+    const addToTotals = (result: DispatchWhatsappQueueResult) => {
+      totalClaimed += result.claimed;
+      totalSent += result.sent;
+      totalRetried += result.retried;
+      totalFailed += result.failed;
+      totalExpired += result.expired;
+      totalCancelled += result.cancelled;
+      totalSuppressed += result.recipientsSuppressed;
+      totalHeld += result.held;
+    };
+    const reportTenantFailure = async (tenantId: string, error: unknown) => {
+      failedTenants += 1;
+      logScriptFailure("whatsapp:dispatch tenant pass FAILED", error);
+
+      try {
+        await recordWhatsappDispatchFailure(sql, tenantId, "dispatch_error");
+      } catch (recordError) {
+        logScriptFailure(
+          "whatsapp:dispatch could not record the failure event",
+          recordError
+        );
+      }
+    };
+
     for (const tenant of tenants) {
       try {
         for (let pass = 0; pass < MAX_PASSES_PER_TENANT; pass += 1) {
@@ -81,33 +107,29 @@ async function main() {
             credentials: channelSenderCredentialAdapter
           });
 
-          totalClaimed += result.claimed;
-          totalSent += result.sent;
-          totalRetried += result.retried;
-          totalFailed += result.failed;
-          totalExpired += result.expired;
-          totalCancelled += result.cancelled;
-          totalSuppressed += result.recipientsSuppressed;
-          totalHeld += result.held;
+          addToTotals(result);
 
           if (result.claimed === 0) {
             break;
           }
         }
       } catch (error) {
-        failedTenants += 1;
-        logScriptFailure("whatsapp:dispatch tenant pass FAILED", error);
-
-        try {
-          await recordWhatsappDispatchFailure(sql, tenant.id, "dispatch_error");
-        } catch (recordError) {
-          logScriptFailure(
-            "whatsapp:dispatch could not record the failure event",
-            recordError
-          );
-        }
+        await reportTenantFailure(tenant.id, error);
       }
     }
+
+    // Messages with a file, after the texts of every tenant (Issue #2342).
+    await dispatchWhatsappAttachments(
+      sql,
+      tenants.map((tenant) => tenant.id),
+      {
+        correlationId,
+        senders: channelAccountPortAdapter,
+        credentials: channelSenderCredentialAdapter,
+        onResult: addToTotals,
+        onTenantError: reportTenantFailure
+      }
+    );
 
     // Issue #1412: after draining, what is LEFT is the outage signal — the
     // oldest overdue row and any expired claim lease, as gauges on the

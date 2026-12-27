@@ -178,6 +178,34 @@ describe("traceImports", () => {
     ]);
   });
 
+  test("a skipped edge drops its target only while no other file imports it (#2341)", () => {
+    const skipEdges = [{ from: "src/module.ts", to: "src/eraser.ts" }];
+    const files = {
+      "scripts/job.ts": 'import "../src/module";\nimport "../src/send";',
+      "src/module.ts": 'export const erase = () => import("./eraser");',
+      "src/eraser.ts": 'import "./keys";',
+      "src/keys.ts": "export const keys = 1;",
+      "src/send.ts": "export const send = 1;"
+    };
+
+    expect(
+      traceImports("scripts/job.ts", fixture(files), { skipEdges }).files
+    ).toEqual(["scripts/job.ts", "src/module.ts", "src/send.ts"]);
+    expect(
+      traceImports(
+        "scripts/job.ts",
+        fixture({ ...files, "src/send.ts": 'import "./eraser";' }),
+        { skipEdges }
+      ).files
+    ).toEqual([
+      "scripts/job.ts",
+      "src/eraser.ts",
+      "src/keys.ts",
+      "src/module.ts",
+      "src/send.ts"
+    ]);
+  });
+
   test("reports a reachable file type it cannot read instead of assuming it is harmless", () => {
     const root = fixture({
       "scripts/job.ts":

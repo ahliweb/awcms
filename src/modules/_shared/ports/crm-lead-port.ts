@@ -8,11 +8,13 @@
  * a downstream product, and an adapter depends on THIS type, never on
  * `crm_leads`' `application/` or `domain/` code.
  *
- * ## Opaque ids only (ADR-0153 L6)
+ * ## Opaque ids only, with ONE exception (ADR-0153 L6)
  *
  * The port carries ids, stage categories, source kinds and opaque references.
- * It returns no name, no contact value and no note: a caller that needs them
- * reads the lead through the HTTP surface under its own permission.
+ * It returns no name and no note: a caller that needs them reads the lead
+ * through the HTTP surface under its own permission. The one method that
+ * answers a contact value is `resolveContactDestination` (1.3.0, Issue #2336);
+ * its text says what the caller owes for it.
  *
  * `externalCustomerRef` and `evidenceRef` are stored in clear and carried in
  * events and audit rows: they MUST be opaque ids (a customer number, an invoice
@@ -46,6 +48,12 @@ export type CrmLeadState = {
   firstSourceKind: string | null;
   firstTouchId: string | null;
   externalCustomerRef: string | null;
+  /**
+   * When the retention sweep erased the name and the contact points of this
+   * converted lead (1.5.0, Issue #2338), else `null`. The lead stays `open`.
+   * `null` again once the relationship is reported active, or on anonymisation.
+   */
+  identityErasedAt: Date | null;
   version: number;
 };
 
@@ -89,6 +97,70 @@ export type CrmLeadReversalOutcome =
   | {
       outcome:
         "not_found" | "already_reversed" | "evidence_reused" | "input_invalid";
+    };
+
+export type CrmLeadRelationshipEndRequest = {
+  /** The live conversion the relationship began with. */
+  conversionId: string;
+  /** When it ended; `null` = it is active (again). Never in the future. */
+  endedAt: Date | null;
+  /** The replay key of this report. `A-Za-z0-9._:-`, at most 128 characters. */
+  changeRef: string;
+  /** When the change happened at the authority: the order of the reports. */
+  occurredAt: Date;
+};
+
+export type CrmLeadRelationshipEndOutcome =
+  | {
+      /** `unchanged`: the same end as stored; only the replay key and the order moved. */
+      outcome: "recorded" | "unchanged";
+      leadId: string;
+    }
+  | {
+      outcome:
+        | "replayed"
+        /** The stored replay key, with other content. */
+        | "change_ref_reused"
+        /** Not later than the last report. */
+        | "stale"
+        | "not_found"
+        | "conversion_reversed"
+        /** The lead was anonymised. */
+        | "not_open"
+        | "module_disabled"
+        | "input_invalid";
+    };
+
+export type CrmLeadContactDestinationRequest = {
+  leadId: string;
+  /** A platform id is not a destination: its platform's own module sends. */
+  kind: "email" | "phone";
+  /** Needed when the lead has several live contact points of this kind. */
+  contactPointId?: string;
+};
+
+export type CrmLeadContactDestination =
+  | {
+      outcome: "resolved";
+      contactPointId: string;
+      kind: "email" | "phone";
+      /** The address or number in clear. PERSONAL DATA: see the method's text. */
+      value: string;
+    }
+  | {
+      /** Several live ones and no choice named. Ids only, newest first. */
+      outcome: "ambiguous";
+      contactPointIds: string[];
+    }
+  | {
+      outcome:
+        | "not_found"
+        /** Merged (send to the survivor) or anonymised. */
+        | "not_open"
+        | "no_contact"
+        | "input_invalid"
+        | "keys_unavailable"
+        | "undecryptable";
     };
 
 export interface CrmLeadPort {
@@ -147,6 +219,73 @@ export interface CrmLeadPort {
     next: { channelAccountId: string; contactRef: string } | null;
   }>;
 
+  /**
+   * Of the given lead ids, those whose person is GONE from `crm_leads` (Issue
+   * #2337, port 1.4.0): the lead is anonymized, or no lead with that id exists
+   * in this tenant. READ-ONLY, ids only, no access check.
+   *
+   * For a module that keeps its own text about a lead and must drop it when the
+   * lead's data is erased: an anonymization publishes no event, so ask on a
+   * schedule. A soft-deleted lead is NOT in the answer, because it can be
+   * restored. An id that is not a UUID is ignored. Order is not promised.
+   */
+  listErasedLeadIds(
+    tx: Bun.SQL,
+    tenantId: string,
+    leadIds: readonly string[]
+  ): Promise<string[]>;
+
+  /**
+   * Where a message to this lead goes (Issue #2336, ADR-0153 addendum of 26
+   * December 2026, port 1.3.0): the contact value in clear, for a PRODUCT
+   * module that is about to send. The only answer of this port that carries
+   * personal data.
+   *
+   * Only an adapter built with the key ring answers a value
+   * (`crm-lead-contact-port-adapter.ts`, for the composition root of a route;
+   * the files that may import it are a reviewed list). Any other adapter
+   * answers `keys_unavailable`. It works for the request role only: the
+   * background role has no right on these tables, so resolve while the request
+   * runs and not in a job.
+   *
+   * ## The answer holds until your transaction ends
+   *
+   * The lead is locked `FOR SHARE`, so an anonymisation, a merge or a changed
+   * contact point waits for your commit. Therefore:
+   *
+   * - commit BEFORE you send; never hold this lock over network I/O;
+   * - call it before anything else in the transaction that locks `crm_leads`
+   *   rows (the module's own writes lock the lead `FOR UPDATE`). A deadlock is
+   *   still possible with other callers; SQLSTATE 40P01 is safe to retry.
+   *
+   * ## What the caller owes
+   *
+   * - **Authorize and audit.** The port does neither. Decide your actor's
+   *   permission first, and record the send with the lead id and the contact
+   *   point id, never the value.
+   * - **Consent.** A contact point is not permission to write to somebody
+   *   (ADR-0153 L11). Ask the channel's own consent ledger.
+   * - **Never** put the value in an event, an audit row, a log, an idempotency
+   *   record or a URL.
+   * - **If you STORE it** (a send queue): encrypted under your own keys, with
+   *   your own subject-data and retention descriptors, with `leadId` and
+   *   `contactPointId` beside it so that it can be found again. The
+   *   anonymisation of the lead cannot reach a copy it does not know, and it
+   *   publishes no event today: ask `readLeadState` before each send and for
+   *   what still waits, and erase the copy when the status is `anonymized`.
+   *
+   * A converted lead is answered like any open one: its person can still be
+   * written to. A merged one is `not_open`: ask for the survivor.
+   *
+   * With several live contact points of the kind and no `contactPointId` the
+   * answer is `ambiguous`: which number to write to is the caller's decision.
+   */
+  resolveContactDestination(
+    tx: Bun.SQL,
+    tenantId: string,
+    request: CrmLeadContactDestinationRequest
+  ): Promise<CrmLeadContactDestination>;
+
   confirmConversion(
     tx: Bun.SQL,
     tenantId: string,
@@ -162,4 +301,34 @@ export interface CrmLeadPort {
     request: CrmLeadReversalRequest,
     correlationId?: string | null
   ): Promise<CrmLeadReversalOutcome>;
+
+  /**
+   * Report that the customer relationship behind a conversion ENDED, or is
+   * active again (Issue #2338, ADR-0189 amendment of 26 December 2026, port
+   * 1.5.0). For the module that owns the relationship: `crm_leads` cannot know.
+   *
+   * It is what starts the retention period of the lead's NAME and CONTACT
+   * POINTS, for a tenant that set one. Without a report nothing is ever erased.
+   * An erasure cannot be undone, so nothing happens for 30 days after a report
+   * is stored; a correction within that time prevents it. `endedAt: null` is
+   * therefore stored with the module switched off too: the sweep runs then.
+   * After a restore from a backup, report again what changed since; the operator
+   * places a legal hold until that is done.
+   *
+   * What the caller owes: authorize the actor against
+   * `crm_leads.conversions.approve`, or pass `null` when no person decided it
+   * (your own rule did). The change is audited HERE, with ids and dates only, so
+   * `changeRef` must be an opaque id.
+   *
+   * It works on a connection of the request role only. A job or an event
+   * consumer that runs as `awcms_worker` cannot call it: that role cannot write
+   * a lead.
+   */
+  recordRelationshipEnd(
+    tx: Bun.SQL,
+    tenantId: string,
+    actorTenantUserId: string | null,
+    request: CrmLeadRelationshipEndRequest,
+    correlationId?: string | null
+  ): Promise<CrmLeadRelationshipEndOutcome>;
 }

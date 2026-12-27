@@ -42,7 +42,9 @@ export const GET = defineTenantRoute({
         accountKinds: Object.entries(row.kinds).map(([kind, rule]) => ({
           kind,
           container: rule.container === true,
-          parentKind: rule.parentKind ?? null
+          parentKind: rule.parentKind ?? null,
+          // Refused for this kind whatever the provider's cell reads.
+          deniedCapabilities: [...(rule.denied ?? [])]
         })),
         capabilityCells: { ...row.cells }
       }))

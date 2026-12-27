@@ -867,6 +867,7 @@ export async function scopedStageCounts(
     ownerTenantUserId: filter.ownerTenantUserId,
     unassigned: filter.unassigned,
     sourceKind: filter.sourceKind,
+    name: filter.name,
     pipelineIds: covered
   });
 }

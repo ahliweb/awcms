@@ -12,6 +12,7 @@ import { listModules } from "./modules";
 import { warmPasskeyCapabilities } from "./modules/identity-access/application/passkey-warmup";
 import { installSocialChannelOAuthAdaptersFromEnv } from "./modules/social-publishing/infrastructure/social-oauth-adapters";
 import { refuseUnauthenticatedApiBody } from "./lib/auth/api-body-authentication";
+import { runWithCredentialSource } from "./lib/auth/presented-credential";
 import { resolveSsrContext } from "./lib/auth/ssr-session";
 import { getDatabaseClient } from "./lib/database/client";
 import { annotateEdgeCache } from "./lib/edge-cache/runtime";
@@ -39,6 +40,11 @@ import {
   documentKindForContentType
 } from "./lib/security/security-headers";
 import { resolvePublicFormChallengeCspOrigins } from "./lib/security/public-form-challenge";
+import {
+  checkRateLimit,
+  rateLimitKeyForIp,
+  resolveClientIp
+} from "./lib/security/rate-limit";
 import { answerPasswordHashBusy } from "./lib/auth/password-hash-gate";
 import { isTurnstileRequired } from "./lib/security/turnstile";
 import { resolveCorrelationIdValue } from "./lib/logging/correlation-id";
@@ -98,6 +104,7 @@ function applyResponseHeaders(
 
   for (const [name, value] of buildSecurityHeaders({
     isProduction: process.env.APP_ENV === "production",
+    pathname,
     // Issue #1798 — an XML document (sitemap, feed) gets the XML policy so the
     // browser's XML viewer can draw; HTML and JSON keep the page policy.
     documentKind: documentKindForContentType(
@@ -479,6 +486,16 @@ const handleRequest: MiddlewareHandler = async (context, nextHandler) => {
     return context.redirect("/login");
   }
 
+  if (ssrContext instanceof Response) {
+    // The browser tries again by itself, as `Retry-After` asks.
+    ssrContext.headers.set(
+      "Refresh",
+      ssrContext.headers.get("Retry-After") ?? "1"
+    );
+
+    return finalize(ssrContext);
+  }
+
   context.locals.ssrContext = ssrContext;
 
   /**
@@ -520,9 +537,22 @@ export const onRequest = defineMiddleware((context, next) => {
     // #1642 — an automatic request (`x-awcms-background: 1`, set by the admin
     // polling clients) is checked for liveness but does not slide the
     // session's inactivity clock.
-    async () =>
-      (isBackgroundRequest(context.request)
-        ? await withoutSessionActivity(() => handleRequest(context, next))
-        : await handleRequest(context, next)) as Response
+    //
+    // The credential scope counts failed credentials per source, for every path
+    // that reads one (`lib/auth/presented-credential.ts`).
+    () =>
+      runWithCredentialSource(
+        {
+          key: () =>
+            rateLimitKeyForIp(
+              resolveClientIp(context.request, context.clientAddress)
+            ),
+          count: checkRateLimit
+        },
+        async () =>
+          (isBackgroundRequest(context.request)
+            ? await withoutSessionActivity(() => handleRequest(context, next))
+            : await handleRequest(context, next)) as Response
+      )
   );
 });

@@ -358,7 +358,7 @@ const hasFilter = typeFilter !== undefined;
         {t("Edit term")}
       </h2>
 
-      <form class="admin-form" id="term-edit-form">
+      <form method="post" class="admin-form" id="term-edit-form">
         <input type="hidden" id="edit-term-id" value={editingTerm.id} />
 
         <div class="admin-form-row">
@@ -444,7 +444,7 @@ const hasFilter = typeFilter !== undefined;
         {t("Create a term")}
       </h2>
 
-      <form class="admin-form" id="term-create-form">
+      <form method="post" class="admin-form" id="term-create-form">
         <div class="admin-form-row">
           <label for="create-taxonomy-type">{t("Type")}</label>
           <select id="create-taxonomy-type" name="taxonomyType" required>

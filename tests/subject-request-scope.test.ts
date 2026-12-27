@@ -27,7 +27,8 @@ import { describe, expect, test } from "bun:test";
 import { listModules } from "../src/modules";
 import {
   buildSubjectPlan,
-  erasureTargets
+  erasureTargets,
+  erasureWrites
 } from "../src/modules/data-lifecycle/domain/subject-data-plan";
 import { collectSubjectDataDescriptors } from "../src/modules/data-lifecycle/domain/subject-data-registry";
 import {
@@ -117,6 +118,7 @@ const ACCOUNT_CLASS_TARGETS = [
 const FULL_TARGETS = [
   "channel_accounts.assignments|hard_delete|tenant_user_id",
   "comments.comments|anonymize|author_user_id",
+  "crm_leads.lead_contact_reveal_budgets|anonymize|tenant_user_id",
   "form_drafts.form_drafts|hard_delete|created_by",
   "identity_access.external_identities|hard_delete|identity_id",
   "identity_access.identities|anonymize|id",
@@ -325,13 +327,29 @@ describe("the checker's preview", () => {
           row.erasure
         ])
       ).toEqual(
-        erasureTargets(plan).map((entry) => [
+        erasureWrites(plan).map((entry) => [
           entry.key,
           entry.tableName,
           entry.erasure
         ])
       );
     }
+  });
+
+  test("names the tables a module's own eraser writes, once each (#2341)", () => {
+    const of = (scope: "full" | "account_class") =>
+      erasurePreviewForScope(ALL, scope)
+        .map((row) => row.key)
+        .filter((key) => key.startsWith("whatsapp_delivery."));
+
+    expect(of("full")).toEqual([
+      "whatsapp_delivery.whatsapp_consents",
+      "whatsapp_delivery.whatsapp_delivery_attempts",
+      "whatsapp_delivery.whatsapp_messages",
+      "whatsapp_delivery.whatsapp_service_windows",
+      "whatsapp_delivery.whatsapp_suppressions"
+    ]);
+    expect(of("account_class")).toEqual([]);
   });
 
   test("an account_class preview names the identity tables and none of another module's", () => {

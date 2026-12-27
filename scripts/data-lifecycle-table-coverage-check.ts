@@ -216,6 +216,11 @@ export const BOUNDED_BY_DESIGN: readonly {
       "ADR-0148 / Issue #1140. A unique key per (account, capability) and a closed list of nine capabilities, so at most nine rows per account, upserted by an administrator and never appended."
   },
   {
+    table: "awcms_channel_webhook_subscription_accounts",
+    reason:
+      "ADR-0148 / Issue #2332. The primary key is (tenant, account), so at most one row per registered account, and the row is deleted when the account or its subscription ends."
+  },
+  {
     table: "awcms_channel_webhook_subscriptions",
     reason:
       "ADR-0148 / Issue #1140. Written only by an authorised administrator or a connector for an account the tenant registered; a revoked subscription is a status change on the same row. The ceiling is the number of accounts times the few callback modes a provider offers."

@@ -38,6 +38,7 @@ import {
   type SourceKind,
   type StageCategory
 } from "../domain/crm-leads-constants";
+import { leadNameSearch } from "../domain/crm-leads-validation";
 import {
   fetchLeadHistory,
   fetchLeadView,
@@ -139,6 +140,8 @@ export type LeadListFilters = {
   category?: string | null;
   owner?: string | null;
   source?: string | null;
+  /** Part of a name (Issue #2339): the page's search box. */
+  name?: string | null;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -283,6 +286,8 @@ export async function loadLeadList(input: {
   // Issue #1673: both are decided in SQL, not over the rows loaded.
   const unassigned = filters.owner === "unassigned";
   const sourceKind = sourceKindOrNull(filters.source);
+  // Issue #2339: a text that cannot be searched for is no filter, as above.
+  const name = leadNameSearch(filters.name ?? "");
   // A confined viewer lists the covered pipelines' leads only, in the page
   // query itself (ADR-0181 section 5); a tenant-wide viewer has no predicate.
   const pipelineIds = await screenCoveredPipelineIds(
@@ -312,6 +317,7 @@ export async function loadLeadList(input: {
       ownerTenantUserId,
       unassigned,
       sourceKind,
+      name,
       includeDeleted: false,
       openOnly: true,
       pipelineIds: listCover,
@@ -353,7 +359,7 @@ export async function loadLeadList(input: {
     stageCounts: await scopedStageCounts(
       leadScopeActorFor(context),
       CRM_LEADS_GUARDS.readLeads,
-      { pipelineId, ownerTenantUserId, unassigned, sourceKind }
+      { pipelineId, ownerTenantUserId, unassigned, sourceKind, name }
     )
   };
 }

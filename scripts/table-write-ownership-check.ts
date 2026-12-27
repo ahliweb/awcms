@@ -349,6 +349,7 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "awcms_crm_lead_notes",
       "awcms_crm_lead_transitions",
       "awcms_crm_leads",
+      "awcms_crm_leads_settings",
       "awcms_crm_pipeline_revisions",
       "awcms_crm_pipeline_stages",
       "awcms_crm_pipelines"
@@ -361,7 +362,8 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "triggers suspended only while seeding (`session_replication_role`, " +
       "superuser-only and restored before the role switch), and proves as the " +
       "owner role and as `awcms_worker` that sql/981 anonymises exactly the due " +
-      "leads and erases only the free text of a converted one. The same table " +
+      "leads and erases only the free text of a converted one, or its name and " +
+      "contacts when the tenant set a period (Issue #2338). The same table " +
       "names also appear in the pinned BODY of the sweep function (a string the " +
       "scanner reads as SQL). Nothing it writes is ever committed, so it is a " +
       "behavioural probe, not a second writer of these tables."
@@ -583,6 +585,21 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "the forbidden writes (secrets, provider connections, accounts, audit " +
       "rows). Nothing is ever committed: a behavioural probe of the role's row " +
       "policies and transition trigger, not a second writer."
+  ),
+  ...toolingProbe(
+    "scripts/lib/channel-reply-role-probe.ts",
+    [
+      "awcms_tenants",
+      "awcms_channel_secrets",
+      "awcms_channel_provider_connections",
+      "awcms_channel_accounts",
+      "awcms_channel_account_capabilities"
+    ],
+    "`scripts/lib/channel-reply-role-probe.ts` (used by `security:readiness`, " +
+      "sql/1005, Issue #2333) seeds two throwaway tenants with canary tokens " +
+      "INSIDE one transaction it ALWAYS rolls back, assumes " +
+      "`awcms_channel_reply` and requires that exactly one token is visible. " +
+      "Nothing is ever committed: a behavioural probe, not a second writer."
   ),
   ...toolingProbe(
     "scripts/lib/media-visibility-guards.ts",

@@ -73,6 +73,7 @@ import {
   resolveProcurementIdentifierHashRingUnchecked
 } from "../src/modules/procurement/domain/procurement-identifier-protection";
 import { readPayrollAddendumFromEnv } from "../src/modules/_shared/payroll-dpia-addendum-gate";
+import { describeSetupBootstrapTokenProblem } from "../src/modules/tenant-admin/domain/setup-bootstrap-token";
 import { checkPayrollAddendumArtifact } from "./lib/payroll-addendum-artifact";
 import { resolveTelegramEngagementRing } from "../src/modules/telegram-engagement/domain/telegram-engagement-config";
 import { parseFcmCredentialsBase64 } from "../src/modules/push-delivery/domain/fcm-credentials";
@@ -1037,6 +1038,20 @@ export function collectEnvWarnings(env: EnvBag): string[] {
     }
   }
 
+  // The first setup of a production deployment is refused without this token.
+  // This command cannot tell whether setup has already run (it opens no
+  // database connection), and an installation that has run it no longer needs
+  // the token: a warning, never an error.
+  const setupTokenProblem = describeSetupBootstrapTokenProblem(
+    env.SETUP_BOOTSTRAP_TOKEN
+  );
+
+  if (env.APP_ENV === "production" && setupTokenProblem !== null) {
+    warnings.push(
+      `SETUP_BOOTSTRAP_TOKEN is ${setupTokenProblem}: POST /api/v1/setup/initialize is refused in production until it holds at least 32 characters (openssl rand -hex 32). Ignore this when setup has already run.`
+    );
+  }
+
   const v1Notice = mailketingV1DeprecationNotice(env as NodeJS.ProcessEnv);
 
   if (v1Notice !== null) {
@@ -1218,6 +1233,16 @@ export function validateEnv(
         "AWCMS_SYNC_HMAC_SECRET wajib berisi secret nyata saat AWCMS_SYNC_ENABLED=true."
       );
     }
+  }
+
+  // The purge token is the only proof of who may purge the edge cache (the VCL
+  // address list cannot tell callers behind a proxy apart), and the VCL limits
+  // no attempts, so a short one is refused. The value is never echoed.
+  const purgeToken = (env.EDGE_CACHE_PURGE_TOKEN ?? "").trim();
+  if (purgeToken !== "" && purgeToken.length < 32) {
+    problems.push(
+      "EDGE_CACHE_PURGE_TOKEN must be at least 32 random characters (for example `openssl rand -hex 32`), on the app and on the cache."
+    );
   }
 
   // Cocokkan arah runtime, bukan kebalikannya. `auth/login.ts`,

@@ -147,7 +147,10 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // only for a tenant-owned Meta Cloud API sender. No signature changed.
     // `1.4.0` (Issue #2324) ADDS the refusal `TEXT_TOO_LONG`: a value over its
     // limit used to be cut without a word. No signature changed.
-    whatsapp_delivery: "1.4.0",
+    // `1.5.0` (Issue #2341) ADDS the method `eraseRecipient`. No signature changed.
+    // `1.6.0` (Issue #2342) ADDS the optional input `attachment` and the
+    // refusals `ATTACHMENT_INVALID` and `ATTACHMENT_NOT_SUPPORTED`.
+    whatsapp_delivery: "1.6.0",
     // channel_account is provided by the base `channel_accounts` module (Issue
     // #1141, ADR-0148 capability C1) and consumed, optionally, by
     // `whatsapp_delivery`. `1.0.0` was the first assigned number. `1.1.0` ADDS
@@ -175,8 +178,12 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // interfaces, no signature changed. `1.6.0` (Issue #2323) ADDS the exported
     // `ChannelWebhookTokenPort` (is the token of a Meta webhook good, asked
     // before a large body is read). Additive: a new interface, no signature
-    // changed.
-    channel_account: "1.6.0",
+    // changed. `1.7.0` (Issue #2333) ADDS the exported
+    // `ChannelReplyCredentialPort` (the access token of an account that may
+    // reply, for the role `awcms_channel_reply`). Additive. `1.8.0` (Issue
+    // #2332) ADDS the exported `ChannelAppWebhookPort` (webhooks signed with the
+    // secret of a provider app: Facebook Page, Instagram, TikTok). Additive.
+    channel_account: "1.8.0",
     // social_publishing is provided by the base `social_publishing` module
     // (Issue #1145, ADR-0157), port `_shared/ports/social-publishing-port.ts`,
     // which `blog_content` already consumed (optional) while the provider was a
@@ -198,7 +205,15 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // 1.2.0 (Issue #1485 O2, ADR-0187 slice S3) ADDS `listActiveContactLinks`
     // (one read-only keyset page of the active links), so the consent sweep of
     // `crm_follow_up` reads no lead table itself.
-    crm_lead: "1.2.0",
+    // 1.3.0 (Issue #2336, ADR-0153 addendum of 26 December 2026) ADDS
+    // `resolveContactDestination`: the one answer of this port that carries a
+    // contact value, for a product module that sends a message.
+    // 1.4.0 (Issue #2337, ADR-0159 addendum of 26 December 2026) ADDS
+    // `listErasedLeadIds` (read-only, ids only), so that `crm_follow_up` can
+    // empty its own free text about a lead whose data was erased.
+    // 1.5.0 (Issue #2338, ADR-0189 amendment of 26 December 2026) ADDS
+    // `recordRelationshipEnd` and `identityErasedAt` in the lead state.
+    crm_lead: "1.5.0",
     // lead_consent_reference is provided by the base `crm_leads` module (Issue
     // #1676, ADR-0153 N3, owner decision of 6 December 2026), port
     // `_shared/ports/lead-consent-reference-port.ts`: the consent authority
@@ -214,14 +229,17 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // EVENT (it is a System module, ADR-0013), so no module consumes it
     // directly yet. First assigned number. 1.1.0 (Issue #1485 O2, ADR-0187
     // slice S3) ADDS the request kinds `consent_withdrawn` and `sender_blocked`
-    // (additive: a caller that sends `reply_received` is unchanged).
-    crm_follow_up_stop: "1.1.0",
+    // (additive: a caller that sends `reply_received` is unchanged). 1.2.0
+    // (Issue #2325) ADDS the optional `producerModule`, which the audit row of
+    // the stop names as its source.
+    crm_follow_up_stop: "1.2.0",
     // consent_state is provided by `telegram_engagement` (Issue #1485 O2, ADR-0187
     // slice S3, audit of #1904 MEDIUM-A), port `_shared/ports/consent-state-port.ts`:
     // the CURRENT opt-out state of a contact, read from the consent ledger (never
     // the event log). Consumed by `crm_follow_up`'s hold and stop predicate, in SQL
     // (`awcms_telegram_engagement_contact_opted_out`, sql/972). First assigned
-    // number.
+    // number. The same SQL signature is what another module registers for its
+    // own ledger (Issue #2325, sql/1020); that needs no second provider.
     consent_state: "1.0.0",
     // profile_entity_link is provided by `profile_identity` (Issue #1678,
     // ADR-0153 section 5 and N2, owner decision O6), port
@@ -235,6 +253,11 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // a tenant (not deleted, not revoked), a boolean out. Consumed by
     // `crm_leads`' intake-rule writer. First assigned number.
     website_source: "1.0.0",
+    // website_submission is provided by `website_engagement` (Issue #2340), port
+    // `_shared/ports/website-submission-port.ts`: withdraw one submission without
+    // a person, and the ids of the submissions that carry one of a contact's
+    // values. No consumer in this repository. First assigned number.
+    website_submission: "1.0.0",
     // telegram_bot_source is provided by `telegram_engagement` (Issue #1674), port
     // `_shared/ports/telegram-bot-source-port.ts`: whether a channel account is a
     // customer Telegram bot of a tenant (an `active` endpoint, an account neither deleted, disabled nor revoked), a boolean

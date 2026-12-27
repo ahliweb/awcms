@@ -1238,9 +1238,15 @@ const e2eServerStep: NativeStep = {
   async run(run) {
     const port = await pickFreePort();
     const baseUrl = `http://127.0.0.1:${port}`;
+    // Set explicitly, so a token in the developer's own `.env` cannot refuse
+    // the setup call below.
+    const setupToken = Buffer.from(
+      crypto.getRandomValues(new Uint8Array(32))
+    ).toString("hex");
     const serverEnv = {
       ...run.env,
       ...E2E_STATIC_ENV,
+      SETUP_BOOTSTRAP_TOKEN: setupToken,
       PORT: String(port),
       E2E_BASE_URL: baseUrl,
       // The OAuth callback origin follows the picked port (the workflow pins 4321).
@@ -1291,7 +1297,10 @@ const e2eServerStep: NativeStep = {
 
       const response = await fetch(`${baseUrl}${E2E_SETUP_PATH}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Setup-Bootstrap-Token": setupToken
+        },
         body: JSON.stringify(buildSetupBody(E2E_STATIC_ENV)),
         signal: AbortSignal.timeout(60_000)
       });
@@ -1603,7 +1612,7 @@ echo "OK: tidak ada berkas .env yang ter-track."`
       {
         kind: "shell",
         step: "Run DB-gated integration tests (legacy ad-hoc suite)",
-        run: `bun test tests/audit-log-purge.test.ts tests/family-conformance-db.test.ts tests/keyset-pagination-precision-postgres.test.ts tests/mfa-integration.test.ts tests/mfa-login-e2e.test.ts tests/office-directory-postgres.test.ts tests/partner-delegated-access-e2e.test.ts tests/oidc-integration.test.ts tests/openapi-office-response-schema-postgres.test.ts tests/reporting-projection-rebuild-lock.test.ts tests/security-readiness-failclosed.test.ts tests/security-readiness-email-senders-verify.test.ts tests/security-readiness-email-test-recipients.test.ts tests/security-readiness-rls.test.ts tests/security-readiness-worker-setup-grants.test.ts tests/security-readiness-channel-accounts-access.test.ts tests/security-readiness-channel-accounts-claim.test.ts tests/security-readiness-crm-follow-up-stamp.test.ts tests/security-readiness-profile-link-evidence-cleanup.test.ts tests/security-readiness-crm-follow-up-scope-reader.test.ts tests/security-readiness-telegram-consent-state.test.ts tests/security-readiness-telegram-engagement-dispatch.test.ts tests/security-readiness-payroll-catalog-audit-role.test.ts tests/security-readiness-schema-create-and-tenant-policy.test.ts tests/security-readiness-view-rls-bypass.test.ts tests/security-readiness-trigger-pins.test.ts tests/security-readiness-worker-credential-columns.test.ts tests/sync-hmac-versioned.test.ts tests/tenant-selection-e2e.test.ts tests/turnstile-login-e2e.test.ts tests/workflow-approval-concurrency.test.ts`
+        run: `bun test tests/audit-log-purge.test.ts tests/family-conformance-db.test.ts tests/keyset-pagination-precision-postgres.test.ts tests/mfa-integration.test.ts tests/mfa-login-e2e.test.ts tests/office-directory-postgres.test.ts tests/partner-delegated-access-e2e.test.ts tests/oidc-integration.test.ts tests/openapi-office-response-schema-postgres.test.ts tests/reporting-projection-rebuild-lock.test.ts tests/security-readiness-failclosed.test.ts tests/security-readiness-email-senders-verify.test.ts tests/security-readiness-email-test-recipients.test.ts tests/security-readiness-rls.test.ts tests/security-readiness-worker-setup-grants.test.ts tests/security-readiness-channel-accounts-access.test.ts tests/security-readiness-channel-accounts-claim.test.ts tests/security-readiness-crm-follow-up-stamp.test.ts tests/security-readiness-profile-link-evidence-cleanup.test.ts tests/security-readiness-crm-follow-up-scope-reader.test.ts tests/security-readiness-telegram-consent-state.test.ts tests/security-readiness-consent-ledgers.test.ts tests/security-readiness-telegram-engagement-dispatch.test.ts tests/security-readiness-payroll-catalog-audit-role.test.ts tests/security-readiness-schema-create-and-tenant-policy.test.ts tests/security-readiness-view-rls-bypass.test.ts tests/security-readiness-trigger-pins.test.ts tests/security-readiness-worker-credential-columns.test.ts tests/sync-hmac-versioned.test.ts tests/tenant-selection-e2e.test.ts tests/turnstile-login-e2e.test.ts tests/workflow-approval-concurrency.test.ts`
       }
     ],
     omitted: {

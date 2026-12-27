@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0054-tenant-provisioning.md)
 
-<!-- i18n-source-hash: sha256:d7e066b2d1892c5b2089894bb625ae4f5fc8fdcd73e735548b5e46c1271404ce -->
+<!-- i18n-source-hash: sha256:0b25c3da4ba0854be379d9f3275e1e9e40f80c60d31b2037ef02dcad087da8d6 -->
 
 # ADR-0054 — Provisioning tenant: satu jalur pembuatan, ber-gerbang platform
 
@@ -70,3 +70,12 @@ Jadi: `SELECT` menjawab kasus biasa tanpa pernah memancing error, dan `SAVEPOINT
 - **Job operator (CLI) alih-alih endpoint** — ditolak. Preseden `idn-regions:activate` berlaku ketika **tidak ada subjek untuk dievaluasi**; di sini ada: tenant platform. Provisioning juga adalah pekerjaan yang wajar dilakukan lewat layar, berulang, oleh orang yang bukan operator shell.
 - **Melonggarkan singleton `awcms_setup_state`** — ditolak. Wizard setup itu bootstrap tanpa autentikasi; membuatnya bisa dipanggil berulang berarti membuka pembuatan tenant tanpa autentikasi. Singleton-nya justru penjagaannya.
 - **Menyalin logika pembuatan ke modul provisioning** — ditolak; lihat §Keputusan butir 1. Itu persis bentuk regresinya.
+
+## Adendum 2026-12-26: setup pertama butuh token operator di produksi
+
+Keputusan pemilik 2026-12-26. Singleton menjaga setup dari dijalankan dua kali, bukan dari siapa yang menjalankannya pertama kali. Dengan `APP_ENV=production`, `POST /api/v1/setup/initialize` kini hanya berjalan bila header permintaan `X-Setup-Bootstrap-Token` sama dengan `SETUP_BOOTSTRAP_TOKEN` di server (perbandingan waktu konstan, minimal 32 karakter). Variabel yang kosong atau terlalu pendek membuat setup ditolak. Di lingkungan lain token hanya dicek bila variabelnya diisi.
+
+- **Header, bukan field body.** Ia dicek sebelum body dibaca, sehingga pemanggil yang ditolak hanya menghabiskan satu jatah rate limit, dan ia tidak bercampur dengan masukan setup.
+- **Urutan:** rate limit, token, body, captcha, hash password, database.
+- **Satu jawaban.** `403 SETUP_TOKEN_REQUIRED` sama untuk token yang tidak ada, salah, atau belum dikonfigurasi; hanya log server yang menyebut alasannya.
+- **Instalasi yang sudah ada tidak terpengaruh.** Setup di sana sudah berjalan. `config:validate` tidak bisa mengetahuinya (ia tidak membuka koneksi database), jadi token yang kosong di produksi adalah peringatan, bukan galat.

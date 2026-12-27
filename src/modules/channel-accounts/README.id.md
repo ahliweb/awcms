@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:09ab8efc1070e6b2ba8e9235a1808ad4ecd141f25b47b159cbf6f352c39dafc0 -->
+<!-- i18n-source-hash: sha256:87a2c4224059b7f448be330b4d1807ad8ec7ae34ef82e18b8c873adc3677a18c -->
 
 # `channel_accounts`
 
@@ -26,12 +26,12 @@ Status: `active` dan **mati secara bawaan** (`CHANNEL_ACCOUNTS_ENABLED`; layar l
 
 _Kolom:_ Invarian — Ditegakkan oleh
 
-- **I1 tenant lebih dulu:** RLS `ENABLE` + `FORCE` dengan `USING` dan `WITH CHECK` pada delapan tabel, foreign key komposit `(tenant_id, id)`, RBAC/ABAC default-deny pada tiap rute. Brand adalah **business scope** `(business_scope_type, business_scope_id)`; tidak ada atribut ABAC baru. `404` seragam untuk akun yang tidak ada, milik tenant lain, atau tidak di-assign (tanpa oracle IDOR)
+- **I1 tenant lebih dulu:** RLS `ENABLE` + `FORCE` dengan `USING` dan `WITH CHECK` pada setiap tabel, foreign key komposit `(tenant_id, id)`, RBAC/ABAC default-deny pada tiap rute. Brand adalah **business scope** `(business_scope_type, business_scope_id)`; tidak ada atribut ABAC baru. `404` seragam untuk akun yang tidak ada, milik tenant lain, atau tidak di-assign (tanpa oracle IDOR)
 - **I1 satu akun eksternal, satu tenant:** Diamandemen ADR-0170: unik per **klaim**, bukan per id live. Unique index parsial `(provider, account_kind, external_id)` atas baris live yang memegang klaim (`claim_basis = 'registration'`, atau `status IN ('connected','degraded')`), **lintas tenant**, ditambah unique per tenant atas semua baris live (JENIS akun adalah bagian dari kedua kunci). Bentuk id divalidasi per jenis (`422 EXTERNAL_ID_INVALID`). Duplikat yang ditolak adalah `409 ACCOUNT_ALREADY_REGISTERED` baik milik sendiri maupun milik orang lain. Akun yang dihapus melepas klaim. Lihat "Klaim id eksternal" di bawah
 - **I2 kapabilitas fail-closed per akun:** `evaluateCapability` (`domain/provider-matrix.ts`): sel matriks, baris `granted` tersimpan, bukti, versi matriks saat ini, akun `connected`, koneksi `active`. Baris yang tidak ada ditolak. Error yang dilempar wajib diperlakukan sebagai penolakan
 - **I3 secret lewat referensi:** `awcms_channel_secrets` (AES-256-GCM lewat helper bersama, AAD = purpose + tenant + id secret). `CHECK` hanya menerima envelope `v2:`. Tidak ada view, respons, baris audit, log, atau catatan idempotensi yang memuat nilai atau referensi
 - **I7 data member LinkedIn dilarang:** Sel matriks `barred` (tidak pernah dapat diberikan, apa pun buktinya); barisnya tidak dapat didaftarkan
-- **I9 inbound terverifikasi:** `awcms_channel_webhook_subscriptions`: `CHECK (verification_mode <> 'unauthenticated' OR accepts_content_events = false)`. Token callback disimpan sebagai hash. Belum ada rute yang membaca tabel ini
+- **I9 inbound terverifikasi:** `awcms_channel_webhook_subscriptions`: `CHECK (verification_mode <> 'unauthenticated' OR accepts_content_events = false)`. Token callback disimpan sebagai hash. Dibaca oleh webhook WhatsApp dan oleh verifikator tingkat app (#2332)
 - **I13 aditif, hanya maju:** Hanya tabel baru di `sql/318`-`320`; tidak ada perubahan perilaku untuk deployment yang tidak mengonfigurasi apa pun
 
 ## Matriks penyedia (cermin kode)
@@ -39,6 +39,8 @@ _Kolom:_ Invarian — Ditegakkan oleh
 `domain/provider-matrix.ts` adalah cermin kode dari bagian 3 paket kesiapan (v1). `tests/channel-accounts-provider-matrix.test.ts` mem-parse tabel dokumentasi dan gagal bila ada sel yang berbeda. Sel adalah `candidate`, `restricted` (hanya dapat dipakai dengan bukti `contract_reference` atau `written_authorization`), `not_offered`, `unverified`, `not_applicable`, atau `barred`. `GET /api/v1/channel-accounts/providers` menyajikannya.
 
 Sembilan baris **berfase-gerbang** (Issue #1152, paket §3.1): X, LINE Official Account, Pinterest, dan Google Business Profile (P3), Discord, Bluesky, Mastodon, Snapchat, dan Reddit (P4). Baris-baris itu mencatat apa yang dinyatakan dokumentasi resmi tiap penyedia saat dibaca pada 11 November 2026; masing-masing membawa `phase`, tidak dapat didaftarkan, tidak mendeklarasikan jenis akun maupun mode autentikasi, dan `cellGrantability` menolak setiap selnya (`PROVIDER_UNVERIFIED`) apa pun isi selnya. API mengembalikan `phase` dan layar menampilkannya sebagai berfase-gerbang, tidak pernah dengan aksi Hubungkan. Sebuah penyedia keluar dari fasenya hanya lewat ADR penerimaannya sendiri. Penambahan ini tidak mengubah sel mana pun yang sudah ada, sehingga `PROVIDER_MATRIX_VERSION` tetap 1.
+
+Sebuah **jenis** akun dapat ditolak untuk kapabilitas yang diizinkan sel penyedianya (`denied`, disajikan sebagai `deniedCapabilities` oleh `GET providers`): bot Telegram tidak menerbitkan, akun kreator TikTok tidak punya percakapan, dan akun TikTok Business (Issue #2334) punya percakapan tetapi tidak menerbitkan di sini.
 
 ## API (`/api/v1/channel-accounts`, OpenAPI `openapi/modules/channel-accounts.openapi.yaml`)
 
@@ -73,6 +75,16 @@ Tiga lapis, semuanya default-deny: izin tingkat tenant; gerbang **assignment** (
 `GET oauth/callback` diotorisasi seperti panggilan lain (membawa sesi). Ia memverifikasi `state` (ada, belum kedaluwarsa, belum dipakai, tenant ini, orang ini, redirect URI ini; **setiap** kegagalan adalah `400 STATE_INVALID`), mengonsumsinya dengan compare-and-swap, dan meninggalkan **hand-off tahan lama**: koneksi `pending` yang menyimpan kode otorisasi sebagai ciphertext. Kode tidak ditukar di sini karena itu I/O penyedia yang tidak boleh berjalan di dalam transaksi permintaan (ADR-0148 I10). Job konektor menyelesaikan grant dengan `activateConnectionGrant` (atau `failConnectionGrant`).
 
 Refresh dijaga **lease** (`acquireRefreshLease`, compare-and-set pada baris koneksi: dari N pesaing satu menang), `completeRefresh` hanya menerima versi lease pemegangnya, dan `failRefresh` melakukan backoff eksponensial terbatas atau, pada kegagalan permanen, mengakhiri grant dan men-degrade akunnya. Grant yang dicabut bersifat final (ditegakkan trigger), kredensialnya dibersihkan dan dihapus, dan akunnya dicabut.
+
+## Role balasan `awcms_channel_reply` (Issue #2333)
+
+`ChannelReplyCredentialPort` (kapabilitas `channel_account` 1.7.0) memberi job yang membalas token akses SATU akun, di memori, beserta penyedia, jenis, dan ID eksternal akun itu. **Tertutup secara bawaan:** role-nya tidak bisa login dan tidak ada yang memakai `createChannelReplyCredentialAdapter`.
+
+- **Siapa yang dijawab.** Page Facebook atau akun profesional Instagram yang `connected`, dengan kapabilitas `reply` `granted` dan grant yang masih hidup. Resolver memeriksa keputusan lengkap, termasuk bukti dan versi matriks; kebijakan baris `sql/1005` memutuskan sendiri apa yang bisa dilihat role itu.
+- **Selain itu mendapat alasan, tidak pernah nilai.** `NOT_THE_REPLY_ROLE` berarti job login sebagai role lain (login yang hanya mengambil role ini juga dihitung demikian). `CONNECTION_EXPIRED` dan `SECRET_STORE_UNAVAILABLE` bisa berlalu: tahan job-nya lalu tanyakan lagi.
+- **Untuk mengaktifkannya,** modul yang mengirim balasan menambah job dan connection string sendiri, memeriksa saat mulai bahwa ia terhubung sebagai role itu (`assertConnectedAsDedicatedRole`), dan mendapat key ring di `scripts/jobs-env-allowlist.ts`. Operator lalu memberi role itu LOGIN dan kata sandi.
+- **Kesiapan.** `security:readiness` menyematkan hak akses, keempat kebijakan, atribut role, batas waktu, dan ketiadaan keanggotaan, lalu menguji role itu. Pengujiannya butuh superuser, atau di luar produksi login yang dijelaskan di [`deploy-coolify.id.md`](../../../docs/awcms/deploy-coolify.id.md).
+- **Batas.** Database tidak bisa membedakan izin membalas dari izin menerbitkan pada sebuah token. `awcms_app` masih bisa membaca ciphertext kanal (Issue #2352).
 
 ## Role token `awcms_social_token` (ADR-0174 slice S1, Issue #1473)
 
@@ -163,6 +175,17 @@ Matriks provider memberi jenis `channel` `telegram` `parentKind: "bot"` dan jeni
 - `disconnect` dan `delete` mencabut langganan akun DAN menghapus permanen ciphertext secret penandatangannya, sama seperti rotasi (tinjauan keamanan M-3).
 - Akun OAuth menyimpan tokennya di KONEKSI. Bila `disconnect` atau `delete` mengeluarkan akun hidup terakhir (pending, connected, degraded, atau disabled) dari koneksinya, koneksi itu ikut dicabut dan ciphertext access, refresh, pending-code, dan PKCE-nya dihapus permanen (`connectionRevoked`; tinjauan keamanan jalur kredensial #1145, MEDIUM-4). Koneksi yang masih melayani akun lain mempertahankan grant-nya. Baris koneksi dikunci sebelum akun, sehingga dua disconnect akun bersaudara berurutan dan yang kedua mencabutnya.
 - Belum dikerjakan: layar untuk langganan (`webhooks.configure` ada di `NOT_YET_SCREENED`).
+
+## Webhook yang ditandatangani dengan secret app (Issue #2332)
+
+Untuk Facebook Page, akun profesional Instagram, dan akun TikTok Business. **Belum ada rute atau penghubung yang memakainya**, dan belum ada yang dicoba dengan app sungguhan.
+
+- **`createAppWebhookSubscription`** menyimpan secret app (tujuan `webhook_signing_secret`), mengembalikan token callback satu kali, dan mendaftar akun yang dicakupnya di `awcms_channel_webhook_subscription_accounts` (`sql/1006`, paling banyak 50). Ia menanyakan setiap akun ke `authorizeAccount`. App-nya **milik tenant sendiri**: jangan pernah mendaftarkan app milik deployment di sini (ADR-0174 Q5).
+- **Rotasi** mengakhiri langganan sebelumnya dan menghapus secret-nya. Rotasi ditolak dengan `SUBSCRIPTION_COVERS_OTHERS` bila langganan itu mencakup akun yang tidak ada di daftar baru, termasuk akun yang sejak itu dinonaktifkan. `revokeAppWebhookSubscription` mengakhirinya; fungsi itu juga menanyakan setiap akun yang dicakup.
+- **Saat sebuah akun berakhir** (diputus, dihapus, klaimnya dilepas, atau koneksinya dicabut), ia keluar dari daftar. Langganan berakhir bersama akun terakhirnya.
+- **`ChannelAppWebhookPort`** (kapabilitas `channel_account` 1.8.0, `application/app-webhook-verifier.ts`) memeriksa token, tanda tangan atas byte persisnya, dan untuk TikTok waktunya (lima menit ke dua arah). Ia mengembalikan bagian per akun, di memori. Akun yang tidak terdaftar, belum pernah terhubung, dinonaktifkan, atau sudah berakhir dihitung di `droppedItems`. Akun `degraded` tetap menerima: pesan yang sudah dijawab tidak pernah dikirim lagi.
+- **Yang masih menjadi tugas penghubung:** rute dengan batas laju, batas body, dan satu `401` untuk setiap penolakan; izin, step-up, `Idempotency-Key`, dan audit untuk membuat langganan; tanda terima terhadap pengulangan, dengan kunci akun dan `bodySha256`, serta penolakan `entry` Meta yang `time`-nya lebih tua dari tanda terima yang disimpan, karena kiriman lama selalu lolos verifikasi; validasi setiap payload; dan penolakan app milik deployment lewat client id-nya.
+- **Yang harus diperiksa dulu dengan app sungguhan:** secret mana yang menandatangani webhook Instagram (app punya secret Meta dan secret Instagram); apakah `entry[].id` dan `user_openid` TikTok sama dengan external id yang tersimpan; bentuk persis header TikTok; dan apakah TikTok menandatangani waktu baru saat mengulang kiriman.
 
 ## Retensi dan jawaban subjek data
 

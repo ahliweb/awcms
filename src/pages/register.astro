@@ -92,7 +92,7 @@ const identity = resolveProductIdentity(process.env);
 
           {enabled && (
             <>
-              <form id="register-form" class="auth-form">
+              <form method="post" id="register-form" class="auth-form">
                 <p id="register-error" class="auth-error" role="alert" hidden />
 
                 {singleTenant && (

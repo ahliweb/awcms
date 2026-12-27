@@ -496,7 +496,7 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
           </p>
 
           {data.canGrantConsent && (
-            <form id="whatsapp-consent-form" class="admin-form">
+            <form method="post" id="whatsapp-consent-form" class="admin-form">
               <label for="whatsapp-consent-phone">{t("Phone number")}</label>
               <input
                 id="whatsapp-consent-phone"
@@ -653,7 +653,11 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
           </p>
 
           {data.canCreateSuppression && (
-            <form id="whatsapp-suppression-form" class="admin-form">
+            <form
+              method="post"
+              id="whatsapp-suppression-form"
+              class="admin-form"
+            >
               <label for="whatsapp-suppression-phone">
                 {t("Phone number")}
               </label>

@@ -845,6 +845,38 @@ export function findSubjectRegistryProblems(
       );
     }
 
+    // Issue #2341: an eraser adds to `anonymize`, and only in its own module.
+    if (descriptor.eraser) {
+      if (descriptor.erasure !== "anonymize") {
+        report(
+          `\`${key}\` declares an \`eraser\` but answers \`${descriptor.erasure}\`; only \`anonymize\` runs one.`
+        );
+      }
+
+      for (const other of descriptor.eraser.alsoWrites) {
+        const target = all.find(
+          (candidate) => candidate.descriptor.key === other
+        )?.descriptor;
+
+        if (
+          other === key ||
+          !target ||
+          target.ownerModuleKey !== descriptor.ownerModuleKey
+        ) {
+          report(
+            `\`${key}\` has an \`eraser\` that writes \`${other}\`, which is not another descriptor of the same module.`
+          );
+        } else if (
+          // Absent means `sql/019`'s blanket grant, which includes UPDATE.
+          input.appRolePrivileges.get(target.tableName)?.has("UPDATE") === false
+        ) {
+          report(
+            `\`${key}\` has an \`eraser\` that writes \`${target.tableName}\`, but \`${APP_ROLE}\` may not UPDATE it.`
+          );
+        }
+      }
+    }
+
     if (descriptor.erasure === "severed_with_subject_row" && !severanceHolds) {
       report(
         `\`${key}\` menjawab \`severed_with_subject_row\`, tetapi tidak ada deskriptor ` +

@@ -39,6 +39,13 @@
  * cost the same work. Every refusal reason is for the server's log and counter
  * only; the route answers one `401` for all of them.
  *
+ * ## One subscription for several accounts (Issue #2332)
+ *
+ * Facebook Pages, Instagram and TikTok sign with the secret of the provider
+ * app: {@link createAppWebhookSubscription}. The accounts such a subscription
+ * covers are listed in `awcms_channel_webhook_subscription_accounts`; it ends
+ * with its last account. Its verifier is `app-webhook-verifier.ts`.
+ *
  * ### Who runs it
  *
  * The APPLICATION role, in a request. The worker role cannot read a
@@ -54,11 +61,18 @@ import type {
   VerifiedMetaWebhookBinding,
   VerifyMetaWebhookResult
 } from "../../_shared/ports/channel-account-port";
+import { isKeysetCursorId as isUuid } from "../../_shared/keyset-pagination";
 import {
   constantTimeEquals,
   hashChannelCallbackToken,
   mintChannelCallbackToken
 } from "../../_shared/channel-webhook-token";
+import {
+  APP_WEBHOOK_ACCOUNT_KINDS,
+  APP_WEBHOOK_TIME_WINDOW_SECONDS,
+  isAppSecretShape,
+  isAppWebhookProvider
+} from "../domain/app-webhook";
 import { isChannelAccountsEnabled } from "../domain/channel-accounts-constants";
 import { fetchAccountRecord } from "./account-directory";
 import {
@@ -66,6 +80,12 @@ import {
   SecretStoreError,
   type SecretStorePort
 } from "./secret-store";
+import {
+  endSubscriptions,
+  revokeAccountsWebhookSubscriptions,
+  revokeAccountWebhookSubscriptions,
+  type EndableSubscription
+} from "./webhook-subscription-end";
 
 export type WebhookVerificationMode =
   "hmac_signature" | "secret_header" | "challenge" | "unauthenticated";
@@ -136,8 +156,14 @@ export type IssueWebhookSubscriptionResult =
 export async function issueWebhookSubscription(
   tx: Bun.SQL,
   tenantId: string,
-  input: IssueWebhookSubscriptionInput
+  input: IssueWebhookSubscriptionInput,
+  store: SecretStorePort = defaultSecretStore
 ): Promise<IssueWebhookSubscriptionResult> {
+  // Those have a secret and a list of accounts: `createAppWebhookSubscription`.
+  if (isAppWebhookProvider(input.provider)) {
+    return { outcome: "account_unavailable" };
+  }
+
   const account = await fetchAccountRecord(tx, tenantId, input.accountId, {
     lock: true
   });
@@ -152,13 +178,15 @@ export async function issueWebhookSubscription(
     return { outcome: "account_unavailable" };
   }
 
-  const revoked = (await tx`
-    UPDATE awcms_channel_webhook_subscriptions
-    SET status = 'revoked', updated_at = now()
+  const live = (await tx`
+    SELECT id, signing_secret_id FROM awcms_channel_webhook_subscriptions
     WHERE tenant_id = ${tenantId} AND account_id = ${input.accountId}
       AND provider = ${input.provider} AND status <> 'revoked'
-    RETURNING id
-  `) as { id: string }[];
+    ORDER BY id
+    FOR UPDATE
+  `) as EndableSubscription[];
+
+  await endSubscriptions(tx, store, tenantId, live);
 
   const rows = (await tx`
     INSERT INTO awcms_channel_webhook_subscriptions
@@ -175,32 +203,41 @@ export async function issueWebhookSubscription(
   return {
     outcome: "issued",
     subscription: toView(rows[0]!),
-    revokedIds: revoked.map((row) => row.id)
+    revokedIds: live.map((row) => row.id)
   };
 }
 
-/** `null` when there is no such subscription of `provider` in this tenant. Idempotent on an already-revoked row. */
+/**
+ * `null` when there is no such subscription of `provider` in this tenant.
+ * Idempotent on an already-revoked row. An app-level subscription is `null` too:
+ * it may cover accounts of several owners, so it has its own function,
+ * {@link revokeAppWebhookSubscription}.
+ */
 export async function revokeWebhookSubscription(
   tx: Bun.SQL,
   tenantId: string,
   provider: string,
-  id: string
+  id: string,
+  store: SecretStorePort = defaultSecretStore
 ): Promise<{ subscription: WebhookSubscriptionView; changed: boolean } | null> {
+  if (isAppWebhookProvider(provider)) return null;
+
   const before = (await tx`
-    SELECT status FROM awcms_channel_webhook_subscriptions
+    SELECT id, status, signing_secret_id
+    FROM awcms_channel_webhook_subscriptions
     WHERE tenant_id = ${tenantId} AND id = ${id} AND provider = ${provider}
     FOR UPDATE
-  `) as { status: string }[];
+  `) as (EndableSubscription & { status: string })[];
 
   if (before.length === 0) return null;
 
+  await endSubscriptions(tx, store, tenantId, before);
+
   const rows = (await tx`
-    UPDATE awcms_channel_webhook_subscriptions
-    SET status = 'revoked',
-        updated_at = CASE WHEN status = 'revoked' THEN updated_at ELSE now() END
-    WHERE tenant_id = ${tenantId} AND id = ${id} AND provider = ${provider}
-    RETURNING id, account_id, provider, verification_mode, status,
-              last_event_at, created_by, created_at, updated_at
+    SELECT id, account_id, provider, verification_mode, status,
+           last_event_at, created_by, created_at, updated_at
+    FROM awcms_channel_webhook_subscriptions
+    WHERE tenant_id = ${tenantId} AND id = ${id}
   `) as IssuedSubscriptionRow[];
 
   return {
@@ -209,12 +246,18 @@ export async function revokeWebhookSubscription(
   };
 }
 
-/** Newest first, bounded: one live row per account plus its revoked history. */
+/**
+ * Newest first, bounded: one live row per account plus its revoked history. Not
+ * for the app-level providers, whose `accountId` says nothing about which
+ * accounts are covered: {@link listAppWebhookSubscriptions}.
+ */
 export async function listWebhookSubscriptions(
   tx: Bun.SQL,
   tenantId: string,
   provider: string
 ): Promise<WebhookSubscriptionView[]> {
+  if (isAppWebhookProvider(provider)) return [];
+
   const rows = (await tx`
     SELECT id, account_id, provider, verification_mode, status,
            last_event_at, created_by, created_at, updated_at
@@ -459,40 +502,292 @@ export async function createMetaWebhookSubscription(
   };
 }
 
+// ---------------------------------------------------------------------------
+// App-level subscriptions: Facebook Page, Instagram, TikTok (Issue #2332)
+// ---------------------------------------------------------------------------
+
+/** How many accounts one app-level subscription may cover. */
+export const MAX_APP_WEBHOOK_ACCOUNTS = 50;
+
+export type CreateAppWebhookSubscriptionInput = {
+  tenantId: string;
+  actorTenantUserId: string;
+  provider: string;
+  accountIds: readonly string[];
+  /** The secret of the TENANT'S OWN provider app. */
+  appSecret: string;
+  /**
+   * Asked once per account, before anything is locked or written: does the
+   * caller hold the OWNER assignment on it, and `webhooks.configure` in its
+   * scope? Required, because the subscription's creator chooses the secret the
+   * deliveries of every one of these accounts are checked with.
+   */
+  authorizeAccount: (accountId: string) => Promise<boolean>;
+};
+
+export type CreateAppWebhookSubscriptionOutcome =
+  | {
+      outcome: "created";
+      subscriptionId: string;
+      /** Shown ONCE to the caller; only its hash is stored. */
+      callbackToken: string;
+      /** Earlier subscriptions of these accounts that ended. */
+      rotated: number;
+    }
+  /** An account is unknown, or not the caller's to configure: one answer. */
+  | { outcome: "not_found" }
+  | {
+      outcome: "refused";
+      code:
+        | "PROVIDER_NOT_SUPPORTED"
+        | "ACCOUNT_LIST_INVALID"
+        | "APP_SECRET_INVALID"
+        | "ACCOUNT_NOT_ELIGIBLE"
+        | "SUBSCRIPTION_COVERS_OTHERS";
+    };
+
 /**
- * Revokes every subscription of an account that is still live or still holds
- * a signing secret, and HARD-DELETES those secrets (the rule of `sql/318`: a
- * revoked credential is not kept recoverable). Used by rotation AND by
- * `disconnectAccount`/`deleteAccount` (security review M-3: they used to revoke
- * the subscription but leave the app-secret ciphertext behind). Returns how many
- * subscriptions it touched.
+ * Creates (or rotates) the subscription for the webhooks of one provider app.
+ *
+ * ## Whose app
+ *
+ * The TENANT'S OWN app (owner decision of 26 December 2026). The app of this
+ * deployment, through which accounts are connected, keeps its secret in the two
+ * token jobs (ADR-0174 Q5) and must never be given here.
+ *
+ * ## Rotation
+ *
+ * An earlier subscription that covers any of these accounts ends here, its
+ * token and secret with it, but only when the new list names ALL its accounts.
+ * Otherwise the answer is `SUBSCRIPTION_COVERS_OTHERS`: the accounts left out
+ * would stop receiving without a word. End that subscription first
+ * ({@link revokeAppWebhookSubscription}) or name them too. The same goes for an
+ * account it lists that has been disabled since: it cannot be named again.
+ *
+ * ## What the caller owes
+ *
+ * The route is the connector's: permission, step-up, `Idempotency-Key`, an
+ * audit row without secret, token or external id, and the callback URL.
  */
-export async function revokeAccountWebhookSubscriptions(
+export async function createAppWebhookSubscription(
   tx: Bun.SQL,
   store: SecretStorePort,
-  tenantId: string,
-  accountId: string
-): Promise<number> {
-  const previous = (await tx`
-    SELECT id, signing_secret_id FROM awcms_channel_webhook_subscriptions
-    WHERE tenant_id = ${tenantId} AND account_id = ${accountId}
-      AND (status <> 'revoked' OR signing_secret_id IS NOT NULL)
-    FOR UPDATE
-  `) as { id: string; signing_secret_id: string | null }[];
+  input: CreateAppWebhookSubscriptionInput
+): Promise<CreateAppWebhookSubscriptionOutcome> {
+  const { tenantId, provider } = input;
 
-  for (const row of previous) {
-    await tx`
-      UPDATE awcms_channel_webhook_subscriptions
-      SET status = 'revoked', signing_secret_id = NULL, updated_at = now()
-      WHERE tenant_id = ${tenantId} AND id = ${row.id}
-    `;
+  if (!isAppWebhookProvider(provider)) {
+    return { outcome: "refused", code: "PROVIDER_NOT_SUPPORTED" };
+  }
 
-    if (row.signing_secret_id) {
-      await store.remove(tx, tenantId, row.signing_secret_id);
+  const accountIds = input.accountIds.map((id) => id.toLowerCase());
+
+  if (
+    accountIds.length === 0 ||
+    accountIds.length > MAX_APP_WEBHOOK_ACCOUNTS ||
+    new Set(accountIds).size !== accountIds.length ||
+    !accountIds.every(isUuid)
+  ) {
+    return { outcome: "refused", code: "ACCOUNT_LIST_INVALID" };
+  }
+
+  if (!isAppSecretShape(provider, input.appSecret)) {
+    return { outcome: "refused", code: "APP_SECRET_INVALID" };
+  }
+
+  for (const accountId of accountIds) {
+    if (!(await input.authorizeAccount(accountId))) {
+      return { outcome: "not_found" };
     }
   }
 
-  return previous.length;
+  // Accounts first, then subscriptions, each in id order, like every path that
+  // ends an account. (`failRefresh` degrades the accounts of a connection in no
+  // particular order; the rare deadlock with it undoes one side, whole.)
+  const accounts = (await tx`
+    SELECT id, provider, account_kind, status
+    FROM awcms_channel_accounts
+    WHERE tenant_id = ${tenantId}
+      AND id = ANY(${tx.array(accountIds, "UUID")})
+      AND deleted_at IS NULL
+    ORDER BY id
+    FOR UPDATE
+  `) as {
+    id: string;
+    provider: string;
+    account_kind: string;
+    status: string;
+  }[];
+
+  if (accounts.length !== accountIds.length) return { outcome: "not_found" };
+
+  if (
+    !accounts.every(
+      (account) =>
+        account.provider === provider &&
+        account.account_kind === APP_WEBHOOK_ACCOUNT_KINDS[provider] &&
+        account.status !== "revoked" &&
+        account.status !== "disabled"
+    )
+  ) {
+    return { outcome: "refused", code: "ACCOUNT_NOT_ELIGIBLE" };
+  }
+
+  const others = (await tx`
+    SELECT 1
+    FROM awcms_channel_webhook_subscription_accounts mine
+    JOIN awcms_channel_webhook_subscription_accounts other
+      ON other.tenant_id = mine.tenant_id
+     AND other.subscription_id = mine.subscription_id
+    WHERE mine.tenant_id = ${tenantId}
+      AND mine.account_id = ANY(${tx.array(accountIds, "UUID")})
+      AND NOT (other.account_id = ANY(${tx.array(accountIds, "UUID")}))
+    LIMIT 1
+  `) as unknown[];
+
+  if (others.length > 0) {
+    return { outcome: "refused", code: "SUBSCRIPTION_COVERS_OTHERS" };
+  }
+
+  const rotated = await revokeAccountsWebhookSubscriptions(
+    tx,
+    store,
+    tenantId,
+    accountIds
+  );
+  const secret = await store.put(tx, {
+    tenantId,
+    purpose: "webhook_signing_secret",
+    plaintext: input.appSecret,
+    createdBy: input.actorTenantUserId
+  });
+  const subscriptionId = crypto.randomUUID();
+  const callbackToken = mintChannelCallbackToken(tenantId, subscriptionId);
+
+  await tx`
+    INSERT INTO awcms_channel_webhook_subscriptions
+      (id, tenant_id, account_id, provider, callback_token_hash,
+       verification_mode, accepts_content_events, replay_window_seconds,
+       signing_secret_id, status, created_by)
+    VALUES (${subscriptionId}, ${tenantId}, ${accountIds[0]!}, ${provider},
+            ${hashChannelCallbackToken(callbackToken)}, 'hmac_signature', true,
+            ${APP_WEBHOOK_TIME_WINDOW_SECONDS}, ${secret.secretId}, 'active',
+            ${input.actorTenantUserId})
+  `;
+  await tx`
+    INSERT INTO awcms_channel_webhook_subscription_accounts
+      (tenant_id, account_id, subscription_id)
+    SELECT ${tenantId}, covered.id, ${subscriptionId}
+    FROM unnest(${tx.array(accountIds, "UUID")}) AS covered (id)
+  `;
+
+  return { outcome: "created", subscriptionId, callbackToken, rotated };
+}
+
+export type AppWebhookSubscriptionView = {
+  id: string;
+  provider: string;
+  /** Every account it covers now. */
+  accountIds: string[];
+  lastEventAt: string | null;
+  createdAt: string;
+};
+
+/**
+ * The live app-level subscriptions of a provider, newest first. The caller shows
+ * a person only those whose accounts they may ALL see.
+ */
+export async function listAppWebhookSubscriptions(
+  tx: Bun.SQL,
+  tenantId: string,
+  provider: string
+): Promise<AppWebhookSubscriptionView[]> {
+  if (!isAppWebhookProvider(provider)) return [];
+
+  const rows = (await tx`
+    SELECT s.id, s.last_event_at, s.created_at,
+           array_agg(c.account_id::text ORDER BY c.account_id) AS account_ids
+    FROM awcms_channel_webhook_subscriptions s
+    JOIN awcms_channel_webhook_subscription_accounts c
+      ON c.tenant_id = s.tenant_id AND c.subscription_id = s.id
+    WHERE s.tenant_id = ${tenantId} AND s.provider = ${provider}
+      AND s.status <> 'revoked'
+    GROUP BY s.id, s.last_event_at, s.created_at
+    ORDER BY s.created_at DESC, s.id DESC
+    LIMIT 200
+  `) as {
+    id: string;
+    last_event_at: Date | null;
+    created_at: Date;
+    account_ids: string[];
+  }[];
+
+  return rows.map((row) => ({
+    id: row.id,
+    provider,
+    accountIds: row.account_ids,
+    lastEventAt: row.last_event_at?.toISOString() ?? null,
+    createdAt: row.created_at.toISOString()
+  }));
+}
+
+/**
+ * Ends an app-level subscription and erases its secret. Like creating one, it
+ * needs a caller entitled to EVERY account it covers: ending it silences them
+ * all. Unknown, already ended, and not the caller's are one answer.
+ */
+export async function revokeAppWebhookSubscription(
+  tx: Bun.SQL,
+  store: SecretStorePort,
+  input: {
+    tenantId: string;
+    provider: string;
+    id: string;
+    authorizeAccount: (accountId: string) => Promise<boolean>;
+  }
+): Promise<
+  { outcome: "revoked"; accountIds: string[] } | { outcome: "not_found" }
+> {
+  const { tenantId, provider, id } = input;
+
+  if (!isAppWebhookProvider(provider) || !isUuid(id)) {
+    return { outcome: "not_found" };
+  }
+
+  // A list only shrinks after its subscription is created, so whoever may end
+  // it for these accounts may still do so once the row is locked.
+  const accountIds = (
+    (await tx`
+      SELECT c.account_id
+      FROM awcms_channel_webhook_subscription_accounts c
+      JOIN awcms_channel_webhook_subscriptions s
+        ON s.tenant_id = c.tenant_id AND s.id = c.subscription_id
+      WHERE c.tenant_id = ${tenantId} AND c.subscription_id = ${id}
+        AND s.provider = ${provider}
+      ORDER BY c.account_id
+    `) as { account_id: string }[]
+  ).map((row) => row.account_id);
+
+  if (accountIds.length === 0) return { outcome: "not_found" };
+
+  for (const accountId of accountIds) {
+    if (!(await input.authorizeAccount(accountId))) {
+      return { outcome: "not_found" };
+    }
+  }
+
+  const rows = (await tx`
+    SELECT id, signing_secret_id
+    FROM awcms_channel_webhook_subscriptions
+    WHERE tenant_id = ${tenantId} AND id = ${id} AND status <> 'revoked'
+    FOR UPDATE
+  `) as EndableSubscription[];
+
+  if (rows.length === 0) return { outcome: "not_found" };
+
+  await endSubscriptions(tx, store, tenantId, rows);
+
+  return { outcome: "revoked", accountIds };
 }
 
 // ---------------------------------------------------------------------------
@@ -514,7 +809,7 @@ export function computeMetaSignature(
     .digest("hex");
 }
 
-async function loadSubscription(
+export async function loadSubscription(
   tx: Bun.SQL,
   tenantId: string,
   subscriptionId: string
@@ -530,7 +825,10 @@ async function loadSubscription(
 }
 
 /** The token half of every check: always one constant-time compare, row or no row. */
-function tokenMatches(row: SubscriptionRow | null, token: string): boolean {
+export function tokenMatches(
+  row: SubscriptionRow | null,
+  token: string
+): boolean {
   const matches = constantTimeEquals(
     row?.callback_token_hash ?? DUMMY_TOKEN_HASH,
     hashChannelCallbackToken(token)

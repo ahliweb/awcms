@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 431   |
-| `awcms_*` tables                    | 300   |
-| Tables with `FORCE` RLS             | 278   |
+| Migrations                          | 444   |
+| `awcms_*` tables                    | 302   |
+| Tables with `FORCE` RLS             | 280   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1382  |
-| Route files                         | 751   |
+| Test files                          | 1416  |
+| Route files                         | 753   |
 | ADR                                 | 400   |
 
 ### Modules
@@ -496,6 +496,19 @@
 | 429 | `sql/1000_awcms_crm_lead_intake_rule_activation_restart.sql`           |
 | 430 | `sql/1001_awcms_tenants_app_column_update.sql`                         |
 | 431 | `sql/1002_awcms_whatsapp_delivery_policy.sql`                          |
+| 432 | `sql/1003_awcms_whatsapp_clear_content_at_end.sql`                     |
+| 433 | `sql/1004_awcms_whatsapp_attachment.sql`                               |
+| 434 | `sql/1005_awcms_channel_reply_role.sql`                                |
+| 435 | `sql/1006_awcms_channel_app_webhook_accounts.sql`                      |
+| 436 | `sql/1007_awcms_contact_link_evidence_staff_methods.sql`               |
+| 437 | `sql/1008_awcms_crm_leads_converted_identity_retention.sql`            |
+| 438 | `sql/1020_awcms_crm_follow_up_consent_ledgers.sql`                     |
+| 439 | `sql/1021_awcms_crm_lead_contact_reveal_budgets.sql`                   |
+| 440 | `sql/1022_awcms_crm_leads_contact_reveal_permission.sql`               |
+| 441 | `sql/1023_awcms_crm_follow_up_staff_tasks.sql`                         |
+| 442 | `sql/1024_awcms_crm_follow_up_task_create_permission.sql`              |
+| 443 | `sql/1025_awcms_website_engagement_system_withdrawal.sql`              |
+| 444 | `sql/1040_awcms_tenant_domains_verified_hostname_unique.sql`           |
 
 ### Tables & Row-Level Security
 
@@ -551,6 +564,7 @@
 | `awcms_channel_provider_connections`           | `sql/318_awcms_channel_accounts_schema.sql`                | yes | yes   |
 | `awcms_channel_provider_risk_acknowledgements` | `sql/340_awcms_channel_provider_risk_acknowledgements.sql` | yes | yes   |
 | `awcms_channel_secrets`                        | `sql/318_awcms_channel_accounts_schema.sql`                | yes | yes   |
+| `awcms_channel_webhook_subscription_accounts`  | `sql/1006_awcms_channel_app_webhook_accounts.sql`          | yes | yes   |
 | `awcms_channel_webhook_subscriptions`          | `sql/318_awcms_channel_accounts_schema.sql`                | yes | yes   |
 | `awcms_comments_abuse_events`                  | `sql/066_awcms_comments_schema.sql`                        | yes | yes   |
 | `awcms_comments_comments`                      | `sql/066_awcms_comments_schema.sql`                        | yes | yes   |
@@ -570,6 +584,7 @@
 | `awcms_crm_follow_up_tasks`                    | `sql/369_awcms_crm_follow_up_schema.sql`                   | yes | yes   |
 | `awcms_crm_lead_assignments`                   | `sql/342_awcms_crm_leads_schema.sql`                       | yes | yes   |
 | `awcms_crm_lead_contact_points`                | `sql/342_awcms_crm_leads_schema.sql`                       | yes | yes   |
+| `awcms_crm_lead_contact_reveal_budgets`        | `sql/1021_awcms_crm_lead_contact_reveal_budgets.sql`       | yes | yes   |
 | `awcms_crm_lead_conversions`                   | `sql/342_awcms_crm_leads_schema.sql`                       | yes | yes   |
 | `awcms_crm_lead_extensions`                    | `sql/810_awcms_crm_extensions.sql`                         | yes | yes   |
 | `awcms_crm_lead_funnel_daily`                  | `sql/953_awcms_crm_lead_funnel_projection.sql`             | yes | yes   |
@@ -806,16 +821,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 958        |
-| `e2e`         | 46         |
-| `integration` | 376        |
+| `(root)`      | 975        |
+| `e2e`         | 47         |
+| `integration` | 392        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 608   |
+| `/api/v1/**`    | 610   |
 | `/admin/**`     | 111   |
 | publik / anonim | 32    |
 

@@ -4,12 +4,19 @@
  * the port and one confirmed over HTTP are the same write. See the port file
  * for the authorization contract (the composition root authorizes and audits).
  */
+import {
+  FieldEncryptionError,
+  decryptFieldToString,
+  type KeyRing
+} from "../../../lib/security/field-encryption";
 import type {
+  CrmLeadContactDestination,
   CrmLeadConversionOutcome,
   CrmLeadPort,
   CrmLeadReversalOutcome,
   CrmLeadState
 } from "../../_shared/ports/crm-lead-port";
+import { CONTACT_POINT_AAD_PURPOSE } from "../domain/crm-leads-constants";
 import {
   validateConversion,
   validateReverseConversion,
@@ -21,8 +28,14 @@ import {
 } from "./contact-link-evidence-directory";
 import { readLead } from "./lead-directory";
 import { recordConversion, reverseConversion } from "./lead-lifecycle";
+import { recordRelationshipEnd } from "./relationship-end-directory";
 
-export function createCrmLeadPortAdapter(): CrmLeadPort {
+/**
+ * `ring` is an ARGUMENT and never read here: jobs import this file, and no job
+ * is given the contact keys. Without it `resolveContactDestination` answers
+ * `keys_unavailable`; `crm-lead-contact-port-adapter.ts` supplies it.
+ */
+export function createCrmLeadPortAdapter(ring?: KeyRing): CrmLeadPort {
   return {
     async readLeadState(tx, tenantId, leadId): Promise<CrmLeadState | null> {
       if (!isUuid(leadId)) return null;
@@ -36,6 +49,10 @@ export function createCrmLeadPortAdapter(): CrmLeadPort {
         WHERE tenant_id = ${tenantId} AND lead_id = ${lead.id}
           AND touch_number = 1
       `) as { id: string; source_kind: string }[];
+      const erased = (await tx`
+        SELECT identity_erased_at FROM awcms_crm_leads
+        WHERE tenant_id = ${tenantId} AND id = ${lead.id}
+      `) as { identity_erased_at: Date | null }[];
 
       return {
         leadId: lead.id,
@@ -48,6 +65,7 @@ export function createCrmLeadPortAdapter(): CrmLeadPort {
         firstSourceKind: first[0]?.source_kind ?? null,
         firstTouchId: first[0]?.id ?? null,
         externalCustomerRef: lead.externalCustomerRef,
+        identityErasedAt: erased[0]?.identity_erased_at ?? null,
         version: lead.version
       };
     },
@@ -99,6 +117,94 @@ export function createCrmLeadPortAdapter(): CrmLeadPort {
           : null,
         request.limit
       );
+    },
+
+    async listErasedLeadIds(tx, tenantId, leadIds): Promise<string[]> {
+      const asked = [
+        ...new Set(leadIds.filter(isUuid).map((id) => id.toLowerCase()))
+      ];
+
+      if (asked.length === 0) return [];
+
+      // The background role reads these columns (sql/970) and no other of a lead.
+      const kept = (await tx`
+        SELECT id FROM awcms_crm_leads
+        WHERE tenant_id = ${tenantId}
+          AND id = ANY(${tx.array(asked, "uuid")})
+          AND status <> 'anonymized'
+      `) as { id: string }[];
+      const known = new Set(kept.map((lead) => lead.id));
+
+      return asked.filter((id) => !known.has(id));
+    },
+
+    async resolveContactDestination(
+      tx,
+      tenantId,
+      request
+    ): Promise<CrmLeadContactDestination> {
+      const { kind, contactPointId } = request;
+
+      if (
+        !isUuid(request.leadId) ||
+        (kind !== "email" && kind !== "phone") ||
+        (contactPointId !== undefined && !isUuid(contactPointId))
+      ) {
+        return { outcome: "input_invalid" };
+      }
+
+      if (!ring) return { outcome: "keys_unavailable" };
+
+      const leadId = request.leadId.toLowerCase();
+      // Every change of a lead or of its contact points takes this row FOR
+      // UPDATE first, so it waits until the caller's transaction ends.
+      const leads = (await tx`
+        SELECT status, deleted_at FROM awcms_crm_leads
+        WHERE tenant_id = ${tenantId} AND id = ${leadId}
+        FOR SHARE
+      `) as { status: string; deleted_at: Date | null }[];
+      const lead = leads[0];
+
+      if (!lead || lead.deleted_at) return { outcome: "not_found" };
+      if (lead.status !== "open") return { outcome: "not_open" };
+
+      const wanted = contactPointId?.toLowerCase() ?? null;
+      const live = (await tx`
+        SELECT id, value_encrypted FROM awcms_crm_lead_contact_points
+        WHERE tenant_id = ${tenantId} AND lead_id = ${leadId} AND kind = ${kind}
+          AND revoked_at IS NULL AND erased_at IS NULL
+          AND (${wanted}::uuid IS NULL OR id = ${wanted}::uuid)
+        ORDER BY created_at DESC, id DESC
+      `) as { id: string; value_encrypted: string }[];
+      const point = live[0];
+
+      if (!point) return { outcome: "no_contact" };
+
+      if (live.length > 1) {
+        return {
+          outcome: "ambiguous",
+          contactPointIds: live.map((candidate) => candidate.id)
+        };
+      }
+
+      try {
+        return {
+          outcome: "resolved",
+          contactPointId: point.id,
+          kind,
+          value: decryptFieldToString(
+            point.value_encrypted,
+            { purpose: CONTACT_POINT_AAD_PURPOSE, tenantId, rowId: point.id },
+            ring
+          )
+        };
+      } catch (error) {
+        if (error instanceof FieldEncryptionError) {
+          return { outcome: "undecryptable" };
+        }
+
+        throw error;
+      }
     },
 
     async confirmConversion(
@@ -163,6 +269,14 @@ export function createCrmLeadPortAdapter(): CrmLeadPort {
       return result.outcome === "reversed" || result.outcome === "replayed"
         ? { outcome: result.outcome, conversionId: result.conversionId }
         : { outcome: result.outcome };
-    }
+    },
+
+    recordRelationshipEnd: (
+      tx,
+      tenantId,
+      actor,
+      request,
+      correlationId = null
+    ) => recordRelationshipEnd(tx, tenantId, actor, request, correlationId)
   };
 }

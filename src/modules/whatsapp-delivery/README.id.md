@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:1e57148534174c73b6835c076e4433a181d9c20f57e0fd472fb2778263328c0c -->
+<!-- i18n-source-hash: sha256:7829fca6f50f138ec97cdec65edb8acd019ef965b9a4c0198c7374d3f3f9987a -->
 
 # `whatsapp_delivery`
 
@@ -75,7 +75,25 @@ Purge lebih dulu mengedaluwarsakan baris non-terminal yang basi (mengosongkan OT
 - **Pembatasan laju.** Pesan `security` punya bucket per penerima sendiri (`WHATSAPP_RATE_SECURITY_PER_RECIPIENT_PER_HOUR`, default 5), sehingga pemberitahuan tidak dapat menghabiskannya dan banjir OTP tidak dapat diarahkan ke satu nomor. Hitungannya sengaja bersifat racy saat konkurensi.
 - **Pengulangan idempoten mengabaikan payload.** `enqueue` kedua dengan `(tenant, idempotencyKey)` yang sama mengembalikan `duplicate` apa pun templat, variabel, atau penerimanya; pemanggil yang memakai ulang kunci untuk pesan lain kehilangannya secara diam-diam. Kunci harus diturunkan dari id rekaman pemanggil sendiri.
 - **Opt-out versus pesan yang sedang berjalan.** Pencabutan membatalkan baris `queued` dan `retry_wait` dan dispatcher memeriksa ulang persetujuan sebelum setiap pengiriman, tetapi baris yang sudah `sending` sedang dalam panggilan provider dan tidak dapat ditarik; jendela itu dibatasi oleh batas waktu provider.
-- **Erasure belum diimplementasikan.** Deskriptor `subjectData` menyatakan `anonymize` untuk keempat tabel, tetapi belum ada jalur eksekutor yang diuji untuknya; erasure subjek data untuk penerima WhatsApp adalah item terbuka (dan mengosongkan `recipient_hash` menghapus penekanan, sehingga tidak boleh dijalankan pada nomor yang ditekan tanpa keputusan).
+- **Penerima dapat dihapus; larangan mengirim kepadanya tetap berlaku (Issue #2341).** Lihat bagian berikutnya.
+
+## Menghapus penerima (Issue #2341)
+
+| Jalan masuk                                                       | Yang terjangkau                                                                                                    |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `WhatsappDeliveryPort.eraseRecipient(tx, { phone, ... })`         | semua hal tentang nomor itu, untuk siapa pun pesannya dikirim; bagi konsumen yang menghapus lead atau tamu         |
+| permintaan subjek data yang disetujui (`/admin/subject-requests`) | pesan milik profil orang itu, dan pesan ke nomornya yang tidak menyebut profil; usulan retensi tidak menjangkaunya |
+
+- **Dikosongkan:** nomor, hash, bentuk tersamar, isi, variabel, teks penyedia, dan id pesan penyedia. Status, waktu, template, dan pengirim tetap.
+- **Dihentikan:** pesan yang menunggu menjadi `cancelled` dengan `recipient_erased`. Pesan yang sedang dikirim menjadi `failed` dengan `outcome_unknown`.
+- **Disimpan:** hash berkunci dari supresi atau persetujuan yang ditarik, sehingga nomor itu tetap ditolak. Daftar admin menampilkan baris seperti itu sebagai `[erased]`. Menghapus barisnya mencabut larangan, dan tidak ada lagi yang dapat melihat milik siapa baris itu.
+- **Dilepas tautannya:** persetujuan yang masih berlaku. Pemasaran butuh persetujuan baru.
+- **Ditolak:** saat ada penahanan hukum atas pesan, percobaan kirim, atau jendela balasan (`held`, atau `409 ERASURE_BLOCKED`), dan oleh port bila `WHATSAPP_RECIPIENT_HASH_KEYS` tidak dapat dipakai (`misconfigured`). Pada keduanya tidak ada yang ditulis.
+- **Jangan mencabut kunci dari ring** selama larangan yang dibuat dengannya harus berlaku: setelah penghapusan, hash-nya tidak dapat dihitung ulang.
+
+Port hanya berjalan sebagai `awcms_app`, tidak memeriksa akses, dan menulis satu baris audit berisi hitungan. Panggil sebelum Anda melupakan nomornya, di transaksi yang sama, dan hentikan dulu pengantrean untuk orang itu. Yang tidak terjangkau (salinan di penyedia, cadangan, log dengan nomor tersamar) tercantum di [ADR-0133](../../../docs/adr/0133-generic-delivery-capability-whatsapp-promotion.id.md).
+
+**`clearContentAtEnd: true`** pada template mengosongkan isi dan variabel begitu pesan terkirim, gagal, dibatalkan, atau kedaluwarsa. Pakai untuk teks yang tidak dibutuhkan lagi sesudahnya, misalnya balasan yang diketik orang. Pesan dengan rahasia selalu melakukannya.
 
 ## Pesan yang tidak boleh tiba dua kali, dan teks yang harus tiba utuh (Issue #2324)
 
@@ -98,6 +116,44 @@ Untuk `at_most_once`:
 Dokumentasi Meta (dibaca 26 Desember 2026) menyebut field ini di changelog Cloud API ("free-form messages", maksimal 512 karakter) dan di webhook status, tetapi tidak menampilkan contoh permintaan kirim yang memuatnya dan tidak menyebut apakah status `failed` mengembalikannya. Karena itu field ini hanya dikirim untuk pesan `at_most_once`. Kirim satu pesan lewat nomor uji sebelum template semacam itu pertama kali dipakai, dan mulai ulang `whatsapp:dispatch` dengan versi ini lebih dulu: dispatcher lama mengabaikan kebijakan ini.
 
 **Panjang teks.** Tidak ada yang dipotong. Satu variabel boleh 1.000 karakter dan teks utuh 4.096; lebih dari itu ditolak saat enqueue sebagai `TEXT_TOO_LONG` dan tidak ada yang diantrekan. **`multilineVariables`** menyebut variabel yang mempertahankan ganti baris dan boleh memakai seluruh 4.096 karakter. Ini tidak dapat digabung dengan `providerTemplate`, yang parameternya satu baris di sini.
+
+## Balasan dengan satu berkas (Issue #2342)
+
+Satu PDF (maksimal 16 MB), JPEG, atau PNG (maksimal 5 MB) dengan teks opsional maksimal 1.024 karakter. Hanya lewat nomor Meta milik tenant, hanya di dalam jendela 24 jam, hanya dengan `WHATSAPP_ATTACHMENTS_ENABLED=true` (bawaan mati). Fonnte, StarSender, dan pengirim deployment menjawab `ATTACHMENT_NOT_SUPPORTED`.
+
+**Yang dikerjakan modul pemilik berkas:**
+
+1. Mendeklarasikan template dengan key sendiri, `attachment: "required"`, dan `deliveryPolicy: "at_most_once"`. Isinya menjadi teks di bawah berkas.
+2. Mendeklarasikan sumber di `whatsappAttachmentSources`. Kewajibannya tertulis pada `ModuleWhatsappAttachmentSource` di [`whatsapp-attachment-contract.ts`](../_shared/whatsapp-attachment-contract.ts).
+3. Memindai berkas dari malware. `scannedClean: true` adalah pernyataan modul itu; di sini tidak ada pemindaian.
+4. Memanggil `enqueue` dengan `attachment`, dan menyimpan berkas sampai pesan berakhir.
+
+**Yang dikerjakan dispatcher**, sesudah teks semua tenant, satu berkas setiap kali (tidak ada yang baru dimulai sesudah 30 detik dari satu run): memeriksa pengirim, persetujuan, dan jendela; meminta berkas ke sumber (20 detik); membandingkan ukuran, jenis menurut isi, dan SHA-256; mengunggah ke Meta (60 detik); memeriksa pengirim, persetujuan, dan jendela **sekali lagi**; mengirim satu pesan. Pembacaan dan pengunggahan diulang setelah gagal, karena keduanya bukan pesan. Pesannya sendiri tidak pernah dikirim dua kali.
+
+| Kode kegagalan            | Artinya                                                                                |
+| ------------------------- | -------------------------------------------------------------------------------------- |
+| `attachment_unavailable`  | sumber menjawab `null`, tidak lagi dideklarasikan, atau modulnya dimatikan             |
+| `attachment_mismatch`     | berkas bukan yang diantrekan                                                           |
+| `attachment_rejected`     | Meta menolak berkas                                                                    |
+| `attachment_unsupported`  | penyedia pengirim ini, atau kini templatenya, tidak menerima berkas                    |
+| `attachment_source_error` | sumber melempar galat atau terlalu lama; dicoba lagi, tetapi tidak dalam run yang sama |
+
+- **Yang disimpan:** referensi, hash, dan nama berkas hilang pada setiap akhir pesan, untuk setiap role (trigger, `sql/1004`). Sumber, jenis, dan ukuran tetap ada. Meta menerima nama berkas hanya bersama pesan, tidak saat unggahan.
+- **Di Meta:** berkas yang pesannya tidak jadi dikirim dihapus di sana, sejauh Meta menjawab. Selain itu Meta menghapusnya setelah 30 hari.
+- **Unggahan punya circuit breaker sendiri**, sehingga gangguan penyimpanan berkas Meta tidak menghentikan teks.
+- **Teks bisa menunggu berkas.** Run berikutnya dimulai setelah run ini selesai. Berkas biasa butuh beberapa detik; satu berkas yang lambat bisa menunda teks berikutnya, termasuk kode sekali pakai, sampai sekitar dua menit.
+- **Kedaluwarsa 24 jam sesudah jatuh tempo** kecuali pemanggil mengisi `expiresAt`: jendelanya sudah tertutup saat itu.
+- **Sumber adalah kode di dalam job yang memegang ring kunci kredensial pengirim semua tenant.** `runInTenant` adalah jalan yang disepakati ke database, bukan sandbox. Modul yang mendeklarasikan sumber butuh tinjauan keamanan.
+- **Unggahan yang gagal untuk seterusnya** berakhir dengan kode unggahannya (`provider_error`, `network_error`, `rate_limited`, `unauthorized`), dan `last_error` menyebut bahwa penyebabnya berkas.
+- **Menyalakan:** migrasi, deploy web dan job, lalu nyalakan sakelarnya. Dispatcher lama mengirim teks tanpa berkas. **Kembali:** matikan sakelar, tunggu sampai hitungan ini 0, lalu deploy versi lama (paling lama 24 jam, kecuali pemanggil mengisi kedaluwarsa yang lebih jauh):
+
+  ```sql
+  SELECT count(*) FROM awcms_whatsapp_messages
+  WHERE attachment_source IS NOT NULL
+    AND status NOT IN ('sent', 'failed', 'cancelled', 'expired');
+  ```
+
+- Pesan yang berkasnya sedang diunggah dapat dihapus tetapi tidak dapat dibatalkan, sama seperti teks yang sedang dikirim.
 
 ## Perutean pengirim (Issue #1141)
 

@@ -4,7 +4,9 @@
  * `module.ts`, never user/tenant-controlled, never carries a runtime secret.
  */
 
+import type { SubjectDataEraser } from "./subject-data-eraser-contract";
 import type { ModuleDomainEventConsumer } from "./domain-event-consumer-contract";
+import type { ModuleWhatsappAttachmentSource } from "./whatsapp-attachment-contract";
 import type { ModuleWhatsappInboundHandler } from "./whatsapp-inbound-contract";
 import type {
   ModulePublicFormChallengeForm,
@@ -590,6 +592,19 @@ export type ModuleWhatsappTemplate = {
    * characters. Not together with `providerTemplate`.
    */
   multilineVariables?: readonly string[];
+  /**
+   * Issue #2341. The body and the variables are emptied as soon as the message
+   * is sent, failed, cancelled or expired, and no provider text is kept. A
+   * message with a secret always does this.
+   */
+  clearContentAtEnd?: boolean;
+  /**
+   * Issue #2342. Every message of this template carries one file, and `body` is
+   * the text under it (up to 1,024 characters, may render empty). Only for a
+   * `transactional`, `at_most_once` template without `providerTemplate`. Do not
+   * add it to a key that already sends texts: declare a new key.
+   */
+  attachment?: "required";
 };
 
 /**
@@ -789,6 +804,14 @@ export type ModuleDescriptor = {
    * not do: `ModuleWhatsappInboundHandler`.
    */
   whatsappInboundHandlers?: ModuleWhatsappInboundHandler[];
+  /**
+   * Sources that hand over the file of a WhatsApp reply (Issue #2342, ADR-0133
+   * addendum). `whatsapp:dispatch` asks them just before the file is sent; the
+   * platform declares none. A declaring module must list `whatsapp_delivery` in
+   * `dependencies` or in `capabilities.consumes`. What a source must and must
+   * not do: `ModuleWhatsappAttachmentSource`.
+   */
+  whatsappAttachmentSources?: ModuleWhatsappAttachmentSource[];
   /**
    * Public-form challenge (captcha) providers this module OWNS (Issue #1353,
    * ADR-0164's model). `enforcePublicFormCaptcha`
@@ -1769,6 +1792,11 @@ export type SubjectDataDescriptor = {
    * it refuses a column name this table does not have.
    */
   anonymizedColumns?: readonly string[];
+  /**
+   * Issue #2341 (`4.27.0`). What the generic erasure cannot do for this table;
+   * runs before it, never instead of it. Only with `erasure: "anonymize"`.
+   */
+  eraser?: SubjectDataEraser;
 };
 
 /**
@@ -1914,6 +1942,16 @@ export type SubjectDataDescriptor = {
  * quantity (the first user is `booking`: unit-nights and seconds booked) through
  * the same `cursor_table` engine instead of a second one.
  *
+ * `4.28.0` (Issue #2342, ADR-0133 addendum): added the optional
+ * `ModuleDescriptor.whatsappAttachmentSources`
+ * (`whatsapp-attachment-contract.ts`) and `ModuleWhatsappTemplate.attachment`.
+ * MINOR: omitting them means what every existing descriptor and template meant.
+ *
+ * `4.27.0` (Issue #2341, ADR-0108 and ADR-0133 addenda): added the optional
+ * `SubjectDataDescriptor.eraser` (`subject-data-eraser-contract.ts`) and
+ * `ModuleWhatsappTemplate.clearContentAtEnd`. MINOR: omitting them means what
+ * every existing descriptor and template meant.
+ *
  * `4.26.0` (Issue #2324, ADR-0133 addendum): added the optional
  * `ModuleWhatsappTemplate.deliveryPolicy` and `.multilineVariables` fields.
  * MINOR: omitting them means what every existing template meant (a send with an
@@ -2055,7 +2093,7 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  */
-export const MODULE_CONTRACT_VERSION = "4.26.0";
+export const MODULE_CONTRACT_VERSION = "4.28.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

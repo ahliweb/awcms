@@ -199,14 +199,15 @@ Check a host with `grep -c avx /proc/cpuinfo` (0 means no AVX).
 
 The following values must be injected through Coolify environment variables (not baked into the image) for every application/deployment. See `.env.example` (to follow) for the full list and per-variable comments:
 
-| Variable                                               | Required    | Notes                                                                                                                                                                                                                                                                        |
-| ------------------------------------------------------ | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                                         | Yes         | The least-privilege app role (`awcms_app` or equivalent), **not** the migration role. Internal hostname when app+DB are on one network.                                                                                                                                      |
-| `APP_URL`                                              | Yes         | The application's public URL. Required by `scripts/validate-env.ts` alongside `APP_ENV` and `DATABASE_URL` — and only those three.                                                                                                                                           |
-| `AUTH_COOKIE_SECURE`                                   | Yes         | `true` for a Coolify deployment (always behind HTTPS).                                                                                                                                                                                                                       |
-| `IDEMPOTENCY_HMAC_SECRET`                              | Yes         | At least 32 characters, e.g. `openssl rand -base64 48` (ADR-0145). Keys the HMAC of every idempotency request hash. Production refuses to boot, and `config:validate` fails, without it.                                                                                     |
-| `APP_ENV`                                              | Yes         | This repo's deployment: always `production`. A second environment standing alongside production also uses `production` — what separates them is the database/secrets/outbound integrations, not the label — and different environments **never** share the same Coolify app. |
-| `AWCMS_SYNC_HMAC_SECRET`, `AWCMS_SYNC_ENABLED`, `R2_*` | Conditional | Required when sync/R2 is used — see `bun run config:validate` (`deployment-profiles.md` §Configuration validation), which enforces these conditional rules at boot.                                                                                                          |
+| Variable                                               | Required            | Notes                                                                                                                                                                                                                                                                        |
+| ------------------------------------------------------ | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                         | Yes                 | The least-privilege app role (`awcms_app` or equivalent), **not** the migration role. Internal hostname when app+DB are on one network.                                                                                                                                      |
+| `APP_URL`                                              | Yes                 | The application's public URL. Required by `scripts/validate-env.ts` alongside `APP_ENV` and `DATABASE_URL` — and only those three.                                                                                                                                           |
+| `AUTH_COOKIE_SECURE`                                   | Yes                 | `true` for a Coolify deployment (always behind HTTPS).                                                                                                                                                                                                                       |
+| `IDEMPOTENCY_HMAC_SECRET`                              | Yes                 | At least 32 characters, e.g. `openssl rand -base64 48` (ADR-0145). Keys the HMAC of every idempotency request hash. Production refuses to boot, and `config:validate` fails, without it.                                                                                     |
+| `SETUP_BOOTSTRAP_TOKEN`                                | Until setup has run | At least 32 characters, e.g. `openssl rand -hex 32`. See §First setup.                                                                                                                                                                                                       |
+| `APP_ENV`                                              | Yes                 | This repo's deployment: always `production`. A second environment standing alongside production also uses `production` — what separates them is the database/secrets/outbound integrations, not the label — and different environments **never** share the same Coolify app. |
+| `AWCMS_SYNC_HMAC_SECRET`, `AWCMS_SYNC_ENABLED`, `R2_*` | Conditional         | Required when sync/R2 is used — see `bun run config:validate` (`deployment-profiles.md` §Configuration validation), which enforces these conditional rules at boot.                                                                                                          |
 
 `bun run config:validate` refuses with a clear message when a required variable is missing or the conditionals are inconsistent — run it yourself before relying on a first Coolify deploy, **from a repo checkout**, not from inside the app container (the runtime image does not ship `scripts/` — see §Scheduled dispatchers). It can also check an env file directly: `bun scripts/validate-env.ts --file <path>`.
 
@@ -227,6 +228,30 @@ On Coolify, run the migration as a separate step **before** the app's first depl
 - **A separate CI job** before triggering the Coolify deploy, if the operator has set up a registry CI/CD pipeline (out of scope for this document).
 
 Every application/database in a multi-app topology has its own one-shot migration — do not run one application's migration against another application's database.
+
+### First setup
+
+A new database has no tenant and no account. `POST /api/v1/setup/initialize` creates the first ones, once. In production it runs only for whoever holds the server's `SETUP_BOOTSTRAP_TOKEN`:
+
+1. Generate a token (`openssl rand -hex 32`), set it as `SETUP_BOOTSTRAP_TOKEN` on the app, and deploy.
+2. Write the setup input to `setup.json` (mode 600, it holds the owner's password): `tenantCode`, `tenantName`, `officeCode`, `officeName`, `ownerDisplayName`, `ownerLoginIdentifier`, `ownerPassword`.
+3. Send both. `read` waits for the token without showing it, and the header is read from a file, so the token stays out of the shell history and the process list:
+
+```bash
+umask 077
+read -rs SETUP_BOOTSTRAP_TOKEN
+printf 'X-Setup-Bootstrap-Token: %s\n' "$SETUP_BOOTSTRAP_TOKEN" > setup-header
+curl --fail-with-body -X POST "$APP_URL/api/v1/setup/initialize" \
+  -H "Content-Type: application/json" -H @setup-header -d @setup.json
+rm setup-header setup.json
+unset SETUP_BOOTSTRAP_TOKEN
+```
+
+4. Remove `SETUP_BOOTSTRAP_TOKEN` from the app. It is not used again.
+
+`403 SETUP_TOKEN_REQUIRED` means the token is missing, too short or different. The server log line `setup.bootstrap_token.refused` says whether the server has no usable token (`not_configured`) or the two values differ (`mismatch`). A deployment where setup has already run needs none of this.
+
+Switch a captcha provider on after setup, not before: this repo has no setup page that could answer the challenge.
 
 ### Schema drift: the running app version must match the applied migrations (Issue #1733)
 
@@ -391,6 +416,8 @@ Both generated files carry the same `# awcms-jobs-env-fingerprint:` line, a dige
 Regenerate with `bun run jobs:env-allowlist:generate`; `bun run jobs:env-allowlist:check` (part of `bun run check`) fails when either file is stale. `tests/jobs-env-scoped-reach.test.ts` traces each package script's imports and fails when a job that reaches a reader of a scoped secret is not granted it (the job would silently take the code default), when a granted job cannot reach one (a stale grant), or when a web-only secret is reachable from a job. Run an operator CLI that needs a scoped secret (for example `push:auth-secret:rekey`) through `run-job.sh` as usual; commands that need web-only variables (`config:validate`, `security:readiness`, `telegram:webhook:register`) run with the deployment's full environment instead.
 
 **Upgrade note: identifier-protection key rings (ADR-0182, Issue #1704).** Provision **all four** rings BEFORE deploying release N: `PROFILE_IDENTIFIER_ENCRYPTION_KEYS`, `PROFILE_IDENTIFIER_HASH_KEYS`, `PROCUREMENT_IDENTIFIER_ENCRYPTION_KEYS`, `PROCUREMENT_IDENTIFIER_HASH_KEYS` (`keyId:base64`, 32 random bytes per key, four DISTINCT keys; format and rotation in `.env.example`). They are web-only secrets: set them on the web application, not on job containers. A deployment that skips them still starts, but a profile NIK/NPWP write and every supplier-identifier add or reveal answer `503 IDENTIFIER_PROTECTION_UNCONFIGURED` from the moment the release is live. `bun run config:validate` warns in production when a pair is absent and rejects an unusable or shared key; `bun run security:readiness` fails (critical, production only) for an active module whose pair is missing or invalid.
+
+**Upgrade note: the role `awcms_channel_reply` (`sql/1005`, Issue #2333).** The migration creates it without LOGIN and no job uses it, so nothing has to be configured for the application. `security:readiness` probes the role. A production run needs a superuser connection, as before, and then there is nothing to do. Outside production, another login skips the probe with a warning. If you want it to run there, first list the login in `SECURITY_READINESS_DEDICATED_ROLE_MEMBERS`, then `GRANT awcms_channel_reply TO <readiness login>`; the login must also be able to write the probe's test rows, which are rolled back.
 
 **Operator-only commands are refused by `run-job.sh` (Issue #1131).** `bench:booking`, `config:validate`, `security:readiness`, `subject-data:coverage:check` and `telegram:webhook:register` (`OPERATOR_ONLY_TARGETS` in the generator) need a variable the runner never copies, or are CI gates. In a job container `security:readiness` cannot resolve the platform tenant and prints a report that looks real, so `ops/run-job.sh <target>` now exits 1 for them before it calls docker, and names the reason. The list is a generated block inside `run-job.sh` between `# BEGIN GENERATED` and `# END GENERATED` markers (regenerate with `bun run jobs:env-allowlist:generate`; `bun run jobs:env-allowlist:check` fails when it is stale), so replace `run-job.sh` from the same release as the env files. The runner also refuses a target that is not a plain package-script name (a path such as `./scripts/security-readiness.ts`, an option or anything containing spaces or `;`), because `bun run <path>` would otherwise run a file past the by-name refusal. Run these commands with the deployment's full environment, as before.
 

@@ -2,8 +2,9 @@
  * Reads of the follow-up queue (Issue #1165, ADR-0159): the task list (the
  * daily worklist and the overdue queue are filters of it), one task with its
  * action history and staff notifications, and a lead's stop signals. Ids,
- * staff ids, closed codes and instants only: there is nothing about the
- * prospect to mask because nothing about the prospect is stored.
+ * staff ids, closed codes, instants and the task's title: nothing is copied from
+ * the lead. The title of a live staff task is free text and may name the
+ * prospect (#2337); a holder of `tasks.read` sees it. A closed one has none.
  */
 import type { TaskListFilter } from "../domain/crm-follow-up-validation";
 import {

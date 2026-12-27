@@ -160,6 +160,14 @@ export const RULES: readonly Rule[] = [
   // Deadline (an ISO date) after which a production profile still in `report`
   // mode is a security:readiness finding. Set it to the step-1 deploy date + 60 days.
   { name: "ROUTE_RATE_LIMIT_REPORT_UNTIL", required: false, type: "string" },
+  // Production setup refuses to run without it; an installation that is already
+  // set up no longer needs it, so its absence is a warning, not an error.
+  {
+    name: "SETUP_BOOTSTRAP_TOKEN",
+    required: false,
+    type: "string",
+    secret: true
+  },
   { name: "SETUP_RATE_LIMIT_MAX", required: false, type: "int", min: 1 },
   { name: "SETUP_RATE_LIMIT_WINDOW_SEC", required: false, type: "int", min: 1 },
   { name: "APP_INSTANCE_COUNT", required: false, type: "int", min: 1 },
@@ -169,6 +177,29 @@ export const RULES: readonly Rule[] = [
   { name: "APP_PROCESS_COUNT", required: false, type: "string" },
   // Hard timeout of the drain (#1505, ADR-0172); bounds checked by the cross-rule below.
   { name: "APP_SHUTDOWN_TIMEOUT_MS", required: false, type: "string" },
+  // Connection timeouts of the standalone server; the boot refuses the same
+  // bounds (`src/lib/server/server-timeouts.ts`, held equal by a test).
+  {
+    name: "APP_HEADERS_TIMEOUT_MS",
+    required: false,
+    type: "int",
+    min: 1000,
+    max: 12000
+  },
+  {
+    name: "APP_REQUEST_TIMEOUT_MS",
+    required: false,
+    type: "int",
+    min: 45000,
+    max: 600000
+  },
+  {
+    name: "APP_KEEP_ALIVE_TIMEOUT_MS",
+    required: false,
+    type: "int",
+    min: 1000,
+    max: 600000
+  },
   { name: "TRUSTED_PROXY_ENABLED", required: false, type: "bool" },
   { name: "TRUSTED_PROXY_HOP_COUNT", required: false, type: "int", min: 1 },
   {
@@ -354,7 +385,13 @@ export const RULES: readonly Rule[] = [
     type: "string",
     secret: true
   },
-  { name: "AWCMS_SYNC_MAX_SKEW_SEC", required: false, type: "int", min: 1 },
+  {
+    name: "AWCMS_SYNC_MAX_SKEW_SEC",
+    required: false,
+    type: "int",
+    min: 1,
+    max: 600
+  },
   { name: "SYNC_HMAC_ALLOW_LEGACY", required: false, type: "bool" },
 
   {
@@ -535,6 +572,8 @@ export const RULES: readonly Rule[] = [
   // are per DEPLOYMENT, never per tenant. `WHATSAPP_PROVIDER` lists only the
   // adapters that exist.
   { name: "WHATSAPP_ENABLED", required: false, type: "bool" },
+  // Issue #2342: files with a reply. Off by default.
+  { name: "WHATSAPP_ATTACHMENTS_ENABLED", required: false, type: "bool" },
   {
     name: "WHATSAPP_PROVIDER",
     required: false,
@@ -1060,6 +1099,8 @@ export const RULES: readonly Rule[] = [
     type: "string",
     secret: true
   },
+  // Read by the Varnish compose overlay only, never by the application.
+  { name: "VARNISH_PUBLISH_ADDRESS", required: false, type: "string" },
   { name: "EDGE_CACHE_MAX_TTL_SECONDS", required: false, type: "int", min: 0 },
   {
     name: "EDGE_CACHE_STALE_WHILE_REVALIDATE_SECONDS",

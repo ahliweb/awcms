@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0183-crm-follow-up-tasks-rules-and-stop-signals-inherit-the-business-scope-of-their-lead.md)
 
-<!-- i18n-source-hash: sha256:54d2f8920935ba0f87d71714439a40698cb5c7409f49108e3d7a4a6a7fcfe0fd -->
+<!-- i18n-source-hash: sha256:31bcec1a38f5d853b25c10988f1c7840a1379a0e35ca2543069e6212a2b0dbf3 -->
 
 # ADR-0183 — Tugas, aturan, dan sinyal berhenti tindak lanjut CRM mewarisi business scope lead-nya
 
@@ -209,3 +209,8 @@ Keputusan di atas tidak berubah. Ini menutup apa yang oleh irisan pertama dicata
 5. **Indeks (bagian 6) ternyata diperlukan.** Tes plan `tests/integration/crm-follow-up-scope-query-budget.integration.test.ts` (statistics collector, `enable_seqscan` dibiarkan ON, tugas pipeline tercakup yang paling akhir jatuh tempo) menunjukkan sequential scan seluruh tabel: pada 3.000 tugas, dan tetap pada 30.000. `sql/943` menambah `awcms_crm_follow_up_tasks_pipeline_due_idx (tenant_id, pipeline_id, due_at, id) WHERE pipeline_id IS NOT NULL` (idempoten, hanya maju; stempel NULL milik staf tenant-wide dan tidak pernah dibaca lewat `pipeline_id = ANY(...)`). Sesudahnya tes mengunci tanpa sequential scan dan pembacaan indeks dalam kelipatan kecil dari baris tercakup. Berkas yang sama memuat anggaran jumlah pernyataan (15 lawan 3.015 tugas menghasilkan jumlah pernyataan yang sama) dan probe N = 10, 30 dan 60 kantor yang dipegang.
 6. **Laporan dampak** adalah `bun run crm-follow-up:scope-impact:report -- --tenant <uuid> [--json]` (`scripts/crm-follow-up-scope-impact-report.ts`, pembangun di `scripts/lib/crm-follow-up-scope-impact.ts`). Hanya hitungan; read-only; batas atas (tanpa ABAC deny). Ia berada di `scripts/lib/` karena membaca `awcms_crm_pipelines`, yang oleh batas modul bagian 3 dijauhkan dari `crm_follow_up`. Ia menghitung himpunan tercakup paling banyak 25 pipeline per pemanggil (batas runtime).
 7. **Dibiarkan, dinyatakan:** oracle kode aturan (butir 5 catatan #1877) tetap sisa risiko yang diterima.
+
+## Catatan implementasi (Issue #2337: tugas buatan staf)
+
+1. **"Sebuah tugas hanya memperlihatkan id lead yang opak" tidak lagi berlaku untuk setiap tugas.** Tugas hidup buatan staf punya judul teks bebas yang bisa menyebut nama prospek (ADR-0159, addendum 26 Desember 2026). Q8 tetap seperti diputuskan, dengan pernyataan ini: pemegang `crm_follow_up.tasks.read` melihat judul itu tanpa kunci `crm_leads`. Itu mencakup setiap pemegang kunci itu hari ini dan setiap kredensial mesin yang membawanya: tinjau siapa saja mereka sebelum memberikan `tasks.create`. Aturan lingkup tidak berubah: pemanggil terkurung hanya melihat tugas dari pipeline yang dicakupnya.
+2. **Satu kunci izin baru, `crm_follow_up.tasks.create`,** untuk rute yang baru. Pemanggil harus mencakup pipeline lead di bawah kunci itu; bila tidak, jawabannya `404` yang sama seperti lead yang tidak dikenal, sebelum runner idempoten. Penerima tugas, termasuk pemanggilnya sendiri, harus memegang `tasks.read` dan `tasks.update` atas pipeline itu.

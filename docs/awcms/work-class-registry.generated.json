@@ -717,6 +717,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/crm-follow-up/leads/[leadId]/tasks.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/crm-follow-up/rules/[id]/archive.ts",
       "workClass": "interactive",
       "source": "factory"
@@ -828,6 +833,11 @@
     },
     {
       "path": "src/pages/api/v1/crm-leads/leads/[id]/candidates.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-leads/leads/[id]/contact-points/[contactPointId]/reveal.ts",
       "workClass": "interactive",
       "source": "factory"
     },

@@ -29,7 +29,7 @@ describe("runSubjectErasure requires the approver", () => {
           throw new Error("the transaction must not be used");
         }
       }
-    ) as unknown as Bun.SQL;
+    ) as unknown as Bun.TransactionSQL;
     const plan = {
       entries: [],
       exportEntries: [],

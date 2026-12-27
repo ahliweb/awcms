@@ -522,7 +522,7 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         // narrower than before. Shape-wise it is still additive: no field is
         // removed and no type changes.
         "/api/v1/setup/initialize":
-          "#186 optional turnstileToken; #1385 declares the 429 RATE_LIMITED the handler already answers (both additive); #2016 tenantName/officeName maxLength 200 + shared-rule description (new keys; newly enforced bound); #1961 ownerPassword maxLength 128 + policy description (new keys only — the frozen minLength 8 is kept and the server applies the stricter 12, because this branch admits an added key but never a changed value)",
+          "#186 optional turnstileToken; #1385 declares the 429 RATE_LIMITED the handler already answers (both additive); #2016 tenantName/officeName maxLength 200 + shared-rule description (new keys; newly enforced bound); #1961 ownerPassword maxLength 128 + policy description (new keys only — the frozen minLength 8 is kept and the server applies the stricter 12, because this branch admits an added key but never a changed value); optional X-Setup-Bootstrap-Token header and 403 examples (new keys; required in production, recorded in the changeset)",
         // #1004 adds an OPTIONAL `currentPassword` body and 400/429 responses to
         // the TOTP enrolment start; the operation description is untouched.
         // #1004 follow-up: enroll/verify gains a 429 (rate limit / pending secret
@@ -546,7 +546,15 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         // transaction holding the aggregate rows it had advanced. `minItems: 1`
         // in the same schema documents a refusal that already existed.
         "/api/v1/sync/push":
-          "maxItems: 500 on events — a deliberate NARROWING, not an addition; matches the /sync/pull page cap",
+          "maxItems: 500 on events — a deliberate NARROWING, not an addition; matches the /sync/pull page cap; optional X-AWCMS-Signature-Version header (a new inline optional parameter; the frozen parameters are unchanged)",
+        "/api/v1/sync/objects":
+          "optional X-AWCMS-Signature-Version header (a new inline optional parameter; the frozen parameters are unchanged)",
+        "/api/v1/sync/objects/status":
+          "optional X-AWCMS-Signature-Version header (a new inline optional parameter; the frozen parameters are unchanged)",
+        "/api/v1/sync/pull":
+          "optional X-AWCMS-Signature-Version header (a new inline optional parameter; the frozen parameters are unchanged)",
+        "/api/v1/sync/status":
+          "optional X-AWCMS-Signature-Version header (a new inline optional parameter; the frozen parameters are unchanged)",
         // ADR-0182 release N (#1704) documents a 503
         // IDENTIFIER_PROTECTION_UNCONFIGURED for a national_id/tax_id sent to a
         // deployment without the profile_identity key rings, an operation

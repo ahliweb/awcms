@@ -130,16 +130,16 @@ The used-directly/no-derived-repo governance model (ADR-0034 §2/§3) is **uncha
 
 | Aspect                            | Value (generated)                                                                                               | Source of truth                                                                         |
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Version                           | **11.0.0**                                                                                                      | `package.json`                                                                          |
+| Version                           | **12.0.0**                                                                                                      | `package.json`                                                                          |
 | Pending changesets (by bump type) | _run the command in the right-hand column_                                                                      | `grep -h '^"awcms":' .changeset/*.md \| sort \| uniq -c`                                |
-| Commits since the last release    | _run the command in the right-hand column_                                                                      | `git rev-list --count v11.0.0..HEAD`                                                    |
+| Commits since the last release    | _run the command in the right-hand column_                                                                      | `git rev-list --count v12.0.0..HEAD`                                                    |
 | Base modules                      | **40** (see the list in ARCHITECTURE.md)                                                                        | `src/modules/index.ts`                                                                  |
-| Migrations                        | **431** (`sql/001`–`1002`)                                                                                      | `ls sql/`                                                                               |
+| Migrations                        | **444** (`sql/001`–`1040`)                                                                                      | `ls sql/`                                                                               |
 | ADR                               | **0000**–**0199** (`0000` = template; highest ADR status: **Accepted**)                                         | `ls docs/adr/`                                                                          |
 | Admin screens                     | **110** `.astro` files in `src/pages/admin/`; **1 of 40** modules without `navigation:` (`telegram-engagement`) | `find src/pages/admin -name '*.astro'`, `grep -L 'navigation:' src/modules/*/module.ts` |
-| `.astro` files                    | **141** (83.014 lines) — on typechecking see §6                                                                 | `find src -name '*.astro'`                                                              |
+| `.astro` files                    | **141** (83.412 lines) — on typechecking see §6                                                                 | `find src -name '*.astro'`                                                              |
 | Gates                             | **85** in the `bun run check` chain                                                                             | `scripts.check` in `package.json`, split on `&&`                                        |
-| Contracts                         | Modular per-module OpenAPI + AsyncAPI; `MODULE_CONTRACT_VERSION` **4.26.0**                                     | `openapi/`, `asyncapi/`, `_shared/module-contract.ts`                                   |
+| Contracts                         | Modular per-module OpenAPI + AsyncAPI; `MODULE_CONTRACT_VERSION` **4.28.0**                                     | `openapi/`, `asyncapi/`, `_shared/module-contract.ts`                                   |
 
 <!-- project-state-inventory:selesai -->
 
@@ -6058,6 +6058,8 @@ process.env`, `env: NodeJS.ProcessEnv = process.env`) instead of matching
      cross-tenant forgeable, GHSA-c972-3q5p-g3h4), but flipping it cuts off
      v1 nodes already deployed in other installations; it is latent here because sync
      is off. It needs a conscious decision, not a side effect of this round.
+
+     Follow-up, 26 December 2026: decided and done. v1 is now refused unless `SYNC_HMAC_ALLOW_LEGACY=true`.
 
   **A limit that MUST be read.** The env gate that now sees 173 variables is STILL
   blind to computed reads (`process.env[prefix + suffix]`). And

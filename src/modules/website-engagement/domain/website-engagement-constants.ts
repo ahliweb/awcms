@@ -8,6 +8,8 @@
  * Pure module: no database, no I/O.
  */
 
+import type { SystemWithdrawalReason } from "../../_shared/ports/website-submission-port";
+
 export const WEBSITE_ENGAGEMENT_MODULE_KEY = "website_engagement";
 
 export const SOURCES_ACTIVITY_CODE = "sources";
@@ -96,13 +98,24 @@ export type ChallengeOutcome = (typeof CHALLENGE_OUTCOMES)[number];
 export const SUBMISSION_STATUSES = ["received", "withdrawn"] as const;
 export type SubmissionStatus = (typeof SUBMISSION_STATUSES)[number];
 
-/** Why a controller withdrew a submission: a closed code, never free text. */
+/**
+ * Why a PERSON withdrew a submission for the controller: a closed code, never
+ * free text. The system has a list of its own (`SYSTEM_WITHDRAWAL_REASONS`,
+ * Issue #2340); neither side can use the other's.
+ */
 export const WITHDRAWAL_REASONS = [
   "data_subject_request",
   "consent_withdrawn",
   "controller_decision"
 ] as const;
 export type WithdrawalReason = (typeof WITHDRAWAL_REASONS)[number];
+
+/** What a withdrawn row and its event may carry: a person's reason or the system's. */
+export type RecordedWithdrawalReason =
+  WithdrawalReason | SystemWithdrawalReason;
+
+/** The retention descriptor of submissions; a legal hold names it. */
+export const SUBMISSIONS_LIFECYCLE_KEY = "website_engagement.submissions";
 
 /**
  * The form name this intake presents to the public-form challenge seam. The seam

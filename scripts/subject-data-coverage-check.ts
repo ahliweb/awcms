@@ -88,6 +88,11 @@ export const NO_SUBJECT_DATA: readonly { table: string; reason: string }[] = [
       "ADR-0160 K19.12 / Issue #1164. One row per tenant per UTC day with three counts (unassigned breached, recipients, queued): the idempotency key of the daily SLA summary. No actor stamp, no recipient id and no conversation reference; who was told is answered by the e-mail outbox and the audit event."
   },
   {
+    table: "awcms_channel_webhook_subscription_accounts",
+    reason:
+      "ADR-0148 / Issue #2332. Which accounts one app-level webhook subscription covers: a tenant id, an account id, a subscription id and a creation time. No actor stamp and nothing about a person."
+  },
+  {
     table: "awcms_channel_account_health",
     reason:
       "ADR-0148 / Issue #1140. One row per ACCOUNT holding the latest health report: a state, a fixed reason code, a token expiry and quota figures. It records how an external account is doing, not anything about a person, and there is no actor stamp on the row at all."

@@ -36,6 +36,20 @@ export type WhatsappHttpClient = (
   request: WhatsappHttpRequest
 ) => Promise<WhatsappHttpResult>;
 
+/**
+ * Files (Issue #2342): bytes instead of text, and never a redirect. Apart from
+ * {@link WhatsappHttpClient}, so that a message body stays a string everywhere.
+ */
+export type WhatsappMediaHttpClient = (
+  url: string,
+  request: {
+    method: "POST" | "DELETE";
+    headers: Record<string, string>;
+    body?: Uint8Array;
+    timeoutMs: number;
+  }
+) => Promise<WhatsappHttpResult>;
+
 const MAX_RESPONSE_BYTES = 64 * 1024;
 
 /** A non-2xx is a RESPONSE (adapters map it); only a guard denial or network error is `ok: false`. */
@@ -63,6 +77,25 @@ export const defaultWhatsappHttpClient: WhatsappHttpClient = async (
     status: result.response.status,
     body: await result.response.text()
   };
+};
+
+export const defaultWhatsappMediaHttpClient: WhatsappMediaHttpClient = async (
+  url,
+  request
+) => {
+  const result = await ssrfSafeFetch(url, {
+    ...request,
+    maxResponseBytes: MAX_RESPONSE_BYTES,
+    maxRedirects: 0
+  });
+
+  return result.ok
+    ? {
+        ok: true,
+        status: result.response.status,
+        body: await result.response.text()
+      }
+    : { ok: false, reason: `outbound request refused: ${result.reason}` };
 };
 
 /** Why the guard refused or could not start the request: it never left this host. */

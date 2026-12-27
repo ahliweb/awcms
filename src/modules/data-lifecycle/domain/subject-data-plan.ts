@@ -33,6 +33,7 @@ import type {
   SubjectDataDescriptor,
   SubjectDataErasure
 } from "../../_shared/module-contract";
+import type { SubjectDataEraser } from "../../_shared/subject-data-eraser-contract";
 
 export type SubjectIdentifiers = {
   tenantId: string;
@@ -103,6 +104,12 @@ export type SubjectPlanEntry = {
   redactedColumns: readonly string[];
   /** Overwritten by an `anonymize` erasure — a DIFFERENT question, see the descriptor. */
   anonymizedColumns: readonly string[];
+  /** Issue #2341: what the owning module does itself, with the person already bound. */
+  eraser?: {
+    run: SubjectDataEraser;
+    subject: SubjectIdentifiers;
+    alsoWrites: readonly { key: string; tableName: string }[];
+  };
   rationale: string;
 };
 
@@ -267,6 +274,19 @@ export function buildSubjectPlan(
         erasure: descriptor.erasure,
         redactedColumns: descriptor.redactedColumns ?? [],
         anonymizedColumns: descriptor.anonymizedColumns ?? [],
+        ...(descriptor.eraser
+          ? {
+              eraser: {
+                run: descriptor.eraser,
+                subject,
+                alsoWrites: descriptor.eraser.alsoWrites.flatMap((key) => {
+                  const other = byKey.get(key);
+
+                  return other ? [{ key, tableName: other.tableName }] : [];
+                })
+              }
+            }
+          : {}),
         rationale: descriptor.rationale
       };
     })
@@ -315,6 +335,24 @@ export function erasureTargets(plan: SubjectPlan): readonly SubjectPlanEntry[] {
       entry.erasure !== "retain_under_obligation" &&
       entry.erasure !== "severed_with_subject_row"
   );
+}
+
+/**
+ * Every table an approval writes, for the person who decides: the targets, and
+ * the tables a module's own eraser writes besides (Issue #2341).
+ */
+export function erasureWrites(
+  plan: SubjectPlan
+): readonly Pick<SubjectPlanEntry, "key" | "tableName" | "erasure">[] {
+  return erasureTargets(plan)
+    .flatMap((entry) => [
+      { key: entry.key, tableName: entry.tableName, erasure: entry.erasure },
+      ...(entry.eraser?.alsoWrites ?? []).map((other) => ({
+        ...other,
+        erasure: "anonymize" as const
+      }))
+    ])
+    .sort((a, b) => a.key.localeCompare(b.key));
 }
 
 /**

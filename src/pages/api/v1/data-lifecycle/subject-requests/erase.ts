@@ -14,7 +14,7 @@ import { recordAuditEvent } from "../../../../../modules/logging/application/aud
 import { listModules } from "../../../../../modules";
 import {
   buildSubjectPlan,
-  erasureTargets
+  erasureWrites
 } from "../../../../../modules/data-lifecycle/domain/subject-data-plan";
 import { collectSubjectDataDescriptors } from "../../../../../modules/data-lifecycle/domain/subject-data-registry";
 import {
@@ -48,7 +48,7 @@ import {
  * ## The response previews what would be written
  *
  * A checker approving blind is not a checker. The reply names the tables the
- * erasure would actually WRITE — `erasureTargets`, which is far fewer than the
+ * erasure would actually WRITE — `erasureWrites`, which is far fewer than the
  * tables the subject appears in, because most are severed by anonymising the
  * identity row and need no write of their own.
  */
@@ -192,7 +192,7 @@ export const POST = defineTenantRoute<Prepared>({
       request: record,
       // What approving it would actually write, so the checker is not deciding
       // blind — see this file's header.
-      wouldWrite: erasureTargets(plan).map((entry) => ({
+      wouldWrite: erasureWrites(plan).map((entry) => ({
         key: entry.key,
         tableName: entry.tableName,
         erasure: entry.erasure

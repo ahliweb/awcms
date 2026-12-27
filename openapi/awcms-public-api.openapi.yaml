@@ -26,7 +26,7 @@ tags:
   - name: Tenant Domains
     description: Tenant domain/subdomain mapping for host-based public routing (tenant_domain module, ported from awcms-micro) — tenant-scoped, RLS-protected CRUD over hostname mappings plus verification (dns_txt/dns_cname/file/manual) and primary-host selection. A hostname only serves a tenant once it is verified and active; the optional DNS provider adapter is env-gated and never stores a provider credential in the database. verify and set-primary change which host answers for a tenant, so both are ABAC-gated, idempotency-keyed, and audited.
   - name: Identity & Access
-    description: Login identity, session authentication, and tenant user membership.
+    description: "Login identity, session authentication, and tenant user membership. Every operation in this document that reads a session or machine credential can answer `429 RATE_LIMITED` with `Retry-After: 1`, also when it lists no `429`: that happens while its source address keeps presenting unknown credentials."
   - name: Profile Identity
     description: Canonical person/organization profile lifecycle, identifiers, and entity links.
   - name: Logging & Audit
@@ -34,7 +34,7 @@ tags:
   - name: Module Management
     description: Database-backed module registry, tenant module lifecycle, settings, permission sync, jobs, and health.
   - name: Sync Storage
-    description: "Offline-first sync node registration, HMAC-signed push/pull, conflict tracking, and the object sync upload queue. Server-to-node replication is DECLARED EMPTY, not missing (ADR-0077): POST /api/v1/sync/pull reads awcms_domain_events — this repo's one transactional outbox — filtered by an explicit allow-list of replicable event types that currently contains none, so it answers 200 with an empty list. A node polling it is up to date with everything the server has chosen to replicate, which today is nothing. Two things block the first entry, both stated in src/modules/sync-storage/domain/sync-replication.ts: a per-event-type payload projection (a node is HMAC-authenticated, not a session), and commit-visibility safety (event_sequence is assigned at INSERT and visible at COMMIT, so a plain cursor can skip a late-committing event). The push direction (node to server) is fully implemented and unaffected. The operation's own description is unchanged because the pre-migration contract snapshot is frozen, so this notice lives here."
+    description: "Offline-first sync node registration, HMAC-signed push/pull, conflict tracking, and the object sync upload queue. Server-to-node replication is DECLARED EMPTY, not missing (ADR-0077): POST /api/v1/sync/pull reads awcms_domain_events — this repo's one transactional outbox — filtered by an explicit allow-list of replicable event types that currently contains none, so it answers 200 with an empty list. A node polling it is up to date with everything the server has chosen to replicate, which today is nothing. Two things block the first entry, both stated in src/modules/sync-storage/domain/sync-replication.ts: a per-event-type payload projection (a node is HMAC-authenticated, not a session), and commit-visibility safety (event_sequence is assigned at INSERT and visible at COMMIT, so a plain cursor can skip a late-committing event). The push direction (node to server) is fully implemented and unaffected. The operation's own description is unchanged because the pre-migration contract snapshot is frozen, so this notice lives here. Signed requests carry X-AWCMS-Signature-Version: 2, whose signature covers `v2:<tenantId>:<nodeCode>:<timestamp>:<body>`; the `<timestamp>.<body>` form named on the shared X-AWCMS-Signature texts is v1, refused unless the server opts in. Those texts are unchanged because the pre-migration contract snapshot is frozen."
   - name: Workflow Approval
     description: Managed, versioned graph-based approval workflows — definition lifecycle, approval inbox/decisions, delegation, escalation, and administrative recovery.
   - name: Email
@@ -2650,7 +2650,7 @@ paths:
       tags:
         - Identity & Access
       summary: Request a password reset link (account-enumeration-safe).
-      description: Always returns the same 200 body regardless of whether the identifier matched an eligible account. An unknown identifier, an inactive identity or tenant-user, an identity the tenant has taken off password login, and a successfully queued email are indistinguishable to the caller by response body, status code, or error code. Rate limited per client IP and tenant.
+      description: Always returns the same 200 body regardless of whether the identifier matched an eligible account. An unknown identifier, an inactive identity or tenant-user, an identity the tenant has taken off password login, and a successfully queued email are indistinguishable to the caller by response body, status code, or error code. Once the request is accepted for processing, the answer is sent after 500 ms, or after the next multiple of 500 ms when the work took longer, whatever the outcome. Rate limited per client IP and tenant.
       security: []
       parameters:
         - name: X-AWCMS-Tenant-ID
@@ -12595,7 +12595,7 @@ paths:
       tags:
         - CRM Follow-up
       summary: Stop all follow-up for a lead
-      description: "Cancels every open or escalated task of the lead and their pending notices; no task is created for the lead afterwards (a database trigger refuses one). The answer reports notices ALREADY handed to the e-mail outbox, never claimed to be recalled. `409 CRM_FOLLOW_UP_TENANT_DISABLED` while the tenant switch is off. High-risk, audited at warning. Requires `crm_follow_up.stop_signals.create`. The lead must exist in this tenant (`404`), and a caller CONFINED to a business scope (ADR-0183) must cover its pipeline: an uncovered lead answers the same `404` as a missing one BEFORE anything is written, also for a replay of an `Idempotency-Key` that once succeeded. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`."
+      description: "Cancels every open or escalated task of the lead and their pending notices; no task is created for the lead afterwards (a database trigger refuses one). `reply_received` does both for the tasks of rules only: a task that staff made stays open, and staff can still make one. The answer reports notices ALREADY handed to the e-mail outbox, never claimed to be recalled. `409 CRM_FOLLOW_UP_TENANT_DISABLED` while the tenant switch is off. High-risk, audited at warning. Requires `crm_follow_up.stop_signals.create`. The lead must exist in this tenant (`404`), and a caller CONFINED to a business scope (ADR-0183) must cover its pipeline: an uncovered lead answers the same `404` as a missing one BEFORE anything is written, also for a replay of an `Idempotency-Key` that once succeeded. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -12637,6 +12637,86 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: "Conflict: `CRM_FOLLOW_UP_TENANT_DISABLED`, `IDEMPOTENCY_CONFLICT`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: "`CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/crm-follow-up/leads/{leadId}/tasks:
+    post:
+      operationId: createCrmFollowUpStaffTask
+      tags:
+        - CRM Follow-up
+      summary: Make a dated follow-up task for a lead
+      description: "A task that a person makes, for themselves or for a colleague (Issue #2337). A reply of the lead neither refuses nor cancels it. `409 CRM_FOLLOW_UP_LEAD_STOPPED` with `error.details.reason`: `lead_closed` (merged, anonymized, converted, lost or disqualified, now or by a recorded stop, so also after a reopening), `consent_withdrawn` (an opt-out is in force, or staff recorded a withdrawal or a block) or `stopped` (staff stopped the follow-up). This is decided when the task is made; a later stop other than a reply cancels it. `409 STAFF_TASK_LIMIT_REACHED` (`error.details.limit`): the lead has the most live staff tasks it may have. `422 USER_NOT_FOUND`: the assignee, the caller included, does not hold `crm_follow_up.tasks.read` and `.tasks.update` over the pipeline of the lead. `404` for a lead that does not exist or that the caller's business scope (ADR-0183) does not cover, also for a replay. The title is free text about a person: the answer does not repeat it, no notice carries it, and it is emptied when the task ends (a legal hold delays that; it is not shown meanwhile). A control or invisible character in it is `400 VALIDATION_ERROR` with `code: INVISIBLE_CHARACTER` and the `position` (code point, from 0) in `error.details`. The assignee gets a notice when the task is due, and one at once when a colleague made it. A signed-in person only (`403 ACCESS_DENIED` for a machine credential). Audited. Requires `crm_follow_up.tasks.create`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: leadId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CrmFollowUpStaffTaskCreate"
+      responses:
+        "201":
+          description: The task, without its title.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmFollowUpStaffTaskCreated"
+                  meta:
+                    type: object
+              example:
+                success: true
+                data:
+                  id: 5f0c2a1e-7b64-4d0b-9a53-1f6f0e9b7c21
+                  leadId: 0b9f6f0e-52a7-4c5e-8b1d-6f2d7c3a9e10
+                  source: staff
+                  dueAt: 2027-03-02T02:00:00.000Z
+                  assigneeTenantUserId: 3c1d9a72-0e4f-4b8a-9d65-7a2e5b8c4f33
+                  version: 1
+                meta: {}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: "Conflict: `CRM_FOLLOW_UP_LEAD_STOPPED`, `STAFF_TASK_LIMIT_REACHED`, `CRM_FOLLOW_UP_TENANT_DISABLED`, `IDEMPOTENCY_CONFLICT`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "422":
+          description: "`USER_NOT_FOUND`: the assignee cannot work on this task."
           content:
             application/json:
               schema:
@@ -13502,7 +13582,7 @@ paths:
       tags:
         - CRM Leads
       summary: Record that a platform contact was linked to a lead
-      description: "The ONE audited path by which a platform contact is linked to a CRM person (ADR-0148 section 6). `method` comes from a CLOSED deterministic list (`first_party_form`, `reply_to_addressed_message`); any other value is `400 VALIDATION_ERROR`, and the database refuses it too. `contactRef` and `provenanceRef` are OPAQUE references (never a raw provider id, number or e-mail); there is no free text. A lead that does not exist in this tenant, a deleted or anonymised lead and a channel account the tenant does not own all answer the SAME `404`. The same live link replays as `200` with `duplicate: true`; the contact already live on another lead is `409 CONTACT_ALREADY_LINKED`. High-risk (identity linkage), audited at warning with ids and the method code only. Requires `crm_leads.contact_links.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry the contact reference (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. A lead outside the caller's business scope answers the same `404` as a lead that does not exist (ADR-0181)."
+      description: "The ONE audited path by which a platform contact is linked to a CRM person (ADR-0148 section 6). `method` comes from a CLOSED list; any other value is `400 VALIDATION_ERROR`, and the database refuses it too. `first_party_form` and `reply_to_addressed_message` record an act of the customer; `lead_created_from_conversation` and `staff_selected_existing_lead` an act of the signed-in person, with the conversation's id as `provenanceRef` (not checked here). `lead_created_from_conversation` needs a lead whose first source is `manual` on this channel account, otherwise `409 CONTACT_LINK_METHOD_NOT_APPLICABLE`. `contactRef` and `provenanceRef` are OPAQUE references (never a raw provider id, number or e-mail); there is no free text. A lead that does not exist in this tenant, a deleted or anonymised lead and a channel account the tenant does not own all answer the SAME `404`. The same live link replays as `200` with `duplicate: true`; the contact already live on another lead is `409 CONTACT_ALREADY_LINKED`. High-risk (identity linkage), audited at warning with ids and the method code only. Requires `crm_leads.contact_links.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry the contact reference (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. A lead outside the caller's business scope answers the same `404` as a lead that does not exist (ADR-0181)."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -13568,7 +13648,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: "Conflict: `CRM_LEADS_TENANT_DISABLED`, `CONTACT_ALREADY_LINKED`, `LEAD_MERGED`."
+          description: "Conflict: `CRM_LEADS_TENANT_DISABLED`, `CONTACT_ALREADY_LINKED`, `CONTACT_LINK_METHOD_NOT_APPLICABLE`, `LEAD_MERGED`."
           content:
             application/json:
               schema:
@@ -14359,7 +14439,7 @@ paths:
       tags:
         - CRM Leads
       summary: The tenant's leads, newest first
-      description: Keyset-paginated (`cursor` from `nextCursor`, `limit` 1-100, default 25; out-of-range values are rejected, not clamped). The filters, all decided in SQL, are `pipelineId`, `stageCategory`, `ownerTenantUserId` or `unassigned`, `sourceKind`. Contact points are MASKED; no read path decrypts. `includeDeleted=true` additionally requires `crm_leads.leads.restore` or `crm_leads.leads.delete` (`403` otherwise). Requires `crm_leads.leads.read`. A caller confined to business scopes (a brand or an office) is shown ONLY the leads of the pipelines whose scope they cover (exact or descendant, never an ancestor) - the filter is part of the page query itself, so the cursor and `nextCursor` are over the filtered set, and a pipeline that is not covered is an empty page, like one with no leads. A lead of a pipeline with no scope is never a confined caller's (ADR-0181).
+      description: Keyset-paginated (`cursor` from `nextCursor`, `limit` 1-100, default 25; out-of-range values are rejected, not clamped). The filters, all decided in SQL, are `pipelineId`, `stageCategory`, `ownerTenantUserId` or `unassigned`, `sourceKind`, and `name` (a part of the display name). Contact points are MASKED; no read path decrypts. `includeDeleted=true` additionally requires `crm_leads.leads.restore` or `crm_leads.leads.delete` (`403` otherwise). Requires `crm_leads.leads.read`. A caller confined to business scopes (a brand or an office) is shown ONLY the leads of the pipelines whose scope they cover (exact or descendant, never an ancestor) - the filter is part of the page query itself, so the cursor and `nextCursor` are over the filtered set, and a pipeline that is not covered is an empty page, like one with no leads. A lead of a pipeline with no scope is never a confined caller's (ADR-0181).
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - name: pipelineId
@@ -14391,6 +14471,14 @@ paths:
           description: "Only leads whose FIRST source touch has this kind (Issue #1673); a later touch of another kind does not change a lead's source. Decided in SQL."
           schema:
             $ref: "#/components/schemas/CrmSourceKind"
+        - name: name
+          in: query
+          required: false
+          description: "Only leads whose display name contains this text, in any case (Issue #2339): 3 to 120 characters after trimming and Unicode composition, none of them a control or invisible character; anything else is a `400` that does not repeat the value. `%`, `_` and `\\` are plain characters. Decided in SQL over every lead the caller may see. A lead whose name was erased never matches. The value is part of the URL, so a proxy in front of the application may log it."
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 120
         - name: includeDeleted
           in: query
           required: false
@@ -14610,7 +14698,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: "Conflict: `CRM_LEADS_TENANT_DISABLED`, `VERSION_CONFLICT`, `LEAD_NOT_OPEN`."
+          description: "Conflict: `CRM_LEADS_TENANT_DISABLED`, `VERSION_CONFLICT`, `LEAD_NOT_OPEN`, `RELATIONSHIP_ENDED` (a new name or contact point on a converted lead whose relationship ended and whose retention period has passed: the next sweep would erase it; revoking a contact point still works)."
           content:
             application/json:
               schema:
@@ -14900,6 +14988,82 @@ paths:
           $ref: "#/components/responses/NotFound"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/crm-leads/leads/{id}/contact-points/{contactPointId}/reveal:
+    post:
+      operationId: revealCrmLeadContactPoint
+      tags:
+        - CRM Leads
+      summary: One contact value of one lead in clear
+      description: "Issue #2336, ADR-0153 (addendum of 26 December 2026). Answers ONE stored contact value of ONE lead in clear, so that a signed-in person can call or write to them; every other operation of this module keeps the masked form. No request body. Requires `crm_leads.contact_points.reveal` AND `crm_leads.leads.read` for this lead, each in the lead's business scope (ADR-0181). A caller without one of the two is `403 ACCESS_DENIED`, whatever the ids, and that is not an attempt. A machine credential is refused with `403 ACCESS_DENIED`. LIMIT: 30 attempts per person in 60 minutes, counted in the database; the next one is `429 RATE_LIMITED` with `Retry-After`, and the first refusal of a person in an hour is audited. Every request that is past the permissions, the deployment switch, the keys and the shape of the ids is an attempt, a `404` and a `500 DECRYPTION_FAILED` included; at the limit an unknown id is answered `429` too. ONE `404` for an unknown id, a lead outside the caller's scope, a deleted or anonymised lead, a revoked or erased contact point and a contact point of another lead. A merged and a converted lead are answered. Each answered value is audited at warning (`crm_leads.contact_point.reveal`) with the ids and the kind, never the value; if that row cannot be written, nothing is answered. No replay key is accepted: a stored answer would keep the value out of reach of an erasure, so asking twice is two attempts. The tenant switch does not apply. `Cache-Control: no-store`. A module that SENDS a message uses the port `CrmLeadPort.resolveContactDestination`, not this operation."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: id
+          in: path
+          required: true
+          description: The lead.
+          schema:
+            type: string
+            format: uuid
+        - name: contactPointId
+          in: path
+          required: true
+          description: A contact point of that lead, as listed with the lead.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The contact value in clear.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmLeadContactReveal"
+                  meta:
+                    type: object
+              example:
+                success: true
+                data:
+                  contactPointId: 0b5d1c7e-1a2f-4f6b-8c3d-5e9a7b1c2d40
+                  leadId: 3f6c2f0e-6b1d-4c53-9d0a-2f6a1f0b7a11
+                  kind: email
+                  platform: null
+                  value: alice@example.com
+                meta: {}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          description: "`DECRYPTION_FAILED`: the stored value cannot be read with the configured keys. The attempt is counted; nothing was disclosed."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`."
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           content:
             application/json:
               schema:
@@ -15784,7 +15948,7 @@ paths:
       tags:
         - CRM Leads
       summary: Link a lead to a canonical profile after human verification
-      description: "Links the lead to a profile through `profile_identity`'s port (owner decision O6, ADR-0153 N2). The body names the profile and a LIVE (not revoked, not erased) contact link evidence row of THIS lead; the evidence id becomes the link's provenance and its method the link's method (no new method). A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). A missing lead, a missing or foreign evidence row and a missing, deleted, merged or other-tenant profile all answer the SAME `404`. `409 LEAD_ALREADY_LINKED` when the lead is linked to another profile, `409 LEAD_MERGED` for an absorbed lead, `409 CRM_LEADS_TENANT_DISABLED` when the tenant switch is off; the same link replays as `200` with `duplicate: true`. High-risk, audited at warning with ids and the method code. Requires `crm_leads.profile_links.create`. A replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`."
+      description: "Links the lead to a profile through `profile_identity`'s port (owner decision O6, ADR-0153 N2). The body names the profile and a LIVE (not revoked, not erased) contact link evidence row of THIS lead; the evidence id becomes the link's provenance and its method the link's method; evidence recorded by a staff method is `409 PROFILE_LINK_EVIDENCE_NOT_ACCEPTED`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). A missing lead, a missing or foreign evidence row and a missing, deleted, merged or other-tenant profile all answer the SAME `404`. `409 LEAD_ALREADY_LINKED` when the lead is linked to another profile, `409 LEAD_MERGED` for an absorbed lead, `409 CRM_LEADS_TENANT_DISABLED` when the tenant switch is off; the same link replays as `200` with `duplicate: true`. High-risk, audited at warning with ids and the method code. Requires `crm_leads.profile_links.create`. A replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -15874,7 +16038,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: "Conflict: `LEAD_ALREADY_LINKED`, `LEAD_MERGED`, `CRM_LEADS_TENANT_DISABLED`, `IDEMPOTENCY_CONFLICT`."
+          description: "Conflict: `LEAD_ALREADY_LINKED`, `PROFILE_LINK_EVIDENCE_NOT_ACCEPTED`, `LEAD_MERGED`, `CRM_LEADS_TENANT_DISABLED`, `IDEMPOTENCY_CONFLICT`."
           content:
             application/json:
               schema:
@@ -16241,7 +16405,7 @@ paths:
       tags:
         - CRM Leads
       summary: The live leads as a CSV file
-      description: "Issue #1675, ADR-0153 section 4 and L9. Requires `crm_leads.leads.export` AND `crm_leads.leads.read` (neither implies the other), and a signed-in person (a machine credential is refused with `403 INTERACTIVE_SESSION_REQUIRED`). The same filters as `GET /leads` (`pipelineId`, `stageCategory`, `ownerTenantUserId` or `unassigned`, `sourceKind`), decided in SQL; an unknown query parameter is a `400`. Soft-deleted leads are never exported. The columns are a closed set in this order: `id`, `pipeline_id`, `pipeline_name`, `stage_key`, `stage_category`, `status`, `owner_tenant_user_id`, `first_source_kind`, `created_at`, `updated_at`, `contact_points` (the lead's live contact points as `kind:mask` joined by `;`, in their stored MASKED form). The display name, notes, extension values and every decrypted contact value are never exported. EVERY cell, the header included, is formula-neutralised: a cell that begins with `=`, `+`, `-`, `@`, a tab or a carriage return is written with a leading single quote. At most 5,000 rows: a longer result is refused with `422 EXPORT_TOO_LARGE`, never cut, so narrow it with the filters. ADR-0181: a caller confined to business scopes gets only the leads of the pipelines they cover under BOTH keys (decided in the query), and a pipeline outside the cover is an empty file, like one with no leads. Audited at warning with counts only (rows, contact points, filters). Import is not part of this route."
+      description: "Issue #1675, ADR-0153 section 4 and L9. Requires `crm_leads.leads.export` AND `crm_leads.leads.read` (neither implies the other), and a signed-in person (a machine credential is refused with `403 INTERACTIVE_SESSION_REQUIRED`). The filters of `GET /leads` except `name` (`pipelineId`, `stageCategory`, `ownerTenantUserId` or `unassigned`, `sourceKind`), decided in SQL; an unknown query parameter is a `400`. Soft-deleted leads are never exported. The columns are a closed set in this order: `id`, `pipeline_id`, `pipeline_name`, `stage_key`, `stage_category`, `status`, `owner_tenant_user_id`, `first_source_kind`, `created_at`, `updated_at`, `contact_points` (the lead's live contact points as `kind:mask` joined by `;`, in their stored MASKED form). The display name, notes, extension values and every decrypted contact value are never exported. EVERY cell, the header included, is formula-neutralised: a cell that begins with `=`, `+`, `-`, `@`, a tab or a carriage return is written with a leading single quote. At most 5,000 rows: a longer result is refused with `422 EXPORT_TOO_LARGE`, never cut, so narrow it with the filters. ADR-0181: a caller confined to business scopes gets only the leads of the pipelines they cover under BOTH keys (decided in the query), and a pipeline outside the cover is an empty file, like one with no leads. Audited at warning with counts only (rows, contact points, filters). Import is not part of this route."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - name: pipelineId
@@ -16423,7 +16587,7 @@ paths:
       tags:
         - CRM Leads
       summary: Open leads per stage
-      description: "Issue #1673. How many OPEN, live leads sit in each stage category (always all six, `0` where none) and, when `pipelineId` names a pipeline, in each stage key of it (`byStage`, which is `null` otherwise). The numbers of the lead list screen: the same filters as `GET /leads` (`pipelineId`, `ownerTenantUserId` or `unassigned`, `sourceKind`) minus the stage category and the paging, counted in SQL. Requires `crm_leads.leads.read`. ADR-0181 section 5: a caller confined to business scopes is counted ONLY over the pipelines whose scope they cover (the covered pipelines are a predicate of the counting statement itself; a caller who covers nothing runs no statement and gets zeros), and naming a pipeline outside the cover answers all zeros and `byStage: []`, exactly like naming one that does not exist."
+      description: "Issue #1673. How many OPEN, live leads sit in each stage category (always all six, `0` where none) and, when `pipelineId` names a pipeline, in each stage key of it (`byStage`, which is `null` otherwise). The numbers of the lead list screen: the same filters as `GET /leads` (`pipelineId`, `ownerTenantUserId` or `unassigned`, `sourceKind`, `name`) minus the stage category and the paging, counted in SQL. Requires `crm_leads.leads.read`. ADR-0181 section 5: a caller confined to business scopes is counted ONLY over the pipelines whose scope they cover (the covered pipelines are a predicate of the counting statement itself; a caller who covers nothing runs no statement and gets zeros), and naming a pipeline outside the cover answers all zeros and `byStage: []`, exactly like naming one that does not exist."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - name: pipelineId
@@ -16450,6 +16614,14 @@ paths:
           description: Only leads whose FIRST source touch has this kind.
           schema:
             $ref: "#/components/schemas/CrmSourceKind"
+        - name: name
+          in: query
+          required: false
+          description: "Only leads whose display name contains this text, in any case (Issue #2339): 3 to 120 characters after trimming and Unicode composition, none of them a control or invisible character; anything else is a `400` that does not repeat the value. `%`, `_` and `\\` are plain characters. Decided in SQL over every lead the caller may see. A lead whose name was erased never matches. Send it with the same value as to `GET /leads`."
+          schema:
+            type: string
+            minLength: 3
+            maxLength: 120
       responses:
         "200":
           description: The counts.
@@ -17098,8 +17270,8 @@ paths:
       operationId: getCrmLeadsSettings
       tags:
         - CRM Leads
-      summary: The tenant switch and merge-undo window
-      description: "A tenant that never set them is OFF (`enabled: false`, `mergeUndoHours: 168`). Requires `crm_leads.leads.read`."
+      summary: The tenant switch, the merge-undo window and the converted-identity period
+      description: "A tenant that never set them is OFF (`enabled: false`, `mergeUndoHours: 168`, `retentionConvertedIdentityMonths: null`). Requires `crm_leads.leads.read`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
       responses:
@@ -17134,8 +17306,8 @@ paths:
       operationId: updateCrmLeadsSettings
       tags:
         - CRM Leads
-      summary: Switch the module on or off for this tenant
-      description: High-risk (`configure`), audited at warning with the previous and new values. Requires `crm_leads.pipelines.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+      summary: Switch the module on or off for this tenant and set its periods
+      description: "`retentionConvertedIdentityMonths` decides when the sweep erases the name and the contact points of a converted lead, which cannot be undone. A caller confined to a business scope cannot send it (`403 ACCESS_DENIED`), and switching it on or making it shorter needs an enrolled MFA factor (`403 MFA_ENROLMENT_REQUIRED`, audited as `crm_leads.settings.mfa_refused` at warning). Making it longer or switching it off (`null`) needs none. Nothing is erased for 30 days after it is switched on or made shorter. High-risk (`configure`), audited at warning with the previous and new values. Requires `crm_leads.pipelines.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -17584,7 +17756,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The decision was attempted by the requester (SOD_MAKER_IS_CHECKER), or, for a retention proposal, by the person it is about (SOD_SUBJECT_IS_CHECKER), the request is no longer pending (REQUEST_NOT_PENDING), an approved retention proposal is no longer due (SUBJECT_NOT_DUE), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
+          description: The decision was attempted by the requester (SOD_MAKER_IS_CHECKER), or, for a retention proposal, by the person it is about (SOD_SUBJECT_IS_CHECKER), the request is no longer pending (REQUEST_NOT_PENDING), an approved retention proposal is no longer due (SUBJECT_NOT_DUE), data of the person is under a legal hold, so nothing was erased and the request stays pending (ERASURE_BLOCKED), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
           content:
             application/json:
               schema:
@@ -25723,7 +25895,7 @@ paths:
       tags:
         - News Media
       summary: Create a direct-to-R2 presigned upload session for a news image
-      description: Gated by media_library.media.create. Returns a `pending_upload` metadata row plus a short-lived presigned PUT URL scoped to exactly one server-generated object key. Raw R2 credentials are never exposed to the browser. `visibility` (ADR-0186) is chosen here, once, and never changes afterwards; `private` writes the row against the separate private bucket with no `public_url` and signs the PUT with the private key pair, and a deployment without a ready private bucket answers 503 `MEDIA_PRIVATE_UNAVAILABLE` (it never falls back to the public bucket). The 503 is returned only after authorization, like every other refusal of this endpoint. There is no `Idempotency-Key` on creation. The per-image size cap defaults to 2 MiB (NEWS_MEDIA_R2_MAX_UPLOAD_BYTES overrides it); the admin media screen compresses an oversize JPEG/PNG/WebP in the browser before calling this endpoint and never re-encodes a GIF, but the server enforces the cap regardless of what the client did.
+      description: Gated by media_library.media.create. Returns a `pending_upload` metadata row plus a short-lived presigned PUT URL scoped to exactly one server-generated object key. Raw R2 credentials are never exposed to the browser. `visibility` (ADR-0186) is chosen here, once, and never changes afterwards; `private` writes the row against the separate private bucket with no `public_url` and signs the PUT with the private key pair, and a deployment without a ready private bucket answers 503 `MEDIA_PRIVATE_UNAVAILABLE` (it never falls back to the public bucket). The 503 is returned only after authorization, like every other refusal of this endpoint. There is no `Idempotency-Key` on creation. The returned `objectKey` is the key to upload to, not the final one, because finalize stores the verified object under a new key. The per-image size cap defaults to 2 MiB (NEWS_MEDIA_R2_MAX_UPLOAD_BYTES overrides it); the admin media screen compresses an oversize JPEG/PNG/WebP in the browser before calling this endpoint and never re-encodes a GIF, but the server enforces the cap regardless of what the client did.
       operationId: newsMediaUploadSessionsCreate
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -25813,7 +25985,7 @@ paths:
       tags:
         - News Media
       summary: Finalize an upload session — real R2 GET + magic-byte MIME sniffing + server-side SHA-256 checksum (never a bare HEAD)
-      description: Gated by media_library.media.verify. High-risk, requires Idempotency-Key. Verifies the object actually uploaded to R2 (HEAD for existence/real size, then a full GET), sniffs the MIME type from the object's real magic bytes, and computes a SHA-256 checksum server-side. A client-claimed `checksumSha256` is only a transport-corruption cross-check, never a substitute for the MIME sniff — HEAD alone can never promote a media object to `verified`.
+      description: "Gated by media_library.media.verify. High-risk, requires Idempotency-Key. Verifies the object actually uploaded to R2 (HEAD for existence/real size, then a full GET), sniffs the MIME type from the object's real magic bytes, and computes a SHA-256 checksum server-side. A client-claimed `checksumSha256` is only a transport-corruption cross-check, never a substitute for the MIME sniff — HEAD alone can never promote a media object to `verified`. The verified bytes are stored under a new key: `objectKey` and `publicUrl` in this response are the final ones and differ from the upload key the session was created with."
       operationId: newsMediaUploadSessionsFinalize
       parameters:
         - name: id
@@ -34689,6 +34861,13 @@ paths:
         - Tenant Admin
       summary: Bootstrap the first tenant, owner, office, role, and access assignment. Rejected once already locked.
       security: []
+      parameters:
+        - name: X-Setup-Bootstrap-Token
+          in: header
+          required: false
+          schema:
+            type: string
+          description: The value of `SETUP_BOOTSTRAP_TOKEN` on the server. Required when the deployment runs with `APP_ENV=production`, and wherever that variable is set. Checked before the body is read.
       requestBody:
         required: true
         content:
@@ -34783,6 +34962,21 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+              examples:
+                alreadyCompleted:
+                  summary: Setup has already been completed.
+                  value:
+                    success: false
+                    error:
+                      code: ACCESS_DENIED
+                      message: Setup has already been completed.
+                tokenRequired:
+                  summary: The bootstrap token is missing or wrong, or the server has none.
+                  value:
+                    success: false
+                    error:
+                      code: SETUP_TOKEN_REQUIRED
+                      message: Setup needs the X-Setup-Bootstrap-Token header with the value of SETUP_BOOTSTRAP_TOKEN on the server. The server log names the reason of a refusal.
         "429":
           $ref: "#/components/responses/RateLimited"
         "503":
@@ -36349,6 +36543,14 @@ paths:
         - $ref: "#/components/parameters/SyncNodeId"
         - $ref: "#/components/parameters/SyncTimestamp"
         - $ref: "#/components/parameters/SyncSignature"
+        - name: X-AWCMS-Signature-Version
+          in: header
+          required: false
+          description: "Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true."
+          schema:
+            type: string
+            enum:
+              - "2"
       requestBody:
         required: true
         content:
@@ -36416,6 +36618,14 @@ paths:
         - $ref: "#/components/parameters/SyncNodeId"
         - $ref: "#/components/parameters/SyncTimestamp"
         - $ref: "#/components/parameters/SyncSignature"
+        - name: X-AWCMS-Signature-Version
+          in: header
+          required: false
+          description: "Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true."
+          schema:
+            type: string
+            enum:
+              - "2"
       responses:
         "200":
           description: Non-sent object sync queue entries for this node (limit 100), oldest first.
@@ -36452,6 +36662,14 @@ paths:
         - $ref: "#/components/parameters/SyncNodeId"
         - $ref: "#/components/parameters/SyncTimestamp"
         - $ref: "#/components/parameters/SyncSignature"
+        - name: X-AWCMS-Signature-Version
+          in: header
+          required: false
+          description: "Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true."
+          schema:
+            type: string
+            enum:
+              - "2"
       requestBody:
         required: false
         content:
@@ -36507,6 +36725,14 @@ paths:
         - $ref: "#/components/parameters/SyncNodeId"
         - $ref: "#/components/parameters/SyncTimestamp"
         - $ref: "#/components/parameters/SyncSignature"
+        - name: X-AWCMS-Signature-Version
+          in: header
+          required: false
+          description: "Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true."
+          schema:
+            type: string
+            enum:
+              - "2"
       requestBody:
         required: true
         content:
@@ -36585,6 +36811,14 @@ paths:
         - $ref: "#/components/parameters/SyncNodeId"
         - $ref: "#/components/parameters/SyncTimestamp"
         - $ref: "#/components/parameters/SyncSignature"
+        - name: X-AWCMS-Signature-Version
+          in: header
+          required: false
+          description: "Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true."
+          schema:
+            type: string
+            enum:
+              - "2"
       responses:
         "200":
           description: Sync node status.
@@ -38299,7 +38533,7 @@ paths:
       tags:
         - Tenant Domains
       summary: Add a tenant domain/subdomain mapping
-      description: Gated by tenant_domain.domains.create. A duplicate normalized hostname always returns a generic 409 (never reveals whether the hostname belongs to another tenant). Audited.
+      description: Gated by tenant_domain.domains.create. A second live row for a hostname this tenant already has answers 409. A hostname that another tenant uses is accepted as an unproven claim, so the answer never tells whether somebody else has it; only verification decides who gets it. Audited.
       operationId: tenantDomainsCreate
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -38330,7 +38564,7 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "409":
-          description: The hostname is already mapped to a tenant (HOSTNAME_CONFLICT).
+          description: This tenant already has a mapping for the hostname (HOSTNAME_CONFLICT).
           content:
             application/json:
               schema:
@@ -38547,7 +38781,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The DNS TXT challenge was not found and the domain is now `failed` (DOMAIN_NOT_VERIFIED); a challenge was just issued and has not been published yet (DOMAIN_NOT_VERIFIED); the hostname is too long to carry one (DOMAIN_NOT_VERIFIABLE); the status is not verifiable (INVALID_STATUS_TRANSITION); the row changed mid-verification (CONFLICT); or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
+          description: The DNS TXT challenge was not found and the domain is now `failed` (DOMAIN_NOT_VERIFIED); a challenge was just issued and has not been published yet (DOMAIN_NOT_VERIFIED); the hostname is too long to carry one (DOMAIN_NOT_VERIFIABLE); the status is not verifiable (INVALID_STATUS_TRANSITION); the row changed mid-verification (CONFLICT); the challenge was found but the hostname is already verified elsewhere, nothing was changed (HOSTNAME_CONFLICT); or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
           content:
             application/json:
               schema:
@@ -46557,6 +46791,11 @@ components:
                     parentKind:
                       type: string
                       nullable: true
+                    deniedCapabilities:
+                      type: array
+                      description: Capabilities this kind can never hold, whatever the provider's cell reads.
+                      items:
+                        $ref: "#/components/schemas/ChannelCapabilityName"
               capabilityCells:
                 type: object
                 additionalProperties:
@@ -47048,7 +47287,9 @@ components:
       enum:
         - first_party_form
         - reply_to_addressed_message
-      description: The CLOSED list of deterministic link methods (ADR-0148 section 6). Adding one needs an ADR amendment.
+        - lead_created_from_conversation
+        - staff_selected_existing_lead
+      description: The CLOSED list of link methods (ADR-0148 section 6). The first two record an act of the customer, the last two an act of the signed-in person. Adding one needs an ADR amendment.
     CrmContactLinkRevoked:
       type: object
       required:
@@ -47693,6 +47934,55 @@ components:
               type: boolean
             liveTasks:
               type: integer
+              description: Open and escalated tasks of the lead that rules created.
+    CrmFollowUpStaffTaskCreate:
+      type: object
+      additionalProperties: false
+      required:
+        - title
+        - dueAt
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: One line, without control or invisible characters. What to do; no contact details or identity numbers.
+        dueAt:
+          type: string
+          format: date-time
+          description: With an offset from UTC, in the future and within 366 days.
+        assigneeTenantUserId:
+          type: string
+          format: uuid
+          description: Who does it. The caller when left out.
+    CrmFollowUpStaffTaskCreated:
+      type: object
+      required:
+        - id
+        - leadId
+        - source
+        - dueAt
+        - assigneeTenantUserId
+        - version
+      properties:
+        id:
+          type: string
+          format: uuid
+        leadId:
+          type: string
+          format: uuid
+        source:
+          type: string
+          enum:
+            - staff
+        dueAt:
+          type: string
+          format: date-time
+        assigneeTenantUserId:
+          type: string
+          format: uuid
+        version:
+          type: integer
     CrmFollowUpStopResult:
       type: object
       properties:
@@ -47772,7 +48062,7 @@ components:
           description: Defaults to now; never in the future.
     CrmFollowUpTask:
       type: object
-      description: A follow-up task for a member of staff. Carries the opaque lead id and nothing else about the lead.
+      description: "A follow-up task for a member of staff, created by a rule (`source: rule`) or by a person (`source: staff`). Carries the opaque lead id and no copy of the lead. For a `staff` task `ruleId`, `ruleRevisionId`, `triggerKind` and `escalateAt` are `null`, and its free-text `title` is `null` once the task is closed or its lead was anonymized or no longer exists. `titleErasedAt` says when the title of an open task was emptied; it is `null` for a closed one."
       properties:
         id:
           type: string
@@ -47780,20 +48070,39 @@ components:
         leadId:
           type: string
           format: uuid
+        source:
+          type: string
+          enum:
+            - rule
+            - staff
         ruleId:
           type: string
           format: uuid
+          nullable: true
         ruleRevisionId:
           type: string
           format: uuid
+          nullable: true
         triggerKind:
           type: string
+          nullable: true
           enum:
             - lead_created
             - stage_entered
             - lead_assigned
+            - null
         title:
           type: string
+          nullable: true
+        titleErasedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdBy:
+          type: string
+          format: uuid
+          nullable: true
+          description: Who made a `staff` task; `null` for a rule's.
         status:
           type: string
           enum:
@@ -48070,6 +48379,36 @@ components:
         displayName:
           type: string
           nullable: true
+    CrmLeadContactReveal:
+      type: object
+      additionalProperties: false
+      required:
+        - contactPointId
+        - leadId
+        - kind
+        - platform
+        - value
+      properties:
+        contactPointId:
+          type: string
+          format: uuid
+        leadId:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+            - email
+            - phone
+            - platform_id
+        platform:
+          type:
+            - string
+            - "null"
+          description: For a `platform_id` only.
+        value:
+          type: string
+          description: The stored value in clear. Personal data; do not store or log it.
     CrmLeadDetail:
       allOf:
         - $ref: "#/components/schemas/CrmLead"
@@ -48421,7 +48760,7 @@ components:
           type: string
           format: uuid
         method:
-          $ref: "#/components/schemas/CrmContactLinkMethod"
+          $ref: "#/components/schemas/CrmProfileLinkMethod"
         evidenceId:
           type: string
           format: uuid
@@ -48469,6 +48808,10 @@ components:
           type: boolean
         mergeUndoHours:
           type: integer
+        retentionConvertedIdentityMonths:
+          type: integer
+          nullable: true
+          description: Months after the reported end of the customer relationship after which the name and the contact points of a converted lead are erased. `null` is off, the default.
         updatedAt:
           type: string
           format: date-time
@@ -48484,6 +48827,12 @@ components:
           type: integer
           minimum: 1
           maximum: 720
+        retentionConvertedIdentityMonths:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 120
+          description: "`null` switches the erasure off; it does not bring back what was erased."
     CrmLeadSubjectExport:
       type: object
       description: "One lead's own data (Issue #1684). Contact points are masked, no free text, no staff identifier."
@@ -49246,6 +49595,12 @@ components:
                     $ref: "#/components/schemas/CrmTransition"
             migratedLeadCount:
               type: integer
+    CrmProfileLinkMethod:
+      type: string
+      enum:
+        - first_party_form
+        - reply_to_addressed_message
+      description: The link methods that may justify a link to a canonical profile, those that rest on the customer's own act (ADR-0153 N2).
     CrmPublishRevisionRequest:
       type: object
       additionalProperties: false
@@ -49295,7 +49650,7 @@ components:
         occurredAt:
           type: string
           format: date-time
-          description: When the customer did the thing that proves the link; not in the future (4 minutes of skew; the database CHECK allows 5).
+          description: When the customer, or for a staff method the signed-in person, did the thing the method names; not in the future (4 minutes of skew; the database CHECK allows 5).
     CrmRemoveLeadProfileLinkRequest:
       type: object
       additionalProperties: false
@@ -53791,7 +54146,7 @@ components:
           description: The class the row was created in (ADR-0186). For `private` the presigned PUT is signed with the private key pair for the private bucket.
         objectKey:
           type: string
-          description: Server-generated — news-media/{tenantId}/{yyyy}/{mm}/{uuid}.{ext}. Never derived from client input.
+          description: Server-generated — news-media/{tenantId}/{yyyy}/{mm}/{uuid}.{ext}. Never derived from client input. This is the key to upload to, nothing else; the verified object gets another key, returned by finalize.
           example: news-media/3fa85f64-5717-4562-b3fc-2c963f66afa6/2026/07/1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed.jpg
         presignedUrl:
           type: string
@@ -59769,7 +60124,10 @@ components:
             - data_subject_request
             - consent_withdrawn
             - controller_decision
+            - consent_not_confirmed
+            - erasure_request_executed
             - null
+          description: "The last two are the system's (Issue #2340): a module withdrew the submission without a person. They are not accepted in a request."
     WebsiteEngagementSubmitRequest:
       type: object
       additionalProperties: false
@@ -60141,7 +60499,7 @@ components:
         failureCode:
           type: string
           nullable: true
-          description: "A coarse code. `outcome_unknown`: the person MAY have the message; it was not sent again, and a later Meta status can still turn it into `sent`. Do not send it again without asking someone."
+          description: "A coarse code. `outcome_unknown`: the person MAY have the message; it was not sent again, and a later Meta status can still turn it into `sent`. Do not send it again without asking someone. `recipient_erased`: it was cancelled because the person was erased. For a message with a file: `attachment_unavailable` (its module no longer has it), `attachment_mismatch` (it is not the file that was queued), `attachment_rejected` (Meta refused it), `attachment_unsupported` (the sender takes no files) and `attachment_source_error` (its module could not hand it over; tried again a few times). None of these was sent."
         lastError:
           type: string
           nullable: true

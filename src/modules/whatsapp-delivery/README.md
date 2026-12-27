@@ -73,7 +73,25 @@ The purge first expires stale non-terminal rows (clearing an OTP), then deletes 
 - **Rate limits.** `security` messages have their own per-recipient bucket (`WHATSAPP_RATE_SECURITY_PER_RECIPIENT_PER_HOUR`, default 5), so notices cannot exhaust it and an OTP flood cannot target one number. The counts are racy under concurrency by design.
 - **Idempotent replay ignores the payload.** A second `enqueue` with the same `(tenant, idempotencyKey)` returns `duplicate` whatever its template, variables or recipient; a caller that reuses a key for a different message loses it silently. Keys must be derived from the caller's own record id.
 - **Opt-out versus an in-flight message.** A withdrawal cancels `queued` and `retry_wait` rows and the dispatcher re-checks consent before every send, but a row already `sending` is in a provider call and cannot be recalled; that window is bounded by the provider timeout.
-- **Erasure is not implemented.** The `subjectData` descriptors declare `anonymize` for the four tables, but no executor path has been exercised for them yet; a data-subject erasure of a WhatsApp recipient is an open item (and clearing `recipient_hash` removes a suppression, so it must not run on suppressed numbers without a decision).
+- **A recipient can be erased; the ban on writing to them stays (Issue #2341).** See the next section.
+
+## Erasing a recipient (Issue #2341)
+
+| Way in                                                       | Reaches                                                                                                              |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `WhatsappDeliveryPort.eraseRecipient(tx, { phone, ... })`    | everything about the number, whoever it was sent for; for a consumer that erases a lead or a guest                   |
+| an approved data-subject request (`/admin/subject-requests`) | the messages of the person's profile, and those to their numbers that name no profile; a retention proposal does not |
+
+- **Emptied:** number, hash, masked form, body, variables, provider text and provider message id. Status, times, template and sender stay.
+- **Stopped:** a waiting message becomes `cancelled` with `recipient_erased`. One that is being sent becomes `failed` with `outcome_unknown`.
+- **Kept:** the keyed hash of a suppression or a withdrawn consent, so the number stays refused. The admin list shows such a row as `[erased]`. Deleting it lifts the ban, and nobody can see any more whose it was.
+- **Unlinked:** a granted consent. Marketing needs a new one.
+- **Refused:** under a legal hold on the messages, attempts or reply windows (`held`, or `409 ERASURE_BLOCKED`), and by the port without a usable `WHATSAPP_RECIPIENT_HASH_KEYS` (`misconfigured`). In both cases nothing is written.
+- **Do not remove a key from the ring** while a ban made under it must hold: after an erasure its hash cannot be computed again.
+
+The port runs as `awcms_app` only, makes no access check, and writes one audit row with counts. Call it before you forget the number, in the same transaction, and stop queueing for that person first. What it cannot reach (provider copies, backups, logs with the masked number) is listed in [ADR-0133](../../../docs/adr/0133-generic-delivery-capability-whatsapp-promotion.md).
+
+**`clearContentAtEnd: true`** on a template empties body and variables as soon as a message is sent, failed, cancelled or expired. Use it for text that is not needed afterwards, such as a reply somebody typed. A message with a secret always does this.
 
 ## A message that must not arrive twice, and a text that must arrive whole (Issue #2324)
 
@@ -96,6 +114,44 @@ For `at_most_once`:
 Meta's documentation (read on 26 December 2026) names the field in its changelog for the Cloud API ("free-form messages", up to 512 characters) and in the status webhook, but shows no send request with it and does not say whether a `failed` status returns it. It is therefore sent for `at_most_once` messages only. Send one message through a test number before the first such template goes live, and restart `whatsapp:dispatch` with this version first: an older dispatcher ignores the policy.
 
 **Length.** Nothing is cut. A variable may have 1,000 characters and the whole text 4,096; more is refused at enqueue as `TEXT_TOO_LONG` and nothing is queued. **`multilineVariables`** names variables that keep their line breaks and may use the whole 4,096. It cannot be combined with `providerTemplate`, whose parameters are single lines here.
+
+## A reply with one file (Issue #2342)
+
+One PDF (up to 16 MB), JPEG or PNG (up to 5 MB) with an optional text of up to 1,024 characters. Only through a tenant-owned Meta number, only inside the 24-hour window, only with `WHATSAPP_ATTACHMENTS_ENABLED=true` (off by default). Fonnte, StarSender and the deployment sender answer `ATTACHMENT_NOT_SUPPORTED`.
+
+**What the module that owns the file does:**
+
+1. Declare a template of its own key with `attachment: "required"` and `deliveryPolicy: "at_most_once"`. Its body is the text under the file.
+2. Declare a source in `whatsappAttachmentSources`. What it must do is on `ModuleWhatsappAttachmentSource` in [`whatsapp-attachment-contract.ts`](../_shared/whatsapp-attachment-contract.ts).
+3. Scan the file for malware. `scannedClean: true` is its word for it; nothing here scans.
+4. Call `enqueue` with `attachment`, and keep the file until the message has ended.
+
+**What the dispatcher does**, after the texts of all tenants, one file at a time (no new one is started after 30 seconds of a run): check sender, consent and window; ask the source (20 seconds); compare size, type by content and SHA-256; upload to Meta (60 seconds); check sender, consent and window **again**; send one message. Reading and uploading are repeated after a failure, because neither is a message. The message itself is never sent twice.
+
+| Failure code              | Meaning                                                                             |
+| ------------------------- | ----------------------------------------------------------------------------------- |
+| `attachment_unavailable`  | the source answered `null`, is not declared any more, or its module is switched off |
+| `attachment_mismatch`     | the file is not the one that was queued                                             |
+| `attachment_rejected`     | Meta refused the file                                                               |
+| `attachment_unsupported`  | the sender's provider, or by now the template, takes no files                       |
+| `attachment_source_error` | the source threw or took too long; tried again, and not asked again in the same run |
+
+- **What is kept:** reference, hash and file name go in every end of a message, for every role (a trigger, `sql/1004`). Source, type and size stay. Meta gets the name with the message only, not with the upload.
+- **At Meta:** a file whose message was not sent is deleted there, as far as Meta answers. Otherwise Meta deletes it after 30 days.
+- **Uploads have their own circuit breaker**, so Meta's file store failing does not stop texts.
+- **Texts can wait for a file.** The next run of the job starts when this one ended. Usual files take seconds; one slow file can delay the next texts, one-time codes included, by up to about two minutes.
+- **It expires 24 hours after it is due** unless the caller sets `expiresAt`: the window is closed by then.
+- **A source is code in the job that holds the key ring of every tenant's sender credentials.** `runInTenant` is the agreed way to the database, not a sandbox. A module that declares a source needs a security review.
+- **An upload that failed for good** ends with the code of the upload (`provider_error`, `network_error`, `rate_limited`, `unauthorized`), and `last_error` says that it was the file.
+- **Switching on:** migrate, deploy web and jobs, then set the switch. An older dispatcher sends the text without the file. **Going back:** switch it off, wait until this counts 0, then deploy the older version (24 hours at most, unless a caller set a later expiry):
+
+  ```sql
+  SELECT count(*) FROM awcms_whatsapp_messages
+  WHERE attachment_source IS NOT NULL
+    AND status NOT IN ('sent', 'failed', 'cancelled', 'expired');
+  ```
+
+- A message whose file is being uploaded can be erased but not cancelled, like a text that is being sent.
 
 ## Sender routing (Issue #1141)
 
@@ -322,7 +378,7 @@ The deployment sender (`WHATSAPP_PROVIDER=meta`, `WHATSAPP_META_ACCESS_TOKEN`, `
 
 - **L1, an operator clear moves the event clock.** `clearMetaRestriction` now sets `restriction_event_at` strictly past both the event that set the restriction and the moment of the clear, so the same (or any older) `ACCOUNT_RESTRICTION` arriving later, in another body or through another subscription, no longer re-restricts the WABA. Only an event Meta stamps after the clear can. (Meta stamps whole seconds: an event in the same second as the clear counts as older. Accepted: the operator can see and clear again.)
 - **L2, replay.** `replay_window_seconds` (`sql/318`, written as 300) is **deliberately not read** for Meta: `X-Hub-Signature-256` is an HMAC of the body alone, so there is no signed timestamp to bound; the column stays for providers that sign one, and `sql/393` records that on the column. The replay controls of this path are: (1) the body-hash receipt is looked up **per tenant**, not per subscription, so rotating a number's token (new subscription, same app secret) does not reopen a captured body; (2) WABA-level changes (template status, messaging limit, restriction) need a **stated `entry.time` within seven days** (`META_ENTRY_MAX_AGE_MS`, strictly below the eight-day receipt retention), so a body whose receipt was purged cannot apply, and a body stripped of its time is refused instead of defaulting to "now"; (3) the forward-only and ordering rules that already bound statuses, templates and restrictions. A genuine first delivery delayed more than seven days by Meta is dropped (counted as `ignored`); a later status or event repairs the state.
-- **L3, the dispatcher's write access is narrowed to columns and values** (`sql/392`). `awcms_worker` loses table-level `UPDATE` on `awcms_whatsapp_messages` and holds it on exactly the eleven columns its call sites write (`WORKER_COLUMN_GRANTS`; `provider_status*`, recipient, template, purpose, sender and `contains_secret` are not among them). A `BEFORE UPDATE` trigger that binds **only** `awcms_worker` allows exactly the transitions the code makes (claim, retry, sent, failed, cancelled, expired), freezes a terminal message, lets `body`/`variables` only be cleared on a secret message, ties the provider acceptance writes to `sending -> sent`, and refuses a lower retry count. The trigger body is pinned exactly by `security:readiness` (`WHATSAPP_META_AUDIT_TRIGGERS`), and the tests log in as the real worker role.
+- **L3, the dispatcher's write access is narrowed to columns and values** (`sql/392`). `awcms_worker` loses table-level `UPDATE` on `awcms_whatsapp_messages` and holds it on exactly the eleven columns its call sites write (`WORKER_COLUMN_GRANTS`; `provider_status*`, recipient, template, purpose, sender and `contains_secret` are not among them). A `BEFORE UPDATE` trigger that binds **only** `awcms_worker` allows exactly the transitions the code makes (claim, retry, sent, failed, cancelled, expired), freezes a terminal message, lets `body`/`variables` only be cleared on a secret message or one with `clear_content_at_end`, ties the provider acceptance writes to `sending -> sent`, and refuses a lower retry count. The trigger body is pinned exactly by `security:readiness` (`WHATSAPP_META_AUDIT_TRIGGERS`), and the tests log in as the real worker role.
 - **L4, the database clock** (`sql/393`). A `BEFORE INSERT` trigger stamps `awcms_whatsapp_webhook_receipts.received_at := now()` for every role; `awcms_app` loses `UPDATE` and `DELETE` on receipts and `DELETE` on service windows (the purge is the worker's, under its restrictive floors). `last_inbound_at` is the provider's own time, not our stamp, so it keeps the application's value but a trigger caps it at `now()` for every role. Readiness pins the three trigger bodies and the narrowed app privileges (`RETIRED_TENANT_TABLE_PRIVILEGES`).
 - **L5, the enablement preflight.** `bun run whatsapp:meta:preflight` (read-only, as `awcms_worker`) lists, before the Meta path is switched on, the numbers with no live WABA parent and the queued rows that would fail terminally (no sendable approval of the right category on the number's WABA, or free text outside the 24-hour window), OTP rows counted apart. It applies the dispatcher's own `decideMetaSend`. Runbook: [`docs/awcms/whatsapp-meta-enable-runbook.md`](../../../docs/awcms/whatsapp-meta-enable-runbook.md). A mechanical approval backfill is **not** provided: an approval is Meta's fact and needs evidence, and inventing one would authorise a send Meta will refuse.
 - **L6, the per-(tenant, address) attempt bucket is refunded for a verified, new delivery.** A tenant with real volume from Meta's address is no longer answered `429` by its own success. A refusal, a malformed body and a verified duplicate (a replay or a provider retry, which still costs a transaction) keep the charge, and a request that never verified can never earn a refund.

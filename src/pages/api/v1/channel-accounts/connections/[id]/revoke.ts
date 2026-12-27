@@ -100,7 +100,10 @@ export const POST = defineTenantRoute<Prepared>({
           resourceId: prepared.id,
           severity: "warning",
           message: "Provider connection revoked; stored credentials erased.",
-          attributes: { accountsRevoked: result.accountsRevoked }
+          attributes: {
+            accountsRevoked: result.accountsRevoked,
+            webhookSubscriptionsEnded: result.webhookSubscriptionsEnded
+          }
         });
 
         return {

@@ -233,6 +233,46 @@ export interface ChannelPublisherCredentialPort {
 }
 
 // ---------------------------------------------------------------------------
+// Reply credential (Issue #2333; capability `channel_account` 1.7.0, additive)
+// ---------------------------------------------------------------------------
+
+export type ReplyCredentialUnavailableReason =
+  | SenderUnavailableReason
+  /**
+   * Not a kind of account a reply can be sent from through this port. The role
+   * does not even see other providers (they answer `ACCOUNT_NOT_FOUND`), so this
+   * is the second layer, for a role policy that is wider than this port.
+   */
+  | "NOT_A_REPLY_SENDER"
+  /** The connection did not log in as `awcms_channel_reply`: a wiring mistake, never a state of the account. */
+  | "NOT_THE_REPLY_ROLE";
+
+export type ResolveReplyCredentialResult =
+  | {
+      ok: true;
+      credential: string;
+      /** The account's own address, so a caller never takes it from a request. */
+      account: { provider: string; accountKind: string; externalId: string };
+    }
+  | { ok: false; reason: ReplyCredentialUnavailableReason };
+
+export interface ChannelReplyCredentialPort {
+  /**
+   * REPLY JOB ONLY, on a connection that logged in as `awcms_channel_reply`.
+   * Whether `accountId` of `tenantId` may reply right now and, if so, its access
+   * token, decrypted in memory. The value must not be logged, stored, evented,
+   * audited or put in a job payload (ADR-0148 I3).
+   *
+   * `SECRET_STORE_UNAVAILABLE` and `CONNECTION_EXPIRED` can pass: the caller
+   * holds its job and asks again.
+   */
+  resolveReplyCredential(
+    tx: Bun.SQL,
+    input: { tenantId: string; accountId: string }
+  ): Promise<ResolveReplyCredentialResult>;
+}
+
+// ---------------------------------------------------------------------------
 // Publisher verification (Issue #1157; capability `channel_account` 1.5.0,
 // additive)
 // ---------------------------------------------------------------------------
@@ -533,4 +573,109 @@ export interface ChannelWebhookTokenPort {
     tx: Bun.SQL,
     input: { tenantId: string; subscriptionId: string; token: string }
   ): Promise<MetaWebhookTokenRefusal | null>;
+}
+
+// ---------------------------------------------------------------------------
+// App-level provider webhooks (Issue #2332; capability `channel_account` 1.8.0)
+// ---------------------------------------------------------------------------
+//
+// Facebook Pages, Instagram and TikTok sign with the secret of the provider
+// APP, and one delivery can carry several accounts. The tenant comes from the
+// callback token, as above. The account comes from the payload, but only as a
+// choice AMONG the accounts the verified subscription lists (ADR-0150 N2).
+
+export type AppWebhookProviderKey = "facebook" | "instagram" | "tiktok";
+
+/** The refusals that need no body. */
+export type AppWebhookTokenRefusal =
+  "DISABLED" | "TOKEN_INVALID" | "SUBSCRIPTION_INACTIVE";
+
+export type VerifyAppWebhookRefusal =
+  | AppWebhookTokenRefusal
+  | "SECRET_UNAVAILABLE"
+  | "SIGNATURE_INVALID"
+  /** TikTok only: genuinely signed, but its time is more than five minutes from ours. */
+  | "SIGNATURE_EXPIRED";
+
+export type VerifiedAppWebhookItem = {
+  accountId: string;
+  /** The account as the provider names it. */
+  externalId: string;
+  /**
+   * Meta: one element of `entry`. TikTok: the whole body. Untouched and NOT
+   * validated further. Personal data, in memory only (ADR-0150 N4, N6). Read
+   * named fields through a schema; never merge it into another object (it can
+   * carry a key such as `__proto__`).
+   */
+  payload: Record<string, unknown>;
+};
+
+export type VerifyAppWebhookResult =
+  | {
+      ok: true;
+      subscriptionId: string;
+      /**
+       * SHA-256 (hex) of the exact body: a receiver's key against a repeat (N3),
+       * together with the item's `accountId`. Not with `subscriptionId`: a
+       * rotation with the same secret makes a new one, and an old delivery would
+       * pass again. An old Meta delivery always verifies, so a receiver also
+       * refuses an `entry` whose signed `time` is missing or older than the
+       * receipts it keeps.
+       */
+      bodySha256: string;
+      /** Signed by the provider, but not an envelope we know. Acknowledge it: a repeat would be the same. */
+      malformed: boolean;
+      /** Only accounts the subscription lists that are in use now (`connected`, or `degraded`: its token needs attention). */
+      items: VerifiedAppWebhookItem[];
+      /** Parts left out because their account is not one of those. */
+      droppedItems: number;
+    }
+  /** `reason` is for the server log and the rejection counter only; the HTTP answer to every refusal is the same `401`. */
+  | { ok: false; reason: VerifyAppWebhookRefusal };
+
+type AppWebhookTokenInput = {
+  /** The provider of the ROUTE: a token of another provider is refused. */
+  provider: AppWebhookProviderKey;
+  tenantId: string;
+  subscriptionId: string;
+  token: string;
+};
+
+export interface ChannelAppWebhookPort {
+  /**
+   * The checks that need no body, for a route that reads a large body only for
+   * a caller whose token is good. `null`: a live, signed subscription. No secret
+   * is decrypted and nothing is written.
+   */
+  refuseAppWebhookToken(
+    tx: Bun.SQL,
+    input: AppWebhookTokenInput
+  ): Promise<AppWebhookTokenRefusal | null>;
+
+  /**
+   * Whether `rawBody` is a genuine webhook of the app this subscription holds
+   * the secret of, and which of its parts are whose. Runs in the tenant
+   * transaction the token names. A refusal writes nothing.
+   */
+  verifyAppWebhook(
+    tx: Bun.SQL,
+    input: AppWebhookTokenInput & {
+      /** The EXACT request bytes (never decoded and re-encoded). */
+      rawBody: Uint8Array;
+      /** `X-Hub-Signature-256` (Meta) or `TikTok-Signature`. */
+      signatureHeader: string | null;
+      now?: Date;
+    }
+  ): Promise<VerifyAppWebhookResult>;
+
+  /**
+   * Meta's subscription handshake. Answers the text to echo as `text/plain`, or
+   * `null` (answer `403`): `hub.mode` is `subscribe`, `hub.verify_token` is the
+   * callback token itself, and `hub.challenge` is short and plain. TikTok
+   * documents no handshake, so it is always `null` there.
+   */
+  answerAppWebhookChallenge(
+    tx: Bun.SQL,
+    input: AppWebhookTokenInput & { query: URLSearchParams }
+  ): Promise<string | null>;
 }

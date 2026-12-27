@@ -386,6 +386,8 @@ suite("crm_leads inbound-message intake (Issue #1674, sql/945)", () => {
       kind: "inbound_message",
       channelAccountId: ACCOUNT
     });
+    // Only a lead from a form names a submission (#2335).
+    expect(events[0]!.payload.source).not.toHaveProperty("submissionId");
     expect(events[0]!.payload.contactPointKinds).toEqual([]);
 
     const audit = (await admin()`

@@ -297,7 +297,8 @@ export async function sweepConsentWithdrawals(
               kind: stopKindForConsentMethod(candidate.method),
               sourceEventId: candidate.event_id,
               sourceSequence: candidate.seq,
-              occurredAt: candidate.occurred_at
+              occurredAt: candidate.occurred_at,
+              producerModule: CONSENT_CHANGED_PRODUCER_MODULE
             },
             deps
           )

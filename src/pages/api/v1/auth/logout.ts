@@ -6,6 +6,7 @@ import {
   withTenant,
   normalizeTenantId
 } from "../../../../lib/database/tenant-context";
+import { presentCredential } from "../../../../lib/auth/presented-credential";
 import { hashSessionToken } from "../../../../lib/auth/session-token";
 import {
   SESSION_COOKIE_NAME,
@@ -32,7 +33,7 @@ export const POST: APIRoute = async ({ request, cookies }) => {
     cookies.get(SESSION_COOKIE_NAME)?.value ??
     null;
 
-  if (!token) {
+  if (!token || !presentCredential(token)) {
     return fail(401, "AUTH_REQUIRED", "Authentication required.");
   }
 

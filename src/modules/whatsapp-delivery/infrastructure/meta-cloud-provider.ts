@@ -13,19 +13,25 @@
  */
 import { getProviderCircuitBreaker } from "../../../lib/database/circuit-breaker";
 import { recordProviderHttpStatusClass } from "../../../lib/observability/provider-http-class";
-import { WHATSAPP_CIRCUIT_BREAKER_KEY } from "../domain/whatsapp-config";
+import {
+  WHATSAPP_CIRCUIT_BREAKER_KEY,
+  whatsappMediaBreakerKey
+} from "../domain/whatsapp-config";
 import type {
   WhatsappHealthResult,
   WhatsappProvider,
   WhatsappSendRequest,
-  WhatsappSendResult
+  WhatsappSendResult,
+  WhatsappUploadResult
 } from "../domain/whatsapp-provider-contract";
 import {
   defaultWhatsappHttpClient,
+  defaultWhatsappMediaHttpClient,
   httpFailureOutcome,
   scrubProviderText,
   transportOutcome,
-  type WhatsappHttpClient
+  type WhatsappHttpClient,
+  type WhatsappMediaHttpClient
 } from "./whatsapp-http-client";
 
 export type MetaCloudProviderOptions = {
@@ -41,8 +47,12 @@ export type MetaCloudProviderOptions = {
    */
   breakerKey?: string;
   http?: WhatsappHttpClient;
+  mediaHttp?: WhatsappMediaHttpClient;
   now?: () => Date;
 };
+
+/** A file may take this long to reach Meta. Part of the row's lease in the dispatcher. */
+export const META_MEDIA_UPLOAD_TIMEOUT_MS = 60_000;
 
 /** Undeliverable / not a WhatsApp user / number reassigned. */
 const RECIPIENT_INVALID_CODES = new Set([131026, 131021, 131009]);
@@ -70,6 +80,17 @@ function readError(text: string): { code?: number; message: string } {
   }
 }
 
+/** Meta's id goes into a URL and into the next request, so only its known form is used. */
+function readMediaId(text: string): string | null {
+  try {
+    const { id } = JSON.parse(text) as { id?: unknown };
+
+    return typeof id === "string" && /^\d{1,40}$/.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 export function createMetaCloudWhatsappProvider(
   options: MetaCloudProviderOptions
 ): WhatsappProvider {
@@ -77,7 +98,12 @@ export function createMetaCloudWhatsappProvider(
   const now = options.now ?? (() => new Date());
   const breakerKey = options.breakerKey ?? WHATSAPP_CIRCUIT_BREAKER_KEY;
   const breaker = getProviderCircuitBreaker(breakerKey);
-  const url = `https://graph.facebook.com/${options.apiVersion}/${options.phoneNumberId}/messages`;
+  const mediaHttp = options.mediaHttp ?? defaultWhatsappMediaHttpClient;
+  const mediaBreakerKey = whatsappMediaBreakerKey(breakerKey);
+  const mediaBreaker = getProviderCircuitBreaker(mediaBreakerKey);
+  const graph = `https://graph.facebook.com/${options.apiVersion}`;
+  const url = `${graph}/${options.phoneNumberId}/messages`;
+  const authorization = { Authorization: `Bearer ${options.accessToken}` };
 
   return {
     async send(request: WhatsappSendRequest): Promise<WhatsappSendResult> {
@@ -135,12 +161,25 @@ export function createMetaCloudWhatsappProvider(
                   : {})
               }
             }
-          : {
-              messaging_product: "whatsapp",
-              to,
-              type: "text",
-              text: { preview_url: false, body: request.body }
-            };
+          : request.media
+            ? {
+                messaging_product: "whatsapp",
+                to,
+                type: request.media.kind,
+                [request.media.kind]: {
+                  id: request.media.id,
+                  ...(request.media.kind === "document"
+                    ? { filename: request.media.fileName }
+                    : {}),
+                  ...(request.body ? { caption: request.body } : {})
+                }
+              }
+            : {
+                messaging_product: "whatsapp",
+                to,
+                type: "text",
+                text: { preview_url: false, body: request.body }
+              };
         // Meta returns this value in every status webhook of the message
         // (Issue #2324), so a row whose answer was lost can still be settled.
         const requestBody = request.messageId
@@ -150,7 +189,7 @@ export function createMetaCloudWhatsappProvider(
         const response = await http(url, {
           method: "POST",
           headers: {
-            Authorization: `Bearer ${options.accessToken}`,
+            ...authorization,
             "Content-Type": "application/json"
           },
           body: JSON.stringify(requestBody),
@@ -253,6 +292,111 @@ export function createMetaCloudWhatsappProvider(
         };
       } finally {
         permit.release();
+      }
+    },
+
+    async uploadMedia({ bytes, mimeType }): Promise<WhatsappUploadResult> {
+      const permit = mediaBreaker.tryAcquire(now());
+
+      if (!permit) {
+        return {
+          ok: false,
+          retryable: true,
+          failureCode: "circuit_open",
+          skipped: true
+        };
+      }
+
+      try {
+        const form = new FormData();
+
+        form.set("messaging_product", "whatsapp");
+        form.set("type", mimeType);
+        // A neutral name: the real one says something about a person, and Meta
+        // gets it with the message only.
+        form.set(
+          "file",
+          new Blob([bytes as Uint8Array<ArrayBuffer>], { type: mimeType }),
+          "file"
+        );
+
+        const encoded = new Response(form);
+        const attemptedAt = now();
+        const response = await mediaHttp(
+          `${graph}/${options.phoneNumberId}/media`,
+          {
+            method: "POST",
+            headers: {
+              ...authorization,
+              "Content-Type": encoded.headers.get("content-type")!
+            },
+            body: new Uint8Array(await encoded.arrayBuffer()),
+            timeoutMs: META_MEDIA_UPLOAD_TIMEOUT_MS
+          }
+        );
+
+        if (!response.ok) {
+          mediaBreaker.recordFailure(attemptedAt);
+
+          return { ok: false, retryable: true, failureCode: "network_error" };
+        }
+
+        recordProviderHttpStatusClass(mediaBreakerKey, response.status);
+
+        if (response.status >= 200 && response.status < 300) {
+          mediaBreaker.recordSuccess(attemptedAt);
+
+          const mediaId = readMediaId(response.body);
+
+          return mediaId
+            ? { ok: true, mediaId }
+            : { ok: false, retryable: true, failureCode: "provider_error" };
+        }
+
+        const { code } = readError(response.body);
+
+        if (
+          response.status >= 500 ||
+          response.status === 429 ||
+          (code !== undefined && RATE_LIMIT_CODES.has(code))
+        ) {
+          mediaBreaker.recordFailure(attemptedAt);
+
+          return {
+            ok: false,
+            retryable: true,
+            failureCode:
+              response.status >= 500 ? "provider_error" : "rate_limited"
+          };
+        }
+
+        if (
+          response.status === 401 ||
+          response.status === 403 ||
+          (code !== undefined && AUTH_CODES.has(code))
+        ) {
+          return { ok: false, retryable: true, failureCode: "unauthorized" };
+        }
+
+        return {
+          ok: false,
+          retryable: false,
+          failureCode: "attachment_rejected"
+        };
+      } finally {
+        permit.release();
+      }
+    },
+
+    async deleteMedia(mediaId: string): Promise<void> {
+      try {
+        await mediaHttp(`${graph}/${mediaId}`, {
+          method: "DELETE",
+          headers: authorization,
+          timeoutMs: options.timeoutMs
+        });
+      } catch {
+        // Best effort: Meta deletes an unused file itself after 30 days.
       }
     },
 

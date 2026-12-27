@@ -61,6 +61,11 @@ export function whatsappSenderBreakerKey(senderAccountId: string): string {
   return `${WHATSAPP_CIRCUIT_BREAKER_KEY}:sender:${senderAccountId}`;
 }
 
+/** Uploads have their own breaker: Meta's file store failing must not stop texts. */
+export function whatsappMediaBreakerKey(senderBreakerKey: string): string {
+  return `${senderBreakerKey}:media`;
+}
+
 export const DEFAULT_WHATSAPP_SEND_MAX_RETRIES = 3;
 /** Per-sender caps, counted from what the sender really sent (trailing hour and day). Provider limits are lower for some numbers and unofficial devices; these are the deployment-wide ceiling, not a promise. */
 export const DEFAULT_WHATSAPP_SENDER_RATE_PER_HOUR = 1000;
@@ -78,6 +83,18 @@ export function isWhatsappEnabled(
   env: NodeJS.ProcessEnv = process.env
 ): boolean {
   return env.WHATSAPP_ENABLED === "true";
+}
+
+/**
+ * Files with a reply (Issue #2342), off by default. Read when a message is
+ * QUEUED, so switching it off stops new ones while waiting ones are still sent.
+ * An older dispatcher would send only the text of such a message: switch it on
+ * after the web process AND the jobs run this version.
+ */
+export function isWhatsappAttachmentsEnabled(
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  return env.WHATSAPP_ATTACHMENTS_ENABLED === "true";
 }
 
 function positiveNumber(

@@ -328,7 +328,7 @@ const filledSlots = bySlot.filter((slot) => slot.placements.length > 0).length;
 
       <p class="form-error" id="ad-form-error" role="alert" hidden />
 
-      <form id="ad-placement-form" class="admin-form">
+      <form method="post" id="ad-placement-form" class="admin-form">
         <input type="hidden" id="ad-id" value={editing ? editing.id : ""} />
 
         <div class="form-row">

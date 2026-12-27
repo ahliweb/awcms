@@ -15,7 +15,11 @@
  * the equivalent limiter, by `tests/public-search-guard.test.ts`.
  */
 import { parsePositiveIntSetting } from "./env-thresholds";
-import { checkSharedRateLimit, resolveClientIp } from "./rate-limit";
+import {
+  checkSharedRateLimit,
+  rateLimitKeyForIp,
+  resolveClientIp
+} from "./rate-limit";
 
 // The literal `process.env.NAME` spelling is kept because
 // `config:env:coverage:check` cannot see a computed read. Parsed rather than
@@ -40,10 +44,13 @@ export async function guardPublicSearchPage(
   clientAddress: string | undefined
 ): Promise<Response | null> {
   const clientIp = resolveClientIp(request, clientAddress);
-  const rateLimit = await checkSharedRateLimit(`site-search:page:${clientIp}`, {
-    maxAttempts: RATE_LIMIT_MAX,
-    windowMs: RATE_LIMIT_WINDOW_SEC * 1000
-  });
+  const rateLimit = await checkSharedRateLimit(
+    `site-search:page:${rateLimitKeyForIp(clientIp)}`,
+    {
+      maxAttempts: RATE_LIMIT_MAX,
+      windowMs: RATE_LIMIT_WINDOW_SEC * 1000
+    }
+  );
 
   if (rateLimit.allowed) return null;
 

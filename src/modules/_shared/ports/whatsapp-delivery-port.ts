@@ -1,3 +1,6 @@
+import type { WhatsappAttachmentInput } from "../whatsapp-attachment-contract";
+import type { LegalHoldGuardPort } from "./legal-hold-guard-port";
+
 /**
  * `WhatsappDeliveryPort` — the capability port of `whatsapp_delivery`
  * (Issue #963, ADR-0133 section 8, ADR-0011).
@@ -69,6 +72,27 @@
  * without asking someone. A later status from Meta can still change that row
  * to `sent`.
  *
+ * ## Port version 1.5.0: erase a recipient (Issue #2341)
+ *
+ * ADDITIVE: `eraseRecipient`. It empties the number and the content of every
+ * message to one number, cancels what still waits, and KEEPS the ban of
+ * somebody who asked to stop. A consumer that erases a lead or a guest calls it
+ * with the number, in the transaction of its own erasure, before it forgets the
+ * number itself. A cancelled message then reads `recipient_erased`.
+ *
+ * ## Port version 1.6.0: one file with a reply (Issue #2342)
+ *
+ * ADDITIVE: the optional input `attachment` and two refusal reasons,
+ * `ATTACHMENT_INVALID` and `ATTACHMENT_NOT_SUPPORTED`. The template must declare
+ * `attachment: "required"`; its text becomes the text under the file. Only
+ * through a tenant-owned Meta number, inside the 24-hour window, and only when
+ * the deployment switched it on (`WHATSAPP_ATTACHMENTS_ENABLED`). The file stays
+ * with the consumer, which declares a source for it in its descriptor
+ * (`whatsappAttachmentSources`): keep it until the message has ended. New failure
+ * codes: `attachment_unavailable`, `attachment_mismatch`, `attachment_rejected`,
+ * `attachment_unsupported`, `attachment_source_error`. Without `expiresAt` such a
+ * message expires 24 hours after it is due.
+ *
  * - The sender is `senderAccountId`, else the prospective default of the
  *   message's business scope, else the deployment sender, and is SNAPSHOTTED on
  *   the queue row. It is never a token, a phone number id or a device id: the
@@ -125,6 +149,8 @@ export type EnqueueWhatsappInput = {
    * send for its own scope; a tenant-wide account may send for any.
    */
   businessScope?: { type: string; id: string };
+  /** Port 1.6.0. Required by, and only allowed for, a template with `attachment: "required"`. */
+  attachment?: WhatsappAttachmentInput;
 };
 
 export type EnqueueWhatsappRefusalReason =
@@ -175,7 +201,18 @@ export type EnqueueWhatsappRefusalReason =
    * Port 1.4.0 (Issue #2324). A variable or the whole text is over its limit.
    * Nothing is queued and nothing is cut.
    */
-  | "TEXT_TOO_LONG";
+  | "TEXT_TOO_LONG"
+  /**
+   * Port 1.6.0 (Issue #2342). The template wants a file and there is none, or
+   * the other way around; or the file's type, size, name, hash or reference has
+   * no accepted form; or it was not scanned; or no module declares its source.
+   */
+  | "ATTACHMENT_INVALID"
+  /**
+   * Port 1.6.0 (Issue #2342). The sender is not a tenant-owned Meta number, or
+   * the deployment has not switched files on.
+   */
+  | "ATTACHMENT_NOT_SUPPORTED";
 
 export type EnqueueWhatsappResult =
   | { status: "queued"; messageId: string }
@@ -222,4 +259,43 @@ export interface WhatsappDeliveryPort {
     tenantId: string,
     correlationId: string
   ): Promise<number>;
+  /**
+   * Port 1.5.0. Irreversible. Runs as the application role only (a worker's
+   * transaction is refused by the database), makes no access check, and writes
+   * its own audit row with counts. It reaches every message to the number,
+   * whichever profile it was sent for: ask first when a number is shared.
+   */
+  eraseRecipient(
+    tx: WhatsappTenantTx,
+    input: EraseWhatsappRecipientInput
+  ): Promise<EraseWhatsappRecipientResult>;
 }
+
+export type EraseWhatsappRecipientInput = {
+  tenantId: string;
+  phone: string;
+  /** The composition root's adapter; a hold on the WhatsApp queue wins over the erasure. */
+  legalHoldGuard: LegalHoldGuardPort;
+  /** Who asked for it, for the audit row. */
+  actorTenantUserId?: string;
+  correlationId?: string;
+};
+
+export type EraseWhatsappRecipientResult =
+  | {
+      outcome: "erased";
+      messages: number;
+      /** Of those, the ones that will not be sent any more. */
+      cancelled: number;
+      /** Of those, the ones that were being sent: the person may still get them. */
+      outcomeUnknown: number;
+      attempts: number;
+      consents: number;
+      suppressions: number;
+      serviceWindows: number;
+    }
+  /** Nothing was written. */
+  | { outcome: "invalid_phone" }
+  | { outcome: "misconfigured" }
+  /** A legal hold covers the WhatsApp queue. Repeat after its release. */
+  | { outcome: "held" };

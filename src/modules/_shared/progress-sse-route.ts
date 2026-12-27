@@ -1,3 +1,4 @@
+import { isDraining, onDrain } from "../../lib/server/drain-state";
 import { withoutSessionActivity } from "../identity-access/application/session-activity";
 import type { APIRoute } from "astro";
 
@@ -719,6 +720,9 @@ export function defineProgressSseRoute<TResource, TCounts, TChange>(
         let closed = false;
 
         request.signal.addEventListener("abort", onAbort, { once: true });
+        // A draining server ends the stream as it does at the lifetime ceiling,
+        // and the client reconnects.
+        const offDrain = onDrain(stopWaiting);
 
         try {
           const result = await runProgressSseLoop({
@@ -778,7 +782,7 @@ export function defineProgressSseRoute<TResource, TCounts, TChange>(
             finished: () =>
               clientGone || request.signal.aborted
                 ? "client"
-                : Date.now() >= deadline
+                : isDraining() || Date.now() >= deadline
                   ? "expired"
                   : null,
             bufferedBytes: () => (pressure ? pressure.bufferedBytes() : null),
@@ -816,6 +820,7 @@ export function defineProgressSseRoute<TResource, TCounts, TChange>(
           unsubscribeWake();
           stopWaiting();
           request.signal.removeEventListener("abort", onAbort);
+          offDrain();
           heldLease.release();
           recordGauge("realtime_stream_open", connections.openCount());
 

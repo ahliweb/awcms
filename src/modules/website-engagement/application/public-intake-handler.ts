@@ -4,6 +4,7 @@ import { log } from "../../../lib/logging/logger";
 import { recordCounter } from "../../../lib/observability/metrics-port";
 import {
   checkSharedRateLimit,
+  rateLimitKeyForIp,
   resolveClientIp
 } from "../../../lib/security/rate-limit";
 import { readCappedText } from "../../../lib/security/request-body-limit";
@@ -19,7 +20,6 @@ import {
   resolveIntakeLimits,
   resolveWebsiteEngagementRings
 } from "../domain/engagement-config";
-import { rateLimitClientKey } from "../domain/client-key";
 import { submissionCorsHeaders } from "../domain/origin-policy";
 import { publicMessage } from "../domain/public-messages";
 import { parseSourceToken } from "../domain/source-token";
@@ -95,7 +95,7 @@ export async function handlePublicSubmission(
   const limits = resolveIntakeLimits();
   const clientIp = resolveClientIp(request, clientAddress);
   const ipBudget = await checkSharedRateLimit(
-    `website_engagement:ip:${rateLimitClientKey(clientIp)}`,
+    `website_engagement:ip:${rateLimitKeyForIp(clientIp)}`,
     { maxAttempts: limits.perIpMax, windowMs: limits.perIpWindowSec * 1000 }
   );
 

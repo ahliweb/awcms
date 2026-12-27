@@ -56,8 +56,18 @@ const ROUTE_HELPER = {
   source: "check-route-rate-limit"
 };
 
+/**
+ * The entry of every tenant transaction can answer a `429` for an unknown
+ * credential, so every handler reaches it. The contract says that once, on the
+ * "Identity & Access" tag (asserted below); counting it here would make the
+ * per-operation comparison true for everybody.
+ */
+const CREDENTIAL_LANE = "admitPresentedCredential(";
 const RETRY_AFTER = {
-  test: (body: string) => /retry-after/i.test(body) && /\b429\b/.test(body),
+  test: (body: string) =>
+    /retry-after/i.test(body) &&
+    /\b429\b/.test(body) &&
+    !body.includes(CREDENTIAL_LANE),
   source: "retry-after-with-429"
 };
 const IDEMPOTENCY_READ = /get\(\s*["']idempotency-key["']\s*\)/i;
@@ -234,6 +244,10 @@ describe("rate limiting is declared where a handler applies it (#1385, F-09)", (
   test("the shared components exist and agree with each other", () => {
     const components = bundle.components;
     expect(components.headers.RetryAfter.schema.type).toBe("integer");
+    expect(
+      bundle.tags.find((tag: AnyRecord) => tag.name === "Identity & Access")
+        .description
+    ).toContain("reads a session or machine credential can answer `429");
     expect(components.responses.RateLimited.headers["Retry-After"].$ref).toBe(
       "#/components/headers/RetryAfter"
     );
