@@ -52,6 +52,11 @@ const coord = (
 });
 
 export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
+  "src/modules/hr-workforce/domain/hr-geolocation-availability.ts#erasureLinked":
+    pure(
+      "A constant of the build (Issue #2401): the same value in every process. Only tests reassign it, and a test refuses any caller under src/ or scripts/.",
+      "Konstanta build (Issue #2401): nilainya sama di setiap proses. Hanya uji yang mengubahnya, dan sebuah uji menolak pemanggil di bawah src/ atau scripts/."
+    ),
   "src/lib/auth/generic-oidc-client.ts#discoveryCache": bounded(
     "Read-through cache of a remote OIDC document with a TTL; another process refetches within the TTL.",
     "Cache baca-tembus dokumen OIDC jarak jauh dengan TTL; proses lain mengambil ulang dalam TTL."
