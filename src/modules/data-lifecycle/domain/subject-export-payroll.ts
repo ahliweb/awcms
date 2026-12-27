@@ -1,28 +1,33 @@
 /**
- * Pure helpers for how the subject-access export treats payroll-boundary tables
- * (Issue #1018, `_shared/payroll-data-boundary.ts`).
+ * Pure helpers for what the subject-access export may STORE for an
+ * Idempotency-Key replay (Issues #1018, #2417), and for which of its tables are
+ * inside the payroll boundary (`_shared/payroll-data-boundary.ts`).
  *
  * ## Why this is its own file
  *
- * The route decides three things about such a table: whether it IS one, what is
- * allowed to be STORED for an Idempotency-Key replay, and how a replay gets the
- * rows back. All three are pure functions of the report's shape, so they can be
- * proved without a database.
+ * The shape of the stored record is a pure function of the report's shape, so
+ * it can be proved without a database.
  *
- * ## What is stored for a replay (audit M2)
+ * ## What is stored for a replay (audit M2, Issue #2417)
  *
- * `awcms_idempotency_keys.response_body` lives for 30 days, outside the payroll
- * boundary, and is not behind `hr_commission.accruals.read`. So the stored body
- * of an export never carries payroll rows: `rows` is emptied and only the
- * record ids are kept (`payrollRowIds`) with a marker. A replay re-checks the
- * caller's permission, RE-READS the rows by those ids (an idempotent read) and
- * records the sensitive read again; without the permission the table is
- * withheld.
+ * `awcms_idempotency_keys.response_body` lives for days outside every boundary
+ * of the tables it was read from, and an erasure does not reach it. So the
+ * stored body of an export is a receipt: no row of any table, only the record
+ * ids (`rowIds`) with a marker, and only the id of the disclosure record. A
+ * replay re-checks the caller's permissions and READS the rows again by those
+ * ids, so it shows their current values: an erased value does not come back.
  */
 import {
   isPayrollOwnerModule,
   isPayrollTable
 } from "../../_shared/payroll-data-boundary";
+
+/** Only a UUID is stored as a row id: any other `id` value may be content. */
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const isRowId = (value: unknown): value is string =>
+  typeof value === "string" && UUID_PATTERN.test(value);
 
 /**
  * A table is payroll-boundary by its NAME or by its OWNER MODULE (L1). The name
@@ -47,41 +52,55 @@ export type ExportedTable = {
   rows?: Record<string, unknown>[];
   /** Rows that only stamp the person (Issue #1845): metadata, but still a payroll table's rows. */
   actorStampedRows?: Record<string, unknown>[];
+  rowIds?: string[];
+  /** A table with a row that has no UUID `id`: a replay withholds it. */
+  rowIdsMissing?: true;
+  rowsStripped?: true;
+  /** A record stored before Issue #2417 named the payroll ids this way. */
   payrollRowIds?: string[];
   payrollRowsStripped?: true;
   [member: string]: unknown;
 };
 
 /**
- * The tables as they may be STORED: payroll tables keep their metadata and the
- * ids of their rows, never the rows. Everything else is untouched.
+ * The tables as they may be STORED: each keeps its metadata and the ids of its
+ * rows, never the rows. A table with a row that has no UUID `id` is marked
+ * (`rowIdsMissing`); a replay withholds it.
  */
-export function stripPayrollRows<T extends ExportedTable>(
+export function stripExportRows<T extends ExportedTable>(
   tables: readonly T[]
 ): T[] {
   return tables.map((table) => {
-    if (!isPayrollBoundaryTable(table)) return table;
+    // One list for both classes: a row's class is decided again from the
+    // database on replay, so the stored body need not remember it.
+    const all = [...(table.rows ?? []), ...(table.actorStampedRows ?? [])];
+    const identified = all.every((row) => isRowId(row.id));
 
     return {
       ...table,
       rows: [],
       actorStampedRows: [],
-      // One list for both classes: a row's class is decided again from the
-      // database on replay, so the stored body need not remember it.
-      payrollRowIds: [
-        ...(table.rows ?? []),
-        ...(table.actorStampedRows ?? [])
-      ].map((row) => String(row.id)),
-      payrollRowsStripped: true
+      rowsStripped: true,
+      ...(identified
+        ? { rowIds: all.map((row) => String(row.id)) }
+        : { rowIdsMissing: true })
     };
   });
 }
 
-/** The record ids a stripped table stands for (also accepts an un-stripped legacy body). */
-export function storedRowIds(table: ExportedTable): string[] {
+/**
+ * The record ids a stored table stands for, or `null` when it has none. Also
+ * accepts a record stored before Issue #2417, whose
+ * rows are only looked at for their ids.
+ */
+export function storedRowIds(table: ExportedTable): string[] | null {
+  if (table.rowIdsMissing) return null;
+  if (Array.isArray(table.rowIds)) return table.rowIds;
   if (Array.isArray(table.payrollRowIds)) return table.payrollRowIds;
 
-  return [...(table.rows ?? []), ...(table.actorStampedRows ?? [])].map((row) =>
-    String(row.id)
-  );
+  const all = [...(table.rows ?? []), ...(table.actorStampedRows ?? [])];
+
+  return all.every((row) => isRowId(row.id))
+    ? all.map((row) => String(row.id))
+    : null;
 }
