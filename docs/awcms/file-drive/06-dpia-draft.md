@@ -5,13 +5,10 @@
 > **Status: DRAFT, unsigned.** It follows
 > [`../templates/privacy-analysis-template.md`](../templates/privacy-analysis-template.md)
 > and the repo-wide [`../privacy-analysis.md`](../privacy-analysis.md). It answers
-> what the **design** would hold and where the repo enforces limits. It does
-> **not** answer the legal questions that only the agency, the operator and
-> counsel can (section 7), and it is not legal advice. **No law, article,
-> regulator, retention period or form of notification is cited here**: none was
-> verified at an official primary source, so each is an open question for legal
-> review (OQ-3, OQ-32 to OQ-35). Nothing here has been approved by a
-> controller, a DPO or counsel. There is no `file_drive` code or data today; every
+> what the **design** would hold and where the repo enforces limits. > **The legal answers are the project's reading of the law, not legal advice**
+> (27 December 2026; articles and quotes in
+> [`legal-basis-and-retention.md`](../legal-basis-and-retention.md), section 5.5).
+> No controller, DPO or lawyer has approved anything here. There is no `file_drive` code or data today; every
 > statement describes a design intent.
 
 - **Issue:** none yet (PR #2179 carries steps 1 and 2) · **Date:** 2026-12-17 ·
@@ -100,20 +97,21 @@ Proportionality notes:
 Each new table needs a `dataLifecycle` descriptor in the same migration, gated by
 `data-lifecycle:table-coverage:check` (ADR-0037, `../data-lifecycle.md`). This
 draft **does not copy retention numbers**; none is set in the PRD either. The
-retention rules for government records are an open legal question (OQ-3).
+period of a government record comes from the agency's own retention schedule (JRA,
+UU 43/2009 Pasal 48; OQ-3). Destroying a record outside that procedure is not allowed.
 
-| Data                               | What the design says                                                                                                                                                                                                                                    | Requirement  |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| Live file and its active version   | Kept while the node exists and the space is active.                                                                                                                                                                                                     | FR-15        |
-| Earlier versions                   | At most 10 per file (the active one plus nine); the 11th prunes the oldest by tombstone, audit and a byte-destruction job; a legal hold blocks pruning. Whether 10 fits every class and whether an age limit is needed are open (OQ-15, OQ-17).         | FR-15, FR-26 |
-| Trash                              | Delete moves to trash; purge only by a scheduled job after a tenant-set period, subject to legal hold. Counts toward quota until purged.                                                                                                                | FR-17, FR-19 |
-| Delay before bytes are destroyed   | Not set. A delay protects against mistakes and version flooding and conflicts with a person's request to erase; the owner decides (OQ-26).                                                                                                              | FR-26        |
-| Derivatives (previews, thumbnails) | Follow the source node and are removed with it.                                                                                                                                                                                                         | FR-21        |
-| Public-link records                | Expiry is required; expired and revoked records follow a lifecycle descriptor (value open).                                                                                                                                                             | FR-12        |
-| Audit events and outbox rows       | Retention per the existing lifecycle of those tables and the audit rules; staff-access audit is itself personal data (OQ-36).                                                                                                                           | FR-22, FR-31 |
-| Idempotency records                | Short, bounded, per actor (file 05, T-38).                                                                                                                                                                                                              | FR-29        |
-| **Backups** (database and objects) | **Hold deleted data until they expire.** Who operates them, how long they are kept and whether any leaves the host are open (OQ-14, OQ-31). Backups of the personal-data class stay ciphertext and the key ring is escrowed separately (file 05, T-51). | NFR-08       |
-| Legal hold                         | Overrides retention and blocks prune and purge; release needs a second person (ADR-0037).                                                                                                                                                               | FR-17, FR-26 |
+| Data                               | What the design says                                                                                                                                                                                                                                                      | Requirement  |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| Live file and its active version   | Kept while the node exists and the space is active.                                                                                                                                                                                                                       | FR-15        |
+| Earlier versions                   | At most 10 per file (the active one plus nine); the 11th prunes the oldest by tombstone, audit and a byte-destruction job; a legal hold blocks pruning. Versions of a record follow its class instead; drafts also have an age limit that the tenant sets (OQ-15, OQ-17). | FR-15, FR-26 |
+| Trash                              | Delete moves to trash; purge only by a scheduled job after a tenant-set period, subject to legal hold. For a public tenant only with a JRA code, a named approver and a record of destruction. Counts toward quota until purged.                                          | FR-17, FR-19 |
+| Delay before bytes are destroyed   | Not set. A delay protects against mistakes and version flooding and conflicts with a person's request to erase; the owner decides (OQ-26).                                                                                                                                | FR-26        |
+| Derivatives (previews, thumbnails) | Follow the source node and are removed with it.                                                                                                                                                                                                                           | FR-21        |
+| Public-link records                | Expiry is required; expired and revoked records follow a lifecycle descriptor (value open).                                                                                                                                                                               | FR-12        |
+| Audit events and outbox rows       | Retention per the existing lifecycle of those tables and the audit rules; staff-access audit is itself personal data (OQ-36).                                                                                                                                             | FR-22, FR-31 |
+| Idempotency records                | Short, bounded, per actor (file 05, T-38).                                                                                                                                                                                                                                | FR-29        |
+| **Backups** (database and objects) | **Hold deleted data until they expire.** Who operates them, how long they are kept and whether any leaves the host are open (OQ-14, OQ-31). Backups of the personal-data class stay ciphertext and the key ring is escrowed separately (file 05, T-51).                   | NFR-08       |
+| Legal hold                         | Overrides retention and blocks prune and purge; release needs a second person (ADR-0037).                                                                                                                                                                                 | FR-17, FR-26 |
 
 - "Forever" is not a retention class here; a table without a decided class blocks
   its migration through the gate.
@@ -126,10 +124,10 @@ retention rules for government records are an open legal question (OQ-3).
   every route (file 05, T-23). The permission and visibility rules are the step 6
   matrix; none exists yet. Whether administrators may read content is open
   (OQ-29).
-- **Between agencies:** not allowed unless the owner decides (OQ-7). If it is, the
-  mechanism is ADR-0090 (a real tenant user with an expiry in the target tenant),
-  which makes the receiving agency a controller of its own copy of access, and
-  who is the controller of the shared file is a legal question (OQ-32).
+- **Between agencies:** not in the first slice (OQ-7, decided). A later slice needs a
+  recorded legal basis and an agreement per pair of agencies. The owning agency stays the
+  controller; the receiver becomes the controller of its own copy. The mechanism would be
+  ADR-0090 (a real tenant user with an expiry in the target tenant).
 - **Integrated applications:** act as their own service account only (OQ-19); the
   file and its metadata reach the application's own systems, where the agency's
   control ends. The agency decides which applications to enable (OQ-18).
@@ -178,7 +176,8 @@ For this module that leaves four honest gaps, none solved here:
    (`subject-data:registry:check`) covers tenant-user data. A citizen or patient
    named in a file's content cannot be found through it; locating them means
    searching the agency's own files by name within what the requester's role may
-   see, and that is a process the controller must define (OQ-32, OQ-34).
+   see. The law gives that person the same rights and the agency
+   72 hours; it names an officer who does the search (OQ-34).
 2. **Erasing file content is not a column anonymisation.** Destroying bytes runs
    through the prune and purge jobs, with their hold checks, and cannot reach
    other versions, derivatives and backups without a stated policy (OQ-34).
@@ -192,26 +191,21 @@ Every new table also needs entries in the subject-data registry and coverage gat
 in the implementing slice, answering both ADR-0108 questions (may the subject be
 handed this; must erasure destroy this).
 
-## 7. What only the agency, the operator and counsel can answer
+## 7. Legal answers, and what the agency and the operator still do
 
-Listed so nobody assumes the template answered them (OQ-32 to OQ-35):
+The [README](README.md) register holds the answers of OQ-32 to OQ-36 in full.
 
-- the **legal basis** for each purpose and which rules apply to government
-  records and to health data (OQ-32, OQ-33). No regulation is cited until counsel
-  verifies it at an official source;
-- the **roles**: the agency as controller of its files, the operator as processor
-  or controller of the platform, the host owner, and any storage-backend vendor,
-  with the processing agreements that follow (OQ-32);
-- **retention and archive (arsip) duties** and who may delete (OQ-3);
-- **erasure and access requests**: who receives them, how a person named in a
-  document is found, and how erasure meets retention, trash, versions and backups
-  (OQ-34);
-- the **DPO** or responsible officer, whether a formal DPIA is required for this
-  deployment, who signs it, and the **breach notification** route and its
-  deadlines (OQ-35);
-- **staff privacy**: whether recording who opened which file is acceptable for
-  staff and under which rules (OQ-36);
-- **transfers**: where backups and replicas are held (OQ-14, OQ-31).
+| Topic                              | Answer                                                                                   | Still needs a person                       |
+| ---------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------ |
+| Is a DPIA required?                | Yes: health data is possible and the scale may be large (UU PDP Pasal 34)                | The agency adopts it before the first file |
+| Legal basis                        | Public task or legal duty (Pasal 20(2)(e), (c)); no consent of the people in the files   | The agency names its duty                  |
+| Roles (OQ-32)                      | Agency = controller. Operator and host = processor with a written agreement              | Signatures                                 |
+| Health data, records (OQ-33, OQ-3) | Specific data; not a store for medical records; JRA decides the period                   | Records officer                            |
+| Requests (OQ-34)                   | The agency answers within 72 hours; JRA and holds go before erasure                      | The officer who searches                   |
+| Officer (OQ-35)                    | Mandatory for a public service (Pasal 53(1)(a))                                          | The name                                   |
+| Breach (OQ-35)                     | 72 hours to the people and the authority; public notice if a public service is disrupted | Channel to the authority                   |
+| Staff audit (OQ-36)                | Required (PP 71/2019 Pasal 22); not for scoring performance                              | The staff notice                           |
+| Location (OQ-14, OQ-31)            | A public body keeps data and backups in Indonesia (PP 71/2019 Pasal 20(2))               | The real locations                         |
 
 ## 8. Security measures
 
@@ -233,25 +227,25 @@ them and does not repeat them.
 Likelihood is a draft judgement without evidence, to be revisited at the second
 step-3 pass in gate 9.
 
-| Risk                                                                                  | Likelihood (draft) | Impact | Mitigation                                                                                         | Residual            |
-| ------------------------------------------------------------------------------------- | ------------------ | ------ | -------------------------------------------------------------------------------------------------- | ------------------- |
-| Special-category (health) data stored in a lower-class space or by mistake            | medium             | high   | class from the space ceiling, per-agency class mapping, training; cannot be detected automatically | high (OQ-2, OQ-33)  |
-| Disclosure through compromise of the host that holds the key ring, or by its operator | low to medium      | high   | ring custody, isolation, no implicit admin read, audit; server-side encryption cannot remove it    | high (OQ-11, OQ-28) |
-| Cross-agency or cross-tenant exposure through a sharing or authorization defect       | low                | high   | RLS FORCE, chokepoint, mutation and role-bound tests                                               | low                 |
-| Public link forwarded or leaked                                                       | medium             | medium | expiry, optional password, class ceiling, limit, revoke, never for the personal-data class         | medium (OQ-25)      |
-| Over-retention (versions, trash, backups hold more than needed)                       | medium             | medium | descriptors per table; 10-version cap; purge job; backup policy                                    | open (OQ-3, OQ-14)  |
-| Under-retention: pruning or purging records that law requires                         | low to medium      | high   | legal hold, no purge defaults until OQ-3, class-specific limit if needed                           | open (OQ-3, OQ-15)  |
-| Erasure request cannot be honoured for versions, derivatives or backups               | medium             | medium | stated policy, purge path, backup expiry                                                           | open (OQ-34)        |
-| File names expose personal data in lists, logs, events or backups                     | medium             | medium | names out of logs and events, personal-data classification, encrypted names if decided             | open (OQ-30)        |
-| Staff access records used for monitoring beyond the audit purpose                     | low                | medium | audit access limited, purpose stated, agency policy                                                | open (OQ-36)        |
-| Data lost with no recovery (backend failure, lost key ring, purge bug)                | low to medium      | high   | versions and hashes in PostgreSQL, escrowed ring, backup operator, restore proof                   | high (OQ-14)        |
-| Integrated application over-collects or leaks files it can read                       | medium             | high   | per-credential scope and ceiling, own quota, audit by credential, agency chooses the applications  | open (OQ-19, OQ-22) |
+| Risk                                                                                  | Likelihood (draft) | Impact | Mitigation                                                                                         | Residual                                         |
+| ------------------------------------------------------------------------------------- | ------------------ | ------ | -------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| Special-category (health) data stored in a lower-class space or by mistake            | medium             | high   | class from the space ceiling, per-agency class mapping, training; cannot be detected automatically | high (OQ-2, OQ-33)                               |
+| Disclosure through compromise of the host that holds the key ring, or by its operator | low to medium      | high   | ring custody, isolation, no implicit admin read, audit; server-side encryption cannot remove it    | high (OQ-11, OQ-28)                              |
+| Cross-agency or cross-tenant exposure through a sharing or authorization defect       | low                | high   | RLS FORCE, chokepoint, mutation and role-bound tests                                               | low                                              |
+| Public link forwarded or leaked                                                       | medium             | medium | expiry, optional password, class ceiling, limit, revoke, never for the personal-data class         | medium (OQ-25)                                   |
+| Over-retention (versions, trash, backups hold more than needed)                       | medium             | medium | descriptors per table; 10-version cap; purge job; backup policy                                    | open: backup policy (OQ-14)                      |
+| Under-retention: pruning or purging records that law requires                         | low to medium      | high   | JRA code before any purge, approver, record of destruction, legal hold; versions follow the class  | open until built and the agency supplies its JRA |
+| Erasure request cannot be honoured for versions, derivatives or backups               | medium             | medium | stated policy (OQ-34), purge path, backup expiry, replay of erasures after a restore               | open until built                                 |
+| File names expose personal data in lists, logs, events or backups                     | medium             | medium | names out of logs and events, personal-data classification, encrypted names if decided             | open (OQ-30)                                     |
+| Staff access records used for monitoring beyond the audit purpose                     | low                | medium | audit access limited, purpose stated, staff notice, no scoring (OQ-36)                             | low once the notice exists                       |
+| Data lost with no recovery (backend failure, lost key ring, purge bug)                | low to medium      | high   | versions and hashes in PostgreSQL, escrowed ring, backup operator, restore proof                   | high (OQ-14)                                     |
+| Integrated application over-collects or leaks files it can read                       | medium             | high   | per-credential scope and ceiling, own quota, audit by credential, agency chooses the applications  | open (OQ-19, OQ-22)                              |
 
 ## 10. Consultation needed
 
 Not done; the draft names who must be asked. The agency's DPO or responsible
-officer and records officer (retention, health data, roles); counsel (legal
-basis, transfers, erasure, breach route); the host operator (isolation,
+officer and records officer (retention classes, health data, adoption); a lawyer if the
+agency wants one (optional); the host operator (isolation,
 capacity, backup, who has root); a security reviewer (key custody, scanner);
 representative agency users at step 4 (classes, sharing habits). Data subjects
 named inside documents cannot be consulted individually; the agency speaks for
@@ -259,8 +253,8 @@ them.
 
 ## 11. Sign-off
 
-This section stays empty until a human fills it: controller or DPO name, counsel
-review date, decision (approved, approved with conditions, rejected),
+This section stays empty until a human fills it: name of the agency's representative,
+date, advice of the officer, decision (approved, approved with conditions, rejected),
 conditions. **An empty sign-off is the correct state of this draft.** A
 per-deployment addendum for the agency in the style of the payroll gate
 (`../dpia-addenda/`) is a separate owner decision and is not made here.

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](06-dpia-draft.md)
 
-<!-- i18n-source-hash: sha256:b2d0e587dd765452794cd54ce22e15430d03f1810d7a24fe256152dec5549e58 -->
+<!-- i18n-source-hash: sha256:03d29d68fb44a67dfb27c0aef73716b69083724663c6a1bb9f1f42e8f53df9a8 -->
 
 # 06. Draf DPIA — file drive (`file_drive`), irisan pertama
 
@@ -8,13 +8,11 @@
 > [`../templates/privacy-analysis-template.id.md`](../templates/privacy-analysis-template.id.md)
 > dan [`../privacy-analysis.id.md`](../privacy-analysis.id.md) tingkat repo. Ia
 > menjawab apa yang akan dipegang oleh **desain** dan di mana repo menegakkan
-> batas. Ia **tidak** menjawab pertanyaan hukum yang hanya dapat dijawab instansi,
-> operator, dan penasihat hukum (bagian 7), dan bukan nasihat hukum. **Tidak ada
-> undang-undang, pasal, regulator, masa retensi, atau bentuk pemberitahuan yang
-> dikutip di sini**: tidak ada yang diverifikasi ke sumber primer resmi, sehingga
-> masing-masing adalah pertanyaan terbuka untuk tinjauan hukum (OQ-3, OQ-32
-> sampai OQ-35). Tidak ada yang di sini disetujui pengendali, DPO, atau penasihat
-> hukum. Hari ini tidak ada kode atau data `file_drive`; setiap pernyataan
+> batas.
+> **Jawaban hukumnya adalah pembacaan proyek atas hukum, bukan nasihat hukum**
+> (27 Desember 2026; pasal dan kutipannya di
+> [`legal-basis-and-retention.id.md`](../legal-basis-and-retention.id.md), bagian 5.5).
+> Belum ada pengendali, DPO, atau ahli hukum yang menyetujui isi ini. Hari ini tidak ada kode atau data `file_drive`; setiap pernyataan
 > menggambarkan niat desain.
 
 - **Issue:** belum ada (PR #2179 membawa langkah 1 dan 2) · **Tanggal:**
@@ -105,21 +103,22 @@ Catatan proporsionalitas:
 
 Setiap tabel baru butuh deskriptor `dataLifecycle` pada migrasi yang sama, dijaga
 `data-lifecycle:table-coverage:check` (ADR-0037, `../data-lifecycle.id.md`). Draf
-ini **tidak menyalin angka retensi**; PRD pun tidak menetapkannya. Aturan retensi
-arsip pemerintah adalah pertanyaan hukum terbuka (OQ-3).
+ini **tidak menyalin angka retensi**; PRD pun tidak menetapkannya. Masa simpan
+arsip pemerintah berasal dari jadwal retensi instansi sendiri (JRA, UU 43/2009 Pasal 48;
+OQ-3). Memusnahkan arsip di luar prosedur itu tidak boleh.
 
-| Data                                | Yang dikatakan desain                                                                                                                                                                                                                                                   | Kebutuhan    |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| Berkas hidup dan versi aktifnya     | Disimpan selama node ada dan ruang aktif.                                                                                                                                                                                                                               | FR-15        |
-| Versi lebih awal                    | Paling banyak 10 per berkas (yang aktif ditambah sembilan); versi ke-11 memangkas yang tertua lewat tombstone, audit, dan job penghancuran byte; legal hold memblokir prune. Apakah 10 cocok untuk semua kelas dan apakah batas umur diperlukan terbuka (OQ-15, OQ-17). | FR-15, FR-26 |
-| Sampah                              | Hapus memindahkan ke sampah; purge hanya oleh job terjadwal setelah periode yang ditetapkan tenant, tunduk pada legal hold. Dihitung ke kuota sampai di-purge.                                                                                                          | FR-17, FR-19 |
-| Jeda sebelum byte dihancurkan       | Tidak ditetapkan. Jeda melindungi dari kesalahan dan pembanjiran versi dan bertentangan dengan permintaan seseorang untuk menghapus; pemilik memutuskan (OQ-26).                                                                                                        | FR-26        |
-| Turunan (pratinjau, thumbnail)      | Mengikuti node sumber dan dihapus bersamanya.                                                                                                                                                                                                                           | FR-21        |
-| Catatan tautan publik               | Kedaluwarsa wajib; catatan yang kedaluwarsa dan dicabut mengikuti deskriptor siklus hidup (nilai terbuka).                                                                                                                                                              | FR-12        |
-| Event audit dan baris outbox        | Retensi menurut siklus hidup yang sudah ada untuk tabel itu dan aturan audit; audit akses staf sendiri adalah data pribadi (OQ-36).                                                                                                                                     | FR-22, FR-31 |
-| Catatan idempotensi                 | Pendek, terbatas, per aktor (berkas 05, T-38).                                                                                                                                                                                                                          | FR-29        |
-| **Cadangan** (basis data dan objek) | **Menyimpan data yang dihapus sampai kedaluwarsa.** Siapa yang mengoperasikan, berapa lama disimpan, dan apakah ada yang meninggalkan host terbuka (OQ-14, OQ-31). Cadangan kelas data pribadi tetap ciphertext dan cincin kunci di-escrow terpisah (berkas 05, T-51).  | NFR-08       |
-| Legal hold                          | Mengalahkan retensi dan memblokir prune dan purge; pelepasan butuh orang kedua (ADR-0037).                                                                                                                                                                              | FR-17, FR-26 |
+| Data                                | Yang dikatakan desain                                                                                                                                                                                                                                                                 | Kebutuhan    |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| Berkas hidup dan versi aktifnya     | Disimpan selama node ada dan ruang aktif.                                                                                                                                                                                                                                             | FR-15        |
+| Versi lebih awal                    | Paling banyak 10 per berkas (yang aktif ditambah sembilan); versi ke-11 memangkas yang tertua lewat tombstone, audit, dan job penghancuran byte; legal hold memblokir prune. Versi sebuah arsip mengikuti kelasnya; draf juga punya batas umur yang ditetapkan tenant (OQ-15, OQ-17). | FR-15, FR-26 |
+| Sampah                              | Hapus memindahkan ke sampah; purge hanya oleh job terjadwal setelah periode yang ditetapkan tenant, tunduk pada legal hold. Untuk tenant publik hanya dengan kode JRA, penyetuju bernama, dan berita acara. Dihitung ke kuota sampai di-purge.                                        | FR-17, FR-19 |
+| Jeda sebelum byte dihancurkan       | Tidak ditetapkan. Jeda melindungi dari kesalahan dan pembanjiran versi dan bertentangan dengan permintaan seseorang untuk menghapus; pemilik memutuskan (OQ-26).                                                                                                                      | FR-26        |
+| Turunan (pratinjau, thumbnail)      | Mengikuti node sumber dan dihapus bersamanya.                                                                                                                                                                                                                                         | FR-21        |
+| Catatan tautan publik               | Kedaluwarsa wajib; catatan yang kedaluwarsa dan dicabut mengikuti deskriptor siklus hidup (nilai terbuka).                                                                                                                                                                            | FR-12        |
+| Event audit dan baris outbox        | Retensi menurut siklus hidup yang sudah ada untuk tabel itu dan aturan audit; audit akses staf sendiri adalah data pribadi (OQ-36).                                                                                                                                                   | FR-22, FR-31 |
+| Catatan idempotensi                 | Pendek, terbatas, per aktor (berkas 05, T-38).                                                                                                                                                                                                                                        | FR-29        |
+| **Cadangan** (basis data dan objek) | **Menyimpan data yang dihapus sampai kedaluwarsa.** Siapa yang mengoperasikan, berapa lama disimpan, dan apakah ada yang meninggalkan host terbuka (OQ-14, OQ-31). Cadangan kelas data pribadi tetap ciphertext dan cincin kunci di-escrow terpisah (berkas 05, T-51).                | NFR-08       |
+| Legal hold                          | Mengalahkan retensi dan memblokir prune dan purge; pelepasan butuh orang kedua (ADR-0037).                                                                                                                                                                                            | FR-17, FR-26 |
 
 - "Selamanya" bukan kelas retensi di sini; tabel tanpa kelas yang diputuskan
   memblokir migrasinya lewat gerbang.
@@ -131,11 +130,10 @@ arsip pemerintah adalah pertanyaan hukum terbuka (OQ-3).
 - **Di dalam tenant:** RLS `FORCE`, ABAC default-deny, pemeriksaan tingkat objek
   pada setiap rute (berkas 05, T-23). Aturan izin dan keterlihatan adalah matriks
   langkah 6; belum ada. Apakah administrator boleh membaca isi terbuka (OQ-29).
-- **Antar instansi:** tidak diizinkan kecuali pemilik memutuskan (OQ-7). Bila
-  diizinkan, mekanismenya ADR-0090 (user tenant nyata dengan masa berlaku di
-  tenant tujuan), yang menjadikan instansi penerima pengendali atas salinan
-  aksesnya sendiri, dan siapa pengendali berkas yang dibagikan adalah pertanyaan
-  hukum (OQ-32).
+- **Antar instansi:** tidak di irisan pertama (OQ-7, diputuskan). Irisan berikutnya butuh
+  dasar hukum tercatat dan perjanjian per pasangan instansi. Instansi pemilik tetap
+  pengendali; penerima menjadi pengendali atas salinannya sendiri. Mekanismenya ADR-0090
+  (user tenant nyata dengan masa berlaku di tenant tujuan).
 - **Aplikasi terintegrasi:** hanya bertindak sebagai service account-nya sendiri
   (OQ-19); berkas dan metadatanya sampai ke sistem milik aplikasi itu, tempat
   kendali instansi berakhir. Instansi memutuskan aplikasi mana yang diaktifkan
@@ -186,8 +184,8 @@ di sini:
    (`subject-data:registry:check`) mencakup data user tenant. Warga atau pasien
    yang disebut di isi sebuah berkas tidak dapat ditemukan lewat registri itu;
    menemukannya berarti mencari berkas milik instansi sendiri menurut nama dalam
-   batas yang boleh dilihat peran pemohon, dan itu proses yang harus ditetapkan
-   pengendali (OQ-32, OQ-34).
+   batas yang boleh dilihat peran pemohon. Hukum memberi orang itu hak yang sama dan
+   memberi instansi 72 jam; instansi menunjuk petugas yang mencari (OQ-34).
 2. **Menghapus isi berkas bukan anonimisasi kolom.** Penghancuran byte berjalan
    lewat job prune dan purge, dengan pemeriksaan hold-nya, dan tidak dapat
    menjangkau versi lain, turunan, dan cadangan tanpa kebijakan yang dinyatakan
@@ -202,27 +200,21 @@ Setiap tabel baru juga butuh entri di registri dan gerbang cakupan data subjek
 pada irisan implementasi, menjawab kedua pertanyaan ADR-0108 (boleh diserahkan ke
 subjek; harus dihancurkan oleh penghapusan).
 
-## 7. Yang hanya dapat dijawab instansi, operator, dan penasihat hukum
+## 7. Jawaban hukum, dan yang masih dikerjakan instansi dan operator
 
-Didaftar supaya tidak ada yang mengira templat sudah menjawabnya (OQ-32 sampai
-OQ-35):
+Register [README](README.id.md) memuat jawaban OQ-32 sampai OQ-36 secara lengkap.
 
-- **dasar hukum** untuk tiap tujuan dan aturan mana yang berlaku untuk arsip
-  pemerintah dan data kesehatan (OQ-32, OQ-33). Tidak ada regulasi yang dikutip
-  sampai penasihat hukum memverifikasinya di sumber resmi;
-- **peran**: instansi sebagai pengendali berkasnya, operator sebagai prosesor atau
-  pengendali platform, pemilik host, dan vendor backend storage mana pun, beserta
-  perjanjian pemrosesan yang mengikutinya (OQ-32);
-- **kewajiban retensi dan arsip** dan siapa yang boleh menghapus (OQ-3);
-- **permintaan penghapusan dan akses**: siapa menerimanya, bagaimana orang yang
-  disebut dalam dokumen ditemukan, dan bagaimana penghapusan bertemu retensi,
-  sampah, versi, dan cadangan (OQ-34);
-- **DPO** atau pejabat penanggung jawab, apakah DPIA formal diperlukan untuk
-  penerapan ini, siapa yang menandatangani, serta jalur **pemberitahuan
-  kebocoran** dan tenggatnya (OQ-35);
-- **privasi staf**: apakah mencatat siapa membuka berkas mana dapat diterima bagi
-  staf dan di bawah aturan apa (OQ-36);
-- **transfer**: di mana cadangan dan replika disimpan (OQ-14, OQ-31).
+| Topik                               | Jawaban                                                                                          | Tetap butuh orang                             |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| Apakah DPIA wajib?                  | Ya: data kesehatan mungkin ada dan skalanya dapat besar (UU PDP Pasal 34)                        | Instansi mengadopsinya sebelum berkas pertama |
+| Dasar hukum                         | Tugas publik atau kewajiban hukum (Pasal 20(2)(e), (c)); tanpa persetujuan orang di dalam berkas | Instansi menyebut kewajibannya                |
+| Peran (OQ-32)                       | Instansi = pengendali. Operator dan host = prosesor dengan perjanjian tertulis                   | Tanda tangan                                  |
+| Data kesehatan, arsip (OQ-33, OQ-3) | Data spesifik; bukan tempat rekam medis; JRA menentukan masanya                                  | Petugas arsip                                 |
+| Permintaan (OQ-34)                  | Instansi menjawab dalam 72 jam; JRA dan penahanan mendahului penghapusan                         | Petugas yang mencari                          |
+| Petugas (OQ-35)                     | Wajib untuk pelayanan publik (Pasal 53(1)(a))                                                    | Namanya                                       |
+| Kegagalan data (OQ-35)              | 72 jam kepada orangnya dan otoritas; kepada masyarakat bila pelayanan publik terganggu           | Saluran ke otoritas                           |
+| Audit staf (OQ-36)                  | Wajib (PP 71/2019 Pasal 22); bukan untuk menilai kinerja                                         | Pemberitahuan staf                            |
+| Lokasi (OQ-14, OQ-31)               | Badan publik menyimpan data dan cadangannya di Indonesia (PP 71/2019 Pasal 20(2))                | Lokasi sebenarnya                             |
 
 ## 8. Langkah pengamanan
 
@@ -244,25 +236,25 @@ sana dan tidak mengulanginya.
 Kemungkinan adalah penilaian draf tanpa bukti, untuk ditinjau ulang pada lintasan
 kedua langkah 3 di gerbang 9.
 
-| Risiko                                                                                        | Kemungkinan (draf)   | Dampak | Mitigasi                                                                                                             | Risiko sisa            |
-| --------------------------------------------------------------------------------------------- | -------------------- | ------ | -------------------------------------------------------------------------------------------------------------------- | ---------------------- |
-| Data kategori khusus (kesehatan) tersimpan di ruang kelas lebih rendah atau karena kekeliruan | sedang               | tinggi | kelas dari plafon ruang, pemetaan kelas per instansi, pelatihan; tidak dapat dideteksi otomatis                      | tinggi (OQ-2, OQ-33)   |
-| Pengungkapan lewat kompromi host yang memegang cincin kunci, atau oleh operatornya            | rendah sampai sedang | tinggi | kustodi cincin, isolasi, tanpa baca implisit administrator, audit; enkripsi sisi server tidak dapat menghilangkannya | tinggi (OQ-11, OQ-28)  |
-| Paparan lintas instansi atau lintas tenant lewat cacat berbagi atau otorisasi                 | rendah               | tinggi | RLS FORCE, chokepoint, uji mutasi dan terikat peran                                                                  | rendah                 |
-| Tautan publik diteruskan atau bocor                                                           | sedang               | sedang | kedaluwarsa, kata sandi opsional, plafon kelas, batas, pencabutan, tidak pernah untuk kelas data pribadi             | sedang (OQ-25)         |
-| Retensi berlebih (versi, sampah, cadangan menyimpan lebih dari yang diperlukan)               | sedang               | sedang | deskriptor per tabel; batas 10 versi; job purge; kebijakan cadangan                                                  | terbuka (OQ-3, OQ-14)  |
-| Retensi kurang: memangkas atau purge arsip yang diwajibkan hukum                              | rendah sampai sedang | tinggi | legal hold, tanpa bawaan purge sampai OQ-3, batas khusus kelas bila perlu                                            | terbuka (OQ-3, OQ-15)  |
-| Permintaan penghapusan tidak dapat dipenuhi untuk versi, turunan, atau cadangan               | sedang               | sedang | kebijakan yang dinyatakan, jalur purge, kedaluwarsa cadangan                                                         | terbuka (OQ-34)        |
-| Nama berkas memaparkan data pribadi di daftar, log, event, atau cadangan                      | sedang               | sedang | nama di luar log dan event, klasifikasi data pribadi, nama terenkripsi bila diputuskan                               | terbuka (OQ-30)        |
-| Catatan akses staf dipakai untuk pemantauan melebihi tujuan audit                             | rendah               | sedang | akses audit dibatasi, tujuan dinyatakan, kebijakan instansi                                                          | terbuka (OQ-36)        |
-| Data hilang tanpa pemulihan (kegagalan backend, cincin kunci hilang, bug purge)               | rendah sampai sedang | tinggi | versi dan hash di PostgreSQL, cincin di-escrow, operator cadangan, bukti restore                                     | tinggi (OQ-14)         |
-| Aplikasi terintegrasi mengumpulkan berlebihan atau membocorkan berkas yang dapat dibacanya    | sedang               | tinggi | cakupan dan plafon per kredensial, kuota sendiri, audit per kredensial, instansi memilih aplikasinya                 | terbuka (OQ-19, OQ-22) |
+| Risiko                                                                                        | Kemungkinan (draf)   | Dampak | Mitigasi                                                                                                             | Risiko sisa                                          |
+| --------------------------------------------------------------------------------------------- | -------------------- | ------ | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| Data kategori khusus (kesehatan) tersimpan di ruang kelas lebih rendah atau karena kekeliruan | sedang               | tinggi | kelas dari plafon ruang, pemetaan kelas per instansi, pelatihan; tidak dapat dideteksi otomatis                      | tinggi (OQ-2, OQ-33)                                 |
+| Pengungkapan lewat kompromi host yang memegang cincin kunci, atau oleh operatornya            | rendah sampai sedang | tinggi | kustodi cincin, isolasi, tanpa baca implisit administrator, audit; enkripsi sisi server tidak dapat menghilangkannya | tinggi (OQ-11, OQ-28)                                |
+| Paparan lintas instansi atau lintas tenant lewat cacat berbagi atau otorisasi                 | rendah               | tinggi | RLS FORCE, chokepoint, uji mutasi dan terikat peran                                                                  | rendah                                               |
+| Tautan publik diteruskan atau bocor                                                           | sedang               | sedang | kedaluwarsa, kata sandi opsional, plafon kelas, batas, pencabutan, tidak pernah untuk kelas data pribadi             | sedang (OQ-25)                                       |
+| Retensi berlebih (versi, sampah, cadangan menyimpan lebih dari yang diperlukan)               | sedang               | sedang | deskriptor per tabel; batas 10 versi; job purge; kebijakan cadangan                                                  | terbuka: kebijakan cadangan (OQ-14)                  |
+| Retensi kurang: memangkas atau purge arsip yang diwajibkan hukum                              | rendah sampai sedang | tinggi | kode JRA sebelum purge apa pun, penyetuju, berita acara, legal hold; versi mengikuti kelasnya                        | terbuka sampai dibangun dan instansi memberi JRA-nya |
+| Permintaan penghapusan tidak dapat dipenuhi untuk versi, turunan, atau cadangan               | sedang               | sedang | kebijakan yang dinyatakan (OQ-34), jalur purge, kedaluwarsa cadangan, putar ulang penghapusan setelah pemulihan      | terbuka sampai dibangun                              |
+| Nama berkas memaparkan data pribadi di daftar, log, event, atau cadangan                      | sedang               | sedang | nama di luar log dan event, klasifikasi data pribadi, nama terenkripsi bila diputuskan                               | terbuka (OQ-30)                                      |
+| Catatan akses staf dipakai untuk pemantauan melebihi tujuan audit                             | rendah               | sedang | akses audit dibatasi, tujuan dinyatakan, pemberitahuan staf, tanpa penilaian kinerja (OQ-36)                         | rendah setelah pemberitahuannya ada                  |
+| Data hilang tanpa pemulihan (kegagalan backend, cincin kunci hilang, bug purge)               | rendah sampai sedang | tinggi | versi dan hash di PostgreSQL, cincin di-escrow, operator cadangan, bukti restore                                     | tinggi (OQ-14)                                       |
+| Aplikasi terintegrasi mengumpulkan berlebihan atau membocorkan berkas yang dapat dibacanya    | sedang               | tinggi | cakupan dan plafon per kredensial, kuota sendiri, audit per kredensial, instansi memilih aplikasinya                 | terbuka (OQ-19, OQ-22)                               |
 
 ## 10. Konsultasi yang diperlukan
 
 Belum dilakukan; draf menyebut siapa yang harus ditanya. DPO atau pejabat
-penanggung jawab instansi dan petugas arsip (retensi, data kesehatan, peran);
-penasihat hukum (dasar hukum, transfer, penghapusan, jalur kebocoran); operator
+penanggung jawab instansi dan petugas arsip (kelas retensi, data kesehatan, adopsi);
+ahli hukum bila instansi menghendakinya (opsional); operator
 host (isolasi, kapasitas, cadangan, siapa memegang root); pemeriksa keamanan
 (kustodi kunci, pemindai); pengguna instansi yang mewakili pada langkah 4 (kelas,
 kebiasaan berbagi). Subjek data yang disebut di dalam dokumen tidak dapat
@@ -270,8 +262,8 @@ dikonsultasi satu per satu; instansi berbicara untuk mereka.
 
 ## 11. Pengesahan
 
-Bagian ini tetap kosong sampai manusia mengisinya: nama pengendali atau DPO,
-tanggal tinjauan penasihat hukum, keputusan (disetujui, disetujui dengan syarat,
+Bagian ini tetap kosong sampai manusia mengisinya: nama wakil instansi, tanggal, saran
+petugas, keputusan (disetujui, disetujui dengan syarat,
 ditolak), syarat. **Pengesahan kosong adalah keadaan yang benar untuk draf ini.**
 Adendum per penerapan untuk instansi bergaya gerbang payroll
 (`../dpia-addenda/`) adalah keputusan pemilik terpisah dan tidak diambil di sini.

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](02-ux-flows.md)
 
-<!-- i18n-source-hash: sha256:81a1d6ed1aa4fde1aaaf5b2fc608bc16a9e526fb47d0ada9dc65c4e039a0ec92 -->
+<!-- i18n-source-hash: sha256:ea9649c9f20151175dde7a4fd88a1243147e4defb7a8c7f17c86843c098ed48e -->
 
 # 02. Alur UX — File drive (`file_drive`), irisan pertama
 
@@ -606,17 +606,14 @@ ditetapkan bersama pemilik sebelum putaran dan dicatat di temuan, bukan di sini.
 - **Persetujuan tertulis yang diinformasikan** sebelum sesi apa pun: tujuan, apa
   yang diamati, bahwa yang diuji adalah desain bukan orangnya, bahwa partisipasi
   sukarela dan dapat dihentikan kapan saja tanpa konsekuensi, dan siapa yang akan
-  membaca catatan. Teks persetujuan dan persetujuannya masih terbuka (OQ-45);
-  tidak ada instruksi instansi atau hukum yang dikutip di sini sampai diverifikasi
-  ke sumber resmi.
+  membaca catatan. Pengendali sesi menyetujui teksnya (OQ-45, diputuskan). Ini mengikuti pembacaan proyek atas hukum, bukan
+  nasihat hukum ([README](README.id.md)).
 - **Data minimal.** Catatan memakai kode peran dan urutan saja; tanpa nama, tanpa
   jabatan yang mengidentifikasi orang, tanpa nama instansi di temuan yang keluar
-  dari instansi pilot. **Rekaman layar atau suara hanya dengan persetujuan
-  terpisah dan eksplisit**; jika tidak, hanya catatan.
-- **Tempat data.** Catatan mentah dan rekaman apa pun tetap di luar repositori ini
+  dari instansi pilot. **Tanpa rekaman layar atau suara** (OQ-45).
+- **Tempat data.** Catatan mentah tetap di luar repositori ini
   dan di luar konteks AI mana pun; repositori hanya menerima temuan anonim dan
-  teragregasi (`UXT-*`, bila skema ID sudah ada). Retensi dan penghapusan bahan
-  mentah adalah keputusan pemilik dan instansi (OQ-45).
+  teragregasi (`UXT-*`, bila skema ID sudah ada). Catatan mentah dihapus dalam 30 hari setelah laporan (OQ-45).
 - **Tanpa tekanan.** Partisipan boleh menolak tugas, melewati pertanyaan, atau
   pergi; tidak ada yang dilaporkan ke atasan; fasilitator tidak mengungkap siapa
   yang ikut.
@@ -656,8 +653,8 @@ dan tidak diulang di sini.
 | OQ-41 | Lewat kanal apa dan kepada siapa pemberitahuan pemindaian gagal, karantina, kuota, dan pemangkasan dikirim (hanya dalam aplikasi, atau e-mail lewat outbox)? FR-38 menyebut pemilik dan pemegang berbagi.              | Pemilik                            |
 | OQ-42 | Bolehkah penonton melihat siapa lagi yang punya akses, dan seberapa jauh pemilih orang dan grup boleh mencari (seluruh tenant atau hanya ruang)? (T-32, T-34)                                                          | Pemilik, tinjauan privasi          |
 | OQ-43 | Apakah aksi multi-pilih (pindah, hapus, bagikan) dan unduh folder sebagai arsip masuk irisan pertama? PRD tidak mewajibkannya.                                                                                         | Pemilik, validasi langkah 4        |
-| OQ-44 | Siapa yang boleh membaca alasan penahanan hukum, dan apakah pengguna biasa hanya melihat "ditahan"?                                                                                                                    | Petugas arsip, penasihat hukum     |
-| OQ-45 | Siapa yang menyetujui teks persetujuan untuk sesi validasi, dan berapa lama catatan mentah atau rekaman boleh disimpan?                                                                                                | Pemilik, instansi, penasihat hukum |
+| OQ-44 | Siapa yang boleh membaca alasan penahanan hukum? **Diputuskan:** pemiliknya, petugas arsip, dan auditor; yang lain hanya melihat "ditahan".                                                                            | Tidak ada                          |
+| OQ-45 | Sesi validasi. **Diputuskan:** persetujuan tertulis, tanpa rekaman, catatan tanpa nama, dihapus dalam 30 hari setelah laporan.                                                                                         | Pengendali sesi menyetujui teksnya |
 | OQ-46 | Apa yang dilihat penerima tautan sebelum langkah kata sandi (nama instansi, nama berkas, ukuran), mengingat nama dapat berupa data pribadi (A-13)?                                                                     | Pemilik, tinjauan privasi          |
 | OQ-47 | Apakah aturan 8 dan 9 design system berlaku apa adanya untuk aksi berkas: alasan wajib pada "pindahkan ke tempat sampah" yang dapat dibalik dan pada pencabutan tautan, serta step-up untuk berbagi dan tautan publik? | Pemilik, tinjauan keamanan         |
 
