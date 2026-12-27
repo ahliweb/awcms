@@ -138,6 +138,20 @@ suite("/admin when the session cannot be looked up", () => {
     expect(response.status).toBe(302);
   });
 
+  test("a failure that is not the database being unavailable goes to /login", async () => {
+    const sql = getHandlerAdminSql();
+    await sql`ALTER TABLE awcms_sessions RENAME TO awcms_sessions_away`;
+
+    try {
+      const { response, rendered } = await admin(liveToken);
+
+      expect(response.status).toBe(302);
+      expect(rendered).toBe(false);
+    } finally {
+      await sql`ALTER TABLE awcms_sessions_away RENAME TO awcms_sessions`;
+    }
+  });
+
   test("a database that cannot be reached answers 503", async () => {
     await getDatabaseClient().close();
 
