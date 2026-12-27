@@ -91,6 +91,8 @@ tags:
     description: "Operator surface of the generic WhatsApp delivery capability (whatsapp_delivery module, ADR-0133, Issue #963): the tenant's queue diagnostics, cancelling a waiting message, the registered templates, the suppression list and the per-recipient marketing consent store. There is NO enqueue or send endpoint: queueing is a capability-port call (WhatsappDeliveryPort) made in the consuming module's own transaction, and the provider is called only by the dispatcher job, outside any transaction (ADR-0006). A channel queue table, the repo's third after email and push — what ADR-0133 refuses is a second WhatsApp queue, one per consuming domain. Recipients are masked in every response and message bodies and variables are never returned. Consent is independent of segment membership: a marketing message needs an explicit recorded opt-in, checked at enqueue and again at dispatch. Credentials are per deployment from the environment, never per tenant. Ships inert behind WHATSAPP_ENABLED."
   - name: HR Commission
     description: "Versioned commission rules (hr_commission module, Issue #950, ADR-0132, phase 2 of the hr_* family). A rule is jurisdiction-neutral, tenant-authored configuration: a percent of a base amount or a fixed amount per unit, in one currency, rounded under one explicit mode and scale, with an optional floor and ceiling; it references no person or employment. A rule changes only by a new version; a draft is editable, a published version is immutable (also by database trigger) and may only become retired, and no two published windows of one rule overlap. Rates and amounts are decimal strings. publish and retire are high-risk, separately grantable, idempotency-keyed and audited; a back-dated publish needs a reason. Issue #951 adds the accrual LEDGER: one commission per (source, employment), exactly once (a redelivery returns the original), its amount computed from the published rule in force on the event's own date and never asserted by a client, an advancing status (pending, approved, payable, paid, or voided) with an append-only transition log, a beneficiary who cannot approve their own accrual, and high-risk idempotency-keyed approve, release, void and pay audited without any amount. Employee commission only. Reversal and payroll are later phases."
+  - name: HR Payroll
+    description: "Payroll foundation (hr_payroll module, Issue #957, ADR-0132, ADR-0136): effective-dated compensation versions that one person proposes and another approves, one payroll calendar per tenant, and the segregation-of-duties mode of the tenant. SWITCHED OFF by default: every operation is refused with 403 PAYROLL_DPIA_ADDENDUM_REQUIRED until the deployment has an approved DPIA addendum (Issue #1449). Amounts are decimal strings, returned only by the audited read of one version; mutations answer with a masked receipt. There is no run, no calculation, no payslip and no payment yet, and a tenant with both weekly and monthly staff is not supported."
   - name: Telegram Delivery
     description: "Operator and self-service surface of the optional Telegram delivery adapter (telegram_delivery module, ADR-0140, Issue #965), which carries OPERATIONAL AND STAFF ALERTS ONLY to staff who bound their own private chat. There is NO enqueue or send endpoint: queueing is a capability-port call (TelegramDeliveryPort) made in the consuming module's own transaction, and the provider is called only by the dispatcher job, outside any transaction (ADR-0006). A chat is bound by an audited, revocable handshake: a staff member requests a one-time code for themselves, opens it in a PRIVATE Telegram chat (the unauthenticated bot webhook, secret-verified before any work), and must then confirm the displayed Telegram name from their own authenticated session. The Telegram chat id is stored only as ciphertext plus a keyed hash and is never returned by any endpoint: chats are masked in every response and message bodies and variables are never returned. One queue per deployment, never a fallback for another channel (ADR-0139). Credentials are per deployment from the environment, never per tenant. Ships inert behind TELEGRAM_ENABLED and a per-tenant switch."
   - name: Channel Accounts
@@ -21375,6 +21377,490 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "409":
           description: IDEMPOTENCY_CONFLICT or RULE_ALREADY_RETIRED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/compensation:
+    get:
+      operationId: hrPayrollCompensationList
+      tags:
+        - HR Payroll
+      summary: List compensation versions
+      description: "Gated by `hr_payroll.compensation.read`. Newest proposal first, keyset paginated (`cursor`), optionally for one `employmentId` or `status`. The list carries NO amount: read one version for that. It still says whose pay changed and when, so the read is recorded as a sensitive read. Sent with `Cache-Control: private, no-store`. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment."
+      parameters:
+        - name: employmentId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - proposed
+              - approved
+              - rejected
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: A page of versions, without amounts.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - compensation
+                      - nextCursor
+                    properties:
+                      compensation:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/HrPayrollCompensationSummary"
+                      nextCursor:
+                        type: string
+                        nullable: true
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    post:
+      operationId: hrPayrollCompensationPropose
+      tags:
+        - HR Payroll
+      summary: Propose a compensation version
+      description: "Gated by `hr_payroll.compensation.create` (high-risk). Records a proposed version; it changes nobody's pay until somebody else approves it. Refused for your own employment, for a date on or before the last day of any locked period, for an employment that has ended, and for a second open proposal of the same employment and date. A date in the past needs a `reasonCode`. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt: no amount and no employee. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment."
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollCompensationInput"
+      responses:
+        "201":
+          description: The masked receipt.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollCompensationReceipt"
+                  meta:
+                    type: object
+        "400":
+          description: VALIDATION_ERROR, IDEMPOTENCY_REQUIRED or REASON_CODE_REQUIRED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, OWN_COMPENSATION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: EMPLOYMENT_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT, EMPLOYMENT_NOT_ELIGIBLE, PERIOD_LOCKED or PROPOSAL_ALREADY_OPEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/compensation/{id}:
+    get:
+      operationId: hrPayrollCompensationGet
+      tags:
+        - HR Payroll
+      summary: Read one compensation version with its amount
+      description: "Gated by `hr_payroll.compensation.read`. The only operation that returns an amount. The read is recorded as a sensitive read in the same transaction: if it cannot be recorded, nothing is returned. Sent with `Cache-Control: private, no-store`. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The version.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollCompensation"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/compensation/{id}/approve:
+    post:
+      operationId: hrPayrollCompensationApprove
+      tags:
+        - HR Payroll
+      summary: Approve a compensation version
+      description: Gated by `hr_payroll.compensation.approve` (high-risk). The version is then the pay in force from its date. Refused for the person who proposed it and for the person it pays, also under another login of the same person. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The masked receipt.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollCompensationReceipt"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, APPROVE_OWN_PROPOSAL_FORBIDDEN or OWN_COMPENSATION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT, COMPENSATION_INVALID_STATE, EMPLOYMENT_NOT_ELIGIBLE or PERIOD_LOCKED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/compensation/{id}/reject:
+    post:
+      operationId: hrPayrollCompensationReject
+      tags:
+        - HR Payroll
+      summary: Reject or withdraw a compensation version
+      description: Gated by `hr_payroll.compensation.approve` (high-risk). Final. The person who proposed the version may withdraw it here; the person it pays may not decide it. Allowed after the employment ended and for a locked period, because it changes no pay. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The masked receipt.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollCompensationReceipt"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, OWN_COMPENSATION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT, COMPENSATION_INVALID_STATE.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/periods:
+    get:
+      operationId: hrPayrollPeriodsList
+      tags:
+        - HR Payroll
+      summary: List payroll periods
+      description: Gated by `hr_payroll.periods.read`. Latest period first, paginated (`cursor`). Dates and a status; no person and no amount. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment.
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: A page of periods.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - periods
+                      - nextCursor
+                    properties:
+                      periods:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/HrPayrollPeriod"
+                      nextCursor:
+                        type: string
+                        nullable: true
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    post:
+      operationId: hrPayrollPeriodCreate
+      tags:
+        - HR Payroll
+      summary: Add a payroll period
+      description: "Gated by `hr_payroll.periods.create`. A tenant has ONE calendar: a month key is used once and periods never overlap, so weekly and monthly staff in one tenant are not supported. A period is at most 62 days long and cannot be changed or deleted afterwards. Requires an Idempotency-Key. Audited. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment."
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollPeriodInput"
+      responses:
+        "201":
+          description: The period.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPeriod"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT or PERIOD_CONFLICT.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/sod-policy:
+    get:
+      operationId: hrPayrollSodPolicyGet
+      tags:
+        - HR Payroll
+      summary: Read the segregation-of-duties mode
+      description: Gated by `hr_payroll.sod_policy.read`. A tenant that never set a mode is `strict`, with a null `updatedAt`. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment.
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The mode in force.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollSodPolicy"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    put:
+      operationId: hrPayrollSodPolicyPut
+      tags:
+        - HR Payroll
+      summary: Set the segregation-of-duties mode
+      description: "Gated by `hr_payroll.sod_policy.configure` (high-risk, needs an enrolled factor; ADR-0136). `relaxed` lets one person calculate, finalize and pay a run; the approver stays a different person in both modes. Relaxing also needs a fresh step-up; tightening does not. A support session of the platform is refused. Setting the mode it already has writes nothing (`changed: false`). Requires an Idempotency-Key. Audited at `critical` severity with the mode before and after. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment."
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollSodPolicyInput"
+      responses:
+        "200":
+          description: The mode in force.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    allOf:
+                      - $ref: "#/components/schemas/HrPayrollSodPolicy"
+                      - type: object
+                        required:
+                          - changed
+                        properties:
+                          changed:
+                            type: boolean
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, STEP_UP_REQUIRED or SUPPORT_SESSION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT.
           content:
             application/json:
               schema:
@@ -52224,6 +52710,319 @@ components:
         evaluatedAt:
           type: string
           format: date-time
+    HrPayrollCompensation:
+      type: object
+      description: A compensation version with its amount. Returned only by the audited read of one version.
+      required:
+        - id
+        - employmentId
+        - effectiveFrom
+        - payBasis
+        - currencyCode
+        - reasonCode
+        - status
+        - proposedAt
+        - proposedBy
+        - approvedAt
+        - approvedBy
+        - rejectedAt
+        - rejectedBy
+        - baseAmount
+      properties:
+        id:
+          type: string
+          format: uuid
+        employmentId:
+          type: string
+          format: uuid
+        effectiveFrom:
+          type: string
+          format: date
+        payBasis:
+          type: string
+          enum:
+            - monthly
+            - daily
+            - hourly
+        currencyCode:
+          type: string
+          pattern: ^[A-Z]{3}$
+        reasonCode:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum:
+            - proposed
+            - approved
+            - rejected
+        proposedAt:
+          type: string
+          format: date-time
+        proposedBy:
+          type: string
+          format: uuid
+        approvedAt:
+          type: string
+          format: date-time
+          nullable: true
+        approvedBy:
+          type: string
+          format: uuid
+          nullable: true
+        rejectedAt:
+          type: string
+          format: date-time
+          nullable: true
+        rejectedBy:
+          type: string
+          format: uuid
+          nullable: true
+        baseAmount:
+          type: string
+          description: Decimal string with 4 decimals.
+    HrPayrollCompensationInput:
+      type: object
+      additionalProperties: false
+      required:
+        - employmentId
+        - effectiveFrom
+        - payBasis
+        - baseAmount
+        - currencyCode
+      properties:
+        employmentId:
+          type: string
+          format: uuid
+        effectiveFrom:
+          type: string
+          format: date
+        payBasis:
+          type: string
+          enum:
+            - monthly
+            - daily
+            - hourly
+        baseAmount:
+          type: string
+          pattern: ^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,4})?$
+          description: Decimal string, not negative, below 10^12, at most 4 decimals. A JSON number is refused.
+        currencyCode:
+          type: string
+          pattern: ^[A-Z]{3}$
+        reasonCode:
+          type: string
+          pattern: ^[a-z][a-z0-9_.-]{0,39}$
+          description: A code, not free text. Required when `effectiveFrom` is in the past.
+          nullable: true
+    HrPayrollCompensationReceipt:
+      type: object
+      description: "The MASKED answer of a compensation mutation: no amount and no employee, because a mutation records no sensitive read."
+      additionalProperties: false
+      required:
+        - masked
+        - id
+        - status
+      properties:
+        masked:
+          type: boolean
+          enum:
+            - true
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - proposed
+            - approved
+            - rejected
+        effectiveFrom:
+          type: string
+          format: date
+        payBasis:
+          type: string
+          enum:
+            - monthly
+            - daily
+            - hourly
+        currencyCode:
+          type: string
+          pattern: ^[A-Z]{3}$
+        proposedAt:
+          type: string
+          format: date-time
+        approvedAt:
+          type: string
+          format: date-time
+          nullable: true
+        rejectedAt:
+          type: string
+          format: date-time
+          nullable: true
+    HrPayrollCompensationSummary:
+      type: object
+      description: A compensation version without its amount.
+      required:
+        - id
+        - employmentId
+        - effectiveFrom
+        - payBasis
+        - currencyCode
+        - reasonCode
+        - status
+        - proposedAt
+        - proposedBy
+        - approvedAt
+        - approvedBy
+        - rejectedAt
+        - rejectedBy
+      properties:
+        id:
+          type: string
+          format: uuid
+        employmentId:
+          type: string
+          format: uuid
+        effectiveFrom:
+          type: string
+          format: date
+        payBasis:
+          type: string
+          enum:
+            - monthly
+            - daily
+            - hourly
+        currencyCode:
+          type: string
+          pattern: ^[A-Z]{3}$
+        reasonCode:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum:
+            - proposed
+            - approved
+            - rejected
+        proposedAt:
+          type: string
+          format: date-time
+        proposedBy:
+          type: string
+          format: uuid
+        approvedAt:
+          type: string
+          format: date-time
+          nullable: true
+        approvedBy:
+          type: string
+          format: uuid
+          nullable: true
+        rejectedAt:
+          type: string
+          format: date-time
+          nullable: true
+        rejectedBy:
+          type: string
+          format: uuid
+          nullable: true
+    HrPayrollPeriod:
+      type: object
+      required:
+        - id
+        - periodKey
+        - startsOn
+        - endsOn
+        - payDate
+        - status
+        - createdAt
+        - lockedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        periodKey:
+          type: string
+          pattern: ^[0-9]{4}-(?:0[1-9]|1[0-2])$
+        startsOn:
+          type: string
+          format: date
+        endsOn:
+          type: string
+          format: date
+        payDate:
+          type: string
+          format: date
+        status:
+          type: string
+          enum:
+            - open
+            - locked
+        createdAt:
+          type: string
+          format: date-time
+        lockedAt:
+          type: string
+          format: date-time
+          nullable: true
+    HrPayrollPeriodInput:
+      type: object
+      additionalProperties: false
+      required:
+        - periodKey
+        - startsOn
+        - endsOn
+        - payDate
+      properties:
+        periodKey:
+          type: string
+          pattern: ^[0-9]{4}-(?:0[1-9]|1[0-2])$
+          description: The month the period starts or ends in.
+        startsOn:
+          type: string
+          format: date
+        endsOn:
+          type: string
+          format: date
+        payDate:
+          type: string
+          format: date
+    HrPayrollSodPolicy:
+      type: object
+      required:
+        - mode
+        - reasonCode
+        - updatedAt
+      properties:
+        mode:
+          type: string
+          enum:
+            - strict
+            - relaxed
+        reasonCode:
+          type: string
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+    HrPayrollSodPolicyInput:
+      type: object
+      additionalProperties: false
+      required:
+        - mode
+        - reasonCode
+      properties:
+        mode:
+          type: string
+          enum:
+            - strict
+            - relaxed
+        reasonCode:
+          type: string
+          pattern: ^[a-z][a-z0-9_.-]{0,39}$
+          description: A code, not free text.
     HrPositionSample:
       type: object
       additionalProperties: false

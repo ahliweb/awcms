@@ -197,6 +197,8 @@ export const CROSS_OWNER_FK_PAIRS: readonly string[] = [
   "email -> identity_access",
   "hr_commission -> hr_workforce",
   "hr_commission -> identity_access",
+  "hr_payroll -> hr_workforce",
+  "hr_payroll -> identity_access",
   "hr_workforce -> identity_access",
   "hr_workforce -> profile_identity",
   "hr_workforce -> tenant_admin",

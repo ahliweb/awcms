@@ -167,7 +167,10 @@ export const PAYROLL_BOUNDARY_MARKER = "payroll-boundary";
  */
 export const PAYROLL_REQUIRED_TABLES: readonly string[] = [
   "awcms_hr_commission_accruals",
-  "awcms_hr_commission_transitions"
+  "awcms_hr_commission_transitions",
+  "awcms_hr_payroll_settings",
+  "awcms_hr_compensation",
+  "awcms_hr_payroll_periods"
 ];
 
 /**
@@ -283,7 +286,9 @@ export const PAYROLL_OWNER_REFERENCE_TABLE = "awcms_schema_migrations";
  *   distinctive enough to match without names: the transition log's nine
  *   generic columns sit within one column of ordinary status logs, so it is
  *   held by its foreign key to the ledger (`dependent-on-payroll`) and its
- *   trigger instead. A tolerance is only set where the migrated catalog keeps a
+ *   trigger instead. The three `hr_payroll` tables (Issue #957) are `null` for
+ *   the same reason: other tables hold all, or all but one, of their column
+ *   types. A tolerance is only set where the migrated catalog keeps a
  *   margin of more than twice the tolerance to every other relation (asserted
  *   by `tests/integration/payroll-catalog-boundary.integration.test.ts`).
  *
@@ -486,6 +491,177 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
       {
         to: "awcms_hr_commission_accruals",
         columns: ["tenant_id", "accrual_id"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      }
+    ],
+    nameFreeTolerance: null
+  },
+  awcms_hr_payroll_settings: {
+    columns: [
+      "tenant_id:uuid",
+      "payroll_sod_mode:text",
+      "reason_code:text",
+      `created_at:${TS}`,
+      `updated_at:${TS}`,
+      "updated_by:uuid"
+    ],
+    triggers: [
+      {
+        name: "awcms_hr_payroll_settings_guard",
+        function: "awcms_hr_payroll_settings_guard",
+        type: 31,
+        functionSha256:
+          "cb5f646b4c7ca5eb5c9c7c32c1cda6994d1ed334267313905fa4ebc474b85a96"
+      },
+      {
+        name: "awcms_hr_payroll_settings_no_truncate",
+        function: "awcms_hr_payroll_no_truncate_guard",
+        type: 34,
+        functionSha256:
+          "1fa59fc2343e46e1ccdb044d920e997887050a78dd61469232c47e7d85913f55"
+      }
+    ],
+    foreignKeys: [
+      {
+        to: "awcms_tenants",
+        columns: ["tenant_id"],
+        refColumns: ["id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "updated_by"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      }
+    ],
+    nameFreeTolerance: null
+  },
+  awcms_hr_compensation: {
+    columns: [
+      "id:uuid",
+      "tenant_id:uuid",
+      "employment_id:uuid",
+      "effective_from:date",
+      "pay_basis:text",
+      "base_amount:numeric",
+      "currency_code:character",
+      "reason_code:text",
+      "status:text",
+      `proposed_at:${TS}`,
+      "proposed_by:uuid",
+      `approved_at:${TS}`,
+      "approved_by:uuid",
+      `rejected_at:${TS}`,
+      "rejected_by:uuid"
+    ],
+    triggers: [
+      {
+        name: "awcms_hr_compensation_guard",
+        function: "awcms_hr_compensation_guard",
+        type: 31,
+        functionSha256:
+          "b7048780801c7e2a516634b4a717361a3f625be5b346e34942f839d3a9cb1c6e"
+      },
+      {
+        name: "awcms_hr_compensation_no_truncate",
+        function: "awcms_hr_payroll_no_truncate_guard",
+        type: 34,
+        functionSha256:
+          "1fa59fc2343e46e1ccdb044d920e997887050a78dd61469232c47e7d85913f55"
+      }
+    ],
+    foreignKeys: [
+      {
+        to: "awcms_tenants",
+        columns: ["tenant_id"],
+        refColumns: ["id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_hr_employments",
+        columns: ["tenant_id", "employment_id"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "proposed_by"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "approved_by"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "rejected_by"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      }
+    ],
+    nameFreeTolerance: null
+  },
+  awcms_hr_payroll_periods: {
+    columns: [
+      "id:uuid",
+      "tenant_id:uuid",
+      "period_key:text",
+      "starts_on:date",
+      "ends_on:date",
+      "pay_date:date",
+      "status:text",
+      `created_at:${TS}`,
+      "created_by:uuid",
+      `locked_at:${TS}`,
+      "locked_by:uuid"
+    ],
+    triggers: [
+      {
+        name: "awcms_hr_payroll_periods_guard",
+        function: "awcms_hr_payroll_periods_guard",
+        type: 31,
+        functionSha256:
+          "00051f0527c6bb6e5424d07f3f4a2dcbf5f7d759e65e6574c665994c3dcf8d31"
+      },
+      {
+        name: "awcms_hr_payroll_periods_no_truncate",
+        function: "awcms_hr_payroll_no_truncate_guard",
+        type: 34,
+        functionSha256:
+          "1fa59fc2343e46e1ccdb044d920e997887050a78dd61469232c47e7d85913f55"
+      }
+    ],
+    foreignKeys: [
+      {
+        to: "awcms_tenants",
+        columns: ["tenant_id"],
+        refColumns: ["id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "created_by"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "locked_by"],
         refColumns: ["tenant_id", "id"],
         onUpdate: "a",
         onDelete: "a"

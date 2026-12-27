@@ -23,6 +23,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   PAYROLL_REQUIRED_TABLE_FINGERPRINTS,
+  PAYROLL_REQUIRED_TABLES,
   PAYROLL_SECURITY_DEFINER_ALLOWLIST,
   validatePayrollSecurityDefinerAllowlist,
   type PayrollSecurityDefinerAllowEntry
@@ -68,7 +69,7 @@ function snapshot(partial: Partial<CatalogSnapshot> = {}): CatalogSnapshot {
     triggers: HEALTHY_PAYROLL_TRIGGERS,
     grants: [],
     inheritance: [],
-    relations: [ACCRUALS, TRANSITIONS].map((name) => ({
+    relations: HEALTHY_PAYROLL_COLUMNS.map(({ relation: name }) => ({
       name,
       relkind: "r",
       owner: "owner",
@@ -283,7 +284,7 @@ describe("rule 1: non-family SECURITY DEFINER functions in payroll's reach are a
   test("split-role: payroll owned by one role, migrations by another; a definer owned by the MIGRATION role still reaches (audit L3)", () => {
     const split = snapshot({
       migrationOwner: "awcms_probe_migrator",
-      relations: [ACCRUALS, TRANSITIONS].map((name) => ({
+      relations: HEALTHY_PAYROLL_COLUMNS.map(({ relation: name }) => ({
         name,
         relkind: "r",
         owner: "awcms_probe_payroll_owner",
@@ -956,7 +957,7 @@ describe("rule 3: required payroll tables are pinned by a fingerprint", () => {
 
   test("fingerprints cover exactly the required tables", () => {
     expect(Object.keys(PAYROLL_REQUIRED_TABLE_FINGERPRINTS).sort()).toEqual(
-      ["awcms_hr_commission_accruals", "awcms_hr_commission_transitions"].sort()
+      [...PAYROLL_REQUIRED_TABLES].sort()
     );
   });
 });

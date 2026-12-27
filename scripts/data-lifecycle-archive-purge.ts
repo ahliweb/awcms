@@ -78,7 +78,9 @@ async function main() {
               dryRunEligible: purgeResult.totalDryRunEligible,
               tenantsHitPassLimit: purgeResult.tenantsHitPassLimit.length,
               descriptorFailures: failures,
-              knownUnreadableDelegated: knownUnreadable
+              knownUnreadableDelegated: knownUnreadable,
+              notCountedPayrollDelegated:
+                purgeResult.notCountedPayrollDelegated.length
             },
             detail: outcome.detail
           };

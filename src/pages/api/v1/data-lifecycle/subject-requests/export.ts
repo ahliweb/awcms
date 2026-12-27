@@ -3,6 +3,7 @@ import {
   jsonResponse,
   ok
 } from "../../../../../modules/_shared/api-response";
+import { evaluatePayrollAddendumRequirement } from "../../../../../modules/_shared/payroll-dpia-addendum-gate";
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   computeRequestHash,
@@ -53,8 +54,8 @@ import {
  *
  * ## Pay is gated twice (Issue #1018)
  *
- * A payroll-boundary table (today `awcms_hr_commission_accruals`) is read only
- * for a caller who ALSO holds that table's own read permission
+ * A payroll-boundary table (`awcms_hr_commission_accruals` and, since Issue #957,
+ * `awcms_hr_compensation`) is read only for a caller who ALSO holds that table's own read permission
  * (`PAYROLL_EXPORT_GUARDS`); otherwise it is WITHHELD and named in `withheld`,
  * and a read that does happen is recorded through `recordSensitiveRead`. A
  * stored replay is a read as well and re-checks both.
@@ -91,6 +92,13 @@ const PAYROLL_EXPORT_GUARDS: Readonly<Record<string, AccessRequest>> = {
     moduleKey: "hr_commission",
     activityCode: "accruals",
     action: "read"
+  },
+  // Its guard also passes the switch of Issue #1449, so the table is withheld
+  // from everybody while the deployment has no approved DPIA addendum.
+  awcms_hr_compensation: {
+    moduleKey: "hr_payroll",
+    activityCode: "compensation",
+    action: "read"
   }
 };
 
@@ -119,18 +127,24 @@ async function authorizePayrollTable(
     guard
   );
 
-  return decision.allowed
-    ? { allowed: true }
-    : {
-        allowed: false,
-        reason: `payroll_boundary: the caller does not hold ${guard.moduleKey}.${guard.activityCode}.${guard.action}`
-      };
+  if (decision.allowed) return { allowed: true };
+
+  return {
+    allowed: false,
+    reason: evaluatePayrollAddendumRequirement(
+      guard.moduleKey,
+      process.env,
+      now
+    )
+      ? "payroll_boundary: payroll is switched off in this deployment"
+      : `payroll_boundary: the caller does not hold ${guard.moduleKey}.${guard.activityCode}.${guard.action}`
+  };
 }
 
 /**
- * Records the sensitive read for a payroll table that was actually handed out.
- * Today only the commission accruals have a policy; any other payroll-boundary
- * table is withheld before it gets here (no registered guard).
+ * Records the sensitive read for a payroll table that was actually handed out,
+ * under the permission that opened it. A table that has a guard above but no
+ * record here is an error, not a silent disclosure: it aborts the export.
  */
 async function recordPayrollRead(
   tx: Bun.SQL,
@@ -142,16 +156,29 @@ async function recordPayrollRead(
     correlationId: string | undefined;
   }
 ): Promise<void> {
-  if (input.tableName !== "awcms_hr_commission_accruals") return;
-
-  await recordSensitiveRead(tx, {
+  const read = {
     tenantId: input.tenantId,
     actorTenantUserId: input.actorTenantUserId,
-    permission: "hr_commission.accruals.read",
     itemCount: input.rows.length,
     resourceIds: input.rows.map((row) => String(row.id)),
     correlationId: input.correlationId
-  });
+  };
+
+  if (input.tableName === "awcms_hr_commission_accruals") {
+    await recordSensitiveRead(tx, {
+      permission: "hr_commission.accruals.read",
+      ...read
+    });
+  } else if (input.tableName === "awcms_hr_compensation") {
+    await recordSensitiveRead(tx, {
+      permission: "hr_payroll.compensation.read",
+      ...read
+    });
+  } else {
+    throw new Error(
+      `No sensitive-read record is defined for payroll table ${input.tableName ?? "(unnamed)"}.`
+    );
+  }
 }
 
 type Prepared = {

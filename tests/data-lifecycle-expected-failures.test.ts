@@ -59,6 +59,7 @@ function result(
     tenantsHitPassLimit: [],
     descriptorFailures: [],
     knownUnreadableDelegated: [],
+    notCountedPayrollDelegated: [],
     ...overrides
   };
 }
