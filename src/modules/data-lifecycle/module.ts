@@ -250,6 +250,22 @@ export const dataLifecycleModule = defineModule({
         "Every export and erasure this tenant performed, including the ones about this person and the ones they requested or decided. Exported because a subject is entitled to know that their data was disclosed and on what ground; retained under obligation because it is the accountability record for an irreversible act, and the row proving an erasure occurred must outlive the erasure."
     },
     {
+      key: "data_lifecycle.executed_erasures",
+      tableName: "awcms_executed_erasures",
+      ownerModuleKey: "data_lifecycle",
+      subjectColumns: [
+        {
+          column: "subject_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        }
+      ],
+      exportable: true,
+      erasure: "retain_under_obligation",
+      rationale:
+        "What was erased and when: a record id and kind, the tenant user a data subject request was about, and for a WhatsApp recipient the keyed hashes of the number (not reachable through this column). It is what an operator repeats after restoring a backup, so erasing it would let erased data come back."
+    },
+    {
       key: "data_lifecycle.cursors",
       tableName: "awcms_data_lifecycle_cursors",
       ownerModuleKey: "data_lifecycle",
@@ -274,6 +290,51 @@ export const dataLifecycleModule = defineModule({
     ]
   },
   dataLifecycle: [
+    // Issue #2404: the ledger the erasure list is exported from.
+    {
+      key: "data_lifecycle.executed_erasures",
+      tableName: "awcms_executed_erasures",
+      ownerModuleKey: "data_lifecycle",
+      scope: "tenant",
+      cursorColumn: "executed_at",
+      retentionClass: "audit_security",
+      // Far longer than a backup is kept (14 days by default): an entry has to
+      // outlive every backup that still holds the erased record.
+      retentionMinDays: 400,
+      retentionMaxDays: 1095,
+      defaultRetentionDays: 400,
+      partition: {
+        eligible: false,
+        rationale: "One short row per executed erasure."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "The exported erasure list beside the backups is the copy that matters; the subject request and the audit log are the accountability record."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "An entry holds ids, keyed hashes, a kind and a time. Past the retention no backup that holds the record should be left."
+      },
+      legalHold: { applicable: true, precedence: "overrides_retention" },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "executed_at"],
+          purpose:
+            "awcms_executed_erasures_tenant_executed_idx (sql/1180) - the purge cursor path."
+        }
+      ],
+      batchLimit: 1000,
+      backupRestoreNotes:
+        "A restore takes this table back to the time of the backup. The list to repeat is the one exported beside the backups, or from the live database before it is overwritten.",
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        reason:
+          "The cursor is the time of the erasure, so an old entry is over. It is needed only while a backup from before that time exists."
+      }
+    },
     {
       key: "data_lifecycle.subject_requests",
       tableName: "awcms_subject_requests",
