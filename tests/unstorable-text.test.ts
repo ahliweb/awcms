@@ -10,6 +10,7 @@ import {
   answerUnstorableText,
   BODY_SIZE_TIER_BYTES,
   readJsonBody,
+  refuseUnstorableUrl,
   UnstorableTextError
 } from "../src/lib/security/request-body-limit";
 import { defineTenantRoute } from "../src/modules/_shared/tenant-route";
@@ -109,8 +110,18 @@ describe("the answer", () => {
     const source = await Bun.file("src/middleware.ts").text();
 
     expect(source.replace(/\s+/g, "")).toContain(
-      "answerUnstorableText(()=>answerPasswordHashBusy(()=>nextHandler("
+      "answerUnstorableText(()=>{refuseUnstorableUrl(context.request.url);returnanswerPasswordHashBusy(()=>nextHandler("
     );
+  });
+
+  test("the address of a request is looked at too", () => {
+    for (const url of ["/api/v1/x?q=a%00b", "/api/v1/offices/%00"]) {
+      expect(() => refuseUnstorableUrl(`https://a.example${url}`)).toThrow(
+        UnstorableTextError
+      );
+    }
+    // "%2500" is the text "%00".
+    refuseUnstorableUrl("https://a.example/api/v1/x?q=%2500&r=%20%01");
   });
 
   test("a tenant route gives it as the refusal of `prepare`", async () => {
