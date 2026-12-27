@@ -114,7 +114,7 @@ describe("the answer", () => {
     );
   });
 
-  test("the address of a request is looked at too", () => {
+  test("the address of an API request is looked at too, not that of a page", () => {
     for (const url of ["/api/v1/x?q=a%00b", "/api/v1/offices/%00"]) {
       expect(() => refuseUnstorableUrl(`https://a.example${url}`)).toThrow(
         UnstorableTextError
@@ -122,6 +122,8 @@ describe("the answer", () => {
     }
     // "%2500" is the text "%00".
     refuseUnstorableUrl("https://a.example/api/v1/x?q=%2500&r=%20%01");
+    // A page ignores a filter that it does not know, so it still opens.
+    refuseUnstorableUrl("https://a.example/admin/procurement?cursor=%00%00");
   });
 
   test("a tenant route gives it as the refusal of `prepare`", async () => {

@@ -273,9 +273,15 @@ export function refuseUnstorableText(text: string, value: unknown): void {
   }
 }
 
-/** The same for a path or a query: a URL writes U+0000 as `%00`, and only so. */
+/**
+ * The same for the path or the query of an API request: a URL writes U+0000 as
+ * `%00`, and only so. A page is left alone: it ignores a filter that it does not
+ * know and still opens.
+ */
 export function refuseUnstorableUrl(url: string): void {
-  if (url.includes("%00")) throw new UnstorableTextError();
+  if (url.includes("%00") && new URL(url).pathname.startsWith("/api/")) {
+    throw new UnstorableTextError();
+  }
 }
 
 /**
