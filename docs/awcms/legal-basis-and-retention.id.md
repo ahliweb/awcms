@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:e1f8a6d4f978b0d3096d2443deb070c557e105ac7f137db08666955ed01cc43d -->
+<!-- i18n-source-hash: sha256:083b0b39ae2bdff5dfe8fdc2546a3ded53f496902c3152537283cc45c1b85b58 -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -9,7 +9,7 @@
 > teks peraturannya, bukan pada ringkasan ini. Diputuskan di
 > [ADR-0201](../adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md).
 
-- **Versi:** 1.0
+- **Versi:** 1.1 (P14: arti pembatasan, dan sejak kapan pengecualiannya berlaku)
 - **Dibaca pada:** 27 Desember 2026, setiap sumber di bawah
 - **Untuk siapa:** pemelihara, operator, dan pengendali (tenant) yang memakai template ini
 
@@ -552,18 +552,38 @@ pemusnahan.
   **tindakannya**, bukan hanya jawabannya: memperbaiki dan memberitahukan hasilnya (UU PDP
   Pasal 30), memberi akses (Pasal 32), berhenti setelah persetujuan ditarik (Pasal 40),
   menunda atau membatasi (Pasal 41, dengan pengecualian).
-- **Menolak membatasi, mulai 16 Januari 2027:** hanya boleh untuk pengecualian PP 33/2026
-  Pasal 99(2): ada aturan yang tidak memungkinkannya, membahayakan keselamatan pihak lain,
-  atau ada perjanjian tertulis dengan orangnya yang tidak memungkinkannya. Penolakan
-  disertai alasan dan konsekuensinya, dan punya 3 x 24 jam sendiri, dihitung sejak
-  permintaannya **diterima dan terverifikasi** (Pasal 100(2)).
+- **Menolak membatasi:** hanya boleh untuk tiga pengecualian (UU PDP Pasal 41(2), daftar yang
+  sama di PP 33/2026 Pasal 99(2)): ada aturan yang tidak memungkinkannya, membahayakan
+  keselamatan pihak lain, atau ada perjanjian tertulis dengan orangnya yang tidak
+  memungkinkannya. Mulai 16 Januari 2027 penolakan disertai alasan dan konsekuensinya, dan
+  punya 3 x 24 jam sendiri, dihitung sejak permintaannya **diterima dan terverifikasi**
+  (Pasal 100).
+- **Arti pembatasan:** pembatasan mencakup pemrosesan "baik sebagian maupun seluruhnya" (UU
+  PDP Pasal 41(1)), dan pengendali memberi tahu orangnya bahwa itu sudah dilakukan (Pasal
+  41(3)). Mulai 16 Januari 2027:
+  - seseorang memintanya bila ia mempermasalahkan kebenaran datanya, bila pemrosesannya
+    melawan hukum dan ia tidak meminta penghapusan, atau bila ia punya kepentingan hukum
+    dalam sebuah tuntutan (PP 33/2026 Pasal 98);
+  - pengendali "hanya dapat melakukan penyimpanan" sampai pembatasannya berakhir atau
+    diakhiri orangnya (Pasal 101);
+  - data yang dibatasi harus teridentifikasi jelas di sistem yang menyimpannya (Pasal
+    102(2));
+  - orangnya diberi tahu paling lambat 3 x 24 jam setelah pembatasan dilakukan (Pasal
+    103(2)).
 - **Tidak ada di hukum:** untuk penghapusan, keberatan, dan portabilitas tidak ditemukan
   batas seperti itu dalam teks yang dibaca.
 - **Jawaban:** 72 jam kalender untuk bertindak atas keempat hak itu. Proyek memakai batas
   yang sama untuk jawaban atas setiap permintaan lain dan untuk setiap penolakan beserta
   alasannya: **aturan proyek**, bukan hukum.
-- **Status:** dijawab. Belum ada saklar untuk membatasi penggajian bagi satu orang:
-  diputuskan, belum dibangun (#2403).
+- **Tidak dijawab teksnya:** apakah purge di akhir masa simpan boleh berjalan selama
+  pembatasan berlaku. "Hanya penyimpanan" menentangnya; kewajiban menghapus data
+  yang tidak lagi diperlukan (UU PDP Pasal 43(1)(a)) mendukungnya. Pemilik memutuskan pada
+  27 Desember 2026 bahwa purge seperti itu berhenti untuk orang yang dibatasi, bertahap
+  (#2403); belum dibangun.
+- **Status:** dijawab; butir di atas adalah keputusan pemilik. Belum ada saklar untuk
+  membatasi pemrosesan data satu orang: diusulkan di
+  [ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.id.md), belum
+  dibangun (#2403).
 
 #### ADR142-a. Komisi milik sendiri dalam ekspor
 
