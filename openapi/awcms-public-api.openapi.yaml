@@ -12200,6 +12200,7 @@ paths:
                     - abuse
                     - offensive
                     - other
+                  description: Another value is refused with 400.
                 detail:
                   type: string
                   nullable: true
@@ -12234,6 +12235,17 @@ paths:
             type: string
             format: uuid
         - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+                  nullable: true
+                  description: Kept in the moderation history, cut to 2,000 characters. A value that is not a string is refused with 400 and named.
       responses:
         "200":
           description: The comment was archived.
@@ -12248,6 +12260,8 @@ paths:
                       - true
                   data:
                     $ref: "#/components/schemas/ModerationResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -12278,6 +12292,17 @@ paths:
             type: string
             format: uuid
         - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+                  nullable: true
+                  description: Kept in the moderation history, cut to 2,000 characters. A value that is not a string is refused with 400 and named.
       responses:
         "200":
           description: The comment was soft-deleted.
@@ -12292,6 +12317,8 @@ paths:
                       - true
                   data:
                     $ref: "#/components/schemas/ModerationResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -12387,6 +12414,17 @@ paths:
             type: string
             format: uuid
         - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+                  nullable: true
+                  description: Kept in the moderation history, cut to 2,000 characters. A value that is not a string is refused with 400 and named.
       responses:
         "200":
           description: The comment was returned to pending.
@@ -12401,6 +12439,8 @@ paths:
                       - true
                   data:
                     $ref: "#/components/schemas/ModerationResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -60231,6 +60271,7 @@ components:
           format: date-time
     SubmitCommentRequest:
       type: object
+      description: "A value of another type is refused with 400 `VALIDATION_ERROR`, and the message names the field. `website` is the exception: a value of any type counts as filled."
       required:
         - body
       properties:

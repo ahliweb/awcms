@@ -15,6 +15,7 @@ import {
   readJsonBody
 } from "../../../../../lib/security/request-body-limit";
 import { fail, ok } from "../../../../../modules/_shared/api-response";
+import { textFieldProblem } from "../../../../../modules/_shared/body-fields";
 import { isKeysetCursorId } from "../../../../../modules/_shared/keyset-pagination";
 import { resolveOptionalRegisteredAuthor } from "../../../../../modules/comments/application/author-resolution";
 import { getRegisteredCommentableResources } from "../../../../../modules/comments/presentation/commentable-resources";
@@ -76,6 +77,13 @@ export const POST: APIRoute = async ({
   const body = bodyRead.value;
   if (!isRecord(body))
     return fail(400, "VALIDATION_ERROR", "Body must be a JSON object.");
+
+  const fieldProblem = textFieldProblem(
+    body,
+    ["body"],
+    ["authorDisplayName", "authorEmail", "timingToken"]
+  );
+  if (fieldProblem) return fail(400, "VALIDATION_ERROR", fieldProblem);
 
   const sql = getDatabaseClient();
   const now = new Date();
