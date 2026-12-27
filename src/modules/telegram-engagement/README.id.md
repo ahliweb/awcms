@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:0d5b5a458f48ce4c08f8f1509da3def74e6be85735e888842f1e9ce3632597eb -->
+<!-- i18n-source-hash: sha256:cdfe2528b30f5633bbd954ab14317eeae638185a01d9938fb5f8369698624777 -->
 
 # `telegram_engagement`
 
@@ -54,6 +54,8 @@ Job tersambung lewat `TELEGRAM_ENGAGEMENT_DATABASE_URL` sebagai **`awcms_telegra
 | `POST contacts/{id}/erase`           | `contacts.delete`    | Mengakhiri kontak: dihapus, bukti disimpan; penahanan hukum menolak hapus  |
 | `POST contacts/{id}/messages`        | `messages.create`    | Antrekan balasan atau pemberitahuan opt-in; tidak ada field chat id/handle |
 | `POST contacts/{id}/consent-prompts` | `messages.create`    | Antrekan langkah opt-in eksplisit                                          |
+
+Penahanan hukum atas kontak mempertahankan kontak dan barisnya, bukan teks pesan yang belum terkirim: penghapusan ditolak, setiap tujuan tetap ditarik, dan `sql/350` melarang pesan yang dibatalkan menyimpan teksnya.
 
 `{id}` pada `bots/*` adalah **id akun channel** bot. Akses per akun milik `channel_accounts` (assignment, bypass administrator, ABAC business-scope lewat chokepoint yang sama); tidak dikenal, milik tenant lain, dan tak terlihat adalah `404` yang sama (T-I1).
 

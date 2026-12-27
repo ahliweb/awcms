@@ -411,7 +411,9 @@ paths:
         Terminal; ending an ended contact answers `alreadyEnded: true`. The body
         must be empty or `{}`. A legal hold stops the erasure only: the request
         answers 409 `LEGAL_HOLD_ACTIVE` and the refusal is audited, while every
-        purpose is still withdrawn and queued messages are still cancelled.
+        purpose is still withdrawn and queued messages are still cancelled. The
+        hold keeps the contact and the rows, not the text of an unsent message: a
+        cancelled message holds none.
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"

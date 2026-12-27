@@ -12,7 +12,8 @@ import {
 } from "../../../../../modules/module-management/application/sidebar-menu-config";
 import {
   validateSidebarArrangement,
-  type SidebarArrangement
+  type SidebarArrangement,
+  type SidebarValidationIssue
 } from "../../../../../modules/module-management/domain/sidebar-menu";
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
 
@@ -29,44 +30,92 @@ import { recordAuditEvent } from "../../../../../modules/logging/application/aud
  * `navigation.configure`, seeded by `sql/072`.
  */
 
-/** Narrow an untrusted body into the arrangement shape, dropping anything unrecognised. */
-function parseArrangement(value: unknown): SidebarArrangement | null {
-  if (typeof value !== "object" || value === null) {
+/** The largest value of the integer column. */
+const MAX_POSITION = 2 ** 31 - 1;
+
+type Row = Record<string, unknown>;
+
+const isRow = (value: unknown): value is Row =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * Turns the body into an arrangement. Null when the two lists are not there. A
+ * value of the wrong type goes into `issues`, and a field that is missing gets
+ * its default (Issue #2430).
+ */
+function parseArrangement(
+  value: unknown,
+  issues: SidebarValidationIssue[]
+): SidebarArrangement | null {
+  if (!isRow(value)) return null;
+
+  const { types, items } = value;
+
+  if (!Array.isArray(types) || !Array.isArray(items)) return null;
+
+  const wrong = (at: string, field: string, expected: string) =>
+    issues.push({
+      field: `${at}.${field}`,
+      message: `${field} must be ${expected}.`
+    });
+  const row = (entry: unknown, at: string): Row => {
+    if (isRow(entry)) return entry;
+    issues.push({ field: at, message: `${at} must be an object.` });
+    return {};
+  };
+  const text = (from: Row, at: string, field: string) => {
+    const value = from[field] ?? null;
+    if (value === null || typeof value === "string") return value;
+    wrong(at, field, "a string or null");
     return null;
-  }
+  };
+  /** A key that is missing is refused by `validateSidebarArrangement`. */
+  const key = (from: Row, at: string, field: string) => {
+    const value = from[field] ?? "";
+    if (typeof value === "string") return value;
+    wrong(at, field, "a string");
+    return "";
+  };
+  const position = (from: Row, at: string) => {
+    const value = from.position === undefined ? 0 : from.position;
+    if (Number.isInteger(value) && Math.abs(value as number) <= MAX_POSITION) {
+      return value as number;
+    }
+    wrong(at, "position", `an integer up to ${MAX_POSITION}`);
+    return 0;
+  };
+  const hidden = (from: Row, at: string) => {
+    const value = from.hidden === undefined ? false : from.hidden;
+    if (typeof value === "boolean") return value;
+    wrong(at, "hidden", "a boolean");
+    return false;
+  };
 
-  const raw = value as { types?: unknown; items?: unknown };
+  return {
+    types: types.map((entry, index) => {
+      const at = `types[${index}]`;
+      const from = row(entry, at);
 
-  if (!Array.isArray(raw.types) || !Array.isArray(raw.items)) {
-    return null;
-  }
+      return {
+        typeKey: key(from, at, "typeKey"),
+        labelOverride: text(from, at, "labelOverride"),
+        position: position(from, at),
+        hidden: hidden(from, at)
+      };
+    }),
+    items: items.map((entry, index) => {
+      const at = `items[${index}]`;
+      const from = row(entry, at);
 
-  const types = raw.types.map((entry) => {
-    const row = (entry ?? {}) as Record<string, unknown>;
-
-    return {
-      typeKey: String(row.typeKey ?? ""),
-      labelOverride:
-        typeof row.labelOverride === "string" ? row.labelOverride : null,
-      position: Number.isFinite(row.position) ? Number(row.position) : 0,
-      hidden: row.hidden === true
-    };
-  });
-
-  const items = raw.items.map((entry) => {
-    const row = (entry ?? {}) as Record<string, unknown>;
-
-    return {
-      entryKey: String(row.entryKey ?? ""),
-      typeKey: typeof row.typeKey === "string" ? row.typeKey : null,
-      position: Number.isFinite(row.position) ? Number(row.position) : 0,
-      labelOverride:
-        typeof row.labelOverride === "string" ? row.labelOverride : null,
-      hidden: row.hidden === true
-    };
-  });
-
-  return { types, items };
+      return {
+        entryKey: key(from, at, "entryKey"),
+        typeKey: text(from, at, "typeKey"),
+        position: position(from, at),
+        labelOverride: text(from, at, "labelOverride"),
+        hidden: hidden(from, at)
+      };
+    })
+  };
 }
 
 export const GET = defineTenantRoute({
@@ -93,7 +142,8 @@ export const PUT = defineTenantRoute<
       return bodyTooLargeResponse(bodyRead.limitBytes);
     }
 
-    const arrangement = parseArrangement(bodyRead.value);
+    const issues: SidebarValidationIssue[] = [];
+    const arrangement = parseArrangement(bodyRead.value, issues);
 
     if (!arrangement) {
       return fail(
@@ -103,7 +153,9 @@ export const PUT = defineTenantRoute<
       );
     }
 
-    const issues = validateSidebarArrangement(arrangement);
+    if (issues.length === 0) {
+      issues.push(...validateSidebarArrangement(arrangement));
+    }
 
     if (issues.length > 0) {
       return fail(

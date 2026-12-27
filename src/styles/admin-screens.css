@@ -314,6 +314,12 @@
   font-weight: var(--fw-normal);
 }
 
+/* Sentences below the value of a cell. Without a width of their own the other
+   columns squeeze them to one word per line; the table scrolls instead. */
+.data-table .cell-note {
+  min-width: 14rem;
+}
+
 /* Rejected-dataset failure reason (Issue #768) — escaped text, never HTML. */
 .data-table td .cell-error {
   color: var(--color-danger-on-soft);

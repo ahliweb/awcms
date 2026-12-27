@@ -27,11 +27,11 @@
  * | Sweep (12 due posts)              | Before | After |
  * | --------------------------------- | ------ | ----- |
  * | publish, enforcement off          |     40 |     7 |
- * | publish, enforcement on           |     52 |     7 |
+ * | publish, enforcement on           |     52 |     8 |
  * | unpublish                         |     27 |     4 |
  *
  * The slope is what matters: 4 + 3N, 4 + 4N and 3 + 2N respectively, against
- * a flat 6, 7 and 4. At the batch bound of 200 due posts that is 604, 804 and
+ * a flat 7, 8 and 4. At the batch bound of 200 due posts that is 604, 804 and
  * 403 round trips — per tenant, on one reserved `maintenance` connection, in a
  * job that visits every active tenant in sequence.
  *
@@ -112,9 +112,10 @@ const PUBLISH_QUERY_BUDGET = 7;
  * The same, plus what the checklist costs when enforcement is active: the
  * tenant flag and the media resolve, ONCE PER PASS rather than once per post.
  * Only the first pass runs here — every post is blocked, so the second pass
- * has no candidates to re-check and issues nothing — and no `UPDATE` follows.
+ * has no candidates to re-check and issues nothing — and instead of publishing
+ * one batched `UPDATE` remembers the refusals (Issue #2428).
  */
-const PUBLISH_ENFORCED_BLOCKED_QUERY_BUDGET = 7;
+const PUBLISH_ENFORCED_BLOCKED_QUERY_BUDGET = 8;
 
 /** `SET LOCAL` + the due `SELECT` + the batched `UPDATE` + the batched audit `INSERT`. */
 const UNPUBLISH_QUERY_BUDGET = 4;

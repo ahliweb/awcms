@@ -53,6 +53,8 @@ The job connects through `TELEGRAM_ENGAGEMENT_DATABASE_URL` as **`awcms_telegram
 | `POST contacts/{id}/messages`        | `messages.create` | Queue a reply or an opted-in notice; no chat id, handle or phone field    |
 | `POST contacts/{id}/consent-prompts` | `messages.create` | Queue the explicit opt-in step                                            |
 
+A legal hold on a contact keeps the contact and the rows, not the text of an unsent message: erasing is refused, every purpose is still withdrawn, and `sql/350` forbids a cancelled message to keep its text.
+
 `{id}` of `bots/*` is the bot's **channel account id**. Per-account access is `channel_accounts`'s (assignments, administrator bypass, business-scope ABAC through the same chokepoint); unknown, foreign and invisible are the same `404` (T-I1).
 
 ## Data (`sql/350`, permissions `sql/351`, guards `sql/352`)
