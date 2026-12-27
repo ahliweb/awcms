@@ -154,10 +154,15 @@ export const taxModule = defineModule({
       // 10 years after the financial year (Issue #1447). The minimum is also the
       // floor `sql/1130`'s immutability trigger enforces: a younger row cannot be
       // deleted by anyone. The two numbers are the same on purpose, so editing
-      // one without the other is visible. The purge takes the default.
+      // one without the other is visible. The purge takes the default. The trigger also counts
+      // from `tax_date`, which the generic purge does not filter on: see the
+      // module README.
       retentionMinDays: FINANCIAL_RECORD_RETENTION_DAYS,
       retentionMaxDays: 4383,
-      defaultRetentionDays: FINANCIAL_RECORD_RETENTION_DAYS,
+      // Two days past the floor: the job takes its cutoff from the application
+      // clock, the trigger reads the database clock, and one refused row rolls
+      // its whole batch back.
+      defaultRetentionDays: FINANCIAL_RECORD_RETENTION_DAYS + 2,
       partition: {
         eligible: true,
         granularity: "monthly",

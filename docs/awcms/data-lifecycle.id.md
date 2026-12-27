@@ -126,11 +126,14 @@ bukan nasihat hukum), catatan keuangan disimpan 10 tahun dihitung dari akhir
 tahun buku barisnya, yaitu sampai 4018 hari. Deskriptor `financial_tax` milik
 `hr_workforce`, `inventory`, dan `procurement` memakai angka itu sebagai minimum,
 bawaan, dan maksimum; tidak ada yang menghapusnya. `tax.snapshots`, yang memang
-dihapus oleh purge generik, memakainya sebagai minimum dan bawaan (maksimum 4383
-hari), dan `sql/1130` menolak penghapusan baris yang lebih muda di database.
-Periode yang dimulai dari peristiwa lain, seperti berakhirnya hubungan kerja,
-tidak dinyatakan oleh angka ini: purge di kemudian hari harus menghitungnya
-sendiri dan hanya boleh lebih lambat.
+dihapus oleh purge generik, memakainya sebagai minimum, dengan bawaan dua hari
+lebih lambat (4020) dan maksimum 4383; `sql/1130` menolak penghapusan kecuali
+`created_at` dan `tax_date` keduanya cukup tua. Registry menolak deskriptor
+`financial_tax` modul mana pun yang minimum atau bawaannya lebih rendah. Periode
+yang dimulai dari peristiwa lain, seperti berakhirnya hubungan kerja, tidak
+dinyatakan oleh angka ini: `hr_workforce.employments` dan `.employment_terms`
+tidak punya batas atas 4018 hari, dan purge di kemudian hari harus menghitung
+periodenya sendiri.
 
 ### Tabel warisan tanpa descriptor: urutan peninjauan (keputusan pemilik, 2026-11-20)
 

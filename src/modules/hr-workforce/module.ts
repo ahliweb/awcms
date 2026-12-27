@@ -53,6 +53,9 @@ import { HR_WORKFORCE_REPORTING_PROJECTIONS } from "./domain/hr-workforce-report
  * employer must keep for its own legal periods (ADR-0132 section 13.2), and the
  * settings row is live state.
  */
+/** 100 years: no ceiling counted from the row would be right. */
+const NO_CEILING_FROM_THE_ROW_DAYS = 36500;
+
 function retained(input: {
   key: string;
   tableName: string;
@@ -66,6 +69,8 @@ function retained(input: {
   /** The employer's own record (`financial_tax`: labour, tax, social security) vs. live configuration. */
   retentionClass: "financial_tax" | "system_event";
   deletionMode: "status_transition_then_purge" | "hard_delete";
+  /** The period starts when the employment ends, not when the row is written. */
+  countedFromEndOfEmployment?: boolean;
 }): HighVolumeTableDescriptor {
   return {
     key: input.key,
@@ -81,6 +86,9 @@ function retained(input: {
           retentionMaxDays: 3650,
           defaultRetentionDays: 3650
         }),
+    ...(input.countedFromEndOfEmployment
+      ? { retentionMaxDays: NO_CEILING_FROM_THE_ROW_DAYS }
+      : {}),
     partition: { eligible: false, rationale: input.why },
     archive: {
       archivable: false,
@@ -415,7 +423,8 @@ export const hrWorkforceModule = defineModule({
       personal: true,
       retentionClass: "financial_tax",
       deletionMode: "status_transition_then_purge",
-      why: "One row per employment, authored by an administrator, so its ceiling is the number of people a tenant has employed. It is the employer's record of a relationship and a trigger refuses DELETE.",
+      why: "One row per employment, authored by an administrator, so its ceiling is the number of people a tenant has employed. It is the employer's record of a relationship and a trigger refuses DELETE. Its retention period starts at the end of the employment, which a window counted from the row cannot express: the minimum is a floor only, and a future purge must compute the period.",
+      countedFromEndOfEmployment: true,
       deletionWhy:
         "The lifecycle is soft delete (a mistaken entry) and, eventually, a purge once the employer's retention period has run; NO purge exists yet (recorded follow-up), so nothing is removed today. awcms_app is denied DELETE and a trigger rejects it, so a future purge must be a reviewed, privileged job. An employment ends by a terminated term, not by deletion.",
       indexColumns: ["tenant_id", "created_at"],
@@ -428,7 +437,8 @@ export const hrWorkforceModule = defineModule({
       personal: true,
       retentionClass: "financial_tax",
       deletionMode: "status_transition_then_purge",
-      why: "One row per change of terms, authored by an administrator, so its ceiling is employments times changes. Append-only: the only UPDATE closes the open row.",
+      why: "One row per change of terms, authored by an administrator, so its ceiling is employments times changes. Append-only: the only UPDATE closes the open row. Its retention period starts at the end of the employment, not at the row, so the minimum is a floor only.",
+      countedFromEndOfEmployment: true,
       deletionWhy:
         "Removed only together with its employment, by the same future purge (none exists yet; recorded follow-up). Until then nothing is removed: history is append-only, awcms_app is denied DELETE and a trigger rejects it.",
       indexColumns: ["tenant_id", "employment_id", "effective_from"],

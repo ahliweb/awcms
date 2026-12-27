@@ -5,10 +5,14 @@
 -- (the project's own reading of the law, not legal advice), which is up to 4018
 -- days after the row was written. `sql/172` allowed a delete after 1826 days.
 --
--- The same number is the minimum and the default of the `tax.snapshots`
--- descriptor (`src/modules/_shared/financial-record-retention.ts`), which is what
--- the purge takes its cutoff from, so code that runs before this migration does
--- not purge earlier either. Code older than that descriptor, run after it, has
+-- A row may be dated ahead of the day it was written, and its period runs from
+-- its financial year, so `tax_date` (NOT NULL) has to be as old as well. The
+-- zone is written as an interval so no caller-set zone name can shadow it.
+--
+-- The same number is the minimum of the `tax.snapshots` descriptor
+-- (`src/modules/_shared/financial-record-retention.ts`). The purge takes its
+-- cutoff from the default, two days later, so code that runs before this
+-- migration does not purge earlier either. Code older than that descriptor, run after it, has
 -- its delete refused here.
 --
 -- Only the function body changes: the trigger of `sql/172` stays, and the
@@ -21,7 +25,8 @@ SET search_path = pg_catalog, public, pg_temp
 AS $awcms_tax_snapshots_immutable$
 BEGIN
   IF TG_OP = 'DELETE'
-     AND OLD.created_at < now() - interval '4018 days' THEN
+     AND OLD.created_at < now() - interval '4018 days'
+     AND OLD.tax_date + 4018 < (now() AT TIME ZONE INTERVAL '0')::date THEN
     RETURN OLD;
   END IF;
 
