@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:64a4b40e977b7c9cbec23cae53df9f60db0c866a3480301944ed085d01fa051d -->
+<!-- i18n-source-hash: sha256:a6e695858cb21827f889a35bc6ac700b507685075ca1cd3af73cb77494ac5c6b -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -769,7 +769,9 @@ datang bersama tabel run.
   sesi itu. Kredensial mesin juga ditolak pada setiap route `hr_payroll`. **Yang masih
   dapat dilihat sesi seperti itu:** dengan izin membaca jejak audit, ia melihat bahwa sebuah
   versi kompensasi atau komisi berubah, beserta id hubungan kerja dan, untuk versi
-  kompensasi, tanggal mulainya. Baris audit tidak pernah memuat jumlah.
+  kompensasi, tanggal mulainya. Baris audit tidak pernah memuat jumlah. Halaman
+  peristiwa domain memperlihatkan jejak yang sama untuk komisi yang dibatalkan, juga tanpa
+  jumlah.
 - **Aturan per-instance di database.** `approved_by <> calculated_by` dan
   `approved_by <> paid_by` berlaku **di kedua mode, tanpa syarat**.
   `finalized_by <> calculated_by` dan `paid_by` berbeda dari `calculated_by` dan

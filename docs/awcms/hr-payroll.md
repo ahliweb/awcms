@@ -735,7 +735,8 @@ with the run tables.
   machine credential is refused on every route of `hr_payroll` as well. **What such a
   session can still see:** with the permission to read the audit trail it sees that a pay
   version or a commission changed, with the employment id and, for a pay version, its start
-  date. An audit row never carries an amount.
+  date. An audit row never carries an amount. The page of domain events shows it the same
+  trace for a voided commission, also without an amount.
 - **Per-instance rules in the database.** `approved_by <> calculated_by` and
   `approved_by <> paid_by` hold **in both modes, unconditionally**.
   `finalized_by <> calculated_by` and `paid_by` differing from `calculated_by` and

@@ -618,7 +618,7 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
       {
         signature: "public.awcms_hr_payroll_today(p_tenant uuid)",
         functionSha256:
-          "66a6a6e4c28ef099a4e83bf6bdae74360b1f69c45879d36a369d3210226e70e9"
+          "0ba243370d2657264df9dfc6eef38d80f85bed5bf3ef0ae5594fe232d82c6155"
       }
     ],
     foreignKeys: [

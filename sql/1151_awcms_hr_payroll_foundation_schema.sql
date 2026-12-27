@@ -373,8 +373,9 @@ $awcms_hr_payroll$;
 
 -- Today in the time zone of the tenant. The settings API stores any text, and
 -- PostgreSQL would also accept a POSIX offset ("XYZ+100"), which moves the day by
--- up to a week. Only a name in pg_timezone_names counts (as in sql/180); anything
--- else, like a missing row, reads as the default of the column.
+-- up to a week. Only a name in pg_timezone_names counts (as in sql/180), in any case,
+-- because the application reads names that way; anything else, like a missing row, reads
+-- as the default of the column.
 CREATE OR REPLACE FUNCTION awcms_hr_payroll_today(p_tenant uuid)
 RETURNS date
 LANGUAGE plpgsql
@@ -385,7 +386,8 @@ DECLARE
     SELECT s.timezone
       FROM awcms_tenant_settings s
      WHERE s.tenant_id = p_tenant
-       AND EXISTS (SELECT 1 FROM pg_timezone_names z WHERE z.name = s.timezone)
+       AND EXISTS (SELECT 1 FROM pg_timezone_names z
+                    WHERE lower(z.name) = lower(s.timezone))
   );
 BEGIN
   RETURN (clock_timestamp() AT TIME ZONE COALESCE(v_zone, 'Asia/Jakarta'))::date;
