@@ -91,19 +91,19 @@ written. The present maximum of 3,650 days in `hr_workforce`, `inventory` and
 
 ### 4. What changes in earlier ADRs
 
-| ADR  | Change                                                                                                                                                                                                       |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 0128 | The retention of purchase documents has a legal minimum of 10 years; decided, not built                                                                                                                      |
-| 0132 | Payroll code no longer waits for a counsel review; the go-live gate and the controller's signature stay                                                                                                      |
-| 0136 | The legal half of Amendment A1 is answered: deduction allowed, at most 50 percent of each payment. A1 stays Proposed until the maintainer accepts                                                            |
-| 0138 | Location is not "specific" data; the basis is a legitimate interest with a recorded balancing test; 90 days stays. Enabling stays blocked until the executor for a granted erasure request is linked (#2402) |
-| 0142 | A person may receive their own commission; the reason of a correction is released after a check for other people                                                                                             |
-| 0148 | Provider agreements and the StarSender text need the owner; a review by counsel is optional                                                                                                                  |
-| 0153 | O5 is decided: tenant = controller; an import states its basis, `not_stated` is refused there                                                                                                                |
-| 0158 | Q4 needs the owner only; one line about personal data is added to the text                                                                                                                                   |
-| 0188 | People who can be reached get a notice before and after the erasure; decided, not built                                                                                                                      |
-| 0189 | The notice duty is confirmed, before and after; #2378 uses a window of 7 days                                                                                                                                |
-| 0197 | Statutory deadlines and periods are no longer "needs legal counsel": they are answered in the reference document                                                                                             |
+| ADR  | Change                                                                                                                                                                                                      |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0128 | The retention of purchase documents has a legal minimum of 10 years; decided, not built                                                                                                                     |
+| 0132 | Payroll code no longer waits for a counsel review; the go-live gate and the controller's signature stay                                                                                                     |
+| 0136 | The legal half of Amendment A1 is answered: deduction allowed, at most 50 percent of each payment. A1 stays Proposed until the maintainer accepts                                                           |
+| 0138 | Location is not "specific" data; the basis is a legitimate interest with a recorded balancing test; 90 days stays. A granted erasure request deletes the verdicts, so enabling is no longer blocked (#2402) |
+| 0142 | A person may receive their own commission; the reason of a correction is released after a check for other people                                                                                            |
+| 0148 | Provider agreements and the StarSender text need the owner; a review by counsel is optional                                                                                                                 |
+| 0153 | O5 is decided: tenant = controller; an import states its basis, `not_stated` is refused there                                                                                                               |
+| 0158 | Q4 needs the owner only; one line about personal data is added to the text                                                                                                                                  |
+| 0188 | People who can be reached get a notice before and after the erasure; decided, not built                                                                                                                     |
+| 0189 | The notice duty is confirmed, before and after; #2378 uses a window of 7 days                                                                                                                               |
+| 0197 | Statutory deadlines and periods are no longer "needs legal counsel": they are answered in the reference document                                                                                            |
 
 ## Sources
 

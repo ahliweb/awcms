@@ -13,6 +13,7 @@ import {
   jsonResponse,
   ok
 } from "../../../../../../modules/_shared/api-response";
+import { textFieldProblem } from "../../../../../../modules/_shared/body-fields";
 import {
   computeRequestHash,
   findIdempotencyRecord,
@@ -77,6 +78,9 @@ export const POST: APIRoute = async ({ request, cookies, params, locals }) => {
       "`decision` must be one of approve|reject|spam."
     );
   }
+  const fieldProblem = textFieldProblem(body, [], ["reasonCode", "note"]);
+  if (fieldProblem) return fail(400, "VALIDATION_ERROR", fieldProblem);
+
   const reasonCode =
     isRecord(body) && typeof body.reasonCode === "string"
       ? body.reasonCode.slice(0, 64)

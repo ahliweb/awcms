@@ -1691,14 +1691,16 @@ export type SubjectDataColumn = {
  * answered by `severed_with_subject_row` semantics on their own and stay
  * described in the `rationale`.
  *
- * ## Erasure does NOT follow the join
+ * ## The generic erasure does NOT follow the join
  *
- * A descriptor with `subjectVia` must answer `retain_under_obligation`; the
+ * A descriptor with `subjectVia` answers `retain_under_obligation`, with one
+ * exception: `hard_delete` with an `eraser` of the module itself, which then is
+ * the whole deletion (Issue #2402, ADR-0142 amendment of 2026-12-27). The
  * registry gate refuses any other mode. Rewriting or deleting a child row
  * because of a parent match is a different and more dangerous operation than
  * the direct case (the parent could be matched by a stamp-free identity but the
  * child may be append-only evidence). Until a table needs it and an ADR
- * decides it, the safe default is the one these two tables already have: kept
+ * decides it, the safe default is the one the two tables above have: kept
  * under the employer's obligations, resolving to nobody once the profile is
  * anonymised.
  */
@@ -1846,7 +1848,9 @@ export type SubjectDataDescriptor = {
   anonymizedColumns?: readonly string[];
   /**
    * Issue #2341 (`4.27.0`). What the generic erasure cannot do for this table;
-   * runs before it, never instead of it. Only with `erasure: "anonymize"`.
+   * runs before it, never instead of it. Only with `erasure: "anonymize"`, or
+   * (Issue #2402, `4.31.0`) with `"hard_delete"` on a table that uses
+   * `subjectVia`, where it is the deletion.
    */
   eraser?: SubjectDataEraser;
 };
@@ -1993,6 +1997,11 @@ export type SubjectDataDescriptor = {
  * is what every existing rule already meant. It lets a projection carry a
  * quantity (the first user is `booking`: unit-nights and seconds booked) through
  * the same `cursor_table` engine instead of a second one.
+ *
+ * `4.31.0` (Issue #2402, ADR-0142 and ADR-0108 amendments): a descriptor with
+ * `subjectVia` may answer `erasure: "hard_delete"` when it has an `eraser`, which
+ * then is the whole deletion. MINOR: no shape changed, and the registry gate
+ * refused the combination before.
  *
  * `4.30.0` (Issue #2434, ADR-0037 addendum): added
  * `HighVolumeTableDescriptor.purgeableRows`. MINOR like `4.22.0`: the field is
@@ -2155,7 +2164,7 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  */
-export const MODULE_CONTRACT_VERSION = "4.30.0";
+export const MODULE_CONTRACT_VERSION = "4.31.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

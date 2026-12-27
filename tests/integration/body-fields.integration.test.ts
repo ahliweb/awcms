@@ -30,6 +30,11 @@ import { POST as simulatePolicy } from "../../src/pages/api/v1/access/policies/s
 import { POST as authLogin } from "../../src/pages/api/v1/auth/login";
 import { PATCH as changeProvider } from "../../src/pages/api/v1/auth/sso-providers/[id]";
 import { POST as createProvider } from "../../src/pages/api/v1/auth/sso-providers/index";
+import { POST as archiveComment } from "../../src/pages/api/v1/comments/admin/[id]/archive";
+import { POST as deleteComment } from "../../src/pages/api/v1/comments/admin/[id]/delete";
+import { POST as moderateComment } from "../../src/pages/api/v1/comments/admin/[id]/moderate";
+import { POST as restoreComment } from "../../src/pages/api/v1/comments/admin/[id]/restore";
+import { POST as moderateComments } from "../../src/pages/api/v1/comments/admin/bulk-moderate";
 import { POST as createHold } from "../../src/pages/api/v1/data-lifecycle/legal-holds";
 import { POST as createAssignment } from "../../src/pages/api/v1/identity/business-scope/assignments/index";
 import { POST as approveException } from "../../src/pages/api/v1/identity/business-scope/exceptions/[id]/approve";
@@ -603,6 +608,63 @@ suite("the fields of a body", () => {
       });
     }
   );
+
+  const MODERATION: Record<string, APIRoute> = {
+    archive: archiveComment as APIRoute,
+    delete: deleteComment as APIRoute,
+    moderate: moderateComment as APIRoute,
+    restore: restoreComment as APIRoute,
+    "bulk-moderate": moderateComments as APIRoute
+  };
+  /** Of a comment that does not exist: 404 means that the fields are right. */
+  const judge = (action: string, fields: object) => {
+    const id = crypto.randomUUID();
+    const many = action === "bulk-moderate";
+
+    return invoke<{ data: { skipped: object[] } }>(MODERATION[action]!, {
+      method: "POST",
+      path: `/api/v1/comments/admin/${many ? action : `${id}/${action}`}`,
+      params: many ? {} : { id },
+      headers: { ...owner, "idempotency-key": crypto.randomUUID() },
+      body: {
+        decision: "approve",
+        ...(many && { commentIds: [id] }),
+        ...fields
+      },
+      locals: { correlationId: crypto.randomUUID() }
+    });
+  };
+
+  test.each<[string, string, unknown]>([
+    ["archive", "note", 7],
+    ["delete", "note", ["late"]],
+    ["restore", "note", true],
+    ["moderate", "note", 7],
+    ["moderate", "reasonCode", 7],
+    ["bulk-moderate", "reasonCode", { a: "b" }]
+  ])("%s a comment refuses %s %j", async (action, field, value) => {
+    const response = await judge(action, { [field]: value });
+
+    expect(response.status).toBe(400);
+    expect(JSON.stringify(response.body)).toContain(
+      `${field} must be a string or null.`
+    );
+  });
+
+  test.each(["archive", "delete", "restore", "moderate"])(
+    "%s a comment needs no note and no reason",
+    async (action) => {
+      for (const fields of [{}, { note: null, reasonCode: null }])
+        expect((await judge(action, fields)).status).toBe(404);
+    }
+  );
+
+  test("bulk-moderate takes null for the reason", async () => {
+    const { body, status } = await judge("bulk-moderate", { reasonCode: null });
+
+    expect(status).toBe(200);
+    expect(body.data.skipped).toHaveLength(1);
+  });
 
   const identify = async (isPrimary: unknown, caller = owner) => {
     const [profile] = await getHandlerAdminSql()`
