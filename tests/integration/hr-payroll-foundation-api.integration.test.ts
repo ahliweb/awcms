@@ -974,6 +974,38 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
     });
   });
 
+  test("handler and trigger agree on today when the zone of the tenant is stored in lower case", async () => {
+    if (!handlerReady) return;
+    const hr = await seedPerson(ALL);
+
+    for (const zone of ["Pacific/Kiritimati", "Etc/GMT+12", "Asia/Makassar"]) {
+      await admin()`
+        INSERT INTO awcms_tenant_settings (tenant_id, timezone)
+        VALUES (${tenantId}, ${zone.toLowerCase()})
+        ON CONFLICT (tenant_id) DO UPDATE SET timezone = EXCLUDED.timezone`;
+      const day = (offset: number) =>
+        new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(
+          Date.now() - offset * 86_400_000
+        );
+      const employmentId = await seedEmployment();
+      const late = await propose(hr.token, employmentId, {
+        effectiveFrom: day(1)
+      });
+
+      expect([zone, late.status, late.body.error?.code]).toEqual([
+        zone,
+        400,
+        "REASON_CODE_REQUIRED"
+      ]);
+      // The trigger judges this row again, so 201 means that both agree.
+      const onTime = await propose(hr.token, employmentId, {
+        effectiveFrom: day(0)
+      });
+
+      expect([zone, onTime.status]).toEqual([zone, 201]);
+    }
+  });
+
   describe("idempotency", () => {
     test("a replay changes nothing and stays masked, whatever the stored row holds", async () => {
       if (!handlerReady) return;
@@ -1219,6 +1251,12 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
   });
 
   describe("voiding a period", () => {
+    // Slice B of #957 adds the runs and turns this into a real test.
+    test.todo(
+      "a period that any run refers to, a cancelled one included, is not voided",
+      () => {}
+    );
+
     test("a mistyped period is voided with a reason and entered again; both stay in the list", async () => {
       if (!handlerReady) return;
       const hr = await seedPerson(ALL);

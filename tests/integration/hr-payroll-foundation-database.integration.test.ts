@@ -890,6 +890,36 @@ suite("hr_payroll database invariants (Issue #957)", () => {
       });
     });
 
+    // The application accepts a zone name in any case. At every hour at least one of
+    // the first two zones is on another day than the default zone.
+    for (const zone of [
+      "Pacific/Kiritimati",
+      "Etc/GMT+12",
+      "Asia/Makassar"
+    ] as const) {
+      test(`a zone in lower case is the same zone: ${zone.toLowerCase()}`, async () => {
+        await setTimeZone(TENANT_A, zone.toLowerCase());
+        const today = dayIn(zone);
+        const rows = (await getAdminSql()`
+          SELECT awcms_hr_payroll_today(${TENANT_A})::text AS today,
+                 (${today}::date - 1)::text AS yesterday`) as {
+          today: string;
+          yesterday: string;
+        }[];
+
+        expect(rows[0]!.today).toBe(today);
+        await assertRejected(
+          propose(TENANT_A, maker.userId, await seedEmployment(TENANT_A), {
+            from: rows[0]!.yesterday
+          }),
+          /reason/
+        );
+        await propose(TENANT_A, maker.userId, await seedEmployment(TENANT_A), {
+          from: today
+        });
+      });
+    }
+
     test("a zone that is no name but a POSIX offset does not move the past", async () => {
       // PostgreSQL would read this value as 100 hours behind UTC, which would
       // make dates of the last days look like the future.

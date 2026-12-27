@@ -16,7 +16,10 @@
 import { describe, expect, test } from "bun:test";
 
 import { PAYROLL_OWNER_MODULE_KEYS } from "../src/modules/_shared/payroll-data-boundary";
-import { isPayrollAddendumGatedModule } from "../src/modules/_shared/payroll-dpia-addendum-gate";
+import {
+  isPayrollAddendumGatedModule,
+  PAYROLL_ADDENDUM_GATED_MODULE_KEYS
+} from "../src/modules/_shared/payroll-dpia-addendum-gate";
 import {
   DELEGATED_ACCESS_MAX_TTL_DAYS,
   isDelegatedPayrollForbidden,
@@ -193,6 +196,17 @@ describe("pay is closed to a delegated actor (owner decisions, Issue #957)", () 
     // everybody until a DPIA addendum exists.
     expect(isPayrollAddendumGatedModule("hr_commission")).toBe(false);
     expect(PAYROLL_OWNER_MODULE_KEYS).toContain("hr_commission");
+  });
+
+  test("a module behind the go-live switch is always closed to a delegated actor", () => {
+    expect(PAYROLL_ADDENDUM_GATED_MODULE_KEYS.length).toBeGreaterThan(0);
+
+    for (const moduleKey of PAYROLL_ADDENDUM_GATED_MODULE_KEYS) {
+      expect(PAYROLL_OWNER_MODULE_KEYS).toContain(moduleKey);
+      expect(
+        isDelegatedPayrollForbidden({ principalKind: "delegated", moduleKey })
+      ).toBe(true);
+    }
   });
 
   test("the refusal is above the permission lookup, so no grant can lift it", async () => {
