@@ -1,0 +1,183 @@
+/**
+ * The structural half of the lead erasure notice (Issue #2378, `sql/1080`).
+ * Pure: no database. The behavioural half is
+ * `tests/integration/crm-leads-erasure-notice.integration.test.ts`.
+ *
+ * Each assertion names the mutation it answers:
+ *   - import the adapter that decrypts anywhere unreviewed   -> "importers" fails;
+ *   - give a job the key without adding its file here        -> "the key" fails;
+ *   - build the adapter with the lookup ring too             -> "one ring" fails;
+ *   - add a condition, a window or an action to the sweep's
+ *     due function and not to the notice, or the reverse     -> "the sweep's own condition" fails.
+ */
+import { readFileSync } from "node:fs";
+
+import { describe, expect, test } from "bun:test";
+
+import { JOB_SCOPED } from "../scripts/jobs-env-allowlist";
+import {
+  CRM_LEAD_ERASURE_NOTICE_FUNCTION,
+  CRM_LEAD_NOTICE_READER_FLOOR_POLICIES
+} from "../scripts/lib/crm-lead-erasure-notice-readiness";
+import { stripComments } from "../scripts/lib/source-text";
+import { CRM_LEAD_RETENTION_FUNCTIONS } from "../scripts/security-readiness";
+
+const ADAPTER =
+  "src/modules/crm-leads/application/crm-lead-erasure-notice-adapter.ts";
+const source = (path: string) => stripComments(readFileSync(path, "utf8"));
+
+/**
+ * The files that may build the adapter. Empty now: AWCMS itself tells nobody. A
+ * product adds the ONE job that sends its notices, by a reviewed change, and in
+ * the same change adds that job to `CRM_LEADS_ENCRYPTION_KEYS` in
+ * `scripts/jobs-env-allowlist.ts` (owner decision of 27 December 2026).
+ */
+const NOTICE_ADAPTER_IMPORTERS: readonly string[] = [];
+
+describe("the adapter that decrypts for a job", () => {
+  test("importers are a reviewed list, of one job at most", () => {
+    const importers: string[] = [];
+
+    for (const root of ["src", "scripts"]) {
+      for (const file of new Bun.Glob("**/*.{ts,tsx,mjs,astro}").scanSync(
+        root
+      )) {
+        const path = `${root}/${file}`;
+
+        if (path === ADAPTER) continue;
+        if (source(path).includes("crm-lead-erasure-notice-adapter")) {
+          importers.push(path);
+        }
+      }
+    }
+
+    expect(importers.sort()).toEqual([...NOTICE_ADAPTER_IMPORTERS].sort());
+    expect(NOTICE_ADAPTER_IMPORTERS.length).toBeLessThanOrEqual(1);
+  });
+
+  test("the key goes to the rekey job, and to one notice job only when that job is in the list above", () => {
+    const jobs = JOB_SCOPED.find(
+      ({ name }) => name === "CRM_LEADS_ENCRYPTION_KEYS"
+    )!.jobs.map(({ target }) => target);
+
+    expect(jobs).toContain("crm-leads:contacts:rekey");
+    expect(jobs).toHaveLength(1 + NOTICE_ADAPTER_IMPORTERS.length);
+  });
+
+  test("one ring: it asks for the encryption keys and not for the lookup keys", () => {
+    const adapter = source(ADAPTER);
+
+    expect(adapter).toContain("resolveCrmLeadsEncryptionRingUnchecked()");
+    expect(adapter).not.toMatch(/resolveCrmLeadsRings|HashRing|process\.env/);
+    // The rest of the port stays without a key.
+    expect(adapter).toContain("...createCrmLeadPortAdapter()");
+  });
+});
+
+describe("the sweep's own condition, 96 hours ahead", () => {
+  const sweep = CRM_LEAD_RETENTION_FUNCTIONS.find(({ signature }) =>
+    signature.startsWith("awcms_crm_lead_retention_due(")
+  )!.body;
+  const notice = CRM_LEAD_ERASURE_NOTICE_FUNCTION.body;
+  const between = (text: string, from: string, to: string, start = 0) => {
+    const begin = text.indexOf(from, start);
+    const end = text.indexOf(to, begin);
+
+    expect({ from, to, found: begin >= 0 && end > begin }).toEqual({
+      from,
+      to,
+      found: true
+    });
+
+    return text.slice(begin, end).trim();
+  };
+  const actions = (text: string) =>
+    [...text.matchAll(/SELECT (?:l\.id, )?'([a-z_]+)'::text/g)].map(
+      (match) => match[1]!
+    );
+
+  test("the sweep has four actions, and every one but the erasure of free text is announced", () => {
+    expect(actions(sweep)).toEqual([
+      "anonymize",
+      "anonymize_merged",
+      "erase_text",
+      "erase_identity"
+    ]);
+    expect(actions(notice)).toEqual([
+      "anonymize",
+      "anonymize_merged",
+      "erase_identity"
+    ]);
+  });
+
+  test("each branch has the sweep's WHERE, word for word, with the look-ahead for now()", () => {
+    for (const action of ["anonymize", "anonymize_merged", "erase_identity"]) {
+      const wanted = between(
+        sweep,
+        "WHERE l.tenant_id",
+        "ORDER BY",
+        sweep.indexOf(`'${action}'::text`)
+      ).replaceAll("now()", "v_ahead");
+      const start = notice.indexOf(`'${action}'::text`);
+      const got = between(
+        notice,
+        "WHERE l.tenant_id",
+        action === "erase_identity" ? "), page AS" : "UNION ALL",
+        start
+      );
+
+      expect(wanted).toContain("v_ahead");
+      expect({ action, got }).toEqual({ action, got: wanted });
+    }
+
+    expect(notice).toContain(
+      "v_ahead constant timestamptz := now() + interval '96 hours';"
+    );
+    // The one use of the clock.
+    expect(notice.match(/now\(\)/g)).toHaveLength(1);
+  });
+
+  test("the windows, their limits and the legal hold are read the same way", () => {
+    for (const [from, to] of [
+      ["SELECT s.retention_unconverted_months", "RETURN QUERY"],
+      ["IF EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds", "RETURN;"]
+    ] as const) {
+      const strip = (text: string) => text.replace(/ -- .*$/, "");
+
+      expect(strip(between(notice, from, to))).toBe(
+        strip(between(sweep, from, to))
+      );
+    }
+  });
+
+  test("the floor of the leads names every clock with the 96 hours, and the floor of the contacts rests on it", () => {
+    const [leads, contacts] = CRM_LEAD_NOTICE_READER_FLOOR_POLICIES.map(
+      ({ expression }) => expression
+    );
+
+    expect(leads!.match(/now\(\)/g)).toHaveLength(7);
+    expect(leads!.match(/\(now\(\) \+ '96:00:00'::interval\)/g)).toHaveLength(
+      7
+    );
+    expect(leads).toContain("awcms_data_lifecycle_legal_holds");
+    expect(contacts).toContain("FROM awcms_crm_leads l");
+  });
+});
+
+test("the migration holds the pinned function, and grants it to the background role alone", () => {
+  const migration = readFileSync(
+    "sql/1080_awcms_crm_leads_erasure_notice_due.sql",
+    "utf8"
+  );
+  const flat = (text: string) => text.replace(/\s+/g, " ").trim();
+  const executors = [
+    ...migration.matchAll(/GRANT EXECUTE ON FUNCTION[^;]*TO ([^;]+);/g)
+  ].map((match) => match[1]!.trim());
+
+  expect(flat(migration)).toContain(
+    flat(CRM_LEAD_ERASURE_NOTICE_FUNCTION.body)
+  );
+  expect(executors).toEqual(["awcms_worker"]);
+  // The owner role reads. No other verb is granted anywhere in the file.
+  expect(migration.match(/^GRANT (?!SELECT|USAGE|EXECUTE)/gm)).toBeNull();
+});

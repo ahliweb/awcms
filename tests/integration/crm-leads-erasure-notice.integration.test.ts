@@ -44,6 +44,15 @@ import { createCrmLeadPortAdapter } from "../../src/modules/crm-leads/applicatio
 import { sweepLeadRetention } from "../../src/modules/crm-leads/application/lead-retention";
 import { resolveCrmLeadsEncryptionRingUnchecked } from "../../src/modules/crm-leads/domain/crm-leads-config";
 import { CONTACT_POINT_AAD_PURPOSE } from "../../src/modules/crm-leads/domain/crm-leads-constants";
+import {
+  CRM_LEAD_ERASURE_NOTICE_FUNCTION,
+  CRM_LEAD_NOTICE_READER_FLOOR_POLICIES,
+  checkCrmLeadNoticeReader
+} from "../../scripts/lib/crm-lead-erasure-notice-readiness";
+import {
+  pinDefinerFunction,
+  pinPolicyExpression
+} from "../../scripts/security-readiness";
 
 const T1 = "e2378000-0000-4000-8000-0000000000a1";
 const T2 = "e2378000-0000-4000-8000-0000000000b1";
@@ -1255,6 +1264,87 @@ suite("leads nearing erasure (Issue #2378)", () => {
         process.env.CRM_LEADS_HASH_KEYS = hash;
       }
     });
+  });
+
+  describe("security:readiness", () => {
+    const FUNCTION =
+      "awcms_crm_lead_erasure_notice_due(uuid, integer, timestamptz, uuid)";
+    const findings = async (db: Bun.SQL) => [
+      await pinDefinerFunction(db, CRM_LEAD_ERASURE_NOTICE_FUNCTION),
+      ...(await Promise.all(
+        CRM_LEAD_NOTICE_READER_FLOOR_POLICIES.map((pin) =>
+          pinPolicyExpression(db, pin)
+        )
+      )),
+      ...(await checkCrmLeadNoticeReader(db))
+    ];
+
+    test("the migrated database has no finding", async () => {
+      expect((await findings(getAdminSql())).filter(Boolean)).toEqual([]);
+    });
+
+    const POINTS = "awcms_crm_lead_contact_points";
+
+    for (const [what, statement] of [
+      [
+        "the application role may ask",
+        `GRANT EXECUTE ON FUNCTION ${FUNCTION} TO awcms_app`
+      ],
+      ["everybody may ask", `GRANT EXECUTE ON FUNCTION ${FUNCTION} TO PUBLIC`],
+      [
+        "the time zone is the caller's",
+        `ALTER FUNCTION ${FUNCTION} RESET timezone`
+      ],
+      ["another owner", `ALTER FUNCTION ${FUNCTION} OWNER TO CURRENT_USER`],
+      ["it runs as the caller", `ALTER FUNCTION ${FUNCTION} SECURITY INVOKER`],
+      [
+        "no floor on the leads",
+        "DROP POLICY awcms_crm_leads_notice_reader_floor ON awcms_crm_leads"
+      ],
+      [
+        "no floor on the contacts",
+        `DROP POLICY ${POINTS}_notice_reader_floor ON ${POINTS}`
+      ],
+      [
+        "a wider floor",
+        `ALTER POLICY ${POINTS}_notice_reader_floor ON ${POINTS} USING (true)`
+      ],
+      [
+        "a permissive policy of its own",
+        `CREATE POLICY extra ON ${POINTS} FOR SELECT TO ${READER} USING (true)`
+      ],
+      [
+        "a permissive policy for everybody",
+        `CREATE POLICY extra ON ${POINTS} FOR SELECT USING (true)`
+      ],
+      ["a column more", `GRANT SELECT (value_hash) ON ${POINTS} TO ${READER}`],
+      ["a column less", `REVOKE SELECT (kind) ON ${POINTS} FROM ${READER}`],
+      ["a write", `GRANT UPDATE (revoked_at) ON ${POINTS} TO ${READER}`],
+      ["a whole table", `GRANT SELECT ON awcms_crm_leads TO ${READER}`],
+      ["another table", `GRANT SELECT (id) ON awcms_profiles TO ${READER}`],
+      ["a login", `ALTER ROLE ${READER} LOGIN`],
+      ["no row security", `ALTER ROLE ${READER} BYPASSRLS`],
+      ["a member", `GRANT ${READER} TO awcms_worker`],
+      [
+        "a second function",
+        `ALTER FUNCTION awcms_crm_lead_retention_held(uuid) OWNER TO ${READER}`
+      ],
+      [
+        "row security not forced",
+        `ALTER TABLE ${POINTS} NO FORCE ROW LEVEL SECURITY`
+      ]
+    ] as const) {
+      test(`is a finding: ${what}`, async () => {
+        let found: (string | null)[] = [];
+
+        await rolledBack(async (tx) => {
+          await tx.unsafe(statement);
+          found = await findings(tx);
+        });
+
+        expect(found.filter(Boolean).length).toBeGreaterThan(0);
+      });
+    }
   });
 
   test("one audit row with counts for a page that is not empty, and the number, the name and the ids are nowhere: no log line, no event, no audit row", async () => {

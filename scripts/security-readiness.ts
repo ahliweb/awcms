@@ -84,6 +84,13 @@ import {
 import { pinTelegramConsentStateReader } from "./lib/telegram-consent-state-reader-guards";
 import { pinConsentLedgers } from "./lib/crm-follow-up-consent-ledger-guards";
 import {
+  CRM_LEAD_ERASURE_NOTICE_FUNCTION,
+  CRM_LEAD_NOTICE_READER_COLUMN_GRANTS,
+  CRM_LEAD_NOTICE_READER_FLOOR_POLICIES,
+  CRM_LEAD_NOTICE_READER_ROLE,
+  checkCrmLeadNoticeReader
+} from "./lib/crm-lead-erasure-notice-readiness";
+import {
   CRM_LEAD_REKEY_COLUMN_GRANTS,
   CRM_LEAD_REKEY_FLOOR_POLICIES,
   CRM_LEAD_REKEY_ROLE,
@@ -1594,6 +1601,7 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     EMAIL_SENDERS_VERIFY_COLUMN_GRANTS,
     SESSION_CONTAINMENT_COLUMN_GRANTS,
     CRM_LEAD_RETAINER_COLUMN_GRANTS,
+    CRM_LEAD_NOTICE_READER_COLUMN_GRANTS,
     CRM_LEAD_REKEY_COLUMN_GRANTS,
     WORKFLOW_PURGE_OWNER_COLUMN_GRANTS,
     WORKFLOW_PURGE_JOB_COLUMN_GRANTS,
@@ -10149,6 +10157,8 @@ export type PinnedDefinerFunction = {
    * default, which is what the X3 check of the schema-create readiness demands.
    */
   searchPath?: string;
+  /** Settings of the function besides `search_path`, as `pg_proc.proconfig` spells them. Defaults to none. */
+  settings?: readonly string[];
 };
 
 export const SOCIAL_SOURCE_CHECK_FUNCTIONS: readonly PinnedDefinerFunction[] = [
@@ -10846,9 +10856,14 @@ export async function pinDefinerFunction(
     );
   }
   const wantPath = pin.searchPath ?? "public, pg_temp";
+  const wantConfig = [`search_path=${wantPath}`, ...(pin.settings ?? [])];
 
-  if (row.config.length !== 1 || row.config[0] !== `search_path=${wantPath}`) {
-    differences.push(`search_path is not exactly "${wantPath}"`);
+  if ([...row.config].sort().join("\n") !== [...wantConfig].sort().join("\n")) {
+    differences.push(
+      pin.settings
+        ? `its settings are not exactly ${wantConfig.join(", ")}`
+        : `search_path is not exactly "${wantPath}"`
+    );
   }
   if (row.owner !== pin.owner) differences.push(`owned by ${row.owner}`);
 
@@ -13206,6 +13221,10 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // SELECT on the lead tables and the windows, column UPDATE of the erasure
   // columns, bounded by eighteen RESTRICTIVE policies, nothing else.
   "awcms_crm_lead_retainer",
+  // sql/1080 (Issue #2378): owns the read of the leads the sweep above erases
+  // within 96 hours; column SELECT on four tables, bounded by two RESTRICTIVE
+  // policies to those leads, nothing else.
+  "awcms_crm_lead_notice_reader",
   // sql/720 (Issue #1674, option A): owns the website-form intake function, the
   // ONLY way the event dispatcher makes a lead; column SELECT on what it reads,
   // column INSERT of the lead, its first touch and its `created` transition,
@@ -17354,6 +17373,56 @@ export async function checkCrmLeadRetentionSweep(): Promise<SecurityCheckResult>
 }
 
 /**
+ * sql/1080 (Issue #2378): the one way the background role gets a contact value,
+ * as ciphertext, of a lead whose data is erased within 96 hours. Its function,
+ * its owner role and the two floors that bound that role, pinned exactly.
+ */
+export async function checkCrmLeadErasureNotice(): Promise<SecurityCheckResult> {
+  const name =
+    "Lead erasure notice: function, owner role, column privileges and 96-hour floors pinned";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = getDatabaseClient();
+    const findings: string[] = [];
+    const pinned = await pinDefinerFunction(
+      sql,
+      CRM_LEAD_ERASURE_NOTICE_FUNCTION
+    );
+
+    if (pinned) findings.push(pinned);
+
+    for (const pin of CRM_LEAD_NOTICE_READER_FLOOR_POLICIES) {
+      const finding = await pinPolicyExpression(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    findings.push(...(await checkCrmLeadNoticeReader(sql)));
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `The function matches its pin and is executable by ${WORKER_ROLE} alone; ${CRM_LEAD_NOTICE_READER_ROLE} holds exactly its reviewed column reads and is bounded by its two RESTRICTIVE floors (sql/1080).`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the lead erasure notice: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
  * sql/954 (Issue #1683, ADR-0182 section 9): the dedicated login role of the
  * crm_leads contact-point rekey job, its exact column privileges, the two
  * RESTRICTIVE floors that bound it to a live row, and the pinned body of the
@@ -18707,6 +18776,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkSessionContainmentFunction(),
     await checkRetainedProfileAnonymization(),
     await checkCrmLeadRetentionSweep(),
+    await checkCrmLeadErasureNotice(),
     await checkCrmLeadContactRekeyRole(),
     await checkCrmLeadFunnelBoundary(),
     await checkInventoryReconcileBoundary(),
