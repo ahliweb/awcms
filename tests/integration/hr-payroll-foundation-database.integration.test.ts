@@ -41,6 +41,20 @@ import {
 } from "./harness";
 import { resetDatabaseCircuitBreakerForTests } from "../../src/lib/database/circuit-breaker";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import {
+  decideCompensation,
+  getCompensation,
+  listCompensation,
+  proposeCompensation
+} from "../../src/modules/hr-payroll/application/hr-payroll-compensation-store";
+import {
+  createPeriod as storePeriod,
+  listPeriods
+} from "../../src/modules/hr-payroll/application/hr-payroll-period-store";
+import {
+  getSodPolicy,
+  setSodPolicy
+} from "../../src/modules/hr-payroll/application/hr-payroll-sod-policy-store";
 
 const TENANT_A = "a9570000-0000-4000-8000-00000000000a";
 const TENANT_B = "a9570000-0000-4000-8000-00000000000b";
@@ -1010,6 +1024,92 @@ suite("hr_payroll database invariants (Issue #957)", () => {
           expected
         );
       }
+    });
+  });
+
+  describe("the stores, as the runtime role", () => {
+    const run = <T>(tenantId: string, fn: (tx: Bun.SQL) => Promise<T>) =>
+      withTenantOrThrow(getRuntimeSql(), tenantId, fn);
+
+    test("they work with the privileges the role has, and stay inside the tenant", async () => {
+      const employment = await seedEmployment(TENANT_A);
+      const proposed = await run(TENANT_A, (tx) =>
+        proposeCompensation(
+          tx,
+          TENANT_A,
+          { actorTenantUserId: maker.userId },
+          {
+            employmentId: employment,
+            effectiveFrom: "2099-01-01",
+            payBasis: "monthly",
+            baseAmount: "1234.5678",
+            currencyCode: "XTS",
+            reasonCode: null
+          }
+        )
+      );
+
+      if (proposed.outcome !== "ok") throw new Error(proposed.outcome);
+
+      const id = proposed.compensation.id;
+      const decided = await run(TENANT_A, (tx) =>
+        decideCompensation(
+          tx,
+          TENANT_A,
+          { actorTenantUserId: checker.userId },
+          id,
+          "approved"
+        )
+      );
+
+      expect(decided.outcome).toBe("ok");
+      expect(
+        (await run(TENANT_A, (tx) => getCompensation(tx, TENANT_A, id)))
+          ?.baseAmount
+      ).toBe("1234.5678");
+      // Asked from tenant B, also when the query itself names tenant A.
+      expect(
+        await run(TENANT_B, (tx) => getCompensation(tx, TENANT_A, id))
+      ).toBeNull();
+      expect(
+        (await run(TENANT_B, (tx) => listCompensation(tx, TENANT_A, {})))
+          .compensation
+      ).toEqual([]);
+    });
+
+    test("calendar and mode", async () => {
+      const actor = { actorTenantUserId: maker.userId };
+
+      expect(
+        (
+          await run(TENANT_A, (tx) =>
+            storePeriod(tx, TENANT_A, actor, {
+              periodKey: "2099-01",
+              startsOn: "2099-01-01",
+              endsOn: "2099-01-31",
+              payDate: "2099-01-31"
+            })
+          )
+        ).outcome
+      ).toBe("ok");
+      expect(
+        (await run(TENANT_A, (tx) => listPeriods(tx, TENANT_A, null))).periods
+      ).toHaveLength(1);
+      await run(TENANT_A, (tx) =>
+        setSodPolicy(
+          tx,
+          TENANT_A,
+          actor,
+          { mode: "relaxed", reasonCode: "small_team" },
+          async () => true
+        )
+      );
+      expect(
+        (await run(TENANT_A, (tx) => getSodPolicy(tx, TENANT_A))).mode
+      ).toBe("relaxed");
+      expect(
+        (await run(TENANT_B, (tx) => getSodPolicy(tx, TENANT_B))).mode
+      ).toBe("strict");
     });
   });
 

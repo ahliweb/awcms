@@ -15,12 +15,15 @@
  *   3. the stored Idempotency-Key replay is a READ too: it records again, and
  *      once the second permission is revoked it withholds instead of replaying
  *      the earnings;
- *   4. holding ONLY accruals.read is still a 403 on the export.
+ *   4. holding ONLY accruals.read is still a 403 on the export;
+ *   5. compensation (Issue #957) follows the same four rules with its own
+ *      permission, and is withheld while payroll is switched off (Issue #1449).
  *
  * Gated on `DATABASE_URL` (harness section Gating).
  */
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -44,6 +47,7 @@ import {
   hashSessionToken
 } from "../../src/lib/auth/session-token";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import * as addendumGate from "../../src/modules/_shared/payroll-dpia-addendum-gate";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
 import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize";
 import { POST as authLogin } from "../../src/pages/api/v1/auth/login";
@@ -54,6 +58,12 @@ const OWNER_PASSWORD = randomBytes(12).toString("hex") + "-Aa1!";
 const READ_KIND = "sensitive_read.commission_accrual";
 const EXPORT = "data_lifecycle.subject_request.export";
 const ACCRUALS_READ = "hr_commission.accruals.read";
+const PAY_READ = "hr_payroll.compensation.read";
+const PAY_KIND = "sensitive_read.compensation";
+const PAY_SWITCHED_OFF = {
+  key: "hr_payroll.compensation",
+  reason: "payroll_boundary: payroll is switched off in this deployment"
+};
 
 type Envelope<T = unknown> = {
   success: boolean;
@@ -306,7 +316,8 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
         key: "hr_commission.accruals",
         reason:
           "payroll_boundary: the caller does not hold hr_commission.accruals.read"
-      }
+      },
+      PAY_SWITCHED_OFF
     ]);
     expect(await readAudits()).toHaveLength(0);
     // The disclosure itself is still audited, with the withheld table named.
@@ -323,7 +334,7 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
     const result = await exportAs(caller.token);
 
     expect(result.status).toBe(200);
-    expect(result.body.data!.withheld).toEqual([]);
+    expect(result.body.data!.withheld).toEqual([PAY_SWITCHED_OFF]);
     const accruals = result.body.data!.tables.find(
       (table) => table.tableName === "awcms_hr_commission_accruals"
     )!;
@@ -421,5 +432,133 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
     const result = await exportAs(caller.token);
 
     expect(result.status).toBe(403);
+  });
+
+  describe("compensation (Issue #957)", () => {
+    const ENV: Record<string, string> = {
+      HR_PAYROLL_DPIA_ADDENDUM_REF: "invented-test-deployment",
+      HR_PAYROLL_DPIA_ADDENDUM_APPROVED_ON: "2026-01-02",
+      HR_PAYROLL_DPIA_ADDENDUM_SHA256: "a".repeat(64),
+      HR_PAYROLL_DPIA_ADOPTED_VERSION: String(
+        (addendumGate as Record<string, unknown>).PAYROLL_DPIA_VERSION ?? "1.0"
+      )
+    };
+    const prior = Object.fromEntries(
+      Object.keys(ENV).map((name) => [name, process.env[name]])
+    );
+    const payIds: string[] = [];
+
+    beforeEach(async () => {
+      Object.assign(process.env, ENV);
+      if (!handlerReady) return;
+      payIds.length = 0;
+
+      for (const [employmentId, amount] of [
+        [subjectEmployment, "43210.9876"],
+        [colleagueEmployment, "11111.2222"]
+      ] as const) {
+        await admin().begin(async (tx) => {
+          await tx`SET LOCAL session_replication_role = replica`;
+          const rows = (await tx`
+            INSERT INTO awcms_hr_compensation
+              (tenant_id, employment_id, effective_from, pay_basis,
+               base_amount, currency_code, status, proposed_at, proposed_by)
+            VALUES (${tenantId}, ${employmentId}, '2099-01-01', 'monthly',
+                    ${amount}::numeric, 'XTS', 'proposed', now(),
+                    ${subjectUserId})
+            RETURNING id`) as { id: string }[];
+
+          payIds.push(rows[0]!.id);
+        });
+      }
+    });
+
+    afterEach(() => {
+      for (const [name, value] of Object.entries(prior)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    });
+
+    const payAudits = async () =>
+      (await admin()`
+        SELECT attributes::text AS attributes, actor_tenant_user_id AS actor
+        FROM awcms_audit_events
+        WHERE tenant_id = ${tenantId} AND action = ${PAY_KIND}
+      `) as { attributes: string; actor: string }[];
+    const payTable = (result: { body: Envelope<ExportData> }) =>
+      result.body.data!.tables.find(
+        (table) => table.tableName === "awcms_hr_compensation"
+      );
+
+    test("is withheld, and said so, without its own permission", async () => {
+      if (!handlerReady) return;
+      const caller = await seedCaller("no-pay", [EXPORT, ACCRUALS_READ]);
+      const result = await exportAs(caller.token);
+
+      expect(result.status).toBe(200);
+      expect(payTable(result)).toBeUndefined();
+      expect(result.body.data!.withheld).toEqual([
+        {
+          key: "hr_payroll.compensation",
+          reason: `payroll_boundary: the caller does not hold ${PAY_READ}`
+        }
+      ]);
+      expect(JSON.stringify(result.body)).not.toContain("43210");
+      expect(await payAudits()).toHaveLength(0);
+    });
+
+    test("with it: the subject's own rows, one recorded read, ids only in the stored body, and a replay is a new read", async () => {
+      if (!handlerReady) return;
+      const caller = await seedCaller("pay", [EXPORT, PAY_READ]);
+      const key = nextKey();
+      const result = await exportAs(caller.token, key);
+
+      expect(payTable(result)!.rows.map((row) => row.id)).toEqual([payIds[0]!]);
+      expect(String(payTable(result)!.rows[0]!.base_amount)).toBe("43210.9876");
+      expect(JSON.stringify(result.body)).not.toContain("11111.2222");
+
+      const audits = await payAudits();
+
+      expect(audits).toHaveLength(1);
+      expect(audits[0]!.actor).toBe(caller.tenantUserId);
+      expect(audits[0]!.attributes).toContain(payIds[0]!);
+      expect(audits[0]!.attributes).not.toContain("43210");
+
+      const stored = (await admin()`
+        SELECT response_body::text AS body FROM awcms_idempotency_keys
+        WHERE tenant_id = ${tenantId} AND idempotency_key = ${key}
+      `) as { body: string }[];
+
+      expect(stored[0]!.body).not.toContain("43210");
+      expect(payTable(await exportAs(caller.token, key))!.rows).toHaveLength(1);
+      const reads = (await admin()`
+        SELECT read_count FROM awcms_sensitive_read_windows
+        WHERE tenant_id = ${tenantId} AND kind = ${PAY_KIND}
+          AND actor_tenant_user_id = ${caller.tenantUserId}
+      `) as { read_count: number }[];
+
+      expect(Number(reads[0]!.read_count)).toBe(2);
+    });
+
+    test("is withheld from everybody while payroll is switched off, also on a replay", async () => {
+      if (!handlerReady) return;
+      const caller = await seedCaller("off", [EXPORT, PAY_READ]);
+      const key = nextKey();
+
+      expect(payTable(await exportAs(caller.token, key))).toBeDefined();
+
+      for (const name of Object.keys(ENV)) delete process.env[name];
+
+      for (const result of [
+        await exportAs(caller.token, key),
+        await exportAs(caller.token)
+      ]) {
+        expect(result.status).toBe(200);
+        expect(payTable(result)).toBeUndefined();
+        expect(result.body.data!.withheld).toContainEqual(PAY_SWITCHED_OFF);
+        expect(JSON.stringify(result.body)).not.toContain("43210");
+      }
+    });
   });
 });
