@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0202-executed-erasures-are-kept-in-a-ledger-and-listed-beside-the-backups.md)
 
-<!-- i18n-source-hash: sha256:12c07d62edb58b6faa495b8fb98923d05fa309b1f587741799e1feae74968e12 -->
+<!-- i18n-source-hash: sha256:c71cf9b2b7e1f92bea4c8dc81d44ecd98ce3b2f57ff0fad8481c9e3e0b712ccd -->
 
 # ADR-0202 — Penghapusan yang sudah dijalankan dicatat di buku catatan dan didaftar di samping cadangan
 
@@ -76,8 +76,8 @@ kecocokan.
   tidak ada di daftar; satu issue lanjutan mencakup keduanya.
 - Jenis penghapusan baru memerlukan trigger sendiri.
 - Tidak tercantum: bukti lokasi yang dihapus operator lewat
-  `awcms_hr_erase_location_evidence` (`sql/306`). Pelaksana permintaan yang
-  disetujui belum menjangkaunya (#2402).
+  `awcms_hr_erase_location_evidence` (`sql/306`). Hasil cek lokasi yang dihapus
+  lewat permintaan yang disetujui tercakup oleh entri permintaan itu (#2402).
 
 ## Alternatif yang dipertimbangkan
 
