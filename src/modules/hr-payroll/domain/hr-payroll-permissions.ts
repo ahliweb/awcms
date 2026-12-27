@@ -41,6 +41,37 @@ export const HR_PAYROLL_GUARDS = {
       action: "create" as const
     }
   },
+  runs: {
+    read: {
+      moduleKey: "hr_payroll",
+      activityCode: "runs",
+      action: "read" as const
+    }
+  },
+  runLines: {
+    read: {
+      moduleKey: "hr_payroll",
+      activityCode: "run_lines",
+      action: "read" as const
+    }
+  },
+  deductionTypes: {
+    read: {
+      moduleKey: "hr_payroll",
+      activityCode: "deduction_types",
+      action: "read" as const
+    },
+    create: {
+      moduleKey: "hr_payroll",
+      activityCode: "deduction_types",
+      action: "create" as const
+    },
+    publish: {
+      moduleKey: "hr_payroll",
+      activityCode: "deduction_types",
+      action: "publish" as const
+    }
+  },
   sodPolicy: {
     read: {
       moduleKey: "hr_payroll",

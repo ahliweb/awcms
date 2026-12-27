@@ -10,6 +10,7 @@ import {
   runIdempotent,
   type DecisionPrepared
 } from "../../../../../../modules/hr-payroll/application/hr-payroll-route-support";
+import { refuseScopeConfinedCaller } from "../../../../../../modules/hr-payroll/application/hr-payroll-tenant-wide-caller";
 import { HR_PAYROLL_GUARDS } from "../../../../../../modules/hr-payroll/domain/hr-payroll-permissions";
 
 /**
@@ -23,8 +24,16 @@ export const POST = defineTenantRoute<DecisionPrepared>({
   machineWrite: "refuse",
   prepare: prepareDecision,
   authorize: HR_PAYROLL_GUARDS.compensation.approve,
-  handler: async ({ tx, tenantId, auth, prepared, locals }) =>
-    runIdempotent(
+  handler: async ({ tx, tenantId, auth, prepared, locals, tokenHash, now }) => {
+    const refused = await refuseScopeConfinedCaller(
+      tx,
+      { tenantId, tenantUserId: auth.context.tenantUserId, tokenHash, now },
+      HR_PAYROLL_GUARDS.compensation.approve
+    );
+
+    if (refused) return refused;
+
+    return runIdempotent(
       tx,
       tenantId,
       "hr_payroll_compensation_reject",
@@ -48,5 +57,6 @@ export const POST = defineTenantRoute<DecisionPrepared>({
           : compensationRefusal(result);
       },
       projectStoredCompensationBody
-    )
+    );
+  }
 });

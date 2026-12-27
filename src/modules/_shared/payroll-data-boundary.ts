@@ -170,7 +170,11 @@ export const PAYROLL_REQUIRED_TABLES: readonly string[] = [
   "awcms_hr_commission_transitions",
   "awcms_hr_payroll_settings",
   "awcms_hr_compensation",
-  "awcms_hr_payroll_periods"
+  "awcms_hr_payroll_periods",
+  "awcms_hr_payroll_deduction_types",
+  "awcms_hr_payroll_runs",
+  "awcms_hr_payroll_run_lines",
+  "awcms_hr_payroll_run_events"
 ];
 
 /**
@@ -540,16 +544,16 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
     ],
     foreignKeys: [
       {
-        to: "awcms_tenants",
-        columns: ["tenant_id"],
-        refColumns: ["id"],
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "updated_by"],
+        refColumns: ["tenant_id", "id"],
         onUpdate: "a",
         onDelete: "a"
       },
       {
-        to: "awcms_tenant_users",
-        columns: ["tenant_id", "updated_by"],
-        refColumns: ["tenant_id", "id"],
+        to: "awcms_tenants",
+        columns: ["tenant_id"],
+        refColumns: ["id"],
         onUpdate: "a",
         onDelete: "a"
       }
@@ -691,6 +695,13 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
         type: 34,
         functionSha256:
           "1fa59fc2343e46e1ccdb044d920e997887050a78dd61469232c47e7d85913f55"
+      },
+      {
+        name: "awcms_hr_payroll_periods_runs_guard",
+        function: "awcms_hr_payroll_periods_runs_guard",
+        type: 19,
+        functionSha256:
+          "d470b12de1f59c41f6b95eb1914430d000de8e932d8bd357931c296026cb2631"
       }
     ],
     foreignKeys: [
@@ -718,6 +729,361 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
       {
         to: "awcms_tenant_users",
         columns: ["tenant_id", "voided_by"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      }
+    ],
+    nameFreeTolerance: null
+  },
+  awcms_hr_payroll_deduction_types: {
+    columns: [
+      "id:uuid",
+      "tenant_id:uuid",
+      "code:text",
+      "version:integer",
+      "legal_ground:text",
+      "evidence_scope:text",
+      "evidence_ref:text",
+      "status:text",
+      `created_at:${TS}`,
+      "created_by:uuid",
+      `published_at:${TS}`,
+      "published_by:uuid",
+      `retired_at:${TS}`,
+      "retired_by:uuid"
+    ],
+    triggers: [
+      {
+        name: "awcms_hr_payroll_deduction_types_guard",
+        function: "awcms_hr_payroll_deduction_types_guard",
+        type: 31,
+        functionSha256:
+          "04388265a203345ea33409febc2a26ef0837efff074eeb164cde33e17025f7e2"
+      },
+      {
+        name: "awcms_hr_payroll_deduction_types_no_truncate",
+        function: "awcms_hr_payroll_no_truncate_guard",
+        type: 34,
+        functionSha256:
+          "1fa59fc2343e46e1ccdb044d920e997887050a78dd61469232c47e7d85913f55"
+      }
+    ],
+    foreignKeys: [
+      {
+        to: "awcms_tenants",
+        columns: ["tenant_id"],
+        refColumns: ["id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "created_by"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "published_by"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "retired_by"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      }
+    ],
+    nameFreeTolerance: null
+  },
+  awcms_hr_payroll_runs: {
+    columns: [
+      "id:uuid",
+      "tenant_id:uuid",
+      "period_id:uuid",
+      "run_no:integer",
+      "kind:text",
+      "currency_code:text",
+      "status:text",
+      "sod_mode:text",
+      "calculation_revision:bigint",
+      "totals_digest:text",
+      "line_count:integer",
+      "employee_count:integer",
+      "gross_total:numeric",
+      "deduction_total:numeric",
+      "withholding_total:numeric",
+      "employer_total:numeric",
+      "net_total:numeric",
+      `created_at:${TS}`,
+      "created_by:uuid",
+      `calculated_at:${TS}`,
+      "calculated_by:uuid",
+      `approved_at:${TS}`,
+      "approved_by:uuid",
+      "approved_revision:bigint",
+      `finalized_at:${TS}`,
+      "finalized_by:uuid",
+      "finalized_revision:bigint",
+      `paid_at:${TS}`,
+      "paid_by:uuid",
+      `cancelled_at:${TS}`,
+      "cancelled_by:uuid",
+      "cancel_reason_code:text"
+    ],
+    triggers: [
+      {
+        name: "awcms_hr_payroll_runs_guard",
+        function: "awcms_hr_payroll_runs_guard",
+        type: 31,
+        functionSha256:
+          "b23013cdea48fc4863eb328ae0a2fa778b00fc6626cfc0d7545fd34406e0a785"
+      },
+      {
+        name: "awcms_hr_payroll_runs_log",
+        function: "awcms_hr_payroll_runs_log",
+        type: 21,
+        functionSha256:
+          "2d51e6c937533233983828ae1065503ca564c8a32dc6e3bd35ef5afa3a9d79f2"
+      },
+      {
+        name: "awcms_hr_payroll_runs_no_truncate",
+        function: "awcms_hr_payroll_no_truncate_guard",
+        type: 34,
+        functionSha256:
+          "1fa59fc2343e46e1ccdb044d920e997887050a78dd61469232c47e7d85913f55"
+      }
+    ],
+    calledFunctions: [
+      {
+        signature:
+          "public.awcms_hr_payroll_run_figures(p_tenant uuid, p_run uuid, OUT line_count integer, OUT employee_count integer, OUT gross_total numeric, OUT deduction_total numeric, OUT withholding_total numeric, OUT employer_total numeric, OUT net_total numeric, OUT totals_digest text)",
+        functionSha256:
+          "1c36ccbd671f272a87472454477c0c74829f5e2fed0b59ec0e51dc6b5b0ea8ba"
+      },
+      {
+        signature:
+          "public.awcms_hr_payroll_run_pays(p_tenant uuid, p_run uuid, p_user uuid)",
+        functionSha256:
+          "5e600b047a8f3e5acd83e70cd9a4a0d3d0163cdf83bb69a32e67de4fe21c09b1"
+      },
+      {
+        signature:
+          "public.awcms_hr_payroll_run_prepared_by(p_tenant uuid, p_run uuid, p_calculated_by uuid, p_user uuid)",
+        functionSha256:
+          "e15bea670fd09150fe1de53f3e7bec7f25bbd087f429431d5b560eba7d98b6d0"
+      }
+    ],
+    foreignKeys: [
+      {
+        to: "awcms_hr_payroll_periods",
+        columns: ["tenant_id", "period_id"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenants",
+        columns: ["tenant_id"],
+        refColumns: ["id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "created_by"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "calculated_by"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "approved_by"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "finalized_by"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "paid_by"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "cancelled_by"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      }
+    ],
+    nameFreeTolerance: null
+  },
+  awcms_hr_payroll_run_lines: {
+    columns: [
+      "id:uuid",
+      "tenant_id:uuid",
+      "run_id:uuid",
+      "employment_id:uuid",
+      "payee_tenant_user_id:uuid",
+      "element_kind:text",
+      "element_code:text",
+      "amount:numeric",
+      "basis:text",
+      "worked_minutes:integer",
+      "units:numeric",
+      "deduction_type_id:uuid",
+      "evidence_ref:text",
+      "compensation_id:uuid",
+      `created_at:${TS}`,
+      "created_by:uuid",
+      `removed_at:${TS}`,
+      "removed_by:uuid"
+    ],
+    triggers: [
+      {
+        name: "awcms_hr_payroll_run_lines_guard",
+        function: "awcms_hr_payroll_run_lines_guard",
+        type: 31,
+        functionSha256:
+          "cd30ae1c5765a3fcd9b26b764073a55faa7cfc17188106457bb035ce2c69caf7"
+      },
+      {
+        name: "awcms_hr_payroll_run_lines_no_truncate",
+        function: "awcms_hr_payroll_no_truncate_guard",
+        type: 34,
+        functionSha256:
+          "1fa59fc2343e46e1ccdb044d920e997887050a78dd61469232c47e7d85913f55"
+      }
+    ],
+    foreignKeys: [
+      {
+        to: "awcms_tenants",
+        columns: ["tenant_id"],
+        refColumns: ["id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_hr_payroll_runs",
+        columns: ["tenant_id", "run_id"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_hr_employments",
+        columns: ["tenant_id", "employment_id"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "payee_tenant_user_id"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_hr_payroll_deduction_types",
+        columns: ["tenant_id", "deduction_type_id"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_hr_compensation",
+        columns: ["tenant_id", "compensation_id"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "created_by"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "removed_by"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      }
+    ],
+    nameFreeTolerance: null
+  },
+  awcms_hr_payroll_run_events: {
+    columns: [
+      "id:uuid",
+      "tenant_id:uuid",
+      "run_id:uuid",
+      "seq:integer",
+      "from_status:text",
+      "to_status:text",
+      "calculation_revision:bigint",
+      "sod_mode:text",
+      "actor_tenant_user_id:uuid",
+      "reason_code:text",
+      `occurred_at:${TS}`
+    ],
+    triggers: [
+      {
+        name: "awcms_hr_payroll_run_events_guard",
+        function: "awcms_hr_payroll_run_events_guard",
+        type: 31,
+        functionSha256:
+          "c33512ffb283a1288fa19e45b0a88b20fe5475cd66ce82de9c8a91512347a5b0"
+      },
+      {
+        name: "awcms_hr_payroll_run_events_no_truncate",
+        function: "awcms_hr_payroll_no_truncate_guard",
+        type: 34,
+        functionSha256:
+          "1fa59fc2343e46e1ccdb044d920e997887050a78dd61469232c47e7d85913f55"
+      }
+    ],
+    foreignKeys: [
+      {
+        to: "awcms_tenants",
+        columns: ["tenant_id"],
+        refColumns: ["id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_hr_payroll_runs",
+        columns: ["tenant_id", "run_id"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "actor_tenant_user_id"],
         refColumns: ["tenant_id", "id"],
         onUpdate: "a",
         onDelete: "a"
@@ -1003,8 +1369,6 @@ function matchesPayrollPattern(normalized: string): boolean {
  */
 const KNOWN_PAYROLL_FAMILY_TABLES: readonly string[] = [
   ...PAYROLL_REQUIRED_TABLES,
-  "awcms_hr_payroll_runs",
-  "awcms_hr_payroll_run_lines",
   "awcms_hr_payroll_employee_items",
   "awcms_hr_compensation_employee_amounts"
 ];

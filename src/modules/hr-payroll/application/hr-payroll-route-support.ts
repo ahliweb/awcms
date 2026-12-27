@@ -20,6 +20,7 @@ import {
   type Validated
 } from "../domain/hr-payroll-validation";
 import type { CompensationRefusal } from "./hr-payroll-compensation-store";
+import type { DecideDeductionTypeResult } from "./hr-payroll-deduction-type-store";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -156,7 +157,7 @@ export async function runIdempotent(
 
 export type DecisionPrepared = { id: string; idempotencyKey: string };
 
-/** `prepare` of the decision routes: a version id, an `Idempotency-Key`, no body. */
+/** `prepare` of the decision routes: an id, an `Idempotency-Key`, no body. */
 export async function prepareDecision(context: {
   request: Request;
   params: Record<string, string | undefined>;
@@ -232,6 +233,36 @@ export function compensationRefusal(refusal: CompensationRefusal): Response {
         409,
         "PROPOSAL_ALREADY_OPEN",
         "This employment already has an open proposal for this date."
+      );
+  }
+}
+
+/** What the publish and the retire route answer. */
+export function deductionTypeAnswer(
+  result: DecideDeductionTypeResult
+): { status: number; body: unknown } | Response {
+  switch (result.outcome) {
+    case "ok":
+      return { status: 200, body: result.deductionType };
+    case "not_found":
+      return fail(404, "RESOURCE_NOT_FOUND", "Deduction type not found.");
+    case "own_draft":
+      return fail(
+        403,
+        "PUBLISH_OWN_DRAFT_FORBIDDEN",
+        "The person who drafted a deduction type cannot publish it."
+      );
+    case "already_published":
+      return fail(
+        409,
+        "DEDUCTION_TYPE_ALREADY_PUBLISHED",
+        "Another version of this code is in force. Withdraw it first."
+      );
+    case "invalid_state":
+      return fail(
+        409,
+        "DEDUCTION_TYPE_INVALID_STATE",
+        `This deduction type is already ${result.status}.`
       );
   }
 }

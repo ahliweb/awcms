@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:4c6f59f555baec0b530ef05c82b4576e61c73b56d6b700d7e133fb10b46e78e1 -->
+<!-- i18n-source-hash: sha256:cdfe2528b30f5633bbd954ab14317eeae638185a01d9938fb5f8369698624777 -->
 
 # `telegram_engagement`
 
@@ -51,9 +51,11 @@ Job tersambung lewat `TELEGRAM_ENGAGEMENT_DATABASE_URL` sebagai **`awcms_telegra
 | `POST bots/{id}/revoke`              | `bots.configure`     | Mengakhiri webhook, membatalkan antrean, job memanggil `deleteWebhook`     |
 | `GET contacts?accountId=`            | `contacts.read`      | Kontak satu bot, tersamar, keyset                                          |
 | `GET contacts/{id}`                  | `contacts.read`      | Kelayakan per tujuan, status 20 pesan terakhir                             |
-| `POST contacts/{id}/erase`           | `contacts.delete`    | Mengakhiri kontak: ciphertext, label, dan hash dihapus; bukti disimpan     |
+| `POST contacts/{id}/erase`           | `contacts.delete`    | Mengakhiri kontak: dihapus, bukti disimpan; penahanan hukum menolak hapus  |
 | `POST contacts/{id}/messages`        | `messages.create`    | Antrekan balasan atau pemberitahuan opt-in; tidak ada field chat id/handle |
 | `POST contacts/{id}/consent-prompts` | `messages.create`    | Antrekan langkah opt-in eksplisit                                          |
+
+Penahanan hukum atas kontak mempertahankan kontak dan barisnya, bukan teks pesan yang belum terkirim: penghapusan ditolak, setiap tujuan tetap ditarik, dan `sql/350` melarang pesan yang dibatalkan menyimpan teksnya.
 
 `{id}` pada `bots/*` adalah **id akun channel** bot. Akses per akun milik `channel_accounts` (assignment, bypass administrator, ABAC business-scope lewat chokepoint yang sama); tidak dikenal, milik tenant lain, dan tak terlihat adalah `404` yang sama (T-I1).
 
