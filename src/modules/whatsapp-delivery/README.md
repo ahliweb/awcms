@@ -102,7 +102,7 @@ The purge first expires stale non-terminal rows (clearing an OTP), then deletes 
 - **Files the person sent:** a waiting request is cancelled (`sender_erased`), the others are unlinked. A file already handed over is the module's to erase.
 - **Kept:** the keyed hash of a suppression or a withdrawn consent, so the number stays refused. The admin list shows such a row as `[erased]`. Deleting it lifts the ban, and nobody can see any more whose it was.
 - **Unlinked:** a granted consent. Marketing needs a new one.
-- **Refused:** under a legal hold on the messages, attempts, reply windows or media requests (`held`, or `409 ERASURE_BLOCKED`), and by the port without a usable `WHATSAPP_RECIPIENT_HASH_KEYS` (`misconfigured`). In both cases nothing is written.
+- **Refused:** under a legal hold on the messages, attempts, reply windows, media requests, consents or suppressions (`held`, or `409 ERASURE_BLOCKED`), and by the port without a usable `WHATSAPP_RECIPIENT_HASH_KEYS` (`misconfigured`). In both cases nothing is written.
 - **Do not remove a key from the ring** while a ban made under it must hold: after an erasure its hash cannot be computed again.
 
 The port runs as `awcms_app` only, makes no access check, and writes one audit row with counts. Call it before you forget the number, in the same transaction, and stop queueing for that person first. What it cannot reach (provider copies, backups, logs with the masked number) is listed in [ADR-0133](../../../docs/adr/0133-generic-delivery-capability-whatsapp-promotion.md).

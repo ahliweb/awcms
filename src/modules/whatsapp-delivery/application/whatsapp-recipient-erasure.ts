@@ -45,9 +45,11 @@ import {
 } from "../domain/whatsapp-events";
 import {
   WHATSAPP_ATTEMPTS_LIFECYCLE_KEY,
+  WHATSAPP_CONSENTS_LIFECYCLE_KEY,
   WHATSAPP_MEDIA_REQUESTS_LIFECYCLE_KEY,
   WHATSAPP_MESSAGES_LIFECYCLE_KEY,
-  WHATSAPP_SERVICE_WINDOWS_LIFECYCLE_KEY
+  WHATSAPP_SERVICE_WINDOWS_LIFECYCLE_KEY,
+  WHATSAPP_SUPPRESSIONS_LIFECYCLE_KEY
 } from "../domain/whatsapp-lifecycle-keys";
 import { OUTCOME_UNKNOWN_FAILURE_CODE } from "../domain/whatsapp-provider-contract";
 import {
@@ -93,7 +95,11 @@ type EndedRow = {
   correlation_id: string | null;
 };
 
-/** The holds that stop the queue purge of these tables stop their erasure too (owner decision of 2026-12-26). */
+/**
+ * A hold on any table the erasure writes stops it, the consent and suppression
+ * registers included although no purge reads them (owner decision: a legal
+ * hold wins over an erasure).
+ */
 async function isHeld(
   tx: Bun.SQL,
   tenantId: string,
@@ -103,7 +109,9 @@ async function isHeld(
     WHATSAPP_MESSAGES_LIFECYCLE_KEY,
     WHATSAPP_ATTEMPTS_LIFECYCLE_KEY,
     WHATSAPP_SERVICE_WINDOWS_LIFECYCLE_KEY,
-    WHATSAPP_MEDIA_REQUESTS_LIFECYCLE_KEY
+    WHATSAPP_MEDIA_REQUESTS_LIFECYCLE_KEY,
+    WHATSAPP_CONSENTS_LIFECYCLE_KEY,
+    WHATSAPP_SUPPRESSIONS_LIFECYCLE_KEY
   ]) {
     if (await guard.isDescriptorHeld(tx, tenantId, key)) return true;
   }

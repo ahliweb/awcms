@@ -21,6 +21,7 @@ import {
 import { collectSubjectDataDescriptors } from "../../../../../../modules/data-lifecycle/domain/subject-data-registry";
 import {
   findSubjectErasureBlock,
+  findSubjectErasureHold,
   loadColumnTypes,
   loadUniqueColumns,
   runSubjectErasure
@@ -263,12 +264,18 @@ export const POST = defineTenantRoute<Prepared>({
         resolution.subject
       );
 
-      // Issue #2341: a legal hold on data this person has wins. The whole
-      // request waits, because a half erasure would remove the number that
-      // finds the rest.
+      // A legal hold on data this person has wins, on every table the erasure
+      // writes and in a module's own eraser (Issue #2341). The whole request
+      // waits: a half erasure would remove what finds the rest.
+      const hold = await findSubjectErasureHold(tx, tenantId, plan);
       const block = await findSubjectErasureBlock(tx, plan);
 
-      if (block !== null) {
+      if (hold !== null || block !== null) {
+        const heldBy = {
+          descriptorKeys: hold?.descriptorKeys ?? [],
+          tenantWide: hold?.tenantWide ?? false
+        };
+
         // The deadline of a request can pass during a hold: this shows that
         // somebody tried. It commits with the refusal.
         await recordAuditEvent(tx, {
@@ -283,7 +290,8 @@ export const POST = defineTenantRoute<Prepared>({
             "Erasure not executed: data of this person is under a legal hold",
           attributes: {
             subjectTenantUserId: pending.subjectTenantUserId,
-            blockedBy: block
+            blockedBy: block ?? "LEGAL_HOLD",
+            ...heldBy
           },
           correlationId: locals.correlationId ?? undefined
         });
@@ -291,7 +299,9 @@ export const POST = defineTenantRoute<Prepared>({
         return fail(
           409,
           "ERASURE_BLOCKED",
-          "Data of this person is under a legal hold. Nothing was erased and the request stays pending; approve it again after the hold is released."
+          "Data of this person is under a legal hold. Nothing was erased and the request stays pending; approve it again after the hold is released.",
+          {},
+          heldBy
         );
       }
     }

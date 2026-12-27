@@ -236,6 +236,36 @@ from "silently expiring" while the protected data is still legally relevant.
 
 **The register cannot be edited or erased by the runtime role** (Issue #1918, `sql/710`, a gate for ADR-0185 S5): every purge and anonymisation path consults `awcms_data_lifecycle_legal_holds`, so a floor that rested on a row `awcms_app` could write would be no floor. `awcms_app` holds `SELECT`, `INSERT` and `UPDATE` and no `DELETE`, and three row triggers make the table a state machine that binds every role, the owner and a superuser included: `BEFORE DELETE` refuses outright (a hold is released, never erased); `BEFORE INSERT` requires a hold to be born `active` with no release stamp and stamps `created_at`/`updated_at` from the database clock; `BEFORE UPDATE` lets an `active` hold move only to `released`, changing only `status`, `released_by`, `released_at`, `release_reason` and `updated_at` (so `descriptor_key`, `starts_at`, `ends_at` and the rest of the scope cannot be moved), and stamps `released_at` from the database clock (`clock_timestamp()`; the value the writer sent is ignored, so a release can be neither back-dated nor future-dated); a `released` hold is final (no revival, no rewritten stamp). **Extending a hold means creating the new hold FIRST and only then releasing the old one**: there is no edit of `ends_at`, and releasing first would leave a window in which the data is not frozen. `security:readiness` pins the three trigger bodies exactly, the exact trigger set of the table and the `awcms_app` grant matrix, and probes the behaviour in a rolled-back transaction as `awcms_app` (`checkLegalHoldIntegrity`). Not covered: the triggers do not fire under the operator path `session_replication_role = replica`, and `TRUNCATE` is not a row event (a superuser or the table owner can still `TRUNCATE`).
 
+### A hold and a subject erasure
+
+Approving an erasure request is refused as a whole (`409 ERASURE_BLOCKED`)
+when a hold covers a table in which the erasure would write a row of the
+person. `error.details` names the held descriptor keys and says whether a
+tenant-wide hold reaches it. Nothing is erased, the refusal is audited, and
+the request stays pending so it can be approved after the release. The holds
+are read under the same per-tenant retention lock that the erasure keeps until
+it commits, so a hold placed at the same time wins.
+
+These tables are written by an erasure and have no lifecycle descriptor. No
+hold can name them; only a tenant-wide hold keeps them:
+
+- `awcms_channel_account_assignments`
+- `awcms_crm_lead_contact_reveal_budgets`
+- `awcms_external_identities`
+- `awcms_identities`
+- `awcms_machine_credentials`
+- `awcms_profile_entity_links`
+- `awcms_profile_identifiers`
+- `awcms_profiles`
+- `awcms_tenant_auth_policies`
+- `awcms_tenant_users`
+- `awcms_theming_preview_sessions`
+
+The scheduled paths read holds too: an account proposal is not executed while a
+tenant-wide, `identity_access.*` or `profile_identity.*` hold is active
+(ADR-0184), and the unowned-profile job does nothing under a tenant-wide or
+`profile_identity.*` hold (ADR-0188).
+
 ### A hold and a retention sweep are serialized per tenant (Issue #1938)
 
 Before this, a sweep asked the legal hold guard and then ran its `DELETE` or `UPDATE` as a separate statement under READ COMMITTED, so a hold that **committed in between** was missed for that batch, and a deletion or an anonymisation cannot be undone (audit finding L4 of PR #1936). The window was milliseconds wide; the hold exists to stop exactly that act, so it is closed rather than argued about.

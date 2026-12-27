@@ -32,7 +32,14 @@ import type {
   SubjectPlanMatch
 } from "../domain/subject-data-plan";
 import { erasureTargets } from "../domain/subject-data-plan";
+import { listModules } from "../../index";
+import { collectAllLifecycleDescriptorTables } from "../domain/infrastructure-lifecycle-registry";
+import {
+  evaluateLegalHoldForDescriptor,
+  isLegalHoldActive
+} from "../domain/legal-hold";
 import { legalHoldGuardPortAdapter } from "./legal-hold-guard-port-adapter";
+import { fetchActiveLegalHoldsForSweep } from "./legal-hold-service";
 
 /** `[a-z_][a-z0-9_]*` and nothing else. See this file's header. */
 const SAFE_IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
@@ -691,6 +698,88 @@ export async function findSubjectErasureBlock(
   return null;
 }
 
+export type SubjectErasureHold = {
+  /** Keys of the lifecycle descriptors under hold that the erasure reaches, sorted. */
+  descriptorKeys: readonly string[];
+  /** A hold that names no descriptor is active, and the person has a row here. */
+  tenantWide: boolean;
+};
+
+/**
+ * The legal holds that reach this erasure, or `null`.
+ *
+ * A hold reaches it when the erasure would write a row of this person in a
+ * table whose lifecycle descriptor the hold names, whatever that descriptor
+ * declares in `legalHold.applicable`. A tenant-wide hold reaches any row. A
+ * table with no lifecycle descriptor can only be held tenant-wide.
+ *
+ * The holds are read under the tenant's shared retention lock, which stays
+ * until `tx` ends, so a hold cannot be committed between this answer and the
+ * erasure of the same transaction (`createLegalHold` takes the exclusive
+ * form).
+ */
+export async function findSubjectErasureHold(
+  tx: Bun.TransactionSQL,
+  tenantId: string,
+  plan: SubjectPlan
+): Promise<SubjectErasureHold | null> {
+  const holds = (await fetchActiveLegalHoldsForSweep(tx, tenantId)).filter(
+    isLegalHoldActive
+  );
+
+  if (holds.length === 0) return null;
+
+  const descriptors = collectAllLifecycleDescriptorTables(listModules());
+  const onEverything = holds.some((hold) => hold.descriptorKey === null);
+  const namedKeys = holds.filter((hold) => hold.descriptorKey !== null);
+  const descriptorKeys = new Set<string>();
+  let tenantWide = false;
+
+  for (const entry of erasureTargets(plan)) {
+    const eraser = entry.eraser;
+    let reached: string[] = [];
+
+    if (
+      eraser &&
+      (await runEraser(entry.key, () =>
+        eraser.run.blockedBy(tx, eraser.subject, legalHoldGuardPortAdapter)
+      )) !== null
+    ) {
+      // The eraser finds its rows in its own way, in all of its tables.
+      reached = [
+        entry.tableName,
+        ...eraser.alsoWrites.map((other) => other.tableName)
+      ];
+    } else if (!entry.via && entry.erasureMatches.length > 0) {
+      const predicate = subjectPredicate(entry, 2);
+      const [row] = (await tx.unsafe(
+        `SELECT EXISTS (SELECT 1 FROM ${quoted(entry.tableName)} ` +
+          `WHERE ${quoted(entry.tenantColumn)} = $1::uuid AND ${predicate.sql}) AS found`,
+        [tenantId, ...predicate.values]
+      )) as { found: boolean }[];
+
+      if (row?.found) reached = [entry.tableName];
+    }
+
+    if (reached.length === 0) continue;
+
+    tenantWide ||= onEverything;
+
+    for (const { key, tableName } of descriptors) {
+      if (
+        reached.includes(tableName) &&
+        evaluateLegalHoldForDescriptor(namedKeys, key).held
+      ) {
+        descriptorKeys.add(key);
+      }
+    }
+  }
+
+  return tenantWide || descriptorKeys.size > 0
+    ? { descriptorKeys: [...descriptorKeys].sort(), tenantWide }
+    : null;
+}
+
 /**
  * Run the erasure.
  *
@@ -722,7 +811,9 @@ export async function runSubjectErasure(
 
   const outcomes: SubjectErasureOutcome[] = [];
   const skipped: string[] = [];
-  const block = await findSubjectErasureBlock(tx, plan);
+  const block =
+    (await findSubjectErasureBlock(tx, plan)) ??
+    ((await findSubjectErasureHold(tx, tenantId, plan)) && "LEGAL_HOLD");
 
   if (block !== null) {
     throw new Error(`The erasure must not run now: ${block}.`);
