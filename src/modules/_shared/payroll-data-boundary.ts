@@ -274,6 +274,10 @@ export const PAYROLL_OWNER_REFERENCE_TABLE = "awcms_schema_migrations";
  *   `scripts/lib/payroll-catalog-boundary.ts`). A required trigger must also
  *   have no `WHEN` clause, no `UPDATE OF` list, no arguments, and not be
  *   deferrable or a constraint trigger (Issue #1436 audit, H1).
+ * - `calledFunctions`: the functions the rules of the table call, by signature
+ *   (`schema.name(arguments)`) with the same digest. Replacing "is this person
+ *   the payee" by a constant switches a rule off without touching its trigger
+ *   (Issue #957). A function shared by several tables is listed once.
  * - `foreignKeys`: every foreign key the table declares, by target table,
  *   referencing and referenced columns, and `ON UPDATE` / `ON DELETE` action;
  *   it must be enforced, validated and not deferrable (audit, M1).
@@ -300,6 +304,10 @@ export type PayrollTableFingerprint = {
     name: string;
     function: string;
     type: number;
+    functionSha256: string;
+  }[];
+  calledFunctions?: readonly {
+    signature: string;
     functionSha256: string;
   }[];
   foreignKeys: readonly {
@@ -523,6 +531,13 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
           "1fa59fc2343e46e1ccdb044d920e997887050a78dd61469232c47e7d85913f55"
       }
     ],
+    calledFunctions: [
+      {
+        signature: "public.awcms_hr_payroll_sod_mode(p_tenant uuid)",
+        functionSha256:
+          "97753130c0b88c3db480d529081b6e4739a303ed841ca5fc1001625ae1517dff"
+      }
+    ],
     foreignKeys: [
       {
         to: "awcms_tenants",
@@ -574,6 +589,36 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
         type: 34,
         functionSha256:
           "1fa59fc2343e46e1ccdb044d920e997887050a78dd61469232c47e7d85913f55"
+      }
+    ],
+    calledFunctions: [
+      {
+        signature: "public.awcms_hr_payroll_actor(p_tenant uuid)",
+        functionSha256:
+          "663b7864eca8ecd021f4365f2f52dd1eb129e0f182ba7cbce9332e022d560cf2"
+      },
+      {
+        signature:
+          "public.awcms_hr_payroll_tenant_lock(p_tenant uuid, p_exclusive boolean)",
+        functionSha256:
+          "ace94fedf82aa4e451d8a995010715397c6653998e0251fc0692f7028ae6b9e0"
+      },
+      {
+        signature:
+          "public.awcms_hr_payroll_is_payee(p_tenant uuid, p_user uuid, p_employment uuid)",
+        functionSha256:
+          "7548675bf49999c0051a1671c66cd456650dec87f443d7672f8abc31e10ea60d"
+      },
+      {
+        signature:
+          "public.awcms_hr_payroll_same_person(p_tenant uuid, p_one uuid, p_other uuid)",
+        functionSha256:
+          "4c89f648ebdf84ca5cf9b30087f4a3d8f56b1315a2d96456dd448df449bad8e1"
+      },
+      {
+        signature: "public.awcms_hr_payroll_today(p_tenant uuid)",
+        functionSha256:
+          "66a6a6e4c28ef099a4e83bf6bdae74360b1f69c45879d36a369d3210226e70e9"
       }
     ],
     foreignKeys: [

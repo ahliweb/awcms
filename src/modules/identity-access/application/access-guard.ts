@@ -784,8 +784,9 @@ export async function authorizeInTransaction(
 
   // Issue #957 — a support session never reaches pay, whatever role it was given.
   // Deny-only and above the permission lookup, like the gate before it. It sits
-  // here and not in the payroll routes so that no later route, and no other module
-  // that asks for a payroll permission (the subject export), can leave it out.
+  // here and not in the payroll and commission routes so that no later route, no
+  // screen, and no other module that asks for one of their permissions (the
+  // subject export), can leave it out.
   if (
     isDelegatedPayrollForbidden({
       principalKind: context.principalKind ?? "user",
@@ -794,7 +795,7 @@ export async function authorizeInTransaction(
   ) {
     const decision = {
       allowed: false,
-      reason: "A support session has no access to payroll.",
+      reason: "A support session has no access to payroll or commission.",
       matchedPolicy: "delegated_payroll_forbidden"
     };
 

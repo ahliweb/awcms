@@ -6,7 +6,7 @@
  * terjawab olehnya ada di file ini, dan semuanya berbentuk penolakan.
  */
 
-import { isPayrollAddendumGatedModule } from "../../_shared/payroll-dpia-addendum-gate";
+import { isPayrollOwnerModule } from "../../_shared/payroll-data-boundary";
 
 /** Plafon TTL sebuah grant. Basis datanya memaksa 31 hari; ini aturannya. */
 export const DELEGATED_ACCESS_MAX_TTL_DAYS = 30;
@@ -63,21 +63,20 @@ export function isDelegatedWriteForbidden(input: {
 }
 
 /**
- * Deny-only. A support session never reaches pay (owner decision of 27 December
- * 2026, Issue #957): no amount, no proposal, no decision, no period and no
- * segregation mode, whatever role the customer gave it.
+ * Deny-only. A support session never reaches pay (owner decisions of 27 December
+ * 2026, Issue #957): nothing of payroll and nothing of commission, which is pay
+ * too, whatever role the customer gave it.
  *
- * By module, not by permission: a route added to payroll later is closed on the
- * day it is written. The module list is the one of the go-live gate, because both
- * mean "the module that holds pay".
+ * By module, not by permission: a route added later is closed on the day it is
+ * written. The list is the modules that OWN payroll data, not the modules of the
+ * go-live switch: commission is in use, and only a support session is refused.
  */
 export function isDelegatedPayrollForbidden(input: {
   principalKind: PrincipalKind;
   moduleKey: string;
 }): boolean {
   return (
-    input.principalKind === "delegated" &&
-    isPayrollAddendumGatedModule(input.moduleKey)
+    input.principalKind === "delegated" && isPayrollOwnerModule(input.moduleKey)
   );
 }
 

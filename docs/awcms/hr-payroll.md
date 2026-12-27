@@ -568,7 +568,10 @@ mistyped one is **voided** while it is still open, with a reason code
 again, the row stays in the list, and it closes no date. Voiding is final. **For #960:** a
 period may be locked only when its last day is today or earlier and every earlier period
 that is not voided is locked. A lock closes every date before the end of the period, so a
-lock on a mistyped far period would close them all. **There is no unlock**; a
+lock on a mistyped far period would close them all. A period may be voided only while no
+run refers to it, in any state, a cancelled run included: a run must not lose the month it
+was made for. The database refuses it from the slice that adds the runs (#957).
+**There is no unlock**; a
 mistake in a locked period is corrected by reversal, with the correction flowing as
 adjustment lines into the next open period. `awcms_hr_payroll_runs`: `period_id`,
 `run_no`, `kind` (`regular`, `off_cycle`, `reversal`), `status`, the ids of the
@@ -719,14 +722,20 @@ with the run tables.
   `calculate`), and every audit row of a relaxed-mode run carries
   `sodMode: "relaxed"`, so changing the setting later never alters a run already
   in flight.
-- **A support session never reaches pay (owner decision, 27 December 2026; built,
+- **A support session never reaches pay (owner decisions, 27 December 2026; built,
   #957).** A person of a partner or of the platform can enter a tenant through a support
   session that the tenant approved (ADR-0090). Such a session is refused on **every**
   `hr_payroll` permission, whatever role the tenant gave it: it sees no amount, proposes
-  nothing, decides nothing, writes no period and changes no mode. The refusal is one rule
-  in the authorization chokepoint, by module, so a route added later is closed from its
-  first day, and the subject export withholds payroll tables from such a session too. A
-  machine credential is refused on every route of the module as well.
+  nothing, decides nothing, writes no period and changes no mode. The same holds for
+  every `hr_commission` permission, because commission is pay too; commission is in use, so
+  there this is a change of behavior. The refusal is one rule in the authorization
+  chokepoint, over the modules that own payroll data and not over the go-live switch, so a
+  route added later is closed from its first day. It also covers the page "My commission",
+  and the subject export withholds the payroll and commission tables from such a session. A
+  machine credential is refused on every route of `hr_payroll` as well. **What such a
+  session can still see:** with the permission to read the audit trail it sees that a pay
+  version or a commission changed, with the employment id and, for a pay version, its start
+  date. An audit row never carries an amount.
 - **Per-instance rules in the database.** `approved_by <> calculated_by` and
   `approved_by <> paid_by` hold **in both modes, unconditionally**.
   `finalized_by <> calculated_by` and `paid_by` differing from `calculated_by` and
@@ -1554,10 +1563,11 @@ TRIGGER ... RENAME` on a payroll table and a direct write to `pg_class` /
   `PAYROLL_REQUIRED_TABLE_FINGERPRINTS`: every column with its type; each
   required trigger with its function, `tgtype` and the definition digest of
   its trigger function, and with no `WHEN`, no `UPDATE OF`, no arguments, not
-  deferrable and not a constraint trigger; each foreign key with its
+  deferrable and not a constraint trigger; the functions its rules call, by signature and
+  definition digest (`calledFunctions`, #957); each foreign key with its
   referencing and referenced columns and actions, enforced, validated and not
   deferrable. A difference is `payroll-fingerprint-drift`, so a schema change
-  to a required table, or a replaced trigger function, updates the fingerprint
+  to a required table, or a replaced trigger or called function, updates the fingerprint
   in the same PR. A non-family relation that lacks at most the fingerprint's
   `nameFreeTolerance` of the ledger's column TYPES (names ignored, extra
   columns not counted, a domain counted as its base type) is

@@ -144,7 +144,8 @@ async function authorizePayrollTable(
   if (decision.code === "SUPPORT_SESSION_FORBIDDEN") {
     return {
       allowed: false,
-      reason: "payroll_boundary: a support session has no access to payroll"
+      reason:
+        "payroll_boundary: a support session has no access to payroll or commission"
     };
   }
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:5a0523b120e2eb086f657f90bb07ec23ff16331824eba15fcf3cf75b1d6e9e32 -->
+<!-- i18n-source-hash: sha256:64a4b40e977b7c9cbec23cae53df9f60db0c866a3480301944ed085d01fa051d -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -603,7 +603,10 @@ lagi, barisnya tetap ada di daftar, dan ia tidak menutup tanggal apa pun. Pembat
 bersifat final. **Untuk #960:** periode hanya boleh dikunci bila hari terakhirnya hari ini
 atau sebelumnya dan setiap periode sebelumnya yang tidak dibatalkan sudah terkunci. Kunci
 menutup setiap tanggal sebelum akhir periode, jadi mengunci periode jauh yang salah ketik
-akan menutup semuanya. **Tidak ada unlock**; kesalahan
+akan menutup semuanya. Periode hanya boleh dibatalkan selama tidak ada run yang merujuknya,
+dalam keadaan apa pun, termasuk run yang dibatalkan: sebuah run tidak boleh kehilangan
+bulan yang menjadi dasarnya. Database menolaknya sejak bagian yang menambahkan run (#957).
+**Tidak ada unlock**; kesalahan
 di periode terkunci dikoreksi dengan reversal, dengan koreksi mengalir sebagai baris
 penyesuaian ke periode terbuka berikutnya. `awcms_hr_payroll_runs`: `period_id`,
 `run_no`, `kind` (`regular`, `off_cycle`, `reversal`), `status`, id **versi aturan**
@@ -753,14 +756,20 @@ datang bersama tabel run.
   dihitung (`sod_mode`, immutable setelah `calculate`), dan setiap baris audit run
   mode-longgar memuat `sodMode: "relaxed"`, sehingga mengubah pengaturan kemudian
   tidak pernah mengubah run yang sedang berjalan.
-- **Sesi dukungan tidak pernah menjangkau gaji (keputusan pemilik, 27 Desember 2026;
+- **Sesi dukungan tidak pernah menjangkau penghasilan (keputusan pemilik, 27 Desember 2026;
   sudah dibangun, #957).** Orang dari partner atau platform dapat masuk ke tenant lewat
   sesi dukungan yang disetujui tenant (ADR-0090). Sesi seperti itu ditolak pada **setiap**
   izin `hr_payroll`, peran apa pun yang diberikan tenant: ia tidak melihat jumlah, tidak
   mengusulkan, tidak memutuskan, tidak menulis periode, dan tidak mengubah mode.
-  Penolakannya satu aturan di chokepoint otorisasi, per modul, sehingga route yang
-  ditambahkan kemudian tertutup sejak hari pertama, dan ekspor subjek juga menahan tabel
-  payroll dari sesi itu. Kredensial mesin juga ditolak pada setiap route modul ini.
+  Hal yang sama berlaku untuk setiap izin `hr_commission`, karena komisi juga penghasilan;
+  komisi sudah dipakai, jadi di sana ini perubahan perilaku. Penolakannya satu aturan di
+  chokepoint otorisasi, atas modul pemilik data payroll dan bukan atas saklar go-live,
+  sehingga route yang ditambahkan kemudian tertutup sejak hari pertama. Aturan itu juga
+  mencakup halaman "Komisi saya", dan ekspor subjek menahan tabel payroll dan komisi dari
+  sesi itu. Kredensial mesin juga ditolak pada setiap route `hr_payroll`. **Yang masih
+  dapat dilihat sesi seperti itu:** dengan izin membaca jejak audit, ia melihat bahwa sebuah
+  versi kompensasi atau komisi berubah, beserta id hubungan kerja dan, untuk versi
+  kompensasi, tanggal mulainya. Baris audit tidak pernah memuat jumlah.
 - **Aturan per-instance di database.** `approved_by <> calculated_by` dan
   `approved_by <> paid_by` berlaku **di kedua mode, tanpa syarat**.
   `finalized_by <> calculated_by` dan `paid_by` berbeda dari `calculated_by` dan
@@ -1613,10 +1622,11 @@ TABLE` terakhir pada tabel keluarga harus membawa penanda `payroll-boundary`,
   `PAYROLL_REQUIRED_TABLE_FINGERPRINTS`: setiap kolom dengan tipenya; setiap
   trigger wajib dengan fungsinya, `tgtype`, dan digest definisi fungsi
   trigger-nya, serta tanpa `WHEN`, tanpa `UPDATE OF`, tanpa argumen, bukan
-  deferrable dan bukan constraint trigger; setiap foreign key dengan kolom
+  deferrable dan bukan constraint trigger; fungsi yang dipanggil aturannya, menurut
+  signature dan digest definisi (`calledFunctions`, #957); setiap foreign key dengan kolom
   perujuk, kolom yang dirujuk, dan aksinya, enforced, tervalidasi, dan bukan
   deferrable. Perbedaan adalah `payroll-fingerprint-drift`, jadi perubahan
-  skema tabel wajib, atau fungsi trigger yang diganti, memperbarui sidik jari
+  skema tabel wajib, atau fungsi trigger atau fungsi terpanggil yang diganti, memperbarui sidik jari
   di PR yang sama. Relasi non-keluarga yang kekurangan paling banyak
   `nameFreeTolerance` TIPE kolom ledger (nama diabaikan, kolom tambahan tidak
   dihitung, domain dihitung sebagai tipe dasarnya) adalah
