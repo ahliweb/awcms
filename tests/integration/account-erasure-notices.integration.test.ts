@@ -848,7 +848,8 @@ suite("notices about the erasure of an account (#2405)", () => {
   describe("both or neither", () => {
     test.each([
       ["the erasure fails", "awcms_profiles", "UPDATE"],
-      ["the mail fails", "awcms_email_messages", "INSERT"]
+      ["the mail fails", "awcms_email_messages", "INSERT"],
+      ["the clean-up of the mail fails", "awcms_email_messages", "UPDATE"]
     ])("when %s nothing stays behind", async (_what, table, event) => {
       const due = await account(T1, "atomic", 91 * DAY);
       const requestId = await propose(T1, due.id);
