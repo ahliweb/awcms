@@ -18,6 +18,7 @@
  */
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -26,11 +27,14 @@ import {
 } from "bun:test";
 
 import {
+  adminUrlForDatabase,
+  EPHEMERAL_DATABASE_NAME,
   getAdminSql,
   getRuntimeSql,
   getWorkerRoleSql,
   integrationEnabled,
   resetDatabase,
+  setOutboundHold,
   setupIntegrationDatabase,
   teardownIntegrationDatabase,
   workerRoleActivated
@@ -378,5 +382,167 @@ suite("queue claim honours LIMIT against PostgreSQL (Issue #1007)", () => {
     expect(await countRows("awcms_telegram_messages", "queued")).toBe(
       DUE_ROWS - 1
     );
+  });
+});
+
+suite("the outbound hold of a restored database (Issue #2437)", () => {
+  const dispatchEmail = () =>
+    dispatchEmailQueue(getWorkerRoleSql(), TENANT, {
+      env: EMAIL_ENV,
+      resolveProvider: () => ACCEPTING_EMAIL
+    });
+
+  beforeAll(async () => {
+    await setupIntegrationDatabase();
+  });
+
+  afterAll(async () => {
+    await teardownIntegrationDatabase();
+  });
+
+  beforeEach(async () => {
+    await resetDatabase();
+    await seedTenant();
+  });
+
+  afterEach(async () => {
+    await setOutboundHold(null);
+  });
+
+  /** One restored message and one queued after the hold began, per category. */
+  async function seedMailAroundTheHold(): Promise<string> {
+    const since = new Date(Date.now() - 60_000).toISOString();
+
+    for (const [category, age] of [
+      ["auth.password_reset", "1 hour"],
+      ["auth.password_reset", "1 second"],
+      ["system.announcement", "1 second"]
+    ]) {
+      await admin()`
+        INSERT INTO awcms_email_messages
+          (tenant_id, category, to_address, to_address_hash, to_address_masked,
+           subject, status, created_at)
+        VALUES (${TENANT}, ${category}, 'held@example.test', ${"h".repeat(64)},
+                'h***@example.test', ${`${category} ${age}`}, 'queued',
+                now() - ${age}::interval)
+      `;
+    }
+
+    return since;
+  }
+
+  const queuedSubjects = async () =>
+    (
+      (await admin()`
+        SELECT subject FROM awcms_email_messages
+        WHERE status = 'queued' ORDER BY subject
+      `) as { subject: string }[]
+    ).map((row) => row.subject);
+
+  test("email: only a password reset queued after the start leaves", async () => {
+    if (!workerRoleActivated) return;
+
+    await setOutboundHold(await seedMailAroundTheHold());
+
+    expect((await dispatchEmail()).claimed).toBe(1);
+    expect(await queuedSubjects()).toEqual([
+      "auth.password_reset 1 hour",
+      "system.announcement 1 second"
+    ]);
+
+    await setOutboundHold(null);
+
+    expect((await dispatchEmail()).claimed).toBe(2);
+  });
+
+  test("email: a hold whose start cannot be read sends nothing", async () => {
+    if (!workerRoleActivated) return;
+
+    await seedMailAroundTheHold();
+    await setOutboundHold("yes");
+
+    expect((await dispatchEmail()).claimed).toBe(0);
+    expect(await queuedSubjects()).toHaveLength(3);
+  });
+
+  test("push, whatsapp_delivery and telegram_delivery claim nothing", async () => {
+    if (!workerRoleActivated) return;
+
+    await seedPush(2, await seedSubscription());
+    await seedWhatsapp(2, 0);
+    await seedTelegram(2, 0, await seedTelegramBinding());
+    await setOutboundHold(new Date().toISOString());
+
+    const results = [
+      await dispatchPushQueue(getWorkerRoleSql(), TENANT, {
+        env: PUSH_ENV,
+        resolveProvider: () => ACCEPTING_PUSH
+      }),
+      await dispatchWhatsappQueue(getWorkerRoleSql(), TENANT, {
+        env: WHATSAPP_ENV,
+        resolveProvider: () => ACCEPTING_WHATSAPP
+      }),
+      await dispatchTelegramQueue(getWorkerRoleSql(), TENANT, {
+        env: TELEGRAM_ENV,
+        resolveProvider: () => ACCEPTING_TELEGRAM
+      })
+    ];
+
+    expect(results.map((result) => result.claimed)).toEqual([0, 0, 0]);
+
+    for (const table of [
+      "awcms_push_messages",
+      "awcms_whatsapp_messages",
+      "awcms_telegram_messages"
+    ]) {
+      expect(await countRows(table, "queued")).toBe(2);
+    }
+  });
+
+  const release = (...args: string[]) =>
+    Bun.spawnSync(["bun", "scripts/outbound-release.ts", ...args], {
+      env: {
+        PATH: process.env.PATH ?? "/usr/bin:/bin",
+        HOME: process.env.HOME ?? "/tmp",
+        DATABASE_URL: adminUrlForDatabase(EPHEMERAL_DATABASE_NAME)
+      }
+    });
+
+  test("outbound:release waits for the replay, then cancels what was restored", async () => {
+    if (!workerRoleActivated) return;
+
+    await seedPush(1, await seedSubscription());
+    await seedWhatsapp(1, 0);
+    await seedTelegram(1, 0, await seedTelegramBinding());
+    // A second later than the rows above: `created_at` is finer than `since`.
+    const since = new Date(Date.now() + 1000).toISOString();
+    await seedEmail(1);
+    await admin()`
+      UPDATE awcms_email_messages SET created_at = now() + interval '1 minute'
+    `;
+
+    await setOutboundHold(since);
+    expect(release().exitCode).toBe(1);
+
+    await setOutboundHold(`${since};open=2`);
+    expect(release().stderr.toString()).toContain("left 2 entries open");
+
+    const released = release("--accept-open");
+
+    expect(released.stderr.toString()).toBe("");
+    expect(released.exitCode).toBe(0);
+
+    for (const table of [
+      "awcms_push_messages",
+      "awcms_whatsapp_messages",
+      "awcms_telegram_messages"
+    ]) {
+      expect(await countRows(table, "cancelled")).toBe(1);
+    }
+
+    // Queued after the hold began: kept, and sent once the hold is gone.
+    expect(await countRows("awcms_email_messages", "queued")).toBe(1);
+    expect((await dispatchEmail()).claimed).toBe(1);
+    expect(release().stdout.toString()).toContain("there is no outbound hold");
   });
 });

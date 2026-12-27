@@ -27,6 +27,7 @@ import {
   getRuntimeSql,
   integrationEnabled,
   resetDatabase,
+  setOutboundHold,
   setupIntegrationDatabase,
   teardownIntegrationDatabase
 } from "./harness";
@@ -150,6 +151,21 @@ suite("dispatcher head-of-line selection (Issues #1971, #1968)", () => {
     expect(seen.get("key:a")).toEqual([1, 2, 3]);
     expect(seen.get("key:b")).toEqual([1, 2, 3]);
     expect(await passes(1)).toBe(0);
+  });
+
+  test("an outbound hold leaves every delivery pending (Issue #2437)", async () => {
+    await publish("key:a", 1);
+    await settleOtherConsumers();
+    await setOutboundHold(new Date().toISOString());
+
+    try {
+      expect(await passes(2)).toBe(0);
+      expect(seen.size).toBe(0);
+    } finally {
+      await setOutboundHold(null);
+    }
+
+    expect(await passes(1)).toBe(1);
   });
 
   test("a head that is backing off stalls its own key and no other", async () => {

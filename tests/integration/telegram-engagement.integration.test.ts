@@ -43,6 +43,7 @@ import {
   getRuntimeSql,
   integrationEnabled,
   resetDatabase,
+  setOutboundHold,
   setupIntegrationDatabase,
   teardownIntegrationDatabase
 } from "./harness";
@@ -1197,6 +1198,30 @@ suite("telegram_engagement against PostgreSQL (Issue #1156)", () => {
         code: "CONTACT_NOT_STARTED"
       });
       expect((await dispatch(T1)).sent).toBe(0);
+    });
+
+    test("an outbound hold leaves a queued message unsent (Issue #2437)", async () => {
+      const contactId = await startedContact();
+
+      await inTenant(T1, (tx) =>
+        enqueueMessage(
+          tx,
+          T1,
+          U1,
+          contactId,
+          { kind: "text", purpose: "support", text: "Halo" },
+          ring()
+        )
+      );
+      await setOutboundHold(new Date().toISOString());
+
+      try {
+        expect((await dispatch(T1)).claimed).toBe(0);
+      } finally {
+        await setOutboundHold(null);
+      }
+
+      expect((await dispatch(T1)).sent).toBe(1);
     });
 
     test("a consent revoked AFTER enqueue blocks the row at dispatch", async () => {

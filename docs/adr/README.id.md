@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:323e7bf5bbdfd5a3dc1dfef01afa9dfa16c0b367883281e0cc6a4f7bb06e9bb9 -->
+<!-- i18n-source-hash: sha256:c4eac1ba14b067abe7d31664b423a850b8d61b438a159fc0068635faa87520fc -->
 
 # Architecture Decision Records (ADR)
 
@@ -358,5 +358,6 @@ _Kolom:_ ADR — Judul — Status
 | [0200](0200-each-sync-node-signs-with-its-own-key-and-the-shared-secret-ends-on-a-date-the-operator-sets.id.md) | **`Diterima` — setiap node sinkronisasi menandatangani dengan kuncinya sendiri, dan rahasia bersama berakhir pada tanggal yang ditetapkan operator.** Diputuskan pemilik 2026-12-27; pengerasan ADR-0006, hanya dokumen, belum dibangun. Kunci HMAC acak per node, tampil sekali, dienkripsi dengan ring kuncinya sendiri dan dibaca lewat satu fungsi basis data yang sempit (Ed25519 dan kunci turunan dibandingkan); rotasi yang masa tumpang tindihnya mulai saat kunci baru pertama dipakai; pencabutan satu node; tanda tangan v3 yang mengikat metode, path, id kunci, dan nonce; skema per node yang hanya naik dengan sendirinya; laporan node yang masih di skema lama; node yang ada tetap tersambung selama peralihan. Tujuh slice, migrasi mulai 1120. |
 | [0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md) | **`Diterima` — proyek membaca sendiri hukum yang berlaku, dan catatan penggajian disimpan sampai sepuluh tahun setelah hubungan kerja berakhir.** Keputusan pemilik 2026-12-27; pembacaan proyek sendiri, bukan nasihat hukum. Kode penggajian (#957 sampai #961) boleh dimulai dengan modul mati dan tanpa data nyata; tinjauan ahli hukum opsional; adopsi pengendali tetap. Memuat satu daftar masa retensi, sumber yang dibaca dan tidak dibaca, serta mengamandemen ADR-0128, 0132, 0136, 0138, 0142, 0148, 0153, 0158, 0188, 0189, dan 0197. Jawaban dengan pasalnya: [`legal-basis-and-retention.id.md`](../awcms/legal-basis-and-retention.id.md). |
 | [0202](0202-executed-erasures-are-kept-in-a-ledger-and-listed-beside-the-backups.id.md) | **`Usulan` — penghapusan yang sudah dijalankan dicatat dan didaftar di samping cadangan.** `sql/1180` mencatat tiap penghapusan dengan id dan waktu; ekspor tiap jam menulis daftar yang harus diulang setelah pemulihan. Perintah putar ulang belum dibuat (#2404). |
+| [0204](0204-outbound-messages-of-a-restored-database-are-held-by-a-database-setting.id.md) | **`Usulan` — pesan keluar dari basis data hasil pemulihan ditahan oleh setelan basis data.** Issue #2437. |
 
 ADR spesifik skop fondasi ERP & integrasi bisnis ditambahkan mulai nomor berikutnya seiring keputusan diambil.

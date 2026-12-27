@@ -49,6 +49,7 @@ import {
   getWorkerRoleSql,
   integrationEnabled,
   resetDatabase,
+  setOutboundHold,
   setupIntegrationDatabase,
   teardownIntegrationDatabase,
   workerRoleActivated
@@ -745,6 +746,22 @@ suite("social_publishing against PostgreSQL", () => {
 
       expect(run).toMatchObject({ claimed: 1, published: 1 });
       expect(fb.calls).toHaveLength(1);
+    });
+
+    test("an outbound hold leaves a due job unclaimed (Issue #2437)", async () => {
+      const account = await seedAccount(TENANT_A, { provider: "facebook" });
+
+      await enqueue(TENANT_A, enqueueInput([account.id]));
+      await setOutboundHold(new Date().toISOString());
+
+      try {
+        expect((await dispatch(TENANT_A)).claimed).toBe(0);
+        expect(fb.calls).toHaveLength(0);
+      } finally {
+        await setOutboundHold(null);
+      }
+
+      expect((await dispatch(TENANT_A)).claimed).toBe(1);
     });
 
     test("a cancelled publication is never claimed and a cancelled approval cannot be revived", async () => {

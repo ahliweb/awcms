@@ -67,6 +67,7 @@
     "telegram:chat:rekey": "bun scripts/telegram-chat-rekey.ts",
     "crm-leads:contacts:rekey": "bun scripts/crm-leads-contacts-rekey.ts",
     "hr-commission:intents:post": "bun scripts/hr-commission-intents-post.ts",
+    "outbound:release": "bun scripts/outbound-release.ts",
     "push:dispatch": "bun scripts/push-dispatch.ts",
     "push:queue:purge": "bun scripts/push-queue-purge.ts",
     "push:vapid:generate": "bun scripts/push-vapid-generate.ts",

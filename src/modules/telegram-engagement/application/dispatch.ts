@@ -40,6 +40,7 @@
  */
 import type { KeyRing } from "../../../lib/security/field-encryption";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
+import { readOutboundHold } from "../../../lib/database/outbound-hold";
 import { log } from "../../../lib/logging/logger";
 import { decryptChatId, decryptMessageText } from "../domain/contact-crypto";
 import { evaluateEligibility } from "../domain/eligibility";
@@ -314,8 +315,10 @@ async function runConnector(
   const claimed = await withTenantOrThrow(
     sql,
     tenantId,
-    async (tx) =>
-      (await tx`
+    async (tx) => {
+      if ((await readOutboundHold(tx)).held) return [];
+
+      return (await tx`
         UPDATE awcms_telegram_engagement_endpoints e
         SET connector_lease_until = now() + make_interval(secs => ${CONNECTOR_LEASE_SECONDS}),
             connector_attempts = e.connector_attempts + 1, updated_at = now()
@@ -330,7 +333,8 @@ async function runConnector(
         ) AND e.tenant_id = ${tenantId}
         RETURNING e.id, e.account_id, e.secret_id, e.provider_action, e.state,
                   e.connector_attempts
-      `) as ClaimedEndpoint[],
+      `) as ClaimedEndpoint[];
+    },
     { workClass: "background_sync" }
   );
 
@@ -996,8 +1000,10 @@ async function dispatchMessages(
   const claimed = await withTenantOrThrow(
     sql,
     tenantId,
-    async (tx) =>
-      (await tx`
+    async (tx) => {
+      if ((await readOutboundHold(tx)).held) return [];
+
+      return (await tx`
         UPDATE awcms_telegram_engagement_messages m
         SET status = 'sending', attempts = m.attempts + 1,
             lease_until = ${new Date(now.getTime() + MESSAGE_LEASE_SECONDS * 1000)},
@@ -1013,7 +1019,8 @@ async function dispatchMessages(
         RETURNING m.id, m.account_id, m.contact_id, m.purpose, m.kind,
                   m.prompt_purpose, m.prompt_notice_version, m.attempts,
                   m.lease_token
-      `) as ClaimedMessage[],
+      `) as ClaimedMessage[];
+    },
     { workClass: "background_sync" }
   );
 
@@ -1277,4 +1284,27 @@ export async function dispatchTelegramEngagement(
   );
 
   return result;
+}
+
+/**
+ * For `outbound:release` after a restore (Issue #2437): what the restored
+ * database still has queued is cancelled, never sent.
+ */
+export async function cancelEngagementQueuedBefore(
+  tx: Bun.SQL,
+  tenantId: string,
+  before: Date
+): Promise<number> {
+  const rows = (await tx`
+    UPDATE awcms_telegram_engagement_messages
+    SET status = 'cancelled', failure_code = 'RESTORE_HOLD', text_ciphertext = NULL,
+        finalized_at = now(), lease_until = NULL, lease_token = NULL,
+        updated_at = now()
+    WHERE tenant_id = ${tenantId}
+      AND status IN ('queued', 'sending')
+      AND created_at < ${before}
+    RETURNING id
+  `) as { id: string }[];
+
+  return rows.length;
 }

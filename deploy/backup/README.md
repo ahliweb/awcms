@@ -226,6 +226,30 @@ variables as the backup (`deploy/cron/awcms.crontab`):
   (`docs/awcms/restore-drill.md`, section 5, step 7). No command replays the list
   yet (#2404).
 
+## The hold on outbound messages
+
+`restore-postgres.sh --target` first sets the database setting
+`awcms.outbound_hold`, so that the dispatch jobs send nothing the restored
+database had queued; only a password reset queued after the restore began leaves.
+Lift it with `bun run outbound:release` (database owner) after
+`erasures:replay --apply` (ADR-0204).
+
+The role must own the database. Where it is not a superuser, a superuser runs
+once, in quiet times (`security:readiness` warns):
+
+```sql
+GRANT SET ON PARAMETER awcms.outbound_hold TO <database owner>;
+```
+
+Where nobody can, `--without-outbound-hold` restores without it: keep every
+dispatch job stopped by hand until the replay and the release are done, and write
+that in the drill log. After a physical restore or a manual `pg_restore`, set the
+hold by hand before any job starts:
+
+```sql
+ALTER DATABASE <database> SET awcms.outbound_hold = '<now, as 2026-01-31T12:00:00Z>';
+```
+
 ## RPO/RTO and retention as configurable policy, not one organization's numbers
 
 This repo ships no hard-coded RPO/RTO target or retention policy — those are

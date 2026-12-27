@@ -1,0 +1,67 @@
+🇬🇧 English (source) · 🇮🇩 [Bahasa Indonesia](0204-outbound-messages-of-a-restored-database-are-held-by-a-database-setting.id.md)
+
+# ADR-0204 — Outbound messages of a restored database are held by a database setting
+
+- **Status:** Proposed
+- **Date:** 2026-12-28
+- **Decision maker:** not yet accepted. The owner answered on 28 December 2026 that messages queued in the restored backup are cancelled; the mechanism follows the plan on issue #2437.
+- **Related:** Issue #2437; [ADR-0202](0202-executed-erasures-are-kept-in-a-ledger-and-listed-beside-the-backups.md), [`restore-drill.md`](../awcms/restore-drill.md).
+
+## Context
+
+A restored database still holds messages that were queued when the backup was
+made, and accounts and consent as they were then. A dispatch job that starts
+against it sends them before the erasures are repeated.
+
+## Facts measured
+
+On PostgreSQL 18.7 and 17.12 (throwaway containers, 28 December 2026):
+
+1. A database setting survives `pg_restore --clean --if-exists` into the same
+   database, follows a rename, and a dump taken while it was set does not carry
+   it into another database (restore without `--create`).
+2. A session opened before the setting, so also a pooled server connection,
+   does not see it with `current_setting`, and a session can override it there.
+   `pg_db_role_setting` shows the new value at once and cannot be overridden.
+3. A database owner that is not a superuser may not set it ("permission denied
+   to set parameter") until a superuser runs
+   `GRANT SET ON PARAMETER awcms.outbound_hold TO <owner>`. A role that does not
+   own the database may not set it at all.
+
+## Decision
+
+1. The switch is the database setting `awcms.outbound_hold`, holding the UTC time
+   the restore began. No table and no migration: a table is overwritten by the
+   restore it has to guard.
+2. `restore-postgres.sh --target` sets it before `pg_restore`. Where the role may
+   not, it refuses before any change and prints the grant.
+   `--without-outbound-hold` restores without it and says so; it is never the
+   default. `security:readiness` warns beforehand.
+3. Every job that sends reads it from the catalog inside its claim transaction:
+   email, push, WhatsApp, Telegram (both modules), social publishing and both
+   domain event dispatchers. A read that fails, or a value that is not a time,
+   holds everything. A new dispatch job fails a test until it is listed.
+4. The only message that leaves under the hold is a password reset queued after
+   it began.
+5. `bun run outbound:release` (database owner) refuses until
+   `erasures:replay --apply` has completed, and while the replay left entries
+   open unless `--accept-open` is given. It cancels what was queued before the
+   hold began, skips the pending deliveries of the consumers that queue mail,
+   records an audit event per tenant, and removes the setting last.
+
+## Alternatives
+
+- `COMMENT ON DATABASE`: needs no grant, but puts a control in free text that an
+  operator may overwrite.
+- A table in a schema left out of the dump: needs a migration, and does not exist
+  in an empty database before the restore.
+
+## Consequences
+
+- A deployment without a superuser needs the grant once, or restores without the
+  hold and keeps the dispatch jobs stopped by hand.
+- A physical restore (snapshot, point in time) or a manual `pg_restore` does not
+  set the hold; the runbook sets it by hand.
+- It is an operating safeguard, not a security boundary: the database owner can
+  remove it.
+- One small catalog read per claim.

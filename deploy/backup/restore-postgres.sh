@@ -89,7 +89,7 @@ info() {
 usage() {
   cat <<'USAGE'
 Usage: restore-postgres.sh <dump-file> [--target=<dbname>] [--yes] [--keep]
-                           [--erasure-list=<file>]
+                           [--erasure-list=<file>] [--without-outbound-hold]
 
   <dump-file>     A plain --format=custom dump, OR an age-encrypted
                   <name>.dump.age with its <name>.dump.age.manifest.json next
@@ -110,6 +110,11 @@ Usage: restore-postgres.sh <dump-file> [--target=<dbname>] [--yes] [--keep]
                   it is overwritten (export-erasures.sh). When that export
                   fails, the restore stops unless this names a list that was
                   exported earlier.
+  --without-outbound-hold
+                  With --target: restore although this role may not set the
+                  outbound hold (awcms.outbound_hold). Without the hold, keep
+                  every dispatch job stopped by hand until erasures:replay and
+                  outbound:release are done, and write that in the drill log.
   --keep          Drill only: leave the scratch database in place for
                   inspection instead of dropping it.
 USAGE
@@ -394,8 +399,36 @@ export_erasures_before_overwrite() {
   info "WARNING: going on with ${erasure_list}. Erasures made after it was written are not listed."
 }
 
+# The outbound hold (Issue #2437) keeps the dispatch jobs from sending what the
+# restored database still has queued. It is a database setting, not part of a
+# dump, and only a superuser, or the database owner after
+# `GRANT SET ON PARAMETER`, may write it.
+require_outbound_hold_permission() {
+  local target="$1"
+  local allowed role
+
+  allowed="$(scalar_in "$target" "SELECT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) OR (pg_has_role(current_user, datdba, 'USAGE') AND has_parameter_privilege('awcms.outbound_hold', 'SET')) FROM pg_database WHERE datname = current_database()")" ||
+    die "could not check whether the outbound hold can be set on '${target}'. Nothing was changed."
+
+  [ "$allowed" != "t" ] || return 0
+
+  role="$(scalar_in "$target" "SELECT quote_ident(current_user)")" || role="<role>"
+  die "this role may not set the outbound hold on '${target}'. Nothing was changed. It must own the database, and a superuser must run once: GRANT SET ON PARAMETER awcms.outbound_hold TO ${role}; Where nobody can, --without-outbound-hold restores without it."
+}
+
+set_outbound_hold() {
+  local target="$1"
+  local since
+
+  since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  admin_sql "ALTER DATABASE \"${target//\"/\"\"}\" SET awcms.outbound_hold = '${since}'" ||
+    die "the outbound hold could not be set on '${target}'. The database was not restored."
+  info "outbound hold set on '${target}' from ${since}: dispatch jobs send only password resets queued after it. Lift it with 'bun run outbound:release' after erasures:replay."
+}
+
 main() {
   local dump_path=""
+  local without_hold=""
   local target=""
   local assume_yes=""
   local keep_scratch=""
@@ -424,6 +457,7 @@ main() {
         [ -f "$erasure_list" ] || die "erasure list not found: $erasure_list"
         ;;
       --yes) assume_yes="1" ;;
+      --without-outbound-hold) without_hold="1" ;;
       --keep) keep_scratch="1" ;;
       -*) die "unknown option: $arg" ;;
       *)
@@ -436,6 +470,8 @@ main() {
   [ -n "$dump_path" ] || die "no dump file given. See --help."
   [ -z "$erasure_list" ] || [ -n "$target" ] ||
     die "--erasure-list is only for a restore with --target."
+  [ -z "$without_hold" ] || [ -n "$target" ] ||
+    die "--without-outbound-hold is only for a restore with --target."
   [ -f "$dump_path" ] || die "dump file not found: $dump_path"
 
   case "$dump_path" in
@@ -504,6 +540,8 @@ main() {
   [ "$target" != "$SOURCE_DATABASE" ] ||
     die "--target='${target}' is the database named in DATABASE_URL. Connect through a different maintenance database (e.g. 'postgres') if you really mean to overwrite it — this guard exists so a typo cannot overwrite the database you happened to connect through."
 
+  [ -n "$without_hold" ] || require_outbound_hold_permission "$target"
+
   if [ -z "$assume_yes" ]; then
     if [ ! -t 0 ]; then
       die "--target requires either an interactive terminal for confirmation or an explicit --yes. Refusing to overwrite '${target}' unattended."
@@ -518,6 +556,12 @@ main() {
   # first (Issue #2404).
   export_erasures_before_overwrite "$target" "$erasure_list"
   info "before serving anybody: stop the scheduled export-erasures.sh, then repeat the erasures of the list named above (or, without one, of the newest list written BEFORE this restore). The ledger now holds only what the backup held."
+
+  if [ -z "$without_hold" ]; then
+    set_outbound_hold "$target"
+  else
+    info "WARNING: restoring WITHOUT the outbound hold. Keep every dispatch job stopped by hand until erasures:replay and outbound:release are done, and write this in the drill log."
+  fi
 
   info "restoring into '${target}' with --clean --if-exists"
   pg_restore --dbname="$target" --no-password --clean --if-exists "$dump_path" ||

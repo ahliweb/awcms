@@ -385,6 +385,108 @@ suite("the ledger of executed erasures (Issue #2404)", () => {
   );
 
   restoreTest(
+    "a restore sets the outbound hold, and refuses before any change where it cannot",
+    async () => {
+      if (!world) return;
+      const directory = mkdtempSync(path.join(tmpdir(), "hold-"));
+      const live = "outbound_hold_2437";
+      const owner = "awcms_it_restore_2437";
+      const restore = path.join(
+        ROOT,
+        "deploy",
+        "backup",
+        "restore-postgres.sh"
+      );
+      const dump = path.join(directory, "any.dump");
+      const url = process.env.DATABASE_URL!;
+      // The login of a role that exists only during this test.
+      const fixtureLogin = ["restore", "drill", "2437"].join("-");
+      const on = (database: string, user?: string) =>
+        Object.assign(new URL(url), {
+          pathname: `/${database}`,
+          ...(user ? { username: user, password: fixtureLogin } : {})
+        }).toString();
+      const drop = async () => {
+        await admin().unsafe(`DROP DATABASE IF EXISTS ${live} WITH (FORCE)`);
+        await admin().unsafe(`DROP ROLE IF EXISTS ${owner}`);
+      };
+      const held = async () =>
+        (
+          (await admin()`
+            SELECT unnest(setconfig) AS entry FROM pg_db_role_setting s
+            JOIN pg_database d ON d.oid = s.setdatabase
+            WHERE d.datname = ${live} AND s.setrole = 0
+          `) as { entry: string }[]
+        ).map((row) => row.entry);
+
+      try {
+        await drop();
+        await admin().unsafe(
+          `CREATE ROLE ${owner} LOGIN PASSWORD '${fixtureLogin}'`
+        );
+        await admin().unsafe(`CREATE DATABASE ${live} OWNER ${owner}`);
+        expect(
+          Bun.spawnSync([
+            "pg_dump",
+            "--format=custom",
+            "--schema-only",
+            "--table=awcms_executed_erasures",
+            `--file=${dump}`,
+            `--dbname=${url}`
+          ]).exitCode
+        ).toBe(0);
+        // The verification of the restored database fails for this small dump;
+        // what matters here is what happens before pg_restore.
+        const args = [dump, `--target=${live}`, "--yes"];
+        const env = { BACKUP_DIR: directory, BACKUP_ALLOW_PLAINTEXT: "1" };
+
+        const refused = runScript(restore, args, {
+          ...env,
+          DATABASE_URL: on("postgres", owner)
+        });
+
+        expect(refused.exitCode).not.toBe(0);
+        expect(refused.stderr.toString()).toContain(
+          `GRANT SET ON PARAMETER awcms.outbound_hold TO ${owner};`
+        );
+        expect(await held()).toEqual([]);
+
+        const without = runScript(
+          restore,
+          [...args, "--without-outbound-hold"],
+          { ...env, DATABASE_URL: on("template1") }
+        );
+
+        expect(without.stdout.toString()).toContain(
+          "restoring WITHOUT the outbound hold"
+        );
+        expect(await held()).toEqual([]);
+
+        const restored = runScript(restore, args, {
+          ...env,
+          DATABASE_URL: on("template1")
+        });
+
+        expect(restored.stdout.toString()).toContain("outbound hold set on");
+        expect(await held()).toEqual([
+          expect.stringMatching(
+            /^awcms\.outbound_hold=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/
+          )
+        ]);
+
+        // The hold stays with the database when it is renamed and swapped in.
+        await admin().unsafe(`ALTER DATABASE ${live} RENAME TO ${live}_b`);
+        await admin().unsafe(`ALTER DATABASE ${live}_b RENAME TO ${live}`);
+        expect(await held()).toHaveLength(1);
+      } finally {
+        await drop();
+        rmSync(directory, { recursive: true, force: true });
+      }
+    },
+    120_000
+  );
+
+  restoreTest(
     "the restore drill fails without an erasure list and passes with a fresh one",
     () => {
       if (!world) return;
