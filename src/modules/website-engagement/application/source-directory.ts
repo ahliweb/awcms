@@ -284,8 +284,16 @@ export type UpdateSourceResult =
   | { outcome: "updated"; source: SourceView }
   | { outcome: "not_found" }
   | { outcome: "revoked" }
-  | { outcome: "domain_not_found" };
+  | { outcome: "domain_not_found" }
+  | { outcome: "copy_version_unchanged" };
 
+/**
+ * A change between `consent` and `notice` needs a new copy version (Issue
+ * #2379). A page that was open before the change still sends the old version,
+ * so it is refused. Without this, a page that showed a notice and still sends
+ * `respond_to_inquiry` would be stored as a consent after the change to
+ * `consent`.
+ */
 export async function updateSource(
   tx: Sql,
   tenantId: string,
@@ -293,11 +301,28 @@ export async function updateSource(
   sourceId: string,
   patch: UpdateSourceInput
 ): Promise<UpdateSourceResult> {
+  // Locked first, so the mode and the version are compared with what is stored
+  // and not with a value that another change is about to replace.
+  await tx`
+    SELECT 1 FROM awcms_engagement_sources
+    WHERE tenant_id = ${tenantId} AND id = ${sourceId}
+    FOR UPDATE
+  `;
+
   const current = await fetchSource(tx, tenantId, sourceId);
 
   if (!current) return { outcome: "not_found" };
 
   if (current.status === "revoked") return { outcome: "revoked" };
+
+  if (
+    patch.consentMode !== undefined &&
+    patch.consentMode !== current.consentMode &&
+    (patch.consentCopyVersion ?? current.consentCopyVersion) ===
+      current.consentCopyVersion
+  ) {
+    return { outcome: "copy_version_unchanged" };
+  }
 
   if (patch.domainIds !== undefined) {
     if (!(await domainsAreLive(tx, tenantId, patch.domainIds))) {

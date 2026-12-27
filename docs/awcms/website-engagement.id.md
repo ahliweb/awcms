@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](website-engagement.md)
 
-<!-- i18n-source-hash: sha256:5d60eb2d3e6e514f0455e96efba8bd9e29b981907720b0dddedbc7e8d8644abd -->
+<!-- i18n-source-hash: sha256:317efba7e7a32ac96d0964190dc084c2d8c1882c97256d672bc20c020418ab65 -->
 
 # Website engagement — intake lead dan kontak (Issue #1153, ADR-0155)
 
@@ -63,7 +63,7 @@ Token yang tak bisa di-parse, tenant atau source tak dikenal, secret salah, sour
 
 ## Persetujuan, opt-out, dan minimisasi (UU PDP)
 
-- `contact`/`lead` yang disimpan butuh `respond_to_inquiry` **dan** `copyVersion` yang sama dengan versi source saat ini; `marketing_follow_up` adalah tujuan terpisah, tidak pernah tersirat. `interaction` tidak membawa detail kontak dan tidak ada persetujuan. Database menolak kombinasi lain (`awcms_engagement_submissions_shape_check`).
+- `contact`/`lead` yang disimpan butuh `copyVersion` yang sama dengan versi source saat ini **dan**, kecuali source-nya menampilkan pemberitahuan (di bawah), `respond_to_inquiry`; `marketing_follow_up` adalah tujuan terpisah, tidak pernah tersirat. `interaction` tidak membawa detail kontak dan tidak ada persetujuan. Database menolak kombinasi lain (`awcms_engagement_submissions_shape_check`).
 - **Penarikan** adalah tindakan terkontrol-audit oleh pengendali (`submissions.withdraw`): menandai, **menghapus** (blob kontak terenkripsi, hash berkunci, dan nilai tersamar di-NULL-kan dalam pernyataan yang sama dan tidak pernah dapat ditulis kembali; hanya bukti persetujuan dan atribusi yang tersisa; **M3**), satu event `submission.withdrawn` (idempoten saat konkuren), dan reveal ditolak sesudahnya. Kanal milik pengunjung sendiri adalah issue hak subjek data berikutnya (ADR-0094) dan merupakan keterbatasan tercatat.
 - **Penarikan tanpa orang** (Issue #2340, adendum ADR-0155 tanggal 26 Desember 2026): modul lain boleh menarik SATU kiriman menurut id lewat port `website_submission`, dengan alasan `consent_not_confirmed` atau `erasure_request_executed`. Penghapusan dan event-nya sama; baris audit menyebut modulnya. Legal hold menang (`held`). Ketidaksamaan yang diketahui: penarikan oleh orang tidak menanyakan legal hold (Issue #2355).
 - **Pencarian menurut kontak** (port yang sama): id kiriman yang memuat salah satu dari paling banyak sepuluh alamat atau nomor. Yang dibandingkan hash berkunci; tidak ada yang didekripsi. Pemanggil memberikan setiap bentuk tulisan sebuah nomor. `found_incomplete` berarti mungkin masih ada yang lain; hanya `found` dengan daftar kosong yang berarti tidak ada. Baris audit memuat jumlah, tidak pernah nilai atau id.
@@ -81,8 +81,10 @@ Token yang tak bisa di-parse, tenant atau source tak dikenal, secret salah, sour
 | `notice`           | `copyVersion` yang berlaku, yaitu versi pemberitahuan | mode `notice`, versinya, dan `marketing_follow_up` dengan `consentAt` bila dicentang |
 
 - `respond_to_inquiry` tidak pernah disimpan untuk kiriman `notice`, juga bila formulirnya masih mengirimnya. Database menolaknya.
+- Perubahan mode butuh `consentCopyVersion` baru di permintaan yang sama, di kedua arah (`422 CONSENT_COPY_VERSION_UNCHANGED`). Pasang juga versi baru itu di situs webnya: sebelum itu formulirnya mendapat `409 CONSENT_COPY_MISMATCH`. Jangan memakai lagi label versi yang lama.
+- **Perbarui konsumen lebih dulu.** Event contact atau lead dari source `notice` bisa membawa `purposes: []` dan `consentAt: null`. Konsumen `submission.received` yang dibuat sebelum `consent.mode` harus diperbarui sebelum tenant-nya mengubah sebuah source ke `notice`.
 - Kiriman menyimpan salinan modenya sendiri. Perubahan source diaudit pada tingkat warning dan tidak menyentuh catatan lama.
-- Aturan intake lead di `crm_leads` yang dasar hukumnya `consent` tidak membuat lead dari kiriman `notice`. Beri aturan itu dasar yang berlaku sebelum mengubah source yang memasoknya.
+- Aturan intake lead di `crm_leads` yang dasar hukumnya `consent` tidak membuat lead dari kiriman `notice`. Peringatannya dicatat di log dan di log audit. Beri aturan itu dasar yang berlaku sebelum mengubah source yang memasoknya: membetulkan aturannya kemudian tidak mengembalikan kiriman itu sebagai lead.
 - Mode tidak menyatakan dasar hukum. Itu keputusan pengendali.
 
 ## Sambungan keluar: event CRM

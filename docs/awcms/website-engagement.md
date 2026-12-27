@@ -61,7 +61,7 @@ An unparseable token, an unknown tenant or source, a wrong secret, a paused or r
 
 ## Consent, opt-out and minimisation (UU PDP)
 
-- A stored `contact`/`lead` requires `respond_to_inquiry` **and** a `copyVersion` equal to the source's current one; `marketing_follow_up` is a separate purpose, never implied. An `interaction` carries no contact details and no consent. The database refuses the other combinations (`awcms_engagement_submissions_shape_check`).
+- A stored `contact`/`lead` requires a `copyVersion` equal to the source's current one **and**, unless the source shows a notice (below), `respond_to_inquiry`; `marketing_follow_up` is a separate purpose, never implied. An `interaction` carries no contact details and no consent. The database refuses the other combinations (`awcms_engagement_submissions_shape_check`).
 - **Withdrawal** is the controller's audited act (`submissions.withdraw`): mark, **erase** (the encrypted contact blob, the keyed hashes and the masked projections are set to NULL in the same statement and can never be written back; only the consent evidence and the attribution remain; **M3**), one `submission.withdrawn` event (idempotent under concurrency), reveal refused thereafter. The visitor's own channel is a later subject-rights issue (ADR-0094) and is a recorded limitation.
 - **Withdrawal without a person** (Issue #2340, ADR-0155 addendum of 26 December 2026): another module may withdraw ONE submission by id through the port `website_submission`, for `consent_not_confirmed` or `erasure_request_executed`. The same erasure and the same event; the audit row names the module. A legal hold wins (`held`). Known asymmetry: a person's withdrawal does not ask for a legal hold (Issue #2355).
 - **Finding by contact** (same port): the ids of the submissions that carry one of up to ten addresses or numbers. It compares keyed hashes and decrypts nothing. The caller passes every written form of a number. `found_incomplete` means there may be more; only `found` with an empty list means none. The audit row holds numbers, never a value or an id.
@@ -79,8 +79,10 @@ An unparseable token, an unknown tenant or source, a wrong secret, a paused or r
 | `notice`            | the current `copyVersion`, which is the version of the notice | mode `notice`, the version, and `marketing_follow_up` with `consentAt` if it was ticked |
 
 - `respond_to_inquiry` is never stored for a `notice` submission, also when the form still sends it. The database refuses it.
+- A change of the mode needs a new `consentCopyVersion` in the same request, in both directions (`422 CONSENT_COPY_VERSION_UNCHANGED`). Put the new version on the website too: until then its forms get `409 CONSENT_COPY_MISMATCH`. Never use an old version label again.
+- **Update your consumers first.** A contact or lead event of a `notice` source can carry `purposes: []` and `consentAt: null`. A consumer of `submission.received` that predates `consent.mode` must be updated before its tenant switches a source to `notice`.
 - The submission keeps its own copy of the mode. A change of the source is audited at warning and does not touch older records.
-- A lead intake rule of `crm_leads` whose legal basis is `consent` makes no lead from a `notice` submission. Give that rule the basis that applies before you switch a source that feeds it.
+- A lead intake rule of `crm_leads` whose legal basis is `consent` makes no lead from a `notice` submission. It writes a warning to the log and to the audit log. Give that rule the basis that applies before you switch a source that feeds it: correcting the rule later does not bring those submissions back as leads.
 - The mode does not state a legal basis. That is the controller's decision.
 
 ## The outward seam: the CRM event

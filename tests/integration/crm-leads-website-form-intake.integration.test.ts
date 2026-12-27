@@ -714,11 +714,18 @@ suite("crm_leads website-form intake (Issue #1674, sql/720)", () => {
       expect(entry).toMatchObject({
         severity: "warning",
         resource_type: "crm_leads_intake_rule",
-        resource_id: SOURCE
+        resource_id: null,
+        attributes: { sourceRef: SOURCE }
       });
       expect(
         Object.keys(entry.attributes as Record<string, unknown>).sort()
-      ).toEqual(["kind", "sourceEventId", "sourceKind", "submissionId"]);
+      ).toEqual([
+        "kind",
+        "sourceEventId",
+        "sourceKind",
+        "sourceRef",
+        "submissionId"
+      ]);
     }
 
     // The same rule still takes a submission that was a consent.

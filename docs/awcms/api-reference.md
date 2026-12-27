@@ -17014,7 +17014,7 @@ Requires `website_engagement.sources.read`. An id in another tenant answers exac
 - **operationId**: `updateWebsiteEngagementSource`
 - **Security**: bearerAuth + tenantHeader
 
-Requires `website_engagement.sources.manage` and a signed-in person. Rename, pause or resume, change `consentMode`, the consent copy version, the challenge mode, the accepted kinds or the host list. Audited at warning (the changed field NAMES, never values, plus the old and new `challengeMode` or `consentMode` when it is sent). Setting `challengeMode` to `none` REQUIRES an `Idempotency-Key` (`400 IDEMPOTENCY_REQUIRED` without it). Revocation is its own operation, and a revoked source cannot be changed (`409 SOURCE_REVOKED`).
+Requires `website_engagement.sources.manage` and a signed-in person. Rename, pause or resume, change `consentMode`, the consent copy version, the challenge mode, the accepted kinds or the host list. A change of `consentMode` must also change `consentCopyVersion` (`422 CONSENT_COPY_VERSION_UNCHANGED` otherwise), so a form that is still open is refused instead of being stored under the new mode. Audited at warning (the changed field NAMES, never values, plus the old and new `challengeMode` or `consentMode` when it is sent). Setting `challengeMode` to `none` REQUIRES an `Idempotency-Key` (`400 IDEMPOTENCY_REQUIRED` without it). Revocation is its own operation, and a revoked source cannot be changed (`409 SOURCE_REVOKED`).
 
 **Parameters**
 
@@ -17044,7 +17044,7 @@ Requires `website_engagement.sources.manage` and a signed-in person. Rename, pau
 | 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
 | 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
 | 409    | `SOURCE_REVOKED`.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 422    | `DOMAIN_NOT_FOUND`.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 422    | `DOMAIN_NOT_FOUND` or `CONSENT_COPY_VERSION_UNCHANGED`.                                                        | [`ApiError`](#standard-error-envelope) |
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/website-engagement/sources/{id}` — Delete (soft) a website source
@@ -26639,15 +26639,15 @@ Contract v1, a CLOSED field set: an unknown key is a `400`, never stored and nev
 
 ### Schema: WebsiteEngagementUpdateSource
 
-| Field                | Type                                            | Required | Nullable | Description                                                             |
-| -------------------- | ----------------------------------------------- | -------- | -------- | ----------------------------------------------------------------------- |
-| `name`               | string                                          | no       | no       |                                                                         |
-| `consentCopyVersion` | string                                          | no       | no       |                                                                         |
-| `consentMode`        | enum(`consent`, `notice`)                       | no       | no       | Applies to new submissions. Older ones keep the mode they came in with. |
-| `challengeMode`      | enum(`turnstile`, `none`)                       | no       | no       |                                                                         |
-| `acceptedKinds`      | array of enum(`contact`, `lead`, `interaction`) | no       | no       |                                                                         |
-| `status`             | enum(`active`, `paused`)                        | no       | no       |                                                                         |
-| `domainIds`          | array of string (uuid)                          | no       | no       |                                                                         |
+| Field                | Type                                            | Required | Nullable | Description                                                                                                        |
+| -------------------- | ----------------------------------------------- | -------- | -------- | ------------------------------------------------------------------------------------------------------------------ |
+| `name`               | string                                          | no       | no       |                                                                                                                    |
+| `consentCopyVersion` | string                                          | no       | no       |                                                                                                                    |
+| `consentMode`        | enum(`consent`, `notice`)                       | no       | no       | Applies to new submissions. Older ones keep the mode they came in with. A change needs a new `consentCopyVersion`. |
+| `challengeMode`      | enum(`turnstile`, `none`)                       | no       | no       |                                                                                                                    |
+| `acceptedKinds`      | array of enum(`contact`, `lead`, `interaction`) | no       | no       |                                                                                                                    |
+| `status`             | enum(`active`, `paused`)                        | no       | no       |                                                                                                                    |
+| `domainIds`          | array of string (uuid)                          | no       | no       |                                                                                                                    |
 
 **Example**
 

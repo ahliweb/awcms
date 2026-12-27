@@ -15,8 +15,10 @@
  * retried: a retry cannot repair it. A skip (no rule, a disabled rule, a kind
  * the rule does not name, the tenant switch off, a withdrawn or unknown
  * submission) is the DESIGNED answer and writes nothing. So is a rule that states
- * `consent` for a submission that only saw a notice (Issue #2379), which is also
- * logged at warning. A database failure is thrown, so the delivery is retried and then dead-lettered, never swallowed.
+ * `consent` for a submission that only saw a notice (Issue #2379); that one is also
+ * logged and audited at warning, because it is final and only a person can settle
+ * it. A database failure is thrown, so the delivery is retried and then
+ * dead-lettered, never swallowed.
  *
  * No identifier is read or written: the event carries none and the lead is born
  * without a name or a contact point (staff reveal the submission through
@@ -127,6 +129,23 @@ export async function handleWebsiteSubmissionReceived(
       moduleKey: CRM_LEADS_MODULE_KEY,
       eventId: event.id,
       sourceId: s.sourceId
+    });
+    await recordAuditEvent(tx, {
+      tenantId,
+      moduleKey: CRM_LEADS_MODULE_KEY,
+      action: "crm_leads.website_intake.notice_is_not_consent",
+      resourceType: "crm_leads_intake_rule",
+      severity: "warning",
+      message:
+        "No lead: the intake rule states consent and the website showed a notice.",
+      attributes: {
+        sourceKind: "website_form",
+        sourceRef: s.sourceId,
+        submissionId: s.submissionId,
+        kind: s.kind,
+        sourceEventId: event.id
+      },
+      ...(event.correlationId ? { correlationId: event.correlationId } : {})
     });
   }
 

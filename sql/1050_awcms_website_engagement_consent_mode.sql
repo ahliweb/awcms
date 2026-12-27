@@ -33,10 +33,19 @@
 --
 -- The same function with one more column that never changes.
 --
+-- ## 5. Locks
+--
+-- The two CHECKs on the submissions are added NOT VALID, so this file does not
+-- scan the table under its ACCESS EXCLUSIVE lock. They check every new and changed
+-- row at once. `sql/1052` validates the rows that exist, under a lock that lets
+-- reads and writes go on.
+--
 -- ## Rollback
 --
--- Set every source back to `consent`. A later migration may then restore the old
--- CHECK once no `notice` row is left.
+-- Set every source back to `consent`, each with a new copy version, which the
+-- website must show too: a page that was open before still sends the old version
+-- and is refused. A later migration may then restore the old CHECK once no
+-- `notice` row is left.
 
 ALTER TABLE awcms_engagement_sources
   ADD COLUMN IF NOT EXISTS consent_mode text NOT NULL DEFAULT 'consent';
@@ -50,7 +59,8 @@ ALTER TABLE awcms_engagement_submissions
 
 ALTER TABLE awcms_engagement_submissions
   ADD CONSTRAINT awcms_engagement_submissions_consent_mode_check
-    CHECK (consent_mode IS NULL OR consent_mode IN ('consent', 'notice'));
+    CHECK (consent_mode IS NULL OR consent_mode IN ('consent', 'notice'))
+    NOT VALID;
 
 ALTER TABLE awcms_engagement_submissions
   DROP CONSTRAINT IF EXISTS awcms_engagement_submissions_shape_check;
@@ -90,7 +100,7 @@ ALTER TABLE awcms_engagement_submissions
             AND contact_encrypted IS NULL
             AND email_hash IS NULL AND phone_hash IS NULL
             AND email_masked IS NULL AND phone_masked IS NULL)))
-    );
+    ) NOT VALID;
 
 CREATE OR REPLACE FUNCTION awcms_engagement_submissions_evidence_guard()
 RETURNS trigger

@@ -8,7 +8,7 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 446   |
+| Migrations                          | 447   |
 | `awcms_*` tables                    | 302   |
 | Tables with `FORCE` RLS             | 280   |
 | RLS-free tables (global, by design) | 22    |
@@ -511,6 +511,7 @@
 | 444 | `sql/1040_awcms_tenant_domains_verified_hostname_unique.sql`           |
 | 445 | `sql/1050_awcms_website_engagement_consent_mode.sql`                   |
 | 446 | `sql/1051_awcms_crm_lead_intake_notice_is_not_consent.sql`             |
+| 447 | `sql/1052_awcms_website_engagement_consent_mode_validate.sql`          |
 
 ### Tables & Row-Level Security
 

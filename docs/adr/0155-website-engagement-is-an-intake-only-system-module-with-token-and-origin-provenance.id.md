@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0155-website-engagement-is-an-intake-only-system-module-with-token-and-origin-provenance.md)
 
-<!-- i18n-source-hash: sha256:327c807588103a608437273ec14f773418e5d6ef6814e1b607082dfe80db7f36 -->
+<!-- i18n-source-hash: sha256:ffca9f8c511ed427fbb5e59e66ef0763adde9df72fcf6b035588f12b6d69131b -->
 
 # ADR-0155 — Penangkapan lead dan kontak situs web adalah modul sistem khusus intake, `website_engagement`, dengan provenance token sumber dan Origin
 
@@ -157,10 +157,11 @@ Bagian 5 menjadikan `respond_to_inquiry` kotak yang wajib ada di setiap contact 
 3. **`respond_to_inquiry` tidak pernah disimpan untuk kiriman `notice`.** Formulir yang masih mengirimnya diterima, dan tujuan itu tidak masuk ke catatan maupun event. Database juga menolak baris seperti itu.
 4. **`marketing_follow_up` butuh kotaknya sendiri di kedua mode.** `consent_at` diisi hanya bila ada kotak yang dicentang.
 5. **Kiriman menyimpan salinan modenya** (`consent_mode`), yang tidak dapat diubah karena penjaga bukti. Perubahan sumber kemudian hari tidak mengubah arti catatan lama. Contact atau lead dari sebelum `sql/1050` tidak punya nilai dan merupakan persetujuan; interaksi tidak punya nilai karena memang tanpa persetujuan. Tidak ada baris yang ditulis ulang.
-6. **Pembaca bisa membedakan keduanya.** `consent.mode` ada di API admin, di kedua layar, dan di `submission.received`, yang tetap versi 1.0 karena field itu tambahan.
-7. **Lead tidak pernah menyebut pemberitahuan sebagai persetujuan.** `crm_leads` mencatat lead dengan dasar hukum dari aturan intake tenant. Bila dasar itu `consent` dan kirimannya hanya melihat pemberitahuan, penulisnya menjawab `notice_is_not_consent`, tidak membuat lead, dan mencatat peringatan di log. Aturan dengan dasar lain tetap membuat lead.
-8. **Perubahan mode diaudit** pada tingkat warning dengan nilai lama dan baru.
+6. **Pembaca bisa membedakan keduanya.** `consent.mode` ada di API admin, di kedua layar, dan di `submission.received`, yang tetap versi 1.0 karena field itu tambahan. **Event contact atau lead dari sumber `notice` bisa membawa `purposes: []` dan `consentAt: null`**, yang sebelumnya tidak pernah ada pada event contact atau lead. Konsumen yang dibuat sebelum `consent.mode` harus diperbarui sebelum tenant-nya mengubah sebuah sumber ke `notice`.
+7. **Lead tidak pernah menyebut pemberitahuan sebagai persetujuan.** `crm_leads` mencatat lead dengan dasar hukum dari aturan intake tenant. Bila dasar itu `consent` dan kirimannya hanya melihat pemberitahuan, penulisnya menjawab `notice_is_not_consent`, tidak membuat lead, mencatat peringatan di log, dan menulis satu baris audit (`crm_leads.website_intake.notice_is_not_consent`: id dan jenisnya, tanpa nilai dari pengunjung). Aturan dengan dasar lain tetap membuat lead. Lewatan itu final: membetulkan aturannya kemudian tidak mengembalikan kiriman itu sebagai lead. Kirimannya tetap ada di daftar kiriman.
+8. **Perubahan mode butuh `consentCopyVersion` baru**, di kedua arah (`422 CONSENT_COPY_VERSION_UNCHANGED`). Halaman yang sudah terbuka sebelum perubahan masih mengirim versi lama dan mendapat 409 dari butir 2. Tanpa aturan ini, formulir yang menampilkan pemberitahuan dan masih mengirim `respond_to_inquiry` akan tersimpan sebagai persetujuan setelah sumbernya kembali ke `consent`. Versi sumber yang terdahulu tidak disimpan, jadi server tidak bisa melihat label yang dipakai untuk kedua kali. Jangan memakai ulang label.
+9. **Perubahan mode diaudit** pada tingkat warning dengan nilai lama dan baru.
 
 Ditolak: tujuan ketiga seperti `informed`. Tujuan adalah apa yang dicentang pengunjung, dan pembaca yang hanya memeriksa adanya tujuan akan menganggapnya persetujuan.
 
-Rollback: kembalikan setiap sumber ke `consent`. CHECK lama bisa dipasang lagi setelah tidak ada baris `notice`.
+Rollback: kembalikan setiap sumber ke `consent`, masing-masing dengan versi teks baru yang juga ditampilkan situs webnya. CHECK lama bisa dipasang lagi setelah tidak ada baris `notice`.

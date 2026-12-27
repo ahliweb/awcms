@@ -22,7 +22,7 @@
  *
  * ## Actions (Issue #1477, behind `sources.manage`)
  *
- * Register a website, edit it (name, consent copy version, challenge, accepted
+ * Register a website, edit it (name, consent or notice, text version, challenge, accepted
  * kinds, hosts), pause or resume it, rotate its token and revoke it. Create and
  * rotate answer with the token ONCE: it is rendered into one panel by the
  * client script from the response, never by the server, never persisted (no
@@ -225,7 +225,10 @@ const consentModes = ["consent", "notice"] as const;
             )}
             data-failed={t("Could not save the source. Please try again.")}
             data-invalid={t(
-              "Check the form: a code of 2 to 40 lower-case letters, digits, dashes or underscores starting with a letter, a name, a consent copy version, and at least one accepted kind."
+              "Check the form: a code of 2 to 40 lower-case letters, digits, dashes or underscores starting with a letter, a name, a text version, and at least one accepted kind."
+            )}
+            data-text-version-unchanged={t(
+              "Enter a new text version when you change between consent and notice. Nothing was saved."
             )}
             data-code-taken={t("That source code is already in use.")}
             data-domain-missing={t(
@@ -305,7 +308,7 @@ const consentModes = ["consent", "notice"] as const;
             </div>
             <div class="admin-field">
               <label for="website-engagement-source-consent">
-                {t("Consent copy version")}
+                {t("Text version")}
               </label>
               <input
                 id="website-engagement-source-consent"
@@ -321,7 +324,7 @@ const consentModes = ["consent", "notice"] as const;
                 id="website-engagement-source-consent-hint"
               >
                 {t(
-                  "The version label of the consent or notice text this website shows next to its form. It is stored with every submission."
+                  "The version label of the consent or notice text this website shows next to its form. It is stored with every submission. Give it a new label whenever the text changes or you change between consent and notice, and put the new label on the website too."
                 )}
               </p>
             </div>
@@ -441,7 +444,7 @@ const consentModes = ["consent", "notice"] as const;
               <th scope="col">{t("Status")}</th>
               <th scope="col">{t("Accepted hosts")}</th>
               <th scope="col">{t("Accepts")}</th>
-              <th scope="col">{t("Consent copy version")}</th>
+              <th scope="col">{t("Text version")}</th>
               <th scope="col">{t("Anti-abuse challenge")}</th>
               <th scope="col">{t("Access token")}</th>
               {data.canManage && <th scope="col">{t("Actions")}</th>}
@@ -483,7 +486,7 @@ const consentModes = ["consent", "notice"] as const;
                       .join(", ")}
                   </td>
                   <td
-                    data-label={t("Consent copy version")}
+                    data-label={t("Text version")}
                     data-consent-mode={source.consentMode}
                   >
                     {source.consentCopyVersion}
@@ -678,6 +681,8 @@ const consentModes = ["consent", "notice"] as const;
         return say("revoked");
       case "SOURCE_CODE_TAKEN":
         return say("codeTaken");
+      case "CONSENT_COPY_VERSION_UNCHANGED":
+        return say("textVersionUnchanged");
       case "DOMAIN_NOT_FOUND":
         return say("domainMissing");
       case "VALIDATION_ERROR":

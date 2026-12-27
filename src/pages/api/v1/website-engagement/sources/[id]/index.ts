@@ -54,7 +54,8 @@ const PATCH_SCOPE = "website_engagement_source_downgrade_challenge";
  * source, audit L6) REQUIRES an `Idempotency-Key` (`400 IDEMPOTENCY_REQUIRED`
  * without it), and any change of the mode writes a warning audit row naming the
  * old and the new mode. No secret is involved. A change of `consentMode` (Issue
- * #2379) is audited the same way; it needs no key.
+ * #2379) is audited the same way and needs no key, but it needs a new
+ * `consentCopyVersion` (`422 CONSENT_COPY_VERSION_UNCHANGED`).
  */
 export const PATCH = defineTenantRoute<PatchPrepared>({
   workClass: "interactive",
@@ -113,6 +114,21 @@ export const PATCH = defineTenantRoute<PatchPrepared>({
           422,
           "DOMAIN_NOT_FOUND",
           "A listed domain is not a live domain of this tenant."
+        );
+      }
+
+      if (result.outcome === "copy_version_unchanged") {
+        return fail(
+          422,
+          "CONSENT_COPY_VERSION_UNCHANGED",
+          "Changing consentMode requires a new consentCopyVersion.",
+          {},
+          [
+            {
+              field: "consentCopyVersion",
+              message: "Give a new version when consentMode changes."
+            }
+          ]
         );
       }
 

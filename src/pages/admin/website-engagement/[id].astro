@@ -107,7 +107,7 @@ const text = (value: string | null) => (value === null ? dash : value);
 <AdminLayout
   title={t("Website submission")}
   description={t(
-    "One submission with its consent record and provenance. Contact details are masked."
+    "One submission with its consent or notice and its provenance. Contact details are masked."
   )}
 >
   <p class="admin-card-hint">
@@ -281,10 +281,10 @@ const text = (value: string | null) => (value === null ? dash : value);
         aria-labelledby="website-engagement-consent-title"
       >
         <h2 class="admin-section-title" id="website-engagement-consent-title">
-          {t("Consent")}
+          {t("Consent or notice")}
         </h2>
         <dl class="admin-detail-list" id="website-engagement-consent">
-          <dt>{t("Consent or notice")}</dt>
+          <dt>{t("What the form does")}</dt>
           <dd data-consent-mode={submission.consent.mode}>
             {submission.consent.mode === null
               ? dash
@@ -300,11 +300,7 @@ const text = (value: string | null) => (value === null ? dash : value);
                   .map((purpose) => consentPurposeLabel(t, purpose))
                   .join(", ")}
           </dd>
-          <dt>
-            {submission.consent.mode === "notice"
-              ? t("Notice version")
-              : t("Consent copy version")}
-          </dt>
+          <dt>{t("Text version")}</dt>
           <dd>{text(submission.consent.copyVersion)}</dd>
           <dt>{t("Shown on page")}</dt>
           <dd>{text(submission.consent.pagePath)}</dd>
@@ -364,7 +360,7 @@ const text = (value: string | null) => (value === null ? dash : value);
           </h2>
           <p class="admin-card-hint">
             {t(
-              "Withdrawing is permanent. The contact details are erased and downstream consumers are told to stop using this submission. The consent record and attribution are kept."
+              "Withdrawing is permanent. The contact details are erased and downstream consumers are told to stop using this submission. The record of the consent or notice and the attribution are kept."
             )}
           </p>
           <p

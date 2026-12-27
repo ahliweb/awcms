@@ -40692,7 +40692,7 @@ paths:
       tags:
         - Website Engagement
       summary: Change a website source
-      description: Requires `website_engagement.sources.manage` and a signed-in person. Rename, pause or resume, change `consentMode`, the consent copy version, the challenge mode, the accepted kinds or the host list. Audited at warning (the changed field NAMES, never values, plus the old and new `challengeMode` or `consentMode` when it is sent). Setting `challengeMode` to `none` REQUIRES an `Idempotency-Key` (`400 IDEMPOTENCY_REQUIRED` without it). Revocation is its own operation, and a revoked source cannot be changed (`409 SOURCE_REVOKED`).
+      description: Requires `website_engagement.sources.manage` and a signed-in person. Rename, pause or resume, change `consentMode`, the consent copy version, the challenge mode, the accepted kinds or the host list. A change of `consentMode` must also change `consentCopyVersion` (`422 CONSENT_COPY_VERSION_UNCHANGED` otherwise), so a form that is still open is refused instead of being stored under the new mode. Audited at warning (the changed field NAMES, never values, plus the old and new `challengeMode` or `consentMode` when it is sent). Setting `challengeMode` to `none` REQUIRES an `Idempotency-Key` (`400 IDEMPOTENCY_REQUIRED` without it). Revocation is its own operation, and a revoked source cannot be changed (`409 SOURCE_REVOKED`).
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
@@ -40739,7 +40739,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "422":
-          description: "`DOMAIN_NOT_FOUND`."
+          description: "`DOMAIN_NOT_FOUND` or `CONSENT_COPY_VERSION_UNCHANGED`."
           content:
             application/json:
               schema:
@@ -60303,7 +60303,7 @@ components:
           enum:
             - consent
             - notice
-          description: Applies to new submissions. Older ones keep the mode they came in with.
+          description: Applies to new submissions. Older ones keep the mode they came in with. A change needs a new `consentCopyVersion`.
         challengeMode:
           type: string
           enum:
