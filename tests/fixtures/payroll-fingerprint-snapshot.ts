@@ -6,7 +6,7 @@
  * its columns, actions and state, and the trigger functions themselves.
  *
  * A hand-built snapshot cannot carry the real trigger-function bodies, so the
- * functions here have test bodies and {@link TEST_PAYROLL_FINGERPRINTS} is the
+ * functions here (and those they call) have test bodies and {@link TEST_PAYROLL_FINGERPRINTS} is the
  * registered fingerprint set with `functionSha256` re-pinned to them. Every
  * other part of the fingerprint is the registered one. {@link
  * analysePayrollCatalog} below is the real analyser with those two defaults; a
@@ -19,6 +19,7 @@ import {
 import {
   analysePayrollCatalog as analyseReal,
   functionDefinitionSha256,
+  functionSignature,
   type AnalyseOptions,
   type CatalogFinding,
   type CatalogFunction,
@@ -64,10 +65,8 @@ export const HEALTHY_PAYROLL_FOREIGN_KEYS: CatalogSnapshot["foreignKeys"] =
     }))
   );
 
-/** The trigger functions, with test bodies, owned by `owner`. */
-export function healthyPayrollTriggerFunctions(
-  owner = "owner"
-): CatalogFunction[] {
+/** The trigger functions and the functions they call, with test bodies, owned by `owner`. */
+export function healthyPayrollFunctions(owner = "owner"): CatalogFunction[] {
   const names = [
     ...new Set(
       entries.flatMap(([, fingerprint]) =>
@@ -76,19 +75,31 @@ export function healthyPayrollTriggerFunctions(
     )
   ];
 
-  return names.map((name) => ({
+  const called = entries.flatMap(([, fingerprint]) =>
+    (fingerprint.calledFunctions ?? []).map((pin) => pin.signature)
+  );
+  const triggers = names.map((name) => ({
     name: `public.${name}`,
+    identity: ""
+  }));
+  const helpers = called.map((signature) => ({
+    name: signature.slice(0, signature.indexOf("(")),
+    identity: signature.slice(signature.indexOf("(") + 1, -1)
+  }));
+
+  return [...triggers, ...helpers].map(({ name, identity }, index) => ({
+    name,
     language: "plpgsql",
     securityDefiner: false,
-    returnsTrigger: true,
+    returnsTrigger: index < triggers.length,
     returnsSet: false,
-    returnType: "trigger",
+    returnType: index < triggers.length ? "trigger" : "test",
     owner,
-    source: `BEGIN /* test body of ${name} */ RETURN NEW; END`,
+    source: `BEGIN /* test body of ${name.slice("public.".length)} */ RETURN NEW; END`,
     rowTypeRelations: [],
     dependsOnRelations: [],
     executeGrantees: [owner],
-    identity: "",
+    identity,
     config: ["search_path=public, pg_temp"],
     kind: "f",
     volatility: "v",
@@ -98,8 +109,8 @@ export function healthyPayrollTriggerFunctions(
 }
 
 const testDigests = new Map(
-  healthyPayrollTriggerFunctions().map((fn) => [
-    fn.name,
+  healthyPayrollFunctions().map((fn) => [
+    functionSignature(fn),
     functionDefinitionSha256(fn)
   ])
 );
@@ -113,7 +124,11 @@ export const TEST_PAYROLL_FINGERPRINTS: Readonly<
       ...fingerprint,
       triggers: fingerprint.triggers.map((trigger) => ({
         ...trigger,
-        functionSha256: testDigests.get(`public.${trigger.function}`)!
+        functionSha256: testDigests.get(`public.${trigger.function}()`)!
+      })),
+      calledFunctions: fingerprint.calledFunctions?.map((pin) => ({
+        ...pin,
+        functionSha256: testDigests.get(pin.signature)!
       }))
     }
   ])
@@ -135,9 +150,7 @@ export function analysePayrollCatalog(
     {
       ...snapshot,
       functions: [
-        ...healthyPayrollTriggerFunctions(owner).filter(
-          (fn) => !present.has(fn.name)
-        ),
+        ...healthyPayrollFunctions(owner).filter((fn) => !present.has(fn.name)),
         ...snapshot.functions
       ]
     },

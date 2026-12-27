@@ -53,7 +53,7 @@
  * | `security-definer-not-allow-listed` | `pg_proc.prosecdef` + owner reach                | a non-family SECURITY DEFINER function (extension members included) whose owner reaches payroll is not in `PAYROLL_SECURITY_DEFINER_ALLOWLIST` |
  * | `security-definer-allowlist-drift`  | same + `functionDefinitionSha256` + `proacl`     | an allow-listed function's owner, definition (body, SET clauses, language, volatility...) or EXECUTE grantees are not the ones pinned |
  * | `function-body-unreadable`          | `pg_proc.prosqlbody`                             | a SQL-standard (BEGIN ATOMIC) body came back empty (fail closed); otherwise its deparsed text and its `pg_depend` calls feed every body rule |
- * | `payroll-fingerprint-drift`         | `PAYROLL_REQUIRED_TABLE_FINGERPRINTS`            | a required table's columns, required triggers (function and its definition digest, tgtype, no WHEN / UPDATE OF / arguments / deferral) or foreign keys (columns, referenced columns, actions, enforced, validated) differ from the pin |
+ * | `payroll-fingerprint-drift`         | `PAYROLL_REQUIRED_TABLE_FINGERPRINTS`            | a required table's columns, required triggers (function and its definition digest, tgtype, no WHEN / UPDATE OF / arguments / deferral), the functions its rules call (definition digest) or foreign keys (columns, referenced columns, actions, enforced, validated) differ from the pin |
  * | `payroll-fingerprint-match`         | same, column types only (domains as base types)  | a non-family relation lacks at most the fingerprint's name-free tolerance of its column types (extra columns not counted) |
  *
  * Findings of the first four function codes are about objects that exist; the
@@ -1837,6 +1837,22 @@ export function analysePayrollCatalog(
       if (digest !== pin.functionSha256) {
         drift.push(
           `trigger function public.${pin.function} has definition sha256 ${digest}, pinned ${pin.functionSha256}`
+        );
+      }
+    }
+
+    // A guard is only as good as the functions it calls: "is this the payee"
+    // answered with a constant switches the rule off and leaves the guard's own
+    // body untouched. Pinned by signature, so an overload does not answer for it.
+    for (const pin of fingerprint.calledFunctions ?? []) {
+      const called = snapshot.functions.find(
+        (fn) => functionSignature(fn) === pin.signature
+      );
+      const digest = called ? functionDefinitionSha256(called) : "absent";
+
+      if (digest !== pin.functionSha256) {
+        drift.push(
+          `function ${pin.signature}, which its rules call, has definition sha256 ${digest}, pinned ${pin.functionSha256}`
         );
       }
     }

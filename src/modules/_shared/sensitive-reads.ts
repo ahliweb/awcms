@@ -261,11 +261,82 @@ export const NOT_SENSITIVE_READS: Readonly<Record<string, string>> = {
     "the MASKED account only (last digits); clear disclosure is `payout_accounts.reveal`, which has its own warning audit row (hr-payroll.md section 11.3)"
 };
 
+export type PendingPayrollRead = {
+  /** The issue that declares the permission and its route, `#NNN`. */
+  issue: string;
+  reason: string;
+};
+
 /**
- * The policy for a permission: an exact entry first, then a module-wide
- * `module.*.action` entry (used for exports, whose activity is not known until
- * the module exists). Returns the first match in declaration order.
+ * Payroll reads that have a policy or an exemption above but no permission yet,
+ * because `hr_payroll` arrives in slices (Issue #957). Without this list the
+ * decision for a later slice would have to be deleted now and written again.
+ *
+ * It delays ONE finding, "the module does not declare it", and only for the key
+ * named. It cannot make a declared read unaudited: {@link checkPendingPayrollReads}
+ * refuses an entry the day its permission is declared, an entry of another
+ * module, and an entry without an issue.
  */
+export const PENDING_PAYROLL_READS: Readonly<
+  Record<string, PendingPayrollRead>
+> = {
+  "hr_payroll.runs.read": {
+    issue: "#957",
+    reason: "the run and line tables are the next pull request of this issue"
+  },
+  "hr_payroll.rules.read": {
+    issue: "#958",
+    reason: "payroll rules come with the calculation"
+  },
+  "hr_payroll.payout_accounts.read": {
+    issue: "#959",
+    reason: "payout accounts have their own issue"
+  },
+  "hr_payroll.payout_accounts.reveal": {
+    issue: "#959",
+    reason: "payout accounts have their own issue"
+  },
+  "hr_payroll.payslips.read": {
+    issue: "#961",
+    reason: "payslips have their own issue"
+  }
+};
+
+/** What is wrong with a pending list. Empty means every entry is still needed. */
+export function checkPendingPayrollReads(
+  pending: Readonly<Record<string, PendingPayrollRead>>,
+  declared: ReadonlySet<string>,
+  registeredModules: ReadonlySet<string>,
+  isClassified: (permission: string) => boolean
+): string[] {
+  const problems: string[] = [];
+
+  for (const [key, entry] of Object.entries(pending)) {
+    if (!/^hr_payroll\.[a-z_]+\.[a-z_]+$/.test(key)) {
+      problems.push(`${key} - only hr_payroll permissions may be pending`);
+    }
+    if (!/^#\d+$/.test(entry.issue)) {
+      problems.push(`${key} - name the issue that declares it, "#NNN"`);
+    }
+    if (entry.reason.trim().length < 20) {
+      problems.push(`${key} - the reason is missing or too short`);
+    }
+    if (declared.has(key)) {
+      problems.push(
+        `${key} - the permission is now declared: remove the entry`
+      );
+    }
+    if (!isClassified(key)) {
+      problems.push(`${key} - has no policy and no exemption to keep`);
+    }
+    if (!registeredModules.has(moduleKeyOfPermission(key))) {
+      problems.push(`${key} - its module is not registered: nothing to delay`);
+    }
+  }
+
+  return problems;
+}
+
 /**
  * Source files that name a payroll-boundary table and do NOT call
  * `recordSensitiveRead` themselves, each with the reason it is acceptable
@@ -285,7 +356,17 @@ export const PAYROLL_TABLE_SOURCE_EXEMPTIONS: Readonly<Record<string, string>> =
     "src/modules/hr-workforce/application/hr-workforce-directory.ts":
       "assignAccount runs a single EXISTS over the commission accrual ledger (status not paid or voided) to decide whether re-linking an employment's login needs the ADR-0141 step-up (Issue #1019). It returns one boolean, never a row, an amount, a rule or a status, so no accrual data reaches a caller or a response; the mutation itself is audited at critical with the before/after login ids",
     "scripts/lib/table-ownership-registry.ts":
-      "a static registry of table NAMES mapped to the module that owns them, read by the tenant-FK catalogue gate (Issue #1747, G1). It is ownership metadata like data-lifecycle-table-coverage-check.ts: it imports no database client, runs no query and reads no row, so no accrual or transition data reaches any caller"
+      "a static registry of table NAMES mapped to the module that owns them, read by the tenant-FK catalogue gate (Issue #1747, G1). It is ownership metadata like data-lifecycle-table-coverage-check.ts: it imports no database client, runs no query and reads no row, so no accrual or transition data reaches any caller",
+    "src/modules/hr-payroll/application/hr-payroll-compensation-store.ts":
+      "the data-access layer of compensation (Issue #957). Its two reads and its two writes are guarded by PAYROLL_READ_FUNCTION_IMPORTS: the GET routes record the read, the mutation routes return the masked receipt, and a new caller is refused",
+    "src/modules/hr-payroll/application/hr-payroll-period-store.ts":
+      "reads and writes the payroll calendar: dates and a status, no person and no amount (hr_payroll.periods.read is in NOT_SENSITIVE_READS)",
+    "src/modules/hr-payroll/application/hr-payroll-sod-policy-store.ts":
+      "reads and writes the segregation mode: one value per tenant, no person and no amount (hr_payroll.sod_policy.read is in NOT_SENSITIVE_READS)",
+    "src/modules/hr-payroll/application/hr-payroll-actor.ts":
+      "names a database FUNCTION, not a table: it takes the tenant's advisory lock and returns nothing",
+    "src/modules/data-lifecycle/domain/known-unreadable-delegated.ts":
+      "a static list of table NAMES the worker may not count (PAYROLL_NOT_COUNTED_DELEGATED_TABLES, Issue #957); it imports no database client and runs no query"
   };
 
 /**
@@ -523,9 +604,46 @@ export const PAYROLL_READ_FUNCTION_IMPORTS: readonly PayrollReadFunctionImport[]
         "src/pages/admin/hr/my-commission.astro":
           "own-only: the employee's own-commission screen; the query is bound to the caller's login"
       }
+    },
+    {
+      // Issue #957. `getCompensation` is the only function that returns an
+      // amount; the list returns none but says whose pay changed and when.
+      source:
+        "src/modules/hr-payroll/application/hr-payroll-compensation-store.ts",
+      functions: [
+        "listCompensation",
+        "getCompensation",
+        "proposeCompensation",
+        "decideCompensation"
+      ],
+      permission: "hr_payroll.compensation.read",
+      allowedImporters: [
+        "src/pages/api/v1/hr-payroll/compensation/index.ts",
+        "src/pages/api/v1/hr-payroll/compensation/[id].ts",
+        "src/pages/api/v1/hr-payroll/compensation/[id]/approve.ts",
+        "src/pages/api/v1/hr-payroll/compensation/[id]/reject.ts"
+      ],
+      writePathFunctions: ["proposeCompensation", "decideCompensation"],
+      maskedResultImporters: {
+        "src/pages/api/v1/hr-payroll/compensation/[id]/approve.ts": {
+          mustCall: ["toCompensationReceipt"],
+          reason:
+            "a mutation with its own audit event; it returns the masked receipt, without the amount and the employee"
+        },
+        "src/pages/api/v1/hr-payroll/compensation/[id]/reject.ts": {
+          mustCall: ["toCompensationReceipt"],
+          reason:
+            "a mutation with its own audit event; it returns the masked receipt, without the amount and the employee"
+        }
+      }
     }
   ];
 
+/**
+ * The policy for a permission: an exact entry first, then a module-wide
+ * `module.*.action` entry (used for exports, whose activity is not known until
+ * the module exists). Returns the first match in declaration order.
+ */
 export function findSensitiveReadPolicy(
   permission: string,
   policies: readonly SensitiveReadPolicy[] = SENSITIVE_READ_POLICIES

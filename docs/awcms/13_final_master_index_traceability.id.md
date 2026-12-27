@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](13_final_master_index_traceability.md)
 
-<!-- i18n-source-hash: sha256:ee667034c983848d13997e7757e4204d23c13f87a97599eff92c9a601c16cb7d -->
+<!-- i18n-source-hash: sha256:2af776208fdb6c92457e8474ecf4dd512e672c71d76681b3030deadc1235b11d -->
 
 # Bagian 13 — Final Master Index dan Traceability Matrix
 
@@ -196,13 +196,13 @@ Sumber: `docs/awcms/repo-inventory.md` §Migrations dan
 diproduksi `bun run repo:inventory:generate` (`scripts/repo-inventory.ts`) dari
 registry modul, `sql/`, `tests/`, `src/pages/`, dan `docs/adr/`, dan
 `bun run repo:inventory:check` ada di rantai `bun run check`. **79 file migration nyata** di
-`sql/` (`001`..`081`), dipetakan ke **40 modul terdaftar** (urutan
+`sql/` (`001`..`081`), dipetakan ke **41 modul terdaftar** (urutan
 `src/modules/index.ts`: `logging`, `tenant-admin`, `profile-identity`,
 `identity-access`, `module-management`, `domain-event-runtime`,
 `sync-storage`, `workflow-approval`, `email`, `reporting`, `theming`,
 `media-library`, `blog-content`, `tenant-domain`, `visitor-analytics`,
 `data-lifecycle`, `seo-distribution`, `form-drafts`, `site-search`,
-`comments`, `idn-admin-regions`, `push-delivery`, `omes-control`, `inventory`, `tax`, `procurement`, `hr-workforce`, `whatsapp-delivery`, `booking`, `hr-commission`, `telegram-delivery` — **40 modul**; `news-portal` dilebur ke `blog-content` oleh
+`comments`, `idn-admin-regions`, `push-delivery`, `omes-control`, `inventory`, `tax`, `procurement`, `hr-workforce`, `whatsapp-delivery`, `booking`, `hr-commission`, `hr-payroll`, `telegram-delivery` — **41 modul**; `news-portal` dilebur ke `blog-content` oleh
 [ADR-0044](../adr/0044-merge-news-portal-into-blog-content.md)). Tabel ini
 menggantikan versi sebelumnya yang mengutip nama file fiktif (mis.
 `003_awcms_catalog_inventory_schema.sql`,

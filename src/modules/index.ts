@@ -32,6 +32,7 @@ import { hrWorkforceModule } from "./hr-workforce/module";
 import { whatsappDeliveryModule } from "./whatsapp-delivery/module";
 import { bookingModule } from "./booking/module";
 import { hrCommissionModule } from "./hr-commission/module";
+import { hrPayrollModule } from "./hr-payroll/module";
 import { telegramDeliveryModule } from "./telegram-delivery/module";
 import { channelAccountsModule } from "./channel-accounts/module";
 import { websiteEngagementModule } from "./website-engagement/module";
@@ -294,6 +295,13 @@ const anchoredModules: ModuleDescriptor[] = [
   // events; consumes `email`'s workflow_notification capability optionally.
   // See src/modules/crm-follow-up/module.ts's `description`.
   crmFollowUpModule,
+  // Admitted by ADR-0132 (Issue #957), phase 3 of the hr_* family: the
+  // segregation-of-duties mode, compensation versions and the payroll calendar.
+  // Depends on tenant_admin and hr_workforce (both above), so the DAG stays
+  // acyclic; nothing depends on it. `experimental`, no screen, and refused for
+  // every caller until the deployment records an approved DPIA addendum (Issue
+  // #1449). See src/modules/hr-payroll/module.ts's `description`.
+  hrPayrollModule,
   // ADR-0160 (Accepted, Issue #1164): a body-free staff work projection over the
   // verified Telegram and website envelopes (assignment, tags, status, SLA).
   // Depends on tenant_admin/identity_access/logging/module_management/

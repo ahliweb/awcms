@@ -91,6 +91,8 @@ tags:
     description: "Operator surface of the generic WhatsApp delivery capability (whatsapp_delivery module, ADR-0133, Issue #963): the tenant's queue diagnostics, cancelling a waiting message, the registered templates, the suppression list and the per-recipient marketing consent store. There is NO enqueue or send endpoint: queueing is a capability-port call (WhatsappDeliveryPort) made in the consuming module's own transaction, and the provider is called only by the dispatcher job, outside any transaction (ADR-0006). A channel queue table, the repo's third after email and push — what ADR-0133 refuses is a second WhatsApp queue, one per consuming domain. Recipients are masked in every response and message bodies and variables are never returned. Consent is independent of segment membership: a marketing message needs an explicit recorded opt-in, checked at enqueue and again at dispatch. Credentials are per deployment from the environment, never per tenant. Ships inert behind WHATSAPP_ENABLED."
   - name: HR Commission
     description: "Versioned commission rules (hr_commission module, Issue #950, ADR-0132, phase 2 of the hr_* family). A rule is jurisdiction-neutral, tenant-authored configuration: a percent of a base amount or a fixed amount per unit, in one currency, rounded under one explicit mode and scale, with an optional floor and ceiling; it references no person or employment. A rule changes only by a new version; a draft is editable, a published version is immutable (also by database trigger) and may only become retired, and no two published windows of one rule overlap. Rates and amounts are decimal strings. publish and retire are high-risk, separately grantable, idempotency-keyed and audited; a back-dated publish needs a reason. Issue #951 adds the accrual LEDGER: one commission per (source, employment), exactly once (a redelivery returns the original), its amount computed from the published rule in force on the event's own date and never asserted by a client, an advancing status (pending, approved, payable, paid, or voided) with an append-only transition log, a beneficiary who cannot approve their own accrual, and high-risk idempotency-keyed approve, release, void and pay audited without any amount. Employee commission only. Reversal and payroll are later phases."
+  - name: HR Payroll
+    description: "Payroll foundation (hr_payroll module, Issue #957, ADR-0132, ADR-0136): effective-dated compensation versions that one person proposes and another approves, one payroll calendar per tenant, and the segregation-of-duties mode of the tenant. SWITCHED OFF by default: every operation is refused with 403 PAYROLL_DPIA_ADDENDUM_REQUIRED until the deployment has an approved DPIA addendum (Issue #1449). Amounts are decimal strings, returned only by the audited read of one version; mutations answer with a masked receipt. There is no run, no calculation, no payslip and no payment yet, and a tenant with both weekly and monthly staff is not supported."
   - name: Telegram Delivery
     description: "Operator and self-service surface of the optional Telegram delivery adapter (telegram_delivery module, ADR-0140, Issue #965), which carries OPERATIONAL AND STAFF ALERTS ONLY to staff who bound their own private chat. There is NO enqueue or send endpoint: queueing is a capability-port call (TelegramDeliveryPort) made in the consuming module's own transaction, and the provider is called only by the dispatcher job, outside any transaction (ADR-0006). A chat is bound by an audited, revocable handshake: a staff member requests a one-time code for themselves, opens it in a PRIVATE Telegram chat (the unauthenticated bot webhook, secret-verified before any work), and must then confirm the displayed Telegram name from their own authenticated session. The Telegram chat id is stored only as ciphertext plus a keyed hash and is never returned by any endpoint: chats are masked in every response and message bodies and variables are never returned. One queue per deployment, never a fallback for another channel (ADR-0139). Credentials are per deployment from the environment, never per tenant. Ships inert behind TELEGRAM_ENABLED and a per-tenant switch."
   - name: Channel Accounts
@@ -20454,7 +20456,7 @@ paths:
       tags:
         - HR Commission
       summary: List commission accruals
-      description: Gated by `hr_commission.accruals.read`. Newest first, keyset paginated (`cursor`), optionally filtered by `employmentId`, `status` and `sourceType`. Amounts are decimal strings and a person's earnings, which is why the permission is its own. Tenant-scoped (withTenant + RLS FORCE).
+      description: Gated by `hr_commission.accruals.read`. Newest first, keyset paginated (`cursor`), optionally filtered by `employmentId`, `status` and `sourceType`. Amounts are decimal strings and a person's earnings, which is why the permission is its own. Tenant-scoped (withTenant + RLS FORCE). A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
       parameters:
         - name: employmentId
           in: query
@@ -20508,13 +20510,17 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: Forbidden, or SUPPORT_SESSION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
     post:
       operationId: hrCommissionAccrualCreate
       tags:
         - HR Commission
       summary: Report a sale fact and accrue its commission
-      description: "Gated by `hr_commission.accruals.accrue` (high-risk, its own action so the action-time SoD check can be authored over who may post). Accrues the commission a source event earns an EMPLOYMENT, exactly once per `(source type, source ref, source line, employment)` (a database unique key, race-safe). The AMOUNT is computed from the PUBLISHED version of `ruleKey` whose window contains `occurredOn` (never now()), by exact decimal arithmetic; the body can never assert an amount, a rule version, a status or a stamp, and money is a decimal string (a JSON number is 400). `source.type` must equal the rule's source type and `currencyCode` its currency. A redelivery of the same canonical request returns the ORIGINAL with `replayed: true` (200) whatever Idempotency-Key it arrives under, also after the accrual was voided; the same source with a different amount, date, rule or currency is 409 `SOURCE_CONFLICT`. The employment must be live and employed on `occurredOn`, and the event at most 730 days old; the database recomputes the stored amount from the rule version and refuses a mismatch. Requires an Idempotency-Key. A NEW accrual is audited at info severity (employment, rule key and version, source type; never an amount, a base, a rate or a source reference); a replay audits nothing. The response, and the body stored for the Idempotency-Key, is the MASKED receipt `HrCommissionAccrualMutationReceipt` (no amount, beneficiary, source reference or payment reference; Issue #1095): the full values are readable only through the audited `GET /api/v1/hr-commission/accruals/{id}`, and a replay of a body stored before the masking is projected onto the receipt keys. The in-process adapter contract is `_shared/ports/commission-accrual-port.ts`. Employee commission only: affiliate and referral commission is not here."
+      description: "Gated by `hr_commission.accruals.accrue` (high-risk, its own action so the action-time SoD check can be authored over who may post). Accrues the commission a source event earns an EMPLOYMENT, exactly once per `(source type, source ref, source line, employment)` (a database unique key, race-safe). The AMOUNT is computed from the PUBLISHED version of `ruleKey` whose window contains `occurredOn` (never now()), by exact decimal arithmetic; the body can never assert an amount, a rule version, a status or a stamp, and money is a decimal string (a JSON number is 400). `source.type` must equal the rule's source type and `currencyCode` its currency. A redelivery of the same canonical request returns the ORIGINAL with `replayed: true` (200) whatever Idempotency-Key it arrives under, also after the accrual was voided; the same source with a different amount, date, rule or currency is 409 `SOURCE_CONFLICT`. The employment must be live and employed on `occurredOn`, and the event at most 730 days old; the database recomputes the stored amount from the rule version and refuses a mismatch. Requires an Idempotency-Key. A NEW accrual is audited at info severity (employment, rule key and version, source type; never an amount, a base, a rate or a source reference); a replay audits nothing. The response, and the body stored for the Idempotency-Key, is the MASKED receipt `HrCommissionAccrualMutationReceipt` (no amount, beneficiary, source reference or payment reference; Issue #1095): the full values are readable only through the audited `GET /api/v1/hr-commission/accruals/{id}`, and a replay of a body stored before the masking is projected onto the receipt keys. The in-process adapter contract is `_shared/ports/commission-accrual-port.ts`. Employee commission only: affiliate and referral commission is not here. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CorrelationId"
@@ -20542,7 +20548,11 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: Forbidden, or SUPPORT_SESSION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "404":
           description: EMPLOYMENT_NOT_FOUND.
           content:
@@ -20563,7 +20573,7 @@ paths:
       tags:
         - HR Commission
       summary: Get a commission accrual with its transition history
-      description: Gated by `hr_commission.accruals.read`.
+      description: Gated by `hr_commission.accruals.read`. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
       parameters:
         - name: id
           in: path
@@ -20600,7 +20610,11 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: Forbidden, or SUPPORT_SESSION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "404":
           description: RESOURCE_NOT_FOUND.
           content:
@@ -20613,7 +20627,7 @@ paths:
       tags:
         - HR Commission
       summary: Approve a pending commission accrual
-      description: "Gated by `hr_commission.accruals.approve` (high-risk). `pending` -> `approved`. Segregation of duties, also enforced by a database trigger: the beneficiary (the employment's own login) cannot approve their own accrual (`403 APPROVE_OWN_ACCRUAL_FORBIDDEN`) and whoever created the accrual cannot approve it (`403 SEGREGATION_OF_DUTIES`). Body: none. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). The beneficiary is identified by the employment's login now AND the login snapshotted when the accrual was created, so unlinking the login changes nothing; when the employment has neither, the transition is refused as 409 `BENEFICIARY_LOGIN_UNRESOLVED` until a login is linked (fail closed)."
+      description: "Gated by `hr_commission.accruals.approve` (high-risk). `pending` -> `approved`. Segregation of duties, also enforced by a database trigger: the beneficiary (the employment's own login) cannot approve their own accrual (`403 APPROVE_OWN_ACCRUAL_FORBIDDEN`) and whoever created the accrual cannot approve it (`403 SEGREGATION_OF_DUTIES`). Body: none. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). The beneficiary is identified by the employment's login now AND the login snapshotted when the accrual was created, so unlinking the login changes nothing; when the employment has neither, the transition is refused as 409 `BENEFICIARY_LOGIN_UNRESOLVED` until a login is linked (fail closed). A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds."
       parameters:
         - name: id
           in: path
@@ -20651,7 +20665,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Forbidden, APPROVE_OWN_ACCRUAL_FORBIDDEN or SEGREGATION_OF_DUTIES.
+          description: Forbidden, SUPPORT_SESSION_FORBIDDEN, APPROVE_OWN_ACCRUAL_FORBIDDEN or SEGREGATION_OF_DUTIES.
           content:
             application/json:
               schema:
@@ -20676,7 +20690,7 @@ paths:
       tags:
         - HR Commission
       summary: Record that a payable accrual has been paid
-      description: "Gated by `hr_commission.accruals.pay` (high-risk). `payable` -> `paid`, terminal: an accrual is paid once. Whoever approved the accrual, and the beneficiary, cannot pay it (`403 SEGREGATION_OF_DUTIES`). Optional `paymentReference` is an opaque reference (a payout batch), never an account number. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). The beneficiary is identified by the employment's login now AND the login snapshotted when the accrual was created, so unlinking the login changes nothing; when the employment has neither, the transition is refused as 409 `BENEFICIARY_LOGIN_UNRESOLVED` until a login is linked (fail closed)."
+      description: "Gated by `hr_commission.accruals.pay` (high-risk). `payable` -> `paid`, terminal: an accrual is paid once. Whoever approved the accrual, and the beneficiary, cannot pay it (`403 SEGREGATION_OF_DUTIES`). Optional `paymentReference` is an opaque reference (a payout batch), never an account number. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). The beneficiary is identified by the employment's login now AND the login snapshotted when the accrual was created, so unlinking the login changes nothing; when the employment has neither, the transition is refused as 409 `BENEFICIARY_LOGIN_UNRESOLVED` until a login is linked (fail closed). A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds."
       parameters:
         - name: id
           in: path
@@ -20713,7 +20727,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Forbidden, or SEGREGATION_OF_DUTIES.
+          description: Forbidden, SUPPORT_SESSION_FORBIDDEN, or SEGREGATION_OF_DUTIES.
           content:
             application/json:
               schema:
@@ -20738,7 +20752,7 @@ paths:
       tags:
         - HR Commission
       summary: Release an approved accrual as payable
-      description: "Gated by `hr_commission.accruals.release` (high-risk). `approved` -> `payable`: from here payroll may pay it. The beneficiary cannot release their own accrual (`403 SEGREGATION_OF_DUTIES`). Body: none. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). The beneficiary is identified by the employment's login now AND the login snapshotted when the accrual was created, so unlinking the login changes nothing; when the employment has neither, the transition is refused as 409 `BENEFICIARY_LOGIN_UNRESOLVED` until a login is linked (fail closed)."
+      description: "Gated by `hr_commission.accruals.release` (high-risk). `approved` -> `payable`: from here payroll may pay it. The beneficiary cannot release their own accrual (`403 SEGREGATION_OF_DUTIES`). Body: none. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). The beneficiary is identified by the employment's login now AND the login snapshotted when the accrual was created, so unlinking the login changes nothing; when the employment has neither, the transition is refused as 409 `BENEFICIARY_LOGIN_UNRESOLVED` until a login is linked (fail closed). A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds."
       parameters:
         - name: id
           in: path
@@ -20776,7 +20790,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Forbidden, or SEGREGATION_OF_DUTIES.
+          description: Forbidden, SUPPORT_SESSION_FORBIDDEN, or SEGREGATION_OF_DUTIES.
           content:
             application/json:
               schema:
@@ -20801,7 +20815,7 @@ paths:
       tags:
         - HR Commission
       summary: Void a pending or approved accrual
-      description: "Gated by `hr_commission.accruals.cancel` (high-risk). `pending` or `approved` -> `voided`. No money has moved, so no compensating row exists. A voided accrual can never be approved, released or paid, and its source identity stays taken PERMANENTLY: a redelivery returns the voided original and the commission cannot be re-earned for that source until reversal and a re-accrual path exist (a known gap, #962 and the reversal phase). Optional `reasonCode` is a short code, never free text. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount)."
+      description: "Gated by `hr_commission.accruals.cancel` (high-risk). `pending` or `approved` -> `voided`. No money has moved, so no compensating row exists. A voided accrual can never be approved, released or paid, and its source identity stays taken PERMANENTLY: a redelivery returns the voided original and the commission cannot be re-earned for that source until reversal and a re-accrual path exist (a known gap, #962 and the reversal phase). Optional `reasonCode` is a short code, never free text. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds."
       parameters:
         - name: id
           in: path
@@ -20838,7 +20852,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Forbidden, or SEGREGATION_OF_DUTIES.
+          description: Forbidden, SUPPORT_SESSION_FORBIDDEN, or SEGREGATION_OF_DUTIES.
           content:
             application/json:
               schema:
@@ -20863,7 +20877,7 @@ paths:
       tags:
         - HR Commission
       summary: List the commission intake requests that need a human
-      description: "Gated by `hr_commission.intake.read` (Issue #1189, ADR-0147 section 5), which opens no accrual. The intake requests the ledger REFUSED (`source_conflict`, `no_effective_rule`, `period_closed`, `not_found`, ...) or that FAILED after the poster's bounded retries, newest settlement first, keyset paginated (`cursor`). Each row carries an outcome CODE and MASKED ids only: no amount, no rule, no actor, no unmasked source reference. `summary` is the poster's diagnostics: whether intake is on, the queue's counts per status and how many seconds the oldest still-live request has waited (a poster outage shows as a growing age). Read-only. Never cached. Tenant-scoped (withTenant + RLS FORCE)."
+      description: "Gated by `hr_commission.intake.read` (Issue #1189, ADR-0147 section 5), which opens no accrual. The intake requests the ledger REFUSED (`source_conflict`, `no_effective_rule`, `period_closed`, `not_found`, ...) or that FAILED after the poster's bounded retries, newest settlement first, keyset paginated (`cursor`). Each row carries an outcome CODE and MASKED ids only: no amount, no rule, no actor, no unmasked source reference. `summary` is the poster's diagnostics: whether intake is on, the queue's counts per status and how many seconds the oldest still-live request has waited (a poster outage shows as a growing age). Read-only. Never cached. Tenant-scoped (withTenant + RLS FORCE). A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds."
       parameters:
         - name: cursor
           in: query
@@ -20892,14 +20906,18 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: Forbidden, or SUPPORT_SESSION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/hr-commission/intake/settings:
     get:
       operationId: hrCommissionIntakeSettingGet
       tags:
         - HR Commission
       summary: Read the commission intake switch
-      description: "Gated by `hr_commission.intake.read` (Issue #1189, ADR-0147 section 4). The tenant's `commissionIntakeEnabled` switch; `false` when it was never set (default-deny). With it off the `commission_intake` port answers `disabled`, nothing is written and the poster job claims nothing. Read-only; holds no pay data."
+      description: "Gated by `hr_commission.intake.read` (Issue #1189, ADR-0147 section 4). The tenant's `commissionIntakeEnabled` switch; `false` when it was never set (default-deny). With it off the `commission_intake` port answers `disabled`, nothing is written and the poster job claims nothing. Read-only; holds no pay data. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
       responses:
@@ -20921,13 +20939,17 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: Forbidden, or SUPPORT_SESSION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
     put:
       operationId: hrCommissionIntakeSettingPut
       tags:
         - HR Commission
       summary: Switch commission intake on or off
-      description: "Gated by `hr_commission.intake.configure` (high-risk, separately grantable; never implied by `accruals.accrue` or `rules.publish`). Turning it ON lets a registered system consumer (one running as the worker role, with no signed-in person) queue commission requests that the `hr-commission:intents:post` job then posts through the one posting core; turning it OFF stops new intake and the poster claiming (rows already queued wait). Switching ON needs the intake system actor (`intakeActorTenantUserId`, an active tenant user; 400 `INTAKE_ACTOR_REQUIRED` / `INTAKE_ACTOR_INVALID`): the poster stamps THAT identity on every posted accrual and audit row, never the consumer's own claim. The body is strict: `commissionIntakeEnabled` (boolean) and the optional `intakeActorTenantUserId`, nothing else. Requires an Idempotency-Key; replaying it returns the stored response and does not switch again. Audited at `warning` with the before and after switch (never an amount). The `hr_commission` module must be enabled for the tenant (Module Management gate)."
+      description: "Gated by `hr_commission.intake.configure` (high-risk, separately grantable; never implied by `accruals.accrue` or `rules.publish`). Turning it ON lets a registered system consumer (one running as the worker role, with no signed-in person) queue commission requests that the `hr-commission:intents:post` job then posts through the one posting core; turning it OFF stops new intake and the poster claiming (rows already queued wait). Switching ON needs the intake system actor (`intakeActorTenantUserId`, an active tenant user; 400 `INTAKE_ACTOR_REQUIRED` / `INTAKE_ACTOR_INVALID`): the poster stamps THAT identity on every posted accrual and audit row, never the consumer's own claim. The body is strict: `commissionIntakeEnabled` (boolean) and the optional `intakeActorTenantUserId`, nothing else. Requires an Idempotency-Key; replaying it returns the stored response and does not switch again. Audited at `warning` with the before and after switch (never an amount). The `hr_commission` module must be enabled for the tenant (Module Management gate). A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CorrelationId"
@@ -20958,7 +20980,11 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: Forbidden, or SUPPORT_SESSION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "409":
           description: IDEMPOTENCY_CONFLICT.
           content:
@@ -20973,7 +20999,7 @@ paths:
       tags:
         - HR Commission
       summary: List your own commission accruals
-      description: "Gated by `hr_commission.my_accruals.read` (default-deny; separate from `accruals.read`). The caller's OWN accruals only, newest first, keyset paginated (`cursor`), optionally filtered by `status`. There is no `employmentId` or person parameter: the query joins the live employment linked to the caller's login, so another person's rows cannot be requested. Read-only. The view omits the approver, the payer, the payment reference, the rule row id and the employment id. Amounts are decimal strings. An employee reading their own earnings is not an audited sensitive read; anyone else's go through `GET /accruals`, which is. Never cached. Tenant-scoped (withTenant + RLS FORCE)."
+      description: "Gated by `hr_commission.my_accruals.read` (default-deny; separate from `accruals.read`). The caller's OWN accruals only, newest first, keyset paginated (`cursor`), optionally filtered by `status`. There is no `employmentId` or person parameter: the query joins the live employment linked to the caller's login, so another person's rows cannot be requested. Read-only. The view omits the approver, the payer, the payment reference, the rule row id and the employment id. Amounts are decimal strings. An employee reading their own earnings is not an audited sensitive read; anyone else's go through `GET /accruals`, which is. Never cached. Tenant-scoped (withTenant + RLS FORCE). A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds."
       parameters:
         - name: status
           in: query
@@ -21015,14 +21041,18 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: Forbidden, or SUPPORT_SESSION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/hr-commission/my-accruals/{id}:
     get:
       operationId: hrCommissionMyAccrualGet
       tags:
         - HR Commission
       summary: Get one of your own commission accruals with its history
-      description: Gated by `hr_commission.my_accruals.read`. An id that does not exist and an id that belongs to somebody else are the SAME 404 (`RESOURCE_NOT_FOUND`), so the route is not an existence oracle for another person's earnings. The transition history omits who moved the accrual. Never cached.
+      description: Gated by `hr_commission.my_accruals.read`. An id that does not exist and an id that belongs to somebody else are the SAME 404 (`RESOURCE_NOT_FOUND`), so the route is not an existence oracle for another person's earnings. The transition history omits who moved the accrual. Never cached. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
       parameters:
         - name: id
           in: path
@@ -21072,7 +21102,11 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: Forbidden, or SUPPORT_SESSION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "404":
           description: RESOURCE_NOT_FOUND (missing, or not yours).
           content:
@@ -21085,7 +21119,7 @@ paths:
       tags:
         - HR Commission
       summary: List commission rule versions
-      description: Gated by `hr_commission.rules.read`. Newest first, keyset paginated (`cursor`), optionally filtered by `ruleKey` and `status`. Tenant-scoped (withTenant + RLS FORCE).
+      description: Gated by `hr_commission.rules.read`. Newest first, keyset paginated (`cursor`), optionally filtered by `ruleKey` and `status`. Tenant-scoped (withTenant + RLS FORCE). A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
       parameters:
         - name: ruleKey
           in: query
@@ -21137,13 +21171,17 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: Forbidden, or SUPPORT_SESSION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
     post:
       operationId: hrCommissionRuleCreate
       tags:
         - HR Commission
       summary: Create a draft commission rule version
-      description: Gated by `hr_commission.rules.create`. Creates a DRAFT; the version number is assigned (the next one for `ruleKey`, or 1) and the status is always `draft`. A draft never applies to anything. A body naming `status`, `versionNo`, a stamp, an employment or a JSON-number amount is a 400. Requires an Idempotency-Key. Audited (rule key and version only).
+      description: Gated by `hr_commission.rules.create`. Creates a DRAFT; the version number is assigned (the next one for `ruleKey`, or 1) and the status is always `draft`. A draft never applies to anything. A body naming `status`, `versionNo`, a stamp, an employment or a JSON-number amount is a 400. Requires an Idempotency-Key. Audited (rule key and version only). A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CorrelationId"
@@ -21174,7 +21212,11 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: Forbidden, or SUPPORT_SESSION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "409":
           description: IDEMPOTENCY_CONFLICT.
           content:
@@ -21189,7 +21231,7 @@ paths:
       tags:
         - HR Commission
       summary: Get a commission rule version
-      description: Gated by `hr_commission.rules.read`.
+      description: Gated by `hr_commission.rules.read`. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
       parameters:
         - name: id
           in: path
@@ -21219,7 +21261,11 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: Forbidden, or SUPPORT_SESSION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "404":
           description: RESOURCE_NOT_FOUND.
           content:
@@ -21231,7 +21277,7 @@ paths:
       tags:
         - HR Commission
       summary: Replace a draft commission rule version
-      description: "Gated by `hr_commission.rules.update`. Replaces every editable field of a DRAFT; `ruleKey` and the version never change. The body names the `expectedContentDigest` of the version you were shown; if the terms changed since (another editor) it is `409 RULE_CHANGED` and nothing is written. A published or retired version is immutable (`409 RULE_NOT_DRAFT`, also enforced by a database trigger): create a new version instead. Replacing a draft with the same body is a no-op, so no Idempotency-Key is required. Audited (rule key and version only)."
+      description: "Gated by `hr_commission.rules.update`. Replaces every editable field of a DRAFT; `ruleKey` and the version never change. The body names the `expectedContentDigest` of the version you were shown; if the terms changed since (another editor) it is `409 RULE_CHANGED` and nothing is written. A published or retired version is immutable (`409 RULE_NOT_DRAFT`, also enforced by a database trigger): create a new version instead. Replacing a draft with the same body is a no-op, so no Idempotency-Key is required. Audited (rule key and version only). A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds."
       parameters:
         - name: id
           in: path
@@ -21267,7 +21313,11 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: Forbidden, or SUPPORT_SESSION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "404":
           description: RESOURCE_NOT_FOUND.
           content:
@@ -21288,7 +21338,7 @@ paths:
       tags:
         - HR Commission
       summary: Publish a commission rule version
-      description: "Gated by `hr_commission.rules.publish` (high-risk). Makes a draft IMMUTABLE and eligible to apply. The body names the `expectedContentDigest` of the terms the publisher reviewed: if they changed since it is `409 RULE_CHANGED`. Maker / checker: whoever created or last edited the draft cannot publish it (`403 PUBLISH_BY_AUTHOR_FORBIDDEN`). Refused with 409 `RULE_WINDOW_OVERLAP`, naming the conflicting version, when its window overlaps another published version of the same rule (race-safe: concurrent publishes serialise). Requires an Idempotency-Key; replaying it returns the stored response. Audited at warning severity (rule key, version, window and the content digest of what was published — never a rate or an amount). A window that starts BEFORE TODAY (the UTC date of the publishing transaction) is back-dated: it changes which rule applies to events that already happened but are not accrued yet, so it needs a `backdatedReason` (409 `RULE_BACKDATED_REASON_REQUIRED` without one). The database stamps `publishBackdated` and keeps the reason on the rule; the audit row carries `backdated: true` and never the reason. Accruals that already exist are untouched. A reason sent for a window starting today or later is dropped."
+      description: "Gated by `hr_commission.rules.publish` (high-risk). Makes a draft IMMUTABLE and eligible to apply. The body names the `expectedContentDigest` of the terms the publisher reviewed: if they changed since it is `409 RULE_CHANGED`. Maker / checker: whoever created or last edited the draft cannot publish it (`403 PUBLISH_BY_AUTHOR_FORBIDDEN`). Refused with 409 `RULE_WINDOW_OVERLAP`, naming the conflicting version, when its window overlaps another published version of the same rule (race-safe: concurrent publishes serialise). Requires an Idempotency-Key; replaying it returns the stored response. Audited at warning severity (rule key, version, window and the content digest of what was published — never a rate or an amount). A window that starts BEFORE TODAY (the UTC date of the publishing transaction) is back-dated: it changes which rule applies to events that already happened but are not accrued yet, so it needs a `backdatedReason` (409 `RULE_BACKDATED_REASON_REQUIRED` without one). The database stamps `publishBackdated` and keeps the reason on the rule; the audit row carries `backdated: true` and never the reason. Accruals that already exist are untouched. A reason sent for a window starting today or later is dropped. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds."
       parameters:
         - name: id
           in: path
@@ -21325,7 +21375,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Forbidden, or PUBLISH_BY_AUTHOR_FORBIDDEN (the creator or last editor of the draft may not publish it).
+          description: Forbidden, SUPPORT_SESSION_FORBIDDEN, or PUBLISH_BY_AUTHOR_FORBIDDEN (the creator or last editor of the draft may not publish it).
           content:
             application/json:
               schema:
@@ -21350,7 +21400,7 @@ paths:
       tags:
         - HR Commission
       summary: Retire a commission rule version
-      description: "Gated by `hr_commission.rules.retire` (high-risk). Withdraws a draft (abandoning it) or a published version (it no longer applies to new events). Terminal: a retired version never changes again. Requires an Idempotency-Key. Audited at warning severity."
+      description: "Gated by `hr_commission.rules.retire` (high-risk). Withdraws a draft (abandoning it) or a published version (it no longer applies to new events). Terminal: a retired version never changes again. Requires an Idempotency-Key. Audited at warning severity. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds."
       parameters:
         - name: id
           in: path
@@ -21381,7 +21431,11 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: Forbidden, or SUPPORT_SESSION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "404":
           description: RESOURCE_NOT_FOUND.
           content:
@@ -21390,6 +21444,725 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "409":
           description: IDEMPOTENCY_CONFLICT or RULE_ALREADY_RETIRED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/compensation:
+    get:
+      operationId: hrPayrollCompensationList
+      tags:
+        - HR Payroll
+      summary: List compensation versions
+      description: "Gated by `hr_payroll.compensation.read`. Newest proposal first, keyset paginated (`cursor`), optionally for one `employmentId` or `status`. The list carries NO amount: read one version for that. It still says whose pay changed and when, so the read is recorded as a sensitive read. Sent with `Cache-Control: private, no-store`. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: employmentId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - proposed
+              - approved
+              - rejected
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: A page of versions, without amounts.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  compensation:
+                    - id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                      employmentId: 2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35
+                      version: 2
+                      effectiveFrom: 2027-02-01
+                      payBasis: monthly
+                      currencyCode: IDR
+                      reasonCode: null
+                      status: approved
+                      proposedAt: 2027-01-10T02:00:00.000Z
+                      proposedBy: 9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14
+                      approvedAt: 2027-01-11T03:00:00.000Z
+                      approvedBy: d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57
+                      rejectedAt: null
+                      rejectedBy: null
+                  nextCursor: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - compensation
+                      - nextCursor
+                    properties:
+                      compensation:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/HrPayrollCompensationSummary"
+                      nextCursor:
+                        type:
+                          - string
+                          - "null"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    post:
+      operationId: hrPayrollCompensationPropose
+      tags:
+        - HR Payroll
+      summary: Propose a compensation version
+      description: "Gated by `hr_payroll.compensation.create`. Records a proposed version; it changes nobody's pay until somebody else approves it. Refused for your own employment, for a date on or before the last day of any locked period, for a date outside the employment, and for a second open proposal of the same employment and date. A date in the past needs a `reasonCode`. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt: no amount and no employee. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollCompensationInput"
+      responses:
+        "201":
+          description: The masked receipt.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  masked: true
+                  id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                  version: 2
+                  status: proposed
+                  effectiveFrom: 2027-02-01
+                  payBasis: monthly
+                  currencyCode: IDR
+                  proposedAt: 2027-01-10T02:00:00.000Z
+                  approvedAt: null
+                  rejectedAt: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollCompensationReceipt"
+                  meta:
+                    type: object
+        "400":
+          description: VALIDATION_ERROR, IDEMPOTENCY_REQUIRED or REASON_CODE_REQUIRED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, OWN_COMPENSATION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: EMPLOYMENT_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT, EMPLOYMENT_NOT_ELIGIBLE, PERIOD_LOCKED or PROPOSAL_ALREADY_OPEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/compensation/{id}:
+    get:
+      operationId: hrPayrollCompensationGet
+      tags:
+        - HR Payroll
+      summary: Read one compensation version with its amount
+      description: "Gated by `hr_payroll.compensation.read`. The only operation that returns an amount. The read is recorded as a sensitive read in the same transaction: if it cannot be recorded, nothing is returned. Sent with `Cache-Control: private, no-store`. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The version.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                  employmentId: 2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35
+                  version: 2
+                  effectiveFrom: 2027-02-01
+                  payBasis: monthly
+                  currencyCode: IDR
+                  reasonCode: null
+                  status: approved
+                  proposedAt: 2027-01-10T02:00:00.000Z
+                  proposedBy: 9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14
+                  approvedAt: 2027-01-11T03:00:00.000Z
+                  approvedBy: d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57
+                  rejectedAt: null
+                  rejectedBy: null
+                  baseAmount: "1000000.0000"
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollCompensation"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/hr-payroll/compensation/{id}/approve:
+    post:
+      operationId: hrPayrollCompensationApprove
+      tags:
+        - HR Payroll
+      summary: Approve a compensation version
+      description: "Gated by `hr_payroll.compensation.approve` (high-risk). The version is then the pay in force from its date. Refused for the person who proposed it and for the person it pays, also under another login of the same person. A proposal without a `reasonCode` whose date passed while it waited is refused: reject it and propose it again. Approving needs no `hr_payroll.compensation.read`, but without it the approver does not see the amount. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The masked receipt.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  masked: true
+                  id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                  version: 2
+                  status: approved
+                  effectiveFrom: 2027-02-01
+                  payBasis: monthly
+                  currencyCode: IDR
+                  proposedAt: 2027-01-10T02:00:00.000Z
+                  approvedAt: 2027-01-11T03:00:00.000Z
+                  rejectedAt: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollCompensationReceipt"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, APPROVE_OWN_PROPOSAL_FORBIDDEN or OWN_COMPENSATION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT, COMPENSATION_INVALID_STATE, COMPENSATION_DATE_PASSED, EMPLOYMENT_NOT_ELIGIBLE or PERIOD_LOCKED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/compensation/{id}/reject:
+    post:
+      operationId: hrPayrollCompensationReject
+      tags:
+        - HR Payroll
+      summary: Reject or withdraw a compensation version
+      description: Gated by `hr_payroll.compensation.approve` (high-risk). Final. The person who proposed the version may withdraw it here; the person it pays may not decide it. Allowed after the employment ended and for a locked period, because it changes no pay. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The masked receipt.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  masked: true
+                  id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                  version: 2
+                  status: rejected
+                  effectiveFrom: 2027-02-01
+                  payBasis: monthly
+                  currencyCode: IDR
+                  proposedAt: 2027-01-10T02:00:00.000Z
+                  approvedAt: null
+                  rejectedAt: 2027-01-11T03:00:00.000Z
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollCompensationReceipt"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, OWN_COMPENSATION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT, COMPENSATION_INVALID_STATE.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/periods:
+    get:
+      operationId: hrPayrollPeriodsList
+      tags:
+        - HR Payroll
+      summary: List payroll periods
+      description: Gated by `hr_payroll.periods.read`. Latest period first, voided periods included, keyset paginated (`cursor`). Dates and a status; no person and no amount. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: A page of periods.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  periods:
+                    - id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                      periodKey: 2027-02
+                      startsOn: 2027-02-01
+                      endsOn: 2027-02-28
+                      payDate: 2027-02-26
+                      status: open
+                      createdAt: 2027-01-10T02:00:00.000Z
+                      lockedAt: null
+                      voidedAt: null
+                      voidReasonCode: null
+                  nextCursor: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - periods
+                      - nextCursor
+                    properties:
+                      periods:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/HrPayrollPeriod"
+                      nextCursor:
+                        type:
+                          - string
+                          - "null"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    post:
+      operationId: hrPayrollPeriodCreate
+      tags:
+        - HR Payroll
+      summary: Add a payroll period
+      description: "Gated by `hr_payroll.periods.create`. A tenant has ONE calendar: a month key is used once and periods never overlap, so weekly and monthly staff in one tenant are not supported. A period is at most 62 days long and cannot be changed or deleted afterwards; a mistyped one is voided and added again. Requires an Idempotency-Key. Audited. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollPeriodInput"
+      responses:
+        "201":
+          description: The period.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                  periodKey: 2027-02
+                  startsOn: 2027-02-01
+                  endsOn: 2027-02-28
+                  payDate: 2027-02-26
+                  status: open
+                  createdAt: 2027-01-10T02:00:00.000Z
+                  lockedAt: null
+                  voidedAt: null
+                  voidReasonCode: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPeriod"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT or PERIOD_CONFLICT.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/periods/{id}/void:
+    post:
+      operationId: hrPayrollPeriodVoid
+      tags:
+        - HR Payroll
+      summary: Void a mistyped payroll period
+      description: Gated by `hr_payroll.periods.create`. Only an open period, and for good. Its month and its days are free again; the row stays in the list. Requires an Idempotency-Key and a `reasonCode`. Audited. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollPeriodVoidInput"
+      responses:
+        "200":
+          description: The voided period.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                  periodKey: 2027-02
+                  startsOn: 2027-02-01
+                  endsOn: 2027-02-28
+                  payDate: 2027-02-26
+                  status: voided
+                  createdAt: 2027-01-10T02:00:00.000Z
+                  lockedAt: null
+                  voidedAt: 2027-01-10T02:05:00.000Z
+                  voidReasonCode: typed_wrong_dates
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollPeriod"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT or PERIOD_INVALID_STATE.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/sod-policy:
+    get:
+      operationId: hrPayrollSodPolicyGet
+      tags:
+        - HR Payroll
+      summary: Read the segregation-of-duties mode
+      description: Gated by `hr_payroll.sod_policy.read`. A tenant that never set a mode is `strict`, with a null `updatedAt`. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The mode in force.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  mode: strict
+                  reasonCode: null
+                  updatedAt: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollSodPolicy"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    put:
+      operationId: hrPayrollSodPolicyPut
+      tags:
+        - HR Payroll
+      summary: Set the segregation-of-duties mode
+      description: "Gated by `hr_payroll.sod_policy.configure` (high-risk, needs an enrolled factor; ADR-0136). `relaxed` lets one person calculate, finalize and pay a run; the approver stays a different person in both modes. Relaxing also needs a fresh step-up; tightening does not. Setting the mode it already has writes nothing (`changed: false`). Requires an Idempotency-Key. Audited at `critical` severity with the mode before and after. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollSodPolicyInput"
+      responses:
+        "200":
+          description: The mode in force.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  mode: relaxed
+                  reasonCode: two_person_office
+                  updatedAt: 2027-01-10T02:00:00.000Z
+                  changed: true
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    allOf:
+                      - $ref: "#/components/schemas/HrPayrollSodPolicy"
+                      - type: object
+                        required:
+                          - changed
+                        properties:
+                          changed:
+                            type: boolean
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, MFA_ENROLMENT_REQUIRED or STEP_UP_REQUIRED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT.
           content:
             application/json:
               schema:
@@ -52560,6 +53333,367 @@ components:
         evaluatedAt:
           type: string
           format: date-time
+    HrPayrollCompensation:
+      type: object
+      description: A compensation version with its amount. Returned only by the audited read of one version.
+      required:
+        - id
+        - employmentId
+        - version
+        - effectiveFrom
+        - payBasis
+        - currencyCode
+        - reasonCode
+        - status
+        - proposedAt
+        - proposedBy
+        - approvedAt
+        - approvedBy
+        - rejectedAt
+        - rejectedBy
+        - baseAmount
+      properties:
+        id:
+          type: string
+          format: uuid
+        employmentId:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          description: Counts up per employment. Of two approved versions with one date, the higher number is in force.
+        effectiveFrom:
+          type: string
+          format: date
+        payBasis:
+          type: string
+          enum:
+            - monthly
+            - daily
+            - hourly
+        currencyCode:
+          type: string
+          pattern: ^[A-Z]{3}$
+        reasonCode:
+          type:
+            - string
+            - "null"
+        status:
+          type: string
+          enum:
+            - proposed
+            - approved
+            - rejected
+        proposedAt:
+          type: string
+          format: date-time
+        proposedBy:
+          type: string
+          format: uuid
+        approvedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        approvedBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+        rejectedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        rejectedBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+        baseAmount:
+          type: string
+          description: Decimal string with 4 decimals.
+    HrPayrollCompensationInput:
+      type: object
+      additionalProperties: false
+      required:
+        - employmentId
+        - effectiveFrom
+        - payBasis
+        - baseAmount
+        - currencyCode
+      properties:
+        employmentId:
+          type: string
+          format: uuid
+        effectiveFrom:
+          type: string
+          format: date
+        payBasis:
+          type: string
+          enum:
+            - monthly
+            - daily
+            - hourly
+        baseAmount:
+          type: string
+          pattern: ^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,4})?$
+          description: Decimal string, not negative, below 10^12, at most 4 decimals. A JSON number is refused.
+        currencyCode:
+          type: string
+          pattern: ^[A-Z]{3}$
+        reasonCode:
+          type:
+            - string
+            - "null"
+          pattern: ^[a-z][a-z0-9_.-]{0,39}$
+          description: A code, not free text. Required when `effectiveFrom` is before today in the time zone of the tenant.
+    HrPayrollCompensationReceipt:
+      type: object
+      description: "The MASKED answer of a compensation mutation: no amount and no employee, because a mutation records no sensitive read."
+      additionalProperties: false
+      required:
+        - masked
+        - id
+        - status
+      properties:
+        masked:
+          type: boolean
+          enum:
+            - true
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        status:
+          type: string
+          enum:
+            - proposed
+            - approved
+            - rejected
+        effectiveFrom:
+          type: string
+          format: date
+        payBasis:
+          type: string
+          enum:
+            - monthly
+            - daily
+            - hourly
+        currencyCode:
+          type: string
+          pattern: ^[A-Z]{3}$
+        proposedAt:
+          type: string
+          format: date-time
+        approvedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        rejectedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+    HrPayrollCompensationSummary:
+      type: object
+      description: A compensation version without its amount.
+      required:
+        - id
+        - employmentId
+        - version
+        - effectiveFrom
+        - payBasis
+        - currencyCode
+        - reasonCode
+        - status
+        - proposedAt
+        - proposedBy
+        - approvedAt
+        - approvedBy
+        - rejectedAt
+        - rejectedBy
+      properties:
+        id:
+          type: string
+          format: uuid
+        employmentId:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          description: Counts up per employment. Of two approved versions with one date, the higher number is in force.
+        effectiveFrom:
+          type: string
+          format: date
+        payBasis:
+          type: string
+          enum:
+            - monthly
+            - daily
+            - hourly
+        currencyCode:
+          type: string
+          pattern: ^[A-Z]{3}$
+        reasonCode:
+          type:
+            - string
+            - "null"
+        status:
+          type: string
+          enum:
+            - proposed
+            - approved
+            - rejected
+        proposedAt:
+          type: string
+          format: date-time
+        proposedBy:
+          type: string
+          format: uuid
+        approvedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        approvedBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+        rejectedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        rejectedBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+    HrPayrollPeriod:
+      type: object
+      required:
+        - id
+        - periodKey
+        - startsOn
+        - endsOn
+        - payDate
+        - status
+        - createdAt
+        - lockedAt
+        - voidedAt
+        - voidReasonCode
+      properties:
+        id:
+          type: string
+          format: uuid
+        periodKey:
+          type: string
+          pattern: ^[0-9]{4}-(?:0[1-9]|1[0-2])$
+        startsOn:
+          type: string
+          format: date
+        endsOn:
+          type: string
+          format: date
+        payDate:
+          type: string
+          format: date
+        status:
+          type: string
+          enum:
+            - open
+            - locked
+            - voided
+        createdAt:
+          type: string
+          format: date-time
+        lockedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        voidedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        voidReasonCode:
+          type:
+            - string
+            - "null"
+    HrPayrollPeriodInput:
+      type: object
+      additionalProperties: false
+      required:
+        - periodKey
+        - startsOn
+        - endsOn
+        - payDate
+      properties:
+        periodKey:
+          type: string
+          pattern: ^[0-9]{4}-(?:0[1-9]|1[0-2])$
+          description: The month the period starts or ends in.
+        startsOn:
+          type: string
+          format: date
+        endsOn:
+          type: string
+          format: date
+        payDate:
+          type: string
+          format: date
+    HrPayrollPeriodVoidInput:
+      type: object
+      additionalProperties: false
+      required:
+        - reasonCode
+      properties:
+        reasonCode:
+          type: string
+          pattern: ^[a-z][a-z0-9_.-]{0,39}$
+          description: A code, not free text.
+    HrPayrollSodPolicy:
+      type: object
+      required:
+        - mode
+        - reasonCode
+        - updatedAt
+      properties:
+        mode:
+          type: string
+          enum:
+            - strict
+            - relaxed
+        reasonCode:
+          type:
+            - string
+            - "null"
+        updatedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+    HrPayrollSodPolicyInput:
+      type: object
+      additionalProperties: false
+      required:
+        - mode
+        - reasonCode
+      properties:
+        mode:
+          type: string
+          enum:
+            - strict
+            - relaxed
+        reasonCode:
+          type: string
+          pattern: ^[a-z][a-z0-9_.-]{0,39}$
+          description: A code, not free text.
     HrPositionSample:
       type: object
       additionalProperties: false
