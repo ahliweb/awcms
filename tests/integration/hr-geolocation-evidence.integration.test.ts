@@ -74,7 +74,10 @@ import { GET as getNotice } from "../../src/pages/api/v1/hr-workforce/geolocatio
 import { POST as acknowledge } from "../../src/pages/api/v1/hr-workforce/geolocation/notice-acknowledgements";
 import { GET as listEvidence } from "../../src/pages/api/v1/hr-workforce/geolocation/evidence";
 import { POST as decideRequest } from "../../src/pages/api/v1/data-lifecycle/subject-requests/[id]/decide";
-import { createLegalHold } from "../../src/modules/data-lifecycle/application/legal-hold-service";
+import {
+  createLegalHold,
+  releaseLegalHold
+} from "../../src/modules/data-lifecycle/application/legal-hold-service";
 
 // Built at runtime: GitGuardian scans every committed literal.
 const OWNER_PASSWORD = randomBytes(12).toString("hex") + "-Aa1!";
@@ -685,7 +688,7 @@ suite("hr_workforce geolocation evidence (Issue #970, ADR-0138)", () => {
           endsAt: null
         })
     );
-    expect(held.ok).toBe(true);
+    if (!held.ok) throw new Error(JSON.stringify(held));
 
     const blocked = await approve();
     expect([blocked.status, blocked.body.error?.code]).toEqual([
@@ -695,7 +698,11 @@ suite("hr_workforce geolocation evidence (Issue #970, ADR-0138)", () => {
     expect(await state()).toEqual(before);
     expect(await evidenceRows()).toHaveLength(2);
 
-    await admin()`DELETE FROM awcms_data_lifecycle_legal_holds`;
+    await withTenantOrThrow(getHandlerDatabaseClient(), env.tenantId, (tx) =>
+      releaseLegalHold(tx, env.tenantId, checker.tenantUserId, held.hold.id, {
+        releaseReason: "Dispute settled."
+      })
+    );
     const approved = await approve();
 
     expect(approved.status).toBe(200);

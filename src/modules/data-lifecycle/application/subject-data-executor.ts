@@ -754,9 +754,22 @@ export async function runSubjectErasure(
 
   for (const entry of erasureTargets(plan)) {
     if (entry.via) {
-      throw new Error(
-        `Subject-data entry ${entry.key} reaches the subject through a join; erasure does not follow a join (ADR-0142).`
-      );
+      const erased = erasedByModule.get(entry.key);
+
+      if (erased === undefined) {
+        throw new Error(
+          `Subject-data entry ${entry.key} reaches the subject through a join; erasure does not follow a join (ADR-0142).`
+        );
+      }
+
+      // The module's own eraser was the whole deletion (#2402).
+      outcomes.push({
+        key: entry.key,
+        tableName: entry.tableName,
+        erasure: entry.erasure,
+        rowsAffected: erased
+      });
+      continue;
     }
 
     const table = quoted(entry.tableName);
