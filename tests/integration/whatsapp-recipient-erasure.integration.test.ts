@@ -41,6 +41,7 @@ import {
 } from "../../src/modules/data-lifecycle/application/legal-hold-service";
 import {
   findSubjectErasureBlock,
+  findSubjectErasureHold,
   loadColumnTypes,
   loadUniqueColumns,
   runSubjectErasure
@@ -946,6 +947,37 @@ suite("whatsapp_delivery: erase one recipient, keep the ban (#2341)", () => {
       );
       expect(String(error)).toContain("whatsapp_delivery.legal_hold");
       expect(await rows("awcms_profile_identifiers")).toEqual(before);
+    });
+
+    test("a hold on the consent register blocks and is named", async () => {
+      const person = await seedPerson("person", [
+        { type: "whatsapp", value: PHONE }
+      ]);
+      const actor = person.tenantUserId;
+      await inTenant(TENANT_A, (tx) =>
+        grantMarketingConsent(tx, TENANT_A, actor, {
+          phone: PHONE,
+          source: "admin"
+        })
+      );
+      await hold("whatsapp_delivery.consents", actor);
+
+      const answer = await inTenant(TENANT_A, async (tx) => {
+        const plan = await planFor(tx, actor);
+
+        return {
+          block: await findSubjectErasureBlock(tx, plan),
+          hold: await findSubjectErasureHold(tx, TENANT_A, plan)
+        };
+      });
+
+      expect(answer).toEqual({
+        block: "whatsapp_delivery.legal_hold",
+        hold: {
+          descriptorKeys: ["whatsapp_delivery.consents"],
+          tenantWide: false
+        }
+      });
     });
 
     test("a hold on everything also protects a person with only a consent or a suppression", async () => {
