@@ -435,10 +435,12 @@ describe("credential and secret handling", () => {
       }
 
       // Issue #1160: the two email jobs that resolve a tenant's Mailketing
-      // token (ADR-0151 section 2) are the other composers.
+      // token (ADR-0151 section 2) are the other composers, and the job that
+      // fetches files people sent over WhatsApp (Issue #2359).
       if (
         !social &&
         !file.endsWith("whatsapp-dispatch.ts") &&
+        !file.endsWith("whatsapp-media-fetch.ts") &&
         !file.endsWith("email-dispatch.ts") &&
         !file.endsWith("email-senders-verify.ts")
       ) {

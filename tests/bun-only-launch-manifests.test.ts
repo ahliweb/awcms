@@ -102,6 +102,7 @@ const FLOOR = /(\d+\.\d+\.\d+)/.exec(pkg.engines?.bun ?? "")?.[1] ?? "";
 const CHANNEL_WORKER_TARGETS = [
   "email:dispatch",
   "whatsapp:dispatch",
+  "whatsapp:media:fetch",
   "push:dispatch",
   "telegram:dispatch",
   "domain-events:dispatch",

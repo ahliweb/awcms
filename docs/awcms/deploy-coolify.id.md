@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deploy-coolify.md)
 
-<!-- i18n-source-hash: sha256:e99f6d492df44fcbf9e22eda64034006d3ceb6f52a71d35e9705f29298cfc411 -->
+<!-- i18n-source-hash: sha256:df705ff4660a574d5c0d60c23c8d95c2459a8218732d4c18219b8f7003b7713d -->
 
 # Deploy Coolify
 
@@ -425,6 +425,8 @@ Generate ulang dengan `bun run jobs:env-allowlist:generate`; `bun run jobs:env-a
 **Catatan upgrade: bukti lokasi (`sql/1160` sampai `sql/1162`, Issue #2402).** Jalankan `bun run db:migrate` sebelum kode baru dimulai. Bila kodenya dimulai lebih dulu, tenant yang saklarnya tersimpan menyala merekam putusan lagi, dan persetujuan permintaan penghapusan atas orang yang punya putusan gagal sampai migrasinya berjalan. `sql/1161` mematikan setiap saklar tersimpan. Segera jalankan kueri di [`hr-payroll.id.md`](hr-payroll.id.md) bagian 4.3 dan simpan hasilnya: kueri itu mendaftar tenant yang dimatikan, dan sebuah tenant hilang dari hasil begitu ada yang mengubah setelannya.
 
 **Catatan pembaruan: rahasia webhook (`sql/1085`, `sql/1086`, Issue #2352).** Jalankan migrasi sebelum kode baru mulai. Bila kodenya mulai lebih dulu, webhook masuk tetap bekerja: kode itu membaca rahasianya dengan cara lama dan mencatat `channel_accounts.webhook_secret_function_missing` sekali per proses. Fallback itu hanya ada pada rilis ini. Ganti `ops/run-job.sh` di host dari rilis yang sama, karena job rotasi kunci kini membutuhkan login sendiri (lihat di bawah).
+
+**Catatan pembaruan: akhir layanan tenant (`sql/1171`, `sql/1172`, Issue #1698).** Jalankan migrasi sebelum kode baru mulai. Bila kodenya mulai lebih dulu, suspend dan restore tenant gagal sampai migrasi dijalankan. Siapa yang memegang izin barunya ada di [runbook akhir layanan](tenant-end-of-service-runbook.id.md).
 
 **Perintah khusus operator ditolak oleh `run-job.sh` (Issue #1131).** `bench:booking`, `config:validate`, `security:readiness`, `subject-data:coverage:check`, dan `telegram:webhook:register` (`OPERATOR_ONLY_TARGETS` di generator) membutuhkan variabel yang tidak pernah disalin runner, atau merupakan gerbang CI. Di dalam container job, `security:readiness` tidak dapat me-resolve platform tenant dan mencetak laporan yang tampak sungguhan, sehingga `ops/run-job.sh <target>` kini keluar dengan kode 1 untuk perintah-perintah itu sebelum memanggil docker, dengan menyebut alasannya. Daftarnya adalah blok hasil generate di dalam `run-job.sh` di antara penanda `# BEGIN GENERATED` dan `# END GENERATED` (generate ulang dengan `bun run jobs:env-allowlist:generate`; `bun run jobs:env-allowlist:check` gagal bila blok itu basi), jadi ganti `run-job.sh` dari rilis yang sama dengan berkas env. Runner juga menolak target yang bukan nama package script biasa (path seperti `./scripts/security-readiness.ts`, opsi, atau apa pun yang berisi spasi atau `;`), karena `bun run <path>` akan menjalankan berkas dan melewati penolakan berdasarkan nama. Jalankan perintah-perintah ini dengan environment lengkap deployment, seperti sebelumnya.
 

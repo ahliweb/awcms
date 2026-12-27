@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:e3458caf42515bf39dc679225ba1f61339364afc8cb9e6529abbbefeaf149df0 -->
+<!-- i18n-source-hash: sha256:b0b5c66156de9ac43457a1adc9cd55ad82ba7d5f757ca378ce5d60650b1463c2 -->
 
 # `whatsapp_delivery`
 
@@ -101,7 +101,7 @@ Purge lebih dulu mengedaluwarsakan baris non-terminal yang basi (mengosongkan OT
 
 - **Dikosongkan:** nomor, hash, bentuk tersamar, isi, variabel, teks penyedia, dan id pesan penyedia. Status, waktu, template, dan pengirim tetap.
 - **Dihentikan:** pesan yang menunggu menjadi `cancelled` dengan `recipient_erased`. Pesan yang sedang dikirim menjadi `failed` dengan `outcome_unknown`.
-- **Berkas yang dikirim orang itu:** permintaan yang menunggu dibatalkan (`sender_erased`), yang lain dilepas tautannya. Berkas yang sudah diserahkan harus dihapus oleh modulnya.
+- **Berkas yang dikirim orang itu:** permintaan yang menunggu dibatalkan (`sender_erased`), yang lain dilepas tautannya. Berkas yang sudah diserahkan harus dihapus oleh modulnya. Modul memanggil `eraseRecipient` dulu dan menghapus berkasnya sendiri sesudahnya, dalam transaksi yang sama: panggilan itu menunggu berkas yang sedang dicatat saat itu. Permintaan subjek data yang disetujui tidak menjaga urutan itu; lihat "Berkas yang dikirim seseorang".
 - **Disimpan:** hash berkunci dari supresi atau persetujuan yang ditarik, sehingga nomor itu tetap ditolak. Daftar admin menampilkan baris seperti itu sebagai `[erased]`. Menghapus barisnya mencabut larangan, dan tidak ada lagi yang dapat melihat milik siapa baris itu.
 - **Dilepas tautannya:** persetujuan yang masih berlaku. Pemasaran butuh persetujuan baru.
 - **Ditolak:** saat ada penahanan hukum atas pesan, percobaan kirim, jendela balasan, atau permintaan media (`held`, atau `409 ERASURE_BLOCKED`), dan oleh port bila `WHATSAPP_RECIPIENT_HASH_KEYS` tidak dapat dipakai (`misconfigured`). Pada keduanya tidak ada yang ditulis.
@@ -463,26 +463,43 @@ await whatsapp.requestInboundMedia(tx, {
 });
 ```
 
-Apa yang wajib dan dilarang bagi penerima tertulis pada tipenya, [`whatsapp-media-contract.ts`](../_shared/whatsapp-media-contract.ts). Ringkasnya: simpan byte-nya, jangan buka apa pun, terima `requestId` yang sama dua kali, pindai malware sendiri, hapus berkasnya ketika orangnya dihapus.
+Apa yang wajib dan dilarang bagi penerima tertulis pada tipenya, [`whatsapp-media-contract.ts`](../_shared/whatsapp-media-contract.ts). Ringkasnya: simpan byte-nya, lalu catat berkasnya dengan `runInTenant`, dan buang byte-nya bila itu melempar `WhatsappMediaWithdrawnError`; jangan buka apa pun, terima `requestId` yang sama dua kali, pindai malware sendiri, hapus berkasnya ketika orangnya dihapus.
 
-| Jawaban                 | Artinya                                                                                  |
-| ----------------------- | ---------------------------------------------------------------------------------------- |
-| `requested`             | berkasnya datang belakangan                                                              |
-| `duplicate`             | sudah pernah diminta dengan rujukan ini; `getInboundMediaStatus` menyebut hasilnya       |
-| `DISABLED`              | `WHATSAPP_ENABLED` atau `WHATSAPP_MEDIA_FETCH_ENABLED` tidak menyala                     |
-| `INPUT_INVALID`         | nilai dalam bentuk lain, atau kunci yang tidak dikenal                                   |
-| `RECEIVER_UNKNOWN`      | tidak ada modul yang mendeklarasikannya                                                  |
-| `ACCOUNT_NOT_SUPPORTED` | bukan nomor Meta aktif milik tenant ini                                                  |
-| `EXPIRED`               | lebih dari tujuh hari; Meta sudah menghapusnya                                           |
-| `RATE_LIMITED`          | sudah 1.000 berkas milik tenant yang menunggu                                            |
-| `MISCONFIGURED`         | `WHATSAPP_RECIPIENT_HASH_KEYS` tidak ada: penghapusan tidak akan menemukan permintaannya |
+| Jawaban                 | Artinya                                                                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `requested`             | berkasnya datang belakangan                                                                                         |
+| `duplicate`             | sudah pernah diminta dengan rujukan ini; `getInboundMediaStatus` menyebut hasilnya                                  |
+| `DISABLED`              | `WHATSAPP_ENABLED` atau `WHATSAPP_MEDIA_FETCH_ENABLED` tidak menyala, atau tenant itu mematikan `whatsapp_delivery` |
+| `INPUT_INVALID`         | nilai dalam bentuk lain, atau kunci yang tidak dikenal                                                              |
+| `RECEIVER_UNKNOWN`      | tidak ada modul yang mendeklarasikannya                                                                             |
+| `ACCOUNT_NOT_SUPPORTED` | bukan nomor Meta aktif milik tenant ini                                                                             |
+| `EXPIRED`               | lebih dari tujuh hari; Meta sudah menghapusnya                                                                      |
+| `RATE_LIMITED`          | sudah 1.000 berkas milik tenant yang menunggu                                                                       |
+| `MISCONFIGURED`         | `WHATSAPP_RECIPIENT_HASH_KEYS` tidak ada: penghapusan tidak akan menemukan permintaannya                            |
 
 - **Jangan meminta dari penangan pesan masuk**: ia hanya boleh menulis tabelnya sendiri, dan cara itu akan mengambil semua yang dikirim orang asing.
 - **Teruskan `sender` dan `accountId` persis seperti diterima.** Tidak ada yang mengikat berkas itu padanya: dengan pengirim lain, penghapusan melewatkan permintaan itu, atau membatalkan milik orang lain.
 - **Periksa bahwa staf itu boleh melihat pesannya sebelum Anda meminta.** Modul ini tidak tahu siapa yang membukanya.
 - **Yang disimpan** ada di `sql/1070`: id, hash yang diumumkan, rujukan Anda, dan hash berkunci dari pengirim. Tidak pernah berkasnya, namanya, atau alamatnya.
+- **Jawaban `failed` bisa datang setelah berkasnya sudah dicatat** dengan `requestId` yang sama, bila job berhenti tepat setelah pencatatan. Pertahankan berkasnya.
+- **Permintaan subjek data yang disetujui bisa menghapus baris milik modul lebih dulu**, dan membatalkan permintaan hanya lewat nomor yang diketahui milik orang itu dan bukan milik orang lain. Karena itu modul mencatat berkasnya dengan satu pembaruan pada barisnya sendiri yang disebut `reference`, dan membuang byte-nya bila pembaruan itu tidak menemukan baris atau gagal karena sebab apa pun. Penghapusnya mengambil kunci berkas yang tersimpan dari baris yang ia kunci. Tinjauan keamanan sebuah penerima memeriksa ini.
+- **Modul penerima membersihkan sisanya sendiri.** Bila sebuah run berhenti di antara menyimpan byte dan mencatat berkasnya, tertinggal byte tanpa catatan. Modul ini tidak tahu letaknya: job modul itu sendiri yang menghapus sisa yang lebih tua dari satu hari.
 - **Jalankan `bun run db:migrate` (`sql/1070`) sebelum aplikasi web dan job versi baru.** Tanpa tabelnya pesan tetap terkirim, tetapi penghapusan penerima gagal, begitu juga seluruh purge antrean sebuah tenant, termasuk pesan lama: keduanya tidak boleh melewati sebuah tabel diam-diam.
-- **Job yang mengambil berkasnya belum ada di versi ini.** Biarkan `WHATSAPP_MEDIA_FETCH_ENABLED` mati: permintaan hanya akan menunggu sampai dihapus.
+
+`bun run whatsapp:media:fetch` mengambil berkasnya, setiap dua menit, satu per satu, terpisah dari `whatsapp:dispatch` supaya berkas yang lambat tidak pernah menahan pesan:
+
+| Yang terjadi                                                                                                                | Permintaannya                                                                                        |
+| --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| berkasnya datang, sama dengan yang diumumkan webhook, dan jenisnya dikenal                                                  | `delivered`; penerima mendapat byte-nya, jenis yang ditemukan di dalamnya, dan hash-nya              |
+| `expired`, `too_large`, `account_unavailable`, `type_not_supported`, `hash_mismatch`, `refused`                             | `failed`, dan penerima diberi tahu. `refused`: Meta menyebut alamat yang bukan host berkasnya        |
+| Meta tidak menjawab, atau penerima melempar galat atau memakan lebih dari satu menit                                        | lima percobaan, setelah 2, 20, 180, dan 720 menit; lalu `failed` dengan `not_fetched`                |
+| nomornya sedang tidak bisa dipakai, Meta menolak tokennya, ring kunci tidak ada, atau saklar modul tenant itu tidak terbaca | semua berkas nomor itu menunggu 15 menit, tanpa menghabiskan percobaan, sampai tujuh hari Meta habis |
+| modul penerima tidak ada lagi, atau modul itu atau `whatsapp_delivery` dimatikan untuk tenant itu                           | `cancelled` (`receiver_unavailable`); tidak ada yang diambil                                         |
+| orangnya dihapus sementara itu                                                                                              | `cancelled` (`sender_erased`); tidak ada yang diserahkan, atau modul tidak bisa mencatatnya          |
+
+Akhirnya baru ditulis setelah penerima menerima jawabannya, kegagalan juga. Penerima tidak dipanggil untuk permintaan `cancelled`: hanya `getInboundMediaStatus` yang memberi tahu. Legal hold menghentikan purge dan penghapusan baris ini, bukan pengakhirannya, seperti pada antrean pesan. `getInboundMediaStatus` tidak mengatakan mengapa sebuah permintaan menunggu; log mengatakannya (`whatsapp.media.held`, `whatsapp.media.retried`).
+
+Untuk menyalakannya: jadwalkan job-nya, izinkan akses keluar ke `lookaside.fbsbx.com`, setel `WHATSAPP_MEDIA_FETCH_ENABLED=true` untuk proses web dan job, lalu kirim satu berkas dari ponsel Anda sendiri. Halaman Meta menyebut host itu hanya dalam sebuah contoh; bila berubah, setiap berkas berakhir sebagai `refused` dan log menyebut `whatsapp.media.address_refused`. Mematikannya menghentikan permintaan dan job; pesan tidak terpengaruh.
 
 ### Belum dikerjakan di sini (langkah manusia dan tindak lanjut)
 
