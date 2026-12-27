@@ -483,22 +483,19 @@ A `rejected` (conflict/loop/chain-too-long from `checkRedirectSafety`) or `inval
 
 `bun run blog:publish:scheduled` (`scripts/blog-scheduled-publish.ts`) — an internal worker, not an HTTP endpoint, scheduled by cron/a systemd timer (the same pattern as `scripts/form-draft-purge.ts`). For every active tenant it calls `blog-scheduled-publish.ts`'s `publishDueScheduledPosts(sql, tenantId, mediaPort, options?)`.
 
-**Issue #640 changes the signature** (`mediaPort: MediaLibraryPort` — formerly `NewsMediaPort`, renamed by ADR-0036 — is now a required parameter, injected by `scripts/blog-scheduled-publish.ts` as the composition root, the same port pattern ADR-0011 established) **and** restructures it from one set-based `UPDATE` per tenant into a `SELECT ... FOR UPDATE` followed by a per-post loop:
-
-```sql
-SELECT id, slug, title, excerpt, content_json, content_text,
-       featured_media_id, meta_description
-FROM awcms_blog_posts
-WHERE tenant_id = $1 AND status = 'scheduled'
-  AND scheduled_at IS NOT NULL AND scheduled_at <= now() AND deleted_at IS NULL
-FOR UPDATE
-```
+**Issue #640 changes the signature** (`mediaPort: MediaLibraryPort` — formerly `NewsMediaPort`, renamed by ADR-0036 — is now a required parameter, injected by `scripts/blog-scheduled-publish.ts` as the composition root, the same port pattern ADR-0011 established) **and** restructures it from one set-based `UPDATE` per tenant into a `SELECT ... FOR UPDATE` followed by a per-post loop.
 
 Every due post is evaluated through `content-quality-checklist-gate.ts`'s `evaluateContentQualityChecklistForContent` (see `.claude/skills/awcms-news-portal/SKILL.md` §640) before being transitioned — if the checklist fails (a blocking rule, relevant only when the tenant has enabled full-online R2-only mode), that post is **left `scheduled`** (not silently published, not unscheduled) and audited as `blog.post.scheduled_publish_blocked`; the job moves on to the next due post. Only the posts that pass are then `UPDATE`d one by one to `published`. The reason for the restructuring: without it a tenant could bypass the checklist entirely by scheduling a post BEFORE enabling R2-only mode (or before a media object is re-verified) and then waiting for it to fall due — the same class of hole as Issue #636's revision-restore bypass. `FOR UPDATE` keeps this job safe against two concurrent runs (e.g. two worker instances) for the same tenant.
 
-Idempotent by construction: a post that is already `published`, whose `scheduled_at` is still in the future, or that was left `scheduled` because the checklist failed earlier, produces no new effect on the next run at the same `now`. `COALESCE(published_at, now())` ensures a post that **was** published before (`published_at` already filled from older history, then set back to `draft`/`scheduled` through manual SQL or a future endpoint) does not lose its original `published_at` — issue #541 doc §Scheduled Publishing Rules: "sets published_at=now() only if not already set".
+Idempotent by construction: a post that is already `published`, or whose `scheduled_at` is still in the future, is not touched, and a post that is still held for the same reasons is not reported again. `COALESCE(published_at, now())` ensures a post that **was** published before (`published_at` already filled from older history, then set back to `draft`/`scheduled` through manual SQL or a future endpoint) does not lose its original `published_at` — issue #541 doc §Scheduled Publishing Rules: "sets published_at=now() only if not already set".
 
-Audit per published post: `blog.post.published` (reusing the same action as the manual `POST .../publish` — the distinguishing `trigger: "scheduled_publish"` exists only in the structured log, not in the audit `attributes`). Plus one summary event per tenant invocation: `blog.post.scheduled_publish_executed` (`attributes.publishedCount`/`blockedCount`) or `blog.post.scheduled_publish_skipped` (if nothing is due at all).
+**A refusal is remembered (Issue #2428, `sql/1200`).** The job writes `schedule_held_at`, `schedule_held_version` and `schedule_held_rules` (rule codes only) on the post. A refusal counts only while `schedule_held_version` equals `version`, so every edit ends it. Recording it changes neither `version` nor `updated_at` and purges no cache, so an editor who has the post open can still save.
+
+- **Order of a run.** First at most 200 posts whose current version was not judged yet: those that were refused before and then edited, then the rest by `scheduled_at`. After them the held posts, the longest unchecked first: up to 50, more when the first group is smaller, and each at most once in 15 minutes. An image or a setting that was corrected without an edit of the post is found this way.
+- **Reported once.** `blog.post.scheduled_publish_blocked` is written when a version is refused for the first time or for other reasons than before, not on every run.
+- **On the screen.** `/admin/blog` shows on the row that the post is held, with the reasons and the time of the last check (`fetchHeldSchedules`). The API does not return this.
+
+Audit per published post: `blog.post.published` (reusing the same action as the manual `POST .../publish` — the distinguishing `trigger: "scheduled_publish"` exists only in the structured log, not in the audit `attributes`). Plus one summary event per tenant invocation: `blog.post.scheduled_publish_executed` (`attributes.publishedCount`/`blockedCount`) or `blog.post.scheduled_publish_skipped` (if no post was due for a check).
 
 There is no external provider call whatsoever in this job (ADR-0006 is not relevant here — the job is purely a database transition, there is no dispatcher/provider that needs to be kept outside the transaction). `mediaPort` is not an external provider — its implementation (`mediaLibraryPortAdapter`, ADR-0036 — formerly `newsMediaPortAdapter`) only reads from the same Postgres, not from Cloudflare R2.
 

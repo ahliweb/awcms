@@ -452,6 +452,7 @@ describe("the contract version records the addition", () => {
     // 4.27.0 (Issue #2341) adds `SubjectDataDescriptor.eraser`, which adds to `anonymize` and never replaces it.
     // 4.28.0 (Issue #2342) adds `ModuleDescriptor.whatsappAttachmentSources`; likewise nothing here.
     // 4.29.0 (Issue #2359) adds `ModuleDescriptor.whatsappMediaReceivers`; likewise nothing here.
-    expect(MODULE_CONTRACT_VERSION).toBe("4.29.0");
+    // 4.30.0 (Issue #2434) adds `HighVolumeTableDescriptor.purgeableRows`; likewise nothing here.
+    expect(MODULE_CONTRACT_VERSION).toBe("4.30.0");
   });
 });

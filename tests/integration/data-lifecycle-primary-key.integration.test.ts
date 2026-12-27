@@ -66,7 +66,8 @@ function descriptor(
     ],
     batchLimit,
     backupRestoreNotes: "test",
-    executionMode: "generic"
+    executionMode: "generic",
+    purgeableRows: { rows: "all", reason: "test" }
   } as unknown as HighVolumeTableDescriptor;
 }
 

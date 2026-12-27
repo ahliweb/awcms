@@ -606,8 +606,11 @@ paths:
                         nullable: true
                       position:
                         type: integer
+                        format: int32
+                        default: 0
                       hidden:
                         type: boolean
+                        default: false
                 items:
                   type: array
                   items:
@@ -620,11 +623,14 @@ paths:
                         nullable: true
                       position:
                         type: integer
+                        format: int32
+                        default: 0
                       labelOverride:
                         type: string
                         nullable: true
                       hidden:
                         type: boolean
+                        default: false
       responses:
         "200":
           description: Arrangement saved.

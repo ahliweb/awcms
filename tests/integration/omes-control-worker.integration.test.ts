@@ -1110,6 +1110,10 @@ suite(
     test("heartbeat: updates status/timestamp on success and never resurrects a decommissioned server", async () => {
       if (!ready) return;
       await seedServer(TENANT_A, SERVER_ID, "decommissioned");
+      await getHandlerAdminSql()`
+        UPDATE awcms_omes_servers SET updated_at = now() - interval '40 days'
+        WHERE tenant_id = ${TENANT_A} AND server_id = ${SERVER_ID}
+      `;
       const { publicKeyPem, privateKeyPem } = keypair();
       await seedEnrolledWorker(TENANT_A, SERVER_ID, "worker_hb", publicKeyPem);
 
@@ -1145,10 +1149,19 @@ suite(
       );
 
       const rows = (await getHandlerAdminSql()`
-      SELECT status, last_heartbeat_at FROM awcms_omes_servers
+      SELECT status, last_heartbeat_at,
+             updated_at < now() - interval '39 days' AS retirement_date_kept
+      FROM awcms_omes_servers
       WHERE tenant_id = ${TENANT_A} AND server_id = ${SERVER_ID}
-    `) as { status: string; last_heartbeat_at: Date | null }[];
+    `) as {
+        status: string;
+        last_heartbeat_at: Date | null;
+        retirement_date_kept: boolean;
+      }[];
 
+      // Issue #2434: the retention period counts from the day it was retired, so
+      // a host that keeps reporting must not keep the record for ever.
+      expect(rows[0]!.retirement_date_kept).toBe(true);
       // Never resurrected to 'online' despite a "healthy" report.
       expect(rows[0]!.status).toBe("decommissioned");
       // Still authenticated and recorded the contact — never silently ignored.

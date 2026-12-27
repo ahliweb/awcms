@@ -301,29 +301,31 @@ components:
           pattern: "^[a-z]{2}(-[A-Z]{2})?$"
           description: Language for the title and the body of the confirmation mail. Default is the tenant's default language.
         challengeId:
-          type: string
+          type: [string, "null"]
           maxLength: 4096
           description: >-
             Public-form challenge field (Issue #1353). Sent only when a challenge
-            provider is switched on (off by default); absent and ignored otherwise.
-            Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider
-            reads is that provider's own contract.
+            provider is switched on (off by default). Null counts as not sent. A
+            value of any other type is refused with 400 `VALIDATION_ERROR`, also
+            when no provider is on. Which of `challengeId`, `challengeAnswer` and
+            `challengeToken` a provider reads is that provider's own contract.
         challengeAnswer:
-          type: string
+          type: [string, "null"]
           maxLength: 4096
           description: "Public-form challenge field (Issue #1353); see `challengeId`."
         challengeToken:
-          type: string
+          type: [string, "null"]
           maxLength: 4096
           description: >-
             Public-form challenge field (Issue #1353); see `challengeId`. Cloudflare
             Turnstile reads this field, and still accepts the older `turnstileToken`.
         turnstileToken:
-          type: string
+          type: [string, "null"]
           maxLength: 4096
           description: >-
             Legacy spelling of `challengeToken` for the Cloudflare Turnstile
-            provider (Issue #186). Ignored when no provider is switched on.
+            provider (Issue #186). Leave it out, or send null or a text; a value of
+            any other type is refused with 400, also when Turnstile is off.
       description: >-
         There is deliberately no consent field. PRD §30 forbids a pre-ticked
         consent, and having no field at all is stronger than defaulting one to

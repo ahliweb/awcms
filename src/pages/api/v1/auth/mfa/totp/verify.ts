@@ -2,6 +2,7 @@ import type { APIRoute } from "astro";
 
 import { applyAfterCommit } from "../../../../../../lib/auth/after-commit";
 import { fail, ok } from "../../../../../../modules/_shared/api-response";
+import { textFieldProblem } from "../../../../../../modules/_shared/body-fields";
 import { getDatabaseClient } from "../../../../../../lib/database/client";
 import {
   withTenant,
@@ -90,10 +91,14 @@ export const POST: APIRoute = async ({
     .json()
     .catch(() => null)) as VerifyChallengeBody | null;
 
+  const fieldProblem = textFieldProblem(body, ["code", "recoveryCode"]);
+
+  if (fieldProblem) return fail(400, "VALIDATION_ERROR", fieldProblem);
+
   if (
     !body ||
     typeof body.mfaChallengeToken !== "string" ||
-    (typeof body.code !== "string" && typeof body.recoveryCode !== "string")
+    (body.code === undefined && body.recoveryCode === undefined)
   ) {
     return fail(
       400,
@@ -114,9 +119,8 @@ export const POST: APIRoute = async ({
       tenantId,
       body.mfaChallengeToken as string,
       {
-        code: typeof body.code === "string" ? body.code : undefined,
-        recoveryCode:
-          typeof body.recoveryCode === "string" ? body.recoveryCode : undefined
+        code: body.code as string | undefined,
+        recoveryCode: body.recoveryCode as string | undefined
       },
       process.env,
       rateMax,

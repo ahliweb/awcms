@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](08_sop_operasional_user_guide.md)
 
-<!-- i18n-source-hash: sha256:0275922f3c2002967105c50396d6212075a3910d37fa6b181d370e0b68300d5e -->
+<!-- i18n-source-hash: sha256:6ded6f8b4106cc5ac8436690c5d846bf5add4e7a8dce909110b42abaf2b63481 -->
 
 # Bagian 8 — SOP Operasional dan User Guide
 
@@ -606,6 +606,7 @@ Modul domain pertama yang didaftarkan langsung di repo base ini, bukan aplikasi 
 1. `bun run blog:publish:scheduled` (`scripts/blog-scheduled-publish.ts`) — worker internal, **bukan** endpoint HTTP dan **bukan** dipicu dari tombol UI mana pun. Publikasikan setiap post `status='scheduled'` yang `scheduled_at` sudah lewat, per tenant aktif.
 2. Jadwalkan lewat cron/systemd timer setiap 1-5 menit (lihat `docs/awcms/deployment-profiles.md` §Job registry lainnya, sama pola `sync:objects:dispatch`/`logs:audit:purge`) — job ini juga muncul di `GET /api/v1/modules/blog_content/jobs` (Module Management job registry, dokumentasi murni, Issue #519) untuk operator yang memeriksa lewat API.
 3. Idempoten by construction — run berulang di waktu yang sama adalah no-op murni (post yang sudah `published` atau `scheduled_at` masih di masa depan tidak match kondisi job).
+4. Artikel yang ditolak pemeriksaan isi tetap `scheduled`. `/admin/blog` menunjukkan pada barisnya bahwa artikel itu tertahan, beserta alasannya. Perbaiki lalu simpan: run berikutnya menerbitkannya, berapa pun artikel lain yang menunggu. Bila penyebabnya di luar artikel, misalnya gambar di pustaka media, tidak ada yang perlu disimpan; job memeriksa ulang artikel yang tertahan secara bergiliran, masing-masing paling sering sekali dalam 15 menit.
 
 ### Keterbatasan yang perlu diketahui operator/editor
 

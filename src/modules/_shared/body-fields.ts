@@ -35,3 +35,38 @@ export function bodyFieldProblem(
 
   return problems.join(" ") || null;
 }
+
+/**
+ * What is wrong with the optional text fields of a JSON body, as one text. Null
+ * when nothing is wrong. `fields` are those that the contract takes as a string
+ * or not at all, so `null` is refused too. `nullable` are those that may also be
+ * `null`. It does not look at any other field.
+ */
+export function textFieldProblem(
+  body: unknown,
+  fields: readonly string[],
+  nullable: readonly string[] = []
+): string | null {
+  if (typeof body !== "object" || body === null) return null;
+
+  const values = body as Record<string, unknown>;
+  const problems: string[] = [];
+
+  for (const field of fields) {
+    const value = values[field];
+
+    if (value !== undefined && typeof value !== "string") {
+      problems.push(`${field} must be a string.`);
+    }
+  }
+
+  for (const field of nullable) {
+    const value = values[field] ?? null;
+
+    if (value !== null && typeof value !== "string") {
+      problems.push(`${field} must be a string or null.`);
+    }
+  }
+
+  return problems.join(" ") || null;
+}
