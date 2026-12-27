@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0188-profiles-and-identifiers-no-account-owns-are-anonymised-autonomously-90-days-after-a-soft-delete-by-a-definer-function-floored-in-the-database.md)
 
-<!-- i18n-source-hash: sha256:520f62f74e81f9c4328835aa501f071731cc03c309df5cde16dd5394baa67fd6 -->
+<!-- i18n-source-hash: sha256:b02702b2c9b09355e2e34a92b724370ed7f9f835e415ec823fa4ff5d37f73330 -->
 
 # ADR-0188 — Profil dan pengenal yang tidak dimiliki akun dianonimkan SECARA OTONOM, 90 hari setelah soft delete, oleh fungsi definer yang dilantai di basis data
 
@@ -73,4 +73,4 @@ Tidak ada. (Rekomendasi dicatat dan diimplementasikan: aturan 90 hari berlaku un
 - Ini pembacaan proyek sendiri atas hukum, bukan nasihat hukum: [`legal-basis-and-retention.id.md`](../awcms/legal-basis-and-retention.id.md).
 
 - Mulai 16 Januari 2027, PP 33/2026 Pasal 87(3) dan (5) meminta pemberitahuan sebelum **dan** sesudah penghapusan pada akhir masa retensi. Sapuan di ADR ini tidak mengirim satu pun.
-- Profil di sini tidak dimiliki akun. Bila ada alamat yang dapat dipakai, orangnya mendapat pemberitahuan sebelum dan sesudah; bila tidak ada, pemberitahuan privasi permanen menyebut 90 hari itu. Separuh kedua adalah inferensi. **Diputuskan, belum dibangun** (issue baru, tindak lanjut #1397). Angka 90 hari tidak berubah.
+- Profil di sini tidak dimiliki akun. Bila ada alamat yang dapat dipakai, orangnya mendapat pemberitahuan sebelum dan sesudah; bila tidak ada, pemberitahuan privasi permanen menyebut 90 hari itu. Separuh kedua adalah inferensi. **Diputuskan, belum dibangun** (#2405, tindak lanjut #1397). Angka 90 hari tidak berubah.

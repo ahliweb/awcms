@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:7d06a48069bc5b5b7474975cf0c0c722b30089f428aba60912ee3b80b9f36ed3 -->
+<!-- i18n-source-hash: sha256:5f30d50296014b2576a4481ac24ff94ca4a1361faefc62b977deea48c2411aee -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -166,7 +166,7 @@ pemusnahan.
   Pengendali Data Pribadi".
 - **Jawaban:** cadangan terenkripsi kedaluwarsa sendiri. Daftar penghapusan diputar
   ulang setelah setiap pemulihan, dan pemberitahuan kepada orangnya menyebutkan itu.
-- **Status:** diputuskan pemilik. Langkah putar ulang belum dibangun (issue baru).
+- **Status:** diputuskan pemilik. Langkah putar ulang belum dibangun (#2404).
 
 #### C2. Batas minimum lima tahun yang lama
 
@@ -191,7 +191,7 @@ pemusnahan.
   pesanan, dan pengaduan paling singkat 5 tahun, **dihitung sejak datanya diperoleh**,
   bila deployment itu penyelenggara perdagangan elektronik (PPMSE). Menyimpan profil
   penagihan sampai 5 tahun setelah hubungannya berakhir lebih panjang dari minimum itu:
-  pilihan proyek, bukan hukum. Pesan penyedia yang membuktikan pembayaran dihitung
+  **usulan, pemilik yang memutuskan**, bukan hukum. Pesan penyedia yang membuktikan pembayaran dihitung
   sebagai data pembayaran (Inferensi).
 - **Status:** dijawab. Bawaan `booking` 1.095 hari di bawah 5 tahun untuk deployment
   seperti itu; hari ini tidak ada pemusnahan yang berjalan di sana.
@@ -547,16 +547,19 @@ pemusnahan.
 - **Hukum:** empat hak punya batas 3 x 24 jam sejak permintaan, dan itu batas untuk
   **tindakannya**, bukan hanya jawabannya: memperbaiki dan memberitahukan hasilnya (UU PDP
   Pasal 30), memberi akses (Pasal 32), berhenti setelah persetujuan ditarik (Pasal 40),
-  menunda atau membatasi (Pasal 41, dengan pengecualian). Mulai 16 Januari 2027 penolakan
-  untuk membatasi, dengan alasan dan konsekuensinya, punya batas yang sama (PP 33/2026
-  Pasal 100).
+  menunda atau membatasi (Pasal 41, dengan pengecualian).
+- **Menolak membatasi, mulai 16 Januari 2027:** hanya boleh untuk pengecualian PP 33/2026
+  Pasal 99(2): ada aturan yang tidak memungkinkannya, membahayakan keselamatan pihak lain,
+  atau ada perjanjian tertulis dengan orangnya yang tidak memungkinkannya. Penolakan
+  disertai alasan dan konsekuensinya, dan punya 3 x 24 jam sendiri, dihitung sejak
+  permintaannya **diterima dan terverifikasi** (Pasal 100(2)).
 - **Tidak ada di hukum:** untuk penghapusan, keberatan, dan portabilitas tidak ditemukan
   batas seperti itu dalam teks yang dibaca.
 - **Jawaban:** 72 jam kalender untuk bertindak atas keempat hak itu. Proyek memakai batas
   yang sama untuk jawaban atas setiap permintaan lain dan untuk setiap penolakan beserta
   alasannya: **aturan proyek**, bukan hukum.
 - **Status:** dijawab. Belum ada saklar untuk membatasi penggajian bagi satu orang:
-  diputuskan, belum dibangun (issue baru).
+  diputuskan, belum dibangun (#2403).
 
 #### ADR142-a. Komisi milik sendiri dalam ekspor
 
@@ -569,19 +572,23 @@ pemusnahan.
 
 - **Jawaban:** itu data tentang orangnya dan termasuk dalam jawaban, setelah diperiksa
   bahwa tidak membuka data orang lain.
-- **Status:** dijawab. Belum dibangun.
+- **Status:** dijawab. Belum dibangun (#2407).
 
 #### P15. Catatan pemrosesan dan pemusnahan
 
 - **Hukum:** UU PDP Pasal 31: "perekaman terhadap seluruh kegiatan pemrosesan Data
   Pribadi". Mulai 16 Januari 2027, PP 33/2026 Pasal 74(2) mendaftar isinya; Pasal 86(2)(f)
-  meminta "berita acara" untuk tiap pemusnahan. Untuk dokumen perusahaan, UU 8/1997 Pasal
-  21 sudah memintanya: tempat dan tanggal, pelaksanaannya, tanda tangan dan nama, dengan
-  daftar dokumennya sebagai lampiran.
+  meminta "berita acara" untuk tiap pemusnahan. Untuk dokumen perusahaan, UU 8/1997
+  sudah meminta dua hal. Catatan pembukuan Pasal 11(1) dimusnahkan "berdasarkan keputusan
+  pimpinan perusahaan" (Pasal 19(1)). Lalu dibuat berita acaranya: tempat dan tanggal,
+  pelaksanaannya, tanda tangan dan nama, dengan daftar dokumennya sebagai lampiran
+  (Pasal 21).
 - **Jawaban:** [templat register](templates/processing-register-template.id.md) memuat
   daftar lengkapnya. Satu berita acara per putaran pemusnahan: jumlah dan aturan yang
-  dipakai, tanpa data pribadi. Untuk catatan gaji, pajak, dan pembukuan seseorang
-  menandatanganinya, dan daftar terlampir menyebut kelas catatan dan masanya (Inferensi).
+  dipakai, tanpa data pribadi. Untuk catatan gaji, pajak, dan pembukuan
+  pimpinan memutuskan lebih dulu, jadi pemusnahannya tidak pernah berjalan sendiri;
+  seseorang menandatangani berita acaranya, dan daftar terlampir menyebut kelas catatan
+  dan masanya (Inferensi).
 - **Status:** dijawab. Berita acaranya diputuskan, belum dibangun (#1447).
 
 ### 5.5 File drive
@@ -648,8 +655,8 @@ pemusnahan.
   Januari 2027, PP 33/2026 Pasal 64: data yang tidak diperoleh dari orangnya butuh
   pemberitahuan "paling lambat 30 (tiga puluh) Hari", yaitu hari kerja.
 - **Jawaban:** pengimpor menyebut persetujuan (tanggal, sumber, bukti) atau permintaan
-  orangnya, per berkas. Tanpa itu barisnya tidak dapat dihubungi. `not_stated` tidak
-  diterima untuk impor. Pemberitahuannya menjadi tugas.
+  orangnya, per berkas. Berkas tanpa itu ditolak, begitu juga `not_stated`.
+  Pemberitahuannya menjadi tugas.
 - **Status:** diputuskan pemilik. Belum dibangun (#1675). **Dasar sebuah daftar nyata
   butuh tenantnya.**
 
@@ -676,7 +683,14 @@ pemusnahan.
   sebelum dan sesudah. Untuk data yang tidak menunjuk siapa pun yang dapat dihubungi,
   pemberitahuan privasi tetap menyebut masa pastinya. Paruh kedua adalah inferensi:
   teksnya tidak memberi pengecualian untuk mereka.
-- **Status:** diputuskan pemilik. Belum dibangun (issue baru, tindak lanjut #1397).
+- **Usulan, pemilik yang memutuskan:** dua penghapusan tidak cocok dengan jawaban itu.
+  Verdict lokasi kehadiran kedaluwarsa setiap hari, jadi karyawan akan terus-menerus
+  mendapat pemberitahuan. Alamat buletin yang kedaluwarsa tidak pernah dikonfirmasi, jadi
+  pemberitahuannya bisa sampai ke orang yang tidak pernah memintanya. Rekomendasi: sebut
+  keduanya, dengan masa pastinya, di pemberitahuan privasi, dan jangan mengirim apa pun.
+  Risiko: teksnya tidak memberi pengecualian untuk keduanya.
+- **Status:** diputuskan pemilik, tanpa usulan itu. Belum dibangun (#2405, tindak lanjut
+  #1397).
 
 #### FORM-1. Formulir kontak tanpa kotak persetujuan
 
@@ -711,7 +725,8 @@ pemusnahan.
   Subjek Data Pribadi". Kewajiban menyimpan verdict tidak ditemukan, jadi permintaan
   yang dikabulkan menghapusnya seketika, kecuali sedang ditahan (Inferensi). Kodenya belum
   bisa melakukannya dari permintaan itu, jadi **fitur ini tetap diblokir di setiap tenant
-  sampai executor untuk permintaan penghapusan yang dikabulkan tersambung** (issue baru).
+  sampai executor untuk permintaan penghapusan yang dikabulkan tersambung** (#2402).
+  Saklarnya sendiri belum memeriksa itu (#2401).
 - **Status:** dijawab; dasarnya diputuskan pemilik. Sambungannya belum dibangun.
 
 #### WF-1. Metrik untuk menilai orang

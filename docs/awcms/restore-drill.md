@@ -228,8 +228,8 @@ pg_class WHERE relrowsecurity` for FORCE.
    `.env`).
 7. **Replay the erasures.** A backup still holds people who were erased after it was made.
    Before the restored database serves anybody, take the list of executed erasures that are
-   newer than the backup and erase them again. **Decided, not built:** there is no command
-   for this yet, and the list must come from a place that the restore does not overwrite.
+   newer than the backup and erase them again. **Decided, not built (#2404):** there is no
+   command for this yet, and the list must come from a place that the restore does not overwrite.
    See P8 in the reference document.
 8. **Record** in the drill log: date, artifact and `sha256`, backup age (the
    observed RPO of that backup) and the policy RPO, measured RTO by phase, the
@@ -277,5 +277,5 @@ add the check ids to `REQUIRED_CHECK_IDS` and implement them in
 - The production drill (section 5) has not been run: it needs the operator's
   deployment and backups.
 - The target RPO is 24 hours (ADR-0197), which the daily schedule delivers; the RTO (provisional) of 4 hours is unmeasured until the first production drill.
-- The replay of erasures after a restore (section 5, step 7) is not built.
+- The replay of erasures after a restore (section 5, step 7) is not built (#2404).
 - The owner of `awcms_setup_state` decides whether it needs row-level security.

@@ -162,7 +162,7 @@ This section gives the reasons. A legal hold always stops a purge.
   Pengendali Data Pribadi".
 - **Answer:** encrypted backups age out. A list of erasures is replayed after every
   restore, and the notice to the person says so.
-- **Status:** decided by the owner. The replay step is not built (new issue).
+- **Status:** decided by the owner. The replay step is not built (#2404).
 
 #### C2. The older five-year minimum
 
@@ -186,8 +186,8 @@ This section gives the reasons. A legal hold always stops a purge.
 - **Answer:** financial rows 10 years from the end of the financial year. Customer,
   order and complaint data at least 5 years, **counted from when the data was obtained**,
   when the deployment is an electronic commerce operator (PPMSE). Keeping a billing
-  profile until 5 years after the relationship is longer than that minimum: a project
-  choice, not law. A provider message that proves a payment counts as
+  profile until 5 years after the relationship is longer than that minimum: a
+  **proposal, the owner decides**, not law. A provider message that proves a payment counts as
   payment data (Inference).
 - **Status:** answered. The `booking` default of 1,095 days is below 5 years for
   such a deployment; no purge runs on it today.
@@ -539,15 +539,19 @@ This section gives the reasons. A legal hold always stops a purge.
 - **Law:** four rights have a limit of 3 x 24 hours from the request, and it is a limit for
   the **act**, not only for an answer: correct and tell the result (UU PDP Pasal 30), give
   access (Pasal 32), stop after a withdrawal of consent (Pasal 40), postpone or restrict
-  (Pasal 41, with exceptions). From 16 January 2027 a refusal to restrict, with its reason
-  and consequences, has the same limit (PP 33/2026 Pasal 100).
+  (Pasal 41, with exceptions).
+- **Refusing to restrict, from 16 January 2027:** allowed only for the exceptions of PP
+  33/2026 Pasal 99(2): a rule that does not permit it, danger to the safety of others, or a
+  written agreement with the person that does not permit it. The refusal carries its reason
+  and consequences and has its own 3 x 24 hours, counted from when the request was
+  **received and verified** (Pasal 100(2)).
 - **Not in the law:** for erasure, objection and portability no such limit was found in the
   texts that were read.
 - **Answer:** 72 clock hours to act on the four rights. The project uses the same limit for
   the answer to every other request and for every refusal with its reason: a **project
   rule**, not law.
 - **Status:** answered. No switch exists to restrict payroll for one person: decided, not
-  built (new issue).
+  built (#2403).
 
 #### ADR142-a. A person's own commission in an export
 
@@ -560,19 +564,21 @@ This section gives the reasons. A legal hold always stops a purge.
 
 - **Answer:** it is data about the person and belongs in the answer, after a check that it
   reveals nobody else.
-- **Status:** answered. Not built.
+- **Status:** answered. Not built (#2407).
 
 #### P15. Records of processing and of destruction
 
 - **Law:** UU PDP Pasal 31: "perekaman terhadap seluruh kegiatan pemrosesan Data Pribadi".
   From 16 January 2027, PP 33/2026 Pasal 74(2) lists the content; Pasal 86(2)(f) asks for
-  a "berita acara" of each destruction. For company papers UU 8/1997 Pasal 21 already asks
-  for one: place and date, how it was done, signature and name, with a list of the papers
-  attached.
+  a "berita acara" of each destruction. For company papers UU 8/1997 already asks for two
+  things. The bookkeeping records of Pasal 11(1) are destroyed "berdasarkan keputusan
+  pimpinan perusahaan" (Pasal 19(1)). And a record of the destruction is made: place and
+  date, how it was done, signature and name, with a list of the papers attached (Pasal 21).
 - **Answer:** the [register template](templates/processing-register-template.md) carries
   the full list. One record of destruction per purge pass: counts and the rule used, no
-  personal data. For payroll, tax and accounting records a person signs it, and the
-  attached list names the record classes and periods (Inference).
+  personal data. For payroll, tax and accounting records the management decides first,
+  so no purge of them runs on its own; a person signs the record, and the attached list
+  names the record classes and periods (Inference).
 - **Status:** answered. The record of destruction is decided, not built (#1447).
 
 ### 5.5 File drive
@@ -639,8 +645,8 @@ This section gives the reasons. A legal hold always stops a purge.
   January 2027, PP 33/2026 Pasal 64: data not obtained from the person needs a notice
   "paling lambat 30 (tiga puluh) Hari", which are working days.
 - **Answer:** the importer states consent (date, source, proof) or a request by the person,
-  per file. Without it the rows cannot be contacted. `not_stated` is not accepted for an
-  import. The notice becomes a task.
+  per file. A file without it is refused, and so is `not_stated`. The notice becomes a
+  task.
 - **Status:** decided by the owner. Not built (#1675). **The basis of a real list needs the
   tenant.**
 
@@ -666,7 +672,13 @@ This section gives the reasons. A legal hold always stops a purge.
 - **Answer:** people who can be reached (accounts, newsletter, HR) get a notice before and
   after. For data that leads to nobody reachable, the permanent privacy notice names the
   exact period. The second half is an inference: the text has no exception for them.
-- **Status:** decided by the owner. Not built (new issue, follow-up of #1397).
+- **Proposal, the owner decides:** two erasures do not fit that answer. Attendance location
+  verdicts expire every day, so an employee would get a notice all the time. A newsletter
+  address that expires was never confirmed, so a notice would go to somebody who may never
+  have asked for it. Recommendation: name both, with their exact period, in the privacy
+  notice, and send nothing. Risk: the text has no exception for them.
+- **Status:** decided by the owner, without that proposal. Not built (#2405, follow-up of
+  #1397).
 
 #### FORM-1. A contact form without a consent box
 
@@ -701,7 +713,7 @@ This section gives the reasons. A legal hold always stops a purge.
   Pribadi". No duty to keep a verdict was found, so a granted request erases it at once,
   unless it is on hold (Inference). The code cannot do that from the request yet, so **the
   feature stays blocked in every tenant until the executor for a granted erasure request
-  is linked** (new issue).
+  is linked** (#2402). The switch does not check this itself yet (#2401).
 - **Status:** answered; the basis is decided by the owner. The link is not built.
 
 #### WF-1. Metrics used to judge people

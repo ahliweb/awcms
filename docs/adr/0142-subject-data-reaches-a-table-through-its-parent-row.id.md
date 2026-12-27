@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0142-subject-data-reaches-a-table-through-its-parent-row.md)
 
-<!-- i18n-source-hash: sha256:cdb2eaec3e96c786ac5a95b59543fff5c0e42257b600e7e03cd5b5ef3f7a5ae0 -->
+<!-- i18n-source-hash: sha256:d51ecab65ac9554ceb1749f9bf172b3d66cad87e062d1dc115428dcef843608d -->
 
 # ADR-0142 — Deskriptor data-subjek boleh menjangkau orangnya lewat SATU baris induk
 
@@ -93,5 +93,5 @@ Tiga pertanyaan yang dibiarkan terbuka oleh §Konsekuensi. Diputuskan sebagai be
 - Ini pembacaan proyek sendiri atas hukum, bukan nasihat hukum: [`legal-basis-and-retention.id.md`](../awcms/legal-basis-and-retention.id.md).
 
 - **(a) Ya.** Seseorang berhak atas data komisinya sendiri (UU PDP Pasal 7), jadi tabelnya tetap dapat diekspor. Bila pemanggil tidak memegang `accruals.read`, pemegang izin itu harus menyelesaikan permintaannya dalam 72 jam (Pasal 32).
-- **(b) Ya, setelah diperiksa.** `reason` sebuah koreksi adalah data tentang orangnya. Ia dibuka setelah seseorang memeriksa bahwa isinya tidak membuka data orang lain. Diputuskan, belum dibangun.
+- **(b) Ya, setelah diperiksa.** `reason` sebuah koreksi adalah data tentang orangnya. Ia dibuka setelah seseorang memeriksa bahwa isinya tidak membuka data orang lain. Diputuskan, belum dibangun (#2407).
 - Baris dengan kewajiban simpan menurut hukum tetap ada setelah permintaan penghapusan, dan orangnya diberi tahu alasannya (Pasal 16(2)(g)).

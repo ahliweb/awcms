@@ -195,7 +195,7 @@ does (PP 33/2026 Pasal 75).
 | Access and copy        | `subject-data` export per tenant. Access is **given** within 72 hours (UU PDP Pasal 32). Payroll tables have their own gate; the stored report keeps ids only   | Framework in code (`tests/subject-export-payroll.test.ts`); phase 3 descriptors designed |
 | Correction             | A new dated version or a reversal. The payslip stays and gets an **additional note** (PP 33/2026 Pasal 71(4)). It is **made** within 72 hours (UU PDP Pasal 30) | Designed; the note is decided, not built (#961)                                          |
 | Erasure                | Refused for rows under the retention duty, with the reason (UU PDP Pasal 16(2)(g)). The rest of the profile is erased                                           | Today the **whole** profile is made anonymous; keeping the needed fields is not built    |
-| Restriction            | **Done** within 72 hours (UU PDP Pasal 41), or refused with the reason in the same time (PP 33/2026 Pasal 100)                                                  | **No switch exists for payroll** (new issue); a manual process in the addendum           |
+| Restriction            | **Done** within 72 hours (UU PDP Pasal 41), or refused with the reason within 72 hours of a verified request, only for the exceptions of PP 33/2026 Pasal 99(2) | **No switch exists for payroll** (#2403); a manual process in the addendum               |
 | Objection, portability | The controller answers within 72 hours: a project rule, no such limit was found in the law                                                                      | A manual process                                                                         |
 | Notice                 | Before the first run, in Indonesian, always reachable, with the content of PP 33/2026 Pasal 62(1)                                                               | Template in the addendum; the page is not built (#1449)                                  |
 | Human decision         | A person approves every run                                                                                                                                     | Designed (ADR-0136)                                                                      |
@@ -276,10 +276,10 @@ controller accepts or treats them before go-live.
 | Backup and restore drill including restore without the key ring                                                                                                     | #1633 (payroll half), #1635 (production); ADR-0137 section 6; ADR-0123             | #957, #959   | R-14             |
 | Retention descriptors, purge after the period, record of destruction                                                                                                | ADR-0201 section 3; 2.3                                                            | #1447        | R-07             |
 | Identity fields kept under the retention duty, the rest erased                                                                                                      | ADR-0201 section 3                                                                 | #1447        | R-07, R-16       |
-| Replay of erasures after a restore                                                                                                                                  | ADR-0201 section 3                                                                 | new issue    | R-14             |
+| Replay of erasures after a restore                                                                                                                                  | ADR-0201 section 3                                                                 | #2404        | R-14             |
 | Masked receipts, clean replay cache and a canary test for payroll                                                                                                   | #1450                                                                              | #957 to #961 | R-08, R-09, R-10 |
 | Check in the go-live gate that this DPIA was adopted, with its version                                                                                              | ADR-0201 section 2                                                                 | #1449        | R-11             |
-| Restriction marker per person                                                                                                                                       | 2.4                                                                                | new issue    | R-16             |
+| Restriction marker per person                                                                                                                                       | 2.4                                                                                | #2403        | R-16             |
 
 ## 5. What remains
 
@@ -341,7 +341,7 @@ public.
 
 **Before you sign.** Know what the signature covers:
 
-- It adopts a **design**. Nothing of phase 3 is built or installed. When a version is
+- It adopts a **design**. No phase 3 table or route is built. When a version is
   installed, assess again against that version; a change of risk demands a review
   (PP 33/2026 Pasal 121(5)).
 - No lawyer read this document. PP 33/2026 was read from an unofficial scan.
@@ -351,7 +351,10 @@ public.
 - Today an erasure makes the **whole** profile anonymous. It can remove identity that your
   tax records still need (#1447).
 - The go-live gate checks the addendum. It does **not** check yet that this DPIA was
-  adopted.
+  adopted, and it still demands a counsel review date, although that review is optional.
+  Both change with #1449.
+- The scores in section 3 are **proposals**. Those of R-07 to R-13 have no reduction yet:
+  the controls that would lower them are not built or not signed.
 - Reports and payments to the tax office, BPJS and the bank are **outside** this DPIA. You
   assess them yourself.
 

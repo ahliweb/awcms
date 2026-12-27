@@ -303,6 +303,6 @@ The port refuses every write while the deployment or the tenant has the module s
 
 - **Roles:** the tenant is controller of its leads, the operator is processor.
 - **Bases an intake or import may state:** `consent`, `pre_contract_request`, `contract`, `legal_obligation` and `legitimate_interest`. A request before a contract counts only when both sides intend to make an agreement (PP 33/2026 Pasal 42(1), in force from 16 January 2027).
-- **Import (#1675):** each file states consent (date, source, proof) or a request by the person. Rows without it cannot be contacted. `not_stated` is refused for an import. A task reminds the tenant to tell people whose data came from somebody else, within 30 working days (PP 33/2026 Pasal 64, in force from 16 January 2027).
+- **Import (#1675):** each file states consent (date, source, proof) or a request by the person. A file without it is refused, and so is `not_stated`. A task reminds the tenant to tell people whose data came from somebody else, within 30 working days (PP 33/2026 Pasal 64, in force from 16 January 2027).
 - Decided, not built: `crm_leads` still accepts `not_stated` as the default of an intake.
 - **The basis of a real list** is a fact only the tenant knows.

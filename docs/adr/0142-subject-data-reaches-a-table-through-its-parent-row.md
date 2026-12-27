@@ -91,5 +91,5 @@ Three questions §Consequences left open. Decided as follows; the first two are 
 - This is the project's own reading of the law, not legal advice: [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.md).
 
 - **(a) Yes.** A person has a right to their own commission data (UU PDP Pasal 7), so the table stays exportable. If the caller does not hold `accruals.read`, a holder must finish the request within 72 hours (Pasal 32).
-- **(b) Yes, after a check.** The `reason` of a correction is data about the person. It is released after somebody has checked that it reveals nobody else. Decided, not built.
+- **(b) Yes, after a check.** The `reason` of a correction is data about the person. It is released after somebody has checked that it reveals nobody else. Decided, not built (#2407).
 - The rows of a legal retention duty stay after an erasure request, and the person is told why (Pasal 16(2)(g)).

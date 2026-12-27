@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:3a7157222858a0928b124a34fc2f6ab6162e4e6e915bb52be1430dd49999373b -->
+<!-- i18n-source-hash: sha256:0ae8909393d06f50c1e6c525cfada2c5da223eff498ba1625037b7eeb782cda9 -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -231,7 +231,7 @@ WHERE relrowsecurity` untuk FORCE.
 7. **Putar ulang penghapusan.** Backup masih memuat orang yang dihapus setelah backup itu
    dibuat. Sebelum database hasil restore melayani siapa pun, ambil daftar penghapusan yang
    dijalankan dan lebih baru daripada backup, lalu hapus mereka lagi. **Diputuskan, belum
-   dibangun:** belum ada perintah untuk ini, dan daftarnya harus berasal dari tempat yang
+   dibangun (#2404):** belum ada perintah untuk ini, dan daftarnya harus berasal dari tempat yang
    tidak ditimpa restore. Lihat P8 di dokumen rujukan.
 8. **Catat** di log gladi: tanggal, artefak dan `sha256`, umur backup (RPO yang
    teramati pada backup itu) dan RPO kebijakan, RTO terukur per fase, volume data,
@@ -280,5 +280,5 @@ saat itu pemeriksaannya tetap `deferred`.
 - Gladi produksi (bagian 5) belum dijalankan: ia memerlukan deployment dan backup
   operator.
 - Target RPO 24 jam (ADR-0197) diberikan jadwal harian; RTO (sementara) 4 jam belum terukur sampai drill produksi pertama.
-- Putar ulang penghapusan setelah restore (bagian 5, langkah 7) belum dibangun.
+- Putar ulang penghapusan setelah restore (bagian 5, langkah 7) belum dibangun (#2404).
 - Pemilik `awcms_setup_state` memutuskan apakah ia memerlukan row-level security.

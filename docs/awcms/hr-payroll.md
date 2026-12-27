@@ -240,7 +240,7 @@ indicator for human review, never proof, and decides nothing by itself.
 yet). A verdict is purged after its retention period. A granted erasure request removes
 it earlier, unless a legal hold applies; the operator runs the function by hand today.
 **Enabling the feature stays blocked in every tenant** until the executor for a granted
-erasure request is linked to that function (new issue); after that it needs the tenant's
+erasure request is linked to that function (#2402); after that it needs the tenant's
 own DPIA (ADR-0138, amendment of 27 December 2026). The decision:
 
 - **Verdict-only evidence.** At `clock_in`/`clock_out` only, the server evaluates
@@ -1936,7 +1936,7 @@ rate and no ceiling (O4).
 | L-P5  | Retention periods?                                 | Payroll: 10 years after the end of the financial year in which the employment ended. Raw attendance rows: 10 years after their own financial year. Audit of a reveal or export: 5 years. The full list is in ADR-0201 | Decided, not built   | #1447                                             |
 | L-P6  | "For the life of the tenant"?                      | Not a period, so not allowed as a rule. A written period must exist before the first run; the purge can follow later                                                                                                  | Decided, not built   | #1447                                             |
 | L-P7  | Rows after an erasure request?                     | They stay, and the person is told why. The identity fields that they need stay too; the rest of the profile is erased                                                                                                 | Decided, not built   | #1447                                             |
-| L-P8  | Backups?                                           | They age out; erasures are replayed after a restore                                                                                                                                                                   | Decided, not built   | new issue                                         |
+| L-P8  | Backups?                                           | They age out; erasures are replayed after a restore                                                                                                                                                                   | Decided, not built   | #2404                                             |
 | L-P9  | Breach duty?                                       | The controller, within 72 hours, for every confirmed failure. The operator tells it at once, at the latest 24 hours after T0                                                                                          | Answered             | [runbook](payroll-breach-notification-runbook.md) |
 | L-P10 | Hosting abroad? Officer?                           | Stay in Indonesia. A public body must. The addendum has the three questions about the officer                                                                                                                         | Decided by the owner | #1449                                             |
 | L-P11 | Is a notice to employees required?                 | Yes, before the first run and always easy to reach. An acknowledgment is not required                                                                                                                                 | Decided, not built   | #1449                                             |

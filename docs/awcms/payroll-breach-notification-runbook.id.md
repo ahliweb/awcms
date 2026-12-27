@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](payroll-breach-notification-runbook.md)
 
-<!-- i18n-source-hash: sha256:8602fc8d1689ed9b88945ac522fd9519a2e6abdcddaa4d0e85b5924a66c102f4 -->
+<!-- i18n-source-hash: sha256:f27bc6555dfe88ce3e4bba178946e0eb09ba47bfedaa4b97f8d52553081f8202 -->
 
 # Prosedur notifikasi pelanggaran data payroll (runbook)
 
@@ -97,21 +97,21 @@ Jawaban singkat; kutipannya ada di
 PP 33/2026, berlaku mulai 16 Januari 2027. Periksa ulang tabel ini setelah tanggal itu dan
 setiap kali hukumnya berubah.
 
-| Topik                                     | Aturan                                                                                                                                                                | Sumber                              |
-| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| Siapa memberitahu siapa, dan kapan        | **Pengendali**, tertulis, kepada subjek data **dan** otoritas, dalam **3 x 24 jam**. Ini jam nyata, akhir pekan ikut dihitung                                         | UU PDP Pasal 46(1)                  |
-| Kapan jamnya mulai                        | Saat kegagalannya "diketahui secara pasti, patut, dan wajar" (PP). Sebelum tanggal itu teksnya tidak menyebut awalnya; pakai saat konfirmasi, dan jangan menundanya   | PP Pasal 114(2)                     |
-| Isi                                       | Data yang terungkap; kapan dan bagaimana; penanganan dan pemulihannya. Mulai 16 Januari 2027 juga kontak petugas atau narahubung                                      | UU PDP Pasal 46(2); PP Pasal 114(4) |
-| Insiden yang mana                         | **Setiap kegagalan yang terkonfirmasi.** Tidak ada teks yang menyebut ambang risiko                                                                                   | UU PDP Pasal 46                     |
-| Pemberitahuan kepada masyarakat           | Bila pelayanan publik terganggu atau kepentingan masyarakat terdampak serius                                                                                          | UU PDP Pasal 46(3); PP Pasal 115    |
-| Kewajiban prosesor                        | Memberi tahu pengendali pada kesempatan pertama (PP). Sampai saat itu kewajibannya dari perjanjian; runbook ini menetapkan: seketika, paling lambat 24 jam setelah T0 | PP Pasal 118                        |
-| Catatan                                   | Setiap kegagalan didokumentasikan, diberitahukan atau tidak. Dokumentasinya disampaikan kepada otoritas                                                               | PP Pasal 116(2)                     |
-| Kebijakan tertulis                        | Peran, penanganan, dokumentasi, dan tinjauan berkala. Setelah diadopsi, runbook ini kebijakan itu                                                                     | PP Pasal 117                        |
-| Keamanan dan kerahasiaan                  | Lindungi menurut risikonya; jaga kerahasiaan; cegah akses tidak sah                                                                                                   | UU PDP Pasal 35, 36, 39             |
-| Akibat                                    | Peringatan, penghentian, penghapusan, denda sampai 2 persen pendapatan tahunan; tindak pidana punya pasalnya sendiri                                                  | UU PDP Pasal 57, 65, 67, 70         |
-| Kegagalan sistem serius akibat pihak lain | Laporan terpisah kepada penegak hukum dan kementerian                                                                                                                 | PP 71/2019 Pasal 24(3)              |
-| Pajak, ketenagakerjaan, jaminan sosial    | Tidak ditemukan tenggat kegagalan data tersendiri. Informasi upah bersifat rahasia                                                                                    | PP 36/2021 Pasal 52(3)              |
-| Regulator sektoral, hukum asing           | **Tidak dibaca.** Pengendali menyatakan apakah ada yang berlaku                                                                                                       | Adendum, bagian 10                  |
+| Topik                                     | Aturan                                                                                                                                                                            | Sumber                              |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| Siapa memberitahu siapa, dan kapan        | **Pengendali**, tertulis, kepada subjek data **dan** otoritas, dalam **3 x 24 jam**. Ini jam nyata, akhir pekan ikut dihitung                                                     | UU PDP Pasal 46(1)                  |
+| Kapan jamnya mulai                        | Saat kegagalannya "diketahui secara pasti, patut, dan wajar" (PP). Sebelum tanggal itu teksnya tidak menyebut awalnya. Jangan menunggu konfirmasi: rencanakan sejak T0 (bagian 5) | PP Pasal 114(2)                     |
+| Isi                                       | Data yang terungkap; kapan dan bagaimana; penanganan dan pemulihannya. Mulai 16 Januari 2027 juga kontak petugas atau narahubung                                                  | UU PDP Pasal 46(2); PP Pasal 114(4) |
+| Insiden yang mana                         | **Setiap kegagalan yang terkonfirmasi.** Tidak ada teks yang menyebut ambang risiko                                                                                               | UU PDP Pasal 46                     |
+| Pemberitahuan kepada masyarakat           | Bila pelayanan publik terganggu atau kepentingan masyarakat terdampak serius                                                                                                      | UU PDP Pasal 46(3); PP Pasal 115    |
+| Kewajiban prosesor                        | Memberi tahu pengendali pada kesempatan pertama (PP). Sampai saat itu kewajibannya dari perjanjian; runbook ini menetapkan: seketika, paling lambat 24 jam setelah T0             | PP Pasal 118                        |
+| Catatan                                   | Setiap kegagalan didokumentasikan, diberitahukan atau tidak. Dokumentasinya disampaikan kepada otoritas                                                                           | PP Pasal 116(2)                     |
+| Kebijakan tertulis                        | Peran, penanganan, dokumentasi, dan tinjauan berkala. Setelah diadopsi, runbook ini kebijakan itu                                                                                 | PP Pasal 117                        |
+| Keamanan dan kerahasiaan                  | Lindungi menurut risikonya; jaga kerahasiaan; cegah akses tidak sah                                                                                                               | UU PDP Pasal 35, 36, 39             |
+| Akibat                                    | Peringatan, penghentian, penghapusan, denda sampai 2 persen pendapatan tahunan; tindak pidana punya pasalnya sendiri                                                              | UU PDP Pasal 57, 65, 67, 70         |
+| Kegagalan sistem serius akibat pihak lain | Laporan terpisah kepada penegak hukum dan kementerian                                                                                                                             | PP 71/2019 Pasal 24(3)              |
+| Pajak, ketenagakerjaan, jaminan sosial    | Tidak ditemukan tenggat kegagalan data tersendiri. Informasi upah bersifat rahasia                                                                                                | PP 36/2021 Pasal 52(3)              |
+| Regulator sektoral, hukum asing           | **Tidak dibaca.** Pengendali menyatakan apakah ada yang berlaku                                                                                                                   | Adendum, bagian 10                  |
 
 **Konsekuensi desain.** Pengendali punya 72 jam untuk semuanya. Pengetahuan operator
 mungkin sudah memulai jam itu; teksnya tidak memutuskannya, jadi runbook ini

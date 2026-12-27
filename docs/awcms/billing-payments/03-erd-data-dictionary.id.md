@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](03-erd-data-dictionary.md)
 
-<!-- i18n-source-hash: sha256:4138edd5b36f325359ab8f290ee37ca91f71ab2eeba0cb2341e087d29e68c61b -->
+<!-- i18n-source-hash: sha256:86098f3993b52e42c4b8b9545c3d7db568ee2cafb7ef7675ab8b88e723707054 -->
 
 # 03. ERD, kamus data, state machine dan matriks akses
 
@@ -105,7 +105,8 @@ Nilai yang bergerbang adalah deskriptor tiap tabel; ia tidak boleh di bawah mini
   diperoleh**, bila penerapannya penyelenggara perdagangan elektronik (PP 80/2019 Pasal
   25(1)(b)).
 - **Profil penagihan:** sampai hubungannya berakhir, dan 5 tahun lagi untuk penyelenggara
-  seperti itu. Itu lebih panjang dari minimumnya: pilihan proyek, bukan hukum.
+  seperti itu. 5 tahun itu lebih panjang dari minimumnya: **usulan, pemilik yang memutuskan**,
+  bukan hukum.
 - **Identitas yang tercetak di invoice** tetap bersama invoice-nya. Field profil yang tidak
   pernah tercetak boleh hilang saat hubungannya berakhir, kecuali 5 tahun di atas berlaku.
 

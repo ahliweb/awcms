@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:f1b9203f7c6fed6bfe60fe43774163bb10310088131e79dae0beec7cafaf7ea0 -->
+<!-- i18n-source-hash: sha256:c4acb194dadfb8de3856b56b8ac4e9bb4776513798719b213501a2f362d0df57 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -253,7 +253,7 @@ ada scope atasan). Putusan dimusnahkan setelah masa retensinya. Permintaan pengh
 yang dikabulkan menghapusnya lebih awal, kecuali ada penahanan hukum; hari ini operator
 menjalankan fungsinya dengan tangan. **Mengaktifkan fitur ini tetap diblokir di setiap
 tenant** sampai executor untuk permintaan penghapusan yang dikabulkan tersambung ke fungsi
-itu (issue baru); sesudah itu butuh DPIA milik tenant itu sendiri (ADR-0138, amandemen
+itu (#2402); sesudah itu butuh DPIA milik tenant itu sendiri (ADR-0138, amandemen
 27 Desember 2026). Keputusannya:
 
 - **Bukti hanya-putusan.** Hanya pada `clock_in`/`clock_out`, server
@@ -2003,7 +2003,7 @@ membawa tarif dan batas (O4).
 | L-P5  | Masa retensi?                                          | Penggajian: 10 tahun setelah akhir tahun buku saat hubungan kerja berakhir. Baris kehadiran mentah: 10 tahun setelah tahun bukunya sendiri. Audit pembukaan atau ekspor: 5 tahun. Daftar lengkapnya di ADR-0201 | Diputuskan, belum dibangun | #1447                                                |
 | L-P6  | "Selama usia tenant"?                                  | Bukan masa, jadi tidak boleh menjadi aturan. Masa tertulis harus ada sebelum run pertama; pemusnahannya boleh menyusul                                                                                          | Diputuskan, belum dibangun | #1447                                                |
 | L-P7  | Baris setelah permintaan penghapusan?                  | Tetap ada, dan orangnya diberi tahu alasannya. Bidang identitas yang dibutuhkannya juga tetap; sisa profil dihapus                                                                                              | Diputuskan, belum dibangun | #1447                                                |
-| L-P8  | Cadangan?                                              | Kedaluwarsa sendiri; penghapusan diputar ulang setelah pemulihan                                                                                                                                                | Diputuskan, belum dibangun | issue baru                                           |
+| L-P8  | Cadangan?                                              | Kedaluwarsa sendiri; penghapusan diputar ulang setelah pemulihan                                                                                                                                                | Diputuskan, belum dibangun | #2404                                                |
 | L-P9  | Kewajiban saat kegagalan data?                         | Pengendali, dalam 72 jam, untuk setiap kegagalan yang terkonfirmasi. Operator memberi tahunya seketika, paling lambat 24 jam setelah T0                                                                         | Dijawab                    | [runbook](payroll-breach-notification-runbook.id.md) |
 | L-P10 | Hosting di luar negeri? Petugas?                       | Tetap di Indonesia. Badan publik wajib. Adendum memuat tiga pertanyaan tentang petugas                                                                                                                          | Diputuskan pemilik         | #1449                                                |
 | L-P11 | Apakah pemberitahuan kepada pegawai wajib?             | Ya, sebelum run pertama dan selalu mudah dijangkau. Tanda terima tidak wajib                                                                                                                                    | Diputuskan, belum dibangun | #1449                                                |

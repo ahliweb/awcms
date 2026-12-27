@@ -71,4 +71,4 @@ None. (Recommendation recorded and implemented: the 90-day rule applies to an id
 - This is the project's own reading of the law, not legal advice: [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.md).
 
 - From 16 January 2027, PP 33/2026 Pasal 87(3) and (5) ask for a notice before **and** after an erasure at the end of a retention period. The sweep of this ADR sends none.
-- A profile here belongs to no account. When it has a usable address, the person gets a notice before and after; when it has none, the permanent privacy notice names the 90 days. The second half is an inference. **Decided, not built** (new issue, follow-up of #1397). The 90 days do not change.
+- A profile here belongs to no account. When it has a usable address, the person gets a notice before and after; when it has none, the permanent privacy notice names the 90 days. The second half is an inference. **Decided, not built** (#2405, follow-up of #1397). The 90 days do not change.

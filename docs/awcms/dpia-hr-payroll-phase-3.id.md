@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](dpia-hr-payroll-phase-3.md)
 
-<!-- i18n-source-hash: sha256:205dd882cd030a757e75c67087946706780099d6ab8c7c5c1cc4d3d5b26399d2 -->
+<!-- i18n-source-hash: sha256:74470bd3ce91c701a8d9240f493e031374490245b5198278523d267f8c9e0cd5 -->
 
 # DPIA (DRAF) — payroll HR fase 3 (`hr_payroll`)
 
@@ -201,7 +201,7 @@ tertulisnya menahan (PP 33/2026 Pasal 75).
 | Akses dan salinan       | Ekspor `subject-data` per tenant. Akses **diberikan** dalam 72 jam (UU PDP Pasal 32). Tabel penggajian punya gerbang sendiri; laporan tersimpan hanya memuat id              | Kerangka di kode (`tests/subject-export-payroll.test.ts`); descriptor fase 3 didesain         |
 | Perbaikan               | Versi bertanggal baru atau pembalikan. Slip gaji tetap dan mendapat **catatan tambahan** (PP 33/2026 Pasal 71(4)). Perbaikannya **dilakukan** dalam 72 jam (UU PDP Pasal 30) | Didesain; catatannya diputuskan, belum dibangun (#961)                                        |
 | Penghapusan             | Ditolak untuk baris yang wajib disimpan, dengan alasannya (UU PDP Pasal 16(2)(g)). Sisa profil dihapus                                                                       | Hari ini **seluruh** profil dianonimkan; mempertahankan bidang yang dibutuhkan belum dibangun |
-| Pembatasan              | **Dilakukan** dalam 72 jam (UU PDP Pasal 41), atau ditolak dengan alasannya dalam waktu yang sama (PP 33/2026 Pasal 100)                                                     | **Belum ada saklar untuk penggajian** (issue baru); proses manual di adendum                  |
+| Pembatasan              | **Dilakukan** dalam 72 jam (UU PDP Pasal 41), atau ditolak dengan alasannya dalam 72 jam sejak permintaan terverifikasi, hanya untuk pengecualian PP 33/2026 Pasal 99(2)     | **Belum ada saklar untuk penggajian** (#2403); proses manual di adendum                       |
 | Keberatan, portabilitas | Pengendali menjawab dalam 72 jam: aturan proyek, batas seperti itu tidak ditemukan di hukum                                                                                  | Proses manual                                                                                 |
 | Pemberitahuan           | Sebelum run pertama, berbahasa Indonesia, selalu mudah dijangkau, dengan isi PP 33/2026 Pasal 62(1)                                                                          | Templat di adendum; halamannya belum dibangun (#1449)                                         |
 | Keputusan oleh manusia  | Seseorang menyetujui tiap run                                                                                                                                                | Didesain (ADR-0136)                                                                           |
@@ -282,10 +282,10 @@ Pengendali menerima atau menanganinya sebelum go-live.
 | Drill cadangan dan pemulihan termasuk pemulihan tanpa key ring                                                                                                   | #1633 (bagian penggajian), #1635 (produksi); ADR-0137 bagian 6; ADR-0123             | #957, #959       | R-14             |
 | Descriptor retensi, pemusnahan setelah masanya, berita acara                                                                                                     | ADR-0201 bagian 3; 2.3                                                               | #1447            | R-07             |
 | Bidang identitas disimpan karena kewajiban simpan, sisanya dihapus                                                                                               | ADR-0201 bagian 3                                                                    | #1447            | R-07, R-16       |
-| Putar ulang penghapusan setelah pemulihan                                                                                                                        | ADR-0201 bagian 3                                                                    | issue baru       | R-14             |
+| Putar ulang penghapusan setelah pemulihan                                                                                                                        | ADR-0201 bagian 3                                                                    | #2404            | R-14             |
 | Tanda terima ber-mask, cache replay bersih, dan uji canary untuk penggajian                                                                                      | #1450                                                                                | #957 sampai #961 | R-08, R-09, R-10 |
 | Pemeriksaan di gerbang go-live bahwa DPIA ini diadopsi, beserta versinya                                                                                         | ADR-0201 bagian 2                                                                    | #1449            | R-11             |
-| Penanda pembatasan per orang                                                                                                                                     | 2.4                                                                                  | issue baru       | R-16             |
+| Penanda pembatasan per orang                                                                                                                                     | 2.4                                                                                  | #2403            | R-16             |
 
 ## 5. Yang tersisa
 
@@ -347,8 +347,8 @@ dipilih pengendali dan catat rujukannya di adendum. Repositori ini publik.
 
 **Sebelum Anda menandatangani.** Ketahui apa yang dicakup tanda tangannya:
 
-- Yang diadopsi adalah sebuah **rancangan**. Belum ada bagian fase 3 yang dibangun atau
-  dipasang. Saat sebuah versi dipasang, nilai lagi terhadap versi itu; perubahan risiko
+- Yang diadopsi adalah sebuah **rancangan**. Belum ada tabel atau route fase 3 yang
+  dibangun. Saat sebuah versi dipasang, nilai lagi terhadap versi itu; perubahan risiko
   mewajibkan peninjauan ulang (PP 33/2026 Pasal 121(5)).
 - Belum ada ahli hukum yang membaca dokumen ini. PP 33/2026 dibaca dari pindaian tidak
   resmi.
@@ -359,7 +359,10 @@ dipilih pengendali dan catat rujukannya di adendum. Repositori ini publik.
 - Hari ini penghapusan menganonimkan **seluruh** profil. Itu dapat menghilangkan identitas
   yang masih dibutuhkan catatan pajak Anda (#1447).
 - Gerbang go-live memeriksa adendumnya. Gerbang itu **belum** memeriksa apakah DPIA ini
-  sudah diadopsi.
+  sudah diadopsi, dan masih meminta tanggal tinjauan penasihat hukum, padahal tinjauan itu
+  opsional. Keduanya berubah lewat #1449.
+- Skor di bagian 3 adalah **usulan**. Skor R-07 sampai R-13 belum turun: kontrol yang
+  akan menurunkannya belum dibangun atau belum ditandatangani.
 - Laporan dan pembayaran ke kantor pajak, BPJS, dan bank berada **di luar** DPIA ini. Anda
   menilainya sendiri.
 
