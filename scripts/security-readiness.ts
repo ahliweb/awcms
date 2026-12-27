@@ -18671,7 +18671,8 @@ export async function checkLegalHoldIntegrity(): Promise<SecurityCheckResult> {
 /**
  * Issue #2403 (`sql/1220`): the step trigger of a restriction of processing is the
  * reviewed one and the only one on its table, the merge guard on `awcms_profiles`
- * is the reviewed one, and `awcms_app` cannot rewrite the request itself. Its other rights on the table are `checkRuntimeRoleGrants`.
+ * is the reviewed one, and `awcms_app` cannot rewrite the request itself. Its other
+ * rights on the table are `checkRuntimeRoleGrants`.
  */
 export async function checkProcessingRestrictionSteps(): Promise<SecurityCheckResult> {
   const name = "A restriction of processing changes only by its reviewed steps";

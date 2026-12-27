@@ -457,6 +457,7 @@ describe("the contract version records the addition", () => {
     // 4.29.0 (Issue #2359) adds `ModuleDescriptor.whatsappMediaReceivers`; likewise nothing here.
     // 4.30.0 (Issue #2434) adds `HighVolumeTableDescriptor.purgeableRows`; likewise nothing here.
     // 4.31.0 (Issue #2402): with `subjectVia`, `hard_delete` plus an `eraser` is allowed, and the eraser is the deletion.
-    expect(MODULE_CONTRACT_VERSION).toBe("4.31.0");
+    // 4.32.0 (Issue #2403) adds the condition `personVia` to `purgeableRows`; likewise nothing here.
+    expect(MODULE_CONTRACT_VERSION).toBe("4.32.0");
   });
 });
