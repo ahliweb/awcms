@@ -11222,6 +11222,9 @@ msgstr "Permintaan ini sudah dipakai untuk hal lain. Muat ulang halaman lalu cob
 msgid "Too many requests. Wait a moment and try again."
 msgstr "Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi."
 
+msgid "A legal hold covers this submission. Nothing was erased. Withdraw it again after the hold is released."
+msgstr "Kiriman ini berada dalam penahanan hukum. Tidak ada yang dihapus. Tarik lagi setelah penahanan dilepas."
+
 msgid "Withdrawing needs a signed-in person; a machine credential cannot do it."
 msgstr "Penarikan memerlukan orang yang sedang masuk; kredensial mesin tidak dapat melakukannya."
 
@@ -14235,3 +14238,12 @@ msgstr "Waktu setempat Anda. Harus di masa depan dan paling lama satu tahun lagi
 
 msgid "Add task"
 msgstr "Tambah tugas"
+
+msgid "Remove social profile {number}"
+msgstr "Hapus profil sosial {number}"
+
+msgid "Social profile {number}"
+msgstr "Profil sosial {number}"
+
+msgid "Link (URL)"
+msgstr "Tautan (URL)"
