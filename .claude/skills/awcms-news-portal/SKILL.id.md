@@ -5,7 +5,7 @@ description: "BACAAN SAJA / HISTORIS — modul `news_portal` SUDAH TIDAK ADA di 
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:34d0833c09371359ef3da5304a3fe45db5a07281421d79a1f27364b9e8843b74 -->
+<!-- i18n-source-hash: sha256:6a0aede8e00a76e2a15ab2fefc18ce8eb9a8ee3bf10812dafa62819ee43ce658 -->
 
 # AWCMS — News Portal (full-online R2-only media)
 
@@ -1043,6 +1043,16 @@ Untuk gallery block `content_json` (`GalleryItem` type,
 video adalah scope #639 (belum dikerjakan), memaksanya sekarang akan
 "membangun ke depan" sebelum dependency-nya siap.
 
+**Aturan hari ini (Issue #2396): mencakup setiap format isi.** Dua paragraf
+di atas menggambarkan #636 saat dibangun, sebelum ADR-0100 menjadikan
+`bodyPortableText` isi kanonik. `collectBodyMediaReferences`
+(`domain/content-block-media-references.ts`) kini membaca isi kanonik dan blok
+di `contentJson`. Kedua gate simpan (gambar galeri dan thumbnail video),
+restore revisi, dan checklist terbit (terbit, jadwal, terbit terjadwal)
+memakainya, dan 422-nya menyebut nama field. Item galeri yang bukan `"video"`
+dihitung sebagai gambar, apa pun isi `mediaType`-nya. Jangan pernah membaca
+hanya salah satu format untuk sebuah aturan media.
+
 ### Gate tenant+env — komponen infrastruktur baru yang belum ada sebelumnya
 
 `evaluateNewsPortalFullOnlineR2Readiness` (§632) murni env-based/global
@@ -1154,7 +1164,7 @@ hidup TANPA validasi apa pun, langsung tampil publik di `/news`. **Fix**:
 revisi — `featuredMediaId` memang tidak pernah ikut snapshot revisi,
 lihat §Aturan #13 blog-content skill) tepat sebelum `updateBlogPost`,
 gagal `422 NEWS_MEDIA_REFERENCE_INVALID` persis sama seperti PATCH
-biasa. Regression test:
+biasa. (Sejak Issue #2396 `bodyPortableText` revisi juga diperiksa.) Regression test:
 `"POST .../revisions/{id}/restore also enforces the same validation"` di
 file integration test yang sama. **Setiap jalur tulis baru ke
 `content_json`/`featuredMediaId` di masa depan (mis. bulk-import,

@@ -30,12 +30,12 @@ function fakePort(options: {
 }
 
 describe("validateVideoNewsThumbnailReferencesForFullOnlineR2Mode (Issue #639)", () => {
-  test("valid when contentJson is undefined", async () => {
+  test("valid when the request holds no body in any format", async () => {
     const result =
       await validateVideoNewsThumbnailReferencesForFullOnlineR2Mode(
         FAKE_TX,
         "tenant-a",
-        undefined,
+        { bodyPortableText: undefined, contentJson: undefined },
         fakePort({ modeActive: true })
       );
     expect(result).toEqual({ valid: true });
@@ -47,14 +47,17 @@ describe("validateVideoNewsThumbnailReferencesForFullOnlineR2Mode (Issue #639)",
         FAKE_TX,
         "tenant-a",
         {
-          blocks: [
-            {
-              type: "video_news",
-              provider: "youtube",
-              videoId: "dQw4w9WgXcQ",
-              thumbnailMediaObjectId: "not-a-uuid"
-            }
-          ]
+          bodyPortableText: undefined,
+          contentJson: {
+            blocks: [
+              {
+                type: "video_news",
+                provider: "youtube",
+                videoId: "dQw4w9WgXcQ",
+                thumbnailMediaObjectId: "not-a-uuid"
+              }
+            ]
+          }
         },
         fakePort({ modeActive: false })
       );
@@ -67,9 +70,16 @@ describe("validateVideoNewsThumbnailReferencesForFullOnlineR2Mode (Issue #639)",
         FAKE_TX,
         "tenant-a",
         {
-          blocks: [
-            { type: "video_news", provider: "youtube", videoId: "dQw4w9WgXcQ" }
-          ]
+          bodyPortableText: undefined,
+          contentJson: {
+            blocks: [
+              {
+                type: "video_news",
+                provider: "youtube",
+                videoId: "dQw4w9WgXcQ"
+              }
+            ]
+          }
         },
         fakePort({ modeActive: true })
       );
@@ -82,14 +92,17 @@ describe("validateVideoNewsThumbnailReferencesForFullOnlineR2Mode (Issue #639)",
         FAKE_TX,
         "tenant-a",
         {
-          blocks: [
-            {
-              type: "video_news",
-              provider: "youtube",
-              videoId: "dQw4w9WgXcQ",
-              thumbnailMediaObjectId: VALID_ID
-            }
-          ]
+          bodyPortableText: undefined,
+          contentJson: {
+            blocks: [
+              {
+                type: "video_news",
+                provider: "youtube",
+                videoId: "dQw4w9WgXcQ",
+                thumbnailMediaObjectId: VALID_ID
+              }
+            ]
+          }
         },
         fakePort({ modeActive: true, safeIds: new Set([VALID_ID]) })
       );
@@ -102,14 +115,17 @@ describe("validateVideoNewsThumbnailReferencesForFullOnlineR2Mode (Issue #639)",
         FAKE_TX,
         "tenant-a",
         {
-          blocks: [
-            {
-              type: "video_news",
-              provider: "youtube",
-              videoId: "dQw4w9WgXcQ",
-              thumbnailMediaObjectId: "not-a-uuid"
-            }
-          ]
+          bodyPortableText: undefined,
+          contentJson: {
+            blocks: [
+              {
+                type: "video_news",
+                provider: "youtube",
+                videoId: "dQw4w9WgXcQ",
+                thumbnailMediaObjectId: "not-a-uuid"
+              }
+            ]
+          }
         },
         fakePort({ modeActive: true })
       );
@@ -131,14 +147,17 @@ describe("validateVideoNewsThumbnailReferencesForFullOnlineR2Mode (Issue #639)",
         FAKE_TX,
         "tenant-a",
         {
-          blocks: [
-            {
-              type: "video_news",
-              provider: "youtube",
-              videoId: "dQw4w9WgXcQ",
-              thumbnailMediaObjectId: OTHER_TENANT_ID
-            }
-          ]
+          bodyPortableText: undefined,
+          contentJson: {
+            blocks: [
+              {
+                type: "video_news",
+                provider: "youtube",
+                videoId: "dQw4w9WgXcQ",
+                thumbnailMediaObjectId: OTHER_TENANT_ID
+              }
+            ]
+          }
         },
         fakePort({ modeActive: true, safeIds: new Set([VALID_ID]) })
       );
