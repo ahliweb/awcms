@@ -506,6 +506,21 @@ suite(
         expect(result).toMatchObject({ outcome: "disconnected" });
         expect(waited).toBeLessThan(25_000);
         expect(waited).toBeGreaterThan(5_000);
+
+        // The role's own connection must still be referenced here. Since Bun
+        // 1.5.0 a reserved connection nothing refers to any more is closed
+        // when it is garbage collected, which ends its transaction at once and
+        // makes the wait above read 0.5 s instead of the idle timeout. Using
+        // it again also proves the server ended it.
+        let ended = false;
+
+        try {
+          await reserved`SELECT 1`;
+        } catch {
+          ended = true;
+        }
+
+        expect(ended).toBe(true);
       } finally {
         await holder.close({ timeout: 1 }).catch(() => undefined);
         resetDatabaseCircuitBreakerForTests();

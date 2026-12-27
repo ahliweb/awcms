@@ -403,7 +403,7 @@ docker run --rm --network container:<pg-container> \
   -v "$PWD":/app -w /app \
   -e DATABASE_URL='postgres://awcms:<pw>@127.0.0.1:5432/awcms' \
   -e APP_ENV=development -e APP_URL=http://localhost:4321 \
-  oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b bun scripts/db-migrate.ts
+  oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645 bun scripts/db-migrate.ts
 ```
 
 Note `127.0.0.1:5432` — inside that namespace, the port published to the host is
@@ -648,7 +648,7 @@ git clone --depth 1 --branch v7.0.1 https://github.com/ahliweb/awcms.git /tmp/aw
 docker run --rm --network container:<db-container> \
   -v /tmp/awcms-migrate:/app -w /app \
   -e DATABASE_URL="postgres://<owner>:<pw>@127.0.0.1:5432/<db>" \
-  oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b \
+  oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645 \
   sh -c "bun install --frozen-lockfile --production && bun run db:migrate"
 ```
 
