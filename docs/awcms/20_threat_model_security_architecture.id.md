@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](20_threat_model_security_architecture.md)
 
-<!-- i18n-source-hash: sha256:47bbd5334dc05fd56777eec286f7caa91f913429f901fdad327dadc790adc324 -->
+<!-- i18n-source-hash: sha256:47e62edf0be902b94c0df936c3d9cbfee25a257b02207fe92be1a6ed77701852 -->
 
 # Bagian 20 — Threat Model dan Arsitektur Keamanan
 
