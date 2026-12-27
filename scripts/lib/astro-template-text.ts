@@ -18,9 +18,11 @@
  *
  * ## What it does not see
  *
- * - Attributes, except the `set:text` and `set:html` directives. `aria-label`,
- *   `placeholder` and `title` need translating just as much, but nothing in the
- *   tree tells them from `class` or `data-*`.
+ * - Attributes, except the `set:text` and `set:html` directives and
+ *   `aria-label`, which is always read out (Issue #2247). `placeholder` and
+ *   `title` need translating just as much, but often hold a technical example.
+ * - An `<option>` that shows a stored value under a name: nothing in the tree
+ *   tells a status from a tenant's own name.
  * - A text that reaches the template under a name: a label map or a constant in
  *   the frontmatter, or the argument of a helper function.
  * - A literal that a translation takes as it is, `{ role: "owner" }`: that is how
@@ -172,7 +174,7 @@ export function extractTemplateText(source: string): string[] {
       case "JSXAttribute":
         walk(
           isNode(node.value) ? node.value : undefined,
-          /^set:(?:text|html)$/.test(nameOf(node.name))
+          /^(?:set:(?:text|html)|aria-label)$/.test(nameOf(node.name))
         );
         return;
 

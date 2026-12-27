@@ -141,11 +141,20 @@ rewrite a queued row's recipient, subject, variables, template or category
   allowlist (unlisted variables are silently dropped, never substituted),
   then substitutes `{{key}}` tokens — HTML-escaped for `htmlBody` only.
 - The subject is rendered when a mail is queued and is stored on its row; the
-  body is rendered when the mail is sent, in the tenant's default language. A
-  sender passes that language to the enqueue function
-  (`application/tenant-mail-locale.ts`), because the function's own default is
-  English. The announcement endpoint and the newsletter confirmation pass the
-  `locale` of the request instead, so only their subject follows it.
+  body is rendered when the mail is sent. Both use the language of the row
+  (`locale`, `sql/1055`, Issue #2315). A row without one, such as a workflow
+  notification or a row from before the migration, uses the tenant's default
+  language (`application/tenant-mail-locale.ts`). The announcement endpoint and
+  the newsletter confirmation take the `locale` of the request, or the tenant's
+  default language when there is none; the announcement preview follows the same
+  rule. The whole mail is in one language: the requested one only when
+  the subject and every authored body have it, otherwise English. The queue row
+  stores that result, and the template preview shows it.
+- Known limit: `awcms_worker` may not write the language column, so a mail that
+  the worker queues has none. Its title is in the tenant's default language at
+  that moment, and its body in the default language when it is sent. The two
+  differ only if the tenant changes its default language, or somebody adds or
+  removes a language of the template, while the mail waits.
 - Validation (`domain/email-template-validation.ts`) enforces the
   `templateKey` format + known category, an `en` entry on each localized
   text, 2-letter locale codes, and rejects `htmlBodyTemplate` containing

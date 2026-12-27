@@ -176,7 +176,7 @@ const columns = 6 + (canDelete ? 1 : 0);
     {canSeeAnything && !loadError && (
       <section
         class="admin-section fade-in-up"
-        aria-label="OMES server summary"
+        aria-label={t("OMES server summary")}
       >
         <div class="admin-stat-card-grid stagger-children">
           <div class="admin-stat-card">
@@ -264,7 +264,7 @@ const columns = 6 + (canDelete ? 1 : 0);
             </option>
             {STATUS_OPTIONS.map((value) => (
               <option value={value} selected={statusFilter === value}>
-                {value}
+                {serverStatusLabel(value)}
               </option>
             ))}
           </select>

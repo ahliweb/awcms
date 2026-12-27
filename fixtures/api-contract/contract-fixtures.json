@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "bd7fd7384b5f74baa6813f3f385a9399182f57e5e0b265e5d17cd6d08179b217",
-  "contentSha256": "583c03afd00f4a4f705b8f3af28cbe59d8e726c38a1a78927ba853f5bf467df7",
+  "contractSha256": "6ad149aacbe95f6ec6088083765e2ad8e78bdb6058adabdd606fc1ac96e169ce",
+  "contentSha256": "ca0f654240f1f2d2af0bab4a963652ce100860e7d63a812b119faff7213e814d",
   "summary": {
     "operations": 792,
     "fixtures": 1970,

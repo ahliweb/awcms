@@ -59,7 +59,8 @@ export type WhatsappTemplateDefinition = {
   /**
    * Meta pre-approved template identity. Without it, a provider that requires
    * one fails the message terminally — it never falls back to free text for
-   * `transactional`/`marketing` (ADR-0133 section 10, Q4).
+   * `transactional`/`marketing` (ADR-0133 section 10, Q4). A `security` template
+   * with one has exactly one secret variable, the code (Issue #2254).
    */
   providerTemplate?: { name: string; language: string };
   /** Omitted: `at_least_once`. Copied to the row at enqueue. */
@@ -214,6 +215,36 @@ export function registerWhatsappTemplate(
   }
 
   registry.set(definition.key, Object.freeze({ ...definition }));
+}
+
+/** "Maximum 15 characters": Meta's limit for the code of an authentication template (read on 27 December 2026). */
+export const META_AUTHENTICATION_CODE_MAX_LENGTH = 15;
+
+/**
+ * The variable that holds the one-time code: the template's ONLY secret one.
+ * `null`: there is none, or nothing says which of several it is.
+ */
+export function authenticationCodeVariable(
+  template: Pick<WhatsappTemplateDefinition, "secretVariables">
+): string | null {
+  const secrets = new Set(template.secretVariables ?? []);
+
+  return secrets.size === 1 ? [...secrets][0]! : null;
+}
+
+/**
+ * The template name Meta gets for this message, or `undefined` when there is
+ * none it could be sent under. Meta's template for a code takes the code and
+ * nothing else, so a `security` template must say which variable that is
+ * (Issue #2254).
+ */
+export function metaTemplateIdentity(
+  template: WhatsappTemplateDefinition,
+  purpose: WhatsappPurpose
+): { name: string; language: string } | undefined {
+  return purpose === "security" && authenticationCodeVariable(template) === null
+    ? undefined
+    : template.providerTemplate;
 }
 
 let loadedDescriptors = new WeakSet<ModuleDescriptor>();

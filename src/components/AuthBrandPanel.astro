@@ -24,11 +24,10 @@
  *
  * ## Strings follow the `locale` prop (ADR-0095)
  *
- * `/login`, `/forgot-password` and `/reset-password` resolve their language
- * with `resolveAuthPageLocale` and pass it here; the panel then translates its
- * own default copy and chips under the `login` context. A page that passes no
- * `locale` (`/register`, `/accept-invitation` — still literal English) gets
- * English, so the panel never speaks a language its page does not.
+ * All five pages resolve their language with `resolveAuthPageLocale` and pass
+ * it here; the panel then translates its own default copy and chips under the
+ * `login` context. A page that passes no `locale` gets English, so the panel
+ * never speaks a language its page does not.
  */
 import { resolveRequestHost } from "../lib/http/site-origin";
 import { getTranslatorFor } from "../lib/i18n";

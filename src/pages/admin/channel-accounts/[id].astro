@@ -107,7 +107,7 @@ import {
 } from "../../../modules/whatsapp-delivery/application/whatsapp-sender-progress";
 
 const ssr = Astro.locals.ssrContext!;
-const { t, tn } = getTranslatorFor(Astro.locals.locale);
+const { t, tn, tx } = getTranslatorFor(Astro.locals.locale);
 const LIST_PATH = "/admin/channel-accounts";
 const accountId = asUuid(Astro.params.id);
 
@@ -1077,7 +1077,7 @@ function quota(health: AccountHealthView): string | null {
                 </caption>
                 <thead>
                   <tr>
-                    <th scope="col">{t("Person")}</th>
+                    <th scope="col">{tx("assignee", "Person")}</th>
                     <th scope="col">{t("Role")}</th>
                     <th scope="col">{t("Since")}</th>
                     <th scope="col">
@@ -1099,7 +1099,7 @@ function quota(health: AccountHealthView): string | null {
                   ) : (
                     assignment.assignees.map((person) => (
                       <tr data-assignee={person.tenantUserId}>
-                        <td data-label={t("Person")}>
+                        <td data-label={tx("assignee", "Person")}>
                           {person.displayName ?? t("Unavailable person")}
                         </td>
                         <td data-label={t("Role")}>
@@ -1201,7 +1201,7 @@ function quota(health: AccountHealthView): string | null {
                 )}
                 <div class="admin-field">
                   <label for="channel-account-assign-person">
-                    {t("Person")}
+                    {tx("assignee", "Person")}
                   </label>
                   <select id="channel-account-assign-person" required>
                     <option value="">{t("Choose a person")}</option>
