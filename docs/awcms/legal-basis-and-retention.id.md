@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:8a523b8a69ad703038f0d96db3d3f098ef321084427e5b2e5e426dc6f6b5e68e -->
+<!-- i18n-source-hash: sha256:9d699eeea0a8bc4ed4362016a9559a2b580adfcdbca102cbf708102bd2f3dff6 -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -225,8 +225,8 @@ pemusnahan.
   perjanjian pemrosesan, pemberitahuan, atau jadwal retensi. Itu aturan proyek ini.
   Sekarang **opsional**; tanda tangan pengendali tetap ada.
 - **Status:** dijawab; perubahan aturan proyek diputuskan pemilik.
-- **Batas:** gerbang go-live penggajian masih menuntut tanggal tinjauan dalam
-  catatannya sampai kodenya berubah. Diputuskan, belum dibangun.
+- **Di gerbang (#1449):** gerbang go-live penggajian tidak meminta tanggal tinjauan;
+  tanggal yang diisikan harus nyata dan tidak di masa depan.
 
 #### G2. Siapa membuat DPIA, dan apakah dikirim ke otoritas?
 

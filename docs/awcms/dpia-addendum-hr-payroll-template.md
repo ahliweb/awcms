@@ -33,23 +33,24 @@ them.
    go-live gate closed, so delete this section once you have followed it. Delete the assumption you do not use in
    section 1 (A or B) and keep the other; keep every
    `<!-- addendum-section: ... -->` line, they are what the gate looks for.
-3. The controller reads documents A and B and signs (section 11). A lawyer's review is
-   optional. Then fill the **Gate record** at the end of the file and set
-   `status: approved`.
-   **Known limit:** the gate still demands a date in `counsel-reviewed-on`. Making it
-   optional is decided and not built (#1449). Never enter a date without a review:
-   until the gate changes, a deployment without one cannot go live.
+3. The controller reads documents A and B, adopts both and signs (section 11). A
+   lawyer's review is optional: give its date in `counsel-reviewed-on`, or `none`.
+   Never enter a date without a review. Then fill the **Gate record** at the end of
+   the file and set `status: approved`. The record names the version of document A
+   that the controller adopted, the date of that adoption (not before the date of the
+   version, not after `approved-on`) and the role of the adopter, never a name.
 4. Compute `sha256sum docs/awcms/dpia-addenda/<ref>.md` **after the last edit**
-   and set `HR_PAYROLL_DPIA_ADDENDUM_REF`, `HR_PAYROLL_DPIA_ADDENDUM_APPROVED_ON`
-   and `HR_PAYROLL_DPIA_ADDENDUM_SHA256` (see `.env.example`).
+   and set `HR_PAYROLL_DPIA_ADDENDUM_REF`, `HR_PAYROLL_DPIA_ADDENDUM_APPROVED_ON`,
+   `HR_PAYROLL_DPIA_ADDENDUM_SHA256` and `HR_PAYROLL_DPIA_ADOPTED_VERSION` (see
+   `.env.example`).
 5. `bun run config:validate` and `bun run security:readiness` verify the file;
    the `hr_payroll` module cannot be enabled for any tenant, and refuses every
    request, until this is in place. Any later edit changes the digest and closes
-   the gate again until the controller re-approves.
+   the gate again until the controller re-approves. A new version of document A closes
+   it until the controller adopts that version.
 
-The three variables are the deployment's go-live switch for **payroll as a
-module**. They do not replace the per-tenant steps of the module itself. The gate
-does not check yet that document A was adopted (decided, not built).
+The four variables are the deployment's go-live switch for **payroll as a
+module**. They do not replace the per-tenant steps of the module itself.
 
 The signed copy names a person, and this repository is public. A deployment that
 does not want that keeps the copy in its own private fork.
@@ -58,13 +59,13 @@ does not want that keeps the copy in its own private fork.
 
 <!-- addendum-section: o5-outcome -->
 
-| Item                                       | Entry                                                                                                        |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| Deployment name and environment            | [[deployment name, production or other]]                                                                     |
-| Operator (legal entity)                    | [[legal name, address]]                                                                                      |
-| Tenant(s) that will use payroll            | [[tenant codes and the legal entity each represents]]                                                        |
-| Owner decision O5 outcome, this deployment | [[A (the default) or B: delete the assumption that does not apply]]                                          |
-| Document A adopted by the controller       | The controller adopts document A, version [[2.0 or later]], on [[YYYY-MM-DD]], as part of its own assessment |
+| Item                                       | Entry                                                                                                                             |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| Deployment name and environment            | [[deployment name, production or other]]                                                                                          |
+| Operator (legal entity)                    | [[legal name, address]]                                                                                                           |
+| Tenant(s) that will use payroll            | [[tenant codes and the legal entity each represents]]                                                                             |
+| Owner decision O5 outcome, this deployment | [[A (the default) or B: delete the assumption that does not apply]]                                                               |
+| Document A adopted by the controller       | The controller adopts document A, version [[the current version of document A]], on [[YYYY-MM-DD]], as part of its own assessment |
 
 **Assumption A (default): the tenant is controller, the operator is processor.** Each
 tenant decides why and how its employees' pay data is processed; the operator
@@ -290,13 +291,16 @@ accepted it.
       scheduled.
 - [ ] Every risk in section 10 has a recorded treatment or acceptance.
 
-| Field                          | Entry                     |
-| ------------------------------ | ------------------------- |
-| Controller (legal entity)      | [[...]]                   |
-| Signatory (name and capacity)  | [[...]]                   |
-| Date signed                    | [[YYYY-MM-DD]]            |
-| Lawyer who reviewed (optional) | [[name, or "none"]]       |
-| Date of that review (optional) | [[YYYY-MM-DD, or "none"]] |
+| Field                              | Entry               |
+| ---------------------------------- | ------------------- |
+| Controller (legal entity)          | [[...]]             |
+| Signatory (name and capacity)      | [[...]]             |
+| Date signed                        | [[YYYY-MM-DD]]      |
+| Version of document A adopted      | [[version]]         |
+| Date document A was adopted        | [[YYYY-MM-DD]]      |
+| Role of the adopter (no name)      | [[role]]            |
+| Counsel (firm or person, optional) | [[name, or "none"]] |
+| Date counsel reviewed (optional)   | [[date, or "none"]] |
 
 This document is not legal advice. Signing it is the controller's act.
 
@@ -305,13 +309,15 @@ This document is not legal advice. Signing it is the controller's act.
 The machine-readable part the go-live gate reads. Keep one `- key: value` per
 line. Values are replaced when the addendum is approved; an unfilled value
 (a double-bracket marker, `TBD`, empty, or in angle brackets) keeps the gate
-closed. `counsel-reviewed-on` is still required by the code, see "How to use it",
-step 3.
+closed.
 
 - status: draft
-- template-version: 1
+- template-version: 2
 - o5-outcome: [[A or B]]
 - approved-on: [[YYYY-MM-DD]]
 - controller-signed-by: [[name and capacity]]
 - controller-signed-on: [[YYYY-MM-DD]]
-- counsel-reviewed-on: [[YYYY-MM-DD]]
+- dpia-version: [[version of document A]]
+- dpia-adopted-on: [[YYYY-MM-DD]]
+- dpia-adopted-by-role: [[role only, no name]]
+- counsel-reviewed-on: [[YYYY-MM-DD or none]]

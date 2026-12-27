@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](dpia-addendum-hr-payroll-template.md)
 
-<!-- i18n-source-hash: sha256:4f5d084223cf7ebb60c316b47b6c219104695f6da4dcb8ed3ab9b2bd43c4256c -->
+<!-- i18n-source-hash: sha256:e5caa55f3055ec48662a2612fa142e9f0c9829044a25b44407b21853e5654832 -->
 
 # Templat adendum DPIA — penggajian HR, satu per deployment (dokumen B)
 
@@ -37,25 +37,24 @@ mengikutinya.
    mengikutinya. Hapus asumsi yang tidak dipakai di bagian 1 (A atau B) dan
    pertahankan yang lain; pertahankan setiap baris
    `<!-- addendum-section: ... -->`, itulah yang dicari gerbang.
-3. Pengendali membaca dokumen A dan B lalu menandatangani (bagian 11). Tinjauan ahli
-   hukum opsional. Lalu isi **Catatan gerbang** di akhir berkas dan set
-   `status: approved`.
-   **Batas yang diketahui:** gerbang masih menuntut tanggal di `counsel-reviewed-on`.
-   Menjadikannya opsional sudah diputuskan, belum dibangun (#1449). Jangan pernah
-   mengisi tanggal tanpa tinjauan: sampai gerbangnya berubah, deployment tanpa tinjauan
-   itu tidak dapat go-live.
+3. Pengendali membaca dokumen A dan B, mengadopsi keduanya, lalu menandatangani
+   (bagian 11). Tinjauan ahli hukum opsional: isi tanggalnya di `counsel-reviewed-on`,
+   atau `none`. Jangan pernah mengisi tanggal tanpa tinjauan. Lalu isi **Catatan
+   gerbang** di akhir berkas dan set `status: approved`. Catatan itu menyebut versi
+   dokumen A yang diadopsi pengendali, tanggal adopsinya (tidak sebelum tanggal versi
+   itu, tidak sesudah `approved-on`), dan peran yang mengadopsi, tidak pernah nama.
 4. Hitung `sha256sum docs/awcms/dpia-addenda/<ref>.md` **setelah suntingan
    terakhir** dan set `HR_PAYROLL_DPIA_ADDENDUM_REF`,
-   `HR_PAYROLL_DPIA_ADDENDUM_APPROVED_ON` dan `HR_PAYROLL_DPIA_ADDENDUM_SHA256`
-   (lihat `.env.example`).
+   `HR_PAYROLL_DPIA_ADDENDUM_APPROVED_ON`, `HR_PAYROLL_DPIA_ADDENDUM_SHA256` dan
+   `HR_PAYROLL_DPIA_ADOPTED_VERSION` (lihat `.env.example`).
 5. `bun run config:validate` dan `bun run security:readiness` memverifikasi
    berkas itu; modul `hr_payroll` tidak bisa diaktifkan untuk tenant mana pun,
    dan menolak setiap permintaan, sampai ini terpasang. Suntingan berikutnya
-   mengubah digest dan menutup gerbang lagi sampai pengendali menyetujui ulang.
+   mengubah digest dan menutup gerbang lagi sampai pengendali menyetujui ulang. Versi
+   baru dokumen A menutupnya sampai pengendali mengadopsi versi itu.
 
-Ketiga variabel itu adalah sakelar go-live deployment untuk **penggajian
+Keempat variabel itu adalah sakelar go-live deployment untuk **penggajian
 sebagai modul**. Ia tidak menggantikan langkah per tenant dari modul itu sendiri.
-Gerbang belum memeriksa bahwa dokumen A diadopsi (diputuskan, belum dibangun).
 
 Salinan yang ditandatangani menyebut nama orang, dan repositori ini publik. Deployment
 yang tidak menghendakinya menyimpan salinannya di fork privatnya sendiri.
@@ -64,13 +63,13 @@ yang tidak menghendakinya menyimpan salinannya di fork privatnya sendiri.
 
 <!-- addendum-section: o5-outcome -->
 
-| Butir                                      | Isian                                                                                                                         |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| Nama deployment dan lingkungan             | [[nama deployment, produksi atau lainnya]]                                                                                    |
-| Operator (badan hukum)                     | [[nama hukum, alamat]]                                                                                                        |
-| Tenant yang akan memakai penggajian        | [[kode tenant dan badan hukum yang diwakili tiap tenant]]                                                                     |
-| Hasil keputusan pemilik O5, deployment ini | [[A (bawaan) atau B: hapus asumsi yang tidak berlaku]]                                                                        |
-| Dokumen A diadopsi pengendali              | Pengendali mengadopsi dokumen A, versi [[2.0 atau lebih baru]], pada [[YYYY-MM-DD]], sebagai bagian dari penilaiannya sendiri |
+| Butir                                      | Isian                                                                                                                                  |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Nama deployment dan lingkungan             | [[nama deployment, produksi atau lainnya]]                                                                                             |
+| Operator (badan hukum)                     | [[nama hukum, alamat]]                                                                                                                 |
+| Tenant yang akan memakai penggajian        | [[kode tenant dan badan hukum yang diwakili tiap tenant]]                                                                              |
+| Hasil keputusan pemilik O5, deployment ini | [[A (bawaan) atau B: hapus asumsi yang tidak berlaku]]                                                                                 |
+| Dokumen A diadopsi pengendali              | Pengendali mengadopsi dokumen A, versi [[versi dokumen A yang berlaku]], pada [[YYYY-MM-DD]], sebagai bagian dari penilaiannya sendiri |
 
 **Asumsi A (bawaan): tenant adalah pengendali, operator adalah prosesor.** Tiap tenant
 menentukan mengapa dan bagaimana data gaji karyawannya diproses; operator
@@ -297,13 +296,16 @@ penerimaannya dan siapa yang menerima.
       dijadwalkan.
 - [ ] Setiap risiko di bagian 10 punya penanganan atau penerimaan tercatat.
 
-| Bidang                              | Isian                            |
-| ----------------------------------- | -------------------------------- |
-| Pengendali (badan hukum)            | [[...]]                          |
-| Penandatangan (nama dan kapasitas)  | [[...]]                          |
-| Tanggal ditandatangani              | [[YYYY-MM-DD]]                   |
-| Ahli hukum yang meninjau (opsional) | [[nama, atau "tidak ada"]]       |
-| Tanggal tinjauan itu (opsional)     | [[YYYY-MM-DD, atau "tidak ada"]] |
+| Bidang                                       | Isian                         |
+| -------------------------------------------- | ----------------------------- |
+| Pengendali (badan hukum)                     | [[...]]                       |
+| Penandatangan (nama dan kapasitas)           | [[...]]                       |
+| Tanggal ditandatangani                       | [[YYYY-MM-DD]]                |
+| Versi dokumen A yang diadopsi                | [[versi]]                     |
+| Tanggal dokumen A diadopsi                   | [[YYYY-MM-DD]]                |
+| Peran yang mengadopsi (tanpa nama)           | [[peran]]                     |
+| Penasihat hukum (firma atau orang, opsional) | [[nama, atau "tidak ada"]]    |
+| Tanggal tinjauan penasihat (opsional)        | [[tanggal, atau "tidak ada"]] |
 
 Dokumen ini bukan nasihat hukum. Menandatanganinya adalah tindakan pengendali.
 
@@ -312,13 +314,15 @@ Dokumen ini bukan nasihat hukum. Menandatanganinya adalah tindakan pengendali.
 Bagian yang dibaca mesin oleh gerbang go-live. Pertahankan satu `- kunci: nilai`
 per baris (kuncinya tetap berbahasa Inggris). Nilai diganti saat adendum
 disetujui; nilai yang belum diisi (penanda kurung-siku-ganda, `TBD`, kosong, atau
-dalam kurung sudut) menjaga gerbang tetap tertutup. `counsel-reviewed-on` masih
-diwajibkan kodenya, lihat "Cara memakainya" langkah 3.
+dalam kurung sudut) menjaga gerbang tetap tertutup.
 
 - status: draft
-- template-version: 1
+- template-version: 2
 - o5-outcome: [[A atau B]]
 - approved-on: [[YYYY-MM-DD]]
 - controller-signed-by: [[nama dan kapasitas]]
 - controller-signed-on: [[YYYY-MM-DD]]
-- counsel-reviewed-on: [[YYYY-MM-DD]]
+- dpia-version: [[versi dokumen A]]
+- dpia-adopted-on: [[YYYY-MM-DD]]
+- dpia-adopted-by-role: [[peran saja, tanpa nama]]
+- counsel-reviewed-on: [[YYYY-MM-DD atau none]]
