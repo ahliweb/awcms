@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0205-a-provider-connection-is-authorized-for-one-purpose-and-the-purpose-decides-who-may-read-its-token.md)
 
-<!-- i18n-source-hash: sha256:d7f94d16975eec4a1c75139278c9503c45bca8decec3c38858fa56cb99ef5359 -->
+<!-- i18n-source-hash: sha256:178db26388799ea9b315bde2c877fb8fe377c165b56fa2e96e8f8aebfbffa953 -->
 
 # ADR-0205 — Koneksi penyedia diotorisasi untuk satu tujuan, dan tujuan itu menentukan siapa yang boleh membaca tokennya
 
@@ -67,6 +67,32 @@ orangnya, sehingga:
     layar dan dikirim satu kali lewat email (pilihan proyek). TikTok menunggu
     sampai seseorang membaca halaman resminya.
 
+## Yang terjadi bila otorisasi berakhir (`sql/1111`)
+
+11. **Akun berakhir bersama grant-nya.** Bila grant percakapan berubah dari
+    `active` menjadi `expired` atau `failed`, sebuah trigger mengubah setiap akun
+    terhubung di atasnya menjadi `degraded` dengan alasan `AUTHORIZATION_ENDED`.
+    Ini berlaku untuk setiap penulis. Akun lain tidak dipakai sebagai gantinya
+    (ADR-0148 I5). Grant penerbitan tetap seperti sebelumnya.
+12. **Job balasan dapat melaporkan token yang ditolak.** Ia boleh menjalankan satu
+    fungsi dan menyerahkan id secret yang dipakainya. Fungsi itu mengakhiri grant
+    hanya selama secret itu masih yang tersimpan dan tidak ada refresh yang
+    berjalan, sehingga laporan yang berpapasan dengan refresh tidak mengakhiri
+    grant yang sehat. Jendela balasan yang tertutup, batas laju, atau gangguan tidak
+    pernah dilaporkan.
+13. **Token grant percakapan yang berakhir dihapus** oleh job penukaran token, yang
+    berjalan tiap menit.
+14. **Gangguan sampai tujuh hari tidak mengakhiri grant yang punya refresh token.**
+    Job refresh berjalan tiap lima menit, bukan tiap jam, karena sebagian access
+    token hanya berumur satu jam. Koneksi di luar jendelanya tidak disentuh.
+15. **Orang yang bertanggung jawab mendapat satu surel per grant yang berakhir:**
+    owner akun, atau orang yang menghubungkannya bila akun tidak punya owner. Sebuah
+    job mengirimnya sebagai `awcms_worker`. Untuk itu worker boleh membaca nama dan
+    owner akun serta siapa yang menghubungkannya, dan boleh menulis satu kolom,
+    yaitu cap bahwa pemberitahuan sudah diantrekan. Alternatifnya role web; itu tidak
+    butuh grant baru, tetapi job tersebut lalu memegang kredensial yang dapat menulis
+    setiap tabel.
+
 ## Mengapa jawaban yang lebih luas dibedakan
 
 Rencananya adalah mengakhiri setiap grant yang jawabannya memuat scope yang tidak
@@ -95,6 +121,12 @@ di sana.
 - Job yang dibobol dan memegang role-nya sendiri beserta key ring tetap bisa
   membaca token untuk tujuannya di semua tenant (ADR-0148, bagian 5). Tujuan
   memisahkan kedua job, bukan tenant.
+
+- Job balasan yang dikompromikan dapat mengakhiri grant yang boleh dibalasnya.
+  Orangnya lalu harus memberi otorisasi lagi. Ia tidak dapat mengakhiri grant
+  penerbitan.
+- Bila selama tujuh hari tidak ada surel yang dapat diantrekan (tanpa templat, tanpa
+  alamat yang bisa dipakai), hanya layar yang mengatakan bahwa otorisasi berakhir.
 
 ## Alternatif
 

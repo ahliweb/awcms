@@ -32,6 +32,10 @@ const JOBS = [
     file: "scripts/channel-accounts-authorization-notice.ts"
   },
   {
+    name: "channel-accounts:authorization-notice",
+    file: "scripts/channel-accounts-authorization-notice.ts"
+  },
+  {
     name: "domain-events:dispatch-email",
     file: "scripts/domain-events-dispatch-email.ts"
   }

@@ -9642,6 +9642,12 @@ msgstr ""
 msgid "The provider authorisation is not active."
 msgstr ""
 
+msgid "{provider} no longer accepts the authorization of this account, so messages and comments on it cannot be answered from here. Authorize {provider} again and give this account the new authorization. If the account should stay disconnected, disconnect it here and also remove the app in the settings of {provider}."
+msgstr ""
+
+msgid "The authorization ended"
+msgstr ""
+
 msgid "The provider authorization of this account does not cover this."
 msgstr ""
 

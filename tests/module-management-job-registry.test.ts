@@ -97,6 +97,7 @@ describe("fetchModuleJobs", () => {
         "bun run booking:holds:expire",
         "bun run booking:reminders:dispatch",
         "bun run channel-accounts:authorization-notice",
+        "bun run channel-accounts:authorization-notice",
         "bun run channel-accounts:oauth-state:sweep",
         "bun run channel-accounts:secrets:rekey",
         "bun run comments:retention",

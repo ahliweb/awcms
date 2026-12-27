@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:cfbd1e1913c4f062ec1b2b2b9f84a156db40ea8a69b8212479b6453d48b7e518 -->
+<!-- i18n-source-hash: sha256:14237f260e050dd2b7d9b33bce78d9a8122e8b10fb0227f55cbe06ac59f74240 -->
 
 # Email
 
@@ -270,8 +270,9 @@ penulisan suppression, dan callback provider menolak atau tidak mengantrekan
 apa pun (rincian di bawah). `config:validate` juga menolak cincin yang malformed
 atau berbagi kunci dengan rahasia APA PUN di aturan lingkungan (daftarnya
 diturunkan dari aturan bertanda `secret: true`). Cincin ini dipegang role request
-dan ketiga job yang mengantrekan surel (`crm-follow-up:dispatch`,
-`omnichannel-inbox:sla`, `domain-events:dispatch-email`), tidak pernah oleh
+dan keempat job yang mengantrekan surel (`crm-follow-up:dispatch`,
+`omnichannel-inbox:sla`, `channel-accounts:authorization-notice`,
+`domain-events:dispatch-email`), tidak pernah oleh
 `email:dispatch` maupun `domain-events:dispatch` (konsumer yang mengantrekan
 surel dideklarasikan `requiresEmailRing` dan berjalan di job `-email`, Issue
 #1869) (`jobScoped` pada descriptor modul ini, `jobs:env-allowlist`).

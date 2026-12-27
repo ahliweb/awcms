@@ -75,6 +75,7 @@ scheduled, or by a specific CI workflow.
 | `build:preview-overlay`                             | `build-preview-overlay.ts`                          | —    |
 | `build:preview-overlay:check`                       | `build-preview-overlay.ts`                          | ✅   |
 | `changesets:policy:check`                           | `changeset-policy-check.ts`                         | —    |
+| `channel-accounts:authorization-notice`             | `channel-accounts-authorization-notice.ts`          | —    |
 | `channel-accounts:oauth-state:sweep`                | `channel-accounts-oauth-state-sweep.ts`             | —    |
 | `channel-accounts:secrets:rekey`                    | `channel-accounts-secrets-rekey.ts`                 | —    |
 | `check:agent-doc-tables`                            | `check-agent-doc-tables.mjs`                        | ✅   |

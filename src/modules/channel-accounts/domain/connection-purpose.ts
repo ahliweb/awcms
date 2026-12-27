@@ -199,3 +199,9 @@ export function purposeAdmitsAccountKind(
     (purpose === "conversation" ? "business_account" : "creator_account")
   );
 }
+
+/**
+ * `status_reason` of an account whose conversation grant ended. Written by the
+ * database alone (the trigger of sql/1111); the screens read it.
+ */
+export const AUTHORIZATION_ENDED_REASON = "AUTHORIZATION_ENDED";

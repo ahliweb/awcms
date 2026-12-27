@@ -79,6 +79,14 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 # 7.5).
 * * * * * AWCMS_JOB_INTERVAL_SECONDS=60 /usr/bin/flock -n -E 111 $AWCMS_LOCK/booking-reminders-dispatch.lock $AWCMS_RUN_JOB booking:reminders:dispatch >> $AWCMS_JOB_LOG/booking-reminders-dispatch.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED booking:reminders:dispatch: the previous run still holds the lock" >> $AWCMS_JOB_LOG/booking-reminders-dispatch.log; else exit $s; fi; }
 
+# channel_accounts — For every active tenant, queue one email per conversation
+# authorization that the provider ended (Issue #2358, ADR-0205) to the owners
+# of the channel account, or to the person who connected it when it has no
+# owner. The stamp is written in the transaction that queues the email, so a
+# grant is told about once. A notice that could not be queued is tried again
+# for seven days.
+3-59/5 * * * * AWCMS_JOB_INTERVAL_SECONDS=300 /usr/bin/flock -n -E 111 $AWCMS_LOCK/channel-accounts-authorization-notice.lock $AWCMS_RUN_JOB channel-accounts:authorization-notice >> $AWCMS_JOB_LOG/channel-accounts-authorization-notice.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED channel-accounts:authorization-notice: the previous run still holds the lock" >> $AWCMS_JOB_LOG/channel-accounts-authorization-notice.log; else exit $s; fi; }
+
 # channel_accounts — For every active tenant, delete expired OAuth
 # authorisation states (with their PKCE verifier ciphertext) and fail
 # `pending` provider connections whose code was never exchanged within a day
@@ -336,8 +344,9 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 # is exchanged at most once), exchange it with the provider outside any
 # transaction, derive one least-privilege connection per Facebook Page and
 # discard the user token, or fail it; fail hand-offs a crashed run left
-# claimed; revoke Page connections no account claimed within 24 hours, for
-# every active tenant.
+# claimed; revoke Page connections no account claimed within 24 hours; erase
+# the tokens of conversation grants that ended (ADR-0205), for every active
+# tenant.
 * * * * * AWCMS_JOB_INTERVAL_SECONDS=60 /usr/bin/flock -n -E 111 $AWCMS_LOCK/social-publishing-token-exchange.lock $AWCMS_RUN_JOB social-publishing:token-exchange >> $AWCMS_JOB_LOG/social-publishing-token-exchange.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED social-publishing:token-exchange: the previous run still holds the lock" >> $AWCMS_JOB_LOG/social-publishing-token-exchange.log; else exit $s; fi; }
 
 # social_publishing — Keep live social connections ahead of token expiry
@@ -346,9 +355,10 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 # each (one winner), refresh through the connector with no transaction open
 # and a per-provider circuit breaker, enforce the per-provider scope
 # allow-list, and swap the tokens atomically (insert the new, repoint and
-# delete the old in one statement); back off hourly or end the grant on
-# failure with an audit row of closed values, for every active tenant.
-17 * * * * AWCMS_JOB_INTERVAL_SECONDS=3600 /usr/bin/flock -n -E 111 $AWCMS_LOCK/social-publishing-token-refresh.lock $AWCMS_RUN_JOB social-publishing:token-refresh >> $AWCMS_JOB_LOG/social-publishing-token-refresh.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED social-publishing:token-refresh: the previous run still holds the lock" >> $AWCMS_JOB_LOG/social-publishing-token-refresh.log; else exit $s; fi; }
+# delete the old in one statement); back off (hourly unless the connector asks
+# for less) or end the grant on failure with an audit row of closed values,
+# for every active tenant.
+*/5 * * * * AWCMS_JOB_INTERVAL_SECONDS=300 /usr/bin/flock -n -E 111 $AWCMS_LOCK/social-publishing-token-refresh.lock $AWCMS_RUN_JOB social-publishing:token-refresh >> $AWCMS_JOB_LOG/social-publishing-token-refresh.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED social-publishing:token-refresh: the previous run still holds the lock" >> $AWCMS_JOB_LOG/social-publishing-token-refresh.log; else exit $s; fi; }
 
 # sync_storage — Drain the due object sync upload queue (claim-lease,
 # retry/backoff, circuit breaker) for every active tenant.

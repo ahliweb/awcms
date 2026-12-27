@@ -331,6 +331,11 @@ export const emailModule = defineModule({
               "enqueues SLA breach notices and the daily summary through the workflow notification port (keyed hash, suppression checked under every form)"
           },
           {
+            target: "channel-accounts:authorization-notice",
+            reason:
+              "enqueues the email about a channel authorization that ended through the workflow notification port (keyed hash, suppression checked under every form)"
+          },
+          {
             target: "domain-events:dispatch-email",
             reason:
               "runs the domain-event consumers declared requiresEmailRing (today hr_workforce's attendance-correction settler, which enqueues the requester's outcome email through the workflow notification port). domain-events:dispatch, which runs every other consumer, is deliberately NOT here (Issue #1869)"

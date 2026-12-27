@@ -249,6 +249,9 @@ suite("#2333: the channel reply role against PostgreSQL", () => {
       expect(await resolve(TENANT_A, row.accountId)).toEqual({
         ok: true,
         credential: TOKEN,
+        credentialRef: row.secretId!,
+        // Only `reply` was granted: neither a message nor a comment.
+        answers: { dm: false, comments: false },
         account: { provider, accountKind, externalId: row.externalId }
       });
     }

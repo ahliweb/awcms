@@ -176,5 +176,17 @@ export const DEFAULT_EMAIL_TEMPLATES: readonly DefaultEmailTemplate[] = [
       en: "Hi {{userName}},\n\nThe follow-up task {{taskTitle}} (reference {{taskReference}}) was not completed by {{dueAt}} (UTC) and has been escalated to you.",
       id: "Halo {{userName}},\n\nTugas tindak lanjut {{taskTitle}} (referensi {{taskReference}}) belum diselesaikan sampai {{dueAt}} (UTC) dan dieskalasi kepada Anda."
     }
+  },
+  {
+    templateKey: "channel.authorization_ended",
+    name: "Channel authorization ended",
+    subjectTemplate: {
+      en: "{{accountName}}: {{providerName}} needs a new authorization",
+      id: "{{accountName}}: {{providerName}} memerlukan otorisasi baru"
+    },
+    textBodyTemplate: {
+      en: "Hi {{userName}},\n\n{{providerName}} no longer accepts the authorization of the account {{accountName}}. Messages and comments on this account cannot be answered from here until someone authorizes it again.\n\n{{providerName}} has to be authorized again for this account. Its page under Channel accounts in the admin area shows what to do. If the account should stay disconnected, disconnect it there and also remove the app in the settings of {{providerName}}.",
+      id: "Halo {{userName}},\n\n{{providerName}} tidak lagi menerima otorisasi akun {{accountName}}. Pesan dan komentar di akun ini tidak dapat dijawab dari sini sampai seseorang memberi otorisasi lagi.\n\n{{providerName}} harus diberi otorisasi lagi untuk akun ini. Halaman akun ini di bawah Akun kanal pada area admin menunjukkan apa yang perlu dilakukan. Jika akun ini memang tidak akan dihubungkan lagi, putuskan di sana dan hapus juga aplikasinya di pengaturan {{providerName}}."
+    }
   }
 ];

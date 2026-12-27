@@ -171,7 +171,7 @@ async function seedAccount(
   } = {}
 ): Promise<Seeded> {
   const admin = getAdminSql();
-  const subject = String(17841400000001000 + (sequence += 1));
+  const subject = `178414000000${1000 + (sequence += 1)}`;
   const { secretId } = await put("provider_access_token", ACCESS);
   const refreshSecretId = options.refresh
     ? (await put("provider_refresh_token", "fixture-refresh-token-2358"))
@@ -618,19 +618,30 @@ suite("#2358: the end of a conversation grant", () => {
 
     test("the token role can change nothing else on a grant that ended", async () => {
       const ended = await seedAccount({ refresh: true });
-      const attempt = (set: string) =>
+      const posts = await seedAccount({ purpose: "publishing", refresh: true });
+      const attempt = (set: string, id = ended.connectionId) =>
         sqlState(() =>
           asRole("token", (tx) =>
             tx.unsafe(
               `UPDATE awcms_channel_provider_connections
                SET version = version + 1, updated_at = now(), ${set}
-               WHERE id = '${ended.connectionId}'`
+               WHERE id = '${id}'`
             )
           )
         );
 
       await report(ended.accountId, ended.secretId);
+      await getAdminSql()`
+        UPDATE awcms_channel_provider_connections SET grant_state = 'expired'
+        WHERE id = ${posts.connectionId}
+      `;
 
+      expect(
+        await attempt(
+          "access_secret_id = NULL, refresh_secret_id = NULL",
+          posts.connectionId
+        )
+      ).toBe("23514");
       expect(await attempt("access_secret_id = NULL")).toBe("23514");
       expect(await attempt("grant_state = 'active'")).toBe("23514");
       expect(
