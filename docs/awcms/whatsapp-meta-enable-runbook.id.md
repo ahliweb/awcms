@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](whatsapp-meta-enable-runbook.md)
 
-<!-- i18n-source-hash: sha256:202c2ec9728e005199e9492b4a91a2c32fb08da0b0025c97ec701bf0acc6af22 -->
+<!-- i18n-source-hash: sha256:33e0e02361dbd7e69785e045ac65ba96a2817342c363538e9467c2cf6760828d -->
 
 # Pengirim WhatsApp Meta — runbook pengaktifan (Issue #1298)
 

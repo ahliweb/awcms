@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0133-generic-delivery-capability-whatsapp-promotion.md)
 
-<!-- i18n-source-hash: sha256:ef61418b2b53611b47b71a76977035b6f02ca577c08e9627c092576a070b5b2a -->
+<!-- i18n-source-hash: sha256:d597689525eafef485552d90172ea449643018cdc8ee8cb70ea4630e1bf6d16e -->
 
 # ADR-0133 — Pengiriman WhatsApp dipromosikan menjadi kapabilitas upstream generik (`whatsapp_delivery`); Telegram dan orkestrasi ditunda
 
