@@ -299,6 +299,7 @@ type Sent = { token: string | null; breakerKey: string | null; from: string };
 
 function harness() {
   const sent: Sent[] = [];
+  const texts: [string, string | undefined][] = [];
   const make = (
     input: BuildEmailSenderProviderInput | null
   ): EmailProvider => ({
@@ -308,6 +309,7 @@ function harness() {
         breakerKey: input?.breakerKey ?? null,
         from: message.from.address
       });
+      texts.push([message.subject, message.textBody]);
 
       return { ok: true, providerMessageId: `mk-${sent.length}` };
     },
@@ -327,7 +329,7 @@ function harness() {
     ...over
   });
 
-  return { sent, options };
+  return { sent, texts, options };
 }
 
 async function requireWorker(): Promise<void> {
@@ -468,6 +470,32 @@ suite("email sender routing against PostgreSQL (Issue #1160)", () => {
 
     expect(leaked[0]!.n).toBe(0);
     expect(leakedAttempts[0]!.n).toBe(0);
+  });
+
+  test("a mail from a tenant's own sender keeps the language it was queued in (Issue #2315)", async () => {
+    await requireWorker();
+    await getAdminSql()`
+      UPDATE awcms_email_templates
+      SET subject_template = ${{ en: "Hello", id: "Halo" }}::jsonb,
+          text_body_template = ${{ en: "Body", id: "Isi" }}::jsonb
+      WHERE tenant_id = ${TENANT_A}
+    `;
+    await getAdminSql()`
+      UPDATE awcms_tenants SET default_locale = 'id' WHERE id = ${TENANT_A}
+    `;
+
+    // `enqueue` asks for English.
+    const queued = await enqueue(TENANT_A, {
+      senderAccountId: fx(TENANT_A).senders[0]!.id
+    });
+
+    expect(queued.ok).toBe(true);
+
+    const h = harness();
+    const result = await dispatch(TENANT_A, h);
+
+    expect(result.senderLanes).toBe(1);
+    expect(h.texts).toEqual([["Hello", "Body"]]);
   });
 
   test("another tenant's sender is the same refusal as an unknown one, and the database refuses it too", async () => {

@@ -35,6 +35,7 @@ import type {
 } from "../../src/modules/email/domain/email-provider-contract";
 import { NEWSLETTER_CONFIRMATION_TEMPLATE_KEY } from "../../src/modules/newsletter/domain/newsletter-mail";
 import { POST as login } from "../../src/pages/api/v1/auth/login";
+import { POST as previewTemplate } from "../../src/pages/api/v1/email/templates/[id]/preview";
 import { POST as announce } from "../../src/pages/api/v1/email/announcements/index";
 import { POST as preview } from "../../src/pages/api/v1/email/announcements/preview";
 import { POST as subscribe } from "../../src/pages/api/v1/newsletter/subscribe";
@@ -93,6 +94,17 @@ const announcement = (locale?: string) => ({
   target: { type: "users", userIds: [ownerId] },
   ...(locale === undefined ? {} : { locale })
 });
+
+/** The announcement template with the Indonesian text removed from one field, or put back. */
+async function setIndonesianBody(present: boolean): Promise<void> {
+  await admin()`
+    UPDATE awcms_email_templates
+    SET text_body_template = ${
+      present ? { en: ENGLISH.text, id: INDONESIAN.text } : { en: ENGLISH.text }
+    }::jsonb
+    WHERE tenant_id = ${tenantId} AND template_key = 'system.announcement'
+  `;
+}
 
 async function sendAnnouncement(locale?: string): Promise<void> {
   const result = await post(
@@ -279,10 +291,78 @@ suite("title and body of one mail (Issue #2315)", () => {
     expect(await delivered()).toEqual([INDONESIAN, INDONESIAN]);
   });
 
+  test("a template without the language in every field gives a mail in English, title and body", async () => {
+    if (!handlerReady) return;
+
+    await setIndonesianBody(false);
+    expect(await previewed()).toEqual(ENGLISH);
+    await sendAnnouncement();
+    await sendAnnouncement("id");
+    expect(await delivered()).toEqual([ENGLISH, ENGLISH]);
+  });
+
+  test("a template that gets the missing language while a mail waits does not split that mail", async () => {
+    if (!handlerReady) return;
+
+    await setIndonesianBody(false);
+    await sendAnnouncement();
+    await setIndonesianBody(true);
+    expect(await delivered()).toEqual([ENGLISH]);
+  });
+
+  test("the template preview shows the language a mail would have, and names it", async () => {
+    if (!handlerReady) return;
+
+    const id = (
+      (await admin()`
+        SELECT id FROM awcms_email_templates
+        WHERE tenant_id = ${tenantId} AND template_key = 'system.announcement'
+      `) as { id: string }[]
+    )[0]!.id;
+    const shown = async (locale?: string) => {
+      const result = await invoke<{
+        data: { locale: string; subject: string; textBody: string };
+      }>(previewTemplate, {
+        method: "POST",
+        path: `/api/v1/email/templates/${id}/preview`,
+        params: { id },
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${token}`,
+          "x-awcms-tenant-id": tenantId
+        },
+        body: locale === undefined ? {} : { locale }
+      });
+
+      expect(result.status).toBe(200);
+
+      const { subject, textBody } = result.body.data;
+
+      return { locale: result.body.data.locale, subject, text: textBody };
+    };
+
+    expect(await shown()).toEqual({ locale: "en", ...ENGLISH });
+    expect(await shown("id-ID")).toEqual({ locale: "id", ...INDONESIAN });
+    await setIndonesianBody(false);
+    expect(await shown("id")).toEqual({ locale: "en", ...ENGLISH });
+  });
+
+  test("the usual spellings of a language are understood", async () => {
+    if (!handlerReady) return;
+
+    await setTenantLocale("en");
+
+    for (const value of ["ID", "id_ID", " id ", "ID-id"]) {
+      expect(await previewed(value), value).toEqual(INDONESIAN);
+      await sendAnnouncement(value);
+      expect(await delivered(), value).toEqual([INDONESIAN]);
+    }
+  });
+
   test("a value that is no language is written in English, title and body", async () => {
     if (!handlerReady) return;
 
-    for (const value of ["english", "fr", "x".repeat(300)]) {
+    for (const value of ["english", "fr", "i d", "i", "x".repeat(300)]) {
       expect(await previewed(value)).toEqual(ENGLISH);
       await sendAnnouncement(value);
       expect(await delivered()).toEqual([ENGLISH]);
