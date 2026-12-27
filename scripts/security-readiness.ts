@@ -2165,6 +2165,9 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // WABA is banned. `whatsapp:queue:purge` deletes closed service windows and
   // old webhook receipts (the DELETE is the one to notice, per sql/091).
   awcms_whatsapp_meta_templates: ["SELECT"],
+  // Issue #2254 (sql/1060) - read-only: the name of a template at Meta decides
+  // the text people get.
+  awcms_whatsapp_meta_template_identities: ["SELECT"],
   awcms_whatsapp_meta_sender_signals: ["SELECT"],
   awcms_whatsapp_service_windows: ["DELETE", "SELECT"],
   awcms_whatsapp_webhook_receipts: ["DELETE", "SELECT"],

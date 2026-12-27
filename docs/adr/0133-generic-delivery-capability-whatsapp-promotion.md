@@ -292,3 +292,17 @@ This addendum extends sections 4 and 5 and answers question 4 of section 10 for 
 Not proven: a request against a real Meta account. The form comes from Meta's documentation.
 
 Rejected: a field in the template that names the code (the secret variable already does); refusing such a template at start-up (it would stop deployments on another provider).
+
+## Addendum 2026-12-27: the name of a template at Meta is set per WABA (Issue #2254)
+
+This addendum extends sections 4 and 5. Owner decisions, standard dialogs, 27 December 2026: the direction as in the addendum before this one, and for where a person sets the name: "API saja dulu (Disarankan)".
+
+1. **An operator may give a template another name and language on one WABA** (`awcms_whatsapp_meta_template_identities`, `sql/1060`). A module declares one name for every tenant, but Meta approves per WABA and each business chooses its own. Without a row the declared name counts.
+2. **A name approves nothing.** It needs its own approval row on the same WABA in the category of the message, checked at enqueue and again before the send. If it has none the message is refused. The declared name is not tried instead, or a message would go out with a text the operator replaced.
+3. **One function answers for enqueue, dispatcher and preflight**, and the dispatcher sends the name whose approval it has just read. The queue row keeps no copy, so a corrected name helps messages that wait.
+4. **Same guard as an approval:** `whatsapp_delivery.meta_templates.configure`, the `operator` assignment on the WABA account, `Idempotency-Key`, audit at `warning`. `awcms_worker` may only read.
+5. **Not for every template.** One with a file or multi-line text, or a code template without exactly one secret variable, gets no name. The deployment's own Meta number keeps the declared name: it has one WABA for every tenant and no account to attach a name to.
+
+Limits: one language per template and WABA. There is no screen, as for approvals.
+
+Rejected: a name per tenant (two WABAs of one tenant may differ); a copy on the queue row; falling back to the declared name when the set one is not approved.
