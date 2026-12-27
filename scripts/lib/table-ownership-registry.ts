@@ -162,6 +162,11 @@ export const TABLE_OWNERSHIP_REGISTRY: Readonly<
     // state-transition log of the commission accrual ledger (sql/188), written by the hr_commission accrual ledger code
     "awcms_hr_commission_transitions"
   ],
+  hr_payroll: [
+    "awcms_hr_compensation",
+    "awcms_hr_payroll_periods",
+    "awcms_hr_payroll_settings"
+  ],
   hr_workforce: [
     "awcms_hr_attendance_corrections",
     "awcms_hr_attendance_events",

@@ -6,8 +6,9 @@
 
 > **Status:** separuh otomatis dan sintetis sudah dibangun (Issue #968, keputusan
 > pemilik K13 22 Nov 2026). **Separuh payroll belum**: tabel
-> `hr_payroll` (#957) belum ada, sehingga pemeriksaannya dicatat `deferred` di setiap
-> laporan (bagian 6). Tabelnya boleh dibangun dengan modul mati; gladi yang mencakup
+> pertama `hr_payroll` sudah dibangun (#957), tetapi run, slip gaji, dan rekening pembayaran
+> yang perlu diperiksa belum, sehingga pemeriksaannya dicatat `deferred` di setiap
+> laporan (bagian 6). Gladi yang mencakup
 > payroll adalah syarat untuk mengaktifkan modulnya, bukan untuk membangunnya. Gladi
 > **terhadap deployment produksi dijalankan operator** (bagian 5), tidak
 > diotomasi di sini.

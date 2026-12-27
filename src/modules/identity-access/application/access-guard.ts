@@ -73,6 +73,7 @@ import { isPrincipalSelectionHash } from "../../../lib/auth/principal-selection-
 import { isDelegatedAccessCodeHash } from "../../../lib/auth/delegated-access-code";
 import {
   isDelegatedGrantNotInForce,
+  isDelegatedPayrollForbidden,
   isDelegatedWriteForbidden
 } from "../domain/delegated-access";
 
@@ -169,9 +170,10 @@ export type AuthorizeResult =
       denied: Response;
       /**
        * The error code of `denied`, set only where a caller needs to choose
-       * between several refusals without reading a response body — today the
-       * ADR-0141 enrolment refusal, which an any-of caller must prefer over a
-       * generic `ACCESS_DENIED` from a sibling candidate (finding F-4).
+       * between several refusals without reading a response body: the ADR-0141
+       * enrolment refusal, which an any-of caller must prefer over a generic
+       * `ACCESS_DENIED` from a sibling candidate (finding F-4), and the refusal
+       * of a support session, which the subject export names as its reason.
        */
       code?: string;
     };
@@ -777,6 +779,40 @@ export async function authorizeInTransaction(
     return {
       allowed: false,
       denied: fail(403, "ACCESS_DENIED", decision.reason)
+    };
+  }
+
+  // Issue #957 — a support session never reaches pay, whatever role it was given.
+  // Deny-only and above the permission lookup, like the gate before it. It sits
+  // here and not in the payroll and commission routes so that no later route, no
+  // screen, and no other module that asks for one of their permissions (the
+  // subject export), can leave it out.
+  if (
+    isDelegatedPayrollForbidden({
+      principalKind: context.principalKind ?? "user",
+      moduleKey: guard.moduleKey
+    })
+  ) {
+    const decision = {
+      allowed: false,
+      reason: "A support session has no access to payroll or commission.",
+      matchedPolicy: "delegated_payroll_forbidden"
+    };
+
+    await recordDecisionLog(
+      tx,
+      tenantId,
+      context.tenantUserId,
+      guard,
+      decision,
+      machine?.id,
+      context.delegatedGrantId
+    );
+
+    return {
+      allowed: false,
+      denied: fail(403, "SUPPORT_SESSION_FORBIDDEN", decision.reason),
+      code: "SUPPORT_SESSION_FORBIDDEN"
     };
   }
 

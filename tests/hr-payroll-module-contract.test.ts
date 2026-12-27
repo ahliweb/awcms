@@ -1,0 +1,247 @@
+/**
+ * What `hr_payroll` may and may not declare (Issue #957).
+ *
+ * The switch that keeps payroll off (Issue #1449) sits in the authorization
+ * chokepoint. A job or an event consumer runs without passing it, and a tenant
+ * without a row in `awcms_tenant_modules` counts as enabled. So as long as the
+ * switch is the only one, the module may have neither.
+ */
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+
+import { REPO_ROOT, listFilesRecursive } from "../scripts/lib/repo-files";
+import { isPayrollAddendumGatedModule } from "../src/modules/_shared/payroll-dpia-addendum-gate";
+import { listDomainEventConsumers } from "../src/modules/domain-event-runtime/infrastructure/consumer-registry";
+import {
+  COMPENSATION_RECEIPT_KEYS,
+  projectStoredCompensationBody,
+  toCompensationReceipt
+} from "../src/modules/hr-payroll/application/hr-payroll-compensation-receipt";
+import { HR_PAYROLL_GUARDS } from "../src/modules/hr-payroll/domain/hr-payroll-permissions";
+import { hrPayrollModule } from "../src/modules/hr-payroll/module";
+import { isDelegatedPayrollForbidden } from "../src/modules/identity-access/domain/delegated-access";
+import { listModules } from "../src/modules";
+
+const permissions = (hrPayrollModule.permissions ?? []).map(
+  (permission) => `hr_payroll.${permission.activityCode}.${permission.action}`
+);
+
+describe("nothing of hr_payroll runs outside the authorization chokepoint", () => {
+  test("the module is registered, experimental and gated by the DPIA addendum", () => {
+    const registered = listModules().find(
+      (entry) => entry.key === "hr_payroll"
+    );
+
+    expect(registered?.status).toBe("experimental");
+    expect(registered?.handlesPayrollData).toBe(true);
+    expect(isPayrollAddendumGatedModule("hr_payroll")).toBe(true);
+  });
+
+  test("it declares no job, no event, no capability, no projection and no harness hook", () => {
+    expect(hrPayrollModule.jobs ?? []).toEqual([]);
+    expect(hrPayrollModule.events).toBeUndefined();
+    expect(hrPayrollModule.capabilities).toBeUndefined();
+    expect(hrPayrollModule.reportingProjections ?? []).toEqual([]);
+    expect(hrPayrollModule.navigation ?? []).toEqual([]);
+  });
+
+  test("no event consumer belongs to it or imports it", () => {
+    const consumers = listDomainEventConsumers().filter((consumer) =>
+      /payroll/i.test(consumer.name)
+    );
+
+    expect(consumers.map((consumer) => consumer.name)).toEqual([]);
+  });
+
+  test("only its own routes and the module registry import it", () => {
+    const importers = ["src", "scripts"]
+      .flatMap((root) =>
+        listFilesRecursive(root, {
+          extensions: [".ts", ".tsx", ".mjs", ".js", ".astro"],
+          relativeTo: REPO_ROOT
+        })
+      )
+      .filter((file) => !file.startsWith("src/modules/hr-payroll/"))
+      .filter((file) =>
+        /\b(?:from|import|require)\s*\(?\s*["'][^"'\n]*\/hr-payroll\//.test(
+          readFileSync(`${REPO_ROOT}/${file}`, "utf8")
+        )
+      )
+      .filter((file) => !file.startsWith("src/pages/api/v1/hr-payroll/"));
+
+    expect(importers).toEqual(["src/modules/index.ts"]);
+  });
+
+  test("no package script runs it", () => {
+    const scripts = JSON.parse(
+      readFileSync(`${REPO_ROOT}/package.json`, "utf8")
+    ).scripts as Record<string, string>;
+
+    expect(
+      Object.entries(scripts).filter(([name, command]) =>
+        /hr[-_]payroll/.test(`${name} ${command}`)
+      )
+    ).toEqual([]);
+  });
+});
+
+describe("permissions", () => {
+  test("every declared permission has a guard and every guard is declared", () => {
+    const guards = Object.values(HR_PAYROLL_GUARDS)
+      .flatMap((activity) => Object.values(activity))
+      .map(
+        (guard) => `${guard.moduleKey}.${guard.activityCode}.${guard.action}`
+      );
+
+    expect(guards.sort()).toEqual([...permissions].sort());
+  });
+
+  test("the seed migration carries the same keys and texts", () => {
+    const sql = readFileSync(
+      `${REPO_ROOT}/sql/1150_awcms_hr_payroll_permissions.sql`,
+      "utf8"
+    );
+
+    for (const permission of hrPayrollModule.permissions ?? []) {
+      expect(sql).toContain(
+        `('hr_payroll', '${permission.activityCode}', '${permission.action}',\n   '${permission.description}')`
+      );
+    }
+
+    expect(sql.match(/\('hr_payroll'/g)).toHaveLength(permissions.length);
+  });
+
+  test("the powers over pay and over the mode need an enrolled factor", () => {
+    expect(
+      (hrPayrollModule.permissions ?? [])
+        .filter((permission) => permission.requiresMfaEnrolment)
+        .map((permission) => `${permission.activityCode}.${permission.action}`)
+    ).toEqual(["compensation.approve", "sod_policy.configure"]);
+  });
+
+  test("every route of the module refuses a machine credential, reads included", () => {
+    const root = "src/pages/api/v1/hr-payroll";
+    const routes = listFilesRecursive(root, {
+      extensions: [".ts"],
+      relativeTo: `${REPO_ROOT}/${root}`
+    }).map((file) => {
+      const source = readFileSync(`${REPO_ROOT}/${root}/${file}`, "utf8");
+
+      return {
+        file,
+        handlers: source.match(/^export const [A-Z]+\b/gm)?.length ?? 0,
+        guarded: source.match(/= defineTenantRoute\b/g)?.length ?? 0,
+        refusing: source.match(/^ {2}machineWrite: "refuse",$/gm)?.length ?? 0
+      };
+    });
+
+    expect(routes.length).toBeGreaterThan(0);
+
+    for (const route of routes) {
+      expect(route.handlers).toBeGreaterThan(0);
+      expect(route).toEqual({
+        ...route,
+        guarded: route.handlers,
+        refusing: route.handlers
+      });
+    }
+  });
+
+  test("every guard of the module refuses a support session", () => {
+    for (const guard of Object.values(HR_PAYROLL_GUARDS).flatMap((activity) =>
+      Object.values(activity)
+    )) {
+      expect(
+        isDelegatedPayrollForbidden({
+          principalKind: "delegated",
+          moduleKey: guard.moduleKey
+        })
+      ).toBe(true);
+    }
+  });
+
+  test("the segregation rules are the table of hr-payroll.md section 7.5, without an exception", () => {
+    const pairs = (hrPayrollModule.sodRules ?? []).map((rule) => {
+      expect(rule.exceptionPolicy).toEqual({ allowed: false });
+      expect(rule.scopeApplicability).toBe("global_within_tenant");
+
+      return `${rule.severity} ${[...rule.conflictingPermissionKeys]
+        .map((key) => key.replace("hr_payroll.", ""))
+        .sort()
+        .join(" x ")}`;
+    });
+
+    expect(pairs.sort()).toEqual(
+      [
+        "critical runs.approve x runs.calculate",
+        "critical runs.approve x runs.pay",
+        "critical compensation.create x runs.approve",
+        "critical compensation.approve x runs.approve",
+        "critical runs.calculate x sod_policy.configure",
+        "critical runs.approve x sod_policy.configure",
+        "critical runs.finalize x sod_policy.configure",
+        "critical runs.pay x sod_policy.configure",
+        "high rules.publish x runs.approve",
+        "high runs.pay x runs.reverse"
+      ].sort()
+    );
+  });
+});
+
+describe("the compensation receipt", () => {
+  const full = {
+    id: "v1",
+    version: 1,
+    employmentId: "e1",
+    effectiveFrom: "2099-01-01",
+    payBasis: "monthly",
+    baseAmount: "98765.4321",
+    currencyCode: "XTS",
+    reasonCode: "annual_review",
+    status: "approved",
+    proposedAt: "2098-01-01T00:00:00.000Z",
+    proposedBy: "u1",
+    approvedAt: "2098-01-02T00:00:00.000Z",
+    approvedBy: "u2",
+    rejectedAt: null,
+    rejectedBy: null,
+    laterColumn: "x"
+  };
+
+  test("carries the allow-list and the mark, nothing else", () => {
+    expect(Object.keys(toCompensationReceipt(full)).sort()).toEqual(
+      [...COMPENSATION_RECEIPT_KEYS, "masked"].sort()
+    );
+  });
+
+  test("a stored body is projected the same way, also when it is not a body", () => {
+    expect(
+      projectStoredCompensationBody({ success: true, data: full, extra: 1 })
+    ).toEqual({ success: true, data: toCompensationReceipt(full), meta: {} });
+
+    for (const broken of [null, "text", {}, { data: 5 }]) {
+      expect(projectStoredCompensationBody(broken)).toEqual({
+        success: true,
+        data: { masked: true },
+        meta: {}
+      });
+    }
+  });
+});
+
+describe("retention", () => {
+  const descriptor = (key: string) =>
+    (hrPayrollModule.dataLifecycle ?? []).find((entry) => entry.key === key)!;
+
+  test("a period has no ceiling of its own: it lives as long as its runs", () => {
+    for (const key of ["hr_payroll.compensation", "hr_payroll.periods"]) {
+      expect(descriptor(key).retentionMaxDays).toBe(36500);
+    }
+  });
+
+  test("the live configuration says that age never purges it", () => {
+    expect(descriptor("hr_payroll.settings").deletion.rationale).toContain(
+      "No purge by age"
+    );
+  });
+});

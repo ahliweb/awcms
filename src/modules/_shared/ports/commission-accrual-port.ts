@@ -55,6 +55,13 @@
  * consumer's audit row. (The HTTP surface `POST /api/v1/hr-commission/accruals`
  * is such a composition root: it requires `hr_commission.accruals.accrue`.)
  *
+ * The port receives an actor id and nothing about the SESSION. A support session of a
+ * partner or of the platform may not reach commission (owner decision, Issue #957), and
+ * the chokepoint refuses it only for a permission of a payroll-owner module. A
+ * composition root that authorizes a permission of ANOTHER module must therefore refuse a
+ * delegated session itself (`principalKind === "delegated"`) before it calls this port.
+ * No composition root outside `hr_commission` exists today.
+ *
  * ## Transactions and the result
  *
  * `tx` is the CALLER's tenant-scoped transaction; the accrual commits or rolls
