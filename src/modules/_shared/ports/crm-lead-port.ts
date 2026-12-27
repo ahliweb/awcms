@@ -291,8 +291,9 @@ export interface CrmLeadPort {
    *
    * No date is answered. Ask at least daily about the leads you told before the
    * erasure: a new id was then erased since your last question. A lead drops out
-   * again when the relationship is reported active, so do not wait. A deleted
-   * lead is answered too. An id that is not a UUID is ignored. Order is not
+   * again when the relationship is reported active or the conversion is
+   * reversed, so do not wait: that person is then missed. A deleted lead is
+   * answered too. An id that is not a UUID is ignored. Order is not
    * promised.
    */
   listIdentityErasedLeadIds(

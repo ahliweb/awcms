@@ -17,9 +17,9 @@
 -- question. A column grant on `identity_erased_at` would have given the time of
 -- every erasure to every job.
 --
--- The answer is no again when the relationship is reported active, or when the
--- lead is anonymised (its `status` says so then): the trigger of sql/1008 empties
--- the marker.
+-- The answer is no again when the relationship is reported active, when the
+-- conversion is reversed, or when the lead is anonymised (its `status` says so
+-- then): the trigger of sql/1008 empties the marker.
 --
 -- ## Two bounds
 --
@@ -84,7 +84,7 @@ END;
 $function$;
 
 COMMENT ON FUNCTION awcms_crm_lead_identity_erased(uuid, uuid) IS
-  'Issue #2378. True when the retention sweep erased the display name and the contact points of this converted lead of the transaction tenant (identity_erased_at is set). No date and no value. False for an unknown lead, an anonymised one and one whose relationship is active again. Refuses any other tenant. READ ONLY. SECURITY DEFINER owned by awcms_crm_lead_identity_erased_reader; EXECUTE for awcms_worker.';
+  'Issue #2378. True when the retention sweep erased the display name and the contact points of this converted lead of the transaction tenant (identity_erased_at is set). No date and no value. False for an unknown lead, an anonymised one, and one whose relationship is active again or whose conversion was reversed. Refuses any other tenant. READ ONLY. SECURITY DEFINER owned by awcms_crm_lead_identity_erased_reader; EXECUTE for awcms_worker.';
 
 REVOKE ALL ON FUNCTION awcms_crm_lead_identity_erased(uuid, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION awcms_crm_lead_identity_erased(uuid, uuid)
