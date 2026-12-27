@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 450   |
-| `awcms_*` tables                    | 302   |
-| Tables with `FORCE` RLS             | 280   |
+| Migrations                          | 452   |
+| `awcms_*` tables                    | 303   |
+| Tables with `FORCE` RLS             | 281   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1436  |
-| Route files                         | 753   |
+| Test files                          | 1440  |
+| Route files                         | 754   |
 | ADR                                 | 404   |
 
 ### Modules
@@ -513,8 +513,10 @@
 | 446 | `sql/1051_awcms_crm_lead_intake_notice_is_not_consent.sql`             |
 | 447 | `sql/1052_awcms_website_engagement_consent_mode_validate.sql`          |
 | 448 | `sql/1055_awcms_email_message_locale.sql`                              |
-| 449 | `sql/1085_awcms_channel_webhook_secret_reader.sql`                     |
-| 450 | `sql/1086_awcms_channel_secret_rekey_role.sql`                         |
+| 449 | `sql/1060_awcms_whatsapp_meta_template_identities.sql`                 |
+| 450 | `sql/1080_awcms_crm_leads_erasure_notice_due.sql`                      |
+| 451 | `sql/1085_awcms_channel_webhook_secret_reader.sql`                     |
+| 452 | `sql/1086_awcms_channel_secret_rekey_role.sql`                         |
 
 ### Tables & Row-Level Security
 
@@ -808,6 +810,7 @@
 | `awcms_whatsapp_delivery_attempts`             | `sql/178_awcms_whatsapp_delivery_schema.sql`               | yes | yes   |
 | `awcms_whatsapp_messages`                      | `sql/178_awcms_whatsapp_delivery_schema.sql`               | yes | yes   |
 | `awcms_whatsapp_meta_sender_signals`           | `sql/365_awcms_whatsapp_meta_sender_binding.sql`           | yes | yes   |
+| `awcms_whatsapp_meta_template_identities`      | `sql/1060_awcms_whatsapp_meta_template_identities.sql`     | yes | yes   |
 | `awcms_whatsapp_meta_templates`                | `sql/365_awcms_whatsapp_meta_sender_binding.sql`           | yes | yes   |
 | `awcms_whatsapp_sender_policies`               | `sql/322_awcms_whatsapp_sender_routing.sql`                | yes | yes   |
 | `awcms_whatsapp_service_windows`               | `sql/365_awcms_whatsapp_meta_sender_binding.sql`           | yes | yes   |
@@ -827,16 +830,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 981        |
+| `(root)`      | 982        |
 | `e2e`         | 54         |
-| `integration` | 399        |
+| `integration` | 402        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 610   |
+| `/api/v1/**`    | 611   |
 | `/admin/**`     | 111   |
 | publik / anonim | 32    |
 

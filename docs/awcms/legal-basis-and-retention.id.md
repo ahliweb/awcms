@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:78e09b2ddf4c78641351ee645315803244146b5e8aa9d71b6f518de3e8307dcd -->
+<!-- i18n-source-hash: sha256:fa96786652730ea7b04ed8a998d8cf0dc2484942b809d257bba7a906fcd9248e -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -225,8 +225,8 @@ pemusnahan.
   perjanjian pemrosesan, pemberitahuan, atau jadwal retensi. Itu aturan proyek ini.
   Sekarang **opsional**; tanda tangan pengendali tetap ada.
 - **Status:** dijawab; perubahan aturan proyek diputuskan pemilik.
-- **Batas:** gerbang go-live penggajian masih menuntut tanggal tinjauan dalam
-  catatannya sampai kodenya berubah. Diputuskan, belum dibangun.
+- **Di gerbang (#1449):** gerbang go-live penggajian tidak meminta tanggal tinjauan;
+  tanggal yang diisikan harus nyata dan tidak di masa depan.
 
 #### G2. Siapa membuat DPIA, dan apakah dikirim ke otoritas?
 
@@ -675,7 +675,7 @@ pemusnahan.
   pemberitahuan. Teks lead yang sudah dikonversi tidak masuk pemberitahuan.
 - **Yang tersisa:** teks itu dapat memuat data pribadi (Inferensi), jadi melewatkannya
   adalah risiko kecil.
-- **Status:** diputuskan pemilik. Jawaban 7 hari itu belum dibangun (#2378).
+- **Status:** diputuskan pemilik. Jawaban 7 hari itu sudah dibangun (#2378, `sql/1080`).
 
 #### CRM-4. Kewajiban yang sama untuk penghapusan otomatis lain
 

@@ -1177,7 +1177,10 @@ deployment records what differs there.
   controller **before personal data is processed**. The DPIA for phase 3 is
   [`dpia-hr-payroll-phase-3.md`](dpia-hr-payroll-phase-3.md) (Issue #976). **No
   controller has adopted it yet**, so payroll must stay off. Code with the module off and
-  no real data is not processing.
+  no real data is not processing. The go-live gate (Issue
+  #1449) keeps payroll off until the deployment records that the controller adopted
+  the current version of that DPIA and its
+  [addendum](dpia-addendum-hr-payroll-template.md); a counsel review is optional.
 
 ### 13.3 Reads, derived copies and exports (PS-18, Issue #978)
 

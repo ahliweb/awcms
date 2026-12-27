@@ -395,6 +395,7 @@ export const TABLE_OWNERSHIP_REGISTRY: Readonly<
     "awcms_whatsapp_delivery_attempts",
     "awcms_whatsapp_messages",
     "awcms_whatsapp_meta_sender_signals",
+    "awcms_whatsapp_meta_template_identities",
     "awcms_whatsapp_meta_templates",
     "awcms_whatsapp_sender_policies",
     "awcms_whatsapp_service_windows",

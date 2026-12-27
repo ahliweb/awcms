@@ -2677,6 +2677,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/whatsapp/meta-template-identities.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/whatsapp/meta-templates.ts",
       "workClass": "interactive",
       "source": "factory"
