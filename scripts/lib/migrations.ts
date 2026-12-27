@@ -44,9 +44,9 @@ export type MigrationFile = {
 };
 
 /**
- * Three or four digits (Issue #911, ADR-0130). Upstream keeps `001`–`899`;
- * four-digit space (`1000`+) is for derived applications whose reserved band
- * ran out.
+ * Three or four digits (Issue #911, ADR-0130). No band is reserved: the base
+ * and derived applications share one number space, and the area in the name
+ * says who owns a file (amended 2026-12-27, Issue #2231).
  */
 export const MIGRATION_FILE_PATTERN = /^\d{3,4}_awcms_[a-z0-9_]+\.sql$/;
 

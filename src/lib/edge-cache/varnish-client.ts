@@ -41,9 +41,8 @@
  * Every send is bounded by an `AbortController`. A hung edge must not hold a
  * worker: the row's lease simply expires and another run retries it. A failed
  * BAN is returned rather than thrown, and `kind` says what it means for the rows
- * behind it: a rejected request concerns that row alone, while an unavailable
- * Varnish or a refused token ends the sends of the run
- * (`scripts/edge-cache-purge.ts`).
+ * behind it: a rejected key concerns that row alone, while every other failure
+ * ends the sends of the run (`scripts/edge-cache-purge.ts`).
  */
 import { loadEdgeCacheConfig, type EdgeCacheConfig } from "./config";
 
@@ -68,13 +67,18 @@ export const PURGE_METHOD = "POST";
 const PURGE_TIMEOUT_MS = 5_000;
 
 /**
- * `rejected` is about this request, so only its row is given up. The other two
- * hold for the next row as well: `auth` means that Varnish refused the token or
- * the caller's address, `unavailable` that it answered 5xx or not at all.
+ * `rejected` is about this key, so only its row is given up. The others hold
+ * for the next row as well: `auth` means that Varnish refused the token or the
+ * caller's address, `unavailable` that it answered 5xx or not at all, and
+ * `unexpected` that the answer is one the bundled VCL never gives to a purge.
  */
 export type PurgeOutcome =
   | { ok: true }
-  | { ok: false; kind: "rejected" | "auth" | "unavailable"; detail: string };
+  | {
+      ok: false;
+      kind: "rejected" | "auth" | "unavailable" | "unexpected";
+      detail: string;
+    };
 
 /** Injectable for tests — the real one is `globalThis.fetch`. */
 export type FetchLike = (
@@ -157,14 +161,32 @@ export async function sendEdgeCachePurge(
       };
     }
 
-    // Any other 4xx is a rejected request, such as a bad key — retrying is
-    // pointless. 5xx is worth another run. That includes the 500 the bundled
-    // VCL answers when Varnish refuses the ban expression: the row stays out
-    // of `done` and parks in `failed` if the expression is not repaired.
+    // 5xx is worth another run. That includes the 500 the bundled VCL answers
+    // when Varnish refuses the ban expression: the row stays out of `done` and
+    // parks in `failed` if the expression is not repaired.
+    if (response.status >= 500) {
+      return {
+        ok: false,
+        kind: "unavailable",
+        detail: `Varnish rejected the purge with status ${response.status}.`
+      };
+    }
+
+    // 400 is the one answer the bundled VCL gives about a key, so retrying it
+    // is pointless. Any other status, such as a 404, comes from another server
+    // or from a VCL without the purge path (Issue #2270).
+    if (response.status === 400) {
+      return {
+        ok: false,
+        kind: "rejected",
+        detail: "Varnish rejected the purge with status 400."
+      };
+    }
+
     return {
       ok: false,
-      kind: response.status >= 500 ? "unavailable" : "rejected",
-      detail: `Varnish rejected the purge with status ${response.status}.`
+      kind: "unexpected",
+      detail: `The purge endpoint answered status ${response.status}; check EDGE_CACHE_PURGE_ENDPOINT and the VCL.`
     };
   } catch (error) {
     return {
