@@ -11268,6 +11268,9 @@ msgstr ""
 msgid "Too many requests. Wait a moment and try again."
 msgstr ""
 
+msgid "A legal hold covers this submission. Nothing was erased. Withdraw it again after the hold is released."
+msgstr ""
+
 msgid "Withdrawing needs a signed-in person; a machine credential cannot do it."
 msgstr ""
 
