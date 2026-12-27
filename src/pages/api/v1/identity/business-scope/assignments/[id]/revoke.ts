@@ -15,6 +15,7 @@ import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../../../../lib/security/request-body-limit";
+import { malformedIdProblem } from "../../../../../../../modules/identity-access/domain/business-scope-id";
 
 const IDEMPOTENCY_SCOPE = "identity_access_business_scope_assignment_revoke";
 
@@ -100,6 +101,12 @@ export const POST = defineTenantRoute<RevokePrepared>({
 
     if (prepared.malformed) {
       return fail(400, "VALIDATION_ERROR", "Request body must be valid JSON.");
+    }
+
+    const idProblem = malformedIdProblem({ id: assignmentId });
+
+    if (idProblem) {
+      return fail(400, "VALIDATION_ERROR", idProblem);
     }
 
     const existingIdempotency = await findIdempotencyRecord(
