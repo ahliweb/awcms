@@ -106,10 +106,11 @@ export const CRM_LEAD_NOTICE_READER_COLUMN_GRANTS: Readonly<
  *     database, has no member and belongs to no role;
  *   - it holds EXACTLY its reviewed column grants and nothing on a whole table;
  *   - it owns the one reviewed function and no relation;
- *   - the only policies that name it are its reviewed floors, and every
- *     PERMISSIVE policy that reaches it on a table it reads is that table's
- *     tenant isolation, exactly. The floors only narrow, so another PERMISSIVE
- *     policy would widen it;
+ *   - the policies that name it, and those for everybody on a table it reads, are
+ *     EXACTLY its reviewed floors and the tenant isolation of each table. One
+ *     more PERMISSIVE policy would widen it. One more RESTRICTIVE policy, or no
+ *     isolation, would hide rows, and that is no safe side: the function of
+ *     sql/1081 says "erased" when it sees no contact point;
  *   - row security is forced on those tables.
  */
 async function checkReader(
@@ -197,7 +198,7 @@ async function checkReader(
            to_regrole(${role})::oid = ANY (p.polroles) AS named
     FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
     WHERE to_regrole(${role})::oid = ANY (p.polroles)
-       OR (0::oid = ANY (p.polroles) AND p.polpermissive
+       OR (0::oid = ANY (p.polroles)
            AND c.relname = ANY (${db.array(tables, "text")}))
   `) as {
     table_name: string;
@@ -207,7 +208,10 @@ async function checkReader(
     expression: string | null;
     named: boolean;
   }[];
-  const floors = new Set(reader.floors.map((pin) => pin.policy));
+  const floors = new Set(
+    reader.floors.map((pin) => `${pin.table}.${pin.policy}`)
+  );
+  const isolated = new Set<string>();
 
   for (const row of policies) {
     const isolation =
@@ -218,9 +222,22 @@ async function checkReader(
       row.expression?.replace(/\s+/g, " ").trim() ===
         "(tenant_id = (current_setting('app.current_tenant_id'::text))::uuid)";
 
-    if (!isolation && (row.permissive || !floors.has(row.policy))) {
+    if (isolation) {
+      isolated.add(row.table_name);
+    } else if (
+      row.permissive ||
+      !floors.has(`${row.table_name}.${row.policy}`)
+    ) {
       findings.push(
         `${row.table_name} policy ${row.policy} reaches ${role} and is neither a reviewed floor nor the table's tenant isolation exactly`
+      );
+    }
+  }
+
+  for (const table of tables) {
+    if (!isolated.has(table)) {
+      findings.push(
+        `${table} has no tenant isolation policy that reaches ${role}, so the role sees no row of it`
       );
     }
   }
