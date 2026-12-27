@@ -43,6 +43,12 @@ msgstr ""
 msgid "Gives more access than you hold; not enforced"
 msgstr ""
 
+msgid "That role gives more access than you hold. Choose a narrower role, or ask someone who holds more."
+msgstr ""
+
+msgid "You can only assign a scope you hold yourself, or one under it. Ask someone who holds that scope."
+msgstr ""
+
 msgid "Notifications are blocked for this site. This page cannot ask again — allow them in the browser or iOS Settings for this site or app, then reload. No notification will be sent until you do."
 msgstr ""
 

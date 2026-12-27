@@ -20,6 +20,7 @@
  */
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import { revokeAllSessionsForIdentity } from "./session-revocation";
+import { sameUuid } from "../../_shared/uuid-text";
 import { activeRoleGrants } from "./grant-source";
 import {
   assertRolesWithinGranterBounds,
@@ -256,7 +257,7 @@ export async function setTenantUserStatus(
   correlationId?: string
 ): Promise<SetStatusResult> {
   if (status === "inactive") {
-    if (actorTenantUserId === tenantUserId) {
+    if (sameUuid(actorTenantUserId, tenantUserId)) {
       return { outcome: "self_blocked" };
     }
 
@@ -367,7 +368,7 @@ export async function assignRole(
   roleId: string,
   correlationId?: string
 ): Promise<AssignmentRecord> {
-  if (actorTenantUserId === tenantUserId) {
+  if (sameUuid(actorTenantUserId, tenantUserId)) {
     // Audited before the throw; the route catches inside `withTenant`, which
     // commits on a normal return, so the row persists (ADR-0191 section 3).
     await recordSelfAssignRefusal(tx, {
@@ -375,7 +376,7 @@ export async function assignRole(
       actorTenantUserId,
       path: "assign_role",
       resourceType: "tenant_user",
-      resourceId: tenantUserId,
+      resourceId: actorTenantUserId,
       roleId,
       correlationId
     });
