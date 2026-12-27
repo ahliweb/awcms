@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](dpia-hr-payroll-phase-3.md)
 
-<!-- i18n-source-hash: sha256:d17f89a5dce69ecb5aeed3737a43c91370cadb5d440717a04c1483dcd0956c03 -->
+<!-- i18n-source-hash: sha256:23edf894b2e9182d5244f2bbedeae901976c5e519e338da193b0ec2fd6c5f5d6 -->
 
 # DPIA (DRAF) — payroll HR fase 3 (`hr_payroll`)
 
@@ -15,6 +15,7 @@
 | Bidang           | Isian                                                                                                                                                                              |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Dokumen          | DPIA tingkat platform, **dokumen (A)**, atas desain fase 3 (komentar dukungan keputusan pada #976, bagian 1)                                                                       |
+| Versi            | **1.0**, 22 November 2026 (draf). Gerbang go-live hanya menerima adopsi atas versi ini (#1449)                                                                                     |
 | Disusun          | 22 November 2026, oleh agen AI atas kondisi repositori `main` pada commit `16c8ebcd`                                                                                               |
 | Metode           | Struktur ISO/IEC 29134, dipetakan ke kewajiban penilaian dampak UU PDP. Nomor pasal hanya dikutip bila penulis yakin; rujukan lain bertuliskan "verifikasi dengan penasihat hukum" |
 | Dokumen (B)      | Adendum per-deployment **tidak ditulis di sini**; templat dan gerbang go-live-nya dilacak di #1449                                                                                 |

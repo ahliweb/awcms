@@ -29,17 +29,22 @@ the per-tenant DPIA that ADR-0138 requires before geolocation evidence.
    go-live gate closed, so delete this section once you have followed it. Delete the assumption you do not use in
    section 1 (A or B) and keep the other; keep every
    `<!-- addendum-section: ... -->` line, they are what the gate looks for.
-3. Have counsel review it and the controller sign (section 11). Then fill the
-   **Gate record** at the end of the file and set `status: approved`.
+3. The controller reads and adopts the platform DPIA (document A,
+   `dpia-hr-payroll-phase-3.md`) and signs this addendum (section 11). A review
+   by counsel is optional. Then fill the **Gate record** at the end of the file
+   and set `status: approved`. In `dpia-adopted-by-role` write the role of the
+   person who adopted document A, never a name.
 4. Compute `sha256sum docs/awcms/dpia-addenda/<ref>.md` **after the last edit**
-   and set `HR_PAYROLL_DPIA_ADDENDUM_REF`, `HR_PAYROLL_DPIA_ADDENDUM_APPROVED_ON`
-   and `HR_PAYROLL_DPIA_ADDENDUM_SHA256` (see `.env.example`).
+   and set `HR_PAYROLL_DPIA_ADDENDUM_REF`, `HR_PAYROLL_DPIA_ADDENDUM_APPROVED_ON`,
+   `HR_PAYROLL_DPIA_ADDENDUM_SHA256` and `HR_PAYROLL_DPIA_ADOPTED_VERSION` (see
+   `.env.example`).
 5. `bun run config:validate` and `bun run security:readiness` verify the file;
    the `hr_payroll` module cannot be enabled for any tenant, and refuses every
    request, until this is in place. Any later edit changes the digest and closes
-   the gate again until the controller re-approves.
+   the gate again until the controller re-approves. A new version of document A
+   closes it until the controller adopts that version.
 
-The three variables are the deployment's go-live switch for **payroll as a
+The four variables are the deployment's go-live switch for **payroll as a
 module**. They do not replace the per-tenant steps of the module itself.
 
 ## 1. Deployment and legal role of the operator (owner decision O5)
@@ -236,8 +241,10 @@ accepted it.
 
 <!-- addendum-section: controller-sign-off -->
 
-- [ ] Counsel reviewed this addendum and the processing terms (or the joint
-      arrangement), including every item marked "verify with counsel".
+- [ ] The controller read the platform DPIA (document A) and this addendum and
+      adopts both.
+- [ ] Optional: counsel reviewed this addendum and the processing terms (or the
+      joint arrangement), including every item marked "verify with counsel".
 - [ ] O5 is decided for this deployment and sections 1 and 7 follow it.
 - [ ] The processing agreement or equivalent instrument is signed by every party
       that needs to sign.
@@ -246,13 +253,16 @@ accepted it.
       scheduled.
 - [ ] Every risk in section 10 has a recorded treatment or acceptance.
 
-| Field                         | Entry          |
-| ----------------------------- | -------------- |
-| Controller (legal entity)     | [[...]]        |
-| Signatory (name and capacity) | [[...]]        |
-| Date signed                   | [[YYYY-MM-DD]] |
-| Counsel (firm or person)      | [[...]]        |
-| Date counsel reviewed         | [[YYYY-MM-DD]] |
+| Field                              | Entry               |
+| ---------------------------------- | ------------------- |
+| Controller (legal entity)          | [[...]]             |
+| Signatory (name and capacity)      | [[...]]             |
+| Date signed                        | [[YYYY-MM-DD]]      |
+| Version of document A adopted      | [[version]]         |
+| Date document A was adopted        | [[YYYY-MM-DD]]      |
+| Role of the adopter (no name)      | [[role]]            |
+| Counsel (firm or person, optional) | [[name, or "none"]] |
+| Date counsel reviewed (optional)   | [[date, or "none"]] |
 
 This document is not legal advice. Signing it is the controller's act.
 
@@ -264,9 +274,12 @@ line. Values are replaced when the addendum is approved; an unfilled value
 closed.
 
 - status: draft
-- template-version: 1
+- template-version: 2
 - o5-outcome: [[A or B]]
 - approved-on: [[YYYY-MM-DD]]
 - controller-signed-by: [[name and capacity]]
 - controller-signed-on: [[YYYY-MM-DD]]
-- counsel-reviewed-on: [[YYYY-MM-DD]]
+- dpia-version: [[version of document A]]
+- dpia-adopted-on: [[YYYY-MM-DD]]
+- dpia-adopted-by-role: [[role only, no name]]
+- counsel-reviewed-on: [[YYYY-MM-DD or none]]

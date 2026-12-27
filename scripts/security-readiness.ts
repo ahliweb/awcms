@@ -13708,7 +13708,7 @@ export async function checkPayrollAddendumOnRecord(
         name,
         severity,
         status: "pass",
-        evidence: `Addendum "${deploy.ref}" exists, matches its recorded digest, and its gate record is approved and signed off.`
+        evidence: `Addendum "${deploy.ref}" exists, matches its recorded digest, and its gate record is approved, signed off and records the adoption of the current DPIA.`
       };
     }
 
@@ -13721,7 +13721,7 @@ export async function checkPayrollAddendumOnRecord(
           name,
           severity,
           status: "fail",
-          evidence: `${enabled} tenant row(s) have a payroll-gated module enabled but no approved DPIA addendum is recorded (the runtime refuses them; the rows should not exist).`
+          evidence: `${enabled} tenant row(s) have a payroll-gated module enabled but the adoption of the DPIA and its addendum is not recorded (the runtime refuses them; the rows should not exist).`
         }
       : {
           name,

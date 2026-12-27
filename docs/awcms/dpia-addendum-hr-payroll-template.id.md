@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](dpia-addendum-hr-payroll-template.md)
 
-<!-- i18n-source-hash: sha256:637ff80bef0bbfe45d53da1164786f075bf0afeccba9b68e85f3679eccd50388 -->
+<!-- i18n-source-hash: sha256:d2d73704cc38936b4d653c149abf66be216b522d30a450e72381a8db57b33c58 -->
 
 # Templat adendum DPIA — penggajian HR, satu per deployment (dokumen B)
 
@@ -35,18 +35,22 @@ disyaratkan ADR-0138 sebelum bukti geolokasi.
    mengikutinya. Hapus asumsi yang tidak dipakai di bagian 1 (A atau B) dan
    pertahankan yang lain; pertahankan setiap baris
    `<!-- addendum-section: ... -->`, itulah yang dicari gerbang.
-3. Minta penasihat hukum meninjau dan pengendali menandatangani (bagian 11).
-   Lalu isi **Catatan gerbang** di akhir berkas dan set `status: approved`.
+3. Pengendali membaca dan mengadopsi DPIA platform (dokumen A,
+   `dpia-hr-payroll-phase-3.md`) dan menandatangani adendum ini (bagian 11).
+   Tinjauan penasihat hukum bersifat opsional. Lalu isi **Catatan gerbang** di
+   akhir berkas dan set `status: approved`. Pada `dpia-adopted-by-role` tulis
+   jabatan orang yang mengadopsi dokumen A, jangan nama.
 4. Hitung `sha256sum docs/awcms/dpia-addenda/<ref>.md` **setelah suntingan
    terakhir** dan set `HR_PAYROLL_DPIA_ADDENDUM_REF`,
-   `HR_PAYROLL_DPIA_ADDENDUM_APPROVED_ON` dan `HR_PAYROLL_DPIA_ADDENDUM_SHA256`
-   (lihat `.env.example`).
+   `HR_PAYROLL_DPIA_ADDENDUM_APPROVED_ON`, `HR_PAYROLL_DPIA_ADDENDUM_SHA256` dan
+   `HR_PAYROLL_DPIA_ADOPTED_VERSION` (lihat `.env.example`).
 5. `bun run config:validate` dan `bun run security:readiness` memverifikasi
    berkas itu; modul `hr_payroll` tidak bisa diaktifkan untuk tenant mana pun,
    dan menolak setiap permintaan, sampai ini terpasang. Suntingan berikutnya
    mengubah digest dan menutup gerbang lagi sampai pengendali menyetujui ulang.
+   Versi baru dokumen A menutupnya sampai pengendali mengadopsi versi itu.
 
-Ketiga variabel itu adalah sakelar go-live deployment untuk **penggajian
+Keempat variabel itu adalah sakelar go-live deployment untuk **penggajian
 sebagai modul**. Ia tidak menggantikan langkah per tenant dari modul itu sendiri.
 
 ## 1. Deployment dan peran hukum operator (keputusan pemilik O5)
@@ -245,8 +249,10 @@ penerimaannya dan siapa yang menerima.
 
 <!-- addendum-section: controller-sign-off -->
 
-- [ ] Penasihat hukum meninjau adendum ini dan ketentuan pemrosesan (atau
-      pengaturan bersama), termasuk setiap butir bertanda "perlu verifikasi
+- [ ] Pengendali membaca DPIA platform (dokumen A) dan adendum ini dan
+      mengadopsi keduanya.
+- [ ] Opsional: penasihat hukum meninjau adendum ini dan ketentuan pemrosesan
+      (atau pengaturan bersama), termasuk setiap butir bertanda "perlu verifikasi
       penasihat hukum".
 - [ ] O5 diputuskan untuk deployment ini dan bagian 1 dan 7 mengikutinya.
 - [ ] Perjanjian pemrosesan atau instrumen setara ditandatangani oleh setiap
@@ -256,13 +262,16 @@ penerimaannya dan siapa yang menerima.
       dijadwalkan.
 - [ ] Setiap risiko di bagian 10 punya penanganan atau penerimaan tercatat.
 
-| Bidang                              | Isian          |
-| ----------------------------------- | -------------- |
-| Pengendali (badan hukum)            | [[...]]        |
-| Penandatangan (nama dan kapasitas)  | [[...]]        |
-| Tanggal ditandatangani              | [[YYYY-MM-DD]] |
-| Penasihat hukum (kantor atau orang) | [[...]]        |
-| Tanggal penasihat hukum meninjau    | [[YYYY-MM-DD]] |
+| Bidang                                        | Isian                 |
+| --------------------------------------------- | --------------------- |
+| Pengendali (badan hukum)                      | [[...]]               |
+| Penandatangan (nama dan kapasitas)            | [[...]]               |
+| Tanggal ditandatangani                        | [[YYYY-MM-DD]]        |
+| Versi dokumen A yang diadopsi                 | [[versi]]             |
+| Tanggal dokumen A diadopsi                    | [[YYYY-MM-DD]]        |
+| Jabatan pengadopsi (tanpa nama)               | [[jabatan]]           |
+| Penasihat hukum (kantor atau orang, opsional) | [[nama, atau "none"]] |
+| Tanggal tinjauan penasihat hukum (opsional)   | [[tanggal, "none"]]   |
 
 Dokumen ini bukan nasihat hukum. Menandatanganinya adalah tindakan pengendali.
 
@@ -274,9 +283,12 @@ disetujui; nilai yang belum diisi (penanda kurung-siku-ganda, `TBD`, kosong, ata
 dalam kurung sudut) menjaga gerbang tetap tertutup.
 
 - status: draft
-- template-version: 1
+- template-version: 2
 - o5-outcome: [[A atau B]]
 - approved-on: [[YYYY-MM-DD]]
 - controller-signed-by: [[nama dan kapasitas]]
 - controller-signed-on: [[YYYY-MM-DD]]
-- counsel-reviewed-on: [[YYYY-MM-DD]]
+- dpia-version: [[versi dokumen A]]
+- dpia-adopted-on: [[YYYY-MM-DD]]
+- dpia-adopted-by-role: [[jabatan saja, tanpa nama]]
+- counsel-reviewed-on: [[YYYY-MM-DD atau none]]

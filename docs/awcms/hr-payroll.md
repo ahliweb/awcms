@@ -1136,7 +1136,10 @@ assessment.
   [`dpia-hr-payroll-phase-3.md`](dpia-hr-payroll-phase-3.md) (Issue #976). It is
   not approved or signed**, so this requirement is still unmet; it also records
   that personal financial data is probably specific personal data, which this
-  section does not yet say (pending counsel's confirmation).
+  section does not yet say (pending counsel's confirmation). The go-live gate
+  (Issue #1449) keeps payroll off until the deployment records that the
+  controller adopted the current version of that DPIA and its
+  [addendum](dpia-addendum-hr-payroll-template.md); a counsel review is optional.
 
 ### 13.3 Reads, derived copies and exports (PS-18, Issue #978)
 

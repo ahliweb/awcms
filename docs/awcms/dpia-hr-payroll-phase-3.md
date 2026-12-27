@@ -13,6 +13,7 @@
 | Field               | Entry                                                                                                                                                                                 |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Document            | Platform-level DPIA, **document (A)**, of the phase 3 design (decision-support comment on #976, section 1)                                                                            |
+| Version             | **1.0**, 22 November 2026 (the draft). The go-live gate accepts an adoption of this version only (#1449)                                                                              |
 | Drafted             | 22 November 2026, by an AI agent on the repository state of `main` at commit `16c8ebcd`                                                                                               |
 | Method              | ISO/IEC 29134 structure, mapped to the UU PDP impact-assessment duty. Article numbers are quoted only where the author is confident; every other reference says "verify with counsel" |
 | Document (B)        | The per-deployment addendum is **not written here**; its template and go-live gate are tracked in #1449                                                                               |

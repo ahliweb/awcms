@@ -16,33 +16,45 @@
  * ## The control
  *
  * `hr_payroll` cannot be ENABLED for a tenant, and its guarded endpoints refuse
- * every request, until the deployment names an APPROVED addendum:
+ * every request, until the controller has adopted BOTH the DPIA (document A) and
+ * the addendum (owner decision of 27 December 2026, Issue #1449), and the
+ * deployment has recorded it:
  *
  * | Variable                          | Meaning                                                        |
  * | --------------------------------- | -------------------------------------------------------------- |
  * | `HR_PAYROLL_DPIA_ADDENDUM_REF`    | file stem of `docs/awcms/dpia-addenda/<ref>.md`                |
  * | `HR_PAYROLL_DPIA_ADDENDUM_APPROVED_ON` | the approval date (ISO `YYYY-MM-DD`), not in the future   |
  * | `HR_PAYROLL_DPIA_ADDENDUM_SHA256` | sha256 of that file's bytes, the version that was approved     |
+ * | `HR_PAYROLL_DPIA_ADOPTED_VERSION` | version of document A the controller adopted                   |
+ *
+ * The adopted version must equal `PAYROLL_DPIA_VERSION`, the version of the DPIA
+ * this build ships with. A new version of the DPIA closes the gate until the
+ * controller adopts it.
  *
  * Two layers, because the process that serves requests has no `docs/`
  * directory (the production image carries `dist/` only):
  *
  * 1. **Runtime** (this file, called by `enableTenantModule` and by the
- *    `authorizeInTransaction` chokepoint): the three variables must be present
+ *    `authorizeInTransaction` chokepoint): the four variables must be present
  *    and well formed. Anything else is a refusal. No variable set is the
  *    default, and the default is "payroll off": fail closed.
  * 2. **Deploy time** (`scripts/lib/payroll-addendum-artifact.ts`, run by
  *    `bun run config:validate` and `bun run security:readiness`): the artifact
  *    exists, its bytes hash to the recorded digest, and its gate record says
- *    `status: approved`, names a controller signatory, a counsel review date and
- *    the O5 outcome, with no unfilled `[[...]]` placeholder left. Editing the
- *    file after approval changes the digest, so the gate goes red until the
- *    controller re-approves and the digest is updated.
+ *    `status: approved`, follows the current template, names a controller
+ *    signatory and the O5 outcome, and records the adoption of document A: its
+ *    version (equal to the version the DPIA document states), the adoption date
+ *    and the adopter's role. No unfilled `[[...]]` placeholder may be left. A
+ *    counsel review is optional; a date given for it must be a real date that is
+ *    not in the future. Editing the file after approval changes the digest, so
+ *    the gate goes red until the controller re-approves and the digest is
+ *    updated. Problem messages name keys and never repeat what the record says,
+ *    so no name reaches a log.
  *
  * What this does NOT prove: that the signatory is who the record says, or that
  * the content is legally adequate. It proves the deployment cannot go live
  * WITHOUT a completed, signed-off, unmodified document. Legal sufficiency stays
- * with the controller and counsel (decision K13).
+ * with the controller (decision K13).
  *
  * ## Why the chokepoint as well as the enable path
  *
@@ -70,6 +82,22 @@ export const PAYROLL_ADDENDUM_ENV_REF = "HR_PAYROLL_DPIA_ADDENDUM_REF";
 export const PAYROLL_ADDENDUM_ENV_APPROVED_ON =
   "HR_PAYROLL_DPIA_ADDENDUM_APPROVED_ON";
 export const PAYROLL_ADDENDUM_ENV_SHA256 = "HR_PAYROLL_DPIA_ADDENDUM_SHA256";
+export const PAYROLL_ADDENDUM_ENV_DPIA_VERSION =
+  "HR_PAYROLL_DPIA_ADOPTED_VERSION";
+
+/** Document A, relative to the repository root. */
+export const PAYROLL_DPIA_DOCUMENT = "docs/awcms/dpia-hr-payroll-phase-3.md";
+
+/**
+ * The version of document A this build accepts an adoption of. The runtime has
+ * no `docs/` directory, so it is repeated here;
+ * `tests/payroll-dpia-addendum-gate.test.ts` fails when it differs from the
+ * version the DPIA states.
+ */
+export const PAYROLL_DPIA_VERSION = "1.0";
+
+/** The `template-version` of the current addendum template. */
+export const PAYROLL_ADDENDUM_TEMPLATE_VERSION = "2";
 
 /** Where approved addenda live, relative to the repository root. */
 export const PAYROLL_ADDENDUM_DIRECTORY = "docs/awcms/dpia-addenda";
@@ -79,7 +107,7 @@ export const PAYROLL_ADDENDUM_REQUIRED_POLICY =
   "payroll_dpia_addendum_required" as const;
 
 export const PAYROLL_ADDENDUM_DENIAL_REASON =
-  "Payroll cannot be used until this deployment records an approved data-protection impact assessment addendum.";
+  "Payroll cannot be used until this deployment records that the controller adopted the data-protection impact assessment and its addendum.";
 
 /**
  * Section markers the addendum must keep (one `<!-- addendum-section: id -->`
@@ -107,6 +135,7 @@ export type PayrollAddendumRecord = {
   ref: string;
   approvedOn: string;
   sha256: string;
+  dpiaVersion: string;
 };
 
 export type PayrollAddendumEnvResult =
@@ -135,7 +164,7 @@ export function isPayrollAddendumGatedModule(moduleKey: string): boolean {
 }
 
 /**
- * Read and validate the three variables. `configured` is `true` when ANY of them
+ * Read and validate the four variables. `configured` is `true` when ANY of them
  * is non-empty, so `config:validate` can tell "payroll deliberately off" (no
  * variable: fine) from "half set" (always an error).
  */
@@ -146,7 +175,9 @@ export function readPayrollAddendumFromEnv(
   const ref = (env[PAYROLL_ADDENDUM_ENV_REF] ?? "").trim();
   const approvedOn = (env[PAYROLL_ADDENDUM_ENV_APPROVED_ON] ?? "").trim();
   const sha256 = (env[PAYROLL_ADDENDUM_ENV_SHA256] ?? "").trim();
-  const configured = ref !== "" || approvedOn !== "" || sha256 !== "";
+  const dpiaVersion = (env[PAYROLL_ADDENDUM_ENV_DPIA_VERSION] ?? "").trim();
+  const configured =
+    ref !== "" || approvedOn !== "" || sha256 !== "" || dpiaVersion !== "";
   const problems: string[] = [];
 
   if (!configured) {
@@ -154,7 +185,7 @@ export function readPayrollAddendumFromEnv(
       ok: false,
       configured,
       problems: [
-        `${PAYROLL_ADDENDUM_ENV_REF}, ${PAYROLL_ADDENDUM_ENV_APPROVED_ON} and ${PAYROLL_ADDENDUM_ENV_SHA256} are not set.`
+        `${PAYROLL_ADDENDUM_ENV_REF}, ${PAYROLL_ADDENDUM_ENV_APPROVED_ON}, ${PAYROLL_ADDENDUM_ENV_SHA256} and ${PAYROLL_ADDENDUM_ENV_DPIA_VERSION} are not set.`
       ]
     };
   }
@@ -181,9 +212,15 @@ export function readPayrollAddendumFromEnv(
     );
   }
 
+  if (dpiaVersion !== PAYROLL_DPIA_VERSION) {
+    problems.push(
+      `${PAYROLL_ADDENDUM_ENV_DPIA_VERSION} must be ${PAYROLL_DPIA_VERSION}, the current version of ${PAYROLL_DPIA_DOCUMENT}, as adopted by the controller.`
+    );
+  }
+
   return problems.length > 0
     ? { ok: false, configured, problems }
-    : { ok: true, record: { ref, approvedOn, sha256 } };
+    : { ok: true, record: { ref, approvedOn, sha256, dpiaVersion } };
 }
 
 export type PayrollAddendumDenial = {
@@ -260,15 +297,30 @@ function filled(value: string | undefined): value is string {
 }
 
 /**
+ * The version a DPIA states in its header table (`| Version | **X.Y** ... |`),
+ * or `null`. The Indonesian mirror uses `Versi`.
+ */
+export function parsePayrollDpiaVersion(markdown: string): string | null {
+  const match = /^\|\s*Versi(?:on)?\s*\|\s*\*\*(\d+\.\d+)\*\*/m.exec(markdown);
+
+  return match ? match[1]! : null;
+}
+
+/**
  * Problems with the addendum file content, `[]` when it is acceptable. Pure: the
- * caller supplies the text and the digest it computed.
+ * caller supplies both texts and the digest it computed. No message repeats a
+ * value of the record: it may hold a name.
  */
 export function payrollAddendumArtifactProblems(input: {
   markdown: string;
   actualSha256: string;
   expected: PayrollAddendumRecord;
+  /** Document A, or `null` when this checkout does not have it. */
+  dpiaMarkdown: string | null;
+  now?: Date;
 }): string[] {
-  const { markdown, actualSha256, expected } = input;
+  const { markdown, actualSha256, expected, dpiaMarkdown } = input;
+  const today = (input.now ?? new Date()).toISOString().slice(0, 10);
   const problems: string[] = [];
 
   if (actualSha256 !== expected.sha256) {
@@ -279,10 +331,14 @@ export function payrollAddendumArtifactProblems(input: {
 
   const gate = parsePayrollAddendumGateRecord(markdown);
 
-  if ((gate.status ?? "").toLowerCase() !== "approved") {
+  if (gate["template-version"] !== PAYROLL_ADDENDUM_TEMPLATE_VERSION) {
     problems.push(
-      `Gate record 'status' is "${gate.status ?? "missing"}", not "approved".`
+      `Gate record 'template-version' is not ${PAYROLL_ADDENDUM_TEMPLATE_VERSION}: copy the current template and have the controller adopt and approve the addendum again.`
     );
+  }
+
+  if ((gate.status ?? "").toLowerCase() !== "approved") {
+    problems.push(`Gate record 'status' is not "approved".`);
   }
 
   if (!["A", "B"].includes((gate["o5-outcome"] ?? "").toUpperCase())) {
@@ -294,26 +350,62 @@ export function payrollAddendumArtifactProblems(input: {
   for (const key of [
     "controller-signed-by",
     "controller-signed-on",
-    "counsel-reviewed-on"
+    "dpia-adopted-by-role"
   ]) {
     if (!filled(gate[key])) {
       problems.push(`Gate record '${key}' is missing or still a placeholder.`);
     }
   }
 
-  for (const key of [
-    "controller-signed-on",
-    "counsel-reviewed-on",
-    "approved-on"
-  ]) {
+  for (const key of ["controller-signed-on", "approved-on"]) {
     if (filled(gate[key]) && !isRealIsoDate(gate[key]!)) {
       problems.push(`Gate record '${key}' is not an ISO date (YYYY-MM-DD).`);
     }
   }
 
+  const adoptedOn = gate["dpia-adopted-on"] ?? "";
+
+  if (!isRealIsoDate(adoptedOn) || adoptedOn > today) {
+    problems.push(
+      "Gate record 'dpia-adopted-on' must be the ISO date (YYYY-MM-DD) on which the controller adopted the DPIA, not in the future."
+    );
+  }
+
+  // Optional: absent or "none". A date that is given has to be a possible one.
+  const counsel = gate["counsel-reviewed-on"];
+
+  if (
+    counsel !== undefined &&
+    counsel.toLowerCase() !== "none" &&
+    (!isRealIsoDate(counsel) || counsel > today)
+  ) {
+    problems.push(
+      `Gate record 'counsel-reviewed-on' must be "none", or an ISO date (YYYY-MM-DD) that is not in the future.`
+    );
+  }
+
+  const currentDpia =
+    dpiaMarkdown === null ? null : parsePayrollDpiaVersion(dpiaMarkdown);
+
+  if (currentDpia === null) {
+    problems.push(
+      `${PAYROLL_DPIA_DOCUMENT} is not in this checkout or states no version, so the adopted version cannot be checked.`
+    );
+  } else if (gate["dpia-version"] !== currentDpia) {
+    problems.push(
+      `Gate record 'dpia-version' is not ${currentDpia}, the current version of ${PAYROLL_DPIA_DOCUMENT}: the controller must adopt that version.`
+    );
+  }
+
+  if (gate["dpia-version"] !== expected.dpiaVersion) {
+    problems.push(
+      `Gate record 'dpia-version' does not match ${PAYROLL_ADDENDUM_ENV_DPIA_VERSION}.`
+    );
+  }
+
   if (gate["approved-on"] !== expected.approvedOn) {
     problems.push(
-      `Gate record 'approved-on' (${gate["approved-on"] ?? "missing"}) does not match ${PAYROLL_ADDENDUM_ENV_APPROVED_ON} (${expected.approvedOn}).`
+      `Gate record 'approved-on' does not match ${PAYROLL_ADDENDUM_ENV_APPROVED_ON} (${expected.approvedOn}).`
     );
   }
 
@@ -323,11 +415,13 @@ export function payrollAddendumArtifactProblems(input: {
     }
   }
 
-  const leftover = markdown.match(/\[\[[^\]]*\]\]/g);
+  const leftover = [...markdown.matchAll(/\[\[[^\]]*\]\]/g)];
 
-  if (leftover) {
+  if (leftover.length > 0) {
+    const line = markdown.slice(0, leftover[0]!.index).split("\n").length;
+
     problems.push(
-      `${leftover.length} unfilled placeholder(s) remain (for example ${leftover[0]}).`
+      `${leftover.length} unfilled placeholder(s) remain (the first on line ${line}).`
     );
   }
 

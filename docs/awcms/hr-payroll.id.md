@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:17a384d0b73a2c392851b51394c18eec2885018d895f2f3bdd2b73e8f4a73472 -->
+<!-- i18n-source-hash: sha256:edc6a17d844c52289c56dd1ed4cf2653abc181380b18fb37cf2677c29a337d43 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -1172,7 +1172,10 @@ deployment.
   itu belum disetujui atau ditandatangani**, sehingga persyaratan ini masih belum
   terpenuhi; draf itu juga mencatat bahwa data keuangan pribadi kemungkinan data
   pribadi spesifik, yang belum dinyatakan bagian ini (menunggu konfirmasi penasihat
-  hukum).
+  hukum). Gerbang go-live (Issue #1449) menjaga payroll tetap mati sampai
+  deployment mencatat bahwa pengendali mengadopsi versi terkini DPIA itu dan
+  [adendumnya](dpia-addendum-hr-payroll-template.id.md); tinjauan penasihat hukum
+  bersifat opsional.
 
 ### 13.3 Pembacaan, salinan turunan, dan ekspor (PS-18, Issue #978)
 
