@@ -106,7 +106,9 @@ describe("option lists and names are translated (Issue #2247)", () => {
 
   test("the sidebar menu screen translates menu and section names", () => {
     const source = screen("sidebar-menu");
-    const plain = source.match(/(?<!t\(|tx\("menu-section", )resolveSidebarLabel\(\w/g);
+    const plain = source.match(
+      /(?<!t\(|tx\("menu-section", )resolveSidebarLabel\(\w/g
+    );
 
     expect(plain).toBeNull();
     expect(source).toContain('tx("menu-section", ');
