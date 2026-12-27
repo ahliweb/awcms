@@ -307,6 +307,20 @@ suite("whatsapp:media:fetch (#2359)", () => {
       expect(received).toHaveLength(1);
     });
 
+    test("a row another job is taking is passed over, not waited for", async () => {
+      const taken = await request();
+      const free = await request();
+
+      await getAdminSql().begin(async (tx) => {
+        await tx.unsafe(
+          `SELECT id FROM ${TABLE} WHERE id = '${taken}' FOR UPDATE`
+        );
+        expect(await run()).toMatchObject({ claimed: 1, delivered: 1 });
+      });
+      expect((await row(taken)).status).toBe("waiting");
+      expect((await row(free)).status).toBe("delivered");
+    }, 20_000);
+
     test("each file with the token of its own number and tenant", async () => {
       await request();
       await request({ accountId: world.a2.id });
@@ -422,6 +436,37 @@ suite("whatsapp:media:fetch (#2359)", () => {
         WHERE id = ${world.a1.id}
       `;
       await fails("account_unavailable");
+      expect(calls).toEqual([]);
+    });
+
+    test("a number that is not at Meta: its key is not read, Meta is not asked", async () => {
+      let keysRead = 0;
+
+      await request();
+      await run({
+        senders: {
+          ...senders,
+          resolveWhatsappSender: async (tx, input) => {
+            const verdict = await senders.resolveWhatsappSender(tx, input);
+
+            return verdict.usable
+              ? {
+                  ...verdict,
+                  sender: { ...verdict.sender, provider: "starsender" }
+                }
+              : verdict;
+          }
+        },
+        credentials: {
+          ...credentials,
+          resolveWhatsappCredential: (tx, input) => {
+            keysRead += 1;
+
+            return credentials.resolveWhatsappCredential(tx, input);
+          }
+        }
+      });
+      expect(keysRead).toBe(0);
       expect(calls).toEqual([]);
     });
 
