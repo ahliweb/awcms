@@ -71,6 +71,32 @@ export async function queryCallerScopeConfined(
   return rows.length > 0;
 }
 
+/**
+ * The ids of a person's live confinements, as {@link queryCallerScopeConfined}
+ * counts them, with their rows locked. The lock makes a second transaction that
+ * wants to end another one of them wait, and then see what is really left.
+ * Always in id order, so two callers cannot wait for each other.
+ */
+export async function lockLiveConfinementIds(
+  tx: Bun.SQL,
+  tenantId: string,
+  tenantUserId: string,
+  now: Date
+): Promise<string[]> {
+  const rows = (await tx`
+    SELECT id::text AS id FROM awcms_business_scope_assignments
+    WHERE tenant_id = ${tenantId}
+      AND tenant_user_id = ${tenantUserId}
+      AND status = 'active'
+      AND scope_type <> 'tenant'
+      AND (effective_to IS NULL OR effective_to > ${now})
+    ORDER BY id
+    FOR UPDATE
+  `) as { id: string }[];
+
+  return rows.map((row) => row.id);
+}
+
 /** The caller's own started, not-ended, non-tenant assignments (bounded). */
 async function heldAssignmentScopes(
   tx: Bun.SQL,

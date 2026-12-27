@@ -49,6 +49,9 @@ msgstr ""
 msgid "You can only assign a scope you hold yourself, or one under it. Ask someone who holds that scope."
 msgstr ""
 
+msgid "This is the last scope assignment that limits this person. Only someone who is not limited to a scope can end it."
+msgstr ""
+
 msgid "Notifications are blocked for this site. This page cannot ask again — allow them in the browser or iOS Settings for this site or app, then reload. No notification will be sent until you do."
 msgstr ""
 

@@ -57,6 +57,14 @@
  *     rule that limits access today: a scope assignment says WHERE a person may
  *     act, and its role confers no permission key by itself (ADR-0080).
  *
+ * ## Ending a business-scope assignment (ADR-0191 amendment 5)
+ *
+ * An assignment also confines, so ending a person's LAST live confinement lifts
+ * the limit on them. Somebody who is confined may not do that, for anybody,
+ * themselves included ({@link assertLastConfinementKept}). A holder of `owner`
+ * is not excepted here. An end date is set when the assignment is made and is
+ * not a revocation, so the expiry job is outside the rule.
+ *
  * ## What the audit row carries
  *
  * The actor, the grant subject, the role or permission id, the path, and the
@@ -81,6 +89,7 @@ import type { BusinessScopeReference } from "../../_shared/ports/business-scope-
 import { SCOPE_NARROWING_ENABLED } from "../domain/scope-narrowing";
 import {
   holdsAssignmentAtAny,
+  lockLiveConfinementIds,
   queryCallerScopeConfined,
   scopeRefKey
 } from "./business-scope-confinement";
@@ -95,6 +104,13 @@ export const SCOPE_BOUND_RULE = "scope_not_within_holdings";
 
 /** The key `POST .../business-scope/assignments` requires of the granter. */
 const ASSIGN_SCOPE_KEY = "identity_access.business_scope_assignments.create";
+
+/** `attributes.rule` of the audit rows about ending a confinement. */
+export const LAST_CONFINEMENT_RULE = "last_confinement";
+
+/** The key `POST .../business-scope/assignments/{id}/revoke` requires. */
+export const REVOKE_SCOPE_KEY =
+  "identity_access.business_scope_assignments.revoke";
 
 export const GRANTER_BOUND_MODE_ENV = "IDENTITY_ACCESS_GRANTER_BOUND_MODE";
 
@@ -157,6 +173,17 @@ export class ScopeNotWithinHoldingsError extends Error {
   constructor() {
     super("You do not hold this scope.");
     this.name = "ScopeNotWithinHoldingsError";
+  }
+}
+
+/**
+ * Somebody who is confined would end a person's last live confinement. Raised
+ * before any write. The caller maps it to 409 `LAST_SCOPE_ASSIGNMENT`.
+ */
+export class LastConfinementError extends Error {
+  constructor() {
+    super("This is the person's last scope assignment.");
+    this.name = "LastConfinementError";
   }
 }
 
@@ -600,16 +627,38 @@ export type GranterScopeBoundInput = {
 };
 
 /**
+ * Whether the actor is confined, asked as the row-confining modules ask it: a
+ * scope assignment of their own that has not ended (one that has not started yet
+ * confines and holds nothing), OR `actionKey` not held through a tenant-wide
+ * grant.
+ */
+async function isActorConfined(
+  tx: Bun.SQL,
+  tenantId: string,
+  actorTenantUserId: string,
+  actionKey: string,
+  now: Date
+): Promise<boolean> {
+  return (
+    (await queryCallerScopeConfined(tx, tenantId, actorTenantUserId, now)) ||
+    !(await holdsTenantWidePermissionKey(
+      tx,
+      tenantId,
+      actorTenantUserId,
+      actionKey
+    ))
+  );
+}
+
+/**
  * Refuses (`enforce`) or reports (`report`) a scope assignment by a granter who
  * is CONFINED to scopes that do not cover it. Same placement as
  * {@link assertRolesWithinGranterBounds}, and a no-op in `off`.
  *
- * Free: a granter who is not confined, and a tenant-wide `owner`. Not confined
- * means what it means to the row-confining modules: no scope assignment of their
- * own that has not ended (one that has not started yet confines and holds
- * nothing), AND the key of this action held through a tenant-wide grant. Only the granter's own scope ASSIGNMENTS count as held: an
- * assignment covers every action at its scope, a scoped role grant only the
- * actions of its role, so the second does not justify handing out the first.
+ * Free: a granter who is not confined, and a tenant-wide `owner`. Only the
+ * granter's own scope ASSIGNMENTS count as held: an assignment covers every
+ * action at its scope, a scoped role grant only the actions of its role, so the
+ * second does not justify handing out the first.
  *
  * The audit row carries the scope type, never the scope id.
  *
@@ -624,14 +673,13 @@ export async function assertScopeWithinGranterBounds(
 
   const { tenantId, granterTenantUserId, now } = input;
 
-  // The same two questions the row-confining modules ask, in the same order.
   if (
-    !(await queryCallerScopeConfined(tx, tenantId, granterTenantUserId, now)) &&
-    (await holdsTenantWidePermissionKey(
+    !(await isActorConfined(
       tx,
       tenantId,
       granterTenantUserId,
-      ASSIGN_SCOPE_KEY
+      ASSIGN_SCOPE_KEY,
+      now
     ))
   ) {
     return;
@@ -677,6 +725,82 @@ export async function assertScopeWithinGranterBounds(
   });
 
   if (enforcing) throw new ScopeNotWithinHoldingsError();
+}
+
+export type LastConfinementInput = {
+  tenantId: string;
+  actorTenantUserId: string;
+  /** The assignment about to be ended, as the database holds it. */
+  assignment: { id: string; tenantUserId: string; scopeType: string };
+  correlationId?: string;
+  /** Judges which assignments are in force. */
+  now: Date;
+};
+
+/**
+ * Refuses (`enforce`) or reports (`report`) the revocation of a person's LAST
+ * live confinement by an actor who is confined (ADR-0191 amendment 5). Run
+ * inside the transaction, before the first write. A no-op in `off`.
+ *
+ * Free: an actor who is not confined; an assignment that confines nobody (ended,
+ * or tenant-wide); and one that leaves another live confinement in place, which
+ * may be one that has not started yet or one with an end date.
+ *
+ * @throws {LastConfinementError} `enforce` only.
+ */
+export async function assertLastConfinementKept(
+  tx: Bun.SQL,
+  input: LastConfinementInput,
+  mode: GranterBoundMode = resolveGranterBoundMode()
+): Promise<void> {
+  if (mode === "off") return;
+
+  const { tenantId, actorTenantUserId, assignment, now } = input;
+
+  if (
+    !(await isActorConfined(
+      tx,
+      tenantId,
+      actorTenantUserId,
+      REVOKE_SCOPE_KEY,
+      now
+    ))
+  ) {
+    return;
+  }
+
+  const live = await lockLiveConfinementIds(
+    tx,
+    tenantId,
+    assignment.tenantUserId,
+    now
+  );
+
+  if (live.length !== 1 || live[0] !== assignment.id) return;
+
+  const enforcing = mode === "enforce";
+
+  await recordAuditEvent(tx, {
+    tenantId,
+    actorTenantUserId,
+    moduleKey: AUDIT_MODULE_KEY,
+    action: enforcing ? "grant_bound_refused" : "grant_bound_would_refuse",
+    resourceType: "tenant_user",
+    resourceId: assignment.tenantUserId,
+    severity: "warning",
+    message: enforcing
+      ? "Revocation refused: it ends the person's last confinement, and the actor is confined."
+      : "Revocation would be refused: it ends the person's last confinement, and the actor is confined (report mode).",
+    attributes: {
+      rule: LAST_CONFINEMENT_RULE,
+      mode,
+      path: "revoke_business_scope",
+      scopeType: assignment.scopeType
+    },
+    correlationId: input.correlationId
+  });
+
+  if (enforcing) throw new LastConfinementError();
 }
 
 /** The grant paths that can raise a self-assignment refusal (ADR-0191 section 2). */

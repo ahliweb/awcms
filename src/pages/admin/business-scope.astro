@@ -594,6 +594,10 @@ const decidedColumns = canRevokeException ? 7 : 6;
                               data-reason-action={`/api/v1/identity/business-scope/assignments/${assignment.id}/revoke`}
                               data-reason-field="revokeReason"
                               data-reason-label={t("Revoke")}
+                              data-reason-refusal-code="LAST_SCOPE_ASSIGNMENT"
+                              data-reason-refusal={t(
+                                "This is the last scope assignment that limits this person. Only someone who is not limited to a scope can end it."
+                              )}
                               data-reason-idempotent
                               data-reason-danger
                             >

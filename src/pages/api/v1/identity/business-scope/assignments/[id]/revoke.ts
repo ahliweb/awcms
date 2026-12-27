@@ -41,6 +41,11 @@ type RevokePrepared = {
  * `Idempotency-Key`, reason-required, audited `critical`. Permission-gated
  * (`identity_access.business_scope_assignments.revoke`).
  *
+ * ADR-0191 amendment 5: a caller who is confined to some scopes does not end a
+ * person's last live confinement, their own included (409
+ * `LAST_SCOPE_ASSIGNMENT`, behind `IDENTITY_ACCESS_GRANTER_BOUND_MODE`). The
+ * refusal keeps its audit row and stores no idempotency record.
+ *
  * NOTE (SoD seam, #181): mini pre-fetched the target's scope and passed
  * `sodScopeType`/`sodScopeId` + a hierarchy port to `authorizeInTransaction`
  * for hierarchy-aware segregation-of-duties matching at this chokepoint.
@@ -144,6 +149,13 @@ export const POST = defineTenantRoute<RevokePrepared>({
       }
       if (result.reason === "not_found") {
         return fail(404, "NOT_FOUND", "Business-scope assignment not found.");
+      }
+      if (result.reason === "last_confinement") {
+        return fail(
+          409,
+          "LAST_SCOPE_ASSIGNMENT",
+          "This is the person's last scope assignment. Only someone who is not confined to a scope can revoke it."
+        );
       }
       return fail(
         409,

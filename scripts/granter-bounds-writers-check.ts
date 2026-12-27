@@ -29,11 +29,16 @@
  * case-insensitively, whitespace-tolerant, optional `public.` schema and quotes,
  * the same shape as `scripts/table-write-ownership-check.ts`). `UPDATE` is
  * included because re-activating a grant widens access; `DELETE FROM` is not,
- * because this gate is about what a granter hands out (ending a scope
- * assignment is outside it, ADR-0191 amendment 4).
+ * because this gate is about what a granter hands out.
  *
  * A file that writes a business-scope assignment hands out a scope as well, so
  * it must call `assertScopeWithinGranterBounds` too.
+ *
+ * A scope assignment also confines, so ending one can lift a limit (ADR-0191
+ * amendment 5). A file that `UPDATE`s the table must call
+ * `assertLastConfinementKept`. And NO file, a named exception included, may
+ * change the dates, the scope or the person of an existing assignment, or delete
+ * one: no such path exists, and a new one would need the rule first.
  *
  * ## Why a marker scan
  *
@@ -72,6 +77,23 @@ const SCOPE_ASSIGNMENT_WRITE = new RegExp(
   `\\b(?:${["INSERT", "INTO"].join("\\s+")}|UPDATE)\\s+(?:"?public"?\\.)?"?awcms_business_scope_assignments"?\\b`,
   "i"
 );
+
+const SCOPE_TABLE = `(?:"?public"?\\.)?"?awcms_business_scope_assignments"?\\b`;
+
+/** An existing scope assignment is changed: today, only its status. */
+const SCOPE_ASSIGNMENT_UPDATE = new RegExp(`\\bUPDATE\\s+${SCOPE_TABLE}`, "i");
+
+/**
+ * It is shortened, moved to another scope or person, or deleted. The column must
+ * stand before the `WHERE` of the same statement.
+ */
+const SCOPE_ASSIGNMENT_REWRITE = new RegExp(
+  `\\bUPDATE\\s+${SCOPE_TABLE}(?:(?!\\bWHERE\\b)[^\`])*?\\b(?:effective_from|effective_to|tenant_user_id|scope_type|scope_id)"?\\s*=` +
+    `|\\b${["DELETE", "FROM"].join("\\s+")}\\s+${SCOPE_TABLE}`,
+  "i"
+);
+
+const LAST_CONFINEMENT_CALL = "assertLastConfinementKept(";
 
 const SCOPE_BOUND_CALL = "assertScopeWithinGranterBounds(";
 
@@ -126,7 +148,7 @@ export const WRITER_CLASSIFICATION: Readonly<
   },
   "src/modules/identity-access/application/business-scope-expiry-job.ts": {
     reason:
-      "A job that ends business-scope assignments whose end date has passed. It has no acting administrator whose holdings could bound it. Ending an assignment can widen what a person reaches, but that is outside this bound: a rule for it is a separate owner decision (ADR-0191 amendment 4)."
+      "A job that ends business-scope assignments whose end date has passed. It has no acting administrator whose holdings could bound it. The end date was set when the assignment was made, under the rules for making one, so reaching it is not a revocation (ADR-0191 amendment 5)."
   },
   "src/modules/identity-access/application/owner-permission-backfill-job.ts": {
     reason:
@@ -165,11 +187,20 @@ function lacksScopeBound(source: string): boolean {
   return SCOPE_ASSIGNMENT_WRITE.test(code) && !code.includes(SCOPE_BOUND_CALL);
 }
 
+function lacksLastConfinementRule(source: string): boolean {
+  const code = stripCode(source);
+
+  return (
+    SCOPE_ASSIGNMENT_UPDATE.test(code) && !code.includes(LAST_CONFINEMENT_CALL)
+  );
+}
+
 /**
  * Pure classification over `file -> source`.
  *
  * Problems: a grant-causing file with neither the call nor a classification; an
- * unclassified writer of scope assignments without the scope rule; a
+ * unclassified writer of scope assignments without the scope rule or, for an
+ * update, the last-confinement rule; any file that rewrites or deletes one; a
  * `checkedIn` file that does not make the call; a classification that no longer
  * names a grant writer (stale).
  */
@@ -182,6 +213,13 @@ export function findGrantWriterProblems(
   const problems: GrantWriterProblem[] = [];
 
   for (const [file, source] of sources) {
+    if (SCOPE_ASSIGNMENT_REWRITE.test(stripCode(source))) {
+      problems.push({
+        file,
+        message:
+          "no path may shorten, move or delete a business-scope assignment: revoke it and make a new one (ADR-0191 amendment 5)"
+      });
+    }
     if (file === GRANTER_BOUNDS_FILE) continue;
     if (!causesGrant(source)) continue;
 
@@ -200,6 +238,13 @@ export function findGrantWriterProblems(
           file,
           message:
             "writes a business-scope assignment but does not call assertScopeWithinGranterBounds (ADR-0191 amendment 4)"
+        });
+      }
+      if (lacksLastConfinementRule(source)) {
+        problems.push({
+          file,
+          message:
+            "updates a business-scope assignment but does not call assertLastConfinementKept (ADR-0191 amendment 5)"
         });
       }
       continue;

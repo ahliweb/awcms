@@ -20,7 +20,11 @@
  *      whose role exceeds what the person who GRANTED them holds now, judged at
  *      the assigned scope. `enforce` revokes nothing, so they do not change the
  *      verdict. Assignments that break the SCOPE rule are not listed.
- *   4. A verdict: whether it is safe to switch to `enforce`.
+ *   4. Informational (ADR-0191 amendment 5): how many people have a live
+ *      confinement, how many have exactly one, and how many people could end
+ *      such a last one under `enforce` (active, not confined, holding the revoke
+ *      key tenant-wide).
+ *   5. A verdict: whether it is safe to switch to `enforce`.
  *
  * In `report` one business-scope request can break two rules and then has one
  * audit row per rule (`enforce` stops at the first); the scope rule's path is printed as `assign_business_scope(scope)`.
@@ -45,11 +49,13 @@ import type {
   BusinessScopeHierarchyPort,
   BusinessScopeReference
 } from "../../_shared/ports/business-scope-hierarchy-port";
+import { tenantWidePermissionHolders } from "./auth-context";
 import {
   countKeysOverGranterBound,
   type GranterHoldings,
   fetchTargetPermissions,
   resolveGranterBoundMode,
+  REVOKE_SCOPE_KEY,
   SCOPE_BOUND_RULE,
   type GranterBoundMode
 } from "./granter-bounds";
@@ -124,6 +130,16 @@ export type ScopeAssignmentSection = {
   items: ScopeAssignmentImpact[];
 };
 
+/** Informational: never part of the verdict. */
+export type LiveConfinementSection = {
+  /** People with at least one live confinement. */
+  people: number;
+  /** Of `people`, those with exactly one. */
+  withOne: number;
+  /** People who may end a last one under `enforce`. */
+  canEndLast: number;
+};
+
 export type GranterBoundsImpactReport = {
   tenantId: string;
   generatedAt: string;
@@ -143,6 +159,7 @@ export type GranterBoundsImpactReport = {
   pendingInvitations: PendingArtifactSection;
   unredeemedDelegatedGrants: PendingArtifactSection;
   activeScopeAssignments: ScopeAssignmentSection;
+  liveConfinements: LiveConfinementSection;
   verdict: { ready: boolean; reasons: string[] };
 };
 
@@ -232,7 +249,7 @@ export function buildVerdict(input: {
 
   if (input.wouldRefuseAttempts > 0) {
     reasons.push(
-      `${input.wouldRefuseAttempts} grant attempt(s) in the window would be refused: resolve with the assigners or widen their holdings`
+      `${input.wouldRefuseAttempts} grant or revoke attempt(s) in the window would be refused: resolve with the assigners or widen their holdings`
     );
   }
 
@@ -308,6 +325,16 @@ export function formatReport(report: GranterBoundsImpactReport): string[] {
       `    id=${item.id} granter=${item.granter} scopeType=${item.scopeType} keysOverBound=${item.keysOverBound}`
     );
   }
+
+  const live = report.liveConfinements;
+
+  lines.push(
+    `  liveConfinements: people=${live.people} withOne=${live.withOne} canEndLast=${live.canEndLast} (informational: ${
+      live.canEndLast > 0
+        ? "under enforce only people who are not confined end a last one"
+        : "NOBODY can end a last one under enforce"
+    })`
+  );
 
   lines.push(
     "  Counts and masked ids only. Recent attempts reflect activity in the window, not every existing grant."
@@ -471,6 +498,43 @@ async function evaluateScopeAssignments(
   };
 }
 
+/** Live means what it means to the rule: active, not ended, not tenant-wide. */
+async function countLiveConfinements(
+  tx: Sql,
+  tenantId: string,
+  now: Date
+): Promise<LiveConfinementSection> {
+  const rows = (await tx`
+    WITH live AS (
+      SELECT tenant_user_id, count(*) AS n
+      FROM awcms_business_scope_assignments
+      WHERE tenant_id = ${tenantId}
+        AND status = 'active'
+        AND scope_type <> 'tenant'
+        AND (effective_to IS NULL OR effective_to > ${now})
+      GROUP BY tenant_user_id
+    )
+    SELECT
+      (SELECT count(*)::int FROM live) AS people,
+      (SELECT count(*)::int FROM live WHERE n = 1) AS with_one,
+      (SELECT count(*)::int
+         FROM (${tenantWidePermissionHolders(tx, tenantId, REVOKE_SCOPE_KEY)}) holders
+         JOIN awcms_tenant_users tu
+           ON tu.tenant_id = ${tenantId} AND tu.id = holders.tenant_user_id
+         WHERE tu.status = 'active'
+           AND NOT EXISTS (
+             SELECT 1 FROM live WHERE live.tenant_user_id = tu.id
+           )) AS can_end_last
+  `) as Array<{ people: number; with_one: number; can_end_last: number }>;
+  const row = rows[0]!;
+
+  return {
+    people: row.people,
+    withOne: row.with_one,
+    canEndLast: row.can_end_last
+  };
+}
+
 /**
  * Reads one tenant under its own row-level security. `now` judges expiry.
  * `hierarchyPort` is the composition root's (the script passes the office one).
@@ -590,6 +654,7 @@ export async function buildGranterBoundsImpactReport(
     maxExamined,
     hierarchyPort
   );
+  const liveConfinements = await countLiveConfinements(tx, tenantId, now);
 
   return {
     tenantId,
@@ -610,6 +675,7 @@ export async function buildGranterBoundsImpactReport(
     pendingInvitations,
     unredeemedDelegatedGrants,
     activeScopeAssignments,
+    liveConfinements,
     verdict: buildVerdict({
       mode,
       wouldRefuseAttempts: aggregate.wouldRefuseAttempts,
