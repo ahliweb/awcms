@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "076e143f01b530a46d842ca1946bb6909ed1e6a2dd1256166a7f149d021911d4",
-  "contentSha256": "650949a411ff29172824d2a103d93ca595f0a2aba673182a1566f89528dcc413",
+  "contractSha256": "a341c5653a65417f8bb067f77eb9601af95fb9255497fc68769757c6f7ef70d6",
+  "contentSha256": "85b1f6642cf5d69dd4cbd715506636d2f0c024cd37412cff8c2b09050a4df562",
   "summary": {
     "operations": 806,
-    "fixtures": 2031,
+    "fixtures": 2032,
     "declared": 99,
-    "generated": 1932,
+    "generated": 1933,
     "skipped": 9
   },
   "sharedResponses": {
@@ -48344,6 +48344,21 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         },
         "429": {
           "$ref": "#/sharedResponses/RateLimited"
