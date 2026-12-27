@@ -97,7 +97,10 @@ import {
 } from "../domain/purgeable-rows";
 import { DATA_LIFECYCLE_MODULE_KEY } from "../domain/data-lifecycle-permissions";
 import type { ArchivePort } from "../domain/archive-port";
-import { KNOWN_UNREADABLE_DELEGATED_TABLES } from "../domain/known-unreadable-delegated";
+import {
+  KNOWN_UNREADABLE_DELEGATED_TABLES,
+  PAYROLL_NOT_COUNTED_DELEGATED_TABLES
+} from "../domain/known-unreadable-delegated";
 import { planLifecycleDryRun } from "./dry-run-planner";
 import {
   fetchActiveLegalHoldsForPlanning,
@@ -572,6 +575,13 @@ export type DataLifecycleArchivePurgeResult = {
    * they do NOT make the job `partial` (Issue #1040).
    */
   knownUnreadableDelegated: string[];
+  /**
+   * Tenants per descriptor for payroll tables the worker may not count
+   * (`PAYROLL_NOT_COUNTED_DELEGATED_TABLES`, Issue #957). No query runs and no
+   * run row is written; the outcome names them so the gap is visible. A count and
+   * not a list of tenants: it applies to every tenant on every run.
+   */
+  notCountedPayrollDelegated: Record<string, number>;
 };
 
 /**
@@ -602,13 +612,23 @@ export function summarizeArchivePurgeOutcome(
   }
 
   const known = result.knownUnreadableDelegated.length;
+  const payroll = Object.entries(result.notCountedPayrollDelegated);
+  const details = [
+    ...(known > 0
+      ? [
+          `${known} delegated snapshot(s) skipped as known-unreadable (tenant:descriptor): ${result.knownUnreadableDelegated.join(", ")}`
+        ]
+      : []),
+    ...(payroll.length > 0
+      ? [
+          `${payroll.length} payroll table(s) not counted, by design (descriptor: tenants): ${payroll.map(([key, tenants]) => `${key}: ${tenants}`).join(", ")}`
+        ]
+      : [])
+  ];
 
   return {
     status: "success",
-    detail:
-      known > 0
-        ? `${known} delegated snapshot(s) skipped as known-unreadable (tenant:descriptor): ${result.knownUnreadableDelegated.join(", ")}`
-        : undefined
+    detail: details.length > 0 ? details.join("; ") : undefined
   };
 }
 
@@ -653,6 +673,7 @@ export async function runDataLifecycleArchivePurge(
   const tenantsHitPassLimit: string[] = [];
   const descriptorFailures: string[] = [];
   const knownUnreadableDelegated: string[] = [];
+  const notCountedPayrollDelegated: Record<string, number> = {};
 
   for (const tenant of tenants) {
     if (ctx.signal?.aborted) {
@@ -667,6 +688,17 @@ export async function runDataLifecycleArchivePurge(
     );
 
     for (const descriptor of delegatedDescriptors) {
+      if (
+        Object.hasOwn(
+          PAYROLL_NOT_COUNTED_DELEGATED_TABLES,
+          descriptor.tableName
+        )
+      ) {
+        notCountedPayrollDelegated[descriptor.key] =
+          (notCountedPayrollDelegated[descriptor.key] ?? 0) + 1;
+        continue;
+      }
+
       const startedAt = new Date();
 
       try {
@@ -842,6 +874,7 @@ export async function runDataLifecycleArchivePurge(
     totalDryRunEligible,
     tenantsHitPassLimit,
     descriptorFailures,
-    knownUnreadableDelegated
+    knownUnreadableDelegated,
+    notCountedPayrollDelegated
   };
 }

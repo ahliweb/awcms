@@ -26,7 +26,7 @@ import type { CommissionAccrual } from "../src/modules/hr-commission/application
 import type { CatalogSnapshot } from "../scripts/lib/payroll-catalog-boundary";
 import {
   TEST_PAYROLL_FINGERPRINTS,
-  healthyPayrollTriggerFunctions,
+  healthyPayrollFunctions,
   HEALTHY_PAYROLL_COLUMNS,
   HEALTHY_PAYROLL_FOREIGN_KEYS,
   HEALTHY_PAYROLL_TRIGGERS
@@ -261,10 +261,7 @@ export const x = [transitionAccrual, getAccrual, toMutationReceipt(1)];`;
 });
 
 describe("the scheduled catalog check, verdict", () => {
-  const TABLES = [
-    "public.awcms_hr_commission_accruals",
-    "public.awcms_hr_commission_transitions"
-  ];
+  const TABLES = HEALTHY_PAYROLL_COLUMNS.map(({ relation }) => relation);
   const snapshot = (owner: string): CatalogSnapshot => ({
     migrationOwner: "migrator",
     columns: HEALTHY_PAYROLL_COLUMNS,
@@ -272,7 +269,7 @@ describe("the scheduled catalog check, verdict", () => {
     roles: [],
     namedObjects: [],
     rules: [],
-    functions: healthyPayrollTriggerFunctions("migrator"),
+    functions: healthyPayrollFunctions("migrator"),
     triggers: HEALTHY_PAYROLL_TRIGGERS,
     grants: [],
     inheritance: [],

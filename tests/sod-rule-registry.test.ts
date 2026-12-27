@@ -39,24 +39,35 @@ function moduleOwning(rules: SoDRuleDescriptor[]): ModuleDescriptor {
 }
 
 describe("validateSoDRuleRegistry — the CI gate", () => {
-  test("the BASE registry ships ONLY data_lifecycle System-Foundation governance rules (no domain business rules — issue #181 out-of-scope)", () => {
+  test("the BASE registry ships exactly the data_lifecycle governance rules and the payroll duty rules", () => {
     // ADR-0037 admitted the first: a System-Foundation GOVERNANCE maker/checker
     // over `data_lifecycle`'s OWN legal-hold create/release permissions.
     // ADR-0094 wave 2 (#557) admitted the second, over its OWN subject-erasure
     // request/approve permissions. Both are governance over this module's own
-    // keys — NEITHER is a domain business rule (finance/procurement/payroll/
-    // inventory), which remain out-of-scope in the base and live only in the
-    // example-domain fixture.
+    // keys. Issue #957 adds the first DOMAIN rules: the payroll duties of
+    // ADR-0136 (hr-payroll.md section 7.5; which pairs and how severe is asserted
+    // in tests/hr-payroll-module-contract.test.ts). Rules for finance,
+    // procurement and inventory live only in the example-domain fixture.
     //
-    // The assertion is an exact list rather than a count, so admitting a THIRD
+    // The assertion is an exact list rather than a count, so admitting another
     // rule is a deliberate edit here and not a number quietly going up.
     const baseRules = collectSoDRuleDescriptors(BASE);
     expect(baseRules.map((r) => r.ruleKey).sort()).toEqual([
       "data_lifecycle.legal_hold_maker_checker",
-      "data_lifecycle.subject_erasure_maker_checker"
+      "data_lifecycle.subject_erasure_maker_checker",
+      "hr_payroll.approve_pay",
+      "hr_payroll.approve_salary_approve_run",
+      "hr_payroll.calculate_approve",
+      "hr_payroll.configure_mode_approve",
+      "hr_payroll.configure_mode_calculate",
+      "hr_payroll.configure_mode_finalize",
+      "hr_payroll.configure_mode_pay",
+      "hr_payroll.propose_salary_approve_run",
+      "hr_payroll.publish_rules_approve_run",
+      "hr_payroll.reverse_pay"
     ]);
     for (const rule of baseRules) {
-      expect(rule.ownerModuleKey).toBe("data_lifecycle");
+      expect(rule.ownerModuleKey).toBe(rule.ruleKey.split(".")[0]!);
     }
     expect(validateSoDRuleRegistry(BASE).valid).toBe(true);
   });
@@ -67,10 +78,15 @@ describe("validateSoDRuleRegistry — the CI gate", () => {
     // At least the five-plus illustrative example rules the issue requires.
     expect(result.rules.length).toBeGreaterThanOrEqual(5);
     // Every rule is owned either by the example domain module (illustrative
-    // business rules) or by the base `data_lifecycle` System-Foundation module
-    // (its governance maker/checker, ADR-0037) — never any other base module.
+    // business rules), by the base `data_lifecycle` System-Foundation module
+    // (its governance maker/checker, ADR-0037) or by `hr_payroll` (Issue #957) —
+    // never any other base module.
     const ownerKeys = new Set(result.rules.map((r) => r.ownerModuleKey));
-    expect([...ownerKeys].sort()).toEqual(["data_lifecycle", "example_crm"]);
+    expect([...ownerKeys].sort()).toEqual([
+      "data_lifecycle",
+      "example_crm",
+      "hr_payroll"
+    ]);
     expect(
       result.rules.some(
         (r) => r.ruleKey === "data_lifecycle.legal_hold_maker_checker"
