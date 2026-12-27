@@ -14877,7 +14877,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: "Conflict: `LEAD_ALREADY_ANONYMIZED`."
+          description: "Conflict: `LEAD_ALREADY_ANONYMIZED`, or `LEGAL_HOLD_ACTIVE`: a legal hold on the tenant or on `crm_leads` data applies and nothing is erased."
           content:
             application/json:
               schema:
@@ -15886,7 +15886,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: "Conflict: `CRM_LEADS_TENANT_DISABLED`."
+          description: "Conflict: `CRM_LEADS_TENANT_DISABLED`, or `LEGAL_HOLD_ACTIVE`: a legal hold on the tenant or on `crm_leads` data applies and the note keeps its text."
           content:
             application/json:
               schema:
