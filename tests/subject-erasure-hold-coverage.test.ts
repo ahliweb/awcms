@@ -26,6 +26,7 @@ describe("subject erasure and legal hold coverage", () => {
       const plan = buildSubjectPlan(
         collectSubjectDataDescriptors(listModules()),
         {
+          tenantId: "00000000-0000-4000-8000-000000000000",
           tenantUserId: "00000000-0000-4000-8000-000000000001",
           identityId: "00000000-0000-4000-8000-000000000002",
           profileId: "00000000-0000-4000-8000-000000000003"
