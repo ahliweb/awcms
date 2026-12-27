@@ -33,6 +33,8 @@ function statements(path: string): string {
 }
 
 const MIGRATION = "sql/1001_awcms_tenants_app_column_update.sql";
+/** Later migrations that grant one more named column (Issue #1698). */
+const LATER_GRANTS = ["sql/1171_awcms_tenant_service_end.sql"];
 
 /** Columns `UPDATE awcms_tenants SET ...` assigns in a source file. */
 function assignedColumns(source: string): string[] {
@@ -51,12 +53,17 @@ function assignedColumns(source: string): string[] {
 
 describe("sql/1001 awcms_tenants column-level UPDATE (Issue #1996)", () => {
   const text = statements(MIGRATION);
-  const granted = [
-    ...(text.match(/GRANT UPDATE \(([^)]*)\)/)?.[1] ?? "")
-      .split(",")
-      .map((column) => column.trim())
-      .filter(Boolean)
-  ].sort();
+  const granted = [text, ...LATER_GRANTS.map(statements)]
+    .flatMap((sql) =>
+      (
+        sql.match(
+          /GRANT UPDATE \(([^)]*)\) ON awcms_tenants TO awcms_app;/
+        )?.[1] ?? ""
+      ).split(",")
+    )
+    .map((column) => column.trim())
+    .filter(Boolean)
+    .sort();
 
   test("revokes the table-wide UPDATE and grants column-level UPDATE to awcms_app", () => {
     expect(text).toMatch(/REVOKE UPDATE ON awcms_tenants FROM awcms_app;/);
