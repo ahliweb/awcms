@@ -9,7 +9,6 @@ import {
   blockToEditableHtml,
   blockToEditableNodes,
   buildBlockFromEditable,
-  describeOpaqueNode,
   editableHtmlToSpans,
   isOpaqueEditorNode,
   nextEditorKey,
@@ -318,11 +317,6 @@ describe("opaque nodes — the actual bug #589 exists for", () => {
     const rows = toEditorRows(DOC);
     expect(rows[1]!.node).toBe(DOC[1]!);
     expect(rows[2]!.node).toBe(DOC[2]!);
-  });
-
-  test("each gets a label an author can recognise", () => {
-    expect(describeOpaqueNode(DOC[1]!)).toBe("Image gallery — 1 item");
-    expect(describeOpaqueNode(DOC[2]!)).toBe("Video — A clip");
   });
 });
 

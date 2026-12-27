@@ -363,22 +363,6 @@ export function isOpaqueEditorNode(node: PortableTextNode): boolean {
   return node._type === "gallery" || node._type === "videoNews";
 }
 
-/** A short, human-readable label for an opaque node, for its card in the editor. */
-export function describeOpaqueNode(node: PortableTextNode): string {
-  if (node._type === "gallery") {
-    const count = Array.isArray(node.items) ? node.items.length : 0;
-    return `Image gallery — ${count} item${count === 1 ? "" : "s"}`;
-  }
-
-  if (node._type === "videoNews") {
-    return node.title
-      ? `Video — ${node.title}`
-      : `Video — ${node.provider}/${node.videoId}`;
-  }
-
-  return "Content block";
-}
-
 /**
  * Splits a document into the ordered list the editor renders.
  *

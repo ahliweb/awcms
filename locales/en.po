@@ -3585,9 +3585,6 @@ msgstr ""
 msgid "the blog console"
 msgstr ""
 
-msgid "The body of this page holds blocks this plain-text editor cannot represent — an image gallery or a video embed. Structure and excerpt are still editable; the body is left untouched, because saving it from here would drop those blocks."
-msgstr ""
-
 msgid "The body of this post holds blocks this plain-text editor cannot represent — an image gallery or a video embed. Title, slug, visibility and excerpt are still editable; the body is left untouched, because saving it from here would drop those blocks."
 msgstr ""
 
@@ -4206,6 +4203,32 @@ msgstr ""
 
 msgid "This article's body is stored in an older format that cannot be converted, so it cannot be edited here. Saving the other fields leaves it unchanged. Ask an administrator to repair it."
 msgstr ""
+
+msgid "Bold"
+msgstr ""
+
+msgid "Italic"
+msgstr ""
+
+msgid "Text block"
+msgstr ""
+
+msgid "Link URL (https://, mailto:, tel: or /path)"
+msgstr ""
+
+msgid "Video — {name}"
+msgstr ""
+
+msgid "This page's body is stored in an older format that cannot be converted, so it cannot be edited here. Saving the other fields leaves it unchanged. Ask an administrator to repair it."
+msgstr ""
+
+msgid "Creates a draft. Separate paragraphs with a blank line. Formatting can be added when the page is opened for editing."
+msgstr ""
+
+msgid "Image gallery — {count} item"
+msgid_plural "Image gallery — {count} items"
+msgstr[0] ""
+msgstr[1] ""
 
 msgid "Unlink"
 msgstr ""
