@@ -9,7 +9,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import type { APIRoute } from "astro";
 
-import { buildContentJsonFromBodyText } from "../../src/lib/ui/blog-body-editor";
 import {
   createCookieJar,
   ensureHandlerDatabaseReady,
@@ -334,7 +333,14 @@ suite("the optional fields of the blog routes", () => {
     test.each<[object]>([
       [{}],
       [{ blocks: [] }],
-      [buildContentJsonFromBodyText("One\n\nTwo")],
+      [
+        {
+          blocks: [
+            { type: "paragraph", text: "One" },
+            { type: "paragraph", text: "Two" }
+          ]
+        }
+      ],
       [{ blocks: [{ text: "without a type" }] }],
       [{ blocks: [{ type: "list", ordered: true, items: ["A", "B"] }] }],
       [{ blocks: gallery(image) }],
