@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0202-executed-erasures-are-kept-in-a-ledger-and-listed-beside-the-backups.md)
 
-<!-- i18n-source-hash: sha256:491b252b092cb6a69d0892ef610adfec0d857c3edb5b009ddbfe77b00f29ca5e -->
+<!-- i18n-source-hash: sha256:0e90a2c27540b1f5c68ae809c84876db07cb93ccd0b06b0f80b070eea7bb94df -->
 
 # ADR-0202 — Penghapusan yang sudah dijalankan dicatat di buku catatan dan didaftar di samping cadangan
 
@@ -107,8 +107,10 @@ kecocokan.
 - Baris yang hanya ditemukan lewat hash-nya (persetujuan, supresi, jendela
   balasan) kini dihapus oleh pengulangan; nomor tidak diperlukan.
 - Penghapusan WhatsApp sebelum `sql/1180` yang tanpa hash tetap diulang manual.
-- Mengakhiri kontak Telegram tidak memeriksa penahanan hukum, baik di rutenya
-  maupun dalam pengulangan.
+- Penahanan hukum menghentikan penghapusan kontak Telegram, bukan penarikan
+  persetujuannya: replay menyimpan penarikan setiap tujuan dan pesan yang
+  dibatalkan, lalu menghitung entri itu sebagai `held_withdrawn`, yang tetap
+  terbuka.
 - Tidak tercantum: bukti lokasi yang dihapus operator lewat
   `awcms_hr_erase_location_evidence` (`sql/306`). Hasil cek lokasi yang dihapus
   lewat permintaan yang disetujui tercakup oleh entri permintaan itu (#2402).

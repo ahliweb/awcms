@@ -10,11 +10,13 @@
  *     list of routes is read from the source tree, so a new route cannot be left
  *     out;
  *   * every guard bites: all permissions but one is refused, only that one works;
- *   * an amount leaves through ONE route. It is in no list, no receipt, no
+ *   * a salary leaves through ONE route. It is in no list, no receipt, no
  *     replay, no stored idempotency body, no audit row and no log line;
  *   * every read of compensation is audited, and when the audit row cannot be
  *     written nothing is returned;
  *   * relaxing the segregation mode needs a fresh step-up, tightening does not;
+ *   * the lines of a run need their own permission, every read of a run and of its
+ *     lines is audited, and a caller confined to one office gets no pay at all;
  *   * a support session and a machine credential get nothing from any route,
  *     whatever role they were given;
  *   * an amount in a row that a constraint refuses does not reach the server log.
@@ -72,6 +74,15 @@ import {
   GET as readPolicy,
   PUT as writePolicy
 } from "../../src/pages/api/v1/hr-payroll/sod-policy";
+import { POST as publishTypeRoute } from "../../src/pages/api/v1/hr-payroll/deduction-types/[id]/publish";
+import { POST as retireTypeRoute } from "../../src/pages/api/v1/hr-payroll/deduction-types/[id]/retire";
+import {
+  GET as listTypes,
+  POST as draftTypeRoute
+} from "../../src/pages/api/v1/hr-payroll/deduction-types/index";
+import { GET as readRun } from "../../src/pages/api/v1/hr-payroll/runs/[id]";
+import { GET as readRunLines } from "../../src/pages/api/v1/hr-payroll/runs/[id]/lines";
+import { GET as listRuns } from "../../src/pages/api/v1/hr-payroll/runs/index";
 import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize";
 
 const OWNER_PASSWORD = randomBytes(12).toString("hex") + "-Aa1!";
@@ -268,6 +279,76 @@ async function seedPeriod(): Promise<string> {
   });
 }
 
+/** A calculated run that pays `employmentId`, prepared by somebody else. */
+async function seedRun(
+  employmentId?: string,
+  periodId?: string
+): Promise<{ runId: string; lineId: string; actor: string }> {
+  const payee = employmentId ?? (await seedEmployment());
+  const period = periodId ?? (await seedPeriod());
+  const actor = (await seedPerson([])).userId;
+
+  return await admin().begin(async (tx) => {
+    await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${actor}, true)`;
+    const runs = (await tx`
+      INSERT INTO awcms_hr_payroll_runs (tenant_id, period_id, kind, currency_code)
+      VALUES (${tenantId}, ${period}, 'regular', 'XTS')
+      RETURNING id`) as { id: string }[];
+    const runId = runs[0]!.id;
+    const lines = (await tx`
+      INSERT INTO awcms_hr_payroll_run_lines
+        (tenant_id, run_id, employment_id, element_kind, element_code, amount, basis)
+      VALUES (${tenantId}, ${runId}, ${payee}, 'earning', 'base_pay',
+              ${AMOUNT}::numeric, 'fixed')
+      RETURNING id`) as { id: string }[];
+    await tx`UPDATE awcms_hr_payroll_runs SET status = 'calculated' WHERE id = ${runId}`;
+
+    return { runId, lineId: lines[0]!.id, actor };
+  });
+}
+
+/** A draft of its own code, by somebody else, whatever the switch says. */
+async function seedDraftType(): Promise<string> {
+  const actor = (await seedPerson([])).userId;
+
+  return await admin().begin(async (tx) => {
+    await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${actor}, true)`;
+    const rows = (await tx`
+      INSERT INTO awcms_hr_payroll_deduction_types
+        (tenant_id, code, legal_ground, evidence_scope)
+      VALUES (${tenantId}, ${`seeded_${(counter += 1)}`}, 'Invented Act', 'line')
+      RETURNING id`) as { id: string }[];
+
+    return rows[0]!.id;
+  });
+}
+
+/** Confines a person to the head office, as an access administrator would. */
+async function confineToOffice(userId: string): Promise<void> {
+  await admin()`
+    INSERT INTO awcms_business_scope_assignments
+      (tenant_id, tenant_user_id, scope_type, scope_id,
+       granted_by_tenant_user_id, effective_from)
+    SELECT ${tenantId}, ${userId}, 'office', o.id, ${userId},
+           now() - interval '1 minute'
+    FROM awcms_offices o WHERE o.tenant_id = ${tenantId} LIMIT 1`;
+}
+
+/** Turns every tenant-wide grant of a person into one for the head office. */
+async function scopeGrantsToOffice(userId: string): Promise<void> {
+  await admin().begin(async (tx) => {
+    // A grant is never rewritten in production; here it only sets the scene.
+    await tx`SET LOCAL session_replication_role = replica`;
+    const scoped = (await tx`
+      UPDATE awcms_access_policies p SET scope_type = 'office', scope_id = o.id
+      FROM awcms_offices o
+      WHERE o.tenant_id = p.tenant_id AND p.tenant_id = ${tenantId}
+        AND p.tenant_user_id = ${userId}
+      RETURNING p.id`) as unknown[];
+    expect(scoped).toHaveLength(1);
+  });
+}
+
 /** A real credential of a service account that holds every payroll permission. */
 async function seedMachineCredential(): Promise<string> {
   const account = await seedPerson(ALL);
@@ -386,6 +467,38 @@ const voidPeriod = (
   key?: string | null
 ) =>
   call(voidPeriodRoute, "POST", `periods/${id}/void`, token, { id, key, body });
+const runs = (token: string | null, query?: string) =>
+  call(listRuns, "GET", "runs", token, { query });
+const oneRun = (token: string | null, id: string) =>
+  call(readRun, "GET", `runs/${id}`, token, { id });
+const runLines = (token: string | null, id: string, query?: string) =>
+  call(readRunLines, "GET", `runs/${id}/lines`, token, { id, query });
+const types = (token: string | null, query?: string) =>
+  call(listTypes, "GET", "deduction-types", token, { query });
+const draftType = (
+  token: string | null,
+  extra: Record<string, unknown> = {},
+  key?: string | null
+) =>
+  call(draftTypeRoute, "POST", "deduction-types", token, {
+    key,
+    body: {
+      code: "staff_loan",
+      legalGround: "Invented Act, article 1",
+      evidenceScope: "line",
+      ...extra
+    }
+  });
+const publishType = (token: string | null, id: string, key?: string | null) =>
+  call(publishTypeRoute, "POST", `deduction-types/${id}/publish`, token, {
+    id,
+    key
+  });
+const retireType = (token: string | null, id: string, key?: string | null) =>
+  call(retireTypeRoute, "POST", `deduction-types/${id}/retire`, token, {
+    id,
+    key
+  });
 const policy = (token: string | null) =>
   call(readPolicy, "GET", "sod-policy", token);
 const setPolicy = (
@@ -465,6 +578,48 @@ const SURFACE: {
     permission: "hr_payroll.sod_policy.configure",
     success: 200,
     run: (token) => setPolicy(token, "relaxed")
+  },
+  {
+    route: "runs/index GET",
+    permission: "hr_payroll.runs.read",
+    success: 200,
+    run: (token) => runs(token)
+  },
+  {
+    route: "runs/[id] GET",
+    permission: "hr_payroll.runs.read",
+    success: 200,
+    run: async (token) => oneRun(token, (await seedRun()).runId)
+  },
+  {
+    route: "runs/[id]/lines GET",
+    permission: "hr_payroll.run_lines.read",
+    success: 200,
+    run: async (token) => runLines(token, (await seedRun()).runId)
+  },
+  {
+    route: "deduction-types/index GET",
+    permission: "hr_payroll.deduction_types.read",
+    success: 200,
+    run: (token) => types(token)
+  },
+  {
+    route: "deduction-types/index POST",
+    permission: "hr_payroll.deduction_types.create",
+    success: 201,
+    run: (token) => draftType(token, { code: "refused_probe" })
+  },
+  {
+    route: "deduction-types/[id]/publish POST",
+    permission: "hr_payroll.deduction_types.publish",
+    success: 200,
+    run: async (token) => publishType(token, await seedDraftType())
+  },
+  {
+    route: "deduction-types/[id]/retire POST",
+    permission: "hr_payroll.deduction_types.publish",
+    success: 200,
+    run: async (token) => retireType(token, await seedDraftType())
   }
 ];
 
@@ -476,7 +631,9 @@ async function rowCounts(): Promise<unknown> {
               WHERE status <> 'proposed') AS decided,
              (SELECT count(*)::int FROM awcms_hr_payroll_periods
               WHERE period_key < '2200' OR status <> 'open') AS periods,
-             (SELECT count(*)::int FROM awcms_hr_payroll_settings) AS settings
+             (SELECT count(*)::int FROM awcms_hr_payroll_settings) AS settings,
+             (SELECT count(*)::int FROM awcms_hr_payroll_deduction_types
+              WHERE code NOT LIKE 'seeded%' OR status <> 'draft') AS types
     `) as unknown[]
   )[0];
 }
@@ -635,6 +792,41 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
     }
 
     expect(await rowCounts()).toEqual(before);
+  });
+
+  test("a caller confined to an office, or holding the permission for one office only, is refused on every route", async () => {
+    if (!handlerReady) return;
+    const maker = await seedPerson(ALL);
+    const assigned = await seedPerson(ALL);
+    await confineToOffice(assigned.userId);
+    const scoped = await seedPerson(ALL);
+    await scopeGrantsToOffice(scoped.userId);
+    const proposal = (await propose(maker.token, await seedEmployment())).body
+      .data!.id as string;
+    const before = await rowCounts();
+
+    for (const caller of [assigned, scoped]) {
+      for (const entry of SURFACE) {
+        const answer = await entry.run(caller.token, proposal);
+
+        expect({
+          route: entry.route,
+          status: answer.status,
+          code: answer.body.error?.code
+        }).toEqual({
+          route: entry.route,
+          status: 403,
+          code: "SCOPE_CONFINED"
+        });
+      }
+    }
+
+    expect(await rowCounts()).toEqual(before);
+    // Nobody's separation of duties was relaxed, and the proposal still waits.
+    expect((await policy(maker.token)).body.data!.mode).toBe("strict");
+    expect((await readOne(maker.token, proposal)).body.data!.status).toBe(
+      "proposed"
+    );
   });
 
   for (const entry of SURFACE) {
@@ -1251,12 +1443,6 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
   });
 
   describe("voiding a period", () => {
-    // Slice B of #957 adds the runs and turns this into a real test.
-    test.todo(
-      "a period that any run refers to, a cancelled one included, is not voided",
-      () => {}
-    );
-
     test("a mistyped period is voided with a reason and entered again; both stay in the list", async () => {
       if (!handlerReady) return;
       const hr = await seedPerson(ALL);
@@ -1361,6 +1547,426 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
         "2098-03",
         "2098-01"
       ]);
+    });
+  });
+
+  describe("runs and their lines", () => {
+    test("a run shows its state and totals, its lines the pay; both are private and audited", async () => {
+      if (!handlerReady) return;
+      const follower = await seedPerson(["hr_payroll.runs.read"]);
+      const auditor = await seedPerson(["hr_payroll.run_lines.read"]);
+      const employmentId = await seedEmployment();
+      const { runId, lineId, actor } = await seedRun(employmentId);
+      const run = (await oneRun(follower.token, runId)).body.data!;
+
+      expect(run).toMatchObject({
+        id: runId,
+        runNo: 1,
+        kind: "regular",
+        currencyCode: "XTS",
+        status: "calculated",
+        sodMode: "strict",
+        calculationRevision: 1,
+        lineCount: 1,
+        employeeCount: 1,
+        totals: {
+          gross: AMOUNT,
+          deductions: "0.0000",
+          withholding: "0.0000",
+          employerContributions: "0.0000",
+          net: AMOUNT
+        },
+        calculatedBy: actor,
+        approvedAt: null
+      });
+      expect(JSON.stringify(run)).not.toContain(employmentId);
+      expect((await runLines(follower.token, runId)).status).toBe(403);
+      expect((await oneRun(auditor.token, runId)).status).toBe(403);
+
+      const page = (await runLines(auditor.token, runId)).body.data!;
+
+      expect(page.nextCursor).toBeNull();
+      expect(page.lines).toEqual([
+        {
+          id: lineId,
+          employmentId,
+          elementKind: "earning",
+          elementCode: "base_pay",
+          amount: AMOUNT,
+          basis: "fixed",
+          workedMinutes: null,
+          units: null,
+          deductionTypeId: null,
+          evidenceRef: null,
+          compensationId: null,
+          createdAt: expect.any(String),
+          createdBy: actor
+        }
+      ]);
+
+      const [runRead] = await audits("sensitive_read.payroll_run");
+      const [lineRead] = await audits("sensitive_read.run_lines");
+
+      expect(runRead!.text).toContain(runId);
+      expect(lineRead!.text).toContain(lineId);
+
+      for (const event of [runRead!, lineRead!]) {
+        expect(event.text).not.toContain("98765");
+        expect(event.text).not.toContain("Quillfeather");
+      }
+    });
+
+    test("a draft has no totals, an unknown run is 404, a bad filter is 400", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const periodId = await seedPeriod();
+      const actor = (await seedPerson([])).userId;
+      await admin().begin(async (tx) => {
+        await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${actor}, true)`;
+        await tx`
+          INSERT INTO awcms_hr_payroll_runs (tenant_id, period_id, kind, currency_code)
+          VALUES (${tenantId}, ${periodId}, 'off_cycle', 'XTS')`;
+      });
+      await seedRun();
+      const page = (await runs(hr.token, `periodId=${periodId}`)).body.data!;
+
+      expect(page.runs).toHaveLength(1);
+      expect((page.runs as Record<string, unknown>[])[0]).toMatchObject({
+        periodId,
+        kind: "off_cycle",
+        status: "draft",
+        sodMode: null,
+        calculationRevision: 0,
+        totals: null,
+        lineCount: null
+      });
+      expect((await runs(hr.token)).body.data!.runs).toHaveLength(2);
+      expect((await oneRun(hr.token, crypto.randomUUID())).status).toBe(404);
+      expect((await runLines(hr.token, crypto.randomUUID())).status).toBe(404);
+
+      for (const answer of [
+        await runs(hr.token, "periodId=nope"),
+        await runs(hr.token, "cursor=nope"),
+        await oneRun(hr.token, "nope"),
+        await runLines(hr.token, "nope"),
+        await runLines(hr.token, crypto.randomUUID(), "cursor=nope")
+      ]) {
+        expect([answer.status, answer.body.error?.code]).toEqual([
+          400,
+          "VALIDATION_ERROR"
+        ]);
+      }
+    });
+
+    test("runs and lines are paged without a gap or a repeat", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const { runId, actor } = await seedRun();
+      const employmentId = await seedEmployment();
+      await admin().begin(async (tx) => {
+        await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${actor}, true)`;
+        await tx`
+          INSERT INTO awcms_hr_payroll_run_lines
+            (tenant_id, run_id, employment_id, element_kind, element_code, amount, basis)
+          SELECT ${tenantId}, ${runId}, ${employmentId}, 'earning', 'piece', n, 'fixed'
+          FROM generate_series(1, 104) n`;
+        await tx`
+          INSERT INTO awcms_hr_payroll_runs (tenant_id, period_id, kind, currency_code)
+          SELECT tenant_id, period_id, 'off_cycle', 'XTS'
+          FROM awcms_hr_payroll_runs, generate_series(1, 54) WHERE id = ${runId}`;
+      });
+      const all = async (
+        load: (query?: string) => Promise<Answer>,
+        list: string
+      ) => {
+        const first = (await load()).body.data!;
+        const second = (
+          await load(`cursor=${encodeURIComponent(String(first.nextCursor))}`)
+        ).body.data!;
+
+        expect(second.nextCursor).toBeNull();
+
+        return [first, second].map((part) =>
+          (part[list] as { id: string }[]).map((row) => row.id)
+        );
+      };
+      const lines = await all(
+        (query) => runLines(hr.token, runId, query),
+        "lines"
+      );
+      const pages = await all((query) => runs(hr.token, query), "runs");
+
+      expect(lines.map((part) => part.length)).toEqual([100, 5]);
+      expect(new Set(lines.flat()).size).toBe(105);
+      expect(pages.map((part) => part.length)).toEqual([50, 5]);
+      expect(new Set(pages.flat()).size).toBe(55);
+    });
+
+    test("a caller confined to one office reads no pay, and learns nothing about what exists", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const confined = await seedPerson(ALL);
+      const { runId } = await seedRun();
+      const version = (await propose(hr.token, await seedEmployment())).body
+        .data!.id as string;
+      const reads = (token: string) => [
+        () => runs(token),
+        () => oneRun(token, runId),
+        () => oneRun(token, crypto.randomUUID()),
+        () => runLines(token, runId),
+        () => runLines(token, crypto.randomUUID()),
+        () => list(token),
+        () => readOne(token, version),
+        () => readOne(token, crypto.randomUUID())
+      ];
+
+      expect((await runLines(confined.token, runId)).status).toBe(200);
+      await confineToOffice(confined.userId);
+      const recorded = async () =>
+        (
+          (await admin()`
+            SELECT count(*)::int AS n FROM awcms_audit_events
+            WHERE action LIKE 'sensitive_read.%'`) as { n: number }[]
+        )[0]!.n;
+      const before = await recorded();
+
+      for (const read of reads(confined.token)) {
+        const answer = await read();
+
+        expect([answer.status, answer.body.error?.code]).toEqual([
+          403,
+          "SCOPE_CONFINED"
+        ]);
+        expect(answer.body.data).toBeUndefined();
+      }
+
+      expect(await recorded()).toBe(before);
+      expect((await runLines(hr.token, runId)).status).toBe(200);
+      const denied = (await admin()`
+        SELECT DISTINCT matched_policy FROM awcms_abac_decision_logs
+        WHERE tenant_id = ${tenantId} AND tenant_user_id = ${confined.userId}
+          AND decision = 'deny'`) as unknown[];
+      expect(denied).toEqual([{ matched_policy: "business_scope_unresolved" }]);
+    });
+
+    test("when the read cannot be recorded, nothing is returned", async () => {
+      if (!handlerReady) return;
+      const reader = await seedPerson(ALL);
+      const { runId } = await seedRun();
+      await admin()`
+        ALTER TABLE awcms_audit_events ADD CONSTRAINT hr_payroll_test_probe
+        CHECK (action NOT LIKE 'sensitive_read.%') NOT VALID`;
+
+      try {
+        for (const run of [
+          () => runs(reader.token),
+          () => oneRun(reader.token, runId),
+          () => runLines(reader.token, runId)
+        ]) {
+          const answer = await run().catch(() => null);
+
+          if (answer) {
+            expect(answer.status).toBeGreaterThanOrEqual(500);
+            expect(answer.body.data).toBeUndefined();
+          }
+        }
+      } finally {
+        await admin()`
+          ALTER TABLE awcms_audit_events DROP CONSTRAINT hr_payroll_test_probe`;
+      }
+    });
+
+    test("a line that was removed is not among the lines", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const { runId, lineId, actor } = await seedRun();
+      await admin().begin(async (tx) => {
+        await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${actor}, true)`;
+        await tx`
+          UPDATE awcms_hr_payroll_run_lines SET removed_at = now()
+          WHERE id = ${lineId}`;
+      });
+
+      expect((await runLines(hr.token, runId)).body.data!.lines).toEqual([]);
+    });
+
+    test("a period that a run refers to is not voided, not even when the run is cancelled", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const periodId = await seedPeriod();
+      const { runId, actor } = await seedRun(undefined, periodId);
+      const refused = async () => {
+        const answer = await voidPeriod(hr.token, periodId);
+
+        expect([answer.status, answer.body.error?.code]).toEqual([
+          409,
+          "PERIOD_HAS_RUNS"
+        ]);
+      };
+
+      await refused();
+      await admin().begin(async (tx) => {
+        await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${actor}, true)`;
+        await tx`
+          UPDATE awcms_hr_payroll_runs
+          SET status = 'cancelled', cancel_reason_code = 'typo'
+          WHERE id = ${runId}`;
+      });
+      await refused();
+    });
+  });
+
+  describe("deduction types", () => {
+    test("one person drafts, another publishes; a new version waits for the old one to be withdrawn", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const boss = await seedPerson(ALL);
+      const key = nextKey();
+      const first = await draftType(hr.token, {}, key);
+
+      expect(first.status).toBe(201);
+      expect(first.body.data).toMatchObject({
+        code: "staff_loan",
+        version: 1,
+        legalGround: "Invented Act, article 1",
+        evidenceScope: "line",
+        evidenceRef: null,
+        status: "draft",
+        createdBy: hr.userId,
+        publishedAt: null
+      });
+      expect((await draftType(hr.token, {}, key)).body).toEqual(first.body);
+      const id = first.body.data!.id as string;
+      const second = (
+        await draftType(hr.token, {
+          evidenceScope: "type",
+          evidenceRef: "doc:agreement-7"
+        })
+      ).body.data!;
+
+      expect(second).toMatchObject({
+        version: 2,
+        evidenceRef: "doc:agreement-7"
+      });
+      expect((await publishType(boss.token, id)).body.data).toMatchObject({
+        status: "published",
+        publishedBy: boss.userId
+      });
+      const early = await publishType(boss.token, second.id as string);
+
+      expect([early.status, early.body.error?.code]).toEqual([
+        409,
+        "DEDUCTION_TYPE_ALREADY_PUBLISHED"
+      ]);
+      expect((await retireType(boss.token, id)).body.data).toMatchObject({
+        status: "retired",
+        retiredBy: boss.userId
+      });
+      expect((await publishType(boss.token, second.id as string)).status).toBe(
+        200
+      );
+      expect(
+        (
+          (await types(hr.token)).body.data!.deductionTypes as {
+            version: number;
+            status: string;
+          }[]
+        ).map((row) => [row.version, row.status])
+      ).toEqual([
+        [2, "published"],
+        [1, "retired"]
+      ]);
+
+      const events = [
+        ...(await audits("hr_payroll.deduction_type.drafted")),
+        ...(await audits("hr_payroll.deduction_type.published")),
+        ...(await audits("hr_payroll.deduction_type.retired"))
+      ];
+
+      expect(
+        events.map((event) => [event.severity, event.attributes.version])
+      ).toEqual([
+        ["info", 1],
+        ["info", 2],
+        ["warning", 1],
+        ["warning", 2],
+        ["warning", 1]
+      ]);
+
+      for (const event of events) {
+        expect(Object.keys(event.attributes).sort()).toEqual([
+          "code",
+          "version"
+        ]);
+      }
+    });
+
+    test("each refusal has its own answer", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const again = await seedPerson(ALL, { profileId: hr.profileId });
+      const boss = await seedPerson(ALL);
+      const id = (await draftType(hr.token)).body.data!.id as string;
+
+      for (const token of [hr.token, again.token]) {
+        const own = await publishType(token, id);
+
+        expect([own.status, own.body.error?.code]).toEqual([
+          403,
+          "PUBLISH_OWN_DRAFT_FORBIDDEN"
+        ]);
+      }
+
+      expect((await retireType(hr.token, id)).status).toBe(200);
+
+      for (const decide of [publishType, retireType]) {
+        const closed = await decide(boss.token, id);
+
+        expect([closed.status, closed.body.error?.code]).toEqual([
+          409,
+          "DEDUCTION_TYPE_INVALID_STATE"
+        ]);
+        expect((await decide(boss.token, crypto.randomUUID())).status).toBe(
+          404
+        );
+        expect((await decide(boss.token, "nope")).status).toBe(400);
+        expect((await decide(boss.token, id, null)).body.error?.code).toBe(
+          "IDEMPOTENCY_REQUIRED"
+        );
+      }
+
+      for (const extra of [
+        { code: "Staff Loan" },
+        { legalGround: "x" },
+        { evidenceScope: "type" },
+        { evidenceRef: "doc:1" },
+        { status: "published" }
+      ]) {
+        expect((await draftType(hr.token, extra)).body.error?.code).toBe(
+          "VALIDATION_ERROR"
+        );
+      }
+
+      expect((await types(hr.token, "cursor=nope")).status).toBe(400);
+    });
+
+    test("publishing needs an enrolled factor", async () => {
+      if (!handlerReady) return;
+      const plain = await seedPerson(ALL, {
+        enrolled: false,
+        steppedUp: false
+      });
+      const id = await seedDraftType();
+
+      for (const answer of [
+        await publishType(plain.token, id),
+        await retireType(plain.token, id)
+      ]) {
+        expect([answer.status, answer.body.error?.code]).toEqual([
+          403,
+          "MFA_ENROLMENT_REQUIRED"
+        ]);
+      }
     });
   });
 

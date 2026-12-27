@@ -1,13 +1,13 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:b68eb08329bb8f0e494cdba3c91e99837290ffe3c3297f4b9229a005777ec5bc -->
+<!-- i18n-source-hash: sha256:cc8a3c6158d227440e307579d4e6d4db558aa21e2f9b0579b87dae49dfdbb5a3 -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
 > **Status:** separuh otomatis dan sintetis sudah dibangun (Issue #968, keputusan
 > pemilik K13 22 Nov 2026). **Separuh payroll belum**: tabel
-> pertama `hr_payroll` sudah dibangun (#957), tetapi run, slip gaji, dan rekening pembayaran
-> yang perlu diperiksa belum, sehingga pemeriksaannya dicatat `deferred` di setiap
+> pertama `hr_payroll` sudah dibangun (#957), tetapi belum ada yang menulis run, dan slip gaji
+> serta rekening pembayaran yang perlu diperiksa belum ada, sehingga pemeriksaannya dicatat `deferred` di setiap
 > laporan (bagian 6). Gladi yang mencakup
 > payroll adalah syarat untuk mengaktifkan modulnya, bukan untuk membangunnya. Gladi
 > **terhadap deployment produksi dijalankan operator** (bagian 5), tidak

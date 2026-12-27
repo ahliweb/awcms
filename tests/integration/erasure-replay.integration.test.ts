@@ -261,6 +261,12 @@ async function seedChannelRecords(): Promise<void> {
 
   ids.submission = submission!.id;
   ids.contact = contact!.id;
+  await admin()`
+    INSERT INTO awcms_telegram_engagement_consents
+      (tenant_id, contact_id, purpose, action, method, occurred_at)
+    VALUES (${world.tenantId}, ${ids.contact}, 'support', 'opt_in',
+            'start_command', now())
+  `;
 }
 
 suite("erasures:replay after a restore (Issue #2404)", () => {
@@ -594,16 +600,29 @@ suite("erasures:replay after a restore (Issue #2404)", () => {
     expect(run.output).toContain("subject_request: held=2");
     expect(run.output).toContain("whatsapp_recipient: in_backup=1 held=1");
     expect(run.exitCode).toBe(2);
-    // The Telegram contact eraser has no hold check, on its route either
-    // (ADR-0202, consequences).
-    expect(run.output).toContain("telegram_contact: erased=1");
+    // A hold stops the erasure of a contact, not the withdrawal.
+    expect(run.output).toContain("telegram_contact: held_withdrawn=1");
     const during = await snapshot();
+    // The opt-out is evidence, an event and an audit record; nothing else moved.
     expect({
       ...during,
-      contact: before.contact,
-      listed: before.listed,
-      audits: before.audits
+      audits: before.audits,
+      events: before.events
     }).toEqual(before as never);
+    expect(during.audits).toBe((before.audits as number) + 1);
+    expect(during.events).toBe((before.events as number) + 1);
+    const purposes = (await live`
+      SELECT action FROM awcms_telegram_engagement_consents
+      WHERE contact_id = ${ids.contact} AND purpose = 'support'
+      ORDER BY evidence_seq
+    `) as { action: string }[];
+    expect(purposes.map((row) => row.action)).toEqual(["opt_in", "opt_out"]);
+
+    // A second run has nothing left to withdraw and audits nothing.
+    const again = replay(["--apply", actorArg()]);
+    expect(again.output).toContain("telegram_contact: held_withdrawn=1");
+    expect(again.exitCode).toBe(2);
+    expect(await snapshot()).toEqual(during);
     await live`
       UPDATE awcms_data_lifecycle_legal_holds
       SET status = 'released', released_by = ${ids.actor},

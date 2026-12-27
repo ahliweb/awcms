@@ -49,6 +49,7 @@ export const REPLAY_OUTCOMES = [
   "missing",
   "unknown_tenant",
   "held",
+  "held_withdrawn",
   "no_actor",
   "actor_not_allowed",
   "manual",
@@ -60,6 +61,7 @@ export type ReplayOutcome = (typeof REPLAY_OUTCOMES)[number];
 /** Something is left for a person to do. */
 export const OPEN_OUTCOMES: readonly ReplayOutcome[] = [
   "held",
+  "held_withdrawn",
   "no_actor",
   "actor_not_allowed",
   "manual",
@@ -274,16 +276,41 @@ async function replayRecord(replay: Replay): Promise<ReplayOutcome> {
       return outcome === "held" ? "held" : "erased";
     }
     case "telegram_contact": {
-      const { outcome } = await endContact(
+      const result = await endContact(
         tx,
         tenantId,
         id,
         actor,
-        correlationId
+        correlationId,
+        legalHoldGuardPortAdapter
       );
 
-      if (outcome === "not_found") return "missing";
-      return outcome === "already_ended" ? "already" : "erased";
+      if (result.outcome === "not_found") return "missing";
+      if (result.outcome === "already_ended") return "already";
+      if (result.outcome === "ended") return "erased";
+
+      // Held: the purposes are withdrawn all the same, and that is kept.
+      if (result.withdrawn.length > 0 || result.cancelled > 0) {
+        await recordAuditEvent(tx, {
+          tenantId,
+          actorTenantUserId: actor,
+          moduleKey: "data_lifecycle",
+          action: "erasure.replay_held",
+          resourceType: entry.kind,
+          resourceId: id,
+          severity: "warning",
+          message:
+            "A legal hold stopped the replay of an erasure. Every purpose of the contact was withdrawn.",
+          attributes: {
+            replay: true,
+            firstExecutedAt: entry.executedAt,
+            withdrawnPurposes: result.withdrawn,
+            cancelledMessages: result.cancelled
+          },
+          correlationId
+        });
+      }
+      return "held_withdrawn";
     }
     default:
       throw new Error("not a record kind");
@@ -454,7 +481,9 @@ export async function replayErasures(
               correlationId
             });
 
-            if (relist === null || result !== "erased") throw new Undo(result);
+            const kept = result === "erased" || result === "held_withdrawn";
+
+            if (relist === null || !kept) throw new Undo(result);
 
             return result;
           });

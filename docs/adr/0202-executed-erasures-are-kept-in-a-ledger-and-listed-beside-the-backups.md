@@ -99,8 +99,9 @@ unchanged key id breaks the match.
 - A new kind of erasure needs its own trigger.
 - A consent, suppression or reply window found only by its hash is now erased
   by the replay; no number is needed.
-- Ending a Telegram contact does not ask about legal holds, on its route or in
-  the replay.
+- A legal hold stops the erasure of a Telegram contact, not the withdrawal: the
+  replay keeps the withdrawal of every purpose and the cancelled messages, and
+  counts the entry as `held_withdrawn`, which stays open.
 - Rows of an entry that was erased before `sql/1180` without a hash are still
   repeated by hand.
 - Not listed: location evidence deleted by an operator with
