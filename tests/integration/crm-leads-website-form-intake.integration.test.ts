@@ -166,12 +166,14 @@ async function submission(
       INSERT INTO awcms_engagement_submissions
         (id, tenant_id, source_id, event_id, kind, privacy_class, occurred_at,
          origin_host, origin_via, challenge_outcome, contact_encrypted, email_hash,
-         consent_mode, consent_purposes, consent_copy_version, consent_at,
+         consent_mode, notice_lawful_basis, consent_purposes,
+         consent_copy_version, consent_at,
          utm_source, utm_medium, utm_campaign, landing_path, referrer_host)
       VALUES (${id}, ${TENANT}, ${source}, ${event}, ${kind}, 'personal', now(),
               'example.test', 'origin', 'not_required', 'enc',
               ${`h1:${"a".repeat(64)}`},
               ${options.notice ? "notice" : "consent"},
+              ${options.notice ? "public_task" : null},
               ${admin().array(options.notice ?? ["respond_to_inquiry"], "text")},
               'v1',
               ${options.notice?.length === 0 ? null : new Date()},

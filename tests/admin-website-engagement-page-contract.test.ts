@@ -275,6 +275,25 @@ describe("the actions", () => {
     }
   });
 
+  test("a notice asks for its lawful basis on the form, and both screens show it (#2379)", () => {
+    const script = sources.slice(sources.indexOf("<script>"));
+
+    expect(sources).toContain('name="noticeLawfulBasis"');
+    expect(sources).toContain('name="noticeLawfulBasisReference"');
+    // No default: the first choice is empty.
+    expect(sources).toContain('<option value="">{t("Choose a legal basis")}');
+    expect(sources).toContain("noticeLawfulBasisLabel(t,");
+    expect(detail).toContain("noticeLawfulBasisLabel(t,");
+    expect(detail).toContain("submission.consent.noticeLawfulBasisReference");
+
+    for (const code of [
+      "NOTICE_LAWFUL_BASIS_REQUIRED",
+      "NOTICE_LAWFUL_BASIS_REFERENCE_REQUIRED"
+    ]) {
+      expect(script).toContain(`case "${code}":`);
+    }
+  });
+
   test("create, edit, pause and rotate drive the existing endpoints, behind sources.manage (#1477)", () => {
     const script = sources.slice(sources.indexOf("<script>"));
     const base = "src/pages/api/v1/website-engagement/sources";

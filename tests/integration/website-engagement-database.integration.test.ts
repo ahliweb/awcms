@@ -733,7 +733,8 @@ suite("website_engagement against PostgreSQL (Issue #1153)", () => {
     describe("a source that shows a notice instead of asking (#2379)", () => {
       async function stored() {
         return (await getAdminSql()`
-          SELECT id, consent_mode, consent_purposes, consent_copy_version,
+          SELECT id, consent_mode, notice_lawful_basis,
+                 notice_lawful_basis_reference, consent_purposes, consent_copy_version,
                  consent_page_path, consent_at IS NOT NULL AS has_consent_at
           FROM awcms_engagement_submissions ORDER BY event_id
         `) as Record<string, unknown>[];
@@ -741,7 +742,8 @@ suite("website_engagement against PostgreSQL (Issue #1153)", () => {
 
       function noticeSource(code = "notice-site") {
         return newSource(T1, U1, code, [fx.domainIds.shop!], {
-          consentMode: "notice"
+          consentMode: "notice",
+          noticeLawfulBasis: "public_task"
         });
       }
 
@@ -843,6 +845,7 @@ suite("website_engagement against PostgreSQL (Issue #1153)", () => {
         await inTenant(T1, (tx) =>
           updateSource(tx, T1, U1, source.id, {
             consentMode: "notice",
+            noticeLawfulBasis: "public_task",
             consentCopyVersion: "v2"
           })
         );
@@ -860,6 +863,11 @@ suite("website_engagement against PostgreSQL (Issue #1153)", () => {
       });
 
       test("changing between consent and notice needs a new text version, so a form that is still open is refused in both directions", async () => {
+        const basis = (mode: "consent" | "notice") =>
+          mode === "notice"
+            ? ({ noticeLawfulBasis: "public_task" } as const)
+            : {};
+
         for (const [from, to] of [
           ["consent", "notice"],
           ["notice", "consent"]
@@ -869,7 +877,7 @@ suite("website_engagement against PostgreSQL (Issue #1153)", () => {
             U1,
             `from-${from}`,
             [fx.domainIds.shop!],
-            { consentMode: from }
+            { consentMode: from, ...basis(from) }
           );
           const change = (patch: Parameters<typeof updateSource>[4]) =>
             inTenant(T1, (tx) => updateSource(tx, T1, U1, source.id, patch));
@@ -896,6 +904,7 @@ suite("website_engagement against PostgreSQL (Issue #1153)", () => {
 
           const changed = await change({
             consentMode: to,
+            ...basis(to),
             consentCopyVersion: "v2"
           });
 
@@ -944,7 +953,13 @@ suite("website_engagement against PostgreSQL (Issue #1153)", () => {
         ).toMatchObject({
           status: "withdrawn",
           emailMasked: null,
-          consent: { mode: "notice", purposes: [], copyVersion: "v1" }
+          consent: {
+            mode: "notice",
+            noticeLawfulBasis: "public_task",
+            noticeLawfulBasisReference: null,
+            purposes: [],
+            copyVersion: "v1"
+          }
         });
         expect(
           (await getAdminSql()`
@@ -976,19 +991,25 @@ suite("website_engagement against PostgreSQL (Issue #1153)", () => {
           purposes: string[],
           version: string | null,
           consentAt: boolean,
-          kind = "contact"
+          kind = "contact",
+          basis: string | null = mode === "notice" && kind === "contact"
+            ? "public_task"
+            : null,
+          reference: string | null = null
         ) => admin`
           INSERT INTO awcms_engagement_submissions
             (tenant_id, source_id, event_id, kind, interaction_type,
              privacy_class, occurred_at, contact_encrypted, email_hash,
-             consent_mode, consent_purposes, consent_copy_version, consent_at,
+             consent_mode, notice_lawful_basis, notice_lawful_basis_reference,
+             consent_purposes, consent_copy_version, consent_at,
              origin_host, origin_via, challenge_outcome)
           VALUES (${T1}, ${source.id}, ${`raw-${(eventCounter += 1)}-shape`},
                   ${kind}, ${kind === "interaction" ? "cta_click" : null},
                   ${kind === "interaction" ? "anonymous" : "personal"}, now(),
                   ${kind === "interaction" ? null : "enc"},
                   ${kind === "interaction" ? null : `h1:${"a".repeat(64)}`},
-                  ${mode}, ${admin.array(purposes, "text")}, ${version},
+                  ${mode}, ${basis}, ${reference},
+                  ${admin.array(purposes, "text")}, ${version},
                   ${consentAt ? new Date() : null},
                   'shop.example', 'origin', 'not_required')
         `;
@@ -1022,6 +1043,80 @@ suite("website_engagement against PostgreSQL (Issue #1153)", () => {
           [
             "an interaction with a mode",
             () => insert("notice", [], null, false, "interaction")
+          ],
+          [
+            "a notice without a basis",
+            () => insert("notice", [], "v1", false, "contact", null)
+          ],
+          [
+            "an unknown basis",
+            () => insert("notice", [], "v1", false, "contact", "contract")
+          ],
+          [
+            "a legitimate interest without a reference",
+            () =>
+              insert(
+                "notice",
+                [],
+                "v1",
+                false,
+                "contact",
+                "legitimate_interest"
+              )
+          ],
+          [
+            "a legitimate interest with an empty reference",
+            () =>
+              insert(
+                "notice",
+                [],
+                "v1",
+                false,
+                "contact",
+                "legitimate_interest",
+                " "
+              )
+          ],
+          [
+            "another basis with a reference",
+            () =>
+              insert(
+                "notice",
+                [],
+                "v1",
+                false,
+                "contact",
+                "public_task",
+                "LIA-1"
+              )
+          ],
+          [
+            "a consent with a notice basis",
+            () =>
+              insert(
+                "consent",
+                ["respond_to_inquiry"],
+                "v1",
+                true,
+                "contact",
+                "public_task"
+              )
+          ],
+          [
+            "no mode with a notice basis",
+            () =>
+              insert(
+                null,
+                ["respond_to_inquiry"],
+                "v1",
+                true,
+                "contact",
+                "public_task"
+              )
+          ],
+          [
+            "an interaction with a notice basis",
+            () => insert(null, [], null, false, "interaction", "public_task")
           ]
         ] as const) {
           const error = await assertRejected(attempt(), label);
@@ -1048,12 +1143,178 @@ suite("website_engagement against PostgreSQL (Issue #1153)", () => {
 
         for (const change of [
           admin`UPDATE awcms_engagement_submissions SET consent_mode = 'consent' WHERE id = ${id}`,
-          admin`UPDATE awcms_engagement_submissions SET consent_mode = NULL WHERE id = ${id}`
+          admin`UPDATE awcms_engagement_submissions SET consent_mode = NULL WHERE id = ${id}`,
+          admin`UPDATE awcms_engagement_submissions SET notice_lawful_basis = 'pre_contract_request' WHERE id = ${id}`,
+          admin`UPDATE awcms_engagement_submissions SET notice_lawful_basis_reference = 'LIA-1' WHERE id = ${id}`
         ]) {
-          const error = await assertRejected(change, "rewriting the mode");
+          const error = await assertRejected(
+            change,
+            "rewriting the mode or the basis"
+          );
 
           expect(String(error.message)).toContain("evidence");
         }
+      });
+
+      test("a notice needs a stated lawful basis: a source without one is neither made nor changed, and the database refuses it too", async () => {
+        const make = (extra: Record<string, unknown>) =>
+          inTenant(T1, (tx) =>
+            createSource(
+              tx,
+              T1,
+              U1,
+              {
+                code: "no-basis",
+                name: "No basis",
+                consentCopyVersion: "v1",
+                challengeMode: "turnstile",
+                acceptedKinds: ["contact"],
+                domainIds: [],
+                ...extra
+              },
+              rings().hash
+            )
+          );
+
+        expect(await make({ consentMode: "notice" })).toEqual({
+          outcome: "notice_basis_refused",
+          code: "NOTICE_LAWFUL_BASIS_REQUIRED",
+          field: "noticeLawfulBasis"
+        });
+
+        const source = await newSource(T1, U1, "asks", [fx.domainIds.shop!]);
+        const change = (patch: Parameters<typeof updateSource>[4]) =>
+          inTenant(T1, (tx) => updateSource(tx, T1, U1, source.id, patch));
+
+        for (const [patch, code] of [
+          [{}, "NOTICE_LAWFUL_BASIS_REQUIRED"],
+          [
+            { noticeLawfulBasis: "legitimate_interest" },
+            "NOTICE_LAWFUL_BASIS_REFERENCE_REQUIRED"
+          ]
+        ] as const) {
+          expect(
+            await change({
+              consentMode: "notice",
+              consentCopyVersion: "v2",
+              name: "Not stored",
+              ...patch
+            })
+          ).toMatchObject({ outcome: "notice_basis_refused", code });
+        }
+
+        const admin = getAdminSql();
+        const rows = (await admin`
+          SELECT code, name, consent_mode, consent_copy_version, notice_lawful_basis
+          FROM awcms_engagement_sources
+          WHERE tenant_id = ${T1} AND code IN ('no-basis', 'asks')
+        `) as unknown[];
+
+        expect(rows).toEqual([
+          {
+            code: "asks",
+            name: "Source asks",
+            consent_mode: "consent",
+            consent_copy_version: "v1",
+            notice_lawful_basis: null
+          }
+        ]);
+
+        for (const [label, attempt] of [
+          [
+            "a notice without a basis",
+            admin`UPDATE awcms_engagement_sources SET consent_mode = 'notice' WHERE id = ${source.id}`
+          ],
+          [
+            "a consent with a basis",
+            admin`UPDATE awcms_engagement_sources SET notice_lawful_basis = 'public_task' WHERE id = ${source.id}`
+          ],
+          [
+            "an unknown basis",
+            admin`UPDATE awcms_engagement_sources SET consent_mode = 'notice', notice_lawful_basis = 'contract' WHERE id = ${source.id}`
+          ],
+          [
+            "a legitimate interest without a reference",
+            admin`UPDATE awcms_engagement_sources SET consent_mode = 'notice', notice_lawful_basis = 'legitimate_interest' WHERE id = ${source.id}`
+          ],
+          [
+            "a public task with a reference",
+            admin`UPDATE awcms_engagement_sources SET consent_mode = 'notice', notice_lawful_basis = 'public_task', notice_lawful_basis_reference = 'LIA-1' WHERE id = ${source.id}`
+          ]
+        ] as const) {
+          const error = await assertRejected(attempt, label);
+
+          expect(String(error.message), label).toContain("check constraint");
+        }
+      });
+
+      test("each submission keeps the basis of its time; a later change of the source leaves it alone", async () => {
+        const source = await newSource(
+          T1,
+          U1,
+          "interest",
+          [fx.domainIds.shop!],
+          {
+            consentMode: "notice",
+            noticeLawfulBasis: "legitimate_interest",
+            noticeLawfulBasisReference: "LIA-2026-04"
+          }
+        );
+        const send = async () =>
+          expect(
+            (
+              await submit(
+                body(source.token, { consent: { copyVersion: "v1" } })
+              )
+            ).status
+          ).toBe(200);
+        const change = (patch: Parameters<typeof updateSource>[4]) =>
+          inTenant(T1, (tx) => updateSource(tx, T1, U1, source.id, patch));
+
+        await send();
+        await change({ noticeLawfulBasisReference: "LIA-2026-05" });
+        await send();
+        await change({ noticeLawfulBasis: "pre_contract_request" });
+        await send();
+        // A change of something else keeps the basis.
+        await change({ name: "Renamed" });
+        await send();
+
+        const expected = [
+          ["legitimate_interest", "LIA-2026-04"],
+          ["legitimate_interest", "LIA-2026-05"],
+          ["pre_contract_request", null],
+          ["pre_contract_request", null]
+        ];
+        const rows = await stored();
+
+        expect(
+          rows.map((row) => [
+            row.notice_lawful_basis,
+            row.notice_lawful_basis_reference
+          ])
+        ).toEqual(expected);
+
+        const read = await inTenant(T1, (tx) =>
+          fetchSubmission(tx, T1, rows[0]!.id as string)
+        );
+
+        expect(read?.consent).toMatchObject({
+          noticeLawfulBasis: "legitimate_interest",
+          noticeLawfulBasisReference: "LIA-2026-04"
+        });
+
+        // Back to asking: the source has no notice basis any more.
+        const back = await change({
+          consentMode: "consent",
+          consentCopyVersion: "v2"
+        });
+
+        expect(back.outcome === "updated" && back.source).toMatchObject({
+          consentMode: "consent",
+          noticeLawfulBasis: null,
+          noticeLawfulBasisReference: null
+        });
       });
     });
 

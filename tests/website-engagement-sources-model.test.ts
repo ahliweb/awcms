@@ -21,6 +21,8 @@ const before: SourceEditSnapshot = {
   status: "active",
   consentCopyVersion: "v1",
   consentMode: "consent",
+  noticeLawfulBasis: null,
+  noticeLawfulBasisReference: null,
   challengeMode: "turnstile",
   acceptedKinds: ["contact", "lead"],
   domainIds: ["b", "a"]
@@ -29,6 +31,8 @@ const same = {
   name: "Main",
   consentCopyVersion: "v1",
   consentMode: "consent" as const,
+  noticeLawfulBasis: null,
+  noticeLawfulBasisReference: null,
   challengeMode: "turnstile" as const,
   acceptedKinds: ["lead", "contact"] as ("contact" | "lead")[],
   domainIds: ["a", "b"]
@@ -41,6 +45,8 @@ describe("request bodies", () => {
       name: " Main ",
       consentCopyVersion: " v1 ",
       consentMode: "notice",
+      noticeLawfulBasis: "legitimate_interest",
+      noticeLawfulBasisReference: " LIA-1 ",
       challengeMode: "turnstile",
       acceptedKinds: ["lead", "contact"],
       domainIds: ["b", "a"]
@@ -53,8 +59,11 @@ describe("request bodies", () => {
       "consentCopyVersion",
       "consentMode",
       "domainIds",
-      "name"
+      "name",
+      "noticeLawfulBasis",
+      "noticeLawfulBasisReference"
     ]);
+    expect(body.noticeLawfulBasisReference).toBe("LIA-1");
     expect(body.code).toBe("main");
     expect(body.consentMode).toBe("notice");
     expect(body.acceptedKinds).toEqual(["contact", "lead"]);
@@ -77,6 +86,76 @@ describe("request bodies", () => {
     );
     // The code is not editable: it never appears in an update.
     expect(Object.keys(buildUpdateBody(before, same))).not.toContain("code");
+  });
+
+  test("the basis goes with a notice only, and the reference with a legitimate interest only (#2379)", () => {
+    const basisKeys = (body: object) =>
+      Object.keys(body).filter((key) => key.startsWith("notice"));
+    // The form keeps what was typed in a field that it hides afterwards.
+    const typed = {
+      noticeLawfulBasis: "public_task" as const,
+      noticeLawfulBasisReference: "LIA-1"
+    };
+
+    expect(
+      basisKeys(buildCreateBody({ ...same, code: "main", ...typed }))
+    ).toEqual([]);
+    expect(
+      basisKeys(
+        buildCreateBody({
+          ...same,
+          code: "main",
+          ...typed,
+          consentMode: "notice"
+        })
+      )
+    ).toEqual(["noticeLawfulBasis"]);
+    // Nothing chosen: the request says nothing, and the server refuses it.
+    expect(
+      basisKeys(
+        buildCreateBody({ ...same, code: "main", consentMode: "notice" })
+      )
+    ).toEqual([]);
+
+    const notice = {
+      ...before,
+      consentMode: "notice" as const,
+      noticeLawfulBasis: "legitimate_interest" as const,
+      noticeLawfulBasisReference: "LIA-1"
+    };
+    const unchanged = {
+      ...same,
+      consentMode: "notice" as const,
+      noticeLawfulBasis: "legitimate_interest" as const,
+      noticeLawfulBasisReference: "LIA-1"
+    };
+
+    expect(buildUpdateBody(notice, unchanged)).toEqual({});
+    expect(
+      buildUpdateBody(notice, {
+        ...unchanged,
+        noticeLawfulBasisReference: "LIA-2"
+      })
+    ).toEqual({ noticeLawfulBasisReference: "LIA-2" });
+    expect(
+      buildUpdateBody(notice, {
+        ...unchanged,
+        noticeLawfulBasis: "public_task"
+      })
+    ).toEqual({ noticeLawfulBasis: "public_task" });
+    expect(
+      buildUpdateBody(notice, { ...unchanged, consentMode: "consent" })
+    ).toEqual({ consentMode: "consent" });
+    expect(
+      buildUpdateBody(before, {
+        ...unchanged,
+        noticeLawfulBasisReference: " LIA-1 "
+      })
+    ).toEqual({
+      consentMode: "notice",
+      noticeLawfulBasis: "legitimate_interest",
+      noticeLawfulBasisReference: "LIA-1"
+    });
   });
 
   test("switching the challenge off is flagged only when it is a change to 'none'", () => {

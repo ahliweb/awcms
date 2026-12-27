@@ -1108,13 +1108,61 @@ suite("website_engagement HTTP surface (Issue #1153)", () => {
       });
     }
 
+    // Without a lawful basis, or with half of one, nothing changes.
+    for (const [extra, code, field] of [
+      [{}, "NOTICE_LAWFUL_BASIS_REQUIRED", "noticeLawfulBasis"],
+      [
+        { noticeLawfulBasis: "legitimate_interest" },
+        "NOTICE_LAWFUL_BASIS_REFERENCE_REQUIRED",
+        "noticeLawfulBasisReference"
+      ],
+      [
+        {
+          noticeLawfulBasis: "public_task",
+          noticeLawfulBasisReference: "LIA-1"
+        },
+        "NOTICE_LAWFUL_BASIS_NOT_APPLICABLE",
+        "noticeLawfulBasisReference"
+      ]
+    ] as const) {
+      for (const refused of [
+        await patch({
+          consentMode: "notice",
+          consentCopyVersion: "v2",
+          ...extra
+        }),
+        await create({ code: "bad", consentMode: "notice", ...extra })
+      ]) {
+        expect(refused.status).toBe(422);
+        expect(refused.body.error).toMatchObject({
+          code,
+          details: [{ field }]
+        });
+      }
+    }
+
+    const unknown = await patch({
+      consentMode: "notice",
+      consentCopyVersion: "v2",
+      noticeLawfulBasis: "contract"
+    });
+
+    expect(unknown.status).toBe(400);
+    expect(JSON.stringify(unknown.body)).not.toContain('"contract"');
+
     const changed = await patch({
       consentMode: "notice",
-      consentCopyVersion: "v2"
+      consentCopyVersion: "v2",
+      noticeLawfulBasis: "legitimate_interest",
+      noticeLawfulBasisReference: "LIA-2026-04"
     });
 
     expect(changed.status).toBe(200);
-    expect(changed.body.data.consentMode).toBe("notice");
+    expect(changed.body.data).toMatchObject({
+      consentMode: "notice",
+      noticeLawfulBasis: "legitimate_interest",
+      noticeLawfulBasisReference: "LIA-2026-04"
+    });
 
     // Another change leaves the mode alone.
     expect((await patch({ name: "Renamed" })).body.data.consentMode).toBe(
@@ -1133,17 +1181,38 @@ suite("website_engagement HTTP surface (Issue #1153)", () => {
 
     expect(audit[0]!.severity).toBe("warning");
     expect(audit[0]!.attributes).toMatchObject({
-      fields: ["consentCopyVersion", "consentMode"],
+      fields: [
+        "consentCopyVersion",
+        "consentMode",
+        "noticeLawfulBasis",
+        "noticeLawfulBasisReference"
+      ],
       consentModeFrom: "consent",
-      consentModeTo: "notice"
+      consentModeTo: "notice",
+      noticeLawfulBasisFrom: null,
+      noticeLawfulBasisTo: "legitimate_interest",
+      noticeLawfulBasisReferenceTo: "LIA-2026-04"
     });
 
     const listed = await call(listSubmissions, { path: `${BASE}/submissions` });
     const consents = (
       listed.body.data.items as {
-        consent: { mode: string; purposes: string[]; consentAt: string | null };
+        consent: {
+          mode: string;
+          noticeLawfulBasis: string | null;
+          noticeLawfulBasisReference: string | null;
+          purposes: string[];
+          consentAt: string | null;
+        };
       }[]
     ).map((item) => item.consent);
+
+    expect(
+      consents.map((c) => [c.noticeLawfulBasis, c.noticeLawfulBasisReference])
+    ).toEqual([
+      ["legitimate_interest", "LIA-2026-04"],
+      [null, null]
+    ]);
 
     expect(consents.map((c) => [c.mode, c.purposes])).toEqual([
       ["notice", []],
@@ -1152,10 +1221,49 @@ suite("website_engagement HTTP surface (Issue #1153)", () => {
     expect(consents[0]!.consentAt).toBeNull();
 
     const second = (
-      await create({ code: "notice-site", consentMode: "notice" })
+      await create({
+        code: "notice-site",
+        consentMode: "notice",
+        noticeLawfulBasis: "public_task"
+      })
     ).body.data!;
 
-    expect(second.consentMode).toBe("notice");
+    expect(second).toMatchObject({
+      consentMode: "notice",
+      noticeLawfulBasis: "public_task",
+      noticeLawfulBasisReference: null
+    });
+
+    const created = (await admin()`
+      SELECT attributes FROM awcms_audit_events
+      WHERE action = 'website_engagement.source.create'
+      ORDER BY created_at DESC LIMIT 1
+    `) as { attributes: Record<string, unknown> }[];
+
+    expect(created[0]!.attributes).toMatchObject({
+      consentMode: "notice",
+      noticeLawfulBasis: "public_task"
+    });
+
+    // Back to asking for consent: the audit row says which basis ended.
+    expect(
+      (await patch({ consentMode: "consent", consentCopyVersion: "v3" })).body
+        .data
+    ).toMatchObject({
+      noticeLawfulBasis: null,
+      noticeLawfulBasisReference: null
+    });
+
+    const ended = (await admin()`
+      SELECT attributes FROM awcms_audit_events
+      WHERE action = 'website_engagement.source.update'
+      ORDER BY created_at DESC LIMIT 1
+    `) as { attributes: Record<string, unknown> }[];
+
+    expect(ended[0]!.attributes).toMatchObject({
+      noticeLawfulBasisFrom: "legitimate_interest",
+      noticeLawfulBasisTo: null
+    });
   });
 
   test("a missing key ring fails closed everywhere it would hash or decrypt", async () => {
