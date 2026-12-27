@@ -133,11 +133,16 @@ describe("sendEdgeCachePurge on the wire", () => {
   });
 
   test("the status says whether the key, the caller or Varnish is at fault (Issue #2248)", async () => {
-    // The job parks one row for the first, and stops for the other two.
+    // The job parks one row for the first, and stops for the others.
     for (const [status, kind] of [
       [400, "rejected"],
       [401, "auth"],
       [403, "auth"],
+      // Issue #2270: the VCL never answers these to a purge, so they say
+      // nothing about the key.
+      [404, "unexpected"],
+      [405, "unexpected"],
+      [429, "unexpected"],
       [500, "unavailable"],
       [503, "unavailable"]
     ] as const) {
@@ -213,5 +218,9 @@ describe("the VCL accepts what the client sends", () => {
     expect(vcl).toContain('synth(403, "Not allowed")');
     expect(vcl).toContain('synth(403, "Bad purge token")');
     expect(vcl).toContain('synth(400, "Bad purge key")');
+    // 400 is the only 4xx that may concern a key (Issue #2270).
+    expect(new Set(vcl.match(/synth\(4\d\d/g))).toEqual(
+      new Set(["synth(400", "synth(403"])
+    );
   });
 });
