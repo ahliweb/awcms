@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](16_backend_data_access_integration.md)
 
-<!-- i18n-source-hash: sha256:661000c223e68a4a2512a8ba27c273f4ed0cbac8df5a56a4d2d90dea12d8c1be -->
+<!-- i18n-source-hash: sha256:80f5b34daa85f36f65d91befb4053a04330dfc4afbecdd3a79d577253c803086 -->
 
 # Bagian 16 — Backend Data Access dan Integrasi Database
 
@@ -99,7 +99,15 @@ bukan nilai yang boleh menyamar sebagai hasil. Karena itu ada dua bentuk:
 
 - **`withTenant(...)` → `Promise<T | Response>`** untuk jalur request. Penolakan
   datang sebagai `503 DATABASE_BUSY` + `Retry-After` yang tinggal diteruskan
-  (`if (result instanceof Response) return result;`).
+  (`if (result instanceof Response) return result;`). Batas waktu statement,
+  kegagalan serialisasi, deadlock, atau batas waktu kunci (SQLSTATE `57014`,
+  `40001`, `40P01`, `55P03`) dijawab sama, dan tidak dihitung circuit breaker.
+  Untuk `57014`, `Retry-After` minimal sebesar batas waktu statement, dan tiap
+  kasus menulis satu log warning `database.request.rolled_back` berisi SQLSTATE
+  saja. Cookie atau efek lain yang tidak boleh bertahan bila transaksi
+  di-rollback diterapkan setelah `withTenant` kembali
+  (`lib/auth/after-commit.ts`), dan request yang sudah commit sebagian
+  pekerjaannya memakai `withTenantOrThrow` untuk sisanya.
 - **`withTenantOrThrow<T>(...)` → `Promise<T>`** untuk semua yang bukan handler
   HTTP — worker, job terjadwal, frontmatter SSR, resolver tenant, fixture test.
   Melempar `DatabaseBusyError` (membawa response `503` yang identik), yang

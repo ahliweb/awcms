@@ -12,6 +12,7 @@ import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../lib/security/request-body-limit";
+import { pacedResponse } from "../../../../lib/security/paced-response";
 import {
   enforcePublicFormCaptcha,
   PUBLIC_FORM_NAMES
@@ -98,6 +99,9 @@ const CONFIRMATION_COOLDOWN_SEC = parsePositiveIntSetting(
   "NEWSLETTER_CONFIRMATION_COOLDOWN_SEC"
 );
 
+/** See `lib/security/paced-response.ts`. The work takes a few milliseconds. */
+const ANSWER_STEP_MS = 500;
+
 /** One sentence, and it is true whatever happened. */
 const NEUTRAL_MESSAGE =
   "If that address can be subscribed, a confirmation email is on its way.";
@@ -175,10 +179,10 @@ export const POST: APIRoute = async ({ request, clientAddress, locals }) => {
 
   const sql = getDatabaseClient();
 
-  const { corsHeaders } = await withPublicNewsletterTenant(
-    sql,
-    request,
-    async (tx, tenant, decision) => {
+  // Paced, outside the transaction: the time to answer is the same whether a
+  // mail was queued or not.
+  const { corsHeaders } = await pacedResponse(ANSWER_STEP_MS, () =>
+    withPublicNewsletterTenant(sql, request, async (tx, tenant, decision) => {
       const outcome = await subscribe(
         tx,
         tenant.tenantId,
@@ -228,7 +232,7 @@ export const POST: APIRoute = async ({ request, clientAddress, locals }) => {
       );
 
       return null;
-    }
+    })
   );
 
   recordCounter("newsletter_subscribe_total", { outcome: "accepted" });

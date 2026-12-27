@@ -6,16 +6,19 @@
  * number and never the body (an OTP lives there).
  */
 import { log } from "../../../lib/logging/logger";
-import type {
-  WhatsappHealthResult,
-  WhatsappProvider,
-  WhatsappSendRequest,
-  WhatsappSendResult
+import {
+  RECIPIENT_NOT_SUPPORTED,
+  type WhatsappHealthResult,
+  type WhatsappProvider,
+  type WhatsappSendRequest,
+  type WhatsappSendResult
 } from "../domain/whatsapp-provider-contract";
 
 export function createLogWhatsappProvider(): WhatsappProvider {
   return {
     async send(request: WhatsappSendRequest): Promise<WhatsappSendResult> {
+      if (request.recipientKind === "user_id") return RECIPIENT_NOT_SUPPORTED;
+
       log("info", "whatsapp.log_provider.send", {
         to: request.toMasked,
         templateKey: request.templateKey,

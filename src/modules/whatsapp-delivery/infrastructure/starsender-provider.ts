@@ -36,11 +36,12 @@
 import { getProviderCircuitBreaker } from "../../../lib/database/circuit-breaker";
 import { recordProviderHttpStatusClass } from "../../../lib/observability/provider-http-class";
 import { WHATSAPP_CIRCUIT_BREAKER_KEY } from "../domain/whatsapp-config";
-import type {
-  WhatsappHealthResult,
-  WhatsappProvider,
-  WhatsappSendRequest,
-  WhatsappSendResult
+import {
+  RECIPIENT_NOT_SUPPORTED,
+  type WhatsappHealthResult,
+  type WhatsappProvider,
+  type WhatsappSendRequest,
+  type WhatsappSendResult
 } from "../domain/whatsapp-provider-contract";
 import {
   buildStarsenderRequestBody,
@@ -85,6 +86,8 @@ export function createStarsenderWhatsappProvider(
 
   return {
     async send(request: WhatsappSendRequest): Promise<WhatsappSendResult> {
+      if (request.recipientKind === "user_id") return RECIPIENT_NOT_SUPPORTED;
+
       const permit = breaker.tryAcquire(now());
 
       if (!permit) {
