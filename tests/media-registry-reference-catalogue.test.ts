@@ -97,6 +97,14 @@ describe("media registry reference catalogue (sql/870)", () => {
     ).toEqual([]);
   });
 
+  test("every exception still names a column the scan finds, so a stale one is removed", () => {
+    const found = mediaReferenceColumns();
+
+    expect(
+      Object.keys(NOT_A_REFERENCE).filter((key) => !found.has(key))
+    ).toEqual([]);
+  });
+
   test("the catalogue finds the known columns (a scan that finds nothing proves nothing)", () => {
     const keys = [...mediaReferenceColumns().keys()];
 

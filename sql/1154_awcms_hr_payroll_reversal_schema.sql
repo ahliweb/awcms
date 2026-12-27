@@ -32,7 +32,8 @@
 -- the reversal, calculates or approves it. Whoever paid the original does not approve
 -- it. Nobody takes a step of a reversal of their own pay. The person who approves a
 -- netting did not prepare or ask for the reversal, and does not write the line that
--- uses the approval.
+-- uses the approval. The person who asked for a reversal may finalize it (owner,
+-- 28 December 2026).
 --
 -- ## Locks
 --
@@ -60,8 +61,9 @@ ALTER TABLE awcms_hr_payroll_runs
   ADD COLUMN IF NOT EXISTS reversed_at timestamptz,
   ADD COLUMN IF NOT EXISTS reversed_by uuid;
 
--- No route could write a run before this migration, so no calculated run is without the
--- two new totals. If there is one, the constraint below refuses and the migration stops.
+-- No route could write a run before this migration, so there is no calculated run without
+-- the two new totals. If there is one, whatever its status is by now (also cancelled), the
+-- constraint below refuses it and the migration stops.
 ALTER TABLE awcms_hr_payroll_runs
   DROP CONSTRAINT awcms_hr_payroll_runs_kind_check,
   DROP CONSTRAINT awcms_hr_payroll_runs_status_check,
@@ -170,7 +172,8 @@ CREATE INDEX IF NOT EXISTS awcms_hr_payroll_runs_reversed_by_idx
 ALTER TABLE awcms_hr_payroll_run_lines
   ADD COLUMN IF NOT EXISTS reverses_line_id uuid,
   ADD COLUMN IF NOT EXISTS recovers_line_id uuid,
-  -- What is left of the claim after this line. Written by the trigger.
+  -- What was left of the claim when this line was written: a snapshot, written by the
+  -- trigger. `awcms_hr_payroll_claim_rest` says what is open now.
   ADD COLUMN IF NOT EXISTS recovery_remaining numeric(20,4);
 
 ALTER TABLE awcms_hr_payroll_run_lines

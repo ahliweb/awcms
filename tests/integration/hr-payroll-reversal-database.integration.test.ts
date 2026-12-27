@@ -68,7 +68,7 @@ async function readRun(id: string): Promise<Row> {
   return (
     (await getAdminSql()`
       SELECT status, kind, reverses_run_id, corrects_run_id, reverses_paid_by,
-             reversed_by, paid_by, gross_total::text AS gross,
+             reversed_by, created_by, finalized_by, paid_by, gross_total::text AS gross,
              recovery_total::text AS recovery, claim_total::text AS claims,
              net_total::text AS net
       FROM awcms_hr_payroll_runs WHERE id = ${id}`) as Row[]
@@ -386,6 +386,59 @@ suite("hr_payroll reversal and recovery (Issue #957, Amendment A1)", () => {
         }
       });
     }
+
+    for (const mode of ["strict", "relaxed"] as const) {
+      test(`${mode}: whoever asks for the reversal may finalize it (owner decision, 28 December 2026)`, async () => {
+        await setMode(TENANT, carol.userId, mode);
+        const original = await runOf(["1000"], "paid");
+        const reversal = await askReversal(dave.userId, original);
+        await writeReversal(alice.userId, reversal, original, {
+          [employee]: "-1000"
+        });
+        await advance(reversal, "approved");
+        await move(TENANT, dave.userId, reversal, finalize(1));
+
+        expect(await readRun(reversal)).toMatchObject({
+          status: "finalized",
+          created_by: dave.userId,
+          finalized_by: dave.userId
+        });
+        expect(await readRun(original)).toMatchObject({
+          status: "reversed",
+          reversed_by: dave.userId
+        });
+      });
+    }
+
+    test("a reversal finalized while its trigger is disabled leaves the original paid, and one step by hand repairs it", async () => {
+      const original = await runOf(["1000"], "paid");
+      const reversal = await askReversal(dave.userId, original);
+      await writeReversal(alice.userId, reversal, original, {
+        [employee]: "-1000"
+      });
+      await advance(reversal, "approved");
+
+      const admin = getAdminSql();
+      await admin`ALTER TABLE awcms_hr_payroll_runs
+        DISABLE TRIGGER awcms_hr_payroll_runs_reverse`;
+      try {
+        await move(TENANT, bob.userId, reversal, finalize(1));
+      } finally {
+        await admin`ALTER TABLE awcms_hr_payroll_runs
+          ENABLE TRIGGER awcms_hr_payroll_runs_reverse`;
+      }
+
+      expect((await readRun(original)).status).toBe("paid");
+      await approveNetting(bob.userId, await claimOf(reversal));
+
+      await move(TENANT, bob.userId, original, "status = 'reversed'");
+
+      expect(await readRun(original)).toMatchObject({
+        status: "reversed",
+        reversed_by: dave.userId
+      });
+      await replacement(original);
+    });
 
     test("the pairs hold by constraint when the triggers are off", async () => {
       const original = await runOf(["1000"], "paid");

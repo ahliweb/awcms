@@ -698,8 +698,9 @@ legal-ground field and a reference to its evidence.
   every line. For each employee who was paid it also holds one **claim**: a `recovery` line
   with the net amount they received, as a negative amount. Claims are shown as
   `claim_total` and are not part of the net total. A reversal moves no money, so it ends at
-  `finalized`, and that step turns the original into `reversed`. While a reversal is open
-  the original cannot be paid.
+  `finalized`, and that step turns the original into `reversed`. The person who asked for
+  it may take that step; somebody else calculates and somebody else approves (owner,
+  28 December 2026). While a reversal is open the original cannot be paid.
 - **The replacement** names the first original in `corrects_run_id`. It sets the claims of
   that chain off in full and is refused while it would still pay money the employee already
   has. This is no deduction from pay, so the limit does not count it. It has the kind of the
@@ -710,9 +711,20 @@ legal-ground field and a reference to its evidence.
   for or prepare the reversal, is not the employee, and does not write the netting line.
 - **The payment the limit is taken from** is counted as earnings less withholding, the
   smaller of the two readings. The limit holds for every run that is not a reversal, also
-  without a recovery.
+  without a recovery. Every `earning` line enlarges it, so #958 decides which earning codes
+  count as pay. A reimbursement does not.
+- **The set-off in a replacement needs no approval and is outside the limit.** The database
+  cannot tell whether the new earnings really belong to the pay of the original period. So
+  the lines of a replacement are derived from the period of the original and are never taken
+  as free input (acceptance criterion of #958 and #960).
 - A cancelled or reversed run gives its part of a claim back. A line that no longer shows
   the right rest must be replaced before the run is calculated or approved.
+- **`recovery_remaining` is a snapshot:** the rest at the moment the line was written. What is
+  open today is the answer of `awcms_hr_payroll_claim_rest`, and that is what a payslip
+  prints (#961).
+- **An `off_cycle` run can pay the same person for the same period again**, also while a
+  claim on them is open. The database refuses this for regular runs only; the route has to
+  warn (#960).
 - **Not covered:** closing a claim that is settled outside payroll, for example when the
   employee has left. The claim stays open. That belongs to #960.
 
@@ -735,6 +747,7 @@ Duties are separate permissions: **C**alculate (`runs.calculate`), **A**pprove
 | R × P (reverse and pay)                             | forbidden             | **forbidden** | SoD rule, `high`                                                                |
 | R × C (reverse and calculate the reversal run)      | forbidden             | **forbidden** | per-instance database CHECK (finding PS-02(a), Amendment A1)                    |
 | R × A (reverse and approve the reversal run)        | forbidden             | **forbidden** | per-instance database CHECK (finding PS-02(a), Amendment A1)                    |
+| R × F (reverse and finalize the reversal run)       | **allowed**           | **allowed**   | none; owner decision of 28 December 2026 (ADR-0136, third amendment)            |
 | Payee × (C, A, F, P, R) on a run that includes them | forbidden             | **forbidden** | per-instance trigger and handler check (finding PS-01, below)                   |
 | S × (C, A, F or P) (see below)                      | forbidden             | **forbidden** | SoD rule, `critical`, no exception                                              |
 
@@ -1750,7 +1763,10 @@ payroll must come back from the same point in time.
 
 **Do not disable the triggers of `awcms_hr_payroll_runs`.** A step taken while
 `awcms_hr_payroll_runs_log` is disabled has no event, and the run stays stuck: the next step
-is refused until the missing event is inserted by hand, exactly as the run records it.
+is refused until the missing event is inserted by hand, exactly as the run records it. A
+reversal that is finalized while `awcms_hr_payroll_runs_reverse` is disabled leaves its
+original `paid` (or `finalized`), although its claims can already be netted; set the original
+to `reversed` by hand at once, which the database accepts because the reversal is final.
 
 ## 15. Known limits and follow-ups
 

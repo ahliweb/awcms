@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:1c18ae041e74e401e674dd86516d1a976b8961adf6e29051651baa81fcaa3265 -->
+<!-- i18n-source-hash: sha256:202ba9bde3831959452c2ad75dcbcd1a9f6565a1348a452b43d77e1983e506cd -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -734,6 +734,8 @@ bidang dasar hukum dan rujukan buktinya.
   `recovery` sebesar jumlah bersih yang diterimanya, sebagai jumlah negatif. Klaim tampil
   sebagai `claim_total` dan bukan bagian dari total bersih. Pembalikan tidak memindahkan
   uang, jadi ia berakhir di `finalized`, dan langkah itu menjadikan run asli `reversed`.
+  Orang yang memintanya boleh mengambil langkah itu; penghitungan dan persetujuannya oleh
+  orang lain (pemilik, 28 Desember 2026).
   Selama pembalikan masih terbuka, run asli tidak dapat dibayar.
 - **Run pengganti** menyebut run asli pertama di `corrects_run_id`. Ia memperhitungkan klaim
   rantai itu sepenuhnya dan ditolak selama masih akan membayar uang yang sudah dipegang
@@ -745,9 +747,20 @@ bidang dasar hukum dan rujukan buktinya.
   meminta atau menyiapkan pembalikan, bukan pegawainya, dan tidak menulis baris nettingnya.
 - **Pembayaran yang menjadi dasar batas** dihitung sebagai penghasilan dikurangi pemotongan
   pajak, yang lebih kecil dari dua pembacaan. Batas berlaku untuk setiap run selain
-  pembalikan, juga tanpa pemulihan.
+  pembalikan, juga tanpa pemulihan. Setiap baris `earning` memperbesarnya, jadi #958
+  menentukan kode penghasilan mana yang dihitung sebagai upah. Penggantian biaya tidak.
+- **Perhitungan klaim di run pengganti tidak butuh persetujuan dan berada di luar batas.**
+  Database tidak dapat mengetahui apakah penghasilan barunya memang milik periode run asli.
+  Karena itu baris run pengganti diturunkan dari periode run asli dan tidak pernah diterima
+  sebagai isian bebas (kriteria penerimaan #958 dan #960).
 - Run yang dibatalkan atau dibalik mengembalikan bagiannya dari klaim. Baris yang sisanya
   tidak lagi benar harus diganti sebelum run dihitung atau disetujui.
+- **`recovery_remaining` adalah potret:** sisa pada saat baris itu ditulis. Yang masih terbuka
+  hari ini adalah jawaban `awcms_hr_payroll_claim_rest`, dan itulah yang dicetak slip gaji
+  (#961).
+- **Run `off_cycle` dapat membayar orang yang sama untuk periode yang sama lagi**, juga selama
+  masih ada klaim terbuka atasnya. Database menolaknya hanya untuk run reguler; route-nya harus
+  memberi peringatan (#960).
 - **Tidak tercakup:** menutup klaim yang diselesaikan di luar payroll, misalnya ketika
   pegawai sudah berhenti. Klaimnya tetap terbuka. Itu bagian #960.
 
@@ -770,6 +783,7 @@ Tugas adalah izin terpisah: **C** hitung (`runs.calculate`), **A** setujui
 | R × P (reverse dan bayar)                                | dilarang             | **dilarang** | aturan SoD, `high`                                                                      |
 | R × C (reverse dan hitung run pembalikan)                | dilarang             | **dilarang** | CHECK database per-instance (temuan PS-02(a), Amendemen A1)                             |
 | R × A (reverse dan setujui run pembalikan)               | dilarang             | **dilarang** | CHECK database per-instance (temuan PS-02(a), Amendemen A1)                             |
+| R × F (reverse dan finalisasi run pembalikan)            | **boleh**            | **boleh**    | tidak ada; keputusan pemilik 28 Desember 2026 (ADR-0136, amandemen ketiga)              |
 | Penerima bayar × (C, A, F, P, R) pada run yang memuatnya | dilarang             | **dilarang** | trigger dan pemeriksaan handler per-instance (temuan PS-01, di bawah)                   |
 | S × (C, A, F, atau P) (lihat di bawah)                   | dilarang             | **dilarang** | aturan SoD, `critical`, tanpa pengecualian                                              |
 
@@ -1818,6 +1832,9 @@ harus kembali dari titik waktu yang sama.
 **Jangan menonaktifkan trigger pada `awcms_hr_payroll_runs`.** Langkah yang diambil saat
 `awcms_hr_payroll_runs_log` nonaktif tidak punya event, dan run itu macet: langkah berikutnya
 ditolak sampai event yang hilang disisipkan dengan tangan, persis seperti yang dicatat run.
+Pembalikan yang difinalisasi selama `awcms_hr_payroll_runs_reverse` nonaktif membiarkan run
+aslinya tetap `paid` (atau `finalized`), padahal klaimnya sudah dapat dinetto; ubah run asli menjadi `reversed` dengan
+tangan saat itu juga, yang diterima database karena pembalikannya sudah final.
 
 ## 15. Batas yang diketahui dan tindak lanjut
 
