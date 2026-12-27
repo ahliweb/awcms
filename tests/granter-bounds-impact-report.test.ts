@@ -227,7 +227,7 @@ describe("granter-bounds impact report: formatting and arguments", () => {
       }).find((entry) => entry.includes("liveConfinements"));
 
     expect(line(1)).toBe(
-      "  liveConfinements: people=3 withOne=2 canEndLast=1 (informational: under enforce only people who are not confined end a last one)"
+      "  liveConfinements: people=3 withOne=2 canEndLast=1 (informational: under enforce only an owner, or somebody who is not confined, ends a last one)"
     );
     expect(line(0)).toContain("NOBODY can end a last one under enforce");
     expect(line(1)).not.toContain("NOBODY");

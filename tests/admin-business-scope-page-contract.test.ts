@@ -304,7 +304,7 @@ describe("the revoke panel explains a refusal of the last confinement (Issue #21
     const route = await readFile(ROUTES[1]!, "utf8");
     const id = await readFile("locales/id.po", "utf8");
     const message =
-      "This is the last scope assignment that limits this person. Only someone who is not limited to a scope can end it.";
+      "This is the last scope assignment that limits this person. Only an owner, or someone who is not limited to a scope, can end it.";
     const button = page.slice(
       page.indexOf(
         "/api/v1/identity/business-scope/assignments/${assignment.id}/revoke`"

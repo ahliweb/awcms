@@ -511,6 +511,10 @@ suite("the granter-bounds impact report (ADR-0191 step 4)", () => {
     await confine(HOLDER);
     expect(await counted()).toEqual({ people: 1, withOne: 0, canEndLast: 1 });
 
+    // The owner may, confined or not.
+    await confine(OWNER);
+    expect(await counted()).toEqual({ people: 2, withOne: 1, canEndLast: 1 });
+
     // A person who cannot sign in cannot end one either.
     await admin`
       UPDATE awcms_tenant_users SET status = 'inactive' WHERE id = ${OWNER}
@@ -519,8 +523,8 @@ suite("the granter-bounds impact report (ADR-0191 step 4)", () => {
     const result = await report(TENANT);
 
     expect(result.liveConfinements).toEqual({
-      people: 1,
-      withOne: 0,
+      people: 2,
+      withOne: 1,
       canEndLast: 0
     });
     expect(result.verdict).toEqual({ ready: true, reasons: [] });

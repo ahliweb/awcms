@@ -284,11 +284,21 @@ suite("the bound on ending a business-scope assignment (Issue #2176)", () => {
       expect(await outcome(REVOKER, first)).toBe("ok");
     });
 
-    test("holding the owner role is no exception", async () => {
+    test("a holder of the tenant-wide owner role is free, for their own and for another person's", async () => {
       const own = await confine(OWNER);
 
-      expect(await outcome(OWNER, own)).toBe("last_confinement");
-      expect(await outcome(FREE, own)).toBe("ok");
+      expect(await outcome(OWNER, await confine(TARGET))).toBe("ok");
+      expect(await outcome(OWNER, own)).toBe("ok");
+      expect(await boundAudits()).toEqual([]);
+    });
+
+    test("the owner role held only at a scope is no exception", async () => {
+      await seedUser(SCOPED, "scoped");
+      await seedGrant(SCOPED, ROLE_REVOKER);
+      await seedGrant(SCOPED, ROLE_OWNER, A);
+      expect(await outcome(SCOPED, await confine(SCOPED))).toBe(
+        "last_confinement"
+      );
     });
 
     test("one that has not started counts, for the person who revokes and for the person who is left", async () => {
