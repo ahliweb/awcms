@@ -43,7 +43,10 @@ import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { parseChannelCallbackToken } from "../../src/modules/_shared/channel-webhook-token";
 import { createChannelAccountPortAdapter } from "../../src/modules/channel-accounts/application/channel-account-port-adapter";
 import { createChannelSenderCredentialAdapter } from "../../src/modules/channel-accounts/application/channel-sender-credential-adapter";
-import { createKeyRingSecretStore } from "../../src/modules/channel-accounts/application/secret-store";
+import {
+  createKeyRingSecretStore,
+  createWebhookSecretStore
+} from "../../src/modules/channel-accounts/application/secret-store";
 import {
   createChannelWebhookVerifierAdapter,
   createMetaWebhookSubscription
@@ -85,6 +88,7 @@ const secretRing = resolveChannelSecretsRing({
 if (!secretRing.ok) throw new Error(secretRing.reason);
 
 const store = createKeyRingSecretStore(() => secretRing);
+const webhookStore = createWebhookSecretStore(() => secretRing);
 const ENV = {
   WHATSAPP_ENABLED: "true",
   WHATSAPP_PROVIDER: "log",
@@ -104,7 +108,10 @@ const credentials = createChannelSenderCredentialAdapter({
   store,
   env: CA_ENV
 });
-const verifier = createChannelWebhookVerifierAdapter({ store, env: CA_ENV });
+const verifier = createChannelWebhookVerifierAdapter({
+  store: webhookStore,
+  env: CA_ENV
+});
 
 registerWhatsappTemplate({
   key: "it1143.reminder",
