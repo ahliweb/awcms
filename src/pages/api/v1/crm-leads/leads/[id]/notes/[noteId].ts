@@ -1,7 +1,9 @@
 import { fail } from "../../../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../../../modules/_shared/tenant-route";
-import { LEGAL_HOLD_ACTIVE_CODE } from "../../../../../../../lib/retention/manual-purge-legal-hold";
-import { legalHoldGuardPortAdapter } from "../../../../../../../modules/data-lifecycle/application/legal-hold-guard-port-adapter";
+import {
+  LEGAL_HOLD_ACTIVE_CODE,
+  legalHoldGuardPortAdapter
+} from "../../../../../../../lib/retention/manual-erasure-legal-hold";
 import { eraseLeadNote } from "../../../../../../../modules/crm-leads/application/lead-notes";
 import {
   leadScopeActorFor,
