@@ -20,6 +20,7 @@ const before: SourceEditSnapshot = {
   name: "Main",
   status: "active",
   consentCopyVersion: "v1",
+  consentMode: "consent",
   challengeMode: "turnstile",
   acceptedKinds: ["contact", "lead"],
   domainIds: ["b", "a"]
@@ -27,6 +28,7 @@ const before: SourceEditSnapshot = {
 const same = {
   name: "Main",
   consentCopyVersion: "v1",
+  consentMode: "consent" as const,
   challengeMode: "turnstile" as const,
   acceptedKinds: ["lead", "contact"] as ("contact" | "lead")[],
   domainIds: ["a", "b"]
@@ -38,6 +40,7 @@ describe("request bodies", () => {
       code: " main ",
       name: " Main ",
       consentCopyVersion: " v1 ",
+      consentMode: "notice",
       challengeMode: "turnstile",
       acceptedKinds: ["lead", "contact"],
       domainIds: ["b", "a"]
@@ -48,10 +51,12 @@ describe("request bodies", () => {
       "challengeMode",
       "code",
       "consentCopyVersion",
+      "consentMode",
       "domainIds",
       "name"
     ]);
     expect(body.code).toBe("main");
+    expect(body.consentMode).toBe("notice");
     expect(body.acceptedKinds).toEqual(["contact", "lead"]);
     expect(body.domainIds).toEqual(["a", "b"]);
   });
@@ -66,6 +71,9 @@ describe("request bodies", () => {
     });
     expect(buildUpdateBody(before, { ...same, challengeMode: "none" })).toEqual(
       { challengeMode: "none" }
+    );
+    expect(buildUpdateBody(before, { ...same, consentMode: "notice" })).toEqual(
+      { consentMode: "notice" }
     );
     // The code is not editable: it never appears in an update.
     expect(Object.keys(buildUpdateBody(before, same))).not.toContain("code");

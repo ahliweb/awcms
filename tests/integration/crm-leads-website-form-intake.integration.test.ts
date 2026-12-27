@@ -138,7 +138,13 @@ type Kind = "lead" | "contact" | "interaction";
 
 async function submission(
   kind: Kind = "lead",
-  options: { source?: string; withdrawn?: boolean; seed?: boolean } = {}
+  options: {
+    source?: string;
+    withdrawn?: boolean;
+    seed?: boolean;
+    /** Purposes of a submission that saw a notice (#2379); left out: a consent. */
+    notice?: string[];
+  } = {}
 ): Promise<string> {
   const id = crypto.randomUUID();
 
@@ -160,11 +166,15 @@ async function submission(
       INSERT INTO awcms_engagement_submissions
         (id, tenant_id, source_id, event_id, kind, privacy_class, occurred_at,
          origin_host, origin_via, challenge_outcome, contact_encrypted, email_hash,
-         consent_purposes, consent_copy_version, consent_at,
+         consent_mode, consent_purposes, consent_copy_version, consent_at,
          utm_source, utm_medium, utm_campaign, landing_path, referrer_host)
       VALUES (${id}, ${TENANT}, ${source}, ${event}, ${kind}, 'personal', now(),
               'example.test', 'origin', 'not_required', 'enc',
-              ${`h1:${"a".repeat(64)}`}, ARRAY['respond_to_inquiry'], 'v1', now(),
+              ${`h1:${"a".repeat(64)}`},
+              ${options.notice ? "notice" : "consent"},
+              ${admin().array(options.notice ?? ["respond_to_inquiry"], "text")},
+              'v1',
+              ${options.notice?.length === 0 ? null : new Date()},
               'newsletter', 'email', 'spring', '/promo', 'search.example.test')
     `;
   }
@@ -225,6 +235,7 @@ function payloadFor(
       originVia: "origin",
       challenge: "not_required",
       consent: {
+        mode: "consent",
         purposes: ["respond_to_inquiry"],
         copyVersion: "v1",
         pagePath: "/contact",
@@ -593,6 +604,7 @@ suite("crm_leads website-form intake (Issue #1674, sql/720)", () => {
       name: string;
       rule: Parameters<typeof setRule>[0];
       kinds: Kind[];
+      notice?: string[];
     }[] = [
       { name: "none", rule: null, kinds: ["lead", "contact"] },
       {
@@ -614,6 +626,23 @@ suite("crm_leads website-form intake (Issue #1674, sql/720)", () => {
         name: "other source",
         rule: { enabled: true, source: OTHER_SOURCE },
         kinds: ["lead"]
+      },
+      {
+        name: "consent, asked",
+        rule: { enabled: true, basis: "consent" },
+        kinds: ["lead"]
+      },
+      {
+        name: "consent, notice",
+        rule: { enabled: true, basis: "consent" },
+        kinds: ["lead"],
+        notice: []
+      },
+      {
+        name: "other basis, notice",
+        rule: { enabled: true },
+        kinds: ["lead"],
+        notice: []
       }
     ];
 
@@ -636,7 +665,7 @@ suite("crm_leads website-form intake (Issue #1674, sql/720)", () => {
         : null;
 
       for (const kind of state.kinds) {
-        const id = await submission(kind);
+        const id = await submission(kind, { notice: state.notice });
         const before = (await leads()).length;
         const planned = planWebsiteFormLead(
           {
@@ -646,7 +675,10 @@ suite("crm_leads website-form intake (Issue #1674, sql/720)", () => {
             payload: payloadFor(id, kind)
           },
           rule,
-          { tenantId: TENANT }
+          {
+            tenantId: TENANT,
+            consentMode: state.notice ? "notice" : "consent"
+          }
         );
 
         expect((await emit(id, kind)).status).toBe("delivered");
@@ -654,6 +686,63 @@ suite("crm_leads website-form intake (Issue #1674, sql/720)", () => {
           planned.outcome === "create" ? 1 : 0
         );
       }
+    }
+  });
+
+  test("a lead from a notice carries no consent, and a rule that states consent makes none (#2379)", async () => {
+    // The rule states consent, but the website asked for nothing.
+    await setRule({ enabled: true, basis: "consent" });
+
+    for (const notice of [[], ["marketing_follow_up"]]) {
+      expect(
+        (await emit(await submission("lead", { notice }), "lead")).status
+      ).toBe("delivered");
+    }
+
+    expect(await leads()).toHaveLength(0);
+
+    // The same rule still takes a submission that was a consent.
+    expect((await emit(await submission("lead"), "lead")).status).toBe(
+      "delivered"
+    );
+    expect(await leads()).toHaveLength(1);
+
+    // A rule with another basis takes the notice, and files that basis.
+    await setRule({ enabled: true, basis: "contract_steps" });
+
+    const purposes: Record<string, string[]> = {};
+
+    for (const notice of [[], ["marketing_follow_up"]]) {
+      const id = await submission("lead", { notice });
+
+      purposes[id] = notice;
+      expect((await emit(id, "lead")).status).toBe("delivered");
+    }
+
+    for (const [id, notice] of Object.entries(purposes)) {
+      const rows = (await admin()`
+        SELECT t.legal_basis, s.consent_mode, s.consent_purposes,
+               e.payload::text AS event
+        FROM awcms_crm_lead_source_touches t
+        JOIN awcms_engagement_submissions s ON s.id::text = t.external_event_id
+        JOIN awcms_domain_events e
+          ON e.aggregate_id = t.lead_id::text
+         AND e.event_type = 'awcms.crm_leads.lead.created'
+        WHERE t.external_event_id = ${id}
+      `) as {
+        legal_basis: string;
+        consent_mode: string;
+        consent_purposes: string[];
+        event: string;
+      }[];
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        legal_basis: "contract_steps",
+        consent_mode: "notice",
+        consent_purposes: notice
+      });
+      expect(rows[0]!.event).not.toContain("consent");
     }
   });
 

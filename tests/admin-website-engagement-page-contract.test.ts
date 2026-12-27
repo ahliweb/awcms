@@ -247,6 +247,16 @@ describe("the actions", () => {
     expect(script).toContain("confirmAction(");
   });
 
+  test("the source form can say that a website shows a notice, and both screens tell the two apart (#2379)", () => {
+    const script = sources.slice(sources.indexOf("<script>"));
+
+    expect(sources).toContain('name="consentMode"');
+    expect(sources).toContain("data-consent-mode={source.consentMode}");
+    expect(script).toContain('"website-engagement-source-consent-mode"');
+    expect(detail).toContain("consentModeLabel(t, submission.consent.mode)");
+    expect(detail).toContain('t("None: the website showed a notice")');
+  });
+
   test("create, edit, pause and rotate drive the existing endpoints, behind sources.manage (#1477)", () => {
     const script = sources.slice(sources.indexOf("<script>"));
     const base = "src/pages/api/v1/website-engagement/sources";

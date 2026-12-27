@@ -729,6 +729,224 @@ suite("website_engagement against PostgreSQL (Issue #1153)", () => {
       ]);
     });
 
+    describe("a source that shows a notice instead of asking (#2379)", () => {
+      async function stored() {
+        return (await getAdminSql()`
+          SELECT id, consent_mode, consent_purposes, consent_copy_version,
+                 consent_page_path, consent_at IS NOT NULL AS has_consent_at
+          FROM awcms_engagement_submissions ORDER BY event_id
+        `) as Record<string, unknown>[];
+      }
+
+      function noticeSource(code = "notice-site") {
+        return newSource(T1, U1, code, [fx.domainIds.shop!], {
+          consentMode: "notice"
+        });
+      }
+
+      test("it takes a contact with a notice version and no purpose, and the record and the event say that nobody consented", async () => {
+        const source = await noticeSource();
+        const result = await submit(
+          body(source.token, {
+            consent: { copyVersion: "v1", pagePath: "/kontak" }
+          })
+        );
+
+        expect(result.status).toBe(200);
+
+        const rows = await stored();
+
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({
+          consent_mode: "notice",
+          consent_purposes: [],
+          consent_copy_version: "v1",
+          consent_page_path: "/kontak",
+          has_consent_at: false
+        });
+
+        const published = await events(
+          T1,
+          "awcms.website_engagement.submission.received"
+        );
+
+        expect(published).toHaveLength(1);
+        expect(published[0]!.payload.consent).toEqual({
+          mode: "notice",
+          purposes: [],
+          copyVersion: "v1",
+          pagePath: "/kontak",
+          consentAt: null
+        });
+      });
+
+      test("a missing or a stale notice version is refused and nothing is stored", async () => {
+        const source = await noticeSource();
+
+        for (const consent of [
+          undefined,
+          {},
+          { purposes: ["marketing_follow_up"] },
+          { copyVersion: "v0" }
+        ]) {
+          const refused = await submit(body(source.token, { consent }));
+
+          expect(refused.status).toBe(409);
+          expect(refused.json?.error.code).toBe("CONSENT_COPY_MISMATCH");
+        }
+
+        expect(await stored()).toHaveLength(0);
+        expect(await events(T1)).toHaveLength(0);
+      });
+
+      test("marketing follow-up is stored only when it was ticked, and a form that still sends the inquiry purpose is not recorded as a consent to it", async () => {
+        const source = await noticeSource();
+
+        for (const purposes of [
+          ["marketing_follow_up"],
+          ["respond_to_inquiry"],
+          ["respond_to_inquiry", "marketing_follow_up"]
+        ]) {
+          expect(
+            (
+              await submit(
+                body(source.token, { consent: { purposes, copyVersion: "v1" } })
+              )
+            ).status
+          ).toBe(200);
+        }
+
+        expect(
+          (await stored()).map((row) => [
+            row.consent_purposes,
+            row.has_consent_at
+          ])
+        ).toEqual([
+          [["marketing_follow_up"], true],
+          [[], false],
+          [["marketing_follow_up"], true]
+        ]);
+      });
+
+      test("a source without the setting still asks for consent, and a later change of the setting leaves older records as they were", async () => {
+        const source = await newSource(T1, U1, "asks", [fx.domainIds.shop!]);
+        const noPurpose = () =>
+          submit(body(source.token, { consent: { copyVersion: "v1" } }));
+
+        const refused = await noPurpose();
+
+        expect(refused.status).toBe(422);
+        expect(refused.json?.error.code).toBe("CONSENT_REQUIRED");
+        expect((await submit(body(source.token))).status).toBe(200);
+
+        await inTenant(T1, (tx) =>
+          updateSource(tx, T1, U1, source.id, { consentMode: "notice" })
+        );
+
+        expect((await noPurpose()).status).toBe(200);
+        expect(
+          (await stored()).map((row) => [
+            row.consent_mode,
+            row.consent_purposes
+          ])
+        ).toEqual([
+          ["consent", ["respond_to_inquiry"]],
+          ["notice", []]
+        ]);
+      });
+
+      test("the database refuses a notice record that claims the inquiry consent, one without a version, and a contact with neither", async () => {
+        const source = await noticeSource();
+
+        expect(
+          (
+            await submit(
+              body(source.token, {
+                consent: {
+                  purposes: ["marketing_follow_up"],
+                  copyVersion: "v1"
+                }
+              })
+            )
+          ).status
+        ).toBe(200);
+
+        const admin = getAdminSql();
+        const insert = (
+          mode: string | null,
+          purposes: string[],
+          version: string | null,
+          consentAt: boolean,
+          kind = "contact"
+        ) => admin`
+          INSERT INTO awcms_engagement_submissions
+            (tenant_id, source_id, event_id, kind, interaction_type,
+             privacy_class, occurred_at, contact_encrypted, email_hash,
+             consent_mode, consent_purposes, consent_copy_version, consent_at,
+             origin_host, origin_via, challenge_outcome)
+          VALUES (${T1}, ${source.id}, ${`raw-${(eventCounter += 1)}-shape`},
+                  ${kind}, ${kind === "interaction" ? "cta_click" : null},
+                  ${kind === "interaction" ? "anonymous" : "personal"}, now(),
+                  ${kind === "interaction" ? null : "enc"},
+                  ${kind === "interaction" ? null : `h1:${"a".repeat(64)}`},
+                  ${mode}, ${admin.array(purposes, "text")}, ${version},
+                  ${consentAt ? new Date() : null},
+                  'shop.example', 'origin', 'not_required')
+        `;
+
+        for (const [label, attempt] of [
+          [
+            "a notice that claims the inquiry consent",
+            () => insert("notice", ["respond_to_inquiry"], "v1", true)
+          ],
+          [
+            "a notice without a version",
+            () => insert("notice", [], null, false)
+          ],
+          [
+            "a notice with a time of consent and no purpose",
+            () => insert("notice", [], "v1", true)
+          ],
+          [
+            "a notice with a purpose and no time",
+            () => insert("notice", ["marketing_follow_up"], "v1", false)
+          ],
+          [
+            "a consent without the inquiry purpose",
+            () => insert("consent", [], "v1", true)
+          ],
+          [
+            "no mode and no inquiry purpose",
+            () => insert(null, [], "v1", false)
+          ],
+          ["an unknown mode", () => insert("implied", [], "v1", false)],
+          [
+            "an interaction with a mode",
+            () => insert("notice", [], null, false, "interaction")
+          ]
+        ] as const) {
+          const error = await assertRejected(attempt(), label);
+
+          expect(String(error.message), label).toContain("check constraint");
+        }
+
+        // The control: the same INSERT is accepted when the record is honest.
+        await insert("notice", [], "v1", false);
+        await insert(null, ["respond_to_inquiry"], "v1", true);
+
+        const id = (await stored())[0]!.id as string;
+
+        for (const change of [
+          admin`UPDATE awcms_engagement_submissions SET consent_mode = 'consent' WHERE id = ${id}`,
+          admin`UPDATE awcms_engagement_submissions SET consent_mode = NULL WHERE id = ${id}`
+        ]) {
+          const error = await assertRejected(change, "rewriting the mode");
+
+          expect(String(error.message)).toContain("evidence");
+        }
+      });
+    });
+
     test("an interaction is stored anonymous: no contact details, no consent, and the event says so", async () => {
       const result = await submit({
         sourceToken: fx.tokens.a!,

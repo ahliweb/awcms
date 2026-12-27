@@ -951,6 +951,78 @@ suite("website_engagement HTTP surface (Issue #1153)", () => {
     });
   });
 
+  test("a source asks for consent unless it is told to show a notice; the change is audited and a reader sees which one a submission had (#2379)", async () => {
+    if (!handlerReady) return;
+
+    const source = (await create()).body.data!;
+
+    expect(source.consentMode).toBe("consent");
+
+    const patch = (body: Record<string, unknown>) =>
+      call(updateSource, {
+        method: "PATCH",
+        path: `${BASE}/sources/${source.id}`,
+        params: { id: source.id },
+        idempotencyKey: null,
+        body
+      });
+
+    for (const value of ["implied", "", null, true, ["notice"]]) {
+      expect((await patch({ consentMode: value })).status).toBe(400);
+      expect((await create({ code: "bad", consentMode: value })).status).toBe(
+        400
+      );
+    }
+
+    expect((await publicPost(source.token)).status).toBe(200);
+
+    const changed = await patch({ consentMode: "notice" });
+
+    expect(changed.status).toBe(200);
+    expect(changed.body.data.consentMode).toBe("notice");
+
+    // Another change leaves the mode alone.
+    expect((await patch({ name: "Renamed" })).body.data.consentMode).toBe(
+      "notice"
+    );
+    expect(
+      (await publicPost(source.token, { consent: { copyVersion: "v1" } }))
+        .status
+    ).toBe(200);
+
+    const audit = (await admin()`
+      SELECT severity, attributes FROM awcms_audit_events
+      WHERE action = 'website_engagement.source.update'
+      ORDER BY created_at LIMIT 1
+    `) as { severity: string; attributes: Record<string, unknown> }[];
+
+    expect(audit[0]!.severity).toBe("warning");
+    expect(audit[0]!.attributes).toMatchObject({
+      fields: ["consentMode"],
+      consentModeFrom: "consent",
+      consentModeTo: "notice"
+    });
+
+    const listed = await call(listSubmissions, { path: `${BASE}/submissions` });
+    const consents = (
+      listed.body.data.items as {
+        consent: { mode: string; purposes: string[]; consentAt: string | null };
+      }[]
+    ).map((item) => item.consent);
+
+    expect(consents.map((c) => [c.mode, c.purposes])).toEqual([
+      ["notice", []],
+      ["consent", ["respond_to_inquiry"]]
+    ]);
+    expect(consents[0]!.consentAt).toBeNull();
+
+    const second = (
+      await create({ code: "notice-site", consentMode: "notice" })
+    ).body.data!;
+
+    expect(second.consentMode).toBe("notice");
+  });
+
   test("a missing key ring fails closed everywhere it would hash or decrypt", async () => {
     if (!handlerReady) return;
 
