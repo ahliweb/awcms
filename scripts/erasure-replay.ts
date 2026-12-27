@@ -35,7 +35,8 @@ import {
 import {
   OPEN_OUTCOMES,
   REPLAY_OUTCOMES,
-  replayErasures
+  replayErasures,
+  serverStartEpoch
 } from "../src/lib/retention/erasure-replay";
 import { relist } from "./lib/erasure-ledger-relist";
 
@@ -217,10 +218,9 @@ async function connect(apply: boolean) {
 
   const sql = getDatabaseClient();
   const [role] = (await sql`
-    SELECT rolsuper OR rolbypassrls AS unconfined, current_database() AS name,
-           extract(epoch from pg_postmaster_start_time())::text AS started
+    SELECT rolsuper OR rolbypassrls AS unconfined, current_database() AS name
     FROM pg_roles WHERE rolname = current_user
-  `) as { unconfined: boolean; name: string; started: string }[];
+  `) as { unconfined: boolean; name: string }[];
 
   // The erasers rely on row-level security to stay inside one tenant.
   if (role!.unconfined) {
@@ -238,14 +238,13 @@ async function connect(apply: boolean) {
   const ownerSql = new Bun.SQL(ownerUrl, { max: 1 });
   const [owner] = (await ownerSql`
     SELECT current_database() AS name,
-           extract(epoch from pg_postmaster_start_time())::text AS started,
            has_table_privilege('awcms_executed_erasures', 'INSERT') AS writes
-  `) as { name: string; started: string; writes: boolean }[];
+  `) as { name: string; writes: boolean }[];
 
   // The start time tells two clusters with a database of one name apart.
   if (
     owner!.name !== role!.name ||
-    owner!.started !== role!.started ||
+    (await serverStartEpoch(ownerSql)) !== (await serverStartEpoch(sql)) ||
     !owner!.writes
   ) {
     throw new Refusal(

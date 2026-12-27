@@ -482,3 +482,16 @@ export async function replayErasures(
 
   return report;
 }
+
+/**
+ * When the server of a connection started, in seconds since 1970. Tells two
+ * clusters with a database of one name apart. An epoch, not the text of the
+ * timestamp: that depends on the time zone of the session.
+ */
+export async function serverStartEpoch(sql: Bun.SQL): Promise<string> {
+  const [row] = (await sql`
+    SELECT extract(epoch from pg_postmaster_start_time())::text AS started
+  `) as { started: string }[];
+
+  return row!.started;
+}
