@@ -92,7 +92,9 @@ use bearer token/session. They authenticate via HMAC headers
 `X-AWCMS-Signature-Version`) with a single deployment-wide secret from the
 environment (`AWCMS_SYNC_HMAC_SECRET`), verified with a timing-safe compare
 against a max skew (`AWCMS_SYNC_MAX_SKEW_SEC`, default 300s, at most 600s) for anti-replay.
-`X-AWCMS-Tenant-ID` is required for tenant isolation.
+`X-AWCMS-Tenant-ID` is required for tenant isolation. A key per node is decided in
+[ADR-0200](../../../docs/adr/0200-each-sync-node-signs-with-its-own-key-and-the-shared-secret-ends-on-a-date-the-operator-sets.md)
+and not built yet.
 
 ### Signature versions (security advisory GHSA-c972-3q5p-g3h4)
 
