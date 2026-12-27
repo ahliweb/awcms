@@ -325,6 +325,15 @@ suite("the age purge spares rows that still count (#2434)", () => {
       `;
       await run(true);
       expect(await left("awcms_newsletter_subscribers", rows)).toHaveLength(4);
+      // Counted alone: the delete policy would hide a job that selects too much.
+      expect(
+        await getAdminSql()`
+          SELECT purgeable_count FROM awcms_data_lifecycle_runs
+          WHERE tenant_id = ${TENANT}
+            AND descriptor_key = 'newsletter.subscribers'
+          ORDER BY created_at DESC LIMIT 1
+        `
+      ).toEqual([{ purgeable_count: 1 }]);
       await run();
       expect(await left("awcms_newsletter_subscribers", rows)).toEqual(stays);
 

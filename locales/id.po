@@ -4717,6 +4717,33 @@ msgstr "Pratinjau"
 msgid "Newsletter"
 msgstr "Newsletter"
 
+msgid "Remove {email} for good? The address is deleted. A code made from it stays, so that the address remains suppressed. The address cannot be read from the code."
+msgstr "Hapus {email} untuk selamanya? Alamatnya dihapus. Sebuah kode yang dibuat dari alamat itu tetap disimpan, supaya alamat ini tetap ditahan. Alamatnya tidak bisa dibaca dari kode itu."
+
+msgid "Remove {email} from the list for good? The record of when this person agreed or left is deleted too. The address can sign up again."
+msgstr "Hapus {email} dari daftar untuk selamanya? Catatan kapan orang ini setuju atau berhenti juga dihapus. Alamat ini bisa mendaftar lagi."
+
+msgid "Nothing was removed: a legal hold applies to the subscriber list. Release the hold first."
+msgstr "Tidak ada yang dihapus: penahanan hukum berlaku untuk daftar pelanggan. Lepaskan penahanannya dulu."
+
+msgid "Nothing was removed: a suppressed address can only be removed when EMAIL_RECIPIENT_HASH_KEYS is set on the server."
+msgstr "Tidak ada yang dihapus: alamat yang ditahan hanya bisa dihapus bila EMAIL_RECIPIENT_HASH_KEYS diatur di server."
+
+msgid "This address was removed already. Load the page again."
+msgstr "Alamat ini sudah dihapus. Muat ulang halamannya."
+
+msgid "The address could not be removed. Please try again."
+msgstr "Alamat tidak dapat dihapus. Silakan coba lagi."
+
+msgid "The address was removed."
+msgstr "Alamat sudah dihapus."
+
+msgid "Removed address"
+msgstr "Alamat yang dihapus"
+
+msgid "An address that left is deleted by the retention job one year after that day."
+msgstr "Alamat yang berhenti berlangganan dihapus oleh job retensi satu tahun setelah hari itu."
+
 msgid "Subscribers"
 msgstr "Pelanggan"
 

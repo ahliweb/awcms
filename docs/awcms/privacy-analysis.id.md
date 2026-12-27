@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](privacy-analysis.md)
 
-<!-- i18n-source-hash: sha256:52ae1097982b0266b2ca8b1d12471396b9424c300c01a99ebfa732e98ac97fa0 -->
+<!-- i18n-source-hash: sha256:800fd56477fe2ec8667264dca1715d915edc978c8aacf88fd56d119e8c034ad1 -->
 
 # Analisis privasi (langkah 3 alur pengembangan)
 
@@ -171,6 +171,10 @@ pengendali data yang terpisah, dan FORCE RLS memodelkan hal yang benar.
   pemberitahuan yang dikirim sebelum atau sesudahnya. Diputuskan pemilik pada 27 Desember
   2026; teks hukumnya tidak memberi pengecualian untuk keduanya, jadi risiko ini tetap ada
   ([CRM-4](legal-basis-and-retention.id.md#crm-4-kewajiban-yang-sama-untuk-penghapusan-otomatis-lain)).
+- **Alamat buletin yang berhenti.** Disimpan satu tahun setelah hari orangnya berhenti,
+  karena catatan itu menjawab keluhan di kemudian hari. Diputuskan pemilik pada
+  27 Desember 2026. Pemberitahuan privasi yang tetap menyebut masa simpannya
+  ([Alamat newsletter](data-lifecycle.id.md#alamat-newsletter-masa-simpan-dan-penghapusan-issue-2449)).
 - **Profil penagihan.** Disimpan sampai 5 tahun setelah hubungannya berakhir (pemilik, 27
   Desember 2026; belum dibangun).
 - **Dokumen kebijakan retensi.** Mulai 16 Januari 2027 pengendali membutuhkannya (PP 33/2026

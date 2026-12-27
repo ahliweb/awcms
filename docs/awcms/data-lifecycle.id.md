@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:292a10262f479015e4dcf50e1aebfcae287bc1fad6f11f061be7e0bcc2d4c81e -->
+<!-- i18n-source-hash: sha256:a7b6ab7256c2f4c92a8b07a0a5f6e1b5096780124dc61266c807f3c2b77041f9 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -441,15 +441,47 @@ sudah tidak ada.
 
 ### Baris yang tetap tersimpan tanpa akhir (Issue #2434)
 
-- **Alamat newsletter yang sudah berhenti.** Umur hanya menghapus permintaan yang
-  tidak pernah dikonfirmasi. Alamat `unsubscribed` atau `suppressed` belum punya
-  masa simpan, dan belum ada layar, endpoint, atau job yang menghapusnya. Sampai itu
-  ada, alamatnya tetap tersimpan.
+- **Alamat newsletter yang ditahan.** Penahanan tidak punya masa simpan: itulah yang
+  menolak alamatnya. Operator bisa menghapus alamatnya sendiri (bagian berikutnya).
 - **Akses bantuan.** Sebuah akses tetap tersimpan selama ada peristiwa audit atau
   keputusan akses yang menyebutnya. Job di halaman ini menghapus keputusan akses
   yang lama, tetapi peristiwa audit hanya dihapus `bun run logs:audit:purge`. Di
   tempat job itu tidak dijadwalkan, akses yang disebut peristiwa audit tersimpan
   tanpa akhir.
+
+### Alamat newsletter: masa simpan dan penghapusan (Issue #2449)
+
+| Status         | Berapa lama alamatnya tersimpan                                                             |
+| -------------- | ------------------------------------------------------------------------------------------- |
+| `pending`      | 30 hari setelah surel konfirmasi terakhir (deployment boleh mengatur 7 sampai 365)          |
+| `active`       | selama langganannya berjalan                                                                |
+| `unsubscribed` | satu tahun setelah hari orangnya berhenti; tetap, di deskriptor dan di `sql/1230`           |
+| `suppressed`   | tanpa akhir, atau sampai operator menghapusnya; setelah itu hanya tersisa hash berkunci-nya |
+
+`bun run data-lifecycle:archive-purge` menjalankan baris pertama dan ketiga, jadi
+tidak ada yang terhapus di tempat job itu tidak dijadwalkan. Memakai tautan berhenti
+sekali lagi tidak memulai ulang tahunnya. Pemberitahuan privasi pengendali menyebut
+masa simpan ini; tidak ada pemberitahuan yang dikirim sebelum atau sesudahnya.
+
+**Penghapusan.** `/admin/newsletter` dan `DELETE /api/v1/newsletter/subscribers/{id}`
+menghapus satu alamat atas permintaan orangnya. Ini membutuhkan
+`newsletter.subscribers.delete` dan ditolak selama ada penahanan hukum pada
+`newsletter.subscribers` atau pada tenant. Yang tersisa di tempat lain:
+
+- **Antrean surel.** Surel konfirmasi yang masih menunggu dibatalkan. Surel yang
+  dibatalkan atau sudah terkirim menyimpan alamatnya selama masa simpan antrean surel.
+- **Jejak audit.** Entri lama menyimpan alamat yang disamarkan, dan alasan yang ditulis
+  saat alamatnya ditahan, selama masa simpannya sendiri. Entri penghapusan tidak
+  menyimpan keduanya.
+- **Cadangan.** Pemulihan mengembalikan alamatnya, dan penghapusan ini tidak diulang.
+  Sampai itu ada, catat penghapusan sejak cadangan dibuat dan ulangi dengan tangan.
+- **Hash alamat yang ditahan** masih data pribadi: siapa pun yang punya kuncinya bisa
+  mencocokkan sebuah alamat yang dikenal dengannya. Hash itu hanya bisa dibandingkan dengan kunci di
+  `EMAIL_RECIPIENT_HASH_KEYS`. Simpan kunci itu di cincin selama
+  `bun run security:readiness` masih menghitung baris padanya. Bila kuncinya hilang,
+  hash itu tidak cocok dengan apa pun: alamat yang dihapus bisa dimasukkan lagi dan
+  mendapat surel konfirmasi. Tidak ada yang bisa membuatnya ulang, karena alamatnya
+  sudah tidak ada.
 
 ## Archive port dan restore procedure (local/offline archive)
 

@@ -1722,6 +1722,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/newsletter/subscribers/[id]/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/newsletter/subscribers/[id]/suppress.ts",
       "workClass": "interactive",
       "source": "factory"

@@ -103,7 +103,13 @@ export const newsletterModule = defineModule({
     {
       activityCode: NEWSLETTER_ACTIVITY_CODE,
       action: "configure",
-      description: "Suppress a subscriber, or remove one at their request"
+      description: "Suppress a subscriber"
+    },
+    {
+      activityCode: NEWSLETTER_ACTIVITY_CODE,
+      action: "delete",
+      description:
+        "Remove an address from the subscriber list for good; a suppressed address stays refused through a keyed hash"
     }
   ],
   dataLifecycle: [
@@ -125,12 +131,12 @@ export const newsletterModule = defineModule({
       archive: {
         archivable: false,
         rationale:
-          "The rows this retention removes are `pending` — a request somebody started and never finished. Archiving an address nobody consented to would be keeping exactly what the purge exists to stop keeping."
+          "The rows this retention removes are a request nobody confirmed and an address that left a year ago. Archiving either would be keeping exactly what the purge exists to stop keeping."
       },
       deletion: {
         mode: "hard_delete",
         rationale:
-          "An unconfirmed subscription is not a record of anything that happened; it is a record of something that did not. `active`, `unsubscribed` and `suppressed` rows are NEVER touched by this — an unsubscribe record is what answers a later complaint, and a suppression is a decision that must outlive the address."
+          "An unconfirmed subscription is a record of something that did not happen. An unsubscribe record answers a later complaint, for one year. `active` and `suppressed` rows are NEVER touched by this: a suppression is a decision that must outlive the address."
       },
       legalHold: { applicable: false, precedence: "not_applicable" },
       requiredIndexes: [
@@ -154,10 +160,14 @@ export const newsletterModule = defineModule({
           [
             { column: "status", in: ["pending"] },
             { column: "confirmation_sent_at", isNull: true }
+          ],
+          [
+            { column: "status", in: ["unsubscribed"] },
+            { column: "unsubscribed_at", olderThanDays: 365 }
           ]
         ],
         reason:
-          "Only a request nobody confirmed goes. Subscribers, people who left and suppressed addresses stay. Asking again reuses the old row, so the days count from the last confirmation mail."
+          "A request nobody confirmed goes after the retention period, counted from the last confirmation mail, because asking again reuses the old row. An address that left goes one year after that day, a fixed period (owner decision, Issue #2449). Subscribers and suppressed addresses stay."
       }
     }
   ],
@@ -175,11 +185,12 @@ export const newsletterModule = defineModule({
       exportable: false,
       erasure: "retain_under_obligation",
       rationale:
-        "An email address, the moment consent was given, and the moment it was withdrawn. Personal data, and the reason it is retained rather than erased on request is the same reason it is kept at all: the unsubscribe record is what proves a person asked to stop. A subscriber who wants the row gone asks through the unsubscribe link and then through the tenant, which is the path that also stops the mail.",
+        "An email address, the moment consent was given, and the moment it was withdrawn. Personal data. The unsubscribe record proves that a person asked to stop, and it goes one year after that day. A subscriber who wants the row gone sooner asks the tenant, which removes it on the subscriber screen (`newsletter.subscribers.delete`). Of a suppressed address a keyed hash stays, so that it is not written to again.",
       redactedColumns: [
         "confirmation_token_hash",
         "unsubscribe_token_hash",
-        "consent_ip_hash"
+        "consent_ip_hash",
+        "email_hash"
       ]
     }
   ]
