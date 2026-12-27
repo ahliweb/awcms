@@ -9,8 +9,8 @@
  * ## It runs as `awcms_app`, on purpose
  *
  * No worker role holds any privilege on the channel tables, so it opens the APP
- * client (`getJobAppDatabaseClient()`: `DATABASE_URL`, or `APP_DIRECT_DATABASE_URL` behind PgBouncer), like
- * `channel-accounts:secrets:rekey`. It decrypts nothing and calls no provider:
+ * client (`getJobAppDatabaseClient()`: `DATABASE_URL`, or `APP_DIRECT_DATABASE_URL` behind PgBouncer).
+ * It decrypts nothing and calls no provider:
  * it deletes expired authorisation state and the ciphertext hanging off it.
  *
  * Runs whether or not `CHANNEL_ACCOUNTS_ENABLED` is on: switching the module off
