@@ -14310,3 +14310,12 @@ msgstr ""
 
 msgid "Add task"
 msgstr ""
+
+msgid "Remove social profile {number}"
+msgstr ""
+
+msgid "Social profile {number}"
+msgstr ""
+
+msgid "Link (URL)"
+msgstr ""
