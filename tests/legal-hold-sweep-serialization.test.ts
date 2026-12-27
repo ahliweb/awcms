@@ -338,6 +338,8 @@ describe("who may consult the legal hold guard", () => {
     "src/modules/sync-storage/application/object-queue-purge.ts",
     "src/modules/sync-storage/application/sync-retention-purge.ts",
     "src/modules/telegram-delivery/application/telegram-queue-purge.ts",
+    // Not a sweep: ending a contact by hand asks, and erases in the same transaction.
+    "src/modules/telegram-engagement/application/contact-legal-hold.ts",
     "src/modules/visitor-analytics/application/retention-purge.ts",
     // Not a sweep: a person's withdrawal asks, and erases in the same transaction (#2355).
     "src/modules/website-engagement/application/submission-directory.ts",

@@ -40,18 +40,18 @@ The job connects through `TELEGRAM_ENGAGEMENT_DATABASE_URL` as **`awcms_telegram
 
 ## API (`/api/v1/telegram-engagement`, OpenAPI `openapi/modules/telegram-engagement.openapi.yaml`)
 
-| Route                                | Permission        | Notes                                                                  |
-| ------------------------------------ | ----------------- | ---------------------------------------------------------------------- |
-| `POST webhooks/{callbackToken}`      | none (Telegram)   | Token + constant-time header before the body; one generic `401`        |
-| `GET bots`                           | `bots.read`       | Bots the caller may see; never a token, secret or URL                  |
-| `POST bots`                          | `bots.configure`  | Register; `Idempotency-Key`, conditional step-up, audited `warning`    |
-| `POST bots/{id}/rotate`              | `bots.configure`  | New seed; old URL and header die at once (hard cut, O8)                |
-| `POST bots/{id}/revoke`              | `bots.configure`  | Ends the webhook, cancels queued messages, job calls `deleteWebhook`   |
-| `GET contacts?accountId=`            | `contacts.read`   | One bot's contacts, masked, keyset                                     |
-| `GET contacts/{id}`                  | `contacts.read`   | Per-purpose eligibility, 20 latest message statuses                    |
-| `POST contacts/{id}/erase`           | `contacts.delete` | Ends the contact: ciphertext, label and hash erased; evidence kept     |
-| `POST contacts/{id}/messages`        | `messages.create` | Queue a reply or an opted-in notice; no chat id, handle or phone field |
-| `POST contacts/{id}/consent-prompts` | `messages.create` | Queue the explicit opt-in step                                         |
+| Route                                | Permission        | Notes                                                                     |
+| ------------------------------------ | ----------------- | ------------------------------------------------------------------------- |
+| `POST webhooks/{callbackToken}`      | none (Telegram)   | Token + constant-time header before the body; one generic `401`           |
+| `GET bots`                           | `bots.read`       | Bots the caller may see; never a token, secret or URL                     |
+| `POST bots`                          | `bots.configure`  | Register; `Idempotency-Key`, conditional step-up, audited `warning`       |
+| `POST bots/{id}/rotate`              | `bots.configure`  | New seed; old URL and header die at once (hard cut, O8)                   |
+| `POST bots/{id}/revoke`              | `bots.configure`  | Ends the webhook, cancels queued messages, job calls `deleteWebhook`      |
+| `GET contacts?accountId=`            | `contacts.read`   | One bot's contacts, masked, keyset                                        |
+| `GET contacts/{id}`                  | `contacts.read`   | Per-purpose eligibility, 20 latest message statuses                       |
+| `POST contacts/{id}/erase`           | `contacts.delete` | Ends the contact: erased, evidence kept; a legal hold refuses the erasure |
+| `POST contacts/{id}/messages`        | `messages.create` | Queue a reply or an opted-in notice; no chat id, handle or phone field    |
+| `POST contacts/{id}/consent-prompts` | `messages.create` | Queue the explicit opt-in step                                            |
 
 `{id}` of `bots/*` is the bot's **channel account id**. Per-account access is `channel_accounts`'s (assignments, administrator bypass, business-scope ABAC through the same chokepoint); unknown, foreign and invisible are the same `404` (T-I1).
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:4c6f59f555baec0b530ef05c82b4576e61c73b56d6b700d7e133fb10b46e78e1 -->
+<!-- i18n-source-hash: sha256:0d5b5a458f48ce4c08f8f1509da3def74e6be85735e888842f1e9ce3632597eb -->
 
 # `telegram_engagement`
 
@@ -51,7 +51,7 @@ Job tersambung lewat `TELEGRAM_ENGAGEMENT_DATABASE_URL` sebagai **`awcms_telegra
 | `POST bots/{id}/revoke`              | `bots.configure`     | Mengakhiri webhook, membatalkan antrean, job memanggil `deleteWebhook`     |
 | `GET contacts?accountId=`            | `contacts.read`      | Kontak satu bot, tersamar, keyset                                          |
 | `GET contacts/{id}`                  | `contacts.read`      | Kelayakan per tujuan, status 20 pesan terakhir                             |
-| `POST contacts/{id}/erase`           | `contacts.delete`    | Mengakhiri kontak: ciphertext, label, dan hash dihapus; bukti disimpan     |
+| `POST contacts/{id}/erase`           | `contacts.delete`    | Mengakhiri kontak: dihapus, bukti disimpan; penahanan hukum menolak hapus  |
 | `POST contacts/{id}/messages`        | `messages.create`    | Antrekan balasan atau pemberitahuan opt-in; tidak ada field chat id/handle |
 | `POST contacts/{id}/consent-prompts` | `messages.create`    | Antrekan langkah opt-in eksplisit                                          |
 

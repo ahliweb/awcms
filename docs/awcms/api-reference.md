@@ -20207,7 +20207,7 @@ Requires `telegram_engagement.messages.create` and a signed-in person. Audited. 
 - **operationId**: `eraseTelegramEngagementContact`
 - **Security**: bearerAuth + tenantHeader
 
-Requires `telegram_engagement.contacts.delete`, a signed-in person and a conditional step-up. Audited at warning. Withdraws every purpose and cancels queued messages; the encrypted chat id, the masked label and the keyed hash are erased in ONE statement, so the row can no longer be found from the person's Telegram id and a returning person starts an unrelated contact. Consent evidence is kept for its proof window. Terminal; ending an ended contact answers `alreadyEnded: true`. The body must be empty or `{}`.
+Requires `telegram_engagement.contacts.delete`, a signed-in person and a conditional step-up. Audited at warning. Withdraws every purpose and cancels queued messages; the encrypted chat id, the masked label and the keyed hash are erased in ONE statement, so the row can no longer be found from the person's Telegram id and a returning person starts an unrelated contact. Consent evidence is kept for its proof window. Terminal; ending an ended contact answers `alreadyEnded: true`. The body must be empty or `{}`. A legal hold stops the erasure only: the request answers 409 `LEGAL_HOLD_ACTIVE` and the refusal is audited, while every purpose is still withdrawn and queued messages are still cancelled.
 
 **Parameters**
 
@@ -20219,15 +20219,15 @@ Requires `telegram_engagement.contacts.delete`, a signed-in person and a conditi
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                                                       |
-| ------ | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| 200    | Ended.                                                                                                         | [`TelegramEngagementEraseEnvelope`](#schema-telegramengagementeraseenvelope) |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope)                                       |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope)                                       |
-| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope)                                       |
-| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope)                                       |
-| 409    | `IDEMPOTENCY_CONFLICT`.                                                                                        | [`ApiError`](#standard-error-envelope)                                       |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope)                                       |
+| Status | Description                                                                                                                                             | Schema                                                                       |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| 200    | Ended.                                                                                                                                                  | [`TelegramEngagementEraseEnvelope`](#schema-telegramengagementeraseenvelope) |
+| 400    | Validation error.                                                                                                                                       | [`ApiError`](#standard-error-envelope)                                       |
+| 401    | Missing or invalid session.                                                                                                                             | [`ApiError`](#standard-error-envelope)                                       |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                             | [`ApiError`](#standard-error-envelope)                                       |
+| 404    | Resource not found.                                                                                                                                     | [`ApiError`](#standard-error-envelope)                                       |
+| 409    | `IDEMPOTENCY_CONFLICT`, or `LEGAL_HOLD_ACTIVE` (an active legal hold applies: nothing is erased; purposes are withdrawn and queued messages cancelled). | [`ApiError`](#standard-error-envelope)                                       |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                          | [`ApiError`](#standard-error-envelope)                                       |
 
 ### `POST /api/v1/telegram-engagement/contacts/{id}/messages` — Queue a reply or an opted-in notice to one contact
 
