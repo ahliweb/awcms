@@ -22,6 +22,7 @@ import {
 } from "../../../../../../lib/security/request-body-limit";
 import { bodyFieldProblem } from "../../../../../../modules/_shared/body-fields";
 import { parseRealInstant } from "../../../../../../modules/_shared/calendar-date";
+import { malformedIdProblem } from "../../../../../../modules/identity-access/domain/business-scope-id";
 
 const IDEMPOTENCY_SCOPE = "identity_access_sod_conflict_exception_create";
 
@@ -140,7 +141,12 @@ export const POST = defineTenantRoute<CreatePrepared>({
     return {
       idempotencyKey,
       malformed: Boolean(bodyRead.malformed),
-      fieldProblem: bodyFieldProblem(body, CREATE_FIELDS),
+      fieldProblem:
+        bodyFieldProblem(body, CREATE_FIELDS) ??
+        malformedIdProblem({
+          subjectTenantUserId: body.subjectTenantUserId as string | undefined,
+          scopeId: body.scopeId as string | undefined
+        }),
       ruleKey: typeof body.ruleKey === "string" ? body.ruleKey : "",
       subjectTenantUserId:
         typeof body.subjectTenantUserId === "string"
