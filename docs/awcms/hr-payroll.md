@@ -642,8 +642,8 @@ versions, compensation versions, attendance and commission inputs), and a
 reconciliation read (§14) proves the lines sum to the run totals and the payslips
 sum to the lines.
 
-**Reversing a run that is already paid (finding PS-02(b); proposed in ADR-0136
-Amendment A1, pending the maintainer's acceptance).** The reversal of
+**Reversing a run that is already paid (finding PS-02(b); ADR-0136
+Amendment A1, accepted 27 December 2026).** The reversal of
 a **paid** run never "un-pays" money and never re-opens the commission accruals the
 run consumed. It posts, in a `reversal` run, lines that negate the original and a
 **recovery** line per affected employment (`element_kind = recovery`, a negative
@@ -775,7 +775,7 @@ with the run tables.
   CHECKs in both modes, like A ≠ C and A ≠ P; they are not role-level rules because
   the person may legitimately hold R and C for different runs. Decision recorded in
   [ADR-0136](../adr/0136-configurable-payroll-segregation-of-duties-mode.md)
-  Amendment A1 (**Proposed**).
+  Amendment A1 (**Accepted**, 27 December 2026).
 - **Approval is bound to the calculation that was reviewed (finding PS-03,
   blocking).** Every `calculate` increments `calculation_revision` and rewrites
   `totals_digest`, both written by the database and never accepted from a client.
@@ -929,7 +929,7 @@ the migration, not an implementation.
 | `awcms_hr_payroll_runs`                               | `calculation_revision bigint not null default 0`                                                          | PS-03   | incremented by the database trigger on every `calculate`; never set by a client; `approve` and `finalize` transitions require the matching value                                                                             |
 | `awcms_hr_payroll_runs`                               | `totals_digest text not null` once calculated                                                             | PS-03   | digest of the ordered lines and totals written in the same statement as the revision; the approval audit row and the payslip derivation record the digest they used                                                          |
 | `awcms_hr_payroll_runs`                               | `reverses_run_id`, `reversed_by` (actor stamp), `paid_by`, `approved_by`, `calculated_by`, `finalized_by` | PS-02   | composite FKs; CHECKs: `approved_by <> paid_by`, `reversed_by <> paid_by` of the original, reversal approver `<>` original `paid_by`, `reversed_by <> calculated_by` and `<> approved_by` of the reversal run (Amendment A1) |
-| `awcms_hr_payroll_run_lines`                          | `element_kind` gains `recovery`                                                                           | PS-02   | `recovery` amounts are negative, are allowed only on a netting run or a `reversal` run, and reference the reversed line                                                                                                      |
+| `awcms_hr_payroll_run_lines`                          | `element_kind` gains `recovery`                                                                           | PS-02   | `recovery` amounts are negative, are allowed only on a netting run or a `reversal` run, and reference the reversed line; `recovery_remaining` carries what the 50 percent cap leaves (§7.4)                                  |
 | `awcms_hr_payroll_run_lines`, `awcms_hr_compensation` | row trigger comparing the actor stamp with `awcms_hr_employments.tenant_user_id`                          | PS-01   | a write whose actor is the linked login of the line's (or compensation's) employment is refused for calculate, approve, finalize, pay, reverse, propose and approve                                                          |
 | all payroll transitions                               | actor stamps read from a transaction-local setting by the trigger                                         | PS-05   | never from the request body or the handler's argument                                                                                                                                                                        |
 
@@ -1987,7 +1987,6 @@ A lawyer's review is optional (ADR-0201). These points are not:
 | Adoption of the DPIA and of the addendum                                 | Controller (#976, #1449)               |
 | Signature under the processing terms                                     | Controller and operator (#1449)        |
 | Adoption of the breach runbook, first exercise, channel to the authority | Controller and operator (#1448, #1635) |
-| Acceptance of ADR-0136 Amendment A1                                      | Maintainer                             |
 | Name of the data protection officer or contact                           | Controller and operator                |
 | Real location of host, backups and support staff                         | Operator, per deployment               |
 
@@ -1996,12 +1995,11 @@ A lawyer's review is optional (ADR-0201). These points are not:
 It records where each blocking finding is now stated **as design** (Issue #956, decision-support comment of
 24 October 2026).
 
-| Finding | Written into the design                                                                                             | Still open                                                                                                                                                                                                                                                |
-| ------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PS-01   | §7.5 ("The payee is never the actor"), §9 (trigger row), §12 S10a, SOD23 and SOD24                                  | Implementation and tests in #957 and #960                                                                                                                                                                                                                 |
-| PS-02   | §7.4 (paid-run reversal), §7.5 (R × C, R × A, reversal chain), §9 (columns, `recovery`), §12 S10b, SOD25 to SOD27   | **ADR-0136 Amendment A1 is Proposed**, so the paid-run recovery rule is a recommendation until the maintainer accepts it. L-C3 is answered (§17.3): netting is allowed, at most 50 percent of each payment. #957 fixes these columns after the acceptance |
-| PS-03   | §7.5 ("Approval is bound to the calculation"), §9 (`calculation_revision`, `totals_digest`), §12 S10c, SOD28, SOD29 | Implementation and tests in #957 and #960                                                                                                                                                                                                                 |
-| PS-04   | [DPIA draft 2.0](dpia-hr-payroll-phase-3.md)                                                                        | Adoption by the controller (#976), before a tenant enables payroll                                                                                                                                                                                        |
+| Finding | Written into the design                                                                                             | Still open                                                                                                                                                                        |
+| ------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PS-01   | §7.5 ("The payee is never the actor"), §9 (trigger row), §12 S10a, SOD23 and SOD24                                  | Implementation and tests in #957 and #960                                                                                                                                         |
+| PS-02   | §7.4 (paid-run reversal), §7.5 (R × C, R × A, reversal chain), §9 (columns, `recovery`), §12 S10b, SOD25 to SOD27   | Implementation and tests in #957 and #960. ADR-0136 Amendment A1 is accepted (27 December 2026); L-C3 is answered (§17.3): netting is allowed, at most 50 percent of each payment |
+| PS-03   | §7.5 ("Approval is bound to the calculation"), §9 (`calculation_revision`, `totals_digest`), §12 S10c, SOD28, SOD29 | Implementation and tests in #957 and #960                                                                                                                                         |
+| PS-04   | [DPIA draft 2.0](dpia-hr-payroll-phase-3.md)                                                                        | Adoption by the controller (#976), before a tenant enables payroll                                                                                                                |
 
-What remains before #957 can finish: the acceptance of Amendment A1, for its reversal
-columns only. What remains before go-live: §17.4.
+Amendment A1 is accepted, so #957 may fix its reversal columns. What remains before go-live: §17.4.

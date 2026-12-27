@@ -890,6 +890,37 @@ suite("whatsapp_delivery against PostgreSQL", () => {
     );
 
     workerTest(
+      "a row another pass has claimed again is not renewed and not sent",
+      async () => {
+        await enqueue(TENANT_A);
+        const second = (await enqueue(TENANT_A, {
+          recipient: { kind: "address", phone: OTHER_PHONE }
+        })) as { messageId: string };
+        // While the first row is being sent, the second is claimed again: a
+        // new lease that is still running, as the claim writes it.
+        const reclaimedLease = new Date(Date.now() + 30 * 60_000);
+        const provider = fakeProvider(async () => {
+          await getAdminSql()`
+            UPDATE awcms_whatsapp_messages
+            SET next_attempt_at = ${reclaimedLease}
+            WHERE id = ${second.messageId}
+          `;
+
+          return OK;
+        });
+        const result = await dispatch(TENANT_A, provider);
+
+        expect(provider.requests.map((r) => r.to)).toEqual([PHONE]);
+        expect(result).toMatchObject({ claimed: 2, sent: 1, leaseLost: 1 });
+
+        const row = await message(second.messageId);
+
+        expect(row.status).toBe("sending");
+        expect(new Date(row.next_attempt_at as Date)).toEqual(reclaimedLease);
+      }
+    );
+
+    workerTest(
       "finalisation never overwrites a row another owner took over",
       async () => {
         const queued = (await enqueue(TENANT_A)) as { messageId: string };

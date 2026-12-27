@@ -163,6 +163,14 @@ separate data controller, and FORCE RLS models the correct thing.
 - **Records with a legal minimum stay long.** Tax, accounting and payroll records have a
   minimum of 10 years. The list is in
   [ADR-0201 section 3](../adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md#3-retention-periods).
+- **Two erasures are named in the privacy notice only.** Attendance location verdicts (90
+  days by default) and newsletter addresses that were never confirmed (30 days by default):
+  the permanent privacy notice names the exact period in force, and no notice is sent before
+  or after. Decided by the owner on 27 December 2026; the law text has no exception for
+  them, so this risk stays
+  ([CRM-4](legal-basis-and-retention.md#crm-4-the-same-duty-for-other-automatic-erasures)).
+- **Billing profile.** Kept until 5 years after the relationship ends (owner, 27 December
+  2026; not built).
 - **The retention policy document.** From 16 January 2027 the controller needs one (PP
   33/2026 Pasal 75(1)). The descriptors, that list and the choices of the deployment are its
   content; the controller adopts it.

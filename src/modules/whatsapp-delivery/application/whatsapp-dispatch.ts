@@ -44,7 +44,8 @@
  * otherwise a slow pass lets another worker re-claim a row this one has not
  * reached yet, and an OTP is sent twice. So the claim lease is sized from the
  * batch, and immediately before each row this pass renews it to a short lease
- * and VERIFIES it still holds (`status = 'sending' AND next_attempt_at > now`);
+ * and VERIFIES it still holds the lease it claimed, unexpired (`status =
+ * 'sending' AND next_attempt_at = <claimed> AND next_attempt_at > now`);
  * zero rows updated means the lease was lost and the row is skipped, never sent.
  * Finalisation is guarded by the exact lease value this pass wrote, so a
  * reclaiming worker (which writes a different value) can never be overwritten.
@@ -232,8 +233,10 @@ type ClaimedRow = {
 export type WhatsappAttachmentPhase = {
   sources: readonly DeclaredWhatsappAttachmentSource[];
   fetchTimeoutMs: number;
-  /** Sources that threw or took too long: not asked again in this run, their messages wait. */
+  /** Sources that threw or took too long for this tenant: not asked again in this run, their messages wait. */
   failedSources: Set<string>;
+  /** Sources that took too long for any tenant: not asked again in this run, since each more wait eats the time of the others. */
+  hungSources: Set<string>;
   /** Senders Meta answered with a rate limit or a refused credential: they wait for the next run. */
   pausedSenders: Set<string>;
   isOver: () => boolean;
@@ -309,7 +312,10 @@ function phaseFilter(
 
   // Neither value can hold a comma: a source key is checked at enqueue and by
   // the table, a sender id is a uuid.
-  const sources = [...attachments.failedSources].join(",");
+  const sources = [
+    ...attachments.failedSources,
+    ...attachments.hungSources
+  ].join(",");
   const paused = [...attachments.pausedSenders].join(",");
 
   return tx`(attachment_source IS NOT NULL
@@ -432,7 +438,13 @@ async function claimEligibleMessages(
   laneSenderId: string | null,
   quotaEnv: NodeJS.ProcessEnv | null,
   attachments: WhatsappAttachmentPhase | undefined
-): Promise<{ rows: ClaimedRow[]; take: number; quotaReached: boolean }> {
+): Promise<{
+  rows: ClaimedRow[];
+  take: number;
+  quotaReached: boolean;
+  /** The lease value written on every claimed row; `null` when none was claimed. */
+  lease: Date | null;
+}> {
   return withTenantOrThrow(
     sql,
     tenantId,
@@ -466,7 +478,7 @@ async function claimEligibleMessages(
         limit = Math.min(share, allowance);
 
         if (limit <= 0) {
-          return { rows: [], take: 0, quotaReached: true };
+          return { rows: [], take: 0, quotaReached: true, lease: null };
         }
       }
 
@@ -537,7 +549,8 @@ async function claimEligibleMessages(
             a.id.localeCompare(b.id)
         ),
         take: limit,
-        quotaReached: false
+        quotaReached: false,
+        lease: leaseExpiry
       };
     },
     { workClass: "background_sync" }
@@ -573,12 +586,13 @@ async function holdMessage(
 /**
  * Renews the per-row lease and verifies ownership in one statement. Returns the
  * lease value written (the ownership token finalisation must match), or `null`
- * when the row is no longer `sending` under an unexpired lease.
+ * when the row no longer carries the unexpired lease this pass claimed it with.
  */
 async function renewLease(
   sql: Bun.SQL,
   tenantId: string,
   messageId: string,
+  claimedLease: Date,
   at: Date,
   extraMs: number
 ): Promise<{ until: Date; sendStarted: boolean } | null> {
@@ -592,7 +606,8 @@ async function renewLease(
       UPDATE awcms_whatsapp_messages
       SET next_attempt_at = ${until}, updated_at = now()
       WHERE tenant_id = ${tenantId} AND id = ${messageId}
-        AND status = 'sending' AND next_attempt_at > ${at}
+        AND status = 'sending' AND next_attempt_at = ${claimedLease}
+        AND next_attempt_at > ${at}
       RETURNING send_started_at
     `,
     { workClass: "background_sync" }
@@ -1165,7 +1180,7 @@ export async function dispatchWhatsappQueue(
       };
 
       try {
-        await processRow(entry, owned, lane, summary);
+        await processRow(entry, claimed.lease!, owned, lane, summary);
       } catch (error) {
         // One bad row must not take the pass (and every other claimed row) with
         // it. Fail THIS row, only if this pass still owns it.
@@ -1496,6 +1511,7 @@ export async function dispatchWhatsappQueue(
    */
   async function processRow(
     entry: ClaimedRow,
+    claimedLease: Date,
     owned: OwnedRow,
     lane: LaneState,
     summary: WhatsappSenderPassSummary
@@ -1509,6 +1525,7 @@ export async function dispatchWhatsappQueue(
       sql,
       tenantId,
       entry.id,
+      claimedLease,
       clock(),
       attachmentMs
     );
@@ -2225,7 +2242,10 @@ export async function dispatchWhatsappQueue(
       }
 
       if (fetched.kind === "error") {
-        phase.failedSources.add(sourceKey);
+        (fetched.errorName === "TimeoutError"
+          ? phase.hungSources
+          : phase.failedSources
+        ).add(sourceKey);
         log("warning", "whatsapp.dispatch.attachment_source_error", {
           correlationId: messageCorrelationId,
           tenantId,
