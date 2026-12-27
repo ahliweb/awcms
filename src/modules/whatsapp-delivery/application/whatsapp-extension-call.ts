@@ -54,7 +54,13 @@ export type ExtensionCallResult<T> =
 /** Outside any transaction. After the time is over the module can no longer start one either. */
 export async function callExtension<T>(
   sql: Bun.SQL,
-  input: { tenantId: string; key: string; timeoutMs: number },
+  input: {
+    tenantId: string;
+    key: string;
+    timeoutMs: number;
+    /** Runs first in each transaction the module opens. Throw, and it does not start. */
+    beforeWork?: (tx: Bun.SQL) => Promise<void>;
+  },
   call: (given: { signal: AbortSignal; runInTenant: RunInTenant }) => Promise<T>
 ): Promise<ExtensionCallResult<T>> {
   const controller = new AbortController();
@@ -69,7 +75,11 @@ export async function callExtension<T>(
           runInTenant: async (fn) => {
             controller.signal.throwIfAborted();
 
-            return runInTenant(fn);
+            return runInTenant(async (tx) => {
+              await input.beforeWork?.(tx);
+
+              return fn(tx);
+            });
           }
         }))(),
       input.timeoutMs,

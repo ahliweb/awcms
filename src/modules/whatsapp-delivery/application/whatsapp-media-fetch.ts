@@ -5,7 +5,12 @@
  *
  * One file at a time, claimed with a lease. A request never ends without its
  * module being told, except when nobody is left to tell: the module is gone or
- * switched off, or the person was erased.
+ * switched off, or the person was erased. So the end is written AFTER the module
+ * took the answer, a failure too: an ended row cannot be opened again, and a job
+ * that stops in between tells the module twice rather than never.
+ *
+ * A waiting row holds no reason. Why it waits is in the log
+ * (`whatsapp.media.held`, `whatsapp.media.retried`).
  *
  * `attempts` is also the fence. A claim raises it, and only the job whose number
  * still stands may write. Giving an attempt back (`held`) is safe: the next
@@ -78,7 +83,7 @@ export type FetchWhatsappMediaResult = {
   /** Waits for somebody to act; the attempt does not count. */
   held: number;
   cancelled: number;
-  /** Erased, or taken over by another job, before it could be handed over. */
+  /** Erased, or taken over by another job, before the module had recorded it or the end was written. */
   lost: number;
 };
 
@@ -95,6 +100,11 @@ type ClaimedRequest = {
   attempts: number;
   expired: boolean;
 };
+
+/** For the module: do not keep this file. Its name is all a module needs to know it by. */
+class WhatsappMediaWithdrawnError extends Error {
+  override name = "WhatsappMediaWithdrawnError";
+}
 
 type Fetched =
   | WhatsappMediaResult
@@ -129,7 +139,9 @@ export async function fetchWhatsappMedia(
   const fetchOne = createFetcher(sql, env, options);
   const began = performance.now();
   const budget = options.runBudgetMs ?? WHATSAPP_MEDIA_RUN_BUDGET_MS;
-  // Another tenant starts each run, so a busy one cannot always be first.
+  // Another tenant starts each run, so a busy one cannot always be first. The
+  // list comes from `awcms_tenants`, as in the sibling jobs: under FORCE RLS no
+  // query can look for work across tenants.
   const start = Math.floor(Math.random() * tenantIds.length);
   let waiting = [...tenantIds.slice(start), ...tenantIds.slice(0, start)];
 
@@ -210,22 +222,46 @@ function createFetcher(
       return rows.length === 1;
     });
 
+  /**
+   * Whether the request is still this job's, held until the module's transaction
+   * ends. An erasure waits for that one transaction and then finds what the
+   * module recorded; one that came first stops the module here. SHARE, so that
+   * two transactions of the module do not wait for each other.
+   */
+  const holdForModule = async (
+    tx: Bun.SQL,
+    tenantId: string,
+    request: ClaimedRequest
+  ) => {
+    const rows = (await tx`
+      SELECT 1 FROM awcms_whatsapp_media_requests
+      WHERE tenant_id = ${tenantId} AND id = ${request.id}
+        AND status = 'fetching' AND attempts = ${request.attempts}
+      FOR SHARE
+    `) as unknown[];
+
+    return rows.length === 1;
+  };
+
+  /** `false` when the row was erased or taken over in the meantime. */
   const end = (
     tenantId: string,
     request: ClaimedRequest,
     status: "delivered" | "failed" | "cancelled",
     reason: string | null
   ) =>
-    inTenant(
-      tenantId,
-      (tx) => tx`
+    inTenant(tenantId, async (tx) => {
+      const rows = (await tx`
         UPDATE awcms_whatsapp_media_requests
         SET status = ${status}, reason = ${reason}, next_attempt_at = NULL,
             updated_at = now()
         WHERE tenant_id = ${tenantId} AND id = ${request.id}
           AND status = 'fetching' AND attempts = ${request.attempts}
-      `
-    );
+        RETURNING id
+      `) as unknown[];
+
+      return rows.length === 1;
+    });
 
   /**
    * Puts the request back, and lets the others of the same number or module wait
@@ -431,12 +467,19 @@ function createFetcher(
 
     if (!(await renewLease(tenantId, request))) return "lost";
 
+    let withdrawn = false;
     const handedOver = await callExtension(
       sql,
       {
         tenantId,
         key: request.receiver_key,
-        timeoutMs: options.receiveTimeoutMs ?? RECEIVE_TIMEOUT_MS
+        timeoutMs: options.receiveTimeoutMs ?? RECEIVE_TIMEOUT_MS,
+        beforeWork: async (tx) => {
+          if (await holdForModule(tx, tenantId, request)) return;
+
+          withdrawn = true;
+          throw new WhatsappMediaWithdrawnError();
+        }
       },
       (given) =>
         declared.receiver.receive({
@@ -448,6 +491,8 @@ function createFetcher(
         })
     );
 
+    if (withdrawn) return "lost";
+
     if (!handedOver.ok) {
       report("error", "receiver_failed", { errorName: handedOver.errorName });
 
@@ -458,14 +503,11 @@ function createFetcher(
       }
     }
 
-    if (result.kind === "failed") {
-      await end(tenantId, request, "failed", result.reason);
+    const [status, reason] =
+      result.kind === "failed"
+        ? (["failed", result.reason] as const)
+        : (["delivered", null] as const);
 
-      return "failed";
-    }
-
-    await end(tenantId, request, "delivered", null);
-
-    return "delivered";
+    return (await end(tenantId, request, status, reason)) ? status : "lost";
   };
 }

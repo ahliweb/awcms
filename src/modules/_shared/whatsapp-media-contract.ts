@@ -60,7 +60,9 @@ export type WhatsappMediaReceiveInput = {
   signal: AbortSignal;
   /**
    * Runs `fn` in one short transaction of this tenant, as `awcms_worker`: no
-   * storage call inside.
+   * storage call inside. An erasure of the sender waits for it. When the person
+   * was erased, or another run took the file over, it throws an error named
+   * `WhatsappMediaWithdrawnError` instead of calling `fn`.
    */
   runInTenant<T>(fn: (tx: Bun.SQL) => Promise<T>): Promise<T>;
 };
@@ -74,6 +76,13 @@ export type ModuleWhatsappMediaReceiver = {
    * request has ended with a file or without one. Only for a tenant that has not
    * switched the module off.
    *
+   * - Record the file in `runInTenant`, after the bytes are stored. When that
+   *   throws `WhatsappMediaWithdrawnError`, remove the bytes and stop: the person
+   *   was erased while you stored them, or another run has the file. Bytes
+   *   without a record are leftovers of a run that stopped; remove those too.
+   * - The request ends after this returns, so while it runs
+   *   `getInboundMediaStatus` still says `waiting`. An ended one is never opened
+   *   again.
    * - Store the bytes and leave. Do NOT open, unpack or convert them here: this
    *   job holds the key ring of every tenant's sender credentials, and the file
    *   comes from a stranger. Scan it in your own job before anybody opens it.
@@ -85,7 +94,9 @@ export type ModuleWhatsappMediaReceiver = {
    * - Do not write to the person from here: this job has no key for recipients.
    *   Publish a domain event in `runInTenant` and answer from its consumer.
    * - Erase the file yourself when the person is erased: this module forgets
-   *   the link to the sender and cannot find it any more.
+   *   the link to the sender and cannot find it any more. Call `eraseRecipient`
+   *   FIRST, then erase your files in the same transaction: it waits for a file
+   *   that is being recorded, and only then do you see that record.
    *
    * `runInTenant` is the agreed way to the database, not a sandbox. A module
    * that declares a receiver needs a security review.

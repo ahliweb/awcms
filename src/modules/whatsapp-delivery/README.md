@@ -99,7 +99,7 @@ The purge first expires stale non-terminal rows (clearing an OTP), then deletes 
 
 - **Emptied:** number, hash, masked form, body, variables, provider text and provider message id. Status, times, template and sender stay.
 - **Stopped:** a waiting message becomes `cancelled` with `recipient_erased`. One that is being sent becomes `failed` with `outcome_unknown`.
-- **Files the person sent:** a waiting request is cancelled (`sender_erased`), the others are unlinked. A file already handed over is the module's to erase.
+- **Files the person sent:** a waiting request is cancelled (`sender_erased`), the others are unlinked. A file already handed over is the module's to erase. The module calls `eraseRecipient` first and erases its own files after it, in the same transaction: the call waits for a file that is being recorded at that moment.
 - **Kept:** the keyed hash of a suppression or a withdrawn consent, so the number stays refused. The admin list shows such a row as `[erased]`. Deleting it lifts the ban, and nobody can see any more whose it was.
 - **Unlinked:** a granted consent. Marketing needs a new one.
 - **Refused:** under a legal hold on the messages, attempts, reply windows or media requests (`held`, or `409 ERASURE_BLOCKED`), and by the port without a usable `WHATSAPP_RECIPIENT_HASH_KEYS` (`misconfigured`). In both cases nothing is written.
@@ -461,7 +461,7 @@ await whatsapp.requestInboundMedia(tx, {
 });
 ```
 
-What a receiver must and must not do is written at the type, [`whatsapp-media-contract.ts`](../_shared/whatsapp-media-contract.ts). In short: store the bytes, open nothing, accept the same `requestId` twice, scan for malware yourself, erase the file when the person is erased.
+What a receiver must and must not do is written at the type, [`whatsapp-media-contract.ts`](../_shared/whatsapp-media-contract.ts). In short: store the bytes, then record the file with `runInTenant`, and remove the bytes when that throws `WhatsappMediaWithdrawnError`; open nothing, accept the same `requestId` twice, scan for malware yourself, erase the file when the person is erased.
 
 | Answer                  | Meaning                                                                          |
 | ----------------------- | -------------------------------------------------------------------------------- |
@@ -490,7 +490,9 @@ What a receiver must and must not do is written at the type, [`whatsapp-media-co
 | Meta does not answer, or the receiver throws or takes more than a minute                          | five attempts, after 2, 20, 180 and 720 minutes; then `failed` with `not_fetched`                       |
 | the number is out of order for now, Meta refuses its token, or the key ring is missing            | all files of that number wait 15 minutes, without using up an attempt, until Meta's seven days are over |
 | the receiver's module is gone or switched off for the tenant                                      | `cancelled` (`receiver_unavailable`); nothing is fetched                                                |
-| the person was erased in the meantime                                                             | `cancelled` (`sender_erased`); nothing is handed over                                                   |
+| the person was erased in the meantime                                                             | `cancelled` (`sender_erased`); nothing is handed over, or the module cannot record it                   |
+
+The end is written only after the receiver took the answer, a failure too. `getInboundMediaStatus` does not say why a request waits; the log does (`whatsapp.media.held`, `whatsapp.media.retried`).
 
 To switch it on: schedule the job, allow outbound access to `lookaside.fbsbx.com`, set `WHATSAPP_MEDIA_FETCH_ENABLED=true` for the web process and the job, and send yourself one file. Meta's page names that host only in an example; when it changes, every file ends as `refused` and the log says `whatsapp.media.address_refused`. Switching it off stops both the requests and the job; messages are not affected.
 

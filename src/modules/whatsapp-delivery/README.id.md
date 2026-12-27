@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:9c6ee2a6d5c38bb588d883407665dd32da1528d294bd5aec54b565d1a46e75ca -->
+<!-- i18n-source-hash: sha256:a10cde9309c6a90abb9cb4255030e91a1bef53b7fef3fca1979849bea737f5ee -->
 
 # `whatsapp_delivery`
 
@@ -101,7 +101,7 @@ Purge lebih dulu mengedaluwarsakan baris non-terminal yang basi (mengosongkan OT
 
 - **Dikosongkan:** nomor, hash, bentuk tersamar, isi, variabel, teks penyedia, dan id pesan penyedia. Status, waktu, template, dan pengirim tetap.
 - **Dihentikan:** pesan yang menunggu menjadi `cancelled` dengan `recipient_erased`. Pesan yang sedang dikirim menjadi `failed` dengan `outcome_unknown`.
-- **Berkas yang dikirim orang itu:** permintaan yang menunggu dibatalkan (`sender_erased`), yang lain dilepas tautannya. Berkas yang sudah diserahkan harus dihapus oleh modulnya.
+- **Berkas yang dikirim orang itu:** permintaan yang menunggu dibatalkan (`sender_erased`), yang lain dilepas tautannya. Berkas yang sudah diserahkan harus dihapus oleh modulnya. Modul memanggil `eraseRecipient` dulu dan menghapus berkasnya sendiri sesudahnya, dalam transaksi yang sama: panggilan itu menunggu berkas yang sedang dicatat saat itu.
 - **Disimpan:** hash berkunci dari supresi atau persetujuan yang ditarik, sehingga nomor itu tetap ditolak. Daftar admin menampilkan baris seperti itu sebagai `[erased]`. Menghapus barisnya mencabut larangan, dan tidak ada lagi yang dapat melihat milik siapa baris itu.
 - **Dilepas tautannya:** persetujuan yang masih berlaku. Pemasaran butuh persetujuan baru.
 - **Ditolak:** saat ada penahanan hukum atas pesan, percobaan kirim, jendela balasan, atau permintaan media (`held`, atau `409 ERASURE_BLOCKED`), dan oleh port bila `WHATSAPP_RECIPIENT_HASH_KEYS` tidak dapat dipakai (`misconfigured`). Pada keduanya tidak ada yang ditulis.
@@ -463,7 +463,7 @@ await whatsapp.requestInboundMedia(tx, {
 });
 ```
 
-Apa yang wajib dan dilarang bagi penerima tertulis pada tipenya, [`whatsapp-media-contract.ts`](../_shared/whatsapp-media-contract.ts). Ringkasnya: simpan byte-nya, jangan buka apa pun, terima `requestId` yang sama dua kali, pindai malware sendiri, hapus berkasnya ketika orangnya dihapus.
+Apa yang wajib dan dilarang bagi penerima tertulis pada tipenya, [`whatsapp-media-contract.ts`](../_shared/whatsapp-media-contract.ts). Ringkasnya: simpan byte-nya, lalu catat berkasnya dengan `runInTenant`, dan buang byte-nya bila itu melempar `WhatsappMediaWithdrawnError`; jangan buka apa pun, terima `requestId` yang sama dua kali, pindai malware sendiri, hapus berkasnya ketika orangnya dihapus.
 
 | Jawaban                 | Artinya                                                                                  |
 | ----------------------- | ---------------------------------------------------------------------------------------- |
@@ -492,7 +492,9 @@ Apa yang wajib dan dilarang bagi penerima tertulis pada tipenya, [`whatsapp-medi
 | Meta tidak menjawab, atau penerima melempar galat atau memakan lebih dari satu menit            | lima percobaan, setelah 2, 20, 180, dan 720 menit; lalu `failed` dengan `not_fetched`                |
 | nomornya sedang tidak bisa dipakai, Meta menolak tokennya, atau ring kunci tidak ada            | semua berkas nomor itu menunggu 15 menit, tanpa menghabiskan percobaan, sampai tujuh hari Meta habis |
 | modul penerima tidak ada lagi atau dimatikan untuk tenant itu                                   | `cancelled` (`receiver_unavailable`); tidak ada yang diambil                                         |
-| orangnya dihapus sementara itu                                                                  | `cancelled` (`sender_erased`); tidak ada yang diserahkan                                             |
+| orangnya dihapus sementara itu                                                                  | `cancelled` (`sender_erased`); tidak ada yang diserahkan, atau modul tidak bisa mencatatnya          |
+
+Akhirnya baru ditulis setelah penerima menerima jawabannya, kegagalan juga. `getInboundMediaStatus` tidak mengatakan mengapa sebuah permintaan menunggu; log mengatakannya (`whatsapp.media.held`, `whatsapp.media.retried`).
 
 Untuk menyalakannya: jadwalkan job-nya, izinkan akses keluar ke `lookaside.fbsbx.com`, setel `WHATSAPP_MEDIA_FETCH_ENABLED=true` untuk proses web dan job, lalu kirim satu berkas dari ponsel Anda sendiri. Halaman Meta menyebut host itu hanya dalam sebuah contoh; bila berubah, setiap berkas berakhir sebagai `refused` dan log menyebut `whatsapp.media.address_refused`. Mematikannya menghentikan permintaan dan job; pesan tidak terpengaruh.
 

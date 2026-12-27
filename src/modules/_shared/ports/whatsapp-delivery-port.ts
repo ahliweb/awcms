@@ -129,7 +129,9 @@ import type { LegalHoldGuardPort } from "./legal-hold-guard-port";
  * which may write only its own tables. This port does not know that member of
  * staff: check that they may see the message before you ask. Off by default
  * (`WHATSAPP_MEDIA_FETCH_ENABLED`). `eraseRecipient` also cancels what the
- * person's files still wait for; a file already handed over is the module's.
+ * person's files still wait for; a file already handed over is the module's: it
+ * calls `eraseRecipient` first and erases its own files after it, in the same
+ * transaction.
  *
  * - The sender is `senderAccountId`, else the prospective default of the
  *   message's business scope, else the deployment sender, and is SNAPSHOTTED on
