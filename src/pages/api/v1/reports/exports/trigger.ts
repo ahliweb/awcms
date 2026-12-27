@@ -5,7 +5,10 @@ import {
   ok
 } from "../../../../../modules/_shared/api-response";
 import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
+import {
+  withTenant,
+  withTenantOrThrow
+} from "../../../../../lib/database/tenant-context";
 import { hashSessionToken } from "../../../../../lib/auth/session-token";
 import {
   authorizeInTransaction,
@@ -248,7 +251,7 @@ export const POST: APIRoute = async ({
     };
   });
 
-  // Pool-gate refusal — forwarded as-is (see the note on `withTenant`).
+  // Refused or rolled back, forwarded as-is (see the note on `withTenant`).
   if (preCheck instanceof Response) {
     return preCheck;
   }
@@ -266,7 +269,9 @@ export const POST: APIRoute = async ({
     correlationId
   });
 
-  return withTenant(sql, tenantId, async (tx) => {
+  // The export is written and recorded by now, so a failure here must not
+  // answer "try again": a repeat would write a second file.
+  return withTenantOrThrow(sql, tenantId, async (tx) => {
     await recordAuditEvent(tx, {
       tenantId,
       actorTenantUserId: preCheck.actorTenantUserId,

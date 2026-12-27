@@ -1,5 +1,6 @@
 import type { APIRoute } from "astro";
 
+import { applyAfterCommit } from "../../../../lib/auth/after-commit";
 import { fail, ok } from "../../../../modules/_shared/api-response";
 import { getDatabaseClient } from "../../../../lib/database/client";
 import {
@@ -41,7 +42,9 @@ export const POST: APIRoute = async ({ request, cookies }) => {
   const tokenHash = hashSessionToken(token);
   const now = new Date();
 
-  return withTenant(sql, tenantId, async (tx) => {
+  const afterCommit: Array<() => void> = [];
+
+  const response = await withTenant(sql, tenantId, async (tx) => {
     const session = await resolveActiveSession(tx, tenantId, tokenHash, now);
 
     if (!session) {
@@ -50,9 +53,13 @@ export const POST: APIRoute = async ({ request, cookies }) => {
 
     await tx`UPDATE awcms_sessions SET revoked_at = ${now} WHERE tenant_id = ${tenantId} AND id = ${session.id}`;
 
-    cookies.delete(SESSION_COOKIE_NAME, { path: "/" });
-    cookies.delete(TENANT_COOKIE_NAME, { path: "/" });
+    afterCommit.push(() => {
+      cookies.delete(SESSION_COOKIE_NAME, { path: "/" });
+      cookies.delete(TENANT_COOKIE_NAME, { path: "/" });
+    });
 
     return ok({ loggedOut: true });
   });
+
+  return applyAfterCommit(response, afterCommit);
 };

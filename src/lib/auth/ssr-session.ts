@@ -1,8 +1,14 @@
 import type { AstroCookies } from "astro";
 
+import { getTranslatorFor } from "../i18n";
+import type { Locale } from "../i18n/locales";
 import { fail } from "../../modules/_shared/api-response";
 import { getDatabaseClient } from "../database/client";
-import { normalizeTenantId, withTenant } from "../database/tenant-context";
+import {
+  normalizeTenantId,
+  withTenant,
+  isPostgresInfrastructureError
+} from "../database/tenant-context";
 import { log } from "../logging/logger";
 import {
   fetchGrantedPermissionKeys,
@@ -135,7 +141,8 @@ export type SsrContext = {
  */
 export async function resolveSsrContext(
   cookies: AstroCookies,
-  now: Date
+  now: Date,
+  locale?: Locale
 ): Promise<SsrContext | Response | null> {
   // A value that is not an id names no tenant: no session, not a failed lookup.
   const tenantId = normalizeTenantId(cookies.get(TENANT_COOKIE_NAME)?.value);
@@ -219,16 +226,24 @@ export async function resolveSsrContext(
     // running the callback (429 or 503); the caller sends it.
     return result;
   } catch (error) {
+    // Only an unavailable database is worth another try. Any other failure ends
+    // at `/login`, never at a page that reloads itself.
+    const unavailable = isPostgresInfrastructureError(error);
+
     // Name only: a database error message can carry the values of a query.
     log("error", "auth.ssr_session.lookup_failed", {
       moduleKey: "identity_access",
       errorName: error instanceof Error ? error.name : typeof error
     });
 
+    if (!unavailable) return null;
+
     return fail(
       503,
       "SERVICE_UNAVAILABLE",
-      "The session could not be checked. Try again in a moment.",
+      getTranslatorFor(locale).t(
+        "The session could not be checked. Try again in a moment."
+      ),
       {},
       undefined,
       { "Retry-After": "5", "Cache-Control": "no-store" }

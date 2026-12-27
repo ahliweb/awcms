@@ -3658,6 +3658,7 @@ export const ID_CATALOG: CompiledCatalog = {
   "The search console could not be loaded right now. Please try again later.": ["Konsol pencarian tidak dapat dimuat saat ini. Silakan coba lagi nanti."],
   "The server could not be reached. Please try again.": ["Server tidak dapat dihubungi. Silakan coba lagi."],
   "The services and stays that can be booked: how long they last, how many guests they take and how a booking is confirmed. An offering holds no price.": ["Layanan dan penginapan yang dapat dipesan: berapa lama, berapa tamu, dan bagaimana pemesanan dikonfirmasi. Offering tidak memuat harga."],
+  "The session could not be checked. Try again in a moment.": ["Sesi tidak dapat diperiksa. Coba lagi sebentar lagi."],
   "The settings could not be loaded right now. Please try again later.": ["Pengaturan tidak dapat dimuat saat ini. Silakan coba lagi nanti."],
   "The site name, organisation name and default social image are edited on the SEO screen — they are what search engines and share cards read, and they are set by whoever owns index impact.": ["Nama situs, nama organisasi, dan gambar sosial bawaan disunting di layar SEO — ketiganya yang dibaca mesin pencari dan kartu berbagi, dan diatur oleh pihak yang memahami dampak indeks."],
   "The site profile could not be loaded. Please try again.": ["Profil situs tidak dapat dimuat. Silakan coba lagi."],

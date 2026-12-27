@@ -116,7 +116,7 @@ const BUN_POSTGRES_INFRA_CODE_PATTERN =
  * thrown by the handler `fn` running inside the transaction and says nothing
  * about the database.
  */
-function isPostgresInfrastructureError(error: unknown): boolean {
+export function isPostgresInfrastructureError(error: unknown): boolean {
   if (!(error instanceof Bun.SQL.PostgresError)) {
     return false;
   }
@@ -269,6 +269,39 @@ function databaseBusyResponse(
     // or CDN may store it and replay it to later clients.
     "Cache-Control": "no-store"
   });
+}
+
+const rolledBackResponses = new WeakSet<Response>();
+
+/**
+ * True for the `503` that {@link withTenant} answers with when the database
+ * rolled the transaction back, as opposed to one that refused it before `fn`.
+ */
+export function isRolledBackResponse(response: Response): boolean {
+  return rolledBackResponses.has(response);
+}
+
+/** The answer to a statement timeout, serialization failure, deadlock or lock timeout. */
+function rolledBackResponse(sqlstate: string): Response {
+  log("warning", "database.request.rolled_back", {
+    moduleKey: "database-connectivity",
+    sqlstate
+  });
+
+  // A statement that ran into its timeout is not worth repeating sooner than
+  // that timeout.
+  const response = databaseBusyResponse(
+    "The database could not complete the request. Try again.",
+    sqlstate === "57014"
+      ? Math.max(
+          WORK_CLASS_BUSY_RETRY_AFTER_SECONDS,
+          Math.ceil(resolveStatementTimeoutMs() / 1000)
+        )
+      : WORK_CLASS_BUSY_RETRY_AFTER_SECONDS
+  );
+  rolledBackResponses.add(response);
+
+  return response;
 }
 
 /**
@@ -506,9 +539,8 @@ export async function withTenant<T>(
   } catch (error) {
     // Already logged, and not counted by the breaker, where it was thrown.
     if (isPostgresRetryLaterError(error)) {
-      return databaseBusyResponse(
-        "The database could not complete the request. Try again.",
-        WORK_CLASS_BUSY_RETRY_AFTER_SECONDS
+      return rolledBackResponse(
+        String((error as InstanceType<typeof Bun.SQL.PostgresError>).errno)
       );
     }
 

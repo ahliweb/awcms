@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:e0d8b23f3c39fb8b6f39840ab8866565344b4d221e6061f29f4d51d9691cde1a -->
+<!-- i18n-source-hash: sha256:c87063c4335d32770ecdee3d56f201978c3e218ea629fa9d8d69a1076729b5aa -->
 
 # Identity & Access
 
@@ -357,8 +357,8 @@ Diadaptasi dari awcms-micro Issue #496. Dua endpoint publik + dua halaman:
   password-login dimatikan setelah token terbit. Endpoint ini karena itu bukan
   oracle status token.
 - **Jawaban sama untuk tenant tak dikenal.** Id tenant yang tidak ada mendapat,
-  di rute undangan, pemulihan kata sandi, dan registrasi, jawaban yang didapat
-  tenant yang dikenal untuk token atau alamat tak dikenal. Tidak ada tenant
+  di rute undangan, pemulihan kata sandi, dan registrasi, status dan body yang
+  didapat tenant yang dikenal untuk token atau alamat tak dikenal. Tidak ada tenant
   untuk mencatat auditnya, jadi kejadiannya masuk log sebagai `…unknown_tenant`
   (`application/public-auth-audit.ts`).
 - **Single-use di DATABASE, bukan di JS** — pembacaan token memakai

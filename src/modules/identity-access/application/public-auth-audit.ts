@@ -26,9 +26,9 @@ export async function recordPublicAuthAuditEvent(
 
   if (!exists) {
     log("warning", `${event.moduleKey}.${event.action}.unknown_tenant`, {
+      ...event.attributes,
       moduleKey: event.moduleKey,
-      correlationId: event.correlationId,
-      ...event.attributes
+      correlationId: event.correlationId
     });
     return;
   }

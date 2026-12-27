@@ -352,8 +352,8 @@ Adapted from awcms-micro Issue #496. Two public endpoints + two pages:
   password login being disabled after the token was issued. This endpoint is
   therefore not a token-status oracle.
 - **Same answer for an unknown tenant.** A tenant id that does not exist gets,
-  on the invitation, password recovery and registration routes, the answer a
-  known tenant gets for an unknown token or address. There is no tenant to audit
+  on the invitation, password recovery and registration routes, the status and
+  body a known tenant gets for an unknown token or address. There is no tenant to audit
   it under, so the event goes to the log as `…unknown_tenant`
   (`application/public-auth-audit.ts`).
 - **Single-use in the DATABASE, not in JS** — reading the token uses
