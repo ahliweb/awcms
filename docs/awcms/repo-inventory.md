@@ -8,9 +8,9 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 454   |
-| `awcms_*` tables                    | 304   |
-| Tables with `FORCE` RLS             | 282   |
+| Migrations                          | 453   |
+| `awcms_*` tables                    | 303   |
+| Tables with `FORCE` RLS             | 281   |
 | RLS-free tables (global, by design) | 22    |
 | Test files                          | 1442  |
 | Route files                         | 754   |
@@ -515,10 +515,9 @@
 | 448 | `sql/1055_awcms_email_message_locale.sql`                              |
 | 449 | `sql/1060_awcms_whatsapp_meta_template_identities.sql`                 |
 | 450 | `sql/1065_awcms_whatsapp_recipient_kind.sql`                           |
-| 451 | `sql/1070_awcms_whatsapp_media_requests.sql`                           |
-| 452 | `sql/1080_awcms_crm_leads_erasure_notice_due.sql`                      |
-| 453 | `sql/1085_awcms_channel_webhook_secret_reader.sql`                     |
-| 454 | `sql/1086_awcms_channel_secret_rekey_role.sql`                         |
+| 451 | `sql/1080_awcms_crm_leads_erasure_notice_due.sql`                      |
+| 452 | `sql/1085_awcms_channel_webhook_secret_reader.sql`                     |
+| 453 | `sql/1086_awcms_channel_secret_rekey_role.sql`                         |
 
 ### Tables & Row-Level Security
 
@@ -810,7 +809,6 @@
 | `awcms_visitor_sessions`                       | `sql/050_awcms_visitor_analytics_schema.sql`               | yes | yes   |
 | `awcms_whatsapp_consents`                      | `sql/178_awcms_whatsapp_delivery_schema.sql`               | yes | yes   |
 | `awcms_whatsapp_delivery_attempts`             | `sql/178_awcms_whatsapp_delivery_schema.sql`               | yes | yes   |
-| `awcms_whatsapp_media_requests`                | `sql/1070_awcms_whatsapp_media_requests.sql`               | yes | yes   |
 | `awcms_whatsapp_messages`                      | `sql/178_awcms_whatsapp_delivery_schema.sql`               | yes | yes   |
 | `awcms_whatsapp_meta_sender_signals`           | `sql/365_awcms_whatsapp_meta_sender_binding.sql`           | yes | yes   |
 | `awcms_whatsapp_meta_template_identities`      | `sql/1060_awcms_whatsapp_meta_template_identities.sql`     | yes | yes   |
