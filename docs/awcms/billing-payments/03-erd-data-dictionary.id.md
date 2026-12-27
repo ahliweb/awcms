@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](03-erd-data-dictionary.md)
 
-<!-- i18n-source-hash: sha256:86098f3993b52e42c4b8b9545c3d7db568ee2cafb7ef7675ab8b88e723707054 -->
+<!-- i18n-source-hash: sha256:8859db2640d2c04250a9e489cd8427f481468b93201235ceb2842d613d2f5cad -->
 
 # 03. ERD, kamus data, state machine dan matriks akses
 
@@ -104,16 +104,15 @@ Nilai yang bergerbang adalah deskriptor tiap tabel; ia tidak boleh di bawah mini
 - **Data pelanggan, pesanan, dan keluhan:** sekurangnya 5 tahun **sejak datanya
   diperoleh**, bila penerapannya penyelenggara perdagangan elektronik (PP 80/2019 Pasal
   25(1)(b)).
-- **Profil penagihan:** sampai hubungannya berakhir, dan 5 tahun lagi untuk penyelenggara
-  seperti itu. 5 tahun itu lebih panjang dari minimumnya: **usulan, pemilik yang memutuskan**,
-  bukan hukum.
+- **Profil penagihan:** sampai 5 tahun setelah hubungannya berakhir, di setiap deployment
+  (diputuskan pemilik, 27 Desember 2026). Lebih panjang dari minimumnya: bukan hukum.
 - **Identitas yang tercetak di invoice** tetap bersama invoice-nya. Field profil yang tidak
-  pernah tercetak boleh hilang saat hubungannya berakhir, kecuali 5 tahun di atas berlaku.
+  pernah tercetak mengikuti profilnya.
 
 | Data                                   | Klasifikasi      | Kelas retensi                                                                           | Ungkap / masking                                    |
 | -------------------------------------- | ---------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------- |
 | Katalog, versi harga                   | internal         | catatan bisnis                                                                          | tidak ada                                           |
-| Nama, alamat, kontak profil penagihan  | pribadi          | selama hubungan; lalu 5 tahun atau tidak sama sekali, lihat di atas                     | termasking di daftar; entri registri subject-data   |
+| Nama, alamat, kontak profil penagihan  | pribadi          | selama hubungan; lalu 5 tahun, lihat di atas                                            | termasking di daftar; entri registri subject-data   |
 | **NPWP**                               | **sensitif**     | seperti profil                                                                          | terenkripsi, keyed hash, termasking, ungkap diaudit |
 | Invoice, baris, credit note            | catatan keuangan | **catatan keuangan, 10 tahun**                                                          | tidak ada; immutable                                |
 | Attempt, alokasi, settlement           | catatan keuangan | catatan keuangan, 10 tahun                                                              | hanya referensi provider                            |

@@ -150,3 +150,16 @@ All read on 27 December 2026. Links, states and articles are in
   it would remove the records of people who still work there.
 - **Remove the counsel row and the gate key now.** That is a code change with tests and
   belongs in its own pull request.
+
+## Amendment 2026-12-27, second — choices made after this ADR
+
+- **Decision maker:** the owner, in the choice dialog of 2026-12-27, about 13:30 WIB.
+- The project's own reading of the law, not legal advice:
+  [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.md).
+
+- **ADR-0136 Amendment A1 is accepted.** The row for 0136 in section 4 and the words
+  "stays Proposed" there describe the time before this note.
+- **Billing profile:** kept until 5 years after the relationship ends. Decided, not built.
+- **Attendance location verdicts and unconfirmed newsletter addresses:** named with their
+  exact period in the privacy notice only; no notice is sent. The text has no exception
+  for them, so that risk stays. Decided, not built (#2405).
