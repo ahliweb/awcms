@@ -18,6 +18,10 @@ import {
   resetHandlerDatabase,
   teardownHandlerDatabase
 } from "./harness";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../../src/lib/auth/session-token";
 import { computeSyncSignatureV2 } from "../../src/modules/sync-storage/domain/sync-hmac";
 import { POST as authLogin } from "../../src/pages/api/v1/auth/login";
 import { POST as planLifecycle } from "../../src/pages/api/v1/data-lifecycle/dry-run";
@@ -39,6 +43,7 @@ import { POST as revokeDelegation } from "../../src/pages/api/v1/workflows/deleg
 // Built at runtime: GitGuardian scans every committed literal.
 const OWNER_PASSWORD = randomBytes(12).toString("hex") + "-Aa1!";
 const SYNC_SECRET = randomBytes(24).toString("hex");
+const COLLEAGUE_TOKEN = generateSessionToken();
 
 // Nothing has this id: a request that passes the checks gets a 404.
 const NOTHING = "/6f1c2f0e-8f5b-4d53-9d6e-3a1f7a0c9b11";
@@ -108,13 +113,15 @@ const suite = integrationEnabled ? describe : describe.skip;
 
 suite("the optional fields of other routes", () => {
   let owner: Record<string, string>;
+  // Signed in, without any permission.
+  let colleague: Record<string, string>;
   const SYNC = {
     AWCMS_SYNC_ENABLED: "true",
     AWCMS_SYNC_HMAC_SECRET: SYNC_SECRET
   };
   const before = Object.keys(SYNC).map((name) => [name, process.env[name]]);
 
-  const send = (name: keyof typeof ROUTES, fields: object) => {
+  const send = (name: keyof typeof ROUTES, fields: object, caller = owner) => {
     const [method, path, handler, body] = ROUTES[name] as Route;
 
     return invoke(handler, {
@@ -122,13 +129,13 @@ suite("the optional fields of other routes", () => {
       path,
       routePattern: path.replace(NOTHING, "/[id]"),
       params: { id: NOTHING.slice(1) },
-      headers: { ...owner, "idempotency-key": crypto.randomUUID() },
+      headers: { ...caller, "idempotency-key": crypto.randomUUID() },
       body: { ...body, ...fields },
       locals: { correlationId: crypto.randomUUID() }
     });
   };
 
-  const pull = (body: unknown) => {
+  const pull = (body: unknown, secret = SYNC_SECRET) => {
     const tenantId = owner["x-awcms-tenant-id"]!;
     const node = "till-1";
     const timestamp = new Date().toISOString();
@@ -143,7 +150,7 @@ suite("the optional fields of other routes", () => {
         "x-awcms-timestamp": timestamp,
         "x-awcms-signature-version": "2",
         "x-awcms-signature": computeSyncSignatureV2(
-          SYNC_SECRET,
+          secret,
           tenantId,
           node,
           timestamp,
@@ -165,7 +172,8 @@ suite("the optional fields of other routes", () => {
     handler: APIRoute,
     method: Method,
     body: object,
-    id?: string
+    id?: string,
+    caller = owner
   ) =>
     invoke<{
       data: {
@@ -176,7 +184,7 @@ suite("the optional fields of other routes", () => {
       method,
       path: id ? `${definitions}/${id}` : definitions,
       ...(id ? { params: { id } } : {}),
-      headers: { ...owner, "idempotency-key": crypto.randomUUID() },
+      headers: { ...caller, "idempotency-key": crypto.randomUUID() },
       body,
       locals: { correlationId: crypto.randomUUID() }
     });
@@ -228,6 +236,30 @@ suite("the optional fields of other routes", () => {
     });
 
     owner = { ...tenant, authorization: `Bearer ${login.body.data.token}` };
+
+    const tenantId = setup.body.data.tenantId;
+
+    await getHandlerAdminSql()`
+      WITH profile AS (
+        INSERT INTO awcms_profiles (tenant_id, profile_type, display_name)
+        VALUES (${tenantId}, 'person', 'Colleague') RETURNING id
+      ), identity AS (
+        INSERT INTO awcms_identities
+          (tenant_id, profile_id, login_identifier, password_hash)
+        SELECT ${tenantId}, id, 'other-fields-colleague@example.com', 'x'
+        FROM profile RETURNING id
+      ), opened AS (
+        INSERT INTO awcms_sessions
+          (tenant_id, identity_id, token_hash, expires_at, assurance_level,
+           last_authenticated_at)
+        SELECT ${tenantId}, id, ${hashSessionToken(COLLEAGUE_TOKEN)},
+               now() + interval '1 hour', 'aal1', now()
+        FROM identity
+      )
+      INSERT INTO awcms_tenant_users (tenant_id, identity_id)
+      SELECT ${tenantId}, id FROM identity
+    `;
+    colleague = { ...tenant, authorization: `Bearer ${COLLEAGUE_TOKEN}` };
   });
 
   afterAll(async () => {
@@ -308,40 +340,68 @@ suite("the optional fields of other routes", () => {
     expect(response.status).toBe(status);
   });
 
-  test.each([
-    "",
-    " 50",
-    "5e1",
-    "1.5",
-    "-1",
-    "0",
-    null,
-    true,
-    0,
-    -1,
-    1.5,
-    [[50]]
-  ])("a node that asks for %j events is refused", async (limit) => {
-    const response = await pull({ limit });
+  test.each([" ", " 50", "5e1", "1.5", "-1", true, false, -1, 1.5, [[50]]])(
+    "a node that asks for %j events is refused",
+    async (limit) => {
+      const response = await pull({ limit });
 
-    expect(response.status).toBe(400);
-    expect(JSON.stringify(response.body)).toContain(
-      "limit must be a positive integer."
-    );
-  });
-
-  test.each([{}, { limit: 50 }, { limit: "50" }, { limit: 5000 }])(
-    "a node that sends %j gets past the check",
-    async (body) => {
-      // A node that nobody has admitted yet.
-      const response = await pull(body);
-
-      expect(response.status).toBe(403);
+      expect(response.status).toBe(400);
       expect(JSON.stringify(response.body)).toContain(
-        "Sync node is not active."
+        "limit must be a positive integer."
       );
     }
   );
+
+  test.each([
+    {},
+    { limit: 50 },
+    { limit: "50" },
+    { limit: 5000 },
+    { limit: null },
+    { limit: 0 },
+    { limit: "0" },
+    { limit: "" }
+  ])("a node that sends %j gets past the check", async (body) => {
+    // A node that nobody has admitted yet.
+    const response = await pull(body);
+
+    expect(response.status).toBe(403);
+    expect(JSON.stringify(response.body)).toContain("Sync node is not active.");
+  });
+
+  test("a wrong signature is answered before a wrong limit", async () => {
+    const response = await pull({ limit: true }, "not-the-secret");
+
+    expect(response.status).toBe(401);
+    expect(JSON.stringify(response.body)).not.toContain("limit");
+  });
+
+  test("a caller without the permission is not told which field is wrong", async () => {
+    const wrong = { name: 7, factsSchema: definition(7).factsSchema };
+
+    for (const response of [
+      await send("definition", { reason: 7 }, colleague),
+      await send("delegation", { reason: 7 }, colleague),
+      await send("theme", { ttlMinutes: "30" }, colleague),
+      await onDefinitions(
+        createDefinition,
+        "POST",
+        wrong,
+        undefined,
+        colleague
+      ),
+      await onDefinitions(
+        changeDefinition,
+        "PUT",
+        wrong,
+        NOTHING.slice(1),
+        colleague
+      )
+    ]) {
+      expect(response.status).toBe(403);
+      expect(JSON.stringify(response.body)).not.toContain("VALIDATION_ERROR");
+    }
+  });
 
   test("a definition with a wrong description of a fact is refused", async () => {
     const made = await onDefinitions(createDefinition, "POST", definition("A"));
