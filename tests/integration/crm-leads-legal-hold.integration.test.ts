@@ -121,6 +121,11 @@ suite("a legal hold wins over a manual lead erasure", () => {
         expect(answer.status).toBe(409);
         expect(answer.body.error!.code).toBe("LEGAL_HOLD_ACTIVE");
       }
+      // A note that does not exist is not reported as held.
+      const missing = crypto.randomUUID();
+      expect((await erase(lead.id, missing, `hold-m-${lead.id}`)).status).toBe(
+        404
+      );
       const held = await state(lead.id);
       expect(held.status).toBe("open");
       expect(held.display_name).toBe(`Held ${label}`);

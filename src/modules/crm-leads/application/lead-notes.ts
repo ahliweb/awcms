@@ -149,6 +149,15 @@ export async function eraseLeadNote(
   const lead = await lockLead(tx, tenantId, leadId);
 
   if (!lead) return { outcome: "lead_not_found" };
+
+  // The lead row is locked, so the note cannot be erased between these two.
+  const live = (await tx`
+    SELECT id FROM awcms_crm_lead_notes
+    WHERE tenant_id = ${tenantId} AND lead_id = ${leadId} AND id = ${noteId}
+      AND erased_at IS NULL
+  `) as { id: string }[];
+
+  if (live.length === 0) return { outcome: "note_not_found" };
   if (await isLeadErasureHeld(tx, tenantId, legalHoldGuard)) {
     return { outcome: "held" };
   }

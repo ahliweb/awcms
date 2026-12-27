@@ -11867,6 +11867,9 @@ msgstr ""
 msgid "Erasing personal data needs an authenticator app on your account. Set one up in your account first; nothing was erased."
 msgstr ""
 
+msgid "A legal hold is in force, so nothing was erased. Try again after the hold is released."
+msgstr ""
+
 msgid "This lead is already erased."
 msgstr ""
 

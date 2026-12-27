@@ -106,6 +106,9 @@ const messages = {
   ...crmLeadWriteMessages(t),
   busy: t("Please wait…"),
   LEAD_ALREADY_ANONYMIZED: t("This lead is already erased."),
+  LEGAL_HOLD_ACTIVE: t(
+    "A legal hold is in force, so nothing was erased. Try again after the hold is released."
+  ),
   fallback: t("Could not erase the lead. Please try again."),
   confirmErase: t(
     "Erase this person's data for good? The name and every contact point are removed and this cannot be undone."
