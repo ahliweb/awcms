@@ -37,8 +37,9 @@ An approval backfill is **deliberately not automated**. An approval is Meta's fa
 3. Run `bun run security:readiness` with the production environment. It pins the new column grant, the worker guard trigger, the two clock triggers and the narrowed app privileges; a finding there means the migration did not take effect.
 4. For each Meta number create its webhook subscription (`POST /api/v1/channel-accounts/accounts/{id}/webhook-subscription`) and configure the callback URL at Meta (section 3).
 5. A business that uses its own template names: record each approval first, then set the name per WABA (`PUT /api/v1/whatsapp/meta-template-identities`). From then on only that name counts there. Before customers sign in with codes, send one code to a number of your own.
-6. Set `WHATSAPP_ENABLED=true` for the web process and the `whatsapp:dispatch` job. Run the preflight once more (it is cheap) and watch the first pass.
-7. Only when a module of the app wants the files people send: see "A file somebody sent" in the [module README](../../src/modules/whatsapp-delivery/README.md#a-file-somebody-sent-issue-2359).
+6. Deploy the web app and the jobs together: both decide whether a one-time code may go out (Issue #2254).
+7. Set `WHATSAPP_ENABLED=true` for the web process and the `whatsapp:dispatch` job. Run the preflight once more (it is cheap) and watch the first pass.
+8. Only when a module of the app wants the files people send: see "A file somebody sent" in the [module README](../../src/modules/whatsapp-delivery/README.md#a-file-somebody-sent-issue-2359).
 
 ## 3. After enabling
 
@@ -49,6 +50,8 @@ An approval backfill is **deliberately not automated**. An approval is Meta's fa
 - **`whatsapp.meta_webhook.refused` with a `BODY_` or `TOO_MANY_` reason** (Issue #2323). `BODY_TOO_LARGE`: more than 3 MiB. `BODY_INCOMPLETE`: the body did not arrive within 30 seconds, or the sender went away. `TOO_MANY_LARGE_BODIES`: more than 30 bodies above 128 KiB in a minute for this tenant that were not applied as new. Look at the other lines of that minute first. `database.pool.*`: no slot was free, so genuine webhooks were answered `503`; Meta repeats them and nothing is to be done unless it goes on. `SIGNATURE_INVALID`: the app secret is wrong, or, if it is right, somebody else is using the callback token. Then create a new webhook subscription for the number, which revokes the old token; `subscriptionId` in the line says which one.
 - **`whatsapp.meta_webhook.accepted` as a warning** (Issue #2323). `malformed`: Meta signed a body that is not JSON. `unreadableSenders`: so many messages named nobody in a form known here and opened no window; if it repeats, Meta has changed the id and the code has to follow.
 - **`whatsapp.meta_webhook.too_many_updates`** (error, Issue #2323). One webhook with more than 5,000 updates, five times what Meta documents, was refused whole. Meta repeats it for seven days and then drops it: report it, because the limit in the code has to change.
+
+- **Numbers banned by Meta's error 131009** (Issue #2254). Up to this release that error, a wrong parameter in our own request, banned the recipient as `hard_failure`. Those bans stay, and a banned number gets no codes either. The list does not say which error caused a ban, so when a person reports that their number works, lift it with `DELETE /api/v1/whatsapp/suppressions/{id}`.
 
 ## 4. Rolling back
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](cross-domain-contracts.md)
 
-<!-- i18n-source-hash: sha256:768c043204c10d0afad34cd3b6e9b8ce628daae8186dc081ec25d99912dd64ee -->
+<!-- i18n-source-hash: sha256:6ccb618b7fd62ce3fafdb897b9bc39169ce1f7f2918f8516d67a4b0278fb43b7 -->
 
 # Kontrak lintas-domain — capability port, event provisional, dan idempotensi consumer
 
@@ -502,6 +502,13 @@ tetap berada di modul pemakai, yang mendeklarasikan sumbernya di deskriptor
 (`whatsappAttachmentSources`, kontrak modul 4.28.0); dispatcher memintanya tepat
 sebelum mengirim. Penolakan baru: `ATTACHMENT_INVALID` dan
 `ATTACHMENT_NOT_SUPPORTED`. `whatsapp_delivery` didaftarkan pada `1.6.0`.
+
+**Issue #2254 mengubah kapan dua penolakan diberikan, bukan versinya.** Lewat nomor
+Meta milik tenant, pesan `security` tanpa nama template yang bisa dipakai ditolak
+`TEMPLATE_NOT_APPROVED`, juga di dalam jendela 24 jam yang terbuka, tempat dulu ia
+terkirim sebagai teks bebas; kode lebih dari 15 karakter ditolak `TEXT_TOO_LONG`.
+Kode yang kosong atau terlalu panjang saat dikirim berakhir `failed` dengan kode
+kegagalan baru `authentication_code_invalid`.
 
 **Versi 1.7.0 (Issue #2347) bersifat aditif.** Penerima
 `{ kind: "user_id", userId }` adalah orang yang disebut Meta hanya dengan

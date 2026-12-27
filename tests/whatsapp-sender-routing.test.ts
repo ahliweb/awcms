@@ -536,7 +536,7 @@ describe("the tenant-owned sender's provider adapter", () => {
 
   test("L1 (#1233): the API version is validated apart from the identity, so a malformed one can be HELD rather than failed", () => {
     expect(resolveWhatsappMetaApiVersion({} as NodeJS.ProcessEnv)).toBe(
-      "v21.0"
+      "v27.0"
     );
     expect(
       resolveWhatsappMetaApiVersion({

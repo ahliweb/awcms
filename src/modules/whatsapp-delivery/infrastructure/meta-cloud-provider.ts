@@ -169,8 +169,11 @@ export function createMetaCloudWhatsappProvider(
       try {
         // A free-text service message only when the dispatcher verified the
         // 24-hour window (Issue #1143); otherwise templates only, as before.
+        // Never for a one-time code (Issue #2254).
         const sessionText =
-          !request.providerTemplate && request.serviceWindowOpen === true;
+          !request.providerTemplate &&
+          request.serviceWindowOpen === true &&
+          request.authenticationCode === undefined;
 
         if (!request.providerTemplate && !sessionText) {
           return {

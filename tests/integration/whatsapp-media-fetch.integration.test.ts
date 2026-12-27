@@ -26,6 +26,7 @@ import {
 } from "../../src/modules/whatsapp-delivery/application/whatsapp-media-fetch";
 import { requestInboundMedia } from "../../src/modules/whatsapp-delivery/application/whatsapp-media-requests";
 import { eraseWhatsappRecipient } from "../../src/modules/whatsapp-delivery/application/whatsapp-recipient-erasure";
+import { resolveWhatsappMetaApiVersion } from "../../src/modules/whatsapp-delivery/domain/whatsapp-config";
 import type { WhatsappDownloadClient } from "../../src/modules/whatsapp-delivery/infrastructure/whatsapp-http-client";
 import {
   getAdminSql,
@@ -287,7 +288,7 @@ suite("whatsapp:media:fetch (#2359)", () => {
       });
       expect(calls).toEqual([
         {
-          url: `https://graph.facebook.com/v21.0/${MEDIA_ID}?phone_number_id=${world.a1.phoneNumberId}`,
+          url: `https://graph.facebook.com/${resolveWhatsappMetaApiVersion(MEDIA_ENV)}/${MEDIA_ID}?phone_number_id=${world.a1.phoneNumberId}`,
           token: world.a1.token
         },
         { url: FILE_ADDRESS, token: world.a1.token }
