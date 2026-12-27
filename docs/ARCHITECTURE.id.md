@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ARCHITECTURE.md)
 
-<!-- i18n-source-hash: sha256:a255f293520c8dcf738156a0a3bf2e1ad4ea7cebc33d835c116a400e9d6f8f11 -->
+<!-- i18n-source-hash: sha256:dc84dc3c2639efd8a7f9e32adf490f24cef381bbefcd5a47e80573bfe50934d6 -->
 
 # Arsitektur AWCMS
 
@@ -403,7 +403,7 @@ queued/sent/failed/suppressed/cancelled) — dipublikasikan lewat
 outbox write) dan dikirim `bun run domain-events:dispatch` dengan
 per-order-key ordering, backoff, dead-letter + replay ter-audit.
 
-Dokumen **provisional** yang terpisah, `asyncapi/provisional/awcms-cross-domain-events.provisional.asyncapi.yaml`, menyimpan skema event untuk modul yang belum ada (hr_payroll; event pengiriman WhatsApp sudah live sejak Issue #963 dan sembilan event reservasi booking sejak Issue #941). Ia bukan bagian dari kontrak live, tidak diterbitkan kode mana pun, dan digerbangi `bun run asyncapi:provisional:check`; sebuah event hidup di tepat satu dari dua berkas. Lihat [`docs/awcms/cross-domain-contracts.md`](awcms/cross-domain-contracts.md).
+Dokumen **provisional** yang terpisah, `asyncapi/provisional/awcms-cross-domain-events.provisional.asyncapi.yaml`, menyimpan skema event yang belum diterbitkan modul mana pun (payroll; event pengiriman WhatsApp sudah live sejak Issue #963 dan sembilan event reservasi booking sejak Issue #941). Ia bukan bagian dari kontrak live, tidak diterbitkan kode mana pun, dan digerbangi `bun run asyncapi:provisional:check`; sebuah event hidup di tepat satu dari dua berkas. Lihat [`docs/awcms/cross-domain-contracts.md`](awcms/cross-domain-contracts.md).
 
 ## Migration
 

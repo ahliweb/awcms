@@ -16,9 +16,9 @@ import { HR_PAYROLL_GUARDS } from "../../../../../../modules/hr-payroll/domain/h
  * `POST /api/v1/hr-payroll/compensation/{id}/approve` — approve a proposed
  * version; it is then the pay in force from its date. High-risk. Refused with 403
  * for the person who proposed it and for the person it pays, also when they use
- * another login, and with 409 when it was already decided, the employment ended
- * or the date is on or before a locked period. `Idempotency-Key` required,
- * audited without the amount.
+ * another login, and with 409 when it was already decided, the date is outside
+ * the employment, or on or before the last day of a locked period.
+ * `Idempotency-Key` required, audited without the amount.
  */
 export const POST = defineTenantRoute<DecisionPrepared>({
   workClass: "interactive",

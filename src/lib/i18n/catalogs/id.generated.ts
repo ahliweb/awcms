@@ -1389,6 +1389,7 @@ export const ID_CATALOG: CompiledCatalog = {
   "Groups defined for this tenant will appear here.": ["Grup yang didefinisikan untuk tenant ini akan muncul di sini."],
   "Guests": ["Tamu"],
   "HR Commission": ["Komisi HR"],
+  "HR Payroll": ["Payroll HR"],
   "HR Workforce": ["Tenaga kerja HR"],
   "Half down": ["Setengah ke bawah"],
   "Half even (banker's)": ["Setengah ke genap (bankir)"],

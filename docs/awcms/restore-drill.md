@@ -3,9 +3,9 @@
 # Backup, restore and business-continuity drill (generic half)
 
 > **Status:** the automated, synthetic half is built (Issue #968, owner decision
-> K13 of 22 Nov 2026). The **payroll half is not**: the
-> tables of `hr_payroll` (#957) do not exist, so its checks are listed as `deferred` in
-> every report (section 6). They may be built with the module off; a rehearsal that
+> K13 of 22 Nov 2026). The **payroll half is not**: `hr_payroll`
+> has its first tables (#957), but no run, payslip or payout account to check, so its
+> checks are listed as `deferred` in every report (section 6). A rehearsal that
 > includes payroll is a condition for enabling the module, not for building it. The drill
 > **against a production deployment is the operator's** (section 5), not
 > automated here.

@@ -15989,20 +15989,19 @@ Gated by `hr_payroll.compensation.read`. Newest proposal first, keyset paginated
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | A page of versions, without amounts.                                                                           | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED.                                                                     | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                | Schema                                 |
+| ------ | ------------------------------------------ | -------------------------------------- |
+| 200    | A page of versions, without amounts.       | object                                 |
+| 400    | Validation error.                          | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/hr-payroll/compensation` — Propose a compensation version
 
 - **operationId**: `hrPayrollCompensationPropose`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_payroll.compensation.create` (high-risk). Records a proposed version; it changes nobody's pay until somebody else approves it. Refused for your own employment, for a date on or before the last day of any locked period, for an employment that has ended, and for a second open proposal of the same employment and date. A date in the past needs a `reasonCode`. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt: no amount and no employee. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment.
+Gated by `hr_payroll.compensation.create` (high-risk). Records a proposed version; it changes nobody's pay until somebody else approves it. Refused for your own employment, for a date on or before the last day of any locked period, for a date outside the employment, and for a second open proposal of the same employment and date. A date in the past needs a `reasonCode`. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt: no amount and no employee. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment.
 
 **Parameters**
 
@@ -16041,14 +16040,13 @@ Gated by `hr_payroll.compensation.read`. The only operation that returns an amou
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The version.                                                                                                   | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED.                                                                     | [`ApiError`](#standard-error-envelope) |
-| 404    | RESOURCE_NOT_FOUND.                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                | Schema                                 |
+| ------ | ------------------------------------------ | -------------------------------------- |
+| 200    | The version.                               | object                                 |
+| 400    | Validation error.                          | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                        | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/hr-payroll/compensation/{id}/approve` — Approve a compensation version
 
@@ -16120,13 +16118,12 @@ Gated by `hr_payroll.periods.read`. Latest period first, paginated (`cursor`). D
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | A page of periods.                                                                                             | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED.                                                                     | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                | Schema                                 |
+| ------ | ------------------------------------------ | -------------------------------------- |
+| 200    | A page of periods.                         | object                                 |
+| 400    | Validation error.                          | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/hr-payroll/periods` — Add a payroll period
 
@@ -16170,13 +16167,12 @@ Gated by `hr_payroll.sod_policy.read`. A tenant that never set a mode is `strict
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The mode in force.                                                                                             | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED.                                                                     | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                | Schema                                 |
+| ------ | ------------------------------------------ | -------------------------------------- |
+| 200    | The mode in force.                         | object                                 |
+| 400    | Validation error.                          | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED. | [`ApiError`](#standard-error-envelope) |
 
 ### `PUT /api/v1/hr-payroll/sod-policy` — Set the segregation-of-duties mode
 

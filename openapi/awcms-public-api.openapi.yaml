@@ -21473,14 +21473,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
-        "429":
-          $ref: "#/components/responses/RateLimited"
     post:
       operationId: hrPayrollCompensationPropose
       tags:
         - HR Payroll
       summary: Propose a compensation version
-      description: "Gated by `hr_payroll.compensation.create` (high-risk). Records a proposed version; it changes nobody's pay until somebody else approves it. Refused for your own employment, for a date on or before the last day of any locked period, for an employment that has ended, and for a second open proposal of the same employment and date. A date in the past needs a `reasonCode`. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt: no amount and no employee. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment."
+      description: "Gated by `hr_payroll.compensation.create` (high-risk). Records a proposed version; it changes nobody's pay until somebody else approves it. Refused for your own employment, for a date on or before the last day of any locked period, for a date outside the employment, and for a second open proposal of the same employment and date. A date in the past needs a `reasonCode`. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt: no amount and no employee. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CorrelationId"
@@ -21620,8 +21618,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
-        "429":
-          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-payroll/compensation/{id}/approve:
     post:
       operationId: hrPayrollCompensationApprove
@@ -21839,8 +21835,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
-        "429":
-          $ref: "#/components/responses/RateLimited"
     post:
       operationId: hrPayrollPeriodCreate
       tags:
@@ -21952,8 +21946,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
-        "429":
-          $ref: "#/components/responses/RateLimited"
     put:
       operationId: hrPayrollSodPolicyPut
       tags:

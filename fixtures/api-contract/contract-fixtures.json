@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "21db35c2d2b95882ef8ad276c185844ccd4624ecf68cc6bb78d7d7d71ff5fa6c",
-  "contentSha256": "7980b3022ab63e7ac4df189f19e333181982213688468bc2bd95a5cece427b05",
+  "contractSha256": "75fa6c985e1bc46a16af8c7f556ec1d0a66c11a6f5470e9b3e4fae41d9b203ba",
+  "contentSha256": "6b084a4b66daaaa52030c6118941509f10f23ac3fcbed3b0e8a2ec89cc99ab89",
   "summary": {
     "operations": 801,
     "fixtures": 2000,
@@ -24453,9 +24453,6 @@
               "requestId": "example"
             }
           }
-        },
-        "429": {
-          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrPayrollCompensationList"
@@ -24623,9 +24620,6 @@
               "requestId": "example"
             }
           }
-        },
-        "429": {
-          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrPayrollCompensationGet"
@@ -24831,9 +24825,6 @@
               "requestId": "example"
             }
           }
-        },
-        "429": {
-          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrPayrollPeriodsList"
@@ -24935,9 +24926,6 @@
               "requestId": "example"
             }
           }
-        },
-        "429": {
-          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrPayrollSodPolicyGet"
