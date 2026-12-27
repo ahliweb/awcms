@@ -140,6 +140,7 @@ import {
   listBlogPostsForAdmin,
   type ListBlogPostsForAdminResult
 } from "../../modules/blog-content/application/blog-post-directory";
+import { fetchHeldSchedules } from "../../modules/blog-content/application/blog-scheduled-publish";
 import { fetchPostTermIds } from "../../modules/blog-content/application/blog-taxonomy-directory";
 import { fetchPostInstitutionIds } from "../../modules/blog-content/application/institution-directory";
 import {
@@ -165,6 +166,7 @@ import { toEditorRows } from "../../lib/ui/portable-text-editor";
 import { getTranslatorFor } from "../../lib/i18n";
 import {
   blogContentStatusLabel,
+  checklistBlockerLabel,
   blogContentVisibilityLabel,
   blogTaxonomyHeadings
 } from "../../lib/i18n/labels/blog-content";
@@ -267,6 +269,14 @@ const screen = await loadAdminScreen({
 
     return {
       listing,
+      // Asked only when the page of the list holds a scheduled article.
+      heldSchedules: await fetchHeldSchedules(
+        tx,
+        ssr.tenantId,
+        listing.items
+          .filter((post) => post.status === "scheduled")
+          .map((post) => post.id)
+      ),
       canReadRevisions,
       // `listBlogRevisions` asserts the id is a UUID and throws otherwise,
       // which `onError` turns into the load-error notice — a hand-edited
@@ -350,6 +360,8 @@ const canRead = screen.state !== "denied";
 const loadError = screen.state === "error";
 const listing: ListBlogPostsForAdminResult | null =
   screen.state === "allowed" ? screen.data.listing : null;
+const heldSchedules =
+  screen.state === "allowed" ? screen.data.heldSchedules : null;
 const revisions: BlogRevisionSummary[] =
   screen.state === "allowed" ? screen.data.revisions : [];
 const canReadRevisions =
@@ -583,13 +595,32 @@ const institutionPickerText = {
             ) : (
               posts.map((post) => (
                 <tr data-post-row={post.id}>
-                  <td data-label={t("Title")}>
+                  <td
+                    class:list={[
+                      heldSchedules?.has(post.id) && "stacked-block"
+                    ]}
+                    data-label={t("Title")}
+                  >
                     <span set:text={post.title} />
                     <span class="cell-muted">
                       {" "}
                       · <span class="cell-code">{post.slug}</span> ·{" "}
                       {post.locale}
                     </span>
+                    {heldSchedules?.has(post.id) && (
+                      <p class="cell-muted cell-note" data-schedule-held>
+                        <strong>{t("Held back, not published yet.")}</strong>{" "}
+                        {heldSchedules
+                          .get(post.id)!
+                          .ruleIds.map(
+                            (id) => `${checklistBlockerLabel(t, id)}.`
+                          )
+                          .join(" ")}{" "}
+                        {t("It is published after this is corrected.")}{" "}
+                        {t("Last checked:")}{" "}
+                        <AdminTime value={heldSchedules.get(post.id)!.heldAt} />
+                      </p>
+                    )}
                   </td>
                   <td data-label={t("Status")} data-status={post.status}>
                     <span
