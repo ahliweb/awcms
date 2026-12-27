@@ -9,3 +9,5 @@ fix(edge-cache, telegram, tenant-admin, ui, ci): results are checked before they
 - `PATCH /api/v1/settings` answers 400 for a time zone this runtime does not know. Stored values stay readable.
 - The subject requests screen has its own message for a proposal that is no longer due.
 - The secret scanner pilot fails when a scan leaves no report, or an empty one after it reported findings.
+
+Refs #2395
