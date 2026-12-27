@@ -130,7 +130,7 @@ The default list/detail response does not show soft-deleted records. Detail of a
 | `PROVIDER_ERROR`             |  502 | External provider failed                                                                            |
 | `INTERNAL_ERROR`             |  500 | Internal error                                                                                      |
 
-A JSON body with the character U+0000 in a text or a key gets `400 VALIDATION_ERROR`, "The request holds a character that cannot be stored.", from every route that reads its body with `readJsonBody`: PostgreSQL has no text with it. A route that parses its body itself calls `refuseUnstorableText`. The Telegram webhooks do not refuse it (`allowUnstorableText`), because a provider sends a refused message again. The middleware gives the same answer for a path or a query with `%00`.
+A JSON body with the character U+0000 in a text or a key gets `400 VALIDATION_ERROR`, "The request holds a character that cannot be stored.", from every route that reads its body with `readJsonBody`: PostgreSQL has no text with it. A route that parses its body itself calls `refuseUnstorableText`. The Telegram webhooks do not refuse it (`allowUnstorableText`), because a provider sends a refused message again. The middleware gives the same answer for the path or the query of an API request with `%00`; a page still opens.
 
 Audit event of the default route rate limit (ADR-0193): `security.route_rate_limited` (module `security`, action `route_rate_limited`) is written when `enforce` mode refuses a `sensitive_write` or `costly_write` request, once per principal per window. It never carries the token, a budget or a count.
 
