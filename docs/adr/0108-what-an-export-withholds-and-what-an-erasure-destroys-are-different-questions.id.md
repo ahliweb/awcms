@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0108-what-an-export-withholds-and-what-an-erasure-destroys-are-different-questions.md)
 
-<!-- i18n-source-hash: sha256:0a501d01b57fded3e96cde3ad114ef74033deda4040746f04181db8c4ea7b799 -->
+<!-- i18n-source-hash: sha256:f4445701f99b067d03c1b4d22925ca8ae6c2577e54ad80ab7e064427b0d94823 -->
 
 # ADR-0108 — Apa yang DITAHAN sebuah ekspor dan apa yang DIHANCURKAN sebuah penghapusan adalah dua pertanyaan berbeda
 
@@ -91,3 +91,13 @@ Eksekutor menimpa kolom yang dideklarasikan pada baris yang memuat salah satu id
 ADR-0018 dan ADR-0040 memilih deskriptor tanpa fungsi, untuk data yang dapat diolah mesin generik. Ini kasus yang lain: tindakannya bergantung pada keadaan baris dan pada hash berkunci yang hanya dapat dihitung modul pemiliknya. Deskriptor dengan fungsi sudah ada presedennya di `domainEventConsumers` dan `whatsappInboundHandlers`; seperti keduanya, ia memuat implementasinya saat dipanggil.
 
 Ditolak: memanggil `whatsapp_delivery` dari `data_lifecycle` (mesin harus mengenal modul satu per satu); bahasa deklaratif untuk syarat (hanya satu pemakai, dan hash tetap dibutuhkan); membiarkan eraser mengganti penulisan generik (kolom yang ditambah kemudian tidak akan dihapus siapa pun).
+
+## Adendum 2026-12-27: eraser yang merupakan penghapusannya sendiri (Issue #2402)
+
+Diterima pemilik lewat dialog pilihan 2026-12-27.
+
+Butir 1 di atas hanya mengizinkan `eraser` di samping `anonymize`, saat penulisan generik tetap berjalan. Satu bentuk lagi diizinkan: `erasure: "hard_delete"` pada tabel yang menjangkau orangnya lewat baris induk (`subjectVia`, ADR-0142). Penghapusan generik tidak mengikuti join, jadi di sana eraser adalah seluruh penghapusannya (kontrak modul 4.31.0).
+
+Butir 2 sampai 5 berlaku tanpa perubahan. Alasan menolak eraser yang mengganti penulisan generik adalah kolom yang ditambah kemudian dan tidak dihapus siapa pun. Alasan itu tidak berlaku di sini, karena seluruh barisnya dihapus.
+
+Pemakai pertamanya adalah tabel putusan lokasi milik `hr_workforce`. Role aplikasi tidak punya DELETE di sana. Ia menjalankan satu fungsi database, yang memeriksa sendiri permintaan yang disetujui dan penahanan hukumnya (`sql/1160`, ADR-0138).

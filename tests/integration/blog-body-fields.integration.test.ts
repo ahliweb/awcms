@@ -365,6 +365,68 @@ suite("the optional fields of the blog routes", () => {
       }
     );
 
+    test.each<[string, unknown[], string]>([
+      ["title", [7, null, true, ["A"], { a: "b" }], "must be a string"],
+      ["caption", [7, null, true, ["A"], { a: "b" }], "must be a string"],
+      ["sourceLabel", [7, null, true, ["A"], { a: "b" }], "must be a string"],
+      ["durationSeconds", ["90", null, true, [90]], "must be a n"]
+    ])(
+      "are refused in both formats when the %s of a video has a wrong type",
+      async (field, values, message) => {
+        const { id } = (await create(name)).body.data;
+        const before = await rows(name);
+
+        for (const value of values) {
+          const video = {
+            provider: "youtube",
+            videoId: "dQw4w9WgXcQ",
+            [field]: value
+          };
+
+          for (const [path, body] of [
+            [
+              "contentJson.blocks[0]",
+              { contentJson: { blocks: [{ type: "video_news", ...video }] } }
+            ],
+            [
+              "bodyPortableText[0]",
+              {
+                bodyPortableText: [{ _type: "videoNews", _key: "v", ...video }]
+              }
+            ]
+          ] as const) {
+            for (const response of [
+              await create(name, body),
+              await change(name, id, body)
+            ]) {
+              expect(response.status).toBe(400);
+              expect(JSON.stringify(response.body)).toContain(
+                `"field":"${path}.${field}","message":"${field} ${message}`
+              );
+            }
+          }
+        }
+        expect(await rows(name)).toEqual(before);
+      }
+    );
+
+    test("keep the optional fields of a video", async () => {
+      const video = {
+        _type: "videoNews",
+        _key: "v",
+        provider: "youtube",
+        videoId: "dQw4w9WgXcQ",
+        title: "A title",
+        caption: "",
+        sourceLabel: "A source",
+        durationSeconds: 90
+      };
+      const created = await create(name, { bodyPortableText: [video] });
+
+      expect(created.status).toBe(200);
+      expect(JSON.stringify(created.body)).toContain('"durationSeconds":90');
+    });
+
     test.each<[object]>([
       [{}],
       [{ blocks: [] }],
