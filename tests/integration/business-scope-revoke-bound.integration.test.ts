@@ -29,6 +29,7 @@ import {
 } from "./harness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { revokeBusinessScopeAssignment } from "../../src/modules/identity-access/application/business-scope-assignment-service";
+import { runBusinessScopeExpiry } from "../../src/modules/identity-access/application/business-scope-expiry-job";
 import { setTenantUserStatus } from "../../src/modules/identity-access/application/user-admin";
 
 const TENANT = "f8888888-8888-4888-8888-888888888888";
@@ -136,12 +137,80 @@ async function confine(
   return rows[0]!.id;
 }
 
-function revoke(actor: string, assignmentId: string, revokeReason = "done") {
+function revoke(
+  actor: string,
+  assignmentId: string,
+  revokeReason = "done",
+  now = new Date()
+) {
   return withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
-    revokeBusinessScopeAssignment(tx, TENANT, actor, assignmentId, {
-      revokeReason
-    })
+    revokeBusinessScopeAssignment(
+      tx,
+      TENANT,
+      actor,
+      assignmentId,
+      { revokeReason },
+      undefined,
+      now
+    )
   );
+}
+
+/** A revocation that is written but not committed until `release` is called. */
+async function revokeAndHold(actor: string, assignmentId: string) {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let written!: () => void;
+  const reached = new Promise<void>((resolve) => (written = resolve));
+  const done = withTenantOrThrow(getRuntimeSql(), TENANT, async (tx) => {
+    const result = await revokeBusinessScopeAssignment(
+      tx,
+      TENANT,
+      actor,
+      assignmentId,
+      { revokeReason: "held" }
+    );
+
+    written();
+    await held;
+
+    return result;
+  });
+
+  await Promise.race([reached, done]);
+
+  return { done, release };
+}
+
+/** Waits until `count` statements of this database wait for a lock. */
+async function untilBlocked(count: number): Promise<void> {
+  for (let attempt = 0; attempt < 400; attempt += 1) {
+    const rows = (await getAdminSql()`
+      SELECT count(*)::int AS n FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock'
+    `) as { n: number }[];
+
+    if (rows[0]!.n >= count) return;
+    await Bun.sleep(25);
+  }
+
+  throw new Error(`fewer than ${count} statement(s) waited for a lock`);
+}
+
+const runExpiry = () =>
+  runBusinessScopeExpiry(getRuntimeSql(), {
+    correlationId: "revoke-bound-expiry",
+    runId: "revoke-bound-expiry",
+    dryRun: false,
+    signal: new AbortController().signal
+  });
+
+async function statusOf(assignmentId: string): Promise<string> {
+  const rows = (await getAdminSql()`
+    SELECT status FROM awcms_business_scope_assignments WHERE id = ${assignmentId}
+  `) as { status: string }[];
+
+  return rows[0]!.status;
 }
 
 /** `ok`, or the reason of the refusal. */
@@ -292,6 +361,43 @@ suite("the bound on ending a business-scope assignment (Issue #2176)", () => {
       expect(await boundAudits()).toEqual([]);
     });
 
+    test("the owner role held through a group is the owner role", async () => {
+      const admin = getAdminSql();
+
+      await seedUser(SCOPED, "scoped");
+      const last = await confine(SCOPED);
+
+      const group = (await admin`
+        INSERT INTO awcms_user_groups (tenant_id, group_code, group_name)
+        VALUES (${TENANT}, 'owners', 'owners') RETURNING id
+      `) as { id: string }[];
+
+      await admin`
+        INSERT INTO awcms_access_policies
+          (tenant_id, subject_type, user_group_id, role_id, scope_type, scope_id)
+        VALUES (${TENANT}, 'user_group', ${group[0]!.id}, ${ROLE_OWNER}, 'tenant', ${TENANT})
+      `;
+      expect(await outcome(SCOPED, last)).toBe("last_confinement");
+      await admin`
+        INSERT INTO awcms_user_group_members (tenant_id, user_group_id, tenant_user_id)
+        VALUES (${TENANT}, ${group[0]!.id}, ${SCOPED})
+      `;
+      expect(await outcome(SCOPED, last)).toBe("ok");
+    });
+
+    test("ids are compared in normalized form", async () => {
+      await confine(REVOKER);
+
+      const last = await confine(TARGET);
+
+      expect(await outcome(REVOKER, last.toUpperCase())).toBe(
+        "last_confinement"
+      );
+      expect(await outcome(REVOKER.toUpperCase(), last)).toBe(
+        "last_confinement"
+      );
+    });
+
     test("the owner role held only at a scope is no exception", async () => {
       await seedUser(SCOPED, "scoped");
       await seedGrant(SCOPED, ROLE_REVOKER);
@@ -382,40 +488,84 @@ suite("the bound on ending a business-scope assignment (Issue #2176)", () => {
 
     const first = await confine(TARGET, A);
     const second = await confine(TARGET, B);
-    const sql = getRuntimeSql();
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => (release = resolve));
-    let written!: () => void;
-    const reached = new Promise<void>((resolve) => (written = resolve));
-
-    const one = withTenantOrThrow(sql, TENANT, async (tx) => {
-      const result = await revokeBusinessScopeAssignment(
-        tx,
-        TENANT,
-        REVOKER,
-        first,
-        { revokeReason: "one" }
-      );
-
-      written();
-      await held;
-
-      return result;
-    });
-
-    await reached;
-
+    const one = await revokeAndHold(REVOKER, first);
     const two = revoke(REVOKER, second, "two");
     const early = await Promise.race([
       two.then(() => "answered"),
       Bun.sleep(400).then(() => "waiting")
     ]);
 
-    release();
+    one.release();
 
-    expect((await one).ok).toBe(true);
+    expect((await one.done).ok).toBe(true);
     expect(await two).toEqual({ ok: false, reason: "last_confinement" });
     expect(early).toBe("waiting");
+  });
+
+  test("a revocation by somebody who is free at the same moment is seen", async () => {
+    await confine(REVOKER);
+
+    const first = await confine(TARGET, A);
+    const second = await confine(TARGET, B);
+    const free = await revokeAndHold(FREE, first);
+    const confined = revoke(REVOKER, second);
+
+    await untilBlocked(1);
+    free.release();
+
+    expect((await free.done).ok).toBe(true);
+    expect(await confined).toEqual({ ok: false, reason: "last_confinement" });
+    expect(await statusOf(second)).toBe("active");
+  });
+
+  test("the expiry job at the same moment: what it ends is not counted as left", async () => {
+    await confine(REVOKER);
+
+    const open = await confine(TARGET, A);
+    const ending = await confine(TARGET, B, { to: ago(1) });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const reached = new Promise<void>((resolve) => (locked = resolve));
+    // Stops the job after it has changed the row and before it commits.
+    const blocker = getAdminSql().begin(async (tx) => {
+      await tx`LOCK TABLE awcms_business_scope_assignment_events IN SHARE ROW EXCLUSIVE MODE`;
+      locked();
+      await held;
+    });
+
+    await reached;
+
+    const job = runExpiry();
+
+    await untilBlocked(1);
+
+    // Judged at a time when the second one had not ended yet.
+    const revocation = revoke(REVOKER, open, "done", ago(2));
+
+    await untilBlocked(2);
+    release();
+    await blocker;
+
+    expect((await job).assignmentsExpired).toBe(1);
+    expect(await revocation).toEqual({ ok: false, reason: "last_confinement" });
+    expect(await statusOf(open)).toBe("active");
+    expect(await statusOf(ending)).toBe("expired");
+  });
+
+  test("the expiry job leaves an ended assignment that is being revoked", async () => {
+    await confine(REVOKER);
+
+    const ended = await confine(TARGET, A, { to: ago(1) });
+    const revocation = await revokeAndHold(REVOKER, ended);
+    const job = runExpiry();
+
+    await untilBlocked(1);
+    revocation.release();
+
+    expect((await revocation.done).ok).toBe(true);
+    expect((await job).assignmentsExpired).toBe(0);
+    expect(await statusOf(ended)).toBe("revoked");
   });
 
   describe("the switch", () => {

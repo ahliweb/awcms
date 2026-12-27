@@ -76,14 +76,14 @@ function post(body: Record<string, unknown>, key: string) {
   });
 }
 
-function postRevoke(id: string, key: string) {
+function postRevoke(id: string, key: string, token = revokerToken) {
   return invoke<Answer>(revokeAssignment, {
     method: "POST",
     path: `${PATH}/${id}/revoke`,
     headers: {
       "content-type": "application/json",
       "x-awcms-tenant-id": tenantId,
-      authorization: `Bearer ${revokerToken}`,
+      authorization: `Bearer ${token}`,
       "idempotency-key": key
     },
     body: { revokeReason: "no longer needed" },
@@ -433,6 +433,28 @@ suite("the assignment route under the granter bound (Issue #2176)", () => {
     expect(replay.status).toBe(200);
     expect(replay.body).toEqual(first.body);
     expect(await counts()).toEqual(written);
+  });
+
+  test("revoke, enforce: the permission is asked before the rule, and the id is compared in normalized form", async () => {
+    if (!ready) return;
+    process.env[MODE] = "enforce";
+
+    const [person] = await seedPerson("scope-order");
+    const last = await confine(person, officeB);
+    const before = await counts();
+
+    // The granter is confined as well, and does not hold the revoke key.
+    const denied = await postRevoke(last, "bound-order", granterToken);
+
+    expect(denied.status).toBe(403);
+    expect(denied.body.error?.code).toBe("ACCESS_DENIED");
+    expect(await counts()).toEqual(before);
+
+    const refused = await postRevoke(last.toUpperCase(), "bound-order-upper");
+
+    expect(refused.status).toBe(409);
+    expect(refused.body.error?.code).toBe("LAST_SCOPE_ASSIGNMENT");
+    expect(await counts()).toEqual({ ...before, refused: before.refused! + 1 });
   });
 
   test("revoke, default: nobody is refused", async () => {

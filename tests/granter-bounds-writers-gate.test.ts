@@ -118,7 +118,9 @@ describe("access:granter-bounds:check", () => {
       'INSERT INTO "awcms_access_policies" (a) values (1)',
       'INSERT INTO "public"."awcms_access_policies" (a) values (1)',
       "update awcms_access_policies set status = 'active'",
-      "UPDATE\tpublic.awcms_access_policies SET status = 'active'"
+      "UPDATE\tpublic.awcms_access_policies SET status = 'active'",
+      "UPDATE ONLY awcms_access_policies SET status = 'active'",
+      "MERGE INTO awcms_access_policies p USING x ON true WHEN NOT MATCHED THEN DO NOTHING"
     ]) {
       const source = `export const q = (tx) => tx\`${statement}\`;`;
 
@@ -284,20 +286,21 @@ describe("access:granter-bounds:check", () => {
   });
 
   test("a file that updates a scope assignment must also call the last-confinement rule", () => {
-    const writer = (calls: string) => `
+    const writer = (calls: string, only: string) => `
       export async function g(tx) {
         await assertRolesWithinGranterBounds(tx, {});
         await assertScopeWithinGranterBounds(tx, {});
         ${calls}
-        await tx\`UPDATE awcms_business_scope_assignments SET status = 'revoked'\`;
+        await tx\`UPDATE ${only}awcms_business_scope_assignments SET status = 'revoked'\`;
       }
     `;
-    const problems = (calls: string) =>
-      findGrantWriterProblems(new Map([["src/a.ts", writer(calls)]]), {});
+    const problems = (calls: string, only = "") =>
+      findGrantWriterProblems(new Map([["src/a.ts", writer(calls, only)]]), {});
 
     expect(problems("").map((p) => p.message)).toEqual([
       expect.stringContaining("assertLastConfinementKept")
     ]);
+    expect(problems("", "ONLY ")).toHaveLength(1);
     expect(problems("// assertLastConfinementKept(tx, {})")).toHaveLength(1);
     expect(problems("await assertLastConfinementKept(tx, {});")).toEqual([]);
   });
@@ -332,7 +335,14 @@ describe("access:granter-bounds:check", () => {
       `UPDATE ${table} SET tenant_user_id = 1`,
       `UPDATE ${table} SET scope_type = 'tenant'`,
       `UPDATE ${table} SET scope_id = 1`,
+      `UPDATE ONLY ${table} SET effective_to = now()`,
+      `UPDATE ${table} SET (effective_to, updated_at) = (now(), now())`,
+      `UPDATE ${table} SET updated_at = now(), (updated_at,\n "scope_id" ) = (now(), 1)`,
+      `MERGE INTO ${table} a USING x ON true WHEN MATCHED THEN DELETE`,
+      `merge into only "public"."${table}" using x on true when matched then do nothing`,
+      `INSERT INTO ${table} (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET effective_to = now()`,
       `DELETE FROM ${table} WHERE id = 1`,
+      `DELETE FROM ONLY ${table}`,
       `delete from "public"."${table}"`
     ]) {
       expect(problems(statement)).toHaveLength(1);
@@ -341,6 +351,8 @@ describe("access:granter-bounds:check", () => {
     for (const statement of [
       `UPDATE ${table} SET status = 'expired' WHERE effective_to <= now()`,
       `UPDATE ${table} SET status = 'expired' WHERE effective_to = now()`,
+      `UPDATE ONLY ${table} SET (status, updated_at) = ('expired', now()) WHERE (effective_to) = now()`,
+      `INSERT INTO ${table} (effective_to) VALUES (1) ON CONFLICT (id) DO UPDATE SET status = 'active' WHERE a.effective_to = now()`,
       `SELECT effective_to FROM ${table}`
     ]) {
       expect(problems(statement)).toEqual([]);

@@ -24,6 +24,7 @@ import {
   teardownIntegrationDatabase
 } from "./harness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import { revokeBusinessScopeAssignment } from "../../src/modules/identity-access/application/business-scope-assignment-service";
 import {
   createDummyBusinessScopeHierarchyResolver,
   type DummyScopeNode
@@ -516,6 +517,18 @@ suite("the granter-bounds impact report (ADR-0191 step 4)", () => {
     expect(await counted()).toEqual({ people: 2, withOne: 1, canEndLast: 1 });
 
     // A person who cannot sign in cannot end one either.
+    for (const status of ["inactive", "locked"]) {
+      await admin`
+        UPDATE awcms_identities SET status = ${status}
+        WHERE id = (SELECT identity_id FROM awcms_tenant_users WHERE id = ${OWNER})
+      `;
+      expect(await counted()).toEqual({ people: 2, withOne: 1, canEndLast: 0 });
+    }
+    await admin`
+      UPDATE awcms_identities SET status = 'active'
+      WHERE id = (SELECT identity_id FROM awcms_tenant_users WHERE id = ${OWNER})
+    `;
+    expect(await counted()).toEqual({ people: 2, withOne: 1, canEndLast: 1 });
     await admin`
       UPDATE awcms_tenant_users SET status = 'inactive' WHERE id = ${OWNER}
     `;
@@ -528,6 +541,46 @@ suite("the granter-bounds impact report (ADR-0191 step 4)", () => {
       canEndLast: 0
     });
     expect(result.verdict).toEqual({ ready: true, reasons: [] });
+  });
+
+  test("a revocation that would be refused changes the verdict", async () => {
+    // HOLDER holds no revoke key at all, so this person counts as confined.
+    const last = await seedScopeAssignment(OWNER, null);
+
+    expect((await report(TENANT)).verdict.ready).toBe(true);
+
+    const previous = process.env.IDENTITY_ACCESS_GRANTER_BOUND_MODE;
+
+    process.env.IDENTITY_ACCESS_GRANTER_BOUND_MODE = "report";
+    try {
+      const result = await withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+        revokeBusinessScopeAssignment(tx, TENANT, HOLDER, last, {
+          revokeReason: "done"
+        })
+      );
+
+      expect(result.ok).toBe(true);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.IDENTITY_ACCESS_GRANTER_BOUND_MODE;
+      } else {
+        process.env.IDENTITY_ACCESS_GRANTER_BOUND_MODE = previous;
+      }
+    }
+
+    const after = await report(TENANT);
+
+    expect(after.recent).toMatchObject({
+      wouldRefuseAttempts: 1,
+      assigners: 1
+    });
+    expect(after.recent.items[0]).toMatchObject({
+      assigner: HOLDER.slice(0, 8),
+      attempts: 1,
+      maxKeysOverBound: 0
+    });
+    expect(after.verdict.ready).toBe(false);
+    expect(formatReport(after).join("\n")).toContain("revoke_business_scope");
   });
 
   test("a scope assignment is judged at its scope: a scoped grant of the granter at an ancestor counts", async () => {
