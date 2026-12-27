@@ -802,16 +802,29 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: >-
-            `NOT_CANCELLABLE`: the message is past a cancellable state.
-            `ERASURE_NOTICE_NOT_CANCELLABLE`: the message tells a person about the
-            erasure of their data (`system.erasure_notice_before`,
-            `system.erasure_notice_after`, `system.account_erasure_notice_before`,
-            `system.account_erasure_notice_after`) and cannot be cancelled.
+          description: The message is past a cancellable state.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+              examples:
+                erasureNoticeNotCancellable:
+                  summary: ERASURE_NOTICE_NOT_CANCELLABLE (Issue 2405)
+                  description: >-
+                    The message tells a person about the erasure of their data
+                    (`system.erasure_notice_before`,
+                    `system.erasure_notice_after`,
+                    `system.account_erasure_notice_before`,
+                    `system.account_erasure_notice_after`) and cannot be
+                    cancelled in any state.
+                  value:
+                    success: false
+                    error:
+                      code: ERASURE_NOTICE_NOT_CANCELLABLE
+                      message: >-
+                        This message tells a person that their data will be or was erased. It
+                        cannot be cancelled. Restore the profile or place a legal hold to stop
+                        the erasure itself.
         "429":
           $ref: "#/components/responses/RateLimited"
   /api/v1/email/suppressions:
