@@ -950,6 +950,12 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // second layer (they bind every role): no DELETE, born active, UPDATE only
   // to release.
   awcms_data_lifecycle_legal_holds: ["SELECT", "INSERT", "UPDATE"],
+  // Issue #957 / `sql/1153`. NOT retired -- payroll runs. Nothing writes them yet, so the
+  // runtime only reads them. Issue #960 brings the routes, grants what they need and moves
+  // these entries to the descriptor of `hr_payroll`.
+  awcms_hr_payroll_runs: ["SELECT"],
+  awcms_hr_payroll_run_lines: ["SELECT"],
+  awcms_hr_payroll_run_events: ["SELECT"],
   // Issue #1346 / `sql/409`. The remaining append-only ledgers, narrowed the same
   // way and for the same reason. Each was audited by call site: the runtime only
   // INSERTs and SELECTs them. The decision-log retention DELETE belongs to
@@ -13534,8 +13540,8 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // sql/306 (Issue #970): owns the operator-run erasure of one employment's
   // location-evidence verdicts; DELETE and a two-column SELECT on that table.
   "awcms_hr_geo_evidence_eraser",
-  // sql/1190 (Issue #2405): owns the two functions of the notices about an automatic
-  // erasure; column privileges only, bounded by three RESTRICTIVE policies.
+  // sql/1190 (Issue #2405): owns the three functions of the notices about an automatic
+  // erasure; column privileges only, bounded by five RESTRICTIVE policies.
   "awcms_erasure_notifier",
   // sql/1160 (Issue #2402): owns the erasure of one person's verdicts after a
   // granted request; column SELECT on five tables and EXECUTE of the function
@@ -17993,13 +17999,19 @@ export async function checkProfileErasureNoticeState(): Promise<SecurityCheckRes
       );
     }
 
+    if (state.mailsWaiting > 0) {
+      findings.push(
+        `${state.mailsWaiting} mail(s) to erased people were neither sent nor cancelled 7 days after the erasure; schedule data-lifecycle:erasure-notices:queue or data-lifecycle:retained-profile-anonymization:run, which cancel them`
+      );
+    }
+
     return findings.length === 0
       ? {
           name,
           severity,
           status: "pass",
           evidence:
-            "No profile is overdue, every account that is due was told or could not be, every organization with a deleted person or an inactive account gives a contact, and no mail of an erased person holds the address for more than 7 days."
+            "No profile is overdue, every account that is due was told or could not be, every organization with a deleted person or an inactive account gives a contact, and no mail of an erased person waits or holds the address for more than 7 days."
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {

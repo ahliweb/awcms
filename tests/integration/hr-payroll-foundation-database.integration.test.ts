@@ -1521,7 +1521,7 @@ suite("hr_payroll database invariants (Issue #957)", () => {
           withTenantOrThrow(
             getOwnerSql(),
             TENANT_A,
-            async (tx) => await tx.unsafe(`TRUNCATE ${table}`)
+            async (tx) => await tx.unsafe(`TRUNCATE ${table} CASCADE`)
           ),
           /never deleted/
         );

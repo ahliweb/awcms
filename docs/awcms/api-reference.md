@@ -16109,14 +16109,14 @@ Gated by `hr_commission.rules.retire` (high-risk). Withdraws a draft (abandoning
 
 ## HR Payroll
 
-Payroll foundation (hr_payroll module, Issue #957, ADR-0132, ADR-0136): effective-dated compensation versions that one person proposes and another approves, one payroll calendar per tenant, and the segregation-of-duties mode of the tenant. SWITCHED OFF by default: every operation is refused with 403 PAYROLL_DPIA_ADDENDUM_REQUIRED until the deployment has an approved DPIA addendum (Issue #1449). Amounts are decimal strings, returned only by the audited read of one version; mutations answer with a masked receipt. There is no run, no calculation, no payslip and no payment yet, and a tenant with both weekly and monthly staff is not supported.
+Payroll foundation (hr_payroll module, Issue #957, ADR-0132, ADR-0136): effective-dated compensation versions that one person proposes and another approves, one payroll calendar per tenant, and the segregation-of-duties mode of the tenant, deduction types with their legal ground, and the reads of payroll runs and their lines. SWITCHED OFF by default: every operation is refused with 403 PAYROLL_DPIA_ADDENDUM_REQUIRED until the deployment has an approved DPIA addendum (Issue #1449). Amounts are decimal strings, returned only by audited reads; a mutation of a compensation version answers with a masked receipt. No route creates, calculates or approves a run yet, and there is no payslip and no payment, and a tenant with both weekly and monthly staff is not supported.
 
 ### `GET /api/v1/hr-payroll/compensation` — List compensation versions
 
 - **operationId**: `hrPayrollCompensationList`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_payroll.compensation.read`. Newest proposal first, keyset paginated (`cursor`), optionally for one `employmentId` or `status`. The list carries NO amount: read one version for that. It still says whose pay changed and when, so the read is recorded as a sensitive read. Sent with `Cache-Control: private, no-store`. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+Gated by `hr_payroll.compensation.read`. Newest proposal first, keyset paginated (`cursor`), optionally for one `employmentId` or `status`. The list carries NO amount: read one version for that. It still says whose pay changed and when, so the read is recorded as a sensitive read. Sent with `Cache-Control: private, no-store`. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
 
 **Parameters**
 
@@ -16129,19 +16129,19 @@ Gated by `hr_payroll.compensation.read`. Newest proposal first, keyset paginated
 
 **Responses**
 
-| Status | Description                                                           | Schema                                 |
-| ------ | --------------------------------------------------------------------- | -------------------------------------- |
-| 200    | A page of versions, without amounts.                                  | object                                 |
-| 400    | Validation error.                                                     | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                           | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                           | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | A page of versions, without amounts.                                                  | object                                 |
+| 400    | Validation error.                                                                     | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                           | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/hr-payroll/compensation` — Propose a compensation version
 
 - **operationId**: `hrPayrollCompensationPropose`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_payroll.compensation.create`. Records a proposed version; it changes nobody's pay until somebody else approves it. Refused for your own employment, for a date on or before the last day of any locked period, for a date outside the employment, and for a second open proposal of the same employment and date. A date in the past needs a `reasonCode`. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt: no amount and no employee. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+Gated by `hr_payroll.compensation.create`. Records a proposed version; it changes nobody's pay until somebody else approves it. Refused for your own employment, for a date on or before the last day of any locked period, for a date outside the employment, and for a second open proposal of the same employment and date. A date in the past needs a `reasonCode`. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt: no amount and no employee. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
 
 **Parameters**
 
@@ -16154,22 +16154,22 @@ Gated by `hr_payroll.compensation.create`. Records a proposed version; it change
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 201    | The masked receipt.                                                                                            | object                                 |
-| 400    | VALIDATION_ERROR, IDEMPOTENCY_REQUIRED or REASON_CODE_REQUIRED.                                                | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, OWN_COMPENSATION_FORBIDDEN.              | [`ApiError`](#standard-error-envelope) |
-| 404    | EMPLOYMENT_NOT_FOUND.                                                                                          | [`ApiError`](#standard-error-envelope) |
-| 409    | IDEMPOTENCY_CONFLICT, EMPLOYMENT_NOT_ELIGIBLE, PERIOD_LOCKED or PROPOSAL_ALREADY_OPEN.                         | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                       | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The masked receipt.                                                                                               | object                                 |
+| 400    | VALIDATION_ERROR, IDEMPOTENCY_REQUIRED or REASON_CODE_REQUIRED.                                                   | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, OWN_COMPENSATION_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
+| 404    | EMPLOYMENT_NOT_FOUND.                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, EMPLOYMENT_NOT_ELIGIBLE, PERIOD_LOCKED or PROPOSAL_ALREADY_OPEN.                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.    | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/hr-payroll/compensation/{id}` — Read one compensation version with its amount
 
 - **operationId**: `hrPayrollCompensationGet`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_payroll.compensation.read`. The only operation that returns an amount. The read is recorded as a sensitive read in the same transaction: if it cannot be recorded, nothing is returned. Sent with `Cache-Control: private, no-store`. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+Gated by `hr_payroll.compensation.read`. The only operation that returns the pay agreed with a person. The read is recorded as a sensitive read in the same transaction: if it cannot be recorded, nothing is returned. Sent with `Cache-Control: private, no-store`. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
 
 **Parameters**
 
@@ -16180,20 +16180,20 @@ Gated by `hr_payroll.compensation.read`. The only operation that returns an amou
 
 **Responses**
 
-| Status | Description                                                           | Schema                                 |
-| ------ | --------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The version.                                                          | object                                 |
-| 400    | Validation error.                                                     | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                           | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
-| 404    | RESOURCE_NOT_FOUND.                                                   | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                           | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The version.                                                                          | object                                 |
+| 400    | Validation error.                                                                     | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                           | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                   | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/hr-payroll/compensation/{id}/approve` — Approve a compensation version
 
 - **operationId**: `hrPayrollCompensationApprove`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_payroll.compensation.approve` (high-risk). The version is then the pay in force from its date. Refused for the person who proposed it and for the person it pays, also under another login of the same person. A proposal without a `reasonCode` whose date passed while it waited is refused: reject it and propose it again. Approving needs no `hr_payroll.compensation.read`, but without it the approver does not see the amount. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+Gated by `hr_payroll.compensation.approve` (high-risk). The version is then the pay in force from its date. Refused for the person who proposed it and for the person it pays, also under another login of the same person. A proposal without a `reasonCode` whose date passed while it waited is refused: reject it and propose it again. Approving needs no `hr_payroll.compensation.read`, but without it the approver does not see the amount. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
 
 **Parameters**
 
@@ -16205,22 +16205,126 @@ Gated by `hr_payroll.compensation.approve` (high-risk). The version is then the 
 
 **Responses**
 
-| Status | Description                                                                                                                         | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The masked receipt.                                                                                                                 | object                                 |
-| 400    | Validation error.                                                                                                                   | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                         | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, APPROVE_OWN_PROPOSAL_FORBIDDEN or OWN_COMPENSATION_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
-| 404    | RESOURCE_NOT_FOUND.                                                                                                                 | [`ApiError`](#standard-error-envelope) |
-| 409    | IDEMPOTENCY_CONFLICT, COMPENSATION_INVALID_STATE, COMPENSATION_DATE_PASSED, EMPLOYMENT_NOT_ELIGIBLE or PERIOD_LOCKED.               | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                      | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                         | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The masked receipt.                                                                                                                                 | object                                 |
+| 400    | Validation error.                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, APPROVE_OWN_PROPOSAL_FORBIDDEN or OWN_COMPENSATION_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, COMPENSATION_INVALID_STATE, COMPENSATION_DATE_PASSED, EMPLOYMENT_NOT_ELIGIBLE or PERIOD_LOCKED.                               | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                      | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/hr-payroll/compensation/{id}/reject` — Reject or withdraw a compensation version
 
 - **operationId**: `hrPayrollCompensationReject`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_payroll.compensation.approve` (high-risk). Final. The person who proposed the version may withdraw it here; the person it pays may not decide it. Allowed after the employment ended and for a locked period, because it changes no pay. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+Gated by `hr_payroll.compensation.approve` (high-risk). Final. The person who proposed the version may withdraw it here; the person it pays may not decide it. Allowed after the employment ended and for a locked period, because it changes no pay. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+
+**Responses**
+
+| Status | Description                                                                                                       | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The masked receipt.                                                                                               | object                                 |
+| 400    | Validation error.                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, OWN_COMPENSATION_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, COMPENSATION_INVALID_STATE.                                                                 | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.    | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/hr-payroll/deduction-types` — List deduction types
+
+- **operationId**: `hrPayrollDeductionTypesList`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.deduction_types.read`. What the tenant may take from pay, newest version first, withdrawn ones included, keyset paginated (`cursor`). No person and no amount. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description |
+| ------------------ | ------ | -------- | ------ | ----------- |
+| `cursor`           | query  | no       | string |             |
+| `X-Correlation-ID` | header | no       | string |             |
+
+**Responses**
+
+| Status | Description                                                                           | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | A page of deduction types.                                                            | object                                 |
+| 400    | Validation error.                                                                     | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                           | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED. | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/hr-payroll/deduction-types` — Draft a deduction type
+
+- **operationId**: `hrPayrollDeductionTypeCreate`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.deduction_types.create`. The tenant writes the legal ground it relies on; the software ships none and does not judge it. The next version when the code exists. A version is never edited, and no run can use it until somebody else publishes it. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Idempotency-Key`  | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`HrPayrollDeductionTypeInput`](#schema-hrpayrolldeductiontypeinput)
+
+**Responses**
+
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The draft.                                                                                                     | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.                          | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT.                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/hr-payroll/deduction-types/{id}/publish` — Publish a deduction type
+
+- **operationId**: `hrPayrollDeductionTypePublish`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.deduction_types.publish` (high-risk, needs an enrolled factor). A run line may use the version from then on. Refused for the person who drafted it, also under another login, and while another version of the code is in force. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+
+**Responses**
+
+| Status | Description                                                                                                                                  | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The published version.                                                                                                                       | object                                 |
+| 400    | Validation error.                                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED or PUBLISH_OWN_DRAFT_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, DEDUCTION_TYPE_INVALID_STATE or DEDUCTION_TYPE_ALREADY_PUBLISHED.                                                      | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                               | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/hr-payroll/deduction-types/{id}/retire` — Withdraw a deduction type
+
+- **operationId**: `hrPayrollDeductionTypeRetire`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.deduction_types.publish` (high-risk, needs an enrolled factor). A draft or a published version, for good. No new line can use it, and a run with such a line cannot be approved any more; an approved run is not touched. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
 
 **Parameters**
 
@@ -16234,12 +16338,12 @@ Gated by `hr_payroll.compensation.approve` (high-risk). Final. The person who pr
 
 | Status | Description                                                                                                    | Schema                                 |
 | ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The masked receipt.                                                                                            | object                                 |
+| 200    | The withdrawn version.                                                                                         | object                                 |
 | 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
 | 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, OWN_COMPENSATION_FORBIDDEN.              | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED.  | [`ApiError`](#standard-error-envelope) |
 | 404    | RESOURCE_NOT_FOUND.                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | IDEMPOTENCY_CONFLICT, COMPENSATION_INVALID_STATE.                                                              | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT or DEDUCTION_TYPE_INVALID_STATE.                                                          | [`ApiError`](#standard-error-envelope) |
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/hr-payroll/periods` — List payroll periods
@@ -16247,7 +16351,7 @@ Gated by `hr_payroll.compensation.approve` (high-risk). Final. The person who pr
 - **operationId**: `hrPayrollPeriodsList`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_payroll.periods.read`. Latest period first, voided periods included, keyset paginated (`cursor`). Dates and a status; no person and no amount. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+Gated by `hr_payroll.periods.read`. Latest period first, voided periods included, keyset paginated (`cursor`). Dates and a status; no person and no amount. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
 
 **Parameters**
 
@@ -16258,19 +16362,19 @@ Gated by `hr_payroll.periods.read`. Latest period first, voided periods included
 
 **Responses**
 
-| Status | Description                                                           | Schema                                 |
-| ------ | --------------------------------------------------------------------- | -------------------------------------- |
-| 200    | A page of periods.                                                    | object                                 |
-| 400    | Validation error.                                                     | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                           | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                           | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | A page of periods.                                                                    | object                                 |
+| 400    | Validation error.                                                                     | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                           | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/hr-payroll/periods` — Add a payroll period
 
 - **operationId**: `hrPayrollPeriodCreate`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_payroll.periods.create`. A tenant has ONE calendar: a month key is used once and periods never overlap, so weekly and monthly staff in one tenant are not supported. A period is at most 62 days long and cannot be changed or deleted afterwards; a mistyped one is voided and added again. Requires an Idempotency-Key. Audited. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+Gated by `hr_payroll.periods.create`. A tenant has ONE calendar: a month key is used once and periods never overlap, so weekly and monthly staff in one tenant are not supported. A period is at most 62 days long and cannot be changed or deleted afterwards; a mistyped one is voided and added again. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
 
 **Parameters**
 
@@ -16288,7 +16392,7 @@ Gated by `hr_payroll.periods.create`. A tenant has ONE calendar: a month key is 
 | 201    | The period.                                                                                                    | object                                 |
 | 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
 | 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN.                                          | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.                          | [`ApiError`](#standard-error-envelope) |
 | 409    | IDEMPOTENCY_CONFLICT or PERIOD_CONFLICT.                                                                       | [`ApiError`](#standard-error-envelope) |
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
@@ -16297,7 +16401,7 @@ Gated by `hr_payroll.periods.create`. A tenant has ONE calendar: a month key is 
 - **operationId**: `hrPayrollPeriodVoid`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_payroll.periods.create`. Only an open period, and for good. Its month and its days are free again; the row stays in the list. Requires an Idempotency-Key and a `reasonCode`. Audited. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+Gated by `hr_payroll.periods.create`. Only an open period that no run refers to, in any state, and for good. Its month and its days are free again; the row stays in the list. Requires an Idempotency-Key and a `reasonCode`. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
 
 **Parameters**
 
@@ -16316,17 +16420,90 @@ Gated by `hr_payroll.periods.create`. Only an open period, and for good. Its mon
 | 200    | The voided period.                                                                                             | object                                 |
 | 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
 | 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN.                                          | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.                          | [`ApiError`](#standard-error-envelope) |
 | 404    | RESOURCE_NOT_FOUND.                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | IDEMPOTENCY_CONFLICT or PERIOD_INVALID_STATE.                                                                  | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, PERIOD_INVALID_STATE or PERIOD_HAS_RUNS.                                                 | [`ApiError`](#standard-error-envelope) |
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/hr-payroll/runs` — List payroll runs
+
+- **operationId**: `hrPayrollRunsList`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.runs.read`. Newest first, keyset paginated (`cursor`), optionally of one `periodId`. State, counts and totals; no person. The total of a run with one employee is that person's pay, so the read is recorded as a sensitive read. Sent with `Cache-Control: private, no-store`. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `periodId`         | query  | no       | string (uuid) |             |
+| `cursor`           | query  | no       | string        |             |
+| `X-Correlation-ID` | header | no       | string        |             |
+
+**Responses**
+
+| Status | Description                                                                           | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | A page of runs.                                                                       | object                                 |
+| 400    | Validation error.                                                                     | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                           | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED. | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/hr-payroll/runs/{id}` — Read one payroll run
+
+- **operationId**: `hrPayrollRunGet`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.runs.read`. State, counts and totals; no person. Recorded as a sensitive read. Sent with `Cache-Control: private, no-store`. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `id`               | path   | yes      | string (uuid) |             |
+| `X-Correlation-ID` | header | no       | string        |             |
+
+**Responses**
+
+| Status | Description                                                                           | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The run.                                                                              | object                                 |
+| 400    | Validation error.                                                                     | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                           | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                   | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/hr-payroll/runs/{id}/lines` — List the lines of a payroll run
+
+- **operationId**: `hrPayrollRunLinesList`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.run_lines.read`, its own permission: following a run does not open everybody's pay. What each employee is paid, in the order it was written, keyset paginated (`cursor`). A line that was removed before the approval is not listed. The read is recorded as a sensitive read in the same transaction: if it cannot be recorded, nothing is returned. Sent with `Cache-Control: private, no-store`. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `id`               | path   | yes      | string (uuid) |             |
+| `cursor`           | query  | no       | string        |             |
+| `X-Correlation-ID` | header | no       | string        |             |
+
+**Responses**
+
+| Status | Description                                                                           | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | A page of lines.                                                                      | object                                 |
+| 400    | Validation error.                                                                     | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                           | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                   | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/hr-payroll/sod-policy` — Read the segregation-of-duties mode
 
 - **operationId**: `hrPayrollSodPolicyGet`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_payroll.sod_policy.read`. A tenant that never set a mode is `strict`, with a null `updatedAt`. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+Gated by `hr_payroll.sod_policy.read`. A tenant that never set a mode is `strict`, with a null `updatedAt`. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
 
 **Parameters**
 
@@ -16336,19 +16513,19 @@ Gated by `hr_payroll.sod_policy.read`. A tenant that never set a mode is `strict
 
 **Responses**
 
-| Status | Description                                                           | Schema                                 |
-| ------ | --------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The mode in force.                                                    | object                                 |
-| 400    | Validation error.                                                     | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                           | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                           | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The mode in force.                                                                    | object                                 |
+| 400    | Validation error.                                                                     | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                           | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED. | [`ApiError`](#standard-error-envelope) |
 
 ### `PUT /api/v1/hr-payroll/sod-policy` — Set the segregation-of-duties mode
 
 - **operationId**: `hrPayrollSodPolicyPut`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_payroll.sod_policy.configure` (high-risk, needs an enrolled factor; ADR-0136). `relaxed` lets one person calculate, finalize and pay a run; the approver stays a different person in both modes. Relaxing also needs a fresh step-up; tightening does not. Setting the mode it already has writes nothing (`changed: false`). Requires an Idempotency-Key. Audited at `critical` severity with the mode before and after. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+Gated by `hr_payroll.sod_policy.configure` (high-risk, needs an enrolled factor; ADR-0136). `relaxed` lets one person calculate, finalize and pay a run; the approver stays a different person in both modes. Relaxing also needs a fresh step-up; tightening does not. Setting the mode it already has writes nothing (`changed: false`). Requires an Idempotency-Key. Audited at `critical` severity with the mode before and after. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
 
 **Parameters**
 
@@ -16361,14 +16538,14 @@ Gated by `hr_payroll.sod_policy.configure` (high-risk, needs an enrolled factor;
 
 **Responses**
 
-| Status | Description                                                                                                       | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The mode in force.                                                                                                | object                                 |
-| 400    | Validation error.                                                                                                 | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                       | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, MFA_ENROLMENT_REQUIRED or STEP_UP_REQUIRED. | [`ApiError`](#standard-error-envelope) |
-| 409    | IDEMPOTENCY_CONFLICT.                                                                                             | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.    | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                       | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The mode in force.                                                                                                                | object                                 |
+| 400    | Validation error.                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED or STEP_UP_REQUIRED. | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT.                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                    | [`ApiError`](#standard-error-envelope) |
 
 ## Telegram Delivery
 
@@ -23699,6 +23876,26 @@ _No properties declared._
   "baseAmount": "string",
   "currencyCode": "string",
   "reasonCode": "string"
+}
+```
+
+### Schema: HrPayrollDeductionTypeInput
+
+| Field           | Type                 | Required | Nullable | Description                                                                                                                                 |
+| --------------- | -------------------- | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `code`          | string               | yes      | no       | A code, not free text.                                                                                                                      |
+| `legalGround`   | string               | yes      | no       | The provision or agreement the tenant relies on, on one line. Never a person.                                                               |
+| `evidenceScope` | enum(`type`, `line`) | yes      | no       | `type`: one document covers every use. `line`: each line names its own.                                                                     |
+| `evidenceRef`   | unknown              | no       | no       | Required when `evidenceScope` is `type`, refused when it is `line`. A reference to a document kept elsewhere, never the document or a name. |
+
+**Example**
+
+```json
+{
+  "code": "string",
+  "legalGround": "string",
+  "evidenceScope": "type",
+  "evidenceRef": "string"
 }
 ```
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:9184af81f5726c738cbf59e421c3de6a4501ec9fac399f5d4777486a307c8e31 -->
+<!-- i18n-source-hash: sha256:38cf2b22125ea76b8cbb249dfd48b438f4029f521fcf632a418ec57c2b59b4ee -->
 
 # Email
 
@@ -219,10 +219,13 @@ perubahan pada surel yang sudah mengantre. Adapter
 `application/erasure-notice-mail-adapter.ts` hanya menjawab apakah sebuah alamat boleh
 dipakai, beserta hash berkuncinya. Surelnya tidak menyebut nama orangnya. Administrator
 tidak dapat membatalkannya (`409 ERASURE_NOTICE_NOT_CANCELLABLE`), karena masa tunggu sebelum
-penghapusan akan berjalan untuk orang yang tidak diberi tahu. Setelah orangnya dihapus dan
-surelnya mencapai status akhir, `awcms_clear_erasure_notice_mail` atau
-`awcms_clear_account_erasure_notice_mail` menimpa alamat dan
-variabelnya dengan `[erased]`; hash berkuncinya tetap sampai antrean dibersihkan.
+penghapusan akan berjalan untuk orang yang tidak diberi tahu. Setelah orangnya dihapus,
+`awcms_clear_erasure_notice_mail` atau
+`awcms_clear_account_erasure_notice_mail` membatalkan pemberitahuan pertama yang masih menunggu (dan
+pemberitahuan mana pun yang masih menunggu setelah 7 hari), kecuali yang sedang dipegang
+dispatcher dengan lease yang masih berlaku. Setelah sebuah surel mencapai status akhir,
+fungsi yang sama menimpa alamat dan variabelnya dengan `[erased]`; hash berkuncinya tetap
+sampai antrean dibersihkan.
 
 ## Observabilitas & operasional
 

@@ -6,8 +6,9 @@
  * erasure wait, are pinned with the other floors of the erasing role in
  * `../security-readiness.ts`.
  *
- * At the end three checks of the state, for the warning: people whose erasure is
- * overdue, organizations that give no contact, and addresses that stayed in the queue.
+ * At the end four checks of the state, for the warning: people whose erasure is
+ * overdue, organizations that give no contact, addresses that stayed in the queue, and
+ * mails to erased people that still wait to be sent.
  *
  * Read-only: nothing here writes a table. The behaviour is proved by
  * `tests/integration/profile-erasure-notices.integration.test.ts`.
@@ -41,7 +42,7 @@ export const ERASURE_NOTICE_FUNCTIONS: readonly (
     returns: "text",
     // Reviewed in sql/1190.
     body: {
-      sha256: "c1affcf3eeacfe20e582759aafca4b1a99bd451f1d9f394ed1d94f397178a8a2"
+      sha256: "33e1b45ca02fa2e7e9d602d1b4af1d2ec0b7cc3783fcf66f42957799b6e5511b"
     }
   },
   {
@@ -49,10 +50,10 @@ export const ERASURE_NOTICE_FUNCTIONS: readonly (
     owner: ERASURE_NOTIFIER_ROLE,
     executors: ["awcms_worker"],
     volatility: "v",
-    returns: "integer",
+    returns: "set",
     // Reviewed in sql/1190.
     body: {
-      sha256: "382a15881ae13390e95b62fbe561b631d97ed055a7089a29395305df035a75a0"
+      sha256: "0af19a1c1bdd208a6efb578777518086e3cea69c30831c0874ff6b19040eaee7"
     }
   }
 ];
@@ -100,7 +101,7 @@ export const ERASURE_NOTIFIER_FLOOR_POLICIES: readonly PinnedPolicy[] = [
     role: ERASURE_NOTIFIER_ROLE,
     command: "r",
     expression:
-      "((category = ANY (ARRAY['system.erasure_notice_before'::text, 'system.erasure_notice_after'::text])) AND (status = ANY (ARRAY['sent'::text, 'failed'::text, 'cancelled'::text, 'suppressed'::text])))"
+      "((category = ANY (ARRAY['system.erasure_notice_before'::text, 'system.erasure_notice_after'::text])) AND (EXISTS ( SELECT 1 FROM (awcms_data_lifecycle_erasure_notices n JOIN awcms_profiles p ON (((p.tenant_id = n.tenant_id) AND (p.id = n.profile_id)))) WHERE ((n.tenant_id = awcms_email_messages.tenant_id) AND ((awcms_email_messages.id = n.before_message_id) OR (awcms_email_messages.id = n.after_message_id)) AND (p.display_name = '[erased]'::text) AND (p.legal_name = '[erased]'::text)))))"
   },
   {
     table: "awcms_email_messages",
@@ -108,9 +109,9 @@ export const ERASURE_NOTIFIER_FLOOR_POLICIES: readonly PinnedPolicy[] = [
     role: ERASURE_NOTIFIER_ROLE,
     command: "w",
     expression:
-      "((category = ANY (ARRAY['system.erasure_notice_before'::text, 'system.erasure_notice_after'::text])) AND (status = ANY (ARRAY['sent'::text, 'failed'::text, 'cancelled'::text, 'suppressed'::text])) AND (NOT (EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE ((h.tenant_id = awcms_email_messages.tenant_id) AND (h.status = 'active'::text) AND ((h.descriptor_key IS NULL) OR (h.descriptor_key = 'email.messages'::text)))))))",
+      "((category = ANY (ARRAY['system.erasure_notice_before'::text, 'system.erasure_notice_after'::text])) AND (EXISTS ( SELECT 1 FROM (awcms_data_lifecycle_erasure_notices n JOIN awcms_profiles p ON (((p.tenant_id = n.tenant_id) AND (p.id = n.profile_id)))) WHERE ((n.tenant_id = awcms_email_messages.tenant_id) AND ((awcms_email_messages.id = n.before_message_id) OR (awcms_email_messages.id = n.after_message_id)) AND (p.display_name = '[erased]'::text) AND (p.legal_name = '[erased]'::text)))) AND CASE WHEN (status = ANY (ARRAY['queued'::text, 'retry_wait'::text])) THEN true WHEN (status = 'sending'::text) THEN ((next_attempt_at IS NULL) OR (next_attempt_at <= now())) ELSE (NOT (EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE ((h.tenant_id = awcms_email_messages.tenant_id) AND (h.status = 'active'::text) AND ((h.descriptor_key IS NULL) OR (h.descriptor_key = 'email.messages'::text)))))) END)",
     withCheck:
-      "((to_address = '[erased]'::text) AND (to_address_masked = '[erased]'::text) AND (variables = '{}'::jsonb))"
+      "((status = 'cancelled'::text) OR ((status = ANY (ARRAY['sent'::text, 'failed'::text, 'suppressed'::text])) AND (to_address = '[erased]'::text) AND (to_address_masked = '[erased]'::text) AND (variables = '{}'::jsonb)))"
   }
 ];
 
@@ -174,8 +175,21 @@ export const ERASURE_NOTIFIER_COLUMN_GRANTS: Readonly<
       "to_address_masked",
       "variables"
     ],
-    SELECT: ["category", "id", "status", "tenant_id", "to_address"],
-    UPDATE: ["to_address", "to_address_masked", "variables"]
+    SELECT: [
+      "category",
+      "id",
+      "next_attempt_at",
+      "status",
+      "tenant_id",
+      "to_address"
+    ],
+    UPDATE: [
+      "next_attempt_at",
+      "status",
+      "to_address",
+      "to_address_masked",
+      "variables"
+    ]
   },
   awcms_email_worker_categories: { SELECT: ["category"] },
   awcms_hr_employments: { SELECT: ["deleted_at", "profile_id", "tenant_id"] },
@@ -234,6 +248,8 @@ export type ErasureNoticeState = {
   tenantsWithoutContact: number;
   /** Mails of erased people that kept the address for more than 7 days; a legal hold is a reason. */
   mailsNotCleared: number;
+  /** Mails to erased people that were neither sent nor cancelled 7 days after the erasure. */
+  mailsWaiting: number;
 };
 
 export async function readErasureNoticeState(
@@ -248,7 +264,8 @@ export async function readErasureNoticeState(
     overdue: 0,
     accountsNotTold: 0,
     tenantsWithoutContact: 0,
-    mailsNotCleared: 0
+    mailsNotCleared: 0,
+    mailsWaiting: 0
   };
 
   for (const { id } of tenants) {
@@ -312,18 +329,41 @@ export async function readErasureNoticeState(
                            AND r.subject_tenant_user_id = n.tenant_user_id
                            AND r.request_type = 'erasure' AND r.status = 'completed'
                            AND r.decided_at < now() - interval '7 days')
-                  END) AS not_cleared`,
+                  END) AS not_cleared,
+           (SELECT count(*)::int
+            FROM awcms_data_lifecycle_erasure_notices n
+            JOIN awcms_email_messages m ON m.tenant_id = n.tenant_id
+             AND m.id IN (n.before_message_id, n.after_message_id)
+            WHERE n.tenant_id = $1
+              AND m.status IN ('queued', 'retry_wait', 'sending')
+              AND CASE WHEN n.tenant_user_id IS NULL
+                       THEN coalesce(n.after_recorded_at, n.before_recorded_at)
+                              < now() - interval '7 days'
+                         AND EXISTS (
+                           SELECT 1 FROM awcms_profiles p
+                           WHERE p.tenant_id = $1 AND p.id = n.profile_id
+                             AND p.display_name = '[erased]'
+                             AND p.legal_name = '[erased]')
+                       ELSE EXISTS (
+                         SELECT 1 FROM awcms_subject_requests r
+                         WHERE r.tenant_id = $1
+                           AND r.subject_tenant_user_id = n.tenant_user_id
+                           AND r.request_type = 'erasure' AND r.status = 'completed'
+                           AND r.decided_at < now() - interval '7 days')
+                  END) AS waiting`,
         [id]
       )) as {
         overdue: number;
         accounts_not_told: number;
         without_contact: boolean;
         not_cleared: number;
+        waiting: number;
       }[];
 
       state.overdue += rows[0]!.overdue;
       state.accountsNotTold += rows[0]!.accounts_not_told;
       state.mailsNotCleared += rows[0]!.not_cleared;
+      state.mailsWaiting += rows[0]!.waiting;
       if (rows[0]!.without_contact) state.tenantsWithoutContact += 1;
     });
   }

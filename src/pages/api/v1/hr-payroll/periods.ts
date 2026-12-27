@@ -10,6 +10,7 @@ import {
   readValidatedBody,
   runIdempotent
 } from "../../../../modules/hr-payroll/application/hr-payroll-route-support";
+import { refuseScopeConfinedCaller } from "../../../../modules/hr-payroll/application/hr-payroll-tenant-wide-caller";
 import { HR_PAYROLL_GUARDS } from "../../../../modules/hr-payroll/domain/hr-payroll-permissions";
 import {
   validatePeriod,
@@ -35,8 +36,17 @@ export const GET = defineTenantRoute<{
       : { cursor };
   },
   authorize: HR_PAYROLL_GUARDS.periods.read,
-  handler: async ({ tx, tenantId, prepared }) =>
-    ok(await listPeriods(tx, tenantId, prepared.cursor ?? undefined))
+  handler: async ({ tx, tenantId, prepared, auth, tokenHash, now }) => {
+    const refused = await refuseScopeConfinedCaller(
+      tx,
+      { tenantId, tenantUserId: auth.context.tenantUserId, tokenHash, now },
+      HR_PAYROLL_GUARDS.periods.read
+    );
+
+    if (refused) return refused;
+
+    return ok(await listPeriods(tx, tenantId, prepared.cursor ?? undefined));
+  }
 });
 
 /**
@@ -63,8 +73,16 @@ export const POST = defineTenantRoute<{
     return input instanceof Response ? input : { idempotencyKey, input };
   },
   authorize: HR_PAYROLL_GUARDS.periods.create,
-  handler: async ({ tx, tenantId, auth, prepared, locals }) =>
-    runIdempotent(
+  handler: async ({ tx, tenantId, auth, prepared, locals, tokenHash, now }) => {
+    const refused = await refuseScopeConfinedCaller(
+      tx,
+      { tenantId, tenantUserId: auth.context.tenantUserId, tokenHash, now },
+      HR_PAYROLL_GUARDS.periods.create
+    );
+
+    if (refused) return refused;
+
+    return runIdempotent(
       tx,
       tenantId,
       "hr_payroll_period_create",
@@ -90,5 +108,6 @@ export const POST = defineTenantRoute<{
               "This month already has a period, or the dates overlap another period."
             );
       }
-    )
+    );
+  }
 });

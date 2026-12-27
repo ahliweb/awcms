@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:d30492335dfe8cac145a5bd9d895d051498b2942eac89922e15a9c700effec58 -->
+<!-- i18n-source-hash: sha256:b2c1bd84fd203961c10043095c0fd37fddad7b2ee69b7aa55ee55ac5404eaa53 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -93,15 +93,19 @@ Purge-nya dijalankan `bun run edge-cache:purge` dan menghormati legal hold atas
 Descriptor di bawah adalah **contoh target ERP** (belum terdaftar di
 kode — belum ada modul finance/inventory/HR-payroll):
 
-| Descriptor key                        | Tabel                                       | Owner            | Mode        | Kelas retensi           |
-| ------------------------------------- | ------------------------------------------- | ---------------- | ----------- | ----------------------- |
-| `logging.audit_events`                | `awcms_audit_events`                        | `logging`        | `delegated` | `audit_security`        |
-| `finance.ledger_entries`              | `awcms_ledger_entries`                      | `finance`        | `delegated` | `financial_record`      |
-| `hr_payroll.compensation`             | `awcms_hr_compensation` (sudah dibangun)    | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.periods`                  | `awcms_hr_payroll_periods` (sudah dibangun) | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.*` (run, slip gaji)       | belum dibuat                                | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `integration.webhook_delivery_events` | `awcms_webhook_delivery_events`             | `integration`    | `delegated` | `operational_telemetry` |
-| `data_lifecycle.data_lifecycle_runs`  | `awcms_data_lifecycle_runs`                 | `data_lifecycle` | `generic`   | `operational_queue`     |
+| Descriptor key                                  | Tabel                                               | Owner            | Mode        | Kelas retensi           |
+| ----------------------------------------------- | --------------------------------------------------- | ---------------- | ----------- | ----------------------- |
+| `logging.audit_events`                          | `awcms_audit_events`                                | `logging`        | `delegated` | `audit_security`        |
+| `finance.ledger_entries`                        | `awcms_ledger_entries`                              | `finance`        | `delegated` | `financial_record`      |
+| `hr_payroll.compensation`                       | `awcms_hr_compensation` (sudah dibangun)            | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.periods`                            | `awcms_hr_payroll_periods` (sudah dibangun)         | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.runs`                               | `awcms_hr_payroll_runs` (sudah dibangun)            | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.run_lines`                          | `awcms_hr_payroll_run_lines` (sudah dibangun)       | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.run_events`                         | `awcms_hr_payroll_run_events` (sudah dibangun)      | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.deduction_types`                    | `awcms_hr_payroll_deduction_types` (sudah dibangun) | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.*` (slip gaji, rekening pembayaran) | belum dibuat                                        | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `integration.webhook_delivery_events`           | `awcms_webhook_delivery_events`                     | `integration`    | `delegated` | `operational_telemetry` |
+| `data_lifecycle.data_lifecycle_runs`            | `awcms_data_lifecycle_runs`                         | `data_lifecycle` | `generic`   | `operational_queue`     |
 
 ## Retensi data (per descriptor)
 
@@ -210,11 +214,19 @@ pemberitahuannya.
 - Teksnya tetap di dalam kode, dalam bahasa Inggris dan Indonesia, dan mengikuti bahasa
   organisasi. Teks menyebut kontak dari profil situs. Tanpa kontak, hanya nama organisasi
   yang disebut, dan `security:readiness` memberi peringatan. Nama orangnya tidak disebut.
+- **Tidak ada email pertama setelah penghapusan.** Bila email pertama masih menunggu saat
+  profil dihapus, email itu dibatalkan dalam transaksi yang sama. Ini terjadi bila email
+  dimatikan setelah email itu masuk antrean, atau bila penyedia menolaknya berulang kali.
+  Penghapusannya tetap tepat waktu, tetapi orangnya tidak diberi tahu sebelumnya. Email
+  kedua dibatalkan bila masih menunggu 7 hari setelah penghapusan. Email yang sedang
+  dikirim pada saat itu ditinggalkan untuk run berikutnya. Setiap run menghitung keduanya,
+  dan `security:readiness` menghitung yang masih menunggu setelah 7 hari.
 - **Alamatnya keluar dari antrean email.** Setelah profil dihapus dan sebuah email sudah
-  terkirim atau gagal permanen, job harian menimpa alamat dan variabelnya dengan
-  `[erased]`: pada hari berikutnya, dan `security:readiness` memberi peringatan setelah 7
-  hari. Legal hold pada `email.messages` atau pada seluruh organisasi menahannya sampai
-  hold berakhir. Yang tersisa: hash berkunci alamatnya, bersama barisnya, sampai antrean
+  terkirim, dibatalkan, atau gagal permanen, alamat dan variabelnya ditimpa dengan
+  `[erased]`. Sapuan dan job pemberitahuan sama-sama melakukannya, jadi salah satu saja
+  cukup: paling lambat satu hari setelah email terkirim, pada jadwal harian.
+  `security:readiness` memberi peringatan setelah 7 hari. Legal hold pada `email.messages`
+  atau pada seluruh organisasi menahan alamat dan variabelnya sampai hold berakhir. Yang tersisa: hash berkunci alamatnya, bersama barisnya, sampai antrean
   dibersihkan (90 hari), dan catatan pemberitahuan tanpa nama dan alamat (2.555 hari).
   Pentalan yang datang setelah alamat dihapus tidak lagi dicocokkan dengan emailnya.
 - Orang yang dipulihkan setelah email pertama tidak mendapat email kedua, dan tidak ada

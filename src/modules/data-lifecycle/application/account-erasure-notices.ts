@@ -22,7 +22,7 @@ import {
 import type { JobContext } from "../../../lib/jobs/job-runner";
 import {
   addNoticeCount,
-  auditClearedNoticeMail,
+  auditNoticeMailCleanup,
   auditNoticeCounts,
   checkNoticeAddress,
   mergeNoticeCounts,
@@ -187,7 +187,10 @@ async function clearAccountErasureNoticeMail(
   `) as { cleared: number }[];
   const cleared = rows[0]?.cleared ?? 0;
 
-  await auditClearedNoticeMail(tx, tenantId, "account", cleared);
+  await auditNoticeMailCleanup(tx, tenantId, "account", {
+    cancelled: 0,
+    cleared
+  });
 
   return cleared;
 }

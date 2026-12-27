@@ -143,9 +143,10 @@ export async function createPeriod(
 export type VoidPeriodResult =
   | { outcome: "ok"; period: PayrollPeriod }
   | { outcome: "not_found" }
-  | { outcome: "invalid_state"; status: PeriodStatus };
+  | { outcome: "invalid_state"; status: PeriodStatus }
+  | { outcome: "has_runs" };
 
-/** Takes a mistyped period out of the calendar. Only an open one, and for good. */
+/** Takes a mistyped, unused period out of the calendar. Only an open one, and for good. */
 export async function voidPeriod(
   tx: Bun.SQL,
   tenantId: string,
@@ -157,15 +158,21 @@ export async function voidPeriod(
   await lockPayrollTenant(tx, tenantId, "exclusive");
 
   const found = (await tx`
-    SELECT status FROM awcms_hr_payroll_periods
-    WHERE tenant_id = ${tenantId} AND id = ${id}
-    FOR UPDATE
-  `) as { status: PeriodStatus }[];
+    SELECT p.status,
+           EXISTS (
+             SELECT 1 FROM awcms_hr_payroll_runs r
+             WHERE r.tenant_id = p.tenant_id AND r.period_id = p.id
+           ) AS has_runs
+    FROM awcms_hr_payroll_periods p
+    WHERE p.tenant_id = ${tenantId} AND p.id = ${id}
+    FOR UPDATE OF p
+  `) as { status: PeriodStatus; has_runs: boolean }[];
 
   if (!found[0]) return { outcome: "not_found" };
   if (found[0].status !== "open") {
     return { outcome: "invalid_state", status: found[0].status };
   }
+  if (found[0].has_runs) return { outcome: "has_runs" };
 
   const rows = (await tx`
     UPDATE awcms_hr_payroll_periods

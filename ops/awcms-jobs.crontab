@@ -464,7 +464,9 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 # never touched (the account's approved erasure of ADR-0184 covers it), and a
 # legal hold reaching the profile_identity class pauses the whole run. Each
 # person with an address is told at least 72 hours before and once after
-# (Issue #2405); the database refuses an erasure without it.
+# (Issue #2405); the database refuses an erasure without it. The same
+# transaction cancels a notice before that still waits and removes the address
+# from the mails that are done.
 #   FIRST RUN: The clock is deleted_at, a fact a person set long ago, so a
 #   profile or identifier soft-deleted more than 90 days before the release is
 #   due on the first pass and is overwritten irreversibly. Owner decision of

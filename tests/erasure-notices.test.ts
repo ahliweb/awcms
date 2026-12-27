@@ -195,6 +195,7 @@ describe("a run in which nobody was told because e-mail is off", () => {
     [[{}, { email_off: 1 }], true],
     [[{ email_off: 3, not_a_person: 2 }], true],
     [[{ email_off: 3, queued: 1 }], false],
+    [[{ email_off: 3, already_queued: 1 }], false],
     [[{ no_address: 2 }], false],
     [[{}], false]
   ] as const)("%j warns: %p", (counts, warns) => {
