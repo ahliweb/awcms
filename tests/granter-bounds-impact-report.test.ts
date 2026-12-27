@@ -59,6 +59,28 @@ describe("granter-bounds impact report: aggregation (ADR-0191 step 4)", () => {
     });
   });
 
+  test("labels the scope rule of a business-scope assignment apart from its key rule", () => {
+    const row = (rule: string | null) => ({
+      actor: A,
+      action: "grant_bound_would_refuse",
+      path: "assign_business_scope",
+      rule,
+      attempts: 1,
+      maxKeysOverBound: 0
+    });
+
+    expect(
+      aggregateAuditRows([
+        row("role_not_within_holdings"),
+        row("scope_not_within_holdings"),
+        row(null)
+      ]).assigners[0]!.paths
+    ).toEqual({
+      assign_business_scope: 2,
+      "assign_business_scope(scope)": 1
+    });
+  });
+
   test("keeps the earliest would-refuse timestamp", () => {
     const row = (firstAt: string) => ({
       actor: A,
@@ -180,8 +202,32 @@ describe("granter-bounds impact report: formatting and arguments", () => {
       notExamined: 0,
       items: []
     },
+    activeScopeAssignments: {
+      withRole: 2,
+      overBound: 1,
+      notExamined: 0,
+      items: [
+        {
+          id: "dddddddd",
+          granter: "bbbbbbbb",
+          scopeType: "office",
+          keysOverBound: 4
+        }
+      ]
+    },
     verdict: { ready: false, reasons: ["x"] }
   };
+
+  test("prints the active scope assignments as informational", () => {
+    const text = formatReport(report).join("\n");
+
+    expect(text).toContain(
+      "activeScopeAssignments: withRole=2 overGranterHoldings=1 notExamined=0 (informational"
+    );
+    expect(text).toContain(
+      "id=dddddddd granter=bbbbbbbb scopeType=office keysOverBound=4"
+    );
+  });
 
   test("prints the verdict and never a full id", () => {
     const text = formatReport(report).join("\n");

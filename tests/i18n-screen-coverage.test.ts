@@ -381,3 +381,24 @@ describe("scriptLedgerProblems — the list may only shrink", () => {
     expect(scriptLedgerProblems(new Map(), { "a.astro": 1 })).toHaveLength(1);
   });
 });
+
+describe("extractTemplateText — literal aria-label (Issue #2247)", () => {
+  test("a literal and a template literal are reported", () => {
+    const texts = extractTemplateText(
+      `${frontmatter}<section aria-label="Media summary" />` +
+        "<input aria-label={`Hide section ${key}`} />"
+    ).filter(isTranslatableText);
+
+    expect(texts).toContain("Media summary");
+    expect(texts).toContain("Hide section {}");
+  });
+
+  test("a translated label and a passed-through name are not", () => {
+    const texts = extractTemplateText(
+      `${frontmatter}<section aria-label={t("Media summary")} />` +
+        `<input aria-label={name} aria-labelledby="media-title" />`
+    );
+
+    expect(texts).toEqual([]);
+  });
+});
