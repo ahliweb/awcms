@@ -75,8 +75,7 @@ describe("PENDING_PAYROLL_READS", () => {
       "hr_payroll.payout_accounts.read",
       "hr_payroll.payout_accounts.reveal",
       "hr_payroll.payslips.read",
-      "hr_payroll.rules.read",
-      "hr_payroll.runs.read"
+      "hr_payroll.rules.read"
     ]);
 
     for (const [key, entry] of Object.entries(PENDING_PAYROLL_READS)) {

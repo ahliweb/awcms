@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0188-profiles-and-identifiers-no-account-owns-are-anonymised-autonomously-90-days-after-a-soft-delete-by-a-definer-function-floored-in-the-database.md)
 
-<!-- i18n-source-hash: sha256:8f266a2012114b13f00331a6a7b7b52b0c456f679e7386f1b43fa6d6f28b020e -->
+<!-- i18n-source-hash: sha256:a24b44019e92aa6cfce48dbeca1897c5bd1adf105364299e9db84db54e4865d8 -->
 
 # ADR-0188 — Profil dan pengenal yang tidak dimiliki akun dianonimkan SECARA OTONOM, 90 hari setelah soft delete, oleh fungsi definer yang dilantai di basis data
 
