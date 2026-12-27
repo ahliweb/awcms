@@ -142,7 +142,7 @@ _Columns:_ Platform — Official specification (read 11 November 2026) — Versi
   - Official specification (read 11 November 2026): [Business Profile APIs](https://developers.google.com/my-business), [prerequisites](https://developers.google.com/my-business/content/prereqs), [policies](https://developers.google.com/my-business/content/policies), [notification setup](https://developers.google.com/my-business/content/notification-setup), [REST reference](https://developers.google.com/my-business/reference/rest)
   - Version shown by the page: `mybusiness.googleapis.com` v4 hosts `locations.reviews` and `locations.localPosts` (not marked deprecated; many other v4 methods are); no page date shown
   - What the page verified: Access needs a profile verified and active for 60+ days, a website for the business and the "Application for Basic API Access" form; quota 0 QPM means not approved, 300 QPM approved. Policies: content may not be pre-fetched, cached or stored beyond **30 calendar days**; no indirect access to a Business Profile project; third parties automating access use their own project and end users sign in manually; replying to reviews on a client's behalf needs the client's authorisation first, and review replies must not be automated or triggered without the user's prior specific and express consent; the GoogleLocations endpoint may not be used for lead generation. Notifications go to a Cloud Pub/Sub topic the API's service account may publish to; supported events include new or updated reviews and location state changes
-  - Not verified in this pass: OAuth scope (not on the pages read); how a Pub/Sub push to an HTTPS endpoint is authenticated; whether a multi-tenant SaaS operator may use one project for many unrelated businesses (the policy text points at "tool providers" and needs counsel)
+  - Not verified in this pass: OAuth scope (not on the pages read); how a Pub/Sub push to an HTTPS endpoint is authenticated; whether a multi-tenant SaaS operator may use one project for many unrelated businesses (the policy text points at "tool providers"; only a written answer of Google settles it)
 - **Discord**
   - Official specification (read 11 November 2026): [Interactions overview](https://docs.discord.com/developers/interactions/overview), [OAuth2](https://docs.discord.com/developers/topics/oauth2), [message resource](https://docs.discord.com/developers/resources/message), [rate limits](https://docs.discord.com/developers/topics/rate-limits)
   - Version shown by the page: No version or date shown
@@ -179,7 +179,7 @@ _Columns:_ Provider — Capabilities a first admission could ask for — Approva
 
 - **X**
   - Capabilities a first admission could ask for: publish, reply, dm, inbound
-  - Approval or evidence the admission must attach: Owner's written acceptance of per-request and per-event cost and of the spending limit (`written_authorization`); the scope list `tweet.write`, `dm.write`, `offline.access` (`scope_list_hash`); counsel's reading of Developer Agreement §III.A(d), (g), (l) and §IV.B mapped to the retention descriptor (24-hour deletion on request); a decision between Account Activity (deprecated) and the X Activity API for inbound
+  - Approval or evidence the admission must attach: Owner's written acceptance of per-request and per-event cost and of the spending limit (`written_authorization`); the scope list `tweet.write`, `dm.write`, `offline.access` (`scope_list_hash`); the owner's acceptance of Developer Agreement §III.A(d), (g), (l) and §IV.B, mapped to the retention descriptor (24-hour deletion on request); a decision between Account Activity (deprecated) and the X Activity API for inbound
 - **LINE Official Account**
   - Capabilities a first admission could ask for: reply, inbound; then dm and broadcast
   - Approval or evidence the admission must attach: Reply and inbound: the LINE Official Account and channel ownership, and the `x-line-signature` verification test (G4). Push and broadcast: the tenant's plan and region with the owner's written acceptance of its quota and overage price (`written_authorization`), plus per-recipient consent (ADR-0148 I8)
@@ -188,7 +188,7 @@ _Columns:_ Provider — Capabilities a first admission could ask for — Approva
   - Approval or evidence the admission must attach: Standard access approval from Pinterest (`app_review_reference`; Trial does not publish publicly). Leads: Lead ads beta approval through the account team and a compensating control for the unauthenticated lead webhook (G4), before any lead row is written (ADR-0153)
 - **Google Business Profile**
   - Capabilities a first admission could ask for: publish, reply, analytics
-  - Approval or evidence the admission must attach: Basic API Access approval showing a non-zero quota (`app_review_reference`); per location, the business's prior, specific and express consent to automated replies (`written_authorization`); counsel's reading of the "indirect access" and third-party sections for a multi-tenant deployment; retention set to at most 30 days
+  - Approval or evidence the admission must attach: Basic API Access approval showing a non-zero quota (`app_review_reference`); per location, the business's prior, specific and express consent to automated replies (`written_authorization`); a written answer of Google on the "indirect access" and third-party sections for a multi-tenant deployment; retention set to at most 30 days
 - **Discord (P4)**
   - Capabilities a first admission could ask for: reply, inbound
   - Approval or evidence the admission must attach: A business owner's request first (G1); then the HTTP Interactions Endpoint with Ed25519 verification and no Gateway socket (ADR-0154 does not admit WebSocket)
@@ -243,7 +243,7 @@ _Columns:_ Provider — Capabilities a first admission could ask for — Approva
 
 **Versioning.** The matrix the code enforces stays **version 1** (`PROVIDER_MATRIX_VERSION`): the phase-gated rows changed no existing cell, so no existing grant goes stale. The TikTok conversation cells (Issue #2334) do not bump it either: they were always refused, so no grant could exist on them. The register itself is at **revision 2** (11 November 2026). What changed from revision 1 (27 October 2026): the rows moved from a separate §3.1 table into the §3 matrix and its code mirror; X `publish` and `dm` went from `candidate` to `restricted` (prepaid cost), X `inbound` from `unverified` to `restricted` (signature verified, inbound billed and its API deprecated); LINE `dm` and `broadcast` from `candidate` to `restricted` (quota priced by plan) and `publish`/`ads` to `n/o` (reference index read); Google Business Profile `publish`, `reply` and `analytics` from `candidate` to `restricted` (access approval, consent policy); Pinterest `analytics` and `leads` read and set `restricted`; Snapchat's allowlist moved from reported to verified; Discord `reply`/`inbound` and Mastodon `publish` from `candidate` to `restricted (P4; …)`, because a P4 row promotes no cell; Bluesky's auth model was read; Reddit was again unreachable. Cells revision 1 marked `n/o` without a cited page are now `unverified`. A later change to a provider's documentation, pricing or terms is recorded as a new dated revision (what changed, the cited page, who verified), never as a silent edit. Costs in this section are examples read on the stated date and are not a budget.
 
-**Human steps this section cannot perform.** The business owner's value statement (G1) and cost acceptance (G2); applications for provider access; counsel's reading of each provider agreement where redistribution or lead use matters.
+**Human steps this section cannot perform.** The business owner's value statement (G1) and cost acceptance (G2); applications for provider access; acceptance of each provider agreement by the owner, who is the contracting party. Until then the strict reading applies: delete within 24 hours, cache at most 30 days, no automated review replies.
 
 ## 4. Multi-sender semantics (detail of ADR-0148 §4)
 
@@ -333,6 +333,8 @@ _Columns:_ # — Threat (STRIDE) — Control — Verified by
 
 ## 7. Consent, platform policy and legal reading
 
+**The legal rows are the project's reading of the law, not legal advice** (27 December 2026; articles and quotes in [`legal-basis-and-retention.md`](legal-basis-and-retention.md)). A provider agreement is a contract: its own text answers, not a law.
+
 _Columns:_ Topic — Rule in this design — Who must confirm (outside this repository)
 
 - **WhatsApp marketing**
@@ -343,15 +345,15 @@ _Columns:_ Topic — Rule in this design — Who must confirm (outside this repo
   - Who must confirm (outside this repository): The business owner accepts the account-ban and continuity risk in writing
 - **LinkedIn**
   - Rule in this design: Member data barred from CRM (lead creation, enrichment, audience matching, ads targeting, mass messaging); organisation Page publishing and analytics only with the evidenced product approval; Lead Sync no-build
-  - Who must confirm (outside this repository): Counsel or the business owner reads the agreement (caching lifetime, deletion, restricted uses) and records the obligations
+  - Who must confirm (outside this repository): The business owner accepts the agreement. Decided: a person approves each post, and each deployment registers its own app ([`linkedin-api-capabilities.md`](linkedin-api-capabilities.md) U14, U15)
 - **Telegram**
   - Rule in this design: A bot cannot cold-message; customer messaging is a separate admission (#1155) with its own consent evidence; staff-ops stays as is
   - Who must confirm (outside this repository): The controller for consent and retention
 - **UU PDP No. 27/2022**
   - Rule in this design: Lawful basis and purpose per channel; data minimisation; data-subject rights through `subjectData`; DPIA for large-scale or systematic processing (Art. 34) answered by the controller before CRM-grade processing; security safeguards (Art. 35) by §6; breach notification (Art. 46) supported by audit and decrypt telemetry; cross-border transfer (Art. 56) disclosed by the controller
-  - Who must confirm (outside this repository): Controller, DPO or legal counsel per deployment (owner decision O5 on the operator's role is still open)
+  - Who must confirm (outside this repository): The controller per deployment. O5 is decided: the tenant is the controller, the operator its processor with a written agreement
 - **PP 71/2019**
-  - Rule in this design: The operator shows access control, audit and availability evidence; registration and any data-location obligations are the operator's own compliance
+  - Rule in this design: The operator shows access control, audit and availability evidence; registration as an electronic system operator before the service opens (Pasal 6) is a go-live item; a public body keeps its data in Indonesia (Pasal 20)
   - Who must confirm (outside this repository): The operator's compliance owner
 - **Platform retention and deletion**
   - Rule in this design: Each provider's caching and deletion obligations set the table's retention ceiling and a deletion path (a deleted platform object is deleted here)
@@ -424,7 +426,7 @@ Each issue below is ready to start when ADR-0148 is Accepted **and** its own row
 | #1148 TikTok                   | As above, plus the visibility limits of an unaudited client documented in the UI                                                                                 |
 | #1150 LinkedIn                 | **No-build.** Product approval evidenced, agreement read and obligations recorded by a human, #1145 merged; Lead Sync needs its own written authorisation        |
 
-**Sign-offs that need a human and are not given here:** (1) the controller or DPO for the consent copy, the retention periods and the DPIA decision under UU PDP Art. 34; (2) counsel or the business owner for the LinkedIn agreement reading, the StarSender risk acknowledgement text and any Meta policy interpretation; (3) the business owner for provider developer-app approvals and business verification; (4) a security reviewer for #1140 before merge; (5) the owner for owner decision O5 (operator as controller or processor).
+**Sign-offs that need a human and are not given here:** (1) the controller for the consent copy and the adoption of the DPIA under UU PDP Art. 34; (2) the business owner for the LinkedIn agreement, the StarSender risk acknowledgement text and any Meta policy question; (3) the business owner for provider developer-app approvals and business verification; (4) a security reviewer for #1140 before merge. O5 (role of the operator) was decided on 27 December 2026: processor.
 
 ## 13. Implementation reconciliation: Issue #1140 (`channel_accounts`)
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](omnichannel-foundation.md)
 
-<!-- i18n-source-hash: sha256:da2452bb1f1ad463580a9764f607538440fba40d7ef8a0f509becfc884851282 -->
+<!-- i18n-source-hash: sha256:40a441489922621b0323255baadfb9b46d205f4135273f7a92dceb0843977828 -->
 
 # Fondasi omnichannel — paket kesiapan (v1, 24 Oktober 2026)
 
@@ -144,7 +144,7 @@ _Kolom:_ Platform — Spesifikasi resmi (dibaca 11 November 2026) — Versi yang
   - Spesifikasi resmi (dibaca 11 November 2026): [Business Profile APIs](https://developers.google.com/my-business), [prasyarat](https://developers.google.com/my-business/content/prereqs), [kebijakan](https://developers.google.com/my-business/content/policies), [penyiapan notifikasi](https://developers.google.com/my-business/content/notification-setup), [referensi REST](https://developers.google.com/my-business/reference/rest)
   - Versi yang ditampilkan halaman: `mybusiness.googleapis.com` v4 memuat `locations.reviews` dan `locations.localPosts` (tidak ditandai deprecated; banyak metode v4 lain ditandai); tanpa tanggal halaman
   - Yang diverifikasi halaman: Akses butuh profil terverifikasi dan aktif 60+ hari, situs web bisnis, dan formulir "Application for Basic API Access"; kuota 0 QPM berarti belum disetujui, 300 QPM disetujui. Kebijakan: konten tidak boleh di-prefetch, di-cache, atau disimpan lebih dari **30 hari kalender**; tanpa akses tidak langsung ke proyek Business Profile; pihak ketiga yang mengotomasi akses memakai proyeknya sendiri dan pengguna akhir masuk secara manual; membalas ulasan atas nama klien butuh otorisasi klien lebih dulu, dan balasan ulasan tidak boleh diotomasi atau dipicu tanpa consent spesifik dan tegas pengguna sebelumnya; endpoint GoogleLocations tidak boleh dipakai untuk pembangkitan lead. Notifikasi dikirim ke topik Cloud Pub/Sub yang boleh dipublikasi akun layanan API; event yang didukung mencakup ulasan baru atau diperbarui dan perubahan status lokasi
-  - Belum terverifikasi dalam putaran ini: Scope OAuth (tidak ada di halaman yang dibaca); cara push Pub/Sub ke endpoint HTTPS diautentikasi; apakah operator SaaS multi-tenant boleh memakai satu proyek untuk banyak bisnis tak terkait (teks kebijakan menyebut "tool providers" dan butuh counsel)
+  - Belum terverifikasi dalam putaran ini: Scope OAuth (tidak ada di halaman yang dibaca); cara push Pub/Sub ke endpoint HTTPS diautentikasi; apakah operator SaaS multi-tenant boleh memakai satu proyek untuk banyak bisnis tak terkait (teks kebijakan menyebut "tool providers"; hanya jawaban tertulis Google yang menyelesaikannya)
 - **Discord**
   - Spesifikasi resmi (dibaca 11 November 2026): [Ikhtisar Interactions](https://docs.discord.com/developers/interactions/overview), [OAuth2](https://docs.discord.com/developers/topics/oauth2), [resource message](https://docs.discord.com/developers/resources/message), [rate limit](https://docs.discord.com/developers/topics/rate-limits)
   - Versi yang ditampilkan halaman: Tanpa versi atau tanggal
@@ -181,7 +181,7 @@ _Kolom:_ Provider — Kapabilitas yang dapat diminta admisi pertama — Persetuj
 
 - **X**
   - Kapabilitas yang dapat diminta admisi pertama: publish, reply, dm, inbound
-  - Persetujuan atau bukti yang wajib dilampirkan admisi: Penerimaan tertulis pemilik atas biaya per request dan per event serta batas belanjanya (`written_authorization`); daftar scope `tweet.write`, `dm.write`, `offline.access` (`scope_list_hash`); pembacaan counsel atas Developer Agreement §III.A(d), (g), (l) dan §IV.B yang dipetakan ke deskriptor retensi (penghapusan 24 jam atas permintaan); keputusan antara Account Activity (sedang dihentikan) dan X Activity API untuk inbound
+  - Persetujuan atau bukti yang wajib dilampirkan admisi: Penerimaan tertulis pemilik atas biaya per request dan per event serta batas belanjanya (`written_authorization`); daftar scope `tweet.write`, `dm.write`, `offline.access` (`scope_list_hash`); penerimaan pemilik atas Developer Agreement §III.A(d), (g), (l) dan §IV.B, yang dipetakan ke deskriptor retensi (penghapusan 24 jam atas permintaan); keputusan antara Account Activity (sedang dihentikan) dan X Activity API untuk inbound
 - **LINE Official Account**
   - Kapabilitas yang dapat diminta admisi pertama: reply, inbound; lalu dm dan broadcast
   - Persetujuan atau bukti yang wajib dilampirkan admisi: Reply dan inbound: kepemilikan LINE Official Account dan channel, serta uji verifikasi `x-line-signature` (G4). Push dan broadcast: paket dan wilayah tenant dengan penerimaan tertulis pemilik atas kuota dan harga kelebihannya (`written_authorization`), ditambah consent per penerima (ADR-0148 I8)
@@ -190,7 +190,7 @@ _Kolom:_ Provider — Kapabilitas yang dapat diminta admisi pertama — Persetuj
   - Persetujuan atau bukti yang wajib dilampirkan admisi: Persetujuan akses Standard dari Pinterest (`app_review_reference`; Trial tidak mempublikasikan secara publik). Leads: persetujuan beta Lead ads lewat tim akun dan kontrol kompensasi untuk webhook lead tanpa autentikasi (G4), sebelum baris lead apa pun ditulis (ADR-0153)
 - **Google Business Profile**
   - Kapabilitas yang dapat diminta admisi pertama: publish, reply, analytics
-  - Persetujuan atau bukti yang wajib dilampirkan admisi: Persetujuan Basic API Access yang menunjukkan kuota bukan nol (`app_review_reference`); per lokasi, consent bisnis yang spesifik, tegas, dan diberikan lebih dulu untuk balasan otomatis (`written_authorization`); pembacaan counsel atas bagian "indirect access" dan pihak ketiga untuk deployment multi-tenant; retensi paling lama 30 hari
+  - Persetujuan atau bukti yang wajib dilampirkan admisi: Persetujuan Basic API Access yang menunjukkan kuota bukan nol (`app_review_reference`); per lokasi, consent bisnis yang spesifik, tegas, dan diberikan lebih dulu untuk balasan otomatis (`written_authorization`); jawaban tertulis Google atas bagian "indirect access" dan pihak ketiga untuk deployment multi-tenant; retensi paling lama 30 hari
 - **Discord (P4)**
   - Kapabilitas yang dapat diminta admisi pertama: reply, inbound
   - Persetujuan atau bukti yang wajib dilampirkan admisi: Permintaan pemilik bisnis lebih dulu (G1); lalu HTTP Interactions Endpoint dengan verifikasi Ed25519 dan tanpa socket Gateway (ADR-0154 tidak mengadmisi WebSocket)
@@ -245,7 +245,7 @@ _Kolom:_ Provider — Kapabilitas yang dapat diminta admisi pertama — Persetuj
 
 **Versi.** Matriks yang ditegakkan kode tetap **versi 1** (`PROVIDER_MATRIX_VERSION`): baris berfase-gerbang tidak mengubah sel mana pun yang sudah ada, sehingga tidak ada grant yang menjadi basi. Sel percakapan TikTok (Issue #2334) juga tidak menaikkannya: sel itu selalu ditolak, jadi tidak ada grant yang mungkin tercatat di sana. Register itu sendiri berada pada **revisi 2** (11 November 2026). Yang berubah dari revisi 1 (27 Oktober 2026): baris-baris pindah dari tabel §3.1 terpisah ke matriks §3 dan cermin kodenya; `publish` dan `dm` X dari `candidate` menjadi `restricted` (biaya prabayar), `inbound` X dari `unverified` menjadi `restricted` (tanda tangan terverifikasi, inbound ditagih dan API-nya sedang dihentikan); `dm` dan `broadcast` LINE dari `candidate` menjadi `restricted` (kuota berharga menurut paket) dan `publish`/`ads` menjadi `n/o` (indeks referensi dibaca); `publish`, `reply`, dan `analytics` Google Business Profile dari `candidate` menjadi `restricted` (persetujuan akses, kebijakan consent); `analytics` dan `leads` Pinterest dibaca dan diset `restricted`; allowlist Snapchat berpindah dari dilaporkan menjadi terverifikasi; `reply`/`inbound` Discord dan `publish` Mastodon dari `candidate` menjadi `restricted (P4; …)`, karena baris P4 tidak menaikkan sel apa pun; model autentikasi Bluesky dibaca; Reddit kembali tidak dapat dijangkau. Sel yang pada revisi 1 ditandai `n/o` tanpa halaman yang dikutip kini `unverified`. Perubahan berikutnya pada dokumentasi, harga, atau ketentuan provider dicatat sebagai revisi bertanggal (apa yang berubah, halaman yang dikutip, siapa yang memverifikasi), tidak pernah sebagai suntingan diam-diam. Biaya di bagian ini adalah contoh yang dibaca pada tanggal yang disebut dan bukan anggaran.
 
-**Langkah manusia yang tidak dapat dilakukan bagian ini.** Pernyataan nilai (G1) dan penerimaan biaya (G2) oleh pemilik bisnis; pengajuan akses provider; pembacaan counsel atas perjanjian provider di mana redistribusi atau penggunaan lead penting.
+**Langkah manusia yang tidak dapat dilakukan bagian ini.** Pernyataan nilai (G1) dan penerimaan biaya (G2) oleh pemilik bisnis; pengajuan akses provider; penerimaan tiap perjanjian provider oleh pemilik sebagai pihak yang berkontrak. Sampai saat itu pembacaan yang ketat berlaku: hapus dalam 24 jam, cache paling lama 30 hari, tanpa balasan ulasan otomatis.
 
 ## 4. Semantik multi-pengirim (rincian ADR-0148 §4)
 
@@ -335,6 +335,8 @@ _Kolom:_ # — Ancaman (STRIDE) — Kontrol — Diverifikasi oleh
 
 ## 7. Consent, kebijakan platform, dan pembacaan hukum
 
+**Baris hukumnya adalah pembacaan proyek atas hukum, bukan nasihat hukum** (27 Desember 2026; pasal dan kutipannya di [`legal-basis-and-retention.id.md`](legal-basis-and-retention.id.md)). Perjanjian provider adalah kontrak: teksnya sendiri yang menjawab, bukan undang-undang.
+
 _Kolom:_ Topik — Aturan dalam desain ini — Siapa yang harus mengonfirmasi (di luar repositori ini)
 
 - **Pemasaran WhatsApp**
@@ -345,15 +347,15 @@ _Kolom:_ Topik — Aturan dalam desain ini — Siapa yang harus mengonfirmasi (d
   - Siapa yang harus mengonfirmasi (di luar repositori ini): Pemilik bisnis menerima risiko pemblokiran akun dan keberlangsungan secara tertulis
 - **LinkedIn**
   - Aturan dalam desain ini: Data anggota dilarang untuk CRM (pembuatan lead, pengayaan, pencocokan audiens, penargetan iklan, pesan massal); publikasi Page organisasi dan analitik hanya dengan persetujuan produk yang dibuktikan; Lead Sync tidak dibangun
-  - Siapa yang harus mengonfirmasi (di luar repositori ini): Penasihat hukum atau pemilik bisnis membaca perjanjian (masa cache, penghapusan, penggunaan terbatas) dan mencatat kewajibannya
+  - Siapa yang harus mengonfirmasi (di luar repositori ini): Pemilik bisnis menerima perjanjiannya. Diputuskan: seseorang menyetujui tiap posting, dan tiap deployment mendaftarkan aplikasinya sendiri ([`linkedin-api-capabilities.id.md`](linkedin-api-capabilities.id.md) U14, U15)
 - **Telegram**
   - Aturan dalam desain ini: Bot tidak dapat mengirim pesan dingin; pesan pelanggan adalah admisi terpisah (#1155) dengan bukti consent sendiri; ops staf tetap seperti sekarang
   - Siapa yang harus mengonfirmasi (di luar repositori ini): Pengendali untuk consent dan retensi
 - **UU PDP No. 27/2022**
   - Aturan dalam desain ini: Dasar hukum dan tujuan per kanal; minimisasi data; hak subjek data lewat `subjectData`; DPIA untuk pemrosesan berskala besar atau sistematis (Pasal 34) dijawab pengendali sebelum pemrosesan setingkat CRM; pengamanan (Pasal 35) oleh §6; pemberitahuan pelanggaran (Pasal 46) didukung telemetri audit dan dekripsi; transfer lintas negara (Pasal 56) diungkapkan pengendali
-  - Siapa yang harus mengonfirmasi (di luar repositori ini): Pengendali, DPO, atau penasihat hukum per deployment (keputusan pemilik O5 tentang peran operator masih terbuka)
+  - Siapa yang harus mengonfirmasi (di luar repositori ini): Pengendali per deployment. O5 sudah diputuskan: tenant adalah pengendali, operator prosesornya dengan perjanjian tertulis
 - **PP 71/2019**
-  - Aturan dalam desain ini: Penyelenggara menunjukkan bukti kontrol akses, audit, dan ketersediaan; pendaftaran dan kewajiban lokasi data adalah kepatuhan penyelenggara sendiri
+  - Aturan dalam desain ini: Penyelenggara menunjukkan bukti kontrol akses, audit, dan ketersediaan; pendaftaran sebagai penyelenggara sistem elektronik sebelum layanan dibuka (Pasal 6) adalah butir go-live; badan publik menyimpan datanya di Indonesia (Pasal 20)
   - Siapa yang harus mengonfirmasi (di luar repositori ini): Penanggung jawab kepatuhan penyelenggara
 - **Retensi dan penghapusan platform**
   - Aturan dalam desain ini: Kewajiban cache dan penghapusan tiap provider menetapkan batas atas retensi tabel dan jalur penghapusan (objek platform yang dihapus dihapus di sini)
@@ -428,7 +430,7 @@ Setiap issue di bawah siap dimulai bila ADR-0148 Diterima **dan** barisnya sendi
 | #1148 TikTok                  | Seperti di atas, ditambah batas visibilitas klien yang belum diaudit didokumentasikan di UI                                                                         |
 | #1150 LinkedIn                | **Tidak dibangun.** Persetujuan produk dibuktikan, perjanjian dibaca dan kewajiban dicatat oleh manusia, #1145 digabung; Lead Sync butuh otorisasi tertulis sendiri |
 
-**Persetujuan yang membutuhkan manusia dan tidak diberikan di sini:** (1) pengendali atau DPO untuk teks consent, periode retensi, dan keputusan DPIA di bawah UU PDP Pasal 34; (2) penasihat hukum atau pemilik bisnis untuk pembacaan perjanjian LinkedIn, teks pengakuan risiko StarSender, dan tafsir kebijakan Meta apa pun; (3) pemilik bisnis untuk persetujuan app developer provider dan verifikasi bisnis; (4) peninjau keamanan untuk #1140 sebelum digabung; (5) pemilik untuk keputusan pemilik O5 (operator sebagai pengendali atau prosesor).
+**Persetujuan yang membutuhkan manusia dan tidak diberikan di sini:** (1) pengendali untuk teks consent dan adopsi DPIA di bawah UU PDP Pasal 34; (2) pemilik bisnis untuk perjanjian LinkedIn, teks pengakuan risiko StarSender, dan pertanyaan kebijakan Meta apa pun; (3) pemilik bisnis untuk persetujuan app developer provider dan verifikasi bisnis; (4) peninjau keamanan untuk #1140 sebelum digabung. O5 (peran operator) diputuskan pada 27 Desember 2026: prosesor.
 
 ## 13. Rekonsiliasi implementasi: Issue #1140 (`channel_accounts`)
 
