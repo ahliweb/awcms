@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0094-a-data-subject-is-answered-per-tenant.md)
 
-<!-- i18n-source-hash: sha256:56ce3f38a569cd1bb3d83767104369b10bdd25700ed36bbd6d5b7e8cc6af07a0 -->
+<!-- i18n-source-hash: sha256:89d7be708ad9ec47b36ef8df10271a5fe1b1d508e8cbea561ec783fad11c38dd -->
 
 # ADR-0094 — Seorang subjek data dijawab PER TENANT, dan tiap tabel menjawab sendiri
 
@@ -177,6 +177,36 @@ residu yang dicatat:** pesan dikunci hash alamat, bukan akun, sehingga
 penghapusan tidak menjangkaunya sampai retensi antrean menghapusnya, dan ekspor
 tidak mengembalikannya. Penghapusan menganonimkan alamat login akun itu sendiri,
 bukan antreannya.
+
+## Amandemen — pengulangan ekspor membaca ulang (Issue #2417, 2026-12-27)
+
+Dulu ekspor disimpan utuh di `awcms_idempotency_keys` selama masa simpan
+penyimpanan itu (bawaan 30 hari, 7 sampai 90), dengan tabel penggajian sebagai
+satu-satunya pengecualian (Issue #1018). Penghapusan tidak menjangkau penyimpanan
+itu, jadi sebuah salinan bertahan sesudah data orangnya dihapus.
+
+Catatan yang disimpan kini tanda terima tanpa isi untuk semua tabel: id baris,
+metadata tabel, dan id catatan pengungkapan. Pengulangan dengan kunci yang sama
+membaca barisnya lagi. Karena itu jawabannya memakai nilai **saat ini**: nilai
+yang sudah dihapus atau diubah tidak diulang, dan baris yang sudah dihapus tidak
+ada. Tabel yang barisnya tidak punya `id` tidak dibaca ulang: pengulangan
+menyebutnya di `withheld`, dan permintaan baru membacanya.
+
+Pengulangan juga dicatat sebagai pengungkapan: aksi yang sama dan id permintaan
+yang sama, bertanda `replay: true`, dengan jumlah baris dan tabel yang ditahan.
+Catatan permintaannya tetap satu. Dari dua permintaan pertama yang bersamaan
+dengan satu kunci, satu dijawab; yang lain mendapat 409, dan percobaan ulangnya
+adalah pengulangan.
+
+`sql/1170` menghapus jawaban ekspor yang disimpan sebelum perubahan ini
+(keputusan pemilik 27 Desember 2026) dan menambah CHECK yang menolak baris di
+catatan tersimpan untuk scope ini. Permintaan lama yang diulang sesudahnya adalah
+ekspor baru. Instance yang masih menjalankan rilis sebelumnya ditolak ekspornya
+sampai diganti.
+
+Ditolak: menghapus salinan di dalam transaksi penghapusan. Penghapusan harus
+menemukan setiap catatan yang menyebut orangnya, dan route yang melupakannya akan
+meninggalkan salinan lagi.
 
 ## Ditolak
 
