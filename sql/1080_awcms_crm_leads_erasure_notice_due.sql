@@ -31,16 +31,19 @@
 --
 -- "Due" stays defined by `awcms_crm_lead_retention_due` (sql/1008). Each branch
 -- here is that function's own condition with `now() + interval '96 hours'` in
--- place of `now()`, in the SAME form: `clock <= x - months`, never
+-- place of `now()`, counted in UTC, in the SAME form: `clock <= x - months`, never
 -- `clock + months <= x`, because the two differ at the end of a month. Whoever
 -- changes one changes the other and the two policies here
 -- (`security:readiness` pins all of them; a parity test compares the answers).
 --
--- ## Why the time zone is pinned
+-- ## Why the months are counted in UTC
 --
--- Subtracting months depends on the session's time zone: another zone moves the
--- end of a month, and the lead of a person with up to three days more could be
--- answered. `awcms_worker` can set its own zone, so the function sets UTC.
+-- Subtracting months from a timestamptz depends on the session's time zone:
+-- another zone moves the end of a month, and the lead of a person with up to
+-- three days more could be answered. `awcms_worker` can set its own zone, so the
+-- subtraction here is done on UTC wall time (`AT TIME ZONE 'UTC'`), in the
+-- function and in the policies. In a session whose zone is UTC the sweep's text
+-- and this one are the same condition.
 
 -- 1. The owner role.
 DO $$
@@ -78,7 +81,7 @@ GRANT SELECT (tenant_id, descriptor_key, status)
 -- because a default would turn "off" (NULL) into a number.
 CREATE POLICY awcms_crm_leads_notice_reader_floor
   ON awcms_crm_leads AS RESTRICTIVE FOR SELECT TO awcms_crm_lead_notice_reader
-  USING ((((status = 'open' OR (status = 'merged' AND updated_at <= now() + interval '96 hours' - interval '30 days')) AND ((stage_category IN ('new', 'working', 'qualified') AND stage_entered_at <= now() + interval '96 hours' - make_interval(months => GREATEST(LEAST(COALESCE((SELECT s.retention_unconverted_months FROM awcms_crm_leads_settings s WHERE s.tenant_id = awcms_crm_leads.tenant_id), 12), 12), 1))) OR (stage_category IN ('lost', 'disqualified') AND stage_entered_at <= now() + interval '96 hours' - make_interval(months => GREATEST(LEAST(COALESCE((SELECT s.retention_closed_months FROM awcms_crm_leads_settings s WHERE s.tenant_id = awcms_crm_leads.tenant_id), 6), 6), 1))))) OR (status = 'open' AND stage_category = 'converted' AND stage_entered_at <= now() + interval '96 hours' - make_interval(days => GREATEST(LEAST(COALESCE((SELECT s.retention_converted_text_days FROM awcms_crm_leads_settings s WHERE s.tenant_id = awcms_crm_leads.tenant_id), 90), 90), 7)) AND EXISTS (SELECT 1 FROM awcms_crm_leads_settings s WHERE s.tenant_id = awcms_crm_leads.tenant_id AND s.retention_converted_identity_months BETWEEN 1 AND 120 AND s.retention_converted_identity_changed_at <= now() + interval '96 hours' - interval '30 days' AND awcms_crm_leads.relationship_end_recorded_at <= now() + interval '96 hours' - interval '30 days' AND awcms_crm_leads.relationship_ended_at <= now() + interval '96 hours' - make_interval(months => s.retention_converted_identity_months)))) AND NOT EXISTS (SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = awcms_crm_leads.tenant_id AND h.status = 'active' AND (h.descriptor_key IS NULL OR h.descriptor_key LIKE 'crm\_leads.%')));
+  USING ((((status = 'open' OR (status = 'merged' AND updated_at <= (now() AT TIME ZONE 'UTC' + interval '96 hours' - interval '30 days') AT TIME ZONE 'UTC')) AND ((stage_category IN ('new', 'working', 'qualified') AND stage_entered_at <= (now() AT TIME ZONE 'UTC' + interval '96 hours' - make_interval(months => GREATEST(LEAST(COALESCE((SELECT s.retention_unconverted_months FROM awcms_crm_leads_settings s WHERE s.tenant_id = awcms_crm_leads.tenant_id), 12), 12), 1))) AT TIME ZONE 'UTC') OR (stage_category IN ('lost', 'disqualified') AND stage_entered_at <= (now() AT TIME ZONE 'UTC' + interval '96 hours' - make_interval(months => GREATEST(LEAST(COALESCE((SELECT s.retention_closed_months FROM awcms_crm_leads_settings s WHERE s.tenant_id = awcms_crm_leads.tenant_id), 6), 6), 1))) AT TIME ZONE 'UTC'))) OR (status = 'open' AND stage_category = 'converted' AND stage_entered_at <= (now() AT TIME ZONE 'UTC' + interval '96 hours' - make_interval(days => GREATEST(LEAST(COALESCE((SELECT s.retention_converted_text_days FROM awcms_crm_leads_settings s WHERE s.tenant_id = awcms_crm_leads.tenant_id), 90), 90), 7))) AT TIME ZONE 'UTC' AND EXISTS (SELECT 1 FROM awcms_crm_leads_settings s WHERE s.tenant_id = awcms_crm_leads.tenant_id AND s.retention_converted_identity_months BETWEEN 1 AND 120 AND s.retention_converted_identity_changed_at <= (now() AT TIME ZONE 'UTC' + interval '96 hours' - interval '30 days') AT TIME ZONE 'UTC' AND awcms_crm_leads.relationship_end_recorded_at <= (now() AT TIME ZONE 'UTC' + interval '96 hours' - interval '30 days') AT TIME ZONE 'UTC' AND awcms_crm_leads.relationship_ended_at <= (now() AT TIME ZONE 'UTC' + interval '96 hours' - make_interval(months => s.retention_converted_identity_months)) AT TIME ZONE 'UTC'))) AND NOT EXISTS (SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = awcms_crm_leads.tenant_id AND h.status = 'active' AND (h.descriptor_key IS NULL OR h.descriptor_key LIKE 'crm\_leads.%')));
 
 -- Every UNERASED contact point of such a lead, not only a live phone: whether a
 -- converted lead without a name still has something to erase depends on all of
@@ -107,11 +110,11 @@ LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = public, pg_temp
-SET timezone = 'UTC'
 AS $function$
 DECLARE
   v_context text := nullif(current_setting('app.current_tenant_id', true), '');
-  v_ahead constant timestamptz := now() + interval '96 hours';
+  -- UTC wall time: see "Why the months are counted in UTC" above.
+  v_ahead constant timestamp := now() AT TIME ZONE 'UTC' + interval '96 hours';
   v_unconverted integer;
   v_closed integer;
   v_text integer;
@@ -160,69 +163,70 @@ BEGIN
   -- `due_at` is a "not before" time: the sweep takes the lead at its first pass
   -- after that. At the end of a month the sweep's own condition can turn true up
   -- to one day later, never earlier. Each WHERE below is the sweep's own, word
-  -- for word, with `v_ahead` for the clock.
+  -- for word, with `v_ahead` for the clock and the subtraction in UTC.
   RETURN QUERY
   WITH due AS (
     SELECT l.id, 'anonymize'::text AS what,
-           l.stage_entered_at + make_interval(months =>
+           (l.stage_entered_at AT TIME ZONE 'UTC' + make_interval(months =>
              CASE WHEN l.stage_category IN ('lost', 'disqualified')
-                  THEN v_closed ELSE v_unconverted END) AS at
+                  THEN v_closed ELSE v_unconverted END)) AS at
     FROM awcms_crm_leads l
     WHERE l.tenant_id = p_tenant_id
       AND l.status = 'open'
       AND (
         (
           l.stage_category IN ('new', 'working', 'qualified')
-          AND l.stage_entered_at <= v_ahead - make_interval(months => v_unconverted)
+          AND l.stage_entered_at <= (v_ahead - make_interval(months => v_unconverted)) AT TIME ZONE 'UTC'
         )
         OR (
           l.stage_category IN ('lost', 'disqualified')
-          AND l.stage_entered_at <= v_ahead - make_interval(months => v_closed)
+          AND l.stage_entered_at <= (v_ahead - make_interval(months => v_closed)) AT TIME ZONE 'UTC'
         )
       )
     UNION ALL
     SELECT l.id, 'anonymize_merged'::text,
            GREATEST(
-             l.updated_at + interval '30 days',
-             l.stage_entered_at + make_interval(months =>
+             l.updated_at AT TIME ZONE 'UTC' + interval '30 days',
+             l.stage_entered_at AT TIME ZONE 'UTC' + make_interval(months =>
                CASE WHEN l.stage_category IN ('lost', 'disqualified')
                     THEN v_closed ELSE v_unconverted END))
     FROM awcms_crm_leads l
     WHERE l.tenant_id = p_tenant_id
       AND l.status = 'merged'
-      AND l.updated_at <= v_ahead - interval '30 days'
+      AND l.updated_at <= (v_ahead - interval '30 days') AT TIME ZONE 'UTC'
       AND (
         (
           l.stage_category IN ('new', 'working', 'qualified')
-          AND l.stage_entered_at <= v_ahead - make_interval(months => v_unconverted)
+          AND l.stage_entered_at <= (v_ahead - make_interval(months => v_unconverted)) AT TIME ZONE 'UTC'
         )
         OR (
           l.stage_category IN ('lost', 'disqualified')
-          AND l.stage_entered_at <= v_ahead - make_interval(months => v_closed)
+          AND l.stage_entered_at <= (v_ahead - make_interval(months => v_closed)) AT TIME ZONE 'UTC'
         )
       )
     UNION ALL
     SELECT l.id, 'erase_identity'::text,
            GREATEST(
-             l.stage_entered_at + make_interval(days => v_text),
-             w.retention_converted_identity_changed_at + interval '30 days',
-             l.relationship_end_recorded_at + interval '30 days',
-             l.relationship_ended_at
+             l.stage_entered_at AT TIME ZONE 'UTC' + make_interval(days => v_text),
+             w.retention_converted_identity_changed_at AT TIME ZONE 'UTC'
+               + interval '30 days',
+             l.relationship_end_recorded_at AT TIME ZONE 'UTC' + interval '30 days',
+             l.relationship_ended_at AT TIME ZONE 'UTC'
                + make_interval(months => w.retention_converted_identity_months))
     FROM awcms_crm_leads l
     JOIN awcms_crm_leads_settings w ON w.tenant_id = l.tenant_id
     WHERE l.tenant_id = p_tenant_id
       AND l.status = 'open'
       AND l.stage_category = 'converted'
-      AND l.stage_entered_at <= v_ahead - make_interval(days => v_text)
+      AND l.stage_entered_at <= (v_ahead - make_interval(days => v_text)) AT TIME ZONE 'UTC'
       AND EXISTS (
         SELECT 1 FROM awcms_crm_leads_settings s
         WHERE s.tenant_id = l.tenant_id
           AND s.retention_converted_identity_months BETWEEN 1 AND 120
-          AND s.retention_converted_identity_changed_at <= v_ahead - interval '30 days'
-          AND l.relationship_end_recorded_at <= v_ahead - interval '30 days'
+          AND s.retention_converted_identity_changed_at <= (v_ahead - interval '30 days') AT TIME ZONE 'UTC'
+          AND l.relationship_end_recorded_at <= (v_ahead - interval '30 days') AT TIME ZONE 'UTC'
           AND l.relationship_ended_at
-              <= v_ahead - make_interval(months => s.retention_converted_identity_months)
+              <= (v_ahead - make_interval(months => s.retention_converted_identity_months)) AT TIME ZONE 'UTC'
       )
       AND (
         l.display_name IS NOT NULL
@@ -235,9 +239,10 @@ BEGIN
   ), page AS (
     -- A keyset cursor, because an answered lead stays in the window for days and
     -- would otherwise fill every page.
-    SELECT d.id, d.what, d.at
+    SELECT d.id, d.what, d.at AT TIME ZONE 'UTC' AS at
     FROM due d
-    WHERE p_after_due IS NULL OR (d.at, d.id) > (p_after_due, p_after_lead)
+    WHERE p_after_due IS NULL
+       OR (d.at AT TIME ZONE 'UTC', d.id) > (p_after_due, p_after_lead)
     ORDER BY d.at, d.id
     LIMIT p_limit
   )

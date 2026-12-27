@@ -213,7 +213,10 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // empty its own free text about a lead whose data was erased.
     // 1.5.0 (Issue #2338, ADR-0189 amendment of 26 December 2026) ADDS
     // `recordRelationshipEnd` and `identityErasedAt` in the lead state.
-    crm_lead: "1.5.0",
+    // 1.6.0 (Issue #2378, ADR-0153 addendum of 27 December 2026) ADDS
+    // `listLeadsNearingErasure`: for the one job of a product module that tells
+    // people before their data is erased, it carries a contact value too.
+    crm_lead: "1.6.0",
     // lead_consent_reference is provided by the base `crm_leads` module (Issue
     // #1676, ADR-0153 N3, owner decision of 6 December 2026), port
     // `_shared/ports/lead-consent-reference-port.ts`: the consent authority

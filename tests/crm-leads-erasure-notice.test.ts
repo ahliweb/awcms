@@ -24,6 +24,7 @@ import { CRM_LEAD_RETENTION_FUNCTIONS } from "../scripts/security-readiness";
 
 const ADAPTER =
   "src/modules/crm-leads/application/crm-lead-erasure-notice-adapter.ts";
+const NAME = "crm-lead-erasure-notice-adapter";
 const source = (path: string) => stripComments(readFileSync(path, "utf8"));
 
 /**
@@ -45,7 +46,11 @@ describe("the adapter that decrypts for a job", () => {
         const path = `${root}/${file}`;
 
         if (path === ADAPTER) continue;
-        if (source(path).includes("crm-lead-erasure-notice-adapter")) {
+        // Comments are stripped only where the name occurs: that is the slow part.
+        if (
+          readFileSync(path, "utf8").includes(NAME) &&
+          source(path).includes(NAME)
+        ) {
           importers.push(path);
         }
       }
@@ -110,14 +115,17 @@ describe("the sweep's own condition, 96 hours ahead", () => {
     ]);
   });
 
-  test("each branch has the sweep's WHERE, word for word, with the look-ahead for now()", () => {
+  test("each branch has the sweep's WHERE, word for word, with the look-ahead for now() and the subtraction in UTC", () => {
     for (const action of ["anonymize", "anonymize_merged", "erase_identity"]) {
       const wanted = between(
         sweep,
         "WHERE l.tenant_id",
         "ORDER BY",
         sweep.indexOf(`'${action}'::text`)
-      ).replaceAll("now()", "v_ahead");
+      ).replaceAll(
+        /now\(\) - (make_interval\([^()]*\)|interval '[^']*')/g,
+        "(v_ahead - $1) AT TIME ZONE 'UTC'"
+      );
       const start = notice.indexOf(`'${action}'::text`);
       const got = between(
         notice,
@@ -127,11 +135,12 @@ describe("the sweep's own condition, 96 hours ahead", () => {
       );
 
       expect(wanted).toContain("v_ahead");
+      expect(wanted).not.toContain("now()");
       expect({ action, got }).toEqual({ action, got: wanted });
     }
 
     expect(notice).toContain(
-      "v_ahead constant timestamptz := now() + interval '96 hours';"
+      "v_ahead constant timestamp := now() AT TIME ZONE 'UTC' + interval '96 hours';"
     );
     // The one use of the clock.
     expect(notice.match(/now\(\)/g)).toHaveLength(1);
@@ -156,9 +165,13 @@ describe("the sweep's own condition, 96 hours ahead", () => {
     );
 
     expect(leads!.match(/now\(\)/g)).toHaveLength(7);
-    expect(leads!.match(/\(now\(\) \+ '96:00:00'::interval\)/g)).toHaveLength(
-      7
-    );
+    expect(
+      leads!.match(
+        /\(\(\(now\(\) AT TIME ZONE 'UTC'::text\) \+ '96:00:00'::interval\) - /g
+      )
+    ).toHaveLength(7);
+    // Every subtraction is turned back into a moment in UTC.
+    expect(leads!.match(/AT TIME ZONE 'UTC'::text/g)).toHaveLength(14);
     expect(leads).toContain("awcms_data_lifecycle_legal_holds");
     expect(contacts).toContain("FROM awcms_crm_leads l");
   });

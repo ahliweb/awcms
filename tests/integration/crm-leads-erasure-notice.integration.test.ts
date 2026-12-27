@@ -844,6 +844,9 @@ suite("leads nearing erasure (Issue #2378)", () => {
             zone,
             rows: []
           });
+          await tx.unsafe(`SET LOCAL ROLE ${READER}`);
+          expect(await tx`SELECT id FROM awcms_crm_leads`).toHaveLength(0);
+          await tx`SET LOCAL ROLE awcms_worker`;
         }
       });
     });
@@ -1292,8 +1295,8 @@ suite("leads nearing erasure (Issue #2378)", () => {
       ],
       ["everybody may ask", `GRANT EXECUTE ON FUNCTION ${FUNCTION} TO PUBLIC`],
       [
-        "the time zone is the caller's",
-        `ALTER FUNCTION ${FUNCTION} RESET timezone`
+        "another search path",
+        `ALTER FUNCTION ${FUNCTION} SET search_path = pg_temp, public`
       ],
       ["another owner", `ALTER FUNCTION ${FUNCTION} OWNER TO CURRENT_USER`],
       ["it runs as the caller", `ALTER FUNCTION ${FUNCTION} SECURITY INVOKER`],

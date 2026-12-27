@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0189-leads-past-their-retention-window-are-anonymised-autonomously-by-a-definer-function-floored-in-the-database-and-a-converted-lead-only-loses-its-free-text.md)
 
-<!-- i18n-source-hash: sha256:d59a4d6902f4bebd169c163ac4aab1490697a6d1f90f5dae25784fc20627ec1c -->
+<!-- i18n-source-hash: sha256:5faaa379fc4b2ef2acdd5432f6317bf35aea96a7411ad95a989e8a0b71545235 -->
 
 # ADR-0189 — Lead yang melewati jendela retensinya dianonimkan SECARA OTONOM oleh fungsi definer yang dilantai di basis data, dan lead terkonversi hanya kehilangan teks bebasnya
 
@@ -104,3 +104,17 @@ Empat fakta membentuk pembangunannya:
 - satu langkah harian `crm-follow-up:retention:purge` bertanya ke `CrmLeadPort.listErasedLeadIds` (`crm_lead` 1.4.0) lead mana dari tugas staf hidupnya yang sudah dianonimkan atau tidak ada lagi, lalu mengosongkan judul-judul itu. Anonimisasi tidak menerbitkan event, siapa pun pelakunya, jadi judul seperti itu bisa bertahan sampai run harian berikutnya. Legal hold pada catatan tindak lanjut menjeda langkah ini.
 
 Lead yang terkonversi, dan karena itu tidak pernah dianonimkan, mempertahankan judul tugas staf yang hidup sampai seseorang menutup tugasnya. Konversinya sendiri mencatat penghentian yang membatalkan tugas itu.
+
+## Adendum 2026-12-27: siapa yang dihapus dalam 96 jam bisa ditanyakan, dan sapuan tidak menunggu (Issue #2378)
+
+- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-27.
+
+PP 33/2026 Pasal 87 meminta pengendali memberi tahu seseorang sebelum dan sesudah datanya dihapus, masing-masing paling lambat 3 x 24 jam, dengan tanggal berlakunya. Ini dibaca dari salinan peraturan, bukan dari basis data peraturan resmi, dan menjadi alasan rancangan, bukan nasihat hukum: pengendali meminta penasihat hukumnya memeriksa teks resminya.
+
+1. **Jawabannya adalah syarat sapuan ini sendiri, 96 jam ke depan.** `awcms_crm_lead_erasure_notice_due` (`sql/1080`) mengulang `awcms_crm_lead_retention_due` dengan `now() + 96 jam` sebagai ganti `now()`. Job harian karena itu masih punya paling sedikit 72 jam saat pertama kali melihat sebuah lead. Siapa pun yang mengubah salah satunya mengubah yang lain beserta kedua policy di `sql/1080`: satu tes membandingkan teksnya, dan satu lagi membandingkan jawabannya di sekitar akhir bulan.
+2. **Diumumkan:** `anonymize`, `anonymize_merged`, dan `erase_identity`. **Tidak diumumkan:** `erase_text`, teks bebas lead terkonversi setelah 90 hari.
+3. **Tanggalnya berarti "tidak sebelum".** Sapuan mengambil lead itu pada putaran pertama sesudahnya. Di akhir bulan syarat sapuan sendiri bisa terpenuhi sampai satu hari lebih lambat, tidak pernah lebih cepat. Lead yang pindah tahap atau terkena hold keluar dari jawaban, jadi pemberitahuan bukan janji bahwa datanya hilang.
+4. **Sapuan tidak berubah dan tidak menunggu siapa pun.** Lead yang jatuh tempo dengan peringatan kurang dari 96 jam (putaran pertama, jendela yang dipendekkan, hold yang berakhir) dijawab dengan tanggalnya dan, setelah tanggal itu lewat, sebagai terlambat. Pilihan lainnya, menghapus 96 jam lebih lambat, akan menahan data lebih lama bagi setiap tenant, juga di tempat yang tidak mengirim pemberitahuan.
+5. **Bulan dihitung dalam UTC** di fungsi baru, zona apa pun yang disetel pemanggilnya: zona lain menggeser akhir bulan satu hari, dan syaratnya ikut bergeser. Sapuan memakai zona koneksinya sendiri. Bila zona itu bukan UTC, keduanya bisa berbeda sebesar selisih zonanya di akhir bulan.
+
+**Untuk operator produk yang mengirim pemberitahuan:** jalankan job pemberitahuan paling sedikit 4 hari sebelum sapuan nyata yang pertama. Sebelum jendela dipendekkan, atau hold dilepas, perkirakan ada lead yang langsung terlambat; pertahankan hold, atau matikan jadwal sapuan, selama hari yang dibutuhkan pemberitahuannya.

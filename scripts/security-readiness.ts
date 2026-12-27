@@ -10157,8 +10157,6 @@ export type PinnedDefinerFunction = {
    * default, which is what the X3 check of the schema-create readiness demands.
    */
   searchPath?: string;
-  /** Settings of the function besides `search_path`, as `pg_proc.proconfig` spells them. Defaults to none. */
-  settings?: readonly string[];
 };
 
 export const SOCIAL_SOURCE_CHECK_FUNCTIONS: readonly PinnedDefinerFunction[] = [
@@ -10856,14 +10854,9 @@ export async function pinDefinerFunction(
     );
   }
   const wantPath = pin.searchPath ?? "public, pg_temp";
-  const wantConfig = [`search_path=${wantPath}`, ...(pin.settings ?? [])];
 
-  if ([...row.config].sort().join("\n") !== [...wantConfig].sort().join("\n")) {
-    differences.push(
-      pin.settings
-        ? `its settings are not exactly ${wantConfig.join(", ")}`
-        : `search_path is not exactly "${wantPath}"`
-    );
+  if (row.config.length !== 1 || row.config[0] !== `search_path=${wantPath}`) {
+    differences.push(`search_path is not exactly "${wantPath}"`);
   }
   if (row.owner !== pin.owner) differences.push(`owned by ${row.owner}`);
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.md)
 
-<!-- i18n-source-hash: sha256:13c720f8be329aed74dcc94f6cd333d175e72e7e922d34d9a9eabe10a67e2114 -->
+<!-- i18n-source-hash: sha256:02bfb5de26715f47f6a7e72bd774ae6a87d036730eb93e2b4d143101b7ef4b35 -->
 
 # ADR-0153 — Pipeline lead/prospek yang dapat dipakai ulang diadmisi sebagai konteks pra-pelanggan `crm_leads` dengan katalog tahap yang ditentukan tenant dan berversi; ia tidak pernah memiliki pelanggan, identitas, atau consent
 
@@ -296,3 +296,38 @@ N2 meminta manusia yang memverifikasi profil dan tidak menyebut metodenya, jadi 
 - **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-26.
 
 Port menolak setiap penulisan selama modulnya dimatikan di deployment atau oleh tenant. `recordRelationshipEnd` dengan `endedAt: null` ("hubungannya aktif lagi") adalah satu-satunya pengecualian: laporan itu hanya bisa menghentikan penghapusan, dan sapuan retensi tetap berjalan saat modul mati. Laporan AKHIR tetap ditolak. Alasannya dan sisa aturan masa simpan ada di [ADR-0189](0189-leads-past-their-retention-window-are-anonymised-autonomously-by-a-definer-function-floored-in-the-database-and-a-converted-lead-only-loses-its-free-text.id.md), amandemen bertanggal sama.
+
+## Adendum 2026-12-27 — satu job boleh mengetahui nomor sesaat sebelum nomor itu dihapus (Issue #2378)
+
+- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-27, untuk job yang boleh memegang kunci, penghapusan mana yang dijawab, dan sapuan yang tidak menunggu.
+
+Modul produk yang harus memberi tahu seseorang sebelum datanya dihapus tidak punya cara untuk tahu siapa yang harus diberi tahu, dan ke mana. Adendum untuk #2336 menolak tujuan kirim bagi job latar sampai ada keputusan tersendiri, karena satu job akan bisa membaca setiap kontak setiap tenant. Inilah keputusan itu, dan ia tidak memberi job jangkauan tersebut.
+
+### Yang diputuskan
+
+1. **Satu job milik produk boleh memegang `CRM_LEADS_ENCRYPTION_KEYS`** dan mengubah nilai tersimpan menjadi nomor. Ia mendapat satu ring itu saja, bukan ring pencarian. AWCMS tidak punya job seperti itu dan tidak mengirim apa pun.
+2. **Basis data yang menentukan siapa yang bisa ditanyakan.** `awcms_crm_lead_erasure_notice_due` (`sql/1080`) menjawab `awcms_worker` dengan lead milik tenant transaksi itu yang data pribadinya dihapus sapuan dalam 96 jam. Ia tidak menerima id lead dan tidak menerima jangka waktu. Tenant yang terkena legal hold tidak mendapat jawaban.
+3. **Yang dijawab adalah ciphertext** dari telepon hidup terbaru, dan jumlah telepon hidupnya. Lead tanpa telepon juga dijawab, tanpa tujuan, supaya pengendali bisa memakai saluran lain.
+4. **Dua lantai pada role pemilik.** `awcms_crm_lead_notice_reader` tidak bisa login, tidak punya anggota, dan hanya boleh membaca kolom yang disebut. Policy RESTRICTIVE hanya memperlihatkan lead tersebut dan titik kontaknya yang belum dihapus, jadi badan fungsi yang diubah pun tidak menjangkau lebih jauh. `security:readiness` mem-pin fungsi, role, dan policy itu.
+5. **Port `crm_lead` 1.6.0 menambah `listLeadsNearingErasure`.** L6 kini punya dua pengecualian: metode ini dan `resolveContactDestination`. Sisa L6 tidak berubah.
+6. **Satu baris audit untuk setiap halaman yang tidak kosong,** hanya berisi hitungan: tanpa id lead dan tanpa nilai.
+7. **Berkas yang boleh mengimpor adapternya adalah daftar di sebuah tes** (`tests/crm-leads-erasure-notice.test.ts`), kosong saat ini dan paling banyak satu job. Tes yang sama menahan daftar job penerima kunci pada panjang itu.
+
+### Kewajiban job itu
+
+Ia bekerja satu tenant sekali jalan, commit sebelum mengirim, dan menyimpan catatannya sendiri tentang siapa yang sudah diberi tahu. Ia tidak pernah menulis nilainya ke event, baris audit, log, atau URL. Bila menyimpan nomornya untuk pemberitahuan setelah penghapusan, ia menyimpannya terenkripsi dengan kuncinya sendiri, dengan descriptor retensi dan subjek datanya sendiri. Teks pemberitahuannya milik produk.
+
+### Konsekuensi
+
+- **Positif:** nomor lead yang sisa waktunya lebih dari 96 jam, yang terkena hold, atau milik tenant lain tidak bisa dijangkau lewat jalan ini, dengan atau tanpa kunci.
+- **Negatif:** setiap job yang berjalan sebagai `awcms_worker` bisa memanggil fungsi ini dan membaca ciphertext lead tersebut, tenant demi tenant. Tanpa kunci itu bukan nomor. Login tersendiri untuk job pemberitahuan ditawarkan dan tidak dipilih.
+- **Negatif:** container job pemberitahuan memegang kunci yang membuka setiap nilai kontak tersimpan. Ia tidak boleh punya jalan lain ke ciphertext itu, misalnya salinan basis data.
+- **Rollback:** cabut kuncinya dari job itu, atau cabut EXECUTE lewat migrasi baru. Tidak ada yang disimpan di sini.
+
+### Alternatif yang ditolak
+
+- **Tanpa kunci untuk job mana pun,** hanya id dan tanggal. Staf harus mengirim setiap pemberitahuan dengan tangan.
+- **Nomor polos langsung dari basis data.** Kuncinya harus berada di sana.
+- **Sebuah event untuk setiap lead yang mendekat.** Event disimpan dan dibaca pihak lain, padahal lead-nya masih bisa bergerak.
+
+Tanggalnya diatur di [ADR-0189](0189-leads-past-their-retention-window-are-anonymised-autonomously-by-a-definer-function-floored-in-the-database-and-a-converted-lead-only-loses-its-free-text.id.md), adendum bertanggal sama.

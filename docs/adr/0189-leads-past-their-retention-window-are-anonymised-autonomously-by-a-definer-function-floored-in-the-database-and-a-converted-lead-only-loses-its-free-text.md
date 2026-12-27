@@ -102,3 +102,17 @@ Four facts shape the build:
 - a daily step of `crm-follow-up:retention:purge` asks `CrmLeadPort.listErasedLeadIds` (`crm_lead` 1.4.0) which leads of its live staff tasks are anonymized or no longer exist, and empties those titles. An anonymization publishes no event, whoever did it, so such a title can outlive it until the next daily run. A legal hold on the follow-up records pauses the step.
 
 A lead that is converted, and so never anonymized, keeps the title of a live staff task until somebody closes the task. The conversion itself records a stop that cancels it.
+
+## Addendum 2026-12-27: who is erased within 96 hours can be asked, and the sweep does not wait (Issue #2378)
+
+- **Decision maker:** the owner, in the choice dialogue of 2026-12-27.
+
+PP 33/2026, Pasal 87, asks a controller to tell a person before and after the deletion of their data, each at the latest 3 x 24 hours, with the date it takes effect. This was read in a copy of the regulation, not in the official database of legislation, and is a reason for the design, not legal advice: a controller has its own counsel check the official text.
+
+1. **The answer is this sweep's own condition, 96 hours ahead.** `awcms_crm_lead_erasure_notice_due` (`sql/1080`) repeats `awcms_crm_lead_retention_due` with `now() + 96 hours` for `now()`. A daily job so has at least 72 hours left when it first sees a lead. Whoever changes one of the two changes the other and the two policies of `sql/1080`: a test compares the texts, and another compares the answers over the ends of months.
+2. **Announced:** `anonymize`, `anonymize_merged` and `erase_identity`. **Not announced:** `erase_text`, the free text of a converted lead after 90 days.
+3. **The date is a "not before".** The sweep takes the lead at its first pass after it. At the end of a month the sweep's own condition can turn true up to one day later, never earlier. A lead that moves stage or comes under a hold drops out, so a notice is no promise that the data goes.
+4. **The sweep is unchanged and waits for nobody.** A lead that becomes due with less than 96 hours' warning (the first run, a shortened window, a hold that ends) is answered with its date and, once that has passed, as overdue. The alternative, to erase 96 hours later, would have kept data longer for every tenant, also where nobody sends notices.
+5. **Months are counted in UTC** in the new function, whatever zone its caller sets: another zone moves the end of a month by a day, and the condition with it. The sweep uses the zone of its own connection. Where that is not UTC, the two can differ by the offset at the end of a month.
+
+**For the operator of a product that sends notices:** run the notice job for at least 4 days before the first real sweep. Before a window is shortened, or a hold released, expect leads that are overdue at once; keep a hold on, or the sweep's schedule off, for the days the notices need.

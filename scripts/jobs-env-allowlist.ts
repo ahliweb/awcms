@@ -1092,7 +1092,7 @@ export const CENTRAL_JOB_SCOPED: readonly JobScopedSecret[] = [
   {
     name: "CRM_LEADS_ENCRYPTION_KEYS",
     reason:
-      "a secret: the ring that encrypts lead contact points (ADR-0153, ADR-0137 section 3); whoever holds it can read every stored contact value. Read by the /api/v1/crm-leads routes and by the rekey job; no other job holds it",
+      "a secret: the ring that encrypts lead contact points (ADR-0153, ADR-0137 section 3); whoever holds it can read every stored contact value. Read by the /api/v1/crm-leads routes and by the rekey job; no other job holds it. A product may add ONE more: its notice before the erasure (#2378, ADR-0153 addendum of 27 December 2026), together with the importer list in tests/crm-leads-erasure-notice.test.ts",
     jobs: [
       {
         target: "crm-leads:contacts:rekey",
