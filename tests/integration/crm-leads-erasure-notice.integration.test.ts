@@ -2086,7 +2086,7 @@ suite("leads nearing erasure (Issue #2378)", () => {
       ],
       [
         "a policy that hides the contacts under the name of the lead floor",
-        `CREATE POLICY ${ERASED_FLOOR} ON ${POINTS} AS RESTRICTIVE FOR SELECT USING (false)`
+        `CREATE POLICY ${ERASED_FLOOR} ON ${POINTS} AS RESTRICTIVE FOR SELECT TO ${ERASED_READER} USING (false)`
       ],
       [
         "no tenant isolation on the contacts",
