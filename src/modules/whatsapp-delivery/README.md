@@ -99,7 +99,7 @@ The purge first expires stale non-terminal rows (clearing an OTP), then deletes 
 
 - **Emptied:** number, hash, masked form, body, variables, provider text and provider message id. Status, times, template and sender stay.
 - **Stopped:** a waiting message becomes `cancelled` with `recipient_erased`. One that is being sent becomes `failed` with `outcome_unknown`.
-- **Files the person sent:** a waiting request is cancelled (`sender_erased`), the others are unlinked. A file already handed over is the module's to erase.
+- **Files the person sent:** a waiting request is cancelled (`sender_erased`), the others are unlinked. A file already handed over is the module's to erase. The module calls `eraseRecipient` first and erases its own files after it, in the same transaction: the call waits for a file that is being recorded at that moment. An approved data-subject request does not keep that order; see "A file somebody sent".
 - **Kept:** the keyed hash of a suppression or a withdrawn consent, so the number stays refused. The admin list shows such a row as `[erased]`. Deleting it lifts the ban, and nobody can see any more whose it was.
 - **Unlinked:** a granted consent. Marketing needs a new one.
 - **Refused:** under a legal hold on the messages, attempts, reply windows, media requests, consents or suppressions (`held`, or `409 ERASURE_BLOCKED`), and by the port without a usable `WHATSAPP_RECIPIENT_HASH_KEYS` (`misconfigured`). In both cases nothing is erased.
@@ -461,26 +461,43 @@ await whatsapp.requestInboundMedia(tx, {
 });
 ```
 
-What a receiver must and must not do is written at the type, [`whatsapp-media-contract.ts`](../_shared/whatsapp-media-contract.ts). In short: store the bytes, open nothing, accept the same `requestId` twice, scan for malware yourself, erase the file when the person is erased.
+What a receiver must and must not do is written at the type, [`whatsapp-media-contract.ts`](../_shared/whatsapp-media-contract.ts). In short: store the bytes, then record the file with `runInTenant`, and remove the bytes when that throws `WhatsappMediaWithdrawnError`; open nothing, accept the same `requestId` twice, scan for malware yourself, erase the file when the person is erased.
 
-| Answer                  | Meaning                                                                          |
-| ----------------------- | -------------------------------------------------------------------------------- |
-| `requested`             | the file comes later                                                             |
-| `duplicate`             | asked for before under this reference; `getInboundMediaStatus` says how it went  |
-| `DISABLED`              | `WHATSAPP_ENABLED` or `WHATSAPP_MEDIA_FETCH_ENABLED` is not on                   |
-| `INPUT_INVALID`         | a value in another form, or a key that is not known                              |
-| `RECEIVER_UNKNOWN`      | no module declares it                                                            |
-| `ACCOUNT_NOT_SUPPORTED` | not a live Meta number of this tenant                                            |
-| `EXPIRED`               | older than seven days; Meta has deleted it                                       |
-| `RATE_LIMITED`          | 1,000 files of the tenant wait already                                           |
-| `MISCONFIGURED`         | `WHATSAPP_RECIPIENT_HASH_KEYS` is missing: an erasure would not find the request |
+| Answer                  | Meaning                                                                                                        |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `requested`             | the file comes later                                                                                           |
+| `duplicate`             | asked for before under this reference; `getInboundMediaStatus` says how it went                                |
+| `DISABLED`              | `WHATSAPP_ENABLED` or `WHATSAPP_MEDIA_FETCH_ENABLED` is not on, or the tenant switched `whatsapp_delivery` off |
+| `INPUT_INVALID`         | a value in another form, or a key that is not known                                                            |
+| `RECEIVER_UNKNOWN`      | no module declares it                                                                                          |
+| `ACCOUNT_NOT_SUPPORTED` | not a live Meta number of this tenant                                                                          |
+| `EXPIRED`               | older than seven days; Meta has deleted it                                                                     |
+| `RATE_LIMITED`          | 1,000 files of the tenant wait already                                                                         |
+| `MISCONFIGURED`         | `WHATSAPP_RECIPIENT_HASH_KEYS` is missing: an erasure would not find the request                               |
 
 - **Do not ask from an inbound handler**: it may write only its own tables, and this would fetch everything strangers send.
 - **Pass `sender` and `accountId` exactly as received.** Nothing ties the file to them: with another sender an erasure misses the request, or cancels somebody else's.
 - **Check that the member of staff may see the message before you ask.** This module does not know who opened it.
 - **What is kept** is in `sql/1070`: ids, the announced hash, your reference and a keyed hash of the sender. Never the file, its name or its address.
+- **A `failed` answer can follow a file that is already recorded** under the same `requestId`, when the job stopped right after the record. Keep the file.
+- **An approved data-subject request may erase the module's rows first**, and cancels a request only by a number that is known for that person and nobody else. So the module records the file with one update of its own row that `reference` names, and removes the bytes when that update finds no row or fails for any reason. Its eraser takes the key of the stored file from the row it locks. The security review of a receiver checks this.
+- **The receiving module cleans up after itself.** When a run stops between storing the bytes and recording the file, bytes without a record are left. This module does not know where they are: the module's own job deletes those older than a day.
 - **Run `bun run db:migrate` (`sql/1070`) before the new web app and jobs.** Without the table messages go on, but the erasure of a recipient fails, and so does the whole queue purge of a tenant, old messages included: neither may skip a table without a word.
-- **The job that fetches the file is not part of this version.** Leave `WHATSAPP_MEDIA_FETCH_ENABLED` off: a request would wait until it is deleted.
+
+`bun run whatsapp:media:fetch` fetches the files, every two minutes, one at a time, apart from `whatsapp:dispatch` so that a slow file never holds up a message:
+
+| What happens                                                                                                                        | The request                                                                                             |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| the file came, is what the webhook announced, and has a known type                                                                  | `delivered`; the receiver got the bytes, the type found in them, and the hash                           |
+| `expired`, `too_large`, `account_unavailable`, `type_not_supported`, `hash_mismatch` or `refused`                                   | `failed`, and the receiver is told. `refused`: Meta named an address that is not its file host          |
+| Meta does not answer, or the receiver throws or takes more than a minute                                                            | five attempts, after 2, 20, 180 and 720 minutes; then `failed` with `not_fetched`                       |
+| the number is out of order for now, Meta refuses its token, the key ring is missing, or the tenant's module switches cannot be read | all files of that number wait 15 minutes, without using up an attempt, until Meta's seven days are over |
+| the receiver's module is gone, or it or `whatsapp_delivery` is switched off for the tenant                                          | `cancelled` (`receiver_unavailable`); nothing is fetched                                                |
+| the person was erased in the meantime                                                                                               | `cancelled` (`sender_erased`); nothing is handed over, or the module cannot record it                   |
+
+The end is written only after the receiver took the answer, a failure too. The receiver is not called for a `cancelled` request: only `getInboundMediaStatus` tells. A legal hold stops the purge and the erasure of these rows, not their end, as with the message queue. `getInboundMediaStatus` does not say why a request waits; the log does (`whatsapp.media.held`, `whatsapp.media.retried`).
+
+To switch it on: schedule the job, allow outbound access to `lookaside.fbsbx.com`, set `WHATSAPP_MEDIA_FETCH_ENABLED=true` for the web process and the job, and send yourself one file. Meta's page names that host only in an example; when it changes, every file ends as `refused` and the log says `whatsapp.media.address_refused`. Switching it off stops both the requests and the job; messages are not affected.
 
 ### Not done here (human steps and follow-ups)
 

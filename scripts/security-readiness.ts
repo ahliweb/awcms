@@ -864,6 +864,7 @@ export const GLOBAL_TABLE_APP_COLUMN_UPDATE_GRANTS: Record<string, string[]> = {
     "default_locale",
     "default_theme",
     "legal_name",
+    "service_ended_at",
     "status",
     "suspended_at",
     "suspension_reason",
@@ -2247,6 +2248,9 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   awcms_blog_posts: ["SELECT", "UPDATE"],
   awcms_blog_post_terms: ["SELECT"],
   awcms_blog_settings: ["SELECT"],
+  // media_library — the same checklist asks whether the tenant uses managed
+  // media (sql/1201). SELECT-only: a job never turns that switch.
+  awcms_media_library_tenant_state: ["SELECT"],
   // blog_content — the same sweep records a revision per post it publishes
   // (sql/397): INSERT the append-only snapshot, SELECT the post's latest
   // revision number. No UPDATE/DELETE: history is never rewritten.
@@ -2409,8 +2413,8 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // ADR-0042 — edge-cache:purge (sql/068): SELECT claimable rows, UPDATE to
   // take the lease and record the outcome, DELETE to prune rows that completed
   // outside the retention window (the job really does prune — this is not a
-  // speculative grant). No INSERT: enqueueing happens in the application's
-  // content transaction, never in the worker.
+  // speculative grant). INSERT is column-only (sql/1202): see
+  // WORKER_COLUMN_GRANTS.
   awcms_edge_cache_purges: ["SELECT", "UPDATE", "DELETE"],
   // tenant-domain:dns:sync (sql/069): SELECT the desired subdomain state only.
   // The job's side effect is in Cloudflare, not here — it writes nothing back,
@@ -2734,6 +2738,12 @@ export const WORKER_COLUMN_GRANTS: Record<
   // (free text) or the actor stamps.
   awcms_tenant_modules: {
     SELECT: ["tenant_id", "module_key", "enabled"]
+  },
+  // sql/1202 (Issue #2435): blog:publish:scheduled publishes and withdraws, and
+  // queues the purge in that transaction. A request starts as `pending`: the
+  // outcome columns are not writable on insert.
+  awcms_edge_cache_purges: {
+    INSERT: ["tenant_id", "surrogate_key", "reason"]
   },
   awcms_hr_attendance_corrections: {
     SELECT: [
@@ -12906,7 +12916,7 @@ export const WORKER_CREDENTIAL_COLUMN_EXCEPTIONS: Readonly<
   "awcms_telegram_bindings.chat_ciphertext":
     "telegram:dispatch decrypts the chat id in-process to send; it is ciphertext under a key ring the worker already holds (sql/216)",
   "awcms_channel_secrets.ciphertext":
-    "whatsapp:dispatch decrypts a TENANT-OWNED sender's credential in-process, in memory, for the claimed row's tenant, to call the provider (Issue #1141, sql/322). ADR-0148 section 5 ACCEPTS this residual risk. What bounds it: the grant is column-only and read-only (id, tenant_id, purpose, ciphertext); since sql/324 and sql/328 a RESTRICTIVE policy limits the rows the worker can see to provider_access_token, api_token and device_key (never a refresh token, bot token, webhook secret, PKCE verifier or authorisation code) AND to rows a whatsapp_cloud or starsender account or a whatsapp_cloud connection references (never a Facebook, Instagram, Threads, TikTok, YouTube, LinkedIn or Mailketing token; security:readiness pins the policy); the key ring (CHANNEL_SECRETS_ENCRYPTION_KEYS) is outside the database and its backups and granted only to the jobs that decrypt (each with its own role or row policy). What does NOT bound it: the in-process decrypt counter (telemetry in the worker's own process, which a compromised process can skip or reset); AES-GCM associated data (purpose, tenant, row) stops a ciphertext being re-labelled or moved, but the grant exposes those inputs, so a compromised worker that sets the tenant can still read and decrypt every tenant's WhatsApp sender credentials (access tokens, API tokens and device keys of whatsapp_cloud and starsender accounts). The SAME column is read by the separate role awcms_social_dispatch (sql/358, Issue #1145, ADR-0157 section 6), under its OWN restrictive policy (awcms_channel_secrets_social_dispatch_publish, narrowed by sql/427: only the provider_access_token of a facebook connection whose grant is active and that a connected account with a granted publish capability uses; security:readiness pins and probes it). That role ships NOLOGIN; social-publishing:dispatch connects only as it (SOCIAL_PUBLISHING_DATABASE_URL, no fallback, refused at start when the role is a member of any other role) and holds the key ring, composing the credential path only when SOCIAL_PUBLISHING_FACEBOOK_ENABLED=true. The role awcms_channel_reply (sql/1005, Issue #2333) reads it too, under awcms_channel_secrets_channel_reply_token: only the provider_access_token of a live facebook or instagram connection that a connected account with a granted reply capability uses; it ships NOLOGIN and no job connects as it. awcms_worker's view does not widen."
+    "whatsapp:dispatch decrypts a TENANT-OWNED sender's credential in-process, in memory, for the claimed row's tenant, to call the provider (Issue #1141, sql/322). ADR-0148 section 5 ACCEPTS this residual risk. What bounds it: the grant is column-only and read-only (id, tenant_id, purpose, ciphertext); since sql/324 and sql/328 a RESTRICTIVE policy limits the rows the worker can see to provider_access_token, api_token and device_key (never a refresh token, bot token, webhook secret, PKCE verifier or authorisation code) AND to rows a whatsapp_cloud or starsender account or a whatsapp_cloud connection references (never a Facebook, Instagram, Threads, TikTok, YouTube, LinkedIn or Mailketing token; security:readiness pins the policy); the key ring (CHANNEL_SECRETS_ENCRYPTION_KEYS) is outside the database and its backups and granted only to the jobs that decrypt (each with its own role or row policy). Since Issue #2359 whatsapp:media:fetch is the second job of awcms_worker that decrypts here: the same rows, for a file somebody sent to that number, and it sends the token to graph.facebook.com and lookaside.fbsbx.com only. What does NOT bound it: the in-process decrypt counter (telemetry in the worker's own process, which a compromised process can skip or reset); AES-GCM associated data (purpose, tenant, row) stops a ciphertext being re-labelled or moved, but the grant exposes those inputs, so a compromised worker that sets the tenant can still read and decrypt every tenant's WhatsApp sender credentials (access tokens, API tokens and device keys of whatsapp_cloud and starsender accounts). The SAME column is read by the separate role awcms_social_dispatch (sql/358, Issue #1145, ADR-0157 section 6), under its OWN restrictive policy (awcms_channel_secrets_social_dispatch_publish, narrowed by sql/427: only the provider_access_token of a facebook connection whose grant is active and that a connected account with a granted publish capability uses; security:readiness pins and probes it). That role ships NOLOGIN; social-publishing:dispatch connects only as it (SOCIAL_PUBLISHING_DATABASE_URL, no fallback, refused at start when the role is a member of any other role) and holds the key ring, composing the credential path only when SOCIAL_PUBLISHING_FACEBOOK_ENABLED=true. The role awcms_channel_reply (sql/1005, Issue #2333) reads it too, under awcms_channel_secrets_channel_reply_token: only the provider_access_token of a live facebook or instagram connection that a connected account with a granted reply capability uses; it ships NOLOGIN and no job connects as it. awcms_worker's view does not widen."
 };
 
 /**

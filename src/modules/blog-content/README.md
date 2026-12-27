@@ -622,8 +622,11 @@ new-draft form, and an edit form (`?edit=<id>`). Eleven permissions are exercise
 there; gated by `tests/admin-blog-page-contract.test.ts`.
 
 **The body in the edit form.** The block editor reads and writes `body_portable_text`
-(ADR-0100). A post the backfill has not converted opens with its `content_json.blocks`
-converted on the fly, and the first save stores the result as the canonical body
+(ADR-0100). It is one component, `src/components/PortableTextEditor.astro`, used by
+`/admin/blog` and `/admin/blog-pages` (Issue #2424). The form sends the body only when it
+was changed, so correcting a title leaves the stored body exactly as it is. A post or page
+the backfill has not converted opens with its `content_json.blocks` converted on the fly,
+and the first save of a changed body stores the result as the canonical body
 (Issue #2216). If the blocks cannot be converted, the form shows a notice instead of
 the editor, and saving the other fields leaves the body alone. To repair such a post,
 send `PATCH /api/v1/blog/posts/{id}` with the whole corrected `contentJson` and no

@@ -165,6 +165,11 @@ export const JOB_WORK_CLASS_REGISTRY: Readonly<
     rationale:
       'Outbox dispatcher (whatsapp:dispatch, ADR-0133), recommended every 1-2 minutes — the same profile as push/email dispatch, and every withTenantOrThrow call inside whatsapp-dispatch.ts already passes workClass: "background_sync" explicitly.'
   },
+  "scripts/whatsapp-media-fetch.ts": {
+    workClass: "background_sync",
+    rationale:
+      'Fetches files people sent for a module that asked (whatsapp:media:fetch, Issue #2359), every 2 minutes, one file at a time; every withTenantOrThrow call inside whatsapp-media-fetch.ts passes workClass: "background_sync" explicitly, and none is open during a download.'
+  },
   "scripts/whatsapp-meta-preflight.ts": {
     workClass: "background_sync",
     rationale:

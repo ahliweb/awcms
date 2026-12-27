@@ -101,16 +101,21 @@ export async function sendJsonWithFieldErrors(
  * `null` when there are none to name (a conflict, a network failure) and the
  * caller should fall back to its own copy.
  *
- * Two API fields mapping to one control — `contentJson` and `contentText` are
- * both "Body" — collapse to a single mention, because naming the same textarea
- * twice reads as two separate problems.
+ * Two API fields mapping to one control (`contentJson` and `bodyPortableText`
+ * are both "Body") collapse to a single mention, because naming the same control
+ * twice reads as two separate problems. A path inside a field, such as
+ * `bodyPortableText[0].markDefs[0].href`, takes the label of that field.
  */
 export function describeRejectedFields(
   fieldErrors: readonly ApiFieldError[],
   labels: Readonly<Record<string, string>>
 ): string | null {
   const named = [
-    ...new Set(fieldErrors.map((error) => labels[error.field] ?? error.field))
+    ...new Set(
+      fieldErrors.map(
+        ({ field }) => labels[field] ?? labels[field.split(/[.[]/)[0]!] ?? field
+      )
+    )
   ];
 
   if (named.length === 0) {

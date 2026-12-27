@@ -284,6 +284,19 @@ Residual facts, recorded rather than hidden:
 - **A sync node re-activated after its events were purged needs a full resync.** An event of a replicable type (`SYNC_REPLICABLE_EVENT_TYPES`, empty today) is kept only while an _active_ node has not pulled it; marking a node `inactive` releases them, and they are purged on the next run.
 - **No cap on how long a stalled active node can pin events** while that list is empty. A cap must be decided before any event type is added to it.
 
+### Files strangers send over WhatsApp (Issue #2359, ADR-0133 and ADR-0150 addenda of 27 December 2026)
+
+`whatsapp:media:fetch` downloads a file a stranger sent and holds the key ring of every tenant's sender credentials while it does. Off by default, and nothing is fetched unless a module asks for it.
+
+- **The token goes to another host (SSRF):** the file host is one constant, compared as a whole name before the token is attached (`isMetaFileAddress`); https only, no redirect, pinned DNS, nothing configurable.
+- **A tenant fetches another tenant's file:** the number is read under RLS, its own token is used, and Meta answers only for a file sent to that number.
+- **A hostile file attacks the job:** it is not opened. It is hashed, compared with the hash the webhook announced, and twelve bytes are read to name its type. At most 16 MB, one file at a time, under a time limit.
+- **A file or a person shows up in a log:** codes and our own ids only; no address, token, Meta id, file name or error text of the receiver. A test looks for each of them in every log line and every table.
+- **A flood of requests:** 1,000 waiting files per tenant, one request per file, five attempts.
+- **Kept too long:** no file is kept here. The request loses the file's id and hash when it ends, is deleted after eight days, and an erasure cancels it.
+
+Residual facts: the module that receives a file runs inside this job, so a module that declares a receiver needs a security review; nothing here scans for malware; and a file already handed over is the module's to erase.
+
 ### Role grants and privilege escalation (ADR-0191)
 
 A person who may hand out roles must not be able to hand out more than they hold, and nobody decides their own access. Two rules, in `identity_access`: the **granter bound** (`application/granter-bounds.ts`) and the **self-grant refusals** (`SELF_ASSIGN_DENIED`). The bound sits behind `IDENTITY_ACCESS_GRANTER_BOUND_MODE` (`off` / `report` / `enforce`, default `report`); the self-grant refusals are not behind it.

@@ -69,7 +69,9 @@ const PROMPT_ALLOWLIST = new Set([
   "src/pages/admin/abac-policies.astro",
   "src/pages/admin/subject-requests.astro",
   "src/pages/admin/blog.astro",
-  "src/lib/ui/admin-account-client.ts"
+  "src/lib/ui/admin-account-client.ts",
+  // The link prompt of the block editor, moved here from `blog.astro`.
+  "src/lib/ui/portable-text-editor-client.ts"
 ]);
 
 describe("no raw window.confirm()/window.prompt() in admin client code", () => {

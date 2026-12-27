@@ -248,7 +248,8 @@ async function eraseTarget(
   `) as unknown[];
 
   // Issue #2359. The table's guard empties the id and the hash of the file. A
-  // fetch under way sees the end and hands nothing over.
+  // fetch under way sees the end and hands nothing over; a module that is just
+  // recording the file is waited for, one short transaction.
   const mediaRequests = (await tx`
     UPDATE awcms_whatsapp_media_requests
     SET sender_hash = ${ERASED_RECIPIENT} || ':' || gen_random_uuid()::text,

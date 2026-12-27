@@ -404,6 +404,9 @@
    One editable element per block, which is what keeps every hard editing case
    local and is why this needs no editing framework. */
 .pt-editor {
+  /* A row of its own in the wrapping form, however tall the body is. */
+  flex: 1 0 100%;
+  min-width: 0;
   margin: var(--sp-3) 0;
 }
 
@@ -439,7 +442,6 @@
 .pt-block {
   padding: var(--sp-2) var(--sp-3);
   min-height: 2.2em;
-  outline: none;
 }
 
 .pt-block:focus {
