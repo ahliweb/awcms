@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:7829fca6f50f138ec97cdec65edb8acd019ef965b9a4c0198c7374d3f3f9987a -->
+<!-- i18n-source-hash: sha256:7c06a543e4d95766c5f237af6c85b502df7de29e5f57a7a58d16aa93277c40d3 -->
 
 # `whatsapp_delivery`
 
