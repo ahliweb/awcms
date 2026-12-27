@@ -220,6 +220,18 @@ function validateIssuerUrl(
   return { valid: true, value: value.trim() };
 }
 
+/** The text of an optional field. A value of another type is an error, not "not sent". */
+function optionalText(
+  record: Record<string, unknown>,
+  field: string,
+  errors: ValidationError[]
+): string | null {
+  const value = record[field] ?? null;
+  if (value === null || typeof value === "string") return value;
+  errors.push({ field, message: `${field} must be a string or null.` });
+  return null;
+}
+
 export type CreateAuthProviderInput = {
   providerKey: string;
   displayName: string;
@@ -279,13 +291,12 @@ export function validateCreateAuthProviderInput(
     errors.push({ field: "clientId", message: clientIdResult.message });
   }
 
-  const hasSecret =
-    typeof record.clientSecret === "string" && record.clientSecret.length > 0;
-  const hasSecretEnvVar =
-    typeof record.clientSecretEnvVar === "string" &&
-    record.clientSecretEnvVar.trim().length > 0;
+  const clientSecret = optionalText(record, "clientSecret", errors);
+  const envVar = optionalText(record, "clientSecretEnvVar", errors)?.trim();
 
-  if (hasSecret === hasSecretEnvVar) {
+  // A secret of a wrong type is reported as that, not as a missing one.
+  const mistyped = errors.some(({ field }) => field.startsWith("clientSecret"));
+  if (!mistyped && Boolean(clientSecret) === Boolean(envVar)) {
     errors.push({
       field: "clientSecret",
       message:
@@ -295,12 +306,7 @@ export function validateCreateAuthProviderInput(
 
   // ADR-0093-adjacent, finding A3: the NAME is a capability, so it is bounded
   // to a namespace an operator has to create on purpose.
-  if (
-    hasSecretEnvVar &&
-    !isAllowedSsoClientSecretEnvVar(
-      (record.clientSecretEnvVar as string).trim()
-    )
-  ) {
+  if (envVar && !isAllowedSsoClientSecretEnvVar(envVar)) {
     errors.push({
       field: "clientSecretEnvVar",
       message: SSO_CLIENT_SECRET_ENV_VAR_MESSAGE
@@ -308,9 +314,7 @@ export function validateCreateAuthProviderInput(
   }
 
   const scopes =
-    typeof record.scopes === "string" && record.scopes.trim().length > 0
-      ? record.scopes.trim()
-      : "openid email profile";
+    optionalText(record, "scopes", errors)?.trim() || "openid email profile";
 
   const allowedDomainsResult = validateEmailDomainList(
     record.allowedEmailDomains,
@@ -323,7 +327,10 @@ export function validateCreateAuthProviderInput(
     });
   }
 
-  const enabled = record.enabled === true;
+  const enabled = record.enabled ?? false;
+  if (typeof enabled !== "boolean") {
+    errors.push({ field: "enabled", message: "enabled must be a boolean." });
+  }
 
   if (errors.length > 0) {
     return { valid: false, errors };
@@ -336,15 +343,13 @@ export function validateCreateAuthProviderInput(
       displayName: (displayNameResult as { valid: true; value: string }).value,
       issuerUrl: (issuerUrlResult as { valid: true; value: string }).value,
       clientId: (clientIdResult as { valid: true; value: string }).value,
-      clientSecret: hasSecret ? (record.clientSecret as string) : null,
-      clientSecretEnvVar: hasSecretEnvVar
-        ? (record.clientSecretEnvVar as string).trim()
-        : null,
+      clientSecret: clientSecret || null,
+      clientSecretEnvVar: envVar || null,
       scopes,
       allowedEmailDomains: (
         allowedDomainsResult as { valid: true; value: string[] }
       ).value,
-      enabled
+      enabled: enabled as boolean
     }
   };
 }
@@ -396,34 +401,24 @@ export function validateUpdateAuthProviderInput(
     }
   }
 
-  const hasSecret =
-    typeof record.clientSecret === "string" && record.clientSecret.length > 0;
-  const hasSecretEnvVar =
-    typeof record.clientSecretEnvVar === "string" &&
-    record.clientSecretEnvVar.trim().length > 0;
+  const clientSecret = optionalText(record, "clientSecret", errors);
+  const envVar = optionalText(record, "clientSecretEnvVar", errors)?.trim();
 
-  if (hasSecret || hasSecretEnvVar) {
-    if (hasSecret && hasSecretEnvVar) {
+  if (clientSecret || envVar) {
+    if (clientSecret && envVar) {
       errors.push({
         field: "clientSecret",
         message:
           "Only one of clientSecret or clientSecretEnvVar may be set at a time."
       });
-    } else if (
-      hasSecretEnvVar &&
-      !isAllowedSsoClientSecretEnvVar(
-        (record.clientSecretEnvVar as string).trim()
-      )
-    ) {
+    } else if (envVar && !isAllowedSsoClientSecretEnvVar(envVar)) {
       errors.push({
         field: "clientSecretEnvVar",
         message: SSO_CLIENT_SECRET_ENV_VAR_MESSAGE
       });
     } else {
-      value.clientSecret = hasSecret ? (record.clientSecret as string) : null;
-      value.clientSecretEnvVar = hasSecretEnvVar
-        ? (record.clientSecretEnvVar as string).trim()
-        : null;
+      value.clientSecret = clientSecret || null;
+      value.clientSecretEnvVar = envVar || null;
     }
   }
 
