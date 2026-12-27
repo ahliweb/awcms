@@ -64,7 +64,7 @@ The two narrow cross-tenant lookups the unauthenticated webhook needs (code to t
 - **Plain text only**: no `parse_mode`, `disable_web_page_preview` and `link_preview_options.is_disabled`, `protect_content`.
 - **Rate rules**: at least 1000 ms per chat (a row for a chat messaged less than a second ago is deferred to the next pass, not slept on); a global ceiling default 20 a second, hard cap 25, enforced by a pacer inside the adapter that is **one instance for every tenant of a dispatch run** (`telegram-provider-resolver.ts`), because one bot has one budget; `429` reschedules to Telegram's `retry_after` (capped), spends no retry budget, writes no attempt row, and the rest of the batch is released to the same instant. Timeout and `5xx` back off `2^n` minutes (cap 15).
 - `403` and "chat not found" suspend the binding; a `400` rejection is terminal; a bad token (`401`/`404`) is retryable and trips the breaker. Only the **adapter** feeds the circuit breaker.
-- **No network I/O in a transaction** (ADR-0006): claim in a short transaction, send outside, finalise per row, each under a per-row lease that is renewed and verified.
+- **No network I/O in a transaction** (ADR-0006): claim in a short transaction, send outside, finalise per row, each under a per-row lease that is renewed and verified. A pass renews only the lease it claimed.
 
 ## Retention: `delegated`
 
