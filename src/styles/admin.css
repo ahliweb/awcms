@@ -106,6 +106,7 @@ html {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
+  flex-shrink: 0;
   min-width: 0;
 }
 
@@ -330,11 +331,14 @@ html {
   font-variant-numeric: tabular-nums;
 }
 
+/* The account cluster is the one thing in the row that gives way: its role
+   line ends in an ellipsis (Issues #2222 and #2235). */
 .admin-user-menu {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 /* Vertical hairline separating the account cluster from the toggles. */
@@ -355,6 +359,9 @@ html {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  /* A button keeps its content; a long role list must not take its width
+     (Issue #2235). */
+  flex: none;
   gap: 7px;
   height: 32px;
   min-width: 32px;
@@ -384,6 +391,8 @@ html {
   align-items: center;
   gap: 9px;
   height: 34px;
+  /* Without this the link leaves its shrinking cluster (ahliweb/awcms#843). */
+  min-width: 0;
   padding: 0 9px 0 4px;
   border: 1px solid transparent;
   border-radius: 9px;
@@ -3422,33 +3431,20 @@ html:has(form:focus-within ~ .save-bar) {
  * numbers. `tests/e2e/admin-topbar-narrow.e2e.ts` measures the row control by
  * control at ten widths and says which one no longer fits.
  *
- * From 768px up none of these rules applies, so the row there is what it was.
- * An account with a long role list still takes its width out of the theme
- * toggle at those widths (32px at 768px and 54.5px at 1024px instead of
- * 83.6px, so the toggle's word is covered or cut). Not fixed here.
+ * The brand cluster's `flex-shrink: 0`, and the shrinking of the account
+ * cluster and its link, are in their base rules, so they hold from 768px up
+ * too. The topbar buttons are `flex: none` there (Issue #2235): without that
+ * a long role list took its width out of the theme toggle.
  *
  * These rules are HERE and not beside the other phone rules near the top of
  * the file because `.admin-account-meta { display: flex }` and
- * `.admin-user-menu { flex: none }` are declared between the two places with
- * the same specificity. Above them, the rules below lose, which is how the
+ * `.admin-user-menu` are declared between the two places with the same
+ * specificity. Above them, the rules below lose, which is how the
  * previous `display: none` for the role line never took effect.
  */
 @media (max-width: 767.98px) {
   .admin-topbar-divider {
     display: none;
-  }
-
-  .admin-brand-cluster {
-    flex-shrink: 0;
-  }
-
-  .admin-user-menu {
-    flex-shrink: 1;
-    min-width: 0;
-  }
-
-  .admin-account-link {
-    min-width: 0;
   }
 }
 

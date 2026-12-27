@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:7829fca6f50f138ec97cdec65edb8acd019ef965b9a4c0198c7374d3f3f9987a -->
+<!-- i18n-source-hash: sha256:7c06a543e4d95766c5f237af6c85b502df7de29e5f57a7a58d16aa93277c40d3 -->
 
 # `whatsapp_delivery`
 
@@ -50,6 +50,8 @@ Dinormalisasi ke E.164 atau **ditolak, tidak pernah ditebak** (nomor nasional `0
 - `WHATSAPP_PROVIDER=log` — mencatat "akan dikirim", tidak memanggil apa pun.
 - `fonnte` (`WHATSAPP_FONNTE_TOKEN`) — teks bebas lewat API HTTP Fonnte.
 - `meta` (`WHATSAPP_META_ACCESS_TOKEN`, `WHATSAPP_META_PHONE_NUMBER_ID`) — pesan **templat** WhatsApp Cloud API. Templat tanpa `providerTemplate` yang disetujui gagal secara final; ia tidak pernah jatuh kembali ke teks bebas.
+  - **Versi Graph API.** Bawaannya `v27.0` (Issue #2380). `WHATSAPP_META_API_VERSION` menggantikannya. Deployment yang mengisi nilainya sendiri harus menaikkannya sebelum Meta mengakhiri versi itu; `v21.0` berakhir 21 Januari 2027.
+  - **Yang berubah sejak `v21.0`**, dibaca di changelog Meta pada 2026-12-27. `v23.0` menambah galat `132018` untuk templat dengan parameter yang salah: ditangani sebagai penolakan yang tidak diulang. `v24.0` menghapus objek `conversation` dari sebagian besar webhook status, mengubah `messaging_limit_tier` pada `GET /{phone-number-id}`, dan menambah galat `131059` pada daftar templat: tidak satu pun dibaca di sini. Belum ada akun Meta nyata yang dipanggil dengan `v27.0`, jadi kirim satu pesan uji sesudah upgrade.
 
 Provider yang hilang atau tidak dikenal tidak membuat dispatcher crash dan tidak diam-diam menjadi `log`: ia menjadi provider yang menggagalkan setiap pengiriman **tanpa coba ulang**, dan `config:validate` menolak `WHATSAPP_ENABLED=true` tanpa provider. Setiap panggilan melewati `ssrfSafeFetch` dengan batas waktu total; hanya **adapter** yang mengisi circuit breaker, sehingga penolakan per pesan (nomor buruk, templat buruk) tidak pernah memicunya. Provider yang melaporkan sebuah nomor tidak bisa menerima WhatsApp membuat dispatcher mencatat penekanan `hard_failure`.
 

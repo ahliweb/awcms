@@ -45,6 +45,7 @@ import { websiteSubmissionWithdrawalPort } from "../../src/lib/retention/website
 import { listModules } from "../../src/modules";
 import type { ModuleDescriptor } from "../../src/modules/_shared/module-contract";
 import type { LegalHoldGuardPort } from "../../src/modules/_shared/ports/legal-hold-guard-port";
+import { legalHoldGuardPortAdapter } from "../../src/modules/data-lifecycle/application/legal-hold-guard-port-adapter";
 import {
   SUBMISSION_LOOKUP_MAX_RESULTS,
   type FindSubmissionsByContactInput,
@@ -591,7 +592,15 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
         const id = await submit({ phone: PLUS_FORM });
 
         await inTenant("awcms_app", T1, (tx) =>
-          withdrawSubmission(tx, T1, U1, id, "data_subject_request", undefined)
+          withdrawSubmission(
+            tx,
+            T1,
+            U1,
+            id,
+            "data_subject_request",
+            undefined,
+            legalHoldGuardPortAdapter
+          )
         );
         const first = await rowOf(id);
 
@@ -671,7 +680,15 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
           withdraw("awcms_worker", id),
           withdraw("awcms_app", id),
           inTenant("awcms_app", T1, (tx) =>
-            withdrawSubmission(tx, T1, U1, id, "consent_withdrawn", undefined)
+            withdrawSubmission(
+              tx,
+              T1,
+              U1,
+              id,
+              "consent_withdrawn",
+              undefined,
+              legalHoldGuardPortAdapter
+            )
           )
         ])
       ).map((result) => result.outcome);
@@ -725,7 +742,8 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
                   U1,
                   id,
                   "consent_withdrawn",
-                  undefined
+                  undefined,
+                  legalHoldGuardPortAdapter
                 )
               ),
             role
@@ -923,7 +941,15 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
       const id = await submit({ phone: PLUS_FORM });
 
       await inTenant("awcms_app", T1, (tx) =>
-        withdrawSubmission(tx, T1, U1, id, "data_subject_request", undefined)
+        withdrawSubmission(
+          tx,
+          T1,
+          U1,
+          id,
+          "data_subject_request",
+          undefined,
+          legalHoldGuardPortAdapter
+        )
       );
       const before = (await rowOf(id))!;
 
@@ -1082,7 +1108,15 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
       const foreignBefore = await rowOf(foreign);
 
       await inTenant("awcms_app", T1, (tx) =>
-        withdrawSubmission(tx, T1, U1, id, "data_subject_request", undefined)
+        withdrawSubmission(
+          tx,
+          T1,
+          U1,
+          id,
+          "data_subject_request",
+          undefined,
+          legalHoldGuardPortAdapter
+        )
       );
       const before = await rowOf(id);
 
