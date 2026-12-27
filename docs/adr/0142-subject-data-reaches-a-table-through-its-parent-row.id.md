@@ -1,12 +1,13 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0142-subject-data-reaches-a-table-through-its-parent-row.md)
 
-<!-- i18n-source-hash: sha256:8db56c76cbc596e36dbf7c34849e83eae68e5a848ab70f03393563ca2b46f647 -->
+<!-- i18n-source-hash: sha256:cdb2eaec3e96c786ac5a95b59543fff5c0e42257b600e7e03cd5b5ef3f7a5ae0 -->
 
 # ADR-0142 — Deskriptor data-subjek boleh menjangkau orangnya lewat SATU baris induk
 
 - **Status:** Diterima
 - **Tanggal:** 2026-10-15
 - **Pengambil keputusan:** @ahliweb
+- **Diamandemen:** 2026-12-27 oleh [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md), lihat amandemen di akhir.
 - **Terkait:** Issue #985 (ADR ini dan implementasinya; tindak lanjut #945 dan #946); [ADR-0094](0094-a-data-subject-is-answered-per-tenant.id.md) (model data-subjek yang diperluas); [ADR-0108](0108-what-an-export-withholds-and-what-an-erasure-destroys-are-different-questions.id.md) (semantik penghapusan yang tidak boleh dilemahkan); [ADR-0132](0132-hr-payroll-module-family-admission.id.md) §13.2 (kewajiban retensi pemberi kerja atas baris HR)
 
 ## Konteks
@@ -85,3 +86,12 @@ Tiga pertanyaan yang dibiarkan terbuka oleh §Konsekuensi. Diputuskan sebagai be
 - **`beneficiary_tenant_user_id`** (snapshot segregation-of-duties `sql/236`) adalah kolom yang disamarkan pada ekspor akrual. Komentar `sql/236` "tidak diekspos API apa pun" hanya benar karena itu; migrasi yang sudah diterapkan tidak disunting.
 
 **Pertanyaan terbuka untuk maintainer / penasihat hukum** (tidak diputuskan di sini): (a) apakah penghasilan komisi seseorang boleh diserahkan kepada orangnya lewat ekspor yang dijalankan operator (perubahan ini hanya memungkinkannya bagi pemanggil yang juga memegang `accruals.read`; alternatifnya tabel tetap `exportable: false`); (b) apakah `reason` koreksi boleh dirilis kepada karyawan dalam ekspor.
+
+## Amandemen 2026-12-27 — kedua pertanyaan terbuka terjawab (ADR-0201)
+
+- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-27 (ADR-0201).
+- Ini pembacaan proyek sendiri atas hukum, bukan nasihat hukum: [`legal-basis-and-retention.id.md`](../awcms/legal-basis-and-retention.id.md).
+
+- **(a) Ya.** Seseorang berhak atas data komisinya sendiri (UU PDP Pasal 7), jadi tabelnya tetap dapat diekspor. Bila pemanggil tidak memegang `accruals.read`, pemegang izin itu harus menyelesaikan permintaannya dalam 72 jam (Pasal 32).
+- **(b) Ya, setelah diperiksa.** `reason` sebuah koreksi adalah data tentang orangnya. Ia dibuka setelah seseorang memeriksa bahwa isinya tidak membuka data orang lain. Diputuskan, belum dibangun.
+- Baris dengan kewajiban simpan menurut hukum tetap ada setelah permintaan penghapusan, dan orangnya diberi tahu alasannya (Pasal 16(2)(g)).

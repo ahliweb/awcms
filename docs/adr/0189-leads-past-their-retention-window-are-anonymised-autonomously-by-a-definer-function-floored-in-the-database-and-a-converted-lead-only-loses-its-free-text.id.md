@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0189-leads-past-their-retention-window-are-anonymised-autonomously-by-a-definer-function-floored-in-the-database-and-a-converted-lead-only-loses-its-free-text.md)
 
-<!-- i18n-source-hash: sha256:d59a4d6902f4bebd169c163ac4aab1490697a6d1f90f5dae25784fc20627ec1c -->
+<!-- i18n-source-hash: sha256:d9cd931b7e9e30ec7e941418b2e361a89e53b55a840b8a2c81d259394746275d -->
 
 # ADR-0189 — Lead yang melewati jendela retensinya dianonimkan SECARA OTONOM oleh fungsi definer yang dilantai di basis data, dan lead terkonversi hanya kehilangan teks bebasnya
 
@@ -9,6 +9,7 @@
 - **Pengambil keputusan:** pemilik. Jendela retensi (pertanyaan terbuka O4 ADR-0153) diputuskan 2026-12-06 (dialog pilihan, "terima semua rekomendasi kebijakan crm_leads") dan dipertegas 2026-12-08 05:25 WIB: lead tak terkonversi tanpa perubahan tahap selama **12 bulan** dan lead `lost` atau `disqualified` **6 bulan** setelah ditutup dianonimkan oleh sapuan (catatan, referensi bukti, dan nilai ekstensi ikut terhapus); lead terkonversi menyimpan fakta corong tetapi **kehilangan teks bebasnya 90 hari setelah konversi**; tenant boleh memperpendek jendela dan TIDAK boleh memperpanjang batas platform. Tercatat di Isu #1682 dan #1830.
 - **Dibangun di atas:** [ADR-0153](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.md) (bagian 7 dan O4), [ADR-0188](0188-profiles-and-identifiers-no-account-owns-are-anonymised-autonomously-90-days-after-a-soft-delete-by-a-definer-function-floored-in-the-database.id.md) (pola yang dipakai ulang: fungsi definer milik role NOLOGIN, kebijakan RESTRICTIVE pada umur dan pada nilai yang boleh ditulis, registry perujuk, legal hold yang menjeda kelas, baris crontab yang menunggu tinjauan run pertama), [ADR-0184](0184-the-ninety-day-account-anonymization-sweep-proposes-and-a-human-checker-decides.md), [ADR-0094](0094-a-data-subject-is-answered-per-tenant.md) dan penghapusan oleh subjek data sendiri (`anonymizeLead`), yang efeknya direproduksi persis oleh sapuan ini.
 - **Diamandemen:** 2026-12-26 (Isu #2338): nama dan titik kontak lead terkonversi boleh hilang setelah masa simpan yang ditetapkan tenant. Lihat amandemen di akhir; ia menggantikan kalimat terakhir Konteks 4, bagian terkonversi pada Keputusan 4 dan 5, dan keputusan terbuka 1.
+- **Diamandemen:** 2026-12-27 oleh [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md), lihat amandemen di akhir.
 - **Terkait:** Isu [#1682](https://github.com/ahliweb/awcms/issues/1682), [#1830](https://github.com/ahliweb/awcms/issues/1830), [#1843](https://github.com/ahliweb/awcms/issues/1843).
 
 ## Konteks
@@ -104,3 +105,12 @@ Empat fakta membentuk pembangunannya:
 - satu langkah harian `crm-follow-up:retention:purge` bertanya ke `CrmLeadPort.listErasedLeadIds` (`crm_lead` 1.4.0) lead mana dari tugas staf hidupnya yang sudah dianonimkan atau tidak ada lagi, lalu mengosongkan judul-judul itu. Anonimisasi tidak menerbitkan event, siapa pun pelakunya, jadi judul seperti itu bisa bertahan sampai run harian berikutnya. Legal hold pada catatan tindak lanjut menjeda langkah ini.
 
 Lead yang terkonversi, dan karena itu tidak pernah dianonimkan, mempertahankan judul tugas staf yang hidup sampai seseorang menutup tugasnya. Konversinya sendiri mencatat penghentian yang membatalkan tugas itu.
+
+## Amandemen 2026-12-27 — kewajiban memberi tahu orangnya dikonfirmasi (ADR-0201)
+
+- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-27 (ADR-0201).
+- Ini pembacaan proyek sendiri atas hukum, bukan nasihat hukum: [`legal-basis-and-retention.id.md`](../awcms/legal-basis-and-retention.id.md).
+
+- UU PDP Pasal 45 sudah meminta pengendali memberi tahu orangnya tentang penghapusan. Mulai 16 Januari 2027, PP 33/2026 Pasal 87(3) dan (5) meminta pemberitahuan sebelum **dan** sesudah penghapusan pada akhir masa retensi, masing-masing paling lama berjarak 3 x 24 jam.
+- **#2378 tetap seperti keputusan pemilik** lebih awal pada 27 Desember 2026: jendela 96 jam, dan teks lead terkonversi tidak masuk pemberitahuan. Teks itu dapat memuat data pribadi, jadi melewatkannya adalah risiko kecil yang diketahui. Jendela yang lebih panjang dan pengumuman teks itu adalah kemungkinan perubahan nanti, bukan keputusan.
+- Masa retensi di ADR ini tidak berubah.

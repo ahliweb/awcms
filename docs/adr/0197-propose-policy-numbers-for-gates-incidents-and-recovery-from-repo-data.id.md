@@ -1,12 +1,13 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.md)
 
-<!-- i18n-source-hash: sha256:07b1dad7f1c3038dffb355b1502d74b0e1f8c3f70cf2056493b4f0d0ed7ccce0 -->
+<!-- i18n-source-hash: sha256:67433521da8c955d47d89987de72a69be3402f736100e54dddb01e34c21d2e10 -->
 
 # ADR-0197 — Angka kebijakan untuk gerbang, insiden, dan pemulihan, diusulkan dari data repo dan disetujui pemilik
 
 - **Status:** Diterima. **Disetujui 2026-12-21**, setiap baris seperti usulan (lihat §Persetujuan). RTO **sementara** sampai drill restore produksi pertama mengukurnya.
 - **Tanggal:** 2026-12-21
 - **Pengambil keputusan:** ahliweb (pemilik), diputuskan 2026-12-21 lewat dialog pilihan baku, per kelompok baris.
+- **Diamandemen:** 2026-12-27 oleh [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md), lihat amandemen di akhir.
 - **Terkait:** [ADR-0196](0196-awcms-is-declared-a-high-approval-area-closing-the-open-item-of-adr-0195-section-5.id.md) (Area Approval Tinggi, sudah ditutup; tidak dibuka lagi di sini), [ADR-0195](0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §6 (angka yang "tetap belum ditetapkan pemilik"), [ADR-0083](0083-this-template-deploys-to-one-environment.id.md) (satu environment, tanpa staging), [`docs/awcms/alur-pengembangan.md`](../awcms/alur-pengembangan.id.md) (tabel celah, §9, §15), [`restore-drill.md`](../awcms/restore-drill.id.md), [`release-process.md`](../awcms/release-process.id.md), [`production-preflight-runbook.md`](../awcms/production-preflight-runbook.id.md), [`observability-metrics.md`](../awcms/observability-metrics.id.md), [`incident-postmortem.md`](../awcms/incident-postmortem.id.md), [`templates/gate-record.md`](../awcms/templates/gate-record.id.md), [`SECURITY.md`](../../SECURITY.md).
 
 **Hanya dokumen dan tata kelola.** ADR ini tidak menambah kode, migrasi, rute, dependensi, atau check. Ia mencatat angka, dan pull request yang sama menuliskannya ke alur, templat, dan runbook yang tercantum di bawah tiap angka. **Angka berlaku sejak pull request ini di-merge; level ASVS, tenggat hukum apa pun, dan RTO sebagai nilai terukur tetap terbuka.**
@@ -174,3 +175,13 @@ Masih terbuka: **level ASVS target** dan **tenggat hukum apa pun**. Bagian di ba
 - [`deploy/cron/awcms.crontab`](../../deploy/cron/awcms.crontab), [`deploy/backup/backup-postgres.sh`](../../deploy/backup/backup-postgres.sh), [`deploy/backup/README.md`](../../deploy/backup/README.md).
 - [`scripts/dependency-audit-check.ts`](../../scripts/dependency-audit-check.ts), [`scripts/dependency-audit-exceptions.ts`](../../scripts/dependency-audit-exceptions.ts), [`.github/workflows/keamanan.yml`](../../.github/workflows/keamanan.yml).
 - [`docs/awcms/data-lifecycle.md`](../awcms/data-lifecycle.id.md) (peringatan retensi hukum dan pajak).
+
+## Amandemen 2026-12-27 — angka menurut hukum tidak lagi menunggu penasihat hukum (ADR-0201)
+
+- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-27 (ADR-0201).
+- Ini pembacaan proyek sendiri atas hukum, bukan nasihat hukum: [`legal-basis-and-retention.id.md`](../awcms/legal-basis-and-retention.id.md).
+
+- **Kegagalan pelindungan data pribadi:** pengendali memberi tahu orang yang terdampak dan lembaga dalam 3 x 24 jam (UU PDP Pasal 46(1)). Operator memberi tahu tenant dalam 24 jam setelah deteksi. Tenggat post-mortem di ADR ini adalah angka internal yang terpisah.
+- **Retensi:** catatan pajak, pembukuan, dan penggajian punya batas minimum menurut hukum 10 tahun sejak akhir tahun buku. Daftarnya di ADR-0201 bagian 3.
+- **24 bulan untuk catatan gerbang dan insiden** dibolehkan: tidak ada teks yang dibaca menetapkan masanya. Berkas kegagalan pelindungan data pribadi disimpan 5 tahun (saran proyek).
+- Label "butuh penasihat hukum" di ADR ini diganti jawaban di atas. Angka yang disetujui tidak berubah.

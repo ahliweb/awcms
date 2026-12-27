@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0132-hr-payroll-module-family-admission.md)
 
-<!-- i18n-source-hash: sha256:80cc5dc4764d130a9e31ecd1f4075f553d8a382b8935f479969a41c82da5a1b8 -->
+<!-- i18n-source-hash: sha256:d5eed423bc8d222a7d9fb3db5415a14878bf751b2628a99d7b03fa5250d3b5ca -->
 
 # ADR-0132 — Penerimaan keluarga modul `hr_payroll` (workforce, komisi, payroll), bertahap
 
@@ -8,6 +8,7 @@
 - **Tanggal:** 2026-10-08
 - **Pengambil keputusan:** ahliweb
 - **Memperluas:** [ADR-0011](0011-capability-ports-for-cross-module-collaboration.id.md) (konsumen bergantung pada port netral), [ADR-0034](0034-awcms-family-direct-use-templates-and-derived-pathway-removal.id.md) (modul domain ERP dibangun langsung di `src/modules/`), [ADR-0063](0063-ownership-grants-run-through-the-authorization-chokepoint.id.md) (setiap handler mengotorisasi lewat chokepoint; kepemilikan melebarkan, tidak pernah memotong), [ADR-0094](0094-a-data-subject-is-answered-per-tenant.id.md) (setiap tabel menjawab pertanyaan subjek data), [ADR-0126](0126-generic-multi-location-stock-ledger-module-admission.id.md) (ledger append-only, identitas sumber), [ADR-0127](0127-generic-jurisdiction-neutral-tax-calculation-module.id.md) (versi aturan berlaku-efektif, netral yurisdiksi), [ADR-0128](0128-generic-procurement-supplier-receiving-transfer-module-admission.id.md) (referensi pihak lewat foreign key komposit, identifier terklasifikasi, state machine yang ditegakkan trigger)
+- **Diamandemen:** 2026-12-27 oleh [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md), lihat amandemen di akhir.
 - **Terkait:** Issue #916 (penerimaan ini); hilir `ahliweb/awcms-one#280` (epik, butir Wave A A3) dan ADR-0040-nya (hanya penempatan: keluarga `hr_payroll` upstream lebih dulu); penerimaan Booking (Issue #915, ADR-0131, ditulis paralel) yang memakai port ketersediaan staf yang didefinisikan di sini; [`docs/awcms/hr-payroll.md`](../awcms/hr-payroll.id.md) (PRD-lite per fase, state machine, ERD, matriks izin/RLS, skenario penerimaan, analisis ancaman dan privasi, event sementara, pertanyaan terbuka); [`docs/awcms/21_module_admission_governance.md`](../awcms/21_module_admission_governance.id.md)
 
 ## Konteks
@@ -129,3 +130,13 @@ Data HR adalah data pribadi tentang orang yang tidak memilih perangkat lunak ten
 - **Bahasa ekspresi aturan untuk rumus payroll:** interpreter di modul paling sensitif; himpunan jenis perhitungan tertutup dapat ditinjau dan diuji.
 - **Membuka kunci periode yang terkunci:** unlock adalah tempat perubahan gaji retroaktif bersembunyi. Reverse dan hitung ulang saja.
 - **SoD tingkat peran saja:** tenant dengan satu super-role mengalahkannya secara diam-diam; CHECK per-instance penyetuju (penyetuju berbeda dari penghitung dan pembayar) tidak bisa dikonfigurasi hilang; CHECK pasangan penyiap hanya dilepas oleh mode `relaxed` yang diaudit (ADR-0136).
+
+## Amandemen 2026-12-27 — tinjauan hukum bukan lagi gerbang untuk kode penggajian (ADR-0201)
+
+- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-27 (ADR-0201).
+- Ini pembacaan proyek sendiri atas hukum, bukan nasihat hukum: [`legal-basis-and-retention.id.md`](../awcms/legal-basis-and-retention.id.md).
+
+- Baris gerbang fase 3 di bagian 1 ("tinjauan hukum atas profil yurisdiksi") diganti. Issue #957 sampai #961 dapat dibangun dengan modul mati dan tanpa data nyata. Tinjauan ahli hukum opsional.
+- Yang tetap: keputusan pemilik, enkripsi rekening pembayaran, dan tinjauan keamanan di baris tabel itu, serta gerbang go-live. Penggajian tidak dapat diaktifkan sebelum pengendali mengadopsi DPIA dan adendumnya. Pemeriksaan atas DPIA-nya sendiri diputuskan, belum dibangun.
+- Keputusan pemilik O5 (bagian 9) terjawab: secara bawaan tenant adalah pengendali dan operator adalah prosesor.
+- Catatan penggajian disimpan sampai 10 tahun setelah akhir tahun buku saat hubungan kerja berakhir.

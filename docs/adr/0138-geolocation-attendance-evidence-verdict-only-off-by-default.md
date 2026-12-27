@@ -6,6 +6,7 @@
 - **Date:** 2026-10-12
 - **Decision maker:** ahliweb
 - **Extends:** [ADR-0132](0132-hr-payroll-module-family-admission.md) (the `hr_workforce` attendance design; this ADR is the "own ADR" its §4.3 required), [ADR-0094](0094-a-data-subject-is-answered-per-tenant.md) (the subject is the tenant user; export and deletion are two authorities)
+- **Amended:** 2026-12-27 by [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md), see the amendment at the end.
 - **Related:** Issue #948; downstream `ahliweb/awcms-one` DoR owner decision O6, answered 10 Oct 2026, and that repository's `docs/aw-business-platform-threat-model.md` §5.2 (legal role), §5.4 (attendance geolocation), §5.5 (retention) and control C-22; [`docs/awcms/hr-payroll.md`](../awcms/hr-payroll.md) §4.2–§4.3; ADR-0037 and `src/modules/data-lifecycle` (the retention framework); ADR-0063 (authorization chokepoint)
 
 ## Context
@@ -113,7 +114,7 @@ The decision here is the design. **Enabling the feature in any tenant** (§3 ite
 - **§7 retention.** The evidence descriptor is `executionMode: "generic"`, `evaluated_at`, 30 / 90 / 180 days, `hard_delete`, no archive, legal hold overrides; the engine runs as `awcms_worker` with `SELECT, DELETE` on that table only. The four other new tables are retained (`delegated`) and counted through the `sql/306` replacement of the count-only function of `sql/303`. Subject data: the evidence and acknowledgement tables are exportable through the employment (ADR-0142); because ADR-0142 allows only `retain_under_obligation` for an indirect path and the table is append-only for the application role, an erasure request is satisfied by the retention bound (at most 180 days, a tenant may shorten it) and a legal hold, not by an immediate delete. **Open for counsel:** whether an erasure request must delete the verdicts sooner than the bound.
 - **§8-§9.** The DPIA is a precondition to enabling, not to building: the work is inert in every tenant. Nothing in the path calls a provider, stores a photo, biometric, device or network identifier, or blocks clocking.
 
-**Deviation from §7, pending counsel (H-1).** §7 says an erasure deletes the employee's evidence rows. The implementation does not do that through the subject-request executor, and this is recorded as a deviation, not a settled design:
+**Deviation from §7 (H-1; answered on 2026-12-27, see the amendment at the end).** §7 says an erasure deletes the employee's evidence rows. The implementation does not do that through the subject-request executor, and this is recorded as a deviation, not a settled design:
 
 - The ADR-0142 registry gate allows only `erasure: "retain_under_obligation"` for a table reached through an indirect subject path (the evidence table has no person column of its own, by design: it holds a verdict and an employment reference). A direct subject column would be needed to declare `hard_delete`, and the executor runs `DELETE` as the request role (`awcms_app`), which has no DELETE on this append-only table. Granting it would remove the append-only guarantee the ADR requires (§2). So the framework forbids erasure-through-the-executor for this table without changing ADR-0142 or ADR-0138 §2.
 - What exists instead: the verdicts leave by retention at most 180 days after the check (a tenant may only shorten the default), a legal hold overrides retention, and an operator-run `awcms_hr_erase_location_evidence(tenant, employment)` (`sql/306`, EXECUTE to `awcms_worker` only, a NOLOGIN owner holding DELETE and a two-column SELECT, audited at `critical` by `eraseLocationEvidenceForEmployment`) deletes one employment's verdicts immediately. It is NOT wired to the subject-request executor. **Counsel decides whether an erasure request gets immediate deletion (run that function) or waits for the retention bound; until counsel signs off, enabling the feature in any tenant is blocked** (it is also gated by the tenant's DPIA, §3 and §8).
@@ -139,3 +140,15 @@ Other deviations a reader should know about: the retention class is `system_even
 5. The reader roster: an employee reads only their own rows; HR/supervisor within scope; scheduler, cashier, marketer, payroll operator receive `403`; reads of another person's evidence are audited.
 6. The descriptor validates, the purge job removes rows past the bound under a legal-hold-aware path, and a legal hold blocks it; the subject-data descriptor satisfies the coverage gate and export/erasure include the rows.
 7. Disabling the switch stops capture immediately; module disablement denies everything.
+
+## Amendment 2026-12-27 — the questions for counsel are answered (ADR-0201)
+
+- **Decision maker:** the owner, in the choice dialogue of 2026-12-27 (ADR-0201).
+- This is the project's own reading of the law, not legal advice: [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.md).
+
+- **Location is not in the list of specific data** (UU PDP Pasal 4(2)). It keeps its careful treatment, and the DPIA stays required, because the law names systematic monitoring (Pasal 34(2)(d)).
+- **Basis (decided by the owner):** a legitimate interest with a recorded balancing test. The tenant writes the test in its DPIA. Declining has no disadvantage, as designed.
+- **30, 90 and 180 days** are allowed; no text that was read sets a number. A verdict that was used to deny pay is evidence in a wage claim, so the tenant puts a legal hold on it.
+- **H-1, erasure on request:** UU PDP Pasal 43(1)(c) requires erasure when the person asks. No duty to keep a verdict was found, so the operator runs `awcms_hr_erase_location_evidence` for a granted request, unless the rows are on hold. This replaces the sentence "until counsel signs off, enabling the feature in any tenant is blocked". The tenant's DPIA stays required. The link to the subject-request executor is still missing.
+- **Acknowledgment:** the law asks for a notice before processing. It does not ask for an acknowledgment.
+- **Transfer abroad:** nothing in this design calls a provider. The rules for a transfer are in the reference document.

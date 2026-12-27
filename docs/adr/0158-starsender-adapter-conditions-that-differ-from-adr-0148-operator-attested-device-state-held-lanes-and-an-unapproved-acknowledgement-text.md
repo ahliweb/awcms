@@ -2,10 +2,11 @@
 
 # ADR-0158 — StarSender adapter: the conditions that differ from ADR-0148 (operator-attested device state, held lanes, unknown outcomes, an unapproved acknowledgement text)
 
-- **Status:** Accepted as a condition (22 November 2026): Q1 to Q3 answered below; Q4 stays OPEN for the owner or counsel. The adapter stays OFF.
+- **Status:** Accepted as a condition (22 November 2026): Q1 to Q3 answered below; Q4 stays OPEN for the owner (a lawyer is not required, 27 December 2026). The adapter stays OFF.
 - **Date:** 2026-11-03
 - **Decision maker:** ahliweb (owner). **Q1 to Q3 decided 22 November 2026 by delegation to the orchestrator (see Decision); Q4 not decided.** This ADR records what the implementation of Issue #1142 had to do differently from, or beyond, what the Accepted [ADR-0148](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.md) says, so that the owner can accept, change or reject each point. An agent cannot change an owner decision inside a pull request, and ADR-0148 is therefore **unchanged**.
 - **Extends (when accepted):** [ADR-0148](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.md) section 4 (multi-sender semantics, "a provider's `success` is accepted, never delivered"), section 7 (unofficial-provider rules) and invariant I9 (verified inbound or deferred).
+- **Amended:** 2026-12-27 by [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md), see the amendment at the end.
 - **Related:** Issue #1142 (the adapter), PR #1241, [ADR-0133](0133-generic-delivery-capability-whatsapp-promotion.md) (one queue, at-least-once), [ADR-0141](0141-permissions-may-require-an-enrolled-mfa-factor.md) (the conditional step-up rule), `docs/awcms/starsender-adapter-runbook.md`.
 
 ## Safe to merge before this is accepted
@@ -92,3 +93,12 @@ The decision was delegated by the owner to the orchestrator ("choose the best pe
 - **Q4: NOT decided by an agent.** The acknowledgement text carries legal accountability (UU PDP). The agent prepares a draft; the owner or counsel approves it. It stays open and the text ships with `approval: null`.
 
 The adapter stays OFF. Production use only after Q4 is approved and the checklist in `docs/awcms/starsender-adapter-runbook.md` section 6 is completed with a test device. The official Meta Cloud API connector (#1143) takes priority over this unofficial gateway.
+
+## Amendment 2026-12-27 — Q4 needs the owner only, and the text gets one line (ADR-0201)
+
+- **Decision maker:** the owner, in the choice dialogue of 2026-12-27 (ADR-0201).
+- This is the project's own reading of the law, not legal advice: [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.md).
+
+- No law that was read asks a lawyer to approve the acknowledgement text. **Q4 stays open for the owner alone.** The adapter stays off and the text keeps `approval: null`.
+- The owner decided to add one line about personal data: "Recipient numbers and message content are sent to StarSender. You confirm that you have a legal basis, that recipients were told, and that you approve StarSender as a processor." The last part follows from UU PDP Pasal 51(5).
+- Decided, not built (#1142): the line and a new `textVersion` need a code change. The owner approves the text after that.
