@@ -2,10 +2,7 @@ import { fail, ok } from "../../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import { fetchPublicBlogPageBySlug } from "../../../../../../modules/blog-content/application/public-blog-directory";
 import { mediaLibraryPortAdapter } from "../../../../../../modules/media-library/application/media-library-port-adapter";
-import {
-  collectRenderableGalleryMediaObjectIds,
-  collectRenderableVideoNewsThumbnailMediaObjectIds
-} from "../../../../../../modules/blog-content/domain/content-block-rendering";
+import { collectBlogBodyMediaObjectIds } from "../../../../../../modules/blog-content/domain/blog-body-rendering";
 
 /**
  * `GET /api/v1/blog/pages/public/{slug}` (Issue #594) — one reachable static
@@ -34,7 +31,8 @@ import {
  *
  * Gallery and video media are resolved to URLs in one bulk call, so a consumer
  * rendering a body does not have to walk it looking for ids and issue a request
- * per image.
+ * per image. The ids come from BOTH shapes: a PATCH can replace `contentJson` on its
+ * own, and the two then hold different images.
  */
 export const GET = defineTenantRoute({
   workClass: "interactive",
@@ -56,10 +54,11 @@ export const GET = defineTenantRoute({
       return fail(404, "RESOURCE_NOT_FOUND", "Blog page not found.");
     }
 
+    const bodyMedia = collectBlogBodyMediaObjectIds(page);
     const mediaObjectIds = [
       ...new Set([
-        ...collectRenderableGalleryMediaObjectIds(page.contentJson),
-        ...collectRenderableVideoNewsThumbnailMediaObjectIds(page.contentJson),
+        ...bodyMedia.galleryImageMediaObjectIds,
+        ...bodyMedia.videoThumbnailMediaObjectIds,
         ...(page.featuredMediaId ? [page.featuredMediaId] : [])
       ])
     ];
