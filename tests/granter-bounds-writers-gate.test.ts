@@ -178,14 +178,33 @@ describe("access:granter-bounds:check", () => {
     }
   });
 
-  test("business-scope assignment is a named, visible follow-up (ADR-0191 Q5)", () => {
-    const entry =
+  test("business-scope assignment is bounded, not excepted (ADR-0191 amendment 4)", () => {
+    const file =
+      "src/modules/identity-access/application/business-scope-assignment-service.ts";
+
+    expect(WRITER_CLASSIFICATION[file]).toBeUndefined();
+
+    // The real source without its call is a finding.
+    const source = loadSources().get(file)!;
+    const unbounded = source.replaceAll(
+      "assertRolesWithinGranterBounds(",
+      "skipped("
+    );
+
+    expect(unbounded).not.toBe(source);
+    expect(
+      findGrantWriterProblems(new Map([[file, unbounded]]), {})
+    ).toHaveLength(1);
+  });
+
+  test("the expiry job stays excepted because it only ends assignments", () => {
+    const { reason } =
       WRITER_CLASSIFICATION[
-        "src/modules/identity-access/application/business-scope-assignment-service.ts"
+        "src/modules/identity-access/application/business-scope-expiry-job.ts"
       ]!;
 
-    expect(entry.reason).toContain("Q5");
-    expect(entry.reason).toContain("not yet bounded");
+    expect(reason).toContain("only ends");
+    expect(reason).not.toContain("not yet bounded");
   });
 
   test("a named exception passes, and a stale one fails", () => {
@@ -307,6 +326,11 @@ describe("each bounded function calls the helper by name", () => {
       "export async function restoreRole("
     ],
     [
+      "createBusinessScopeAssignment",
+      "src/modules/identity-access/application/business-scope-assignment-service.ts",
+      "export async function createBusinessScopeAssignment("
+    ],
+    [
       "delegated-grants POST",
       "src/pages/api/v1/access/delegated-grants/index.ts",
       "export const POST"
@@ -320,6 +344,15 @@ describe("each bounded function calls the helper by name", () => {
       );
     });
   }
+
+  test("createBusinessScopeAssignment also calls the scope rule", () => {
+    expect(
+      bodyOf(
+        "src/modules/identity-access/application/business-scope-assignment-service.ts",
+        "export async function createBusinessScopeAssignment("
+      )
+    ).toContain("assertScopeWithinGranterBounds(");
+  });
 
   test("the pin helper fails on a function that lacks the call", () => {
     // Negative case: `removeUserGroupMember` is in a wired file and does not
