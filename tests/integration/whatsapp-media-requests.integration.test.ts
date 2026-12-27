@@ -186,6 +186,25 @@ suite("a request for a file somebody sent (#2359)", () => {
       expect(JSON.stringify(stored)).not.toContain(USER_ID.slice(3));
     });
 
+    test("the values of Meta's own webhook example: the base64 hash is stored as hexadecimal", async () => {
+      // `messages[0].image`, read on 27 December 2026:
+      // https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/image
+      const image = {
+        caption: "Taj Mahal",
+        mime_type: "image/jpeg",
+        sha256: "SfInY0gGKTsJlUWbwxC1k+FAD0FZHvzwfpvO0zX0GUI=",
+        id: "1003383421387256"
+      };
+
+      expect(
+        await row(await requestId({ mediaId: image.id, sha256: image.sha256 }))
+      ).toMatchObject({
+        media_id: "1003383421387256",
+        expected_sha256:
+          "49f227634806293b0995459bc310b593e1400f41591efcf07e9bced335f41942"
+      });
+    });
+
     test("a hash in hexadecimal is stored like one in base64", async () => {
       expect(
         (await row(await requestId({ sha256: HASH }))).expected_sha256
@@ -280,6 +299,8 @@ suite("a request for a file somebody sent (#2359)", () => {
         { sha256: HASH.slice(1) },
         { sha256: HASH.toUpperCase() },
         { sha256: HASH_BASE64.slice(0, -1) },
+        { sha256: Buffer.from(HASH, "hex").toString("base64url") },
+        { sha256: `${HASH_BASE64}\n` },
         { sha256: Buffer.from("short").toString("base64") },
         { sender: null },
         { sender: { kind: "phone", e164: "0812" } },
