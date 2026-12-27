@@ -5,10 +5,11 @@
 > **Status: DRAFT, unsigned.** It follows
 > [`../templates/privacy-analysis-template.md`](../templates/privacy-analysis-template.md)
 > and the repo-wide [`../privacy-analysis.md`](../privacy-analysis.md). It answers
-> what the **design** collects and where the repo enforces limits. It does **not**
-> answer the legal questions that only the operator and counsel can (section 6),
-> and it is not legal advice. Nothing here has been approved by a controller, a
-> DPO or counsel.
+> what the **design** collects and where the repo enforces limits.
+> **The legal answers in section 6 are the project's reading of the law, not legal
+> advice**; articles and quotes are in
+> [`legal-basis-and-retention.md`](../legal-basis-and-retention.md). No controller, DPO or
+> lawyer has approved anything here.
 
 - **Issue:** `#1857` · **Date:** 2026-12-16 · **Author:** engineering agent
 - **Change class:** new module (full flow 1 to 12, ADR-0190).
@@ -38,34 +39,33 @@ a documented purpose exists. Needs confirmation (OQ-D12).
 
 ## 2. Purposes and necessity
 
-| Purpose                                   | Data needed                         | Not a purpose                        |
-| ----------------------------------------- | ----------------------------------- | ------------------------------------ |
-| Issue and keep an invoice (legal record)  | profile, lines, amounts             | marketing, profiling, resale         |
-| Collect payment through a hosted provider | amount, our reference, tenant label | storing instruments                  |
-| Receipts and payment reminders            | e-mail                              | newsletters (separate consent model) |
-| Reconcile and audit                       | references, amounts, states         | analytics on payers                  |
-| Tax invoice data (future, out of scope)   | tax id                              | not enabled in this slice            |
+| Purpose                                   | Data needed                         | Not a purpose                                |
+| ----------------------------------------- | ----------------------------------- | -------------------------------------------- |
+| Issue and keep an invoice (legal record)  | profile, lines, amounts             | marketing, profiling, resale                 |
+| Collect payment through a hosted provider | amount, our reference, tenant label | storing instruments                          |
+| Receipts and payment reminders            | e-mail                              | newsletters (consent, a rule of the project) |
+| Reconcile and audit                       | references, amounts, states         | analytics on payers                          |
+| Tax invoice data (future, out of scope)   | tax id                              | not enabled in this slice                    |
 
 Data minimisation: the payer page shows seller, invoice number, lines and total
 only; the profile name is shown masked. The tax id is optional unless the seller
-needs it on the invoice (a seller configuration, not a platform requirement).
+needs it on a tax document (a seller configuration, not a platform requirement).
 
 ## 3. For how long, and what deletes it?
 
 Each new table has a `dataLifecycle` descriptor in the same migration, gated by
-`data-lifecycle:table-coverage:check`. This draft **does not copy retention
-numbers** (they go stale; see `privacy-analysis.md` section 1). The retention
-classes and the open legal question are in
-[file 03](03-erd-data-dictionary.md) section 4 and OQ-L1.
+`data-lifecycle:table-coverage:check`. The retention
+classes and their legal minimum are in [file 03](03-erd-data-dictionary.md) section 4; the
+descriptor holds the value that runs.
 
 - Invoices, lines, attempts, allocations and reconciliation items are financial
-  records: kept for the legal record-keeping period, **not erasable on a data
+  records: kept 10 years from the end of the financial year, **not erasable on a data
   subject's request** while that period runs. The product must say so rather than
   pretend otherwise.
-- Billing profile personal fields: kept while the relationship exists and then
-  for the legal minimum; the subject-data registry gets entries so an export
-  covers them; erasure of the profile **pseudonymises** the profile fields while
-  invoices keep the legally required identity data (the exact set is OQ-L1).
+- Billing profile personal fields: kept while the relationship exists, and 5 years more
+  when the deployment is an electronic commerce operator. The subject-data registry gets
+  entries so an export covers them. Erasure of the profile **pseudonymises** the profile
+  fields; the identity that is printed on an invoice stays on it for its 10 years.
 - Inbox raw bodies (if stored at all): shortest period reconciliation needs,
   redacted; hashes and ids longer.
 - Legal hold is honoured: manual purge of a held resource is refused.
@@ -98,39 +98,33 @@ ids and masked values. The audit action `billing.profiles.reveal` records the
 reason, not the value. The reverse proxy must not log webhook and pay-link
 paths (tokens are in them).
 
-## 6. Data subject rights, and what only the operator can answer
+## 6. Data subject rights, legal answers, and what the operator still does
 
-The repo has no per-subject flow yet (`privacy-analysis.md` section 4). For this
-module: export covers billing profile fields and the invoices that name the
+The per-subject flow of the repo is in `privacy-analysis.md` section 4. For this module: export covers billing profile fields and the invoices that name the
 person; correction is possible on a draft or by a new document, never by editing
 a finalised invoice; erasure is partial for the reason in section 3.
 
-**Only the operator, controller and counsel can answer** (listed so nobody
-assumes the template answered them), OQ-L2:
-
-- the **legal basis** for each purpose and whether consent is needed for the
-  receipt e-mail (contract performance is the likely basis; not decided here);
-- the **roles** of the tenant (controller of its customers' data), the operator
-  (processor or controller for platform billing to tenants) and DOKU (its own
-  controller or processor for the payment itself), and the **processing
-  agreements** that follow;
-- **cross-border transfer**: where DOKU, the e-mail provider and the hosting
-  process data;
-- **DPO** appointment and the **breach notification** route (UU PDP timelines);
-- the **retention periods** for tax and commercial records (OQ-L1);
-- whether the tax id may be stored at all for a given seller, and on what basis.
+| Topic (OQ-L2)   | Answer                                                                                                                                             | Still needs a person                                  |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Basis           | Contract (UU PDP Pasal 20(2)(b)) and legal duty (c); no consent for an invoice, a receipt or a reminder                                            | None                                                  |
+| Roles           | The tenant is the controller of its customers' data; the operator is its processor. For its own invoices to tenants the operator is the controller | Signatures                                            |
+| DOKU            | Its role follows from its contract and is not read here                                                                                            | Operator: contract, role, location                    |
+| Transfer        | Outside Indonesia only under UU PDP Pasal 56                                                                                                       | Operator: where DOKU, e-mail and hosting process data |
+| Officer, breach | 72 hours after a breach; an officer when the conditions of Pasal 53 are met                                                                        | Operator: the name                                    |
+| Retention       | Section 3                                                                                                                                          | None                                                  |
+| Tax id          | Only when a tax document needs it; basis is the legal duty of the seller                                                                           | None                                                  |
 
 ## 7. Risk register
 
-| Risk                                           | Likelihood (draft) | Impact | Mitigation                                                                                  | Residual |
-| ---------------------------------------------- | ------------------ | ------ | ------------------------------------------------------------------------------------------- | -------- |
-| Tax id disclosed through a list, log or export | low                | high   | encrypted, keyed hash, masked, audited reveal, redaction key, export excludes it by default | low      |
-| Customer data exposed across tenants           | low                | high   | RLS FORCE, composite FKs, role-bound tests                                                  | low      |
-| Pay link forwarded to a third party            | medium             | low    | link shows minimal data only; expiry; revocation                                            | low      |
-| Over-retention of financial records            | medium             | medium | descriptor per table; classes decided by counsel (OQ-L1)                                    | open     |
-| Under-retention (deleting what law requires)   | low                | high   | financial rows are not erasable by request; legal hold respected                            | low      |
-| Provider (DOKU) holds more data than we expect | unknown            | medium | send the minimum; processing terms with DOKU (operator); OQ-D12 list of fields              | open     |
-| Receipt or reminder e-mail to a wrong address  | medium             | low    | send only to the profile e-mail; no payer data in the message beyond the invoice summary    | low      |
+| Risk                                           | Likelihood (draft) | Impact | Mitigation                                                                                  | Residual                       |
+| ---------------------------------------------- | ------------------ | ------ | ------------------------------------------------------------------------------------------- | ------------------------------ |
+| Tax id disclosed through a list, log or export | low                | high   | encrypted, keyed hash, masked, audited reveal, redaction key, export excludes it by default | low                            |
+| Customer data exposed across tenants           | low                | high   | RLS FORCE, composite FKs, role-bound tests                                                  | low                            |
+| Pay link forwarded to a third party            | medium             | low    | link shows minimal data only; expiry; revocation                                            | low                            |
+| Over-retention of financial records            | medium             | medium | descriptor per table with the minimum of file 03 as its class                               | low once the descriptors exist |
+| Under-retention (deleting what law requires)   | low                | high   | financial rows are not erasable by request; legal hold respected                            | low                            |
+| Provider (DOKU) holds more data than we expect | unknown            | medium | send the minimum; processing terms with DOKU (operator); OQ-D12 list of fields              | open                           |
+| Receipt or reminder e-mail to a wrong address  | medium             | low    | send only to the profile e-mail; no payer data in the message beyond the invoice summary    | low                            |
 
 "Likelihood" values are a draft judgement without evidence, to be revisited at
 the second step-3 pass in gate 9.
@@ -138,7 +132,7 @@ the second step-3 pass in gate 9.
 ## 8. Sign-off
 
 This section stays empty until a human fills it: controller or DPO name,
-counsel review date, decision (approved, approved with conditions, rejected),
+date, advice of the officer if there is one, decision (approved, approved with conditions, rejected),
 conditions. **An empty sign-off is the correct state of this draft.** If the
 operator's deployment later requires a per-deployment addendum in the style of
 the payroll gate (`dpia-addenda/`), that is a separate owner decision and is

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](03-erd-data-dictionary.md)
 
-<!-- i18n-source-hash: sha256:34f1e6acae1d17c1f73820ea29cb94acfa26773a61021cda497b440c25455142 -->
+<!-- i18n-source-hash: sha256:8adc7c56a2ec7a803082c08e947d2fb23df6346161a16dc6f4535a64dfd31770 -->
 
 # 03. ERD, kamus data, state machine dan matriks akses
 
@@ -95,22 +95,29 @@ sehingga `payments` tidak mengimpor apa pun dari `billing` (`modules:dag:check`)
 
 ## 4. Klasifikasi dan retensi
 
-**Angka** retensi sengaja tidak ada (mereka basi; tempat yang bergerbang adalah
-deskriptor, dan periode hukumnya adalah OQ-L1). Tiap baris mendapat kelas
-retensi; deskriptor memegang nilai sebenarnya.
+Batas minimum hukum per kelas mengikuti pembacaan proyek atas hukum, dan itu bukan nasihat
+hukum ([`legal-basis-and-retention.id.md`](../legal-basis-and-retention.id.md), bagian 4).
+Nilai yang bergerbang adalah deskriptor tiap tabel; ia tidak boleh di bawah minimumnya.
 
-| Data                                   | Klasifikasi      | Kelas retensi                                     | Ungkap / masking                                    |
-| -------------------------------------- | ---------------- | ------------------------------------------------- | --------------------------------------------------- |
-| Katalog, versi harga                   | internal         | catatan bisnis                                    | tidak ada                                           |
-| Nama, alamat, kontak profil penagihan  | pribadi          | selama hubungan, lalu kelas minimum hukum         | termasking di daftar; entri registri subject-data   |
-| **NPWP**                               | **sensitif**     | seperti profil                                    | terenkripsi, keyed hash, termasking, ungkap diaudit |
-| Invoice, baris, credit note            | catatan keuangan | **kelas pencatatan hukum (OQ-L1)**                | tidak ada; immutable                                |
-| Attempt, alokasi, settlement           | catatan keuangan | kelas pencatatan hukum                            | hanya referensi provider                            |
-| Inbox event provider (hash, id, vonis) | operasional      | kelas operasional pendek; body dibuang lebih awal | tanpa body mentah di API mana pun                   |
-| Baris outbox                           | operasional      | kelas operasional pendek setelah selesai          | tidak ada                                           |
-| Item rekonsiliasi dan riwayat          | catatan keuangan | kelas pencatatan hukum                            | termasking                                          |
-| Kredensial merchant                    | **rahasia**      | sampai dirotasi atau dihapus, lalu crypto-erase   | hanya-tulis, tidak pernah dikembalikan              |
-| Token pay link                         | keamanan         | sampai kedaluwarsa ditambah masa tenggang pendek  | hanya hash                                          |
+- **Catatan keuangan:** 10 tahun sejak akhir tahun buku. Deskriptor dalam hari butuh
+  sekurangnya 4.018 hari untuk itu.
+- **Data pelanggan, pesanan, dan keluhan:** sekurangnya 5 tahun bila penerapannya
+  penyelenggara perdagangan elektronik (PP 80/2019 Pasal 25(1)).
+- **Identitas yang tercetak di invoice** tetap bersama invoice-nya. Field profil yang tidak
+  pernah tercetak boleh hilang saat hubungannya berakhir, kecuali 5 tahun di atas berlaku.
+
+| Data                                   | Klasifikasi      | Kelas retensi                                                                           | Ungkap / masking                                    |
+| -------------------------------------- | ---------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| Katalog, versi harga                   | internal         | catatan bisnis                                                                          | tidak ada                                           |
+| Nama, alamat, kontak profil penagihan  | pribadi          | selama hubungan; lalu 5 tahun atau tidak sama sekali, lihat di atas                     | termasking di daftar; entri registri subject-data   |
+| **NPWP**                               | **sensitif**     | seperti profil                                                                          | terenkripsi, keyed hash, termasking, ungkap diaudit |
+| Invoice, baris, credit note            | catatan keuangan | **catatan keuangan, 10 tahun**                                                          | tidak ada; immutable                                |
+| Attempt, alokasi, settlement           | catatan keuangan | catatan keuangan, 10 tahun                                                              | hanya referensi provider                            |
+| Inbox event provider (hash, id, vonis) | operasional      | pendek; pesan yang membuktikan pembayaran dihitung sebagai catatan keuangan (inferensi) | tanpa body mentah di API mana pun                   |
+| Baris outbox                           | operasional      | kelas operasional pendek setelah selesai                                                | tidak ada                                           |
+| Item rekonsiliasi dan riwayat          | catatan keuangan | catatan keuangan, 10 tahun                                                              | termasking                                          |
+| Kredensial merchant                    | **rahasia**      | sampai dirotasi atau dihapus, lalu crypto-erase                                         | hanya-tulis, tidak pernah dikembalikan              |
+| Token pay link                         | keamanan         | sampai kedaluwarsa ditambah masa tenggang pendek                                        | hanya hash                                          |
 
 Legal hold: sumber daya di bawah legal hold ditolak oleh purge manual (repo sudah
 menolaknya untuk endpoint purge retensi). Registri subject-data mendapat entri

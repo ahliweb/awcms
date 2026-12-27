@@ -42,7 +42,7 @@ open question, not as a decision.
 | [03-erd-data-dictionary.md](03-erd-data-dictionary.md) | 5, 6, 7   | Tables, classification, RLS, immutability, idempotency keys, outbox, state machines, permission and ABAC matrix, retention descriptors.      |
 | [04-api-and-events.md](04-api-and-events.md)           | 8         | Endpoint inventory, headers, error codes, the webhook receiver, AsyncAPI event list. A **sketch as documentation**, not `openapi/`.          |
 | [05-threat-model.md](05-threat-model.md)               | 3         | Assets, trust boundaries, threats with controls and the test that must go red, secrets, SSRF, replay, amount tampering.                      |
-| [06-dpia-draft.md](06-dpia-draft.md)                   | 3         | Draft privacy impact assessment following the per-feature template; what only the operator and counsel can answer.                           |
+| [06-dpia-draft.md](06-dpia-draft.md)                   | 3         | Draft privacy impact assessment following the per-feature template; the legal answers and what the operator still does.                      |
 
 Related, not duplicated: the decision and rejected options are in ADR-0190; the
 failure vocabulary is [`../provider-outcome-contract.md`](../provider-outcome-contract.md);
@@ -74,7 +74,9 @@ wrote this pack both received HTTP 403 from the Duitku documentation hosts, so
 
 Every vendor or legal fact this pack could not verify from the repo or from the
 official public documentation is listed here once and referenced by ID from the
-other files. **None is assumed true.** DOKU pages were re-read on 2026-12-16
+other files. **None is assumed true.** The legal rows (OQ-L1 to OQ-L3,
+OQ-BP1) follow the project's reading of the law, which is not legal advice; articles and
+quotes are in [`legal-basis-and-retention.md`](../legal-basis-and-retention.md). DOKU pages were re-read on 2026-12-16
 where noted; the Duitku pages could not be read.
 
 ### DOKU
@@ -107,15 +109,16 @@ from the pages named in the issue (`docs.duitku.com/pop/id/`,
 
 ### Platform design and legal
 
-| ID    | Question                                                                                                                                                                    | Needs                |
-| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
-| OQ-P1 | Payer identity: public **pay link** with an unguessable token (file 02) versus an authenticated portal in `awcms-astro` only. Recommendation: pay link for the first slice. | Owner, UX validation |
-| OQ-P2 | Where the "remaining amount" check lives: the payments allocation row lock on the payable, then billing derives `paid` under the invoice row lock (file 03 section 6).      | Cross-spec review    |
-| OQ-P3 | Whether the existing `SecretStorePort` is extended or a sibling store is added for merchant credentials (ADR-0190 section 3 already marks this "to verify").                | Security review      |
-| OQ-P4 | Rate-limit numbers for the webhook and the pay-link endpoints (design values in file 04 are starting points, not measured).                                                 | Capacity baseline    |
-| OQ-L1 | Retention periods for invoices and payment records under Indonesian tax and commercial record-keeping law; retention classes in file 03 carry **no numbers**.               | Counsel / owner      |
-| OQ-L2 | Legal basis, controller or processor roles of tenant, operator and DOKU, cross-border transfer, DPO (file 06 section 6).                                                    | Operator and counsel |
-| OQ-L3 | PCI DSS scope class (ADR-0190 section 5 states SAQ A class as an **assumption**).                                                                                           | Acquirer, compliance |
+| ID     | Question                                                                                                                                                                                                                              | Needs                                            |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| OQ-P1  | Payer identity: public **pay link** with an unguessable token (file 02) versus an authenticated portal in `awcms-astro` only. Recommendation: pay link for the first slice.                                                           | Owner, UX validation                             |
+| OQ-P2  | Where the "remaining amount" check lives: the payments allocation row lock on the payable, then billing derives `paid` under the invoice row lock (file 03 section 6).                                                                | Cross-spec review                                |
+| OQ-P3  | Whether the existing `SecretStorePort` is extended or a sibling store is added for merchant credentials (ADR-0190 section 3 already marks this "to verify").                                                                          | Security review                                  |
+| OQ-P4  | Rate-limit numbers for the webhook and the pay-link endpoints (design values in file 04 are starting points, not measured).                                                                                                           | Capacity baseline                                |
+| OQ-L1  | Retention. **Answered:** financial rows 10 years from the end of the financial year. Customer, order and complaint data at least 5 years when the deployment is an electronic commerce operator (PP 80/2019 Pasal 25(1)).             | None                                             |
+| OQ-L2  | Basis and roles. **Answered:** contract and legal duty, no consent for an invoice, a receipt or a reminder. The tenant is the controller; the operator is its processor (file 06 section 6). **Open:** the role and location of DOKU. | Operator: the DOKU contract; name of the officer |
+| OQ-L3  | PCI DSS scope class (ADR-0190 section 5 states SAQ A class as an **assumption**).                                                                                                                                                     | Acquirer, compliance                             |
+| OQ-BP1 | Confirm that money goes from the customer to the merchant account of the tenant and **never through the operator**. Running payments needs a license (PP 80/2019 Pasal 60(4)); the rules of Bank Indonesia were not read.             | Owner                                            |
 
 ## What is NOT done and must not be claimed
 

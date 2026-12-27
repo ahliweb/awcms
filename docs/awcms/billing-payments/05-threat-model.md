@@ -133,7 +133,9 @@ the sandbox round (a human step) confirms it.
 - The pay link is a bearer token: anyone holding it can start an attempt for
   that invoice (not read more, not mark anything paid). Accepted only if UX
   validation confirms it (OQ-P1).
-- PCI scope class is an assumption (OQ-L3).
+- PCI scope class is an assumption (OQ-L3): only the acquirer can confirm it.
+- That no money passes through the operator is a design rule that the owner still confirms
+  (OQ-BP1).
 - A tenant admin with `payments.accounts.manage` can point their account at
   their own merchant; that is intended (the merchant is the tenant's) and the
   money flows to them, not to the operator.
