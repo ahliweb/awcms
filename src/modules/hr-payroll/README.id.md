@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:0f7f917511a0f2bceb67f9be9d868242269fc1e6afdb9c1d4375031fcb9a27c9 -->
+<!-- i18n-source-hash: sha256:3e6b211b66665c6b3e8160647bdd4aafab6e0ed6ecb122644944bd37dc4406fb -->
 
 # `hr_payroll`
 
@@ -12,7 +12,7 @@ dan 11; berkas ini adalah peta kodenya.
 ## Modul ini dimatikan
 
 Setiap route menjawab `403 PAYROLL_DPIA_ADDENDUM_REQUIRED` sampai deployment mencatat
-adendum DPIA yang disetujui (Issue #1449,
+bahwa pengendali mengadopsi DPIA beserta adendumnya (Issue #1449,
 `src/modules/_shared/payroll-dpia-addendum-gate.ts`). **Jangan memasukkan data gaji nyata
 sebelum itu.** Modul ini tidak mendeklarasikan job maupun konsumen event, jadi tidak ada
 yang berjalan di belakang saklar; sebuah uji menjaganya tetap begitu.

@@ -9,8 +9,9 @@ this file is the map of the code.
 
 ## It is switched off
 
-Every route answers `403 PAYROLL_DPIA_ADDENDUM_REQUIRED` until the deployment records an
-approved DPIA addendum (Issue #1449, `src/modules/_shared/payroll-dpia-addendum-gate.ts`).
+Every route answers `403 PAYROLL_DPIA_ADDENDUM_REQUIRED` until the deployment records
+that the controller adopted the DPIA and its addendum (Issue #1449,
+`src/modules/_shared/payroll-dpia-addendum-gate.ts`).
 **Do not enter real pay data before that.** The module declares no job and no event
 consumer, so nothing runs behind the switch; a test keeps it that way.
 

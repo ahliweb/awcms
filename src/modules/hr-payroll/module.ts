@@ -9,8 +9,8 @@
  * ## It is switched off
  *
  * Every permission of this module is refused at the authorization chokepoint
- * until the deployment records an approved DPIA addendum (Issue #1449,
- * `_shared/payroll-dpia-addendum-gate.ts`). A tenant without a row in
+ * until the deployment records that the DPIA and its addendum were adopted
+ * (Issue #1449, `_shared/payroll-dpia-addendum-gate.ts`). A tenant without a row in
  * `awcms_tenant_modules` counts as enabled, so the module state alone is not that
  * switch. The module therefore declares no job and publishes and consumes no
  * event: those would run without passing the chokepoint
