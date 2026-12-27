@@ -10,7 +10,9 @@
 -- `awcms_worker` may INSERT ten named columns (sql/302) and this is not one of
 -- them, on purpose. Its UPDATE columns (sql/415) do not change either.
 --
--- Rollback: a release without this column ignores it. Drop the column to undo.
+-- Rollback: roll the code back first. A release from before this file ignores the
+-- column; the release that came with it reads and writes it, so the column may be
+-- dropped only after no such process runs.
 
 ALTER TABLE awcms_email_messages
   ADD COLUMN locale text

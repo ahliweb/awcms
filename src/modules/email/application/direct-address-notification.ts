@@ -59,7 +59,10 @@ import {
   requireEmailRecipientRing
 } from "../domain/email-recipient-hash";
 import { purposeForEmailCategory } from "../domain/email-sender";
-import { renderEmailTemplate } from "../domain/email-template-render";
+import {
+  renderEmailTemplate,
+  resolveTemplateLocale
+} from "../domain/email-template-render";
 import { fetchActiveEmailTemplateByKey } from "./email-template-directory";
 import { fetchSuppressedRecipientHashes } from "./suppression-directory";
 import {
@@ -119,10 +122,14 @@ export async function enqueueDirectAddressEmail(
     return { enqueued: false };
   }
 
-  const mailLocale =
+  // The language the template can give, so that a template that gets another
+  // language while the mail waits does not change the language of its body.
+  const mailLocale = resolveTemplateLocale(
+    template,
     locale === undefined
       ? await fetchTenantMailLocale(tx, tenantId)
-      : toMailLocale(locale);
+      : toMailLocale(locale)
+  );
   const rendered = renderEmailTemplate(
     template,
     variables,

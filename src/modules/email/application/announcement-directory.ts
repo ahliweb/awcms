@@ -20,7 +20,10 @@ import {
   requireEmailRecipientRing
 } from "../domain/email-recipient-hash";
 import { buildSyntheticSampleVariables } from "../domain/email-template-preview";
-import { renderEmailTemplate } from "../domain/email-template-render";
+import {
+  renderEmailTemplate,
+  resolveTemplateLocale
+} from "../domain/email-template-render";
 import { fetchActiveEmailTemplateByKey } from "./email-template-directory";
 import { fetchSuppressedRecipientHashes } from "./suppression-directory";
 import type { AnnouncementTarget } from "../domain/announcement-validation";
@@ -336,10 +339,14 @@ export async function enqueueAnnouncement(
     target,
     purpose
   );
-  const mailLocale =
+  // The language the template can give, so that a template that gets another
+  // language while the mail waits does not change the language of its body.
+  const mailLocale = resolveTemplateLocale(
+    template,
     locale === undefined
       ? await fetchTenantMailLocale(tx, tenantId)
-      : toMailLocale(locale);
+      : toMailLocale(locale)
+  );
   const priority = target.type === "tenant" ? "normal" : "high";
 
   // Rendering is pure and in-process (`renderEmailTemplate`), so every row is

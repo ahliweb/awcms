@@ -15,11 +15,14 @@ const FALLBACK_MAIL_LOCALE = "en";
 
 /**
  * The template language for a requested or stored locale. Templates are keyed by
- * a two-letter code, so the region of a tag such as `id-ID` is dropped. Anything
- * that is not a language tag becomes the fallback the renderer would use.
+ * a two-letter lower-case code, so `ID`, `id_ID` and `id-ID` are all `id`.
+ * Anything that is not a language tag becomes the fallback the renderer would use.
  */
 export function toMailLocale(value: string): string {
-  return /^([a-z]{2})(?:-|$)/.exec(value)?.[1] ?? FALLBACK_MAIL_LOCALE;
+  return (
+    /^([a-z]{2})(?:[-_]|$)/.exec(value.trim().toLowerCase())?.[1] ??
+    FALLBACK_MAIL_LOCALE
+  );
 }
 
 export async function fetchTenantMailLocale(

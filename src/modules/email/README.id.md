@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:dd62441b739787cb55e764f1b85ccff10410c8b6c1b5c81f160a8268a6f93132 -->
+<!-- i18n-source-hash: sha256:cfbd1e1913c4f062ec1b2b2b9f84a156db40ea8a69b8212479b6453d48b7e518 -->
 
 # Email
 
@@ -143,8 +143,15 @@ sebagai `WORKER_COLUMN_GRANTS`).
   sebelum migrasi, memakai bahasa default tenant
   (`application/tenant-mail-locale.ts`). Endpoint pengumuman dan konfirmasi
   newsletter memakai `locale` dari permintaan, atau bahasa default tenant bila
-  tidak ada; pratinjau pengumuman mengikuti aturan yang sama. Bahasa yang tidak
-  dimiliki template ditulis dalam bahasa Inggris.
+  tidak ada; pratinjau pengumuman mengikuti aturan yang sama. Seluruh surel
+  memakai satu bahasa: bahasa yang diminta hanya bila subjek dan setiap isi yang
+  ditulis memilikinya, selain itu bahasa Inggris. Baris antrean menyimpan hasil
+  itu, dan pratinjau template menampilkannya.
+- Batas yang diketahui: `awcms_worker` tidak boleh menulis kolom bahasa, jadi
+  surel yang diantrekan worker tidak punya nilainya. Judulnya memakai bahasa
+  default tenant saat itu, dan isinya bahasa default saat dikirim. Keduanya
+  berbeda hanya bila tenant mengganti bahasa default-nya, atau seseorang menambah
+  atau menghapus bahasa template, selama surel menunggu.
 - Validasi (`domain/email-template-validation.ts`) menegakkan format
   `templateKey` + kategori yang dikenal, adanya entri `en` pada setiap teks
   terlokalisasi, kode locale 2 huruf, dan menolak `htmlBodyTemplate` yang memuat
