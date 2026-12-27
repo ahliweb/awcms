@@ -17,6 +17,15 @@ through role administration (`POST /api/v1/roles/{id}/permissions`; the
 `owner` system role cannot be edited) and assign that role to the operator.
 The permission backfill job does not grant platform permissions.
 
+- Put `restore` in the same role, and `disable` if the operator suspends tenants.
+  Restoring an ended tenant needs both `restore` and `retire`, and the first two
+  were also granted to the setup tenant's `owner` only.
+- Nobody can assign a role to themselves, so a second person is needed. An owner
+  who also wants to hold the role gets it from that second person.
+- With `IDENTITY_ACCESS_GRANTER_BOUND_MODE=enforce`, the first grant to the role
+  and the first assignment have to come from an owner whose `owner` role covers
+  the whole tenant.
+
 ## What the action does
 
 - The tenant becomes `inactive`: every session and machine credential of it is

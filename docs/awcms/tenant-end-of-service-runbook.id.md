@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](tenant-end-of-service-runbook.md)
 
-<!-- i18n-source-hash: sha256:7f5c7a2184952fb35a46f46b9487bb40df95ceff1aee7e97b3e71ee18408c8cd -->
+<!-- i18n-source-hash: sha256:40342a7303f030959e36f6ed68d0e893b369b9cc8e235f9d1b099c68d86ef20b -->
 
 # Mengakhiri layanan sebuah tenant (runbook)
 
@@ -17,6 +17,15 @@ platform Anda tenant lain, berikan di sana ke peran buatan sendiri lewat
 administrasi peran (`POST /api/v1/roles/{id}/permissions`; peran sistem `owner`
 tidak bisa diubah), lalu tetapkan peran itu ke operator. Job backfill izin tidak
 memberikan izin platform.
+
+- Masukkan juga `restore` ke peran itu, dan `disable` bila operatornya menangguhkan
+  tenant. Memulihkan tenant yang layanannya sudah berakhir butuh `restore` dan
+  `retire`, dan dua izin pertama juga hanya diberikan ke `owner` tenant setup.
+- Tidak ada yang bisa menetapkan peran untuk dirinya sendiri, jadi perlu orang
+  kedua. Owner yang juga ingin memegang peran itu mendapatkannya dari orang kedua.
+- Dengan `IDENTITY_ACCESS_GRANTER_BOUND_MODE=enforce`, izin pertama ke peran itu
+  dan penetapan pertamanya harus dilakukan owner yang peran `owner`-nya berlaku
+  untuk seluruh tenant.
 
 ## Yang dilakukan aksi ini
 
