@@ -819,7 +819,8 @@ suite("notices about the automatic erasure of a profile (#2405)", () => {
       expect(recorded).toBe("queued");
       expect(await sweep()).toMatchObject({
         profilesAnonymized: 1,
-        noticesAfter: { queued: 1 },
+        // This run queued no mail.
+        noticesAfter: { already_queued: 1 },
         failedTenants: []
       });
       expect(await isErased(due)).toBe(true);
@@ -1208,6 +1209,10 @@ suite("notices about the automatic erasure of a profile (#2405)", () => {
           null
         ],
         [
+          "ALTER POLICY awcms_email_messages_erasure_notifier_read_floor ON awcms_email_messages USING (true)",
+          null
+        ],
+        [
           "ALTER TABLE awcms_email_messages DISABLE TRIGGER awcms_email_messages_erasure_notice_guard",
           "ALTER TABLE awcms_email_messages ENABLE TRIGGER awcms_email_messages_erasure_notice_guard"
         ],
@@ -1307,8 +1312,12 @@ suite("notices about the automatic erasure of a profile (#2405)", () => {
         to_address: "leaves@example.test"
       });
 
-      await sweep();
-      expect((await notify()).mailsCleared).toBe(1);
+      // The sweep does it itself: the other job may be switched off.
+      expect(await sweep()).toMatchObject({
+        profilesAnonymized: 1,
+        mailsCleared: 1,
+        mailsCancelled: 0
+      });
       expect(await stored(BEFORE)).toMatchObject({
         ...cleared,
         to_address_hash: hash,
@@ -1330,6 +1339,277 @@ suite("notices about the automatic erasure of a profile (#2405)", () => {
       expect((await notify()).mailsCleared).toBe(0);
     });
 
+    test("the sweep alone removes the address from the second mail as well", async () => {
+      if (!workerReady()) return;
+
+      await erased("alone@example.test");
+      await deliver(T1);
+      await sweep();
+      await deliver(T1);
+
+      expect(await sweep()).toMatchObject({
+        profilesAnonymized: 0,
+        mailsCleared: 1
+      });
+      expect(await stored(AFTER)).toMatchObject({ ...cleared, status: "sent" });
+    });
+
+    /** Puts the only mail of a category into a state of the dispatcher. */
+    async function waiting(
+      category: string,
+      status: string,
+      leaseMinutes: number | null
+    ): Promise<void> {
+      await getAdminSql()`
+        UPDATE awcms_email_messages
+        SET status = ${status},
+            next_attempt_at = now() + make_interval(mins => ${leaseMinutes}::int)
+        WHERE category = ${category}
+      `;
+    }
+
+    test.each([
+      ["queued", null],
+      ["queued", 30],
+      ["retry_wait", 30],
+      ["sending", -1]
+    ] as const)(
+      "a notice before that still waits (%s, %p minutes) is cancelled and cleared with the erasure, and never sent",
+      async (status, lease) => {
+        if (!workerReady()) return;
+
+        await erased("waits@example.test");
+        const { to_address_hash: hash } = await stored(BEFORE);
+        await waiting(BEFORE, status, lease);
+
+        expect(await sweep()).toMatchObject({
+          profilesAnonymized: 1,
+          mailsCancelled: 1,
+          mailsCleared: 1
+        });
+        expect(await stored(BEFORE)).toMatchObject({
+          ...cleared,
+          to_address_hash: hash,
+          status: "cancelled"
+        });
+        expect((await deliver(T1)).map((mail) => mail.subject)).toEqual([
+          "Example One: we erased your data"
+        ]);
+      }
+    );
+
+    test("a notice before in the hands of a dispatcher is left to it, and taken when the lease is over", async () => {
+      if (!workerReady()) return;
+
+      await erased("leased@example.test");
+      await waiting(BEFORE, "sending", 2);
+
+      expect(await sweep()).toMatchObject({
+        profilesAnonymized: 1,
+        mailsCancelled: 0,
+        mailsCleared: 0
+      });
+      expect(await stored(BEFORE)).toMatchObject({
+        status: "sending",
+        to_address: "leased@example.test"
+      });
+
+      await waiting(BEFORE, "sending", -1);
+      expect(await notify()).toMatchObject({
+        mailsCancelled: 1,
+        mailsCleared: 1
+      });
+    });
+
+    test("a dispatcher that takes the notice before at the same moment keeps it", async () => {
+      if (!workerReady()) return;
+
+      await erased("claimed@example.test");
+      let running: ReturnType<typeof sweep> | undefined;
+
+      await getAdminSql().begin(async (tx) => {
+        await tx`
+          UPDATE awcms_email_messages
+          SET status = 'sending', next_attempt_at = now() + interval '2 minutes'
+          WHERE category = ${BEFORE}
+        `;
+        running = sweep();
+        await Bun.sleep(1500);
+      });
+
+      expect(await running!).toMatchObject({
+        profilesAnonymized: 1,
+        mailsCancelled: 0
+      });
+      expect(await stored(BEFORE)).toMatchObject({
+        status: "sending",
+        to_address: "claimed@example.test"
+      });
+    });
+
+    test("a notice after that still waits 7 days after the erasure is cancelled and cleared, not earlier", async () => {
+      if (!workerReady()) return;
+
+      await erased("stuck@example.test");
+      await deliver(T1);
+      await sweep();
+      await waiting(AFTER, "retry_wait", 30);
+      const erasedDaysAgo = (days: number) => getAdminSql()`
+        UPDATE awcms_data_lifecycle_erasure_notices
+        SET after_recorded_at = now() - make_interval(hours => ${days * DAY}::int)
+      `;
+
+      await erasedDaysAgo(6.5);
+      expect(await notify(MAIL_OFF)).toMatchObject({
+        mailsCancelled: 0,
+        mailsCleared: 0
+      });
+
+      await erasedDaysAgo(7);
+      expect(await notify(MAIL_OFF)).toMatchObject({
+        mailsCancelled: 1,
+        mailsCleared: 1
+      });
+      expect(await stored(AFTER)).toMatchObject({
+        ...cleared,
+        status: "cancelled"
+      });
+    });
+
+    test("under a legal hold on the mail the notice before is cancelled too, and keeps its text until the hold ends", async () => {
+      if (!workerReady()) return;
+
+      await erased("heldwaits@example.test");
+      const holdId = await hold(T1, "email.messages");
+
+      expect(await sweep()).toMatchObject({
+        profilesAnonymized: 1,
+        mailsCancelled: 1,
+        mailsCleared: 0
+      });
+      expect(await stored(BEFORE)).toMatchObject({
+        status: "cancelled",
+        to_address: "heldwaits@example.test"
+      });
+
+      await release(holdId);
+      expect(await notify()).toMatchObject({
+        mailsCancelled: 0,
+        mailsCleared: 1
+      });
+    });
+
+    test("the waiting notice of somebody who is not erased stays", async () => {
+      if (!workerReady()) return;
+
+      const due = await profile(T1, "not yet", 84 * DAY);
+      await address(T1, due, "notyet@example.test");
+
+      expect(await notify()).toMatchObject({ mailsCancelled: 0 });
+      expect(await notify()).toMatchObject({ mailsCancelled: 0 });
+      expect(await stored(BEFORE)).toMatchObject({ status: "queued" });
+    });
+
+    test("with a page smaller than the backlog, the mails of the erasure itself are cancelled first", async () => {
+      if (!workerReady()) return;
+
+      for (const label of ["one", "two"]) {
+        const due = await profile(T1, label, 91 * DAY);
+        await address(T1, due, `${label}@example.test`);
+      }
+      await notify();
+      const ids = (await getAdminSql()`
+        SELECT profile_id FROM awcms_data_lifecycle_erasure_notices
+      `) as { profile_id: string }[];
+      for (const { profile_id } of ids) await toldHoursAgo(profile_id, 80);
+
+      // One pass erases one person, and cancels that person's mail.
+      await sweep(MAIL_ON, { batchLimit: 1, maxPasses: 1 });
+      const rows = (await getAdminSql()`
+        SELECT p.display_name = '[erased]' AS erased, m.status
+        FROM awcms_data_lifecycle_erasure_notices n
+        JOIN awcms_profiles p ON p.id = n.profile_id
+        JOIN awcms_email_messages m ON m.id = n.before_message_id
+      `) as { erased: boolean; status: string }[];
+
+      expect(rows.filter((row) => row.erased)).toEqual([
+        { erased: true, status: "cancelled" }
+      ]);
+      expect(rows.filter((row) => !row.erased)).toEqual([
+        { erased: false, status: "queued" }
+      ]);
+
+      expect(await sweep(MAIL_ON, { batchLimit: 1 })).toMatchObject({
+        mailsCancelled: 1
+      });
+    });
+
+    test("the owner role can only cancel, only for an erased person, never under a live lease", async () => {
+      if (!workerReady()) return;
+
+      const attempt = async (statement: string): Promise<string | number> => {
+        try {
+          return await getAdminSql().begin(async (tx) => {
+            await tx`SELECT set_config('app.current_tenant_id', ${T1}, true)`;
+            await tx.unsafe("SET LOCAL ROLE awcms_erasure_notifier");
+            const done = await tx.unsafe(statement);
+            await tx.unsafe("RESET ROLE");
+
+            return done.count as number;
+          });
+        } catch (error) {
+          return String((error as { errno?: string }).errno);
+        }
+      };
+      const set = (values: string) =>
+        `UPDATE awcms_email_messages SET ${values}
+         WHERE category = '${BEFORE}' AND tenant_id = '${T1}'`;
+      const text = `to_address = '[erased]', to_address_masked = '[erased]', variables = '{}'::jsonb`;
+
+      await erased("floor@example.test");
+      // Not erased yet.
+      expect(await attempt(set("status = 'cancelled'"))).toBe(0);
+
+      await hold(T1, "email.messages");
+      await getAdminSql()`
+        UPDATE awcms_profiles SET display_name = '[erased]', legal_name = '[erased]'
+        WHERE tenant_id = ${T1} AND deleted_at IS NOT NULL
+      `;
+      expect(await attempt(set("status = 'sent'"))).toBe("42501");
+      expect(await attempt(set(`status = 'sent', ${text}`))).toBe("42501");
+      expect(await attempt(set(text))).toBe("42501");
+      // The hold protects the text, also in one step with the cancelling.
+      expect(await attempt(set(`status = 'cancelled', ${text}`))).toBe("42501");
+
+      await waiting(BEFORE, "sending", 2);
+      expect(await attempt(set("status = 'cancelled'"))).toBe(0);
+
+      await getAdminSql()`
+        INSERT INTO awcms_email_messages
+          (tenant_id, category, template_key, to_address, to_address_hash,
+           to_address_masked, subject, purpose)
+        VALUES (${T1}, 'auth.password_reset', 'auth.password_reset',
+                'floor@example.test', 'h', 'f***', 'Reset', 'security')
+      `;
+      expect(
+        await attempt(
+          `UPDATE awcms_email_messages SET status = 'cancelled'
+           WHERE category = 'auth.password_reset'`
+        )
+      ).toBe(0);
+
+      await waiting(BEFORE, "sent", null);
+      await getAdminSql()`
+        UPDATE awcms_data_lifecycle_legal_holds
+        SET status = 'released', released_at = now(), release_reason = 'over',
+            released_by = requested_by
+      `;
+      // A mail that was sent stays "sent" on record.
+      expect(await attempt(set("status = 'cancelled'"))).toBe("42501");
+      expect(await attempt(set(`status = 'cancelled', ${text}`))).toBe("42501");
+      expect(await attempt(set(text))).toBe(1);
+    });
+
     test("mail of other people and other mail of the same address stay", async () => {
       if (!workerReady()) return;
 
@@ -1346,9 +1626,8 @@ suite("notices about the automatic erasure of a profile (#2405)", () => {
                 'security', 'sent')
       `;
       await deliver(T1);
-      await sweep();
 
-      expect((await notify()).mailsCleared).toBe(1);
+      expect(await sweep()).toMatchObject({ mailsCleared: 1 });
       expect(
         (await mails()).filter(
           (mail) => mail.to_address === "shared@example.test"
@@ -1364,10 +1643,11 @@ suite("notices about the automatic erasure of a profile (#2405)", () => {
         await erased("held@example.test");
         await deliver(T1);
         await sweep();
+        await deliver(T1);
         const holdId = await hold(T1, descriptorKey);
 
         expect((await notify()).mailsCleared).toBe(0);
-        expect(await stored(BEFORE)).toMatchObject({
+        expect(await stored(AFTER)).toMatchObject({
           to_address: "held@example.test"
         });
 
@@ -1380,10 +1660,11 @@ suite("notices about the automatic erasure of a profile (#2405)", () => {
       if (!workerReady()) return;
 
       await erased("audited@example.test");
-      await deliver(T1);
       await sweep();
+      await deliver(T1);
       await notify(MAIL_ON, { dryRun: true });
-      expect(await stored(BEFORE)).toMatchObject({
+      await sweep(MAIL_ON, { dryRun: true });
+      expect(await stored(AFTER)).toMatchObject({
         to_address: "audited@example.test"
       });
       expect(
@@ -1400,10 +1681,13 @@ suite("notices about the automatic erasure of a profile (#2405)", () => {
       await notify();
       const audit = (await getAdminSql()`
         SELECT attributes FROM awcms_audit_events
-        WHERE action = 'erasure_notice_mail.cleared'
+        WHERE action = 'erasure_notice_mail.cleared' ORDER BY created_at
       `) as { attributes: unknown }[];
 
-      expect(audit.map((row) => row.attributes)).toEqual([{ messages: 1 }]);
+      expect(audit.map((row) => row.attributes)).toEqual([
+        { cancelled: 1, cleared: 1 },
+        { cancelled: 0, cleared: 1 }
+      ]);
     });
   });
 
@@ -1530,7 +1814,8 @@ suite("notices about the automatic erasure of a profile (#2405)", () => {
     expect(await readErasureNoticeState(getAdminSql())).toEqual({
       overdue: 1,
       tenantsWithoutContact: 1,
-      mailsNotCleared: 0
+      mailsNotCleared: 0,
+      mailsWaiting: 0
     });
 
     if (!workerReady()) return;
@@ -1538,8 +1823,8 @@ suite("notices about the automatic erasure of a profile (#2405)", () => {
     await address(T1, overdue, "stayed@example.test");
     await notify();
     await toldHoursAgo(overdue, 80);
-    await deliver(T1);
     await sweep();
+    await deliver(T1);
     await getAdminSql()`
       UPDATE awcms_email_messages SET sent_at = now() - interval '8 days'
       WHERE status = 'sent'
@@ -1558,7 +1843,23 @@ suite("notices about the automatic erasure of a profile (#2405)", () => {
     expect(await readErasureNoticeState(getAdminSql())).toEqual({
       overdue: 0,
       tenantsWithoutContact: 0,
-      mailsNotCleared: 1
+      mailsNotCleared: 1,
+      mailsWaiting: 0
     });
+
+    // Not sent for more than 7 days after the erasure.
+    await getAdminSql()`
+      UPDATE awcms_email_messages SET status = 'retry_wait', sent_at = NULL
+      WHERE status = 'sent'
+    `;
+    expect(await readErasureNoticeState(getAdminSql())).toMatchObject({
+      mailsNotCleared: 0,
+      mailsWaiting: 1
+    });
+    await getAdminSql()`
+      UPDATE awcms_data_lifecycle_erasure_notices
+      SET after_recorded_at = now() - interval '6 days'
+    `;
+    expect((await readErasureNoticeState(getAdminSql())).mailsWaiting).toBe(0);
   });
 });
