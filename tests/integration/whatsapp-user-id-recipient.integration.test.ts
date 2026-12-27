@@ -456,7 +456,39 @@ suite("messages to a business-scoped user id (#2347)", () => {
       ).toEqual({ status: "refused", reason: "RECIPIENT_NOT_SUPPORTED" });
       expect(
         await reply({ templateKey: "ituser.offer", variables: {} })
-      ).toEqual({ status: "refused", reason: "CONSENT_REQUIRED" });
+      ).toEqual({ status: "refused", reason: "RECIPIENT_NOT_SUPPORTED" });
+    });
+
+    test("anybody, while the deployment has not switched it on", async () => {
+      const off = {
+        ...ENV,
+        WHATSAPP_USER_ID_RECIPIENTS_ENABLED: undefined
+      } as unknown as NodeJS.ProcessEnv;
+
+      await writesFirst();
+      expect(await reply({}, { env: off })).toEqual({
+        status: "refused",
+        reason: "RECIPIENT_NOT_SUPPORTED"
+      });
+      expect(await countRows("awcms_whatsapp_messages")).toBe(0);
+
+      // A number does not depend on the switch.
+      await recordApproval(TENANT_A, world.a1.wabaId, {
+        name: "it2347_notice",
+        category: "UTILITY"
+      });
+      expect(
+        (
+          await reply(
+            {
+              templateKey: "ituser.notice",
+              variables: { number: "17" },
+              recipient: { kind: "address", phone: PHONE }
+            },
+            { env: off }
+          )
+        ).status
+      ).toBe("queued");
     });
 
     test("an id in another form is refused, not guessed", async () => {

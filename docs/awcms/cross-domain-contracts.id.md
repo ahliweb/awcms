@@ -513,8 +513,9 @@ kegagalan baru `authentication_code_invalid`.
 **Versi 1.7.0 (Issue #2347) bersifat aditif.** Penerima
 `{ kind: "user_id", userId }` adalah orang yang disebut Meta hanya dengan
 business-scoped user id, yaitu id yang diterima penangan pesan masuk sebagai
-pengirimnya. Ia hanya berfungsi lewat nomor Meta milik tenant dan tidak pernah
-untuk kode sekali pakai; selain itu `RECIPIENT_NOT_SUPPORTED`. `eraseRecipient`
+pengirimnya. Ia hanya berfungsi lewat nomor Meta milik tenant,
+hanya untuk template `transactional`, dan hanya dengan
+`WHATSAPP_USER_ID_RECIPIENTS_ENABLED=true`; selain itu `RECIPIENT_NOT_SUPPORTED`. `eraseRecipient`
 menerima `userId` sebagai ganti `phone` (`invalid_user_id` bila bentuknya salah).
 Pesan kini dapat berakhir `failed` dengan kode kegagalan
 `recipient_not_supported`. `whatsapp_delivery` didaftarkan pada `1.7.0`.

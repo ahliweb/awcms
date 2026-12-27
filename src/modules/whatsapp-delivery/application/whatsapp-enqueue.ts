@@ -54,6 +54,7 @@ import { isValidWhatsappAttachment } from "../domain/whatsapp-attachment";
 import {
   isWhatsappAttachmentsEnabled,
   isWhatsappEnabled,
+  isWhatsappUserIdRecipientsEnabled,
   resolveWhatsappDefaultCountryCode,
   resolveWhatsappRatePerRecipientPerHour,
   resolveWhatsappRatePerTenantPerHour,
@@ -344,11 +345,14 @@ export async function enqueueWhatsappMessage(
     return { status: "refused", reason: "ATTACHMENT_NOT_SUPPORTED" };
   }
 
-  // Issue #2347: the id means nothing to another provider, and Meta sends no
-  // one-time code to it. No other sender is tried.
+  // Issue #2347: the id means nothing to another provider, Meta sends no
+  // one-time code to it, and no marketing opt-in can be recorded under it. No
+  // other sender is tried.
   if (
     recipient.kind === "user_id" &&
-    (!ownMetaNumber || template.purpose === "security")
+    (!isWhatsappUserIdRecipientsEnabled(env) ||
+      !ownMetaNumber ||
+      template.purpose !== "transactional")
   ) {
     return { status: "refused", reason: "RECIPIENT_NOT_SUPPORTED" };
   }

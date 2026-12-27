@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](whatsapp-meta-enable-runbook.md)
 
-<!-- i18n-source-hash: sha256:9d27a4fce788ec779d93041d2f2e134b3ef7b6b7421081620abbb68b4bba65ed -->
+<!-- i18n-source-hash: sha256:211c77dbd0a30975dde709e1fc8abdde171a87eee907dd61bf6b7a4d2708b0de -->
 
 # Pengirim WhatsApp Meta — runbook pengaktifan (Issue #1298)
 
@@ -38,8 +38,8 @@ Backfill persetujuan **sengaja tidak diotomatiskan**. Persetujuan adalah fakta M
 2. Jalankan `bun run whatsapp:meta:preflight` terhadap data produksi. Selesaikan setiap baris, atau kosongkan dengan sengaja baris yang disebutnya (batalkan) — jangan menyalakan dengan baris `security` yang diketahui akan gagal.
 3. Jalankan `bun run security:readiness` dengan environment produksi. Ia mem-pin grant kolom baru, trigger penjaga worker, dua trigger jam, dan hak app yang dipersempit; temuan di sana berarti migrasi tidak berlaku.
 4. Untuk tiap nomor Meta buat webhook subscription-nya (`POST /api/v1/channel-accounts/accounts/{id}/webhook-subscription`) dan atur callback URL di Meta (bagian 3).
-5. Bisnis yang memakai nama templatenya sendiri: catat dulu setiap persetujuan, lalu tetapkan namanya per WABA (`PUT /api/v1/whatsapp/meta-template-identities`). Sejak itu hanya nama itu yang berlaku di sana. Sebelum pelanggan masuk dengan kode, kirim satu kode ke nomor Anda sendiri.
-6. Deploy aplikasi web dan job bersamaan: keduanya memutuskan apakah kode sekali pakai boleh keluar (Issue #2254).
+5. Jalankan `bun run db:migrate` (`sql/1060`), lalu deploy aplikasi web dan job bersamaan: keduanya memutuskan apakah kode sekali pakai boleh keluar, dan dengan nama apa (Issue #2254).
+6. Bisnis yang memakai nama templatenya sendiri: lakukan ini hanya setelah job menjalankan versi ini, karena dispatcher yang lebih lama mengirim nama yang dinyatakan modul. Catat dulu setiap persetujuan, lalu tetapkan namanya per WABA (`PUT /api/v1/whatsapp/meta-template-identities`). Sejak itu hanya nama itu yang berlaku di sana. Sebelum pelanggan masuk dengan kode, kirim satu kode ke nomor Anda sendiri.
 7. Setel `WHATSAPP_ENABLED=true` untuk proses web dan job `whatsapp:dispatch`. Jalankan preflight sekali lagi (murah) dan awasi pass pertama.
 
 ## 3. Setelah dinyalakan

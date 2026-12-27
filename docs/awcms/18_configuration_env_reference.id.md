@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](18_configuration_env_reference.md)
 
-<!-- i18n-source-hash: sha256:81cb15f819f55c955146ca5dc47d2456f47b3c0b05d4653804b8e6e8086e086f -->
+<!-- i18n-source-hash: sha256:2b0bb922fc9c7dadbf38ced7643d559eac84f36abb5b24b3733edfc1760884c1 -->
 
 # Bagian 18 — Configuration dan Environment Reference
 
@@ -545,6 +545,15 @@ tinggi dan punya kewajiban retensi/audit jangka panjang.
 | `CRM_LEADS_ENCRYPTION_KEYS`    | –     | kosong  | Ya (secret) | Ring `keyId:base64` yang mengenkripsi setiap titik kontak lead (AES-256-GCM); kunci pertama menulis, semua membaca; tidak berbagi kunci dengan ring hash; khusus job `crm-leads:contacts:rekey` dan web |
 | `CRM_LEADS_HASH_KEYS`          | –     | kosong  | Ya (secret) | Ring `keyId:base64` yang mengunci hash titik kontak per tenant; aturan sama; khusus job `crm-leads:contacts:rekey` dan web                                                                              |
 | `CRM_LEADS_REKEY_DATABASE_URL` | –     | kosong  | Ya (secret) | Login `crm-leads:contacts:rekey` sebagai role `awcms_crm_lead_rekey` (`sql/954`, dikirim `NOLOGIN`); TANPA fallback dan tanpa login bersama di sampingnya; khusus job (Issue #1683)                     |
+
+### WhatsApp: saklar opsional (ADR-0133, Issue #2347, #2359)
+
+Variabel `WHATSAPP_*` lainnya ada di `.env.example` dan README modul.
+
+| Var                                   | Wajib | Default | Sensitif | Fungsi                                                                                                                                                                                                                                    |
+| ------------------------------------- | ----- | ------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WHATSAPP_USER_ID_RECIPIENTS_ENABLED` | –     | `false` | –        | Tepat `true` membolehkan modul mengirim ke orang yang disebut Meta hanya dengan business-scoped user id. Dibaca saat pesan diantrekan. Nyalakan setelah `sql/1065` dijalankan dan aplikasi web DAN job menjalankan versi yang mengenalnya |
+| `WHATSAPP_MEDIA_FETCH_ENABLED`        | –     | `false` | –        | Tepat `true` membolehkan modul meminta berkas yang dikirim orang. Dibaca proses web dan job. Biarkan mati sampai versi ini punya job yang mengambil berkas                                                                                |
 
 ### ERP & integrasi bisnis — placeholder
 
