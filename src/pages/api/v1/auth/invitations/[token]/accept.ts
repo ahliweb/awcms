@@ -30,6 +30,7 @@ import { fail, ok } from "../../../../../../modules/_shared/api-response";
 import { acceptInvitation } from "../../../../../../modules/identity-access/application/invitation-acceptance";
 import { withPublicAuthTenant } from "../../../../../../modules/identity-access/application/public-auth-tenant";
 import { validateAcceptInvitationInput } from "../../../../../../modules/identity-access/domain/invitation-policy";
+import { recordPublicAuthAuditEvent } from "../../../../../../modules/identity-access/application/public-auth-audit";
 import { recordAuditEvent } from "../../../../../../modules/logging/application/audit-log";
 
 /**
@@ -172,7 +173,7 @@ export const POST: APIRoute = async ({ request, params, clientAddress }) => {
           }
 
           if (result.outcome !== "accepted") {
-            await recordAuditEvent(tx, {
+            await recordPublicAuthAuditEvent(tx, {
               tenantId,
               moduleKey: "identity_access",
               action: "invitation_accept_failed",

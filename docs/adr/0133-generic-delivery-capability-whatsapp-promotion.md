@@ -292,3 +292,37 @@ This addendum extends sections 4 and 5 and answers question 4 of section 10 for 
 Not proven: a request against a real Meta account. The form comes from Meta's documentation.
 
 Rejected: a field in the template that names the code (the secret variable already does); refusing such a template at start-up (it would stop deployments on another provider).
+
+## Addendum 2026-12-27: the name of a template at Meta is set per WABA (Issue #2254)
+
+This addendum extends sections 4 and 5. Owner decisions, standard dialogs, 27 December 2026: the direction as in the addendum before this one, and for where a person sets the name: "API saja dulu (Disarankan)".
+
+1. **An operator may give a template another name and language on one WABA** (`awcms_whatsapp_meta_template_identities`, `sql/1060`). A module declares one name for every tenant, but Meta approves per WABA and each business chooses its own. Without a row the declared name counts.
+2. **A name approves nothing.** It needs its own approval row on the same WABA in the category of the message, checked at enqueue and again before the send. If it has none the message is refused. The declared name is not tried instead, or a message would go out with a text the operator replaced.
+3. **One function answers for enqueue, dispatcher and preflight**, and the dispatcher sends the name whose approval it has just read. The queue row keeps no copy, so a corrected name helps messages that wait.
+4. **Same guard as an approval:** `whatsapp_delivery.meta_templates.configure`, the `operator` assignment on the WABA account, `Idempotency-Key`, audit at `warning`. `awcms_worker` may only read.
+5. **Not for every template.** One with a file or multi-line text, or a code template without exactly one secret variable, gets no name. The deployment's own Meta number keeps the declared name: it has one WABA for every tenant and no account to attach a name to.
+
+Limits: one language per template and WABA. There is no screen, as for approvals.
+
+Rejected: a name per tenant (two WABAs of one tenant may differ); a copy on the queue row; falling back to the declared name when the set one is not approved.
+
+## Addendum 2026-12-27: a message may go to a business-scoped user id (Issue #2347)
+
+This addendum extends sections 5 and 8. Owner decision, standard dialog, 27 December 2026: "Setujui arah di issue (Disarankan)" for the amendments of Issues #2254, #2347 and #2359.
+
+People who adopted a username can write to a business without their number. Meta then names them by a business-scoped user id. Their reply window was already kept (Issue #2323), but nothing could answer them.
+
+1. **The id stands where the number stands**, in `awcms_whatsapp_messages.recipient`; `recipient_kind` says which of the two it is (`sql/1065`). Erasure, purge, export and masking already cover that column. `awcms_worker` cannot change the kind.
+2. **One function picks the hash from the kind.** Ban, reply window, rate limit and thread then work as for a number. A user id is never hashed as a number.
+3. **Only through a tenant-owned Meta number, and only a `transactional` template.** Meta takes no one-time code for an id, and no marketing opt-in can be recorded under one. Anything else is refused at enqueue (`RECIPIENT_NOT_SUPPORTED`), by the table, and by every other adapter. No other sender is tried. A parent id is refused as well: it stands for the person in several business portfolios.
+4. **The request carries `recipient` and no `to`.** With both, Meta would send to the number. Meta's error `131062` (this message cannot go to a user id) ends the message and bans nobody.
+5. **A status is compared by the kind of the row.** Meta may name the person by id, by number or by both. For a message to an id only the id counts; the number beside it is not compared and not stored. Without this rule a message whose answer was lost could never be settled.
+6. **A ban and an erasure take one number or one id.** They do not reach from one to the other, because no link between them is kept (ADR-0150, N7 and I7). A module that knows both calls for both, and one that sends to an id must erase by it.
+7. **Off by default** (`WHATSAPP_USER_ID_RECIPIENTS_ENABLED`), read at enqueue: a dispatcher of an older version would take the id for a number. Switch it on after `sql/1065` has run and the web app and the jobs run this version. Switching it off is the way back: new messages are refused, waiting ones are still sent, ban and erasure keep working.
+
+Limits: when a person changes their number, Meta gives them a new id, and an old ban does not follow (N8). A data-subject request does not find messages to an id; the module that knows the person erases them.
+
+Not proven: a request against a real Meta account. The form comes from Meta's documentation (read on 27 December 2026).
+
+Rejected: a second raw column (every rule for `recipient` would be needed twice); looking up the number of an id; copying a ban when Meta reports a changed id.

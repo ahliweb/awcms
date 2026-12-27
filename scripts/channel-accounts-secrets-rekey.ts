@@ -7,14 +7,48 @@
  * ring must still contain the old key. See
  * `src/modules/channel-accounts/application/secret-rekey.ts` for the contract.
  *
- * Exits 1 without a valid ring (nothing converted must never read as success),
- * 2 when a tenant did not finish, 3 when rows could not be decrypted under the
- * ring. Never prints key material, ciphertext or a credential.
+ * ## It runs as its own role, `awcms_channel_secret_rekey` (Issue #2352)
+ *
+ * Connected through `CHANNEL_SECRETS_REKEY_DATABASE_URL`, with NO fallback: the
+ * job opens every channel credential, so it holds neither the app nor the worker
+ * login (the runner withholds them, and the job refuses to start beside one). The
+ * role may move a row to another key and nothing else (sql/1086).
+ *
+ * Exits 1 when it refuses to start (no valid ring, no login of its own, a shared
+ * login, another role) or fails, 2 when a tenant still has readable rows on an
+ * old key, 3 when rows could not be decrypted under the ring. The summary counts
+ * every secret of every tenant once: `total` is the sum of the other four. Never
+ * prints key material, ciphertext or a credential.
  */
-import { getDatabaseClient } from "../src/lib/database/client";
+import {
+  assertConnectedAsChannelSecretRekeyRole,
+  assertNoSharedLogins,
+  getChannelSecretRekeyDatabaseClient
+} from "../src/lib/database/channel-secrets-rekey-client";
 import { logScriptFailure } from "../src/lib/logging/error-log";
-import { rekeyChannelSecretsForTenant } from "../src/modules/channel-accounts/application/secret-rekey";
+import {
+  rekeyChannelSecretsForTenant,
+  type ChannelSecretRekeyCounts
+} from "../src/modules/channel-accounts/application/secret-rekey";
 import { resolveChannelSecretsRing } from "../src/modules/channel-accounts/domain/channel-accounts-config";
+
+/** The job's own connection, or `null` (logged, exit 1): never a broader fallback. */
+async function openRekeyConnection(): Promise<Bun.SQL | null> {
+  try {
+    assertNoSharedLogins();
+
+    const connection = getChannelSecretRekeyDatabaseClient();
+
+    await assertConnectedAsChannelSecretRekeyRole(connection);
+
+    return connection;
+  } catch (error) {
+    logScriptFailure("channel-accounts:secrets:rekey REFUSED", error);
+    process.exitCode = 1;
+
+    return null;
+  }
+}
 
 async function main() {
   const ring = resolveChannelSecretsRing(process.env);
@@ -28,39 +62,49 @@ async function main() {
     return;
   }
 
-  const sql = getDatabaseClient();
+  const sql = await openRekeyConnection();
+
+  if (sql === null) return;
+
   const correlationId = crypto.randomUUID();
 
   try {
     const tenants = (await sql`
       SELECT id FROM awcms_tenants ORDER BY id
     `) as { id: string }[];
-
-    let converted = 0;
-    let failed = 0;
+    const totals: ChannelSecretRekeyCounts = {
+      total: 0,
+      rekeyed: 0,
+      alreadyActive: 0,
+      undecryptable: 0,
+      remaining: 0
+    };
     let incomplete = 0;
 
     for (const tenant of tenants) {
-      const result = await rekeyChannelSecretsForTenant(sql, tenant.id, ring, {
+      const counts = await rekeyChannelSecretsForTenant(sql, tenant.id, ring, {
         correlationId
       });
 
-      converted += result.converted;
-      failed += result.failed;
+      totals.total += counts.total;
+      totals.rekeyed += counts.rekeyed;
+      totals.alreadyActive += counts.alreadyActive;
+      totals.undecryptable += counts.undecryptable;
+      totals.remaining += counts.remaining;
 
-      if (!result.complete) {
-        incomplete += 1;
-      }
+      if (counts.remaining > 0) incomplete += 1;
     }
 
     console.log(
       `channel-accounts:secrets:rekey complete — correlationId=${correlationId} ` +
-        `tenants=${tenants.length} converted=${converted} undecryptable=${failed} incompleteTenants=${incomplete}`
+        `tenants=${tenants.length} total=${totals.total} rekeyed=${totals.rekeyed} ` +
+        `alreadyActive=${totals.alreadyActive} undecryptable=${totals.undecryptable} ` +
+        `remaining=${totals.remaining} incompleteTenants=${incomplete}`
     );
 
     if (incomplete > 0) {
       process.exitCode = 2;
-    } else if (failed > 0) {
+    } else if (totals.undecryptable > 0) {
       process.exitCode = 3;
     }
   } catch (error) {

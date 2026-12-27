@@ -24,6 +24,7 @@ import {
   teardownIntegrationDatabase
 } from "./harness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import { revokeBusinessScopeAssignment } from "../../src/modules/identity-access/application/business-scope-assignment-service";
 import {
   createDummyBusinessScopeHierarchyResolver,
   type DummyScopeNode
@@ -459,6 +460,154 @@ suite("the granter-bounds impact report (ADR-0191 step 4)", () => {
       notExamined: 2
     });
     expect(capped.verdict.ready).toBe(true);
+  });
+
+  test("counts the people with a live confinement, those the rule protects, and the people who can end such a one", async () => {
+    const empty = { people: 0, withSoleLongest: 0, canEndLast: 0 };
+    const counted = async () => (await report(TENANT)).liveConfinements;
+
+    expect(await counted()).toEqual(empty);
+
+    const admin = getAdminSql();
+    const role = (await admin`
+      INSERT INTO awcms_roles (tenant_id, role_code, role_name)
+      VALUES (${TENANT}, 'revoker', 'revoker') RETURNING id
+    `) as { id: string }[];
+
+    await admin`
+      INSERT INTO awcms_role_permissions (tenant_id, role_id, permission_id)
+      SELECT ${TENANT}, ${role[0]!.id}, id FROM awcms_permissions
+      WHERE module_key = 'identity_access'
+        AND activity_code = 'business_scope_assignments' AND action = 'revoke'
+    `;
+    for (const person of [HOLDER, OWNER]) {
+      await admin`
+        INSERT INTO awcms_access_policies
+          (tenant_id, subject_type, tenant_user_id, role_id, scope_type, scope_id)
+        VALUES (${TENANT}, 'tenant_user', ${person}, ${role[0]!.id}, 'tenant', ${TENANT})
+      `;
+    }
+    expect(await counted()).toEqual({ ...empty, canEndLast: 2 });
+
+    const confine = (
+      person: string,
+      status = "active",
+      from = "-2 days",
+      to: string | null = null
+    ) => admin`
+      INSERT INTO awcms_business_scope_assignments
+        (tenant_id, tenant_user_id, scope_type, scope_id, effective_from,
+         effective_to, granted_by_tenant_user_id, status)
+      VALUES (${TENANT}, ${person}, 'office', ${CHILD},
+              now() + ${from}::interval, now() + ${to}::interval,
+              ${OWNER}, ${status})
+    `;
+
+    // Ended or expired ones confine nobody; one that has not started does.
+    await confine(HOLDER, "active", "-2 days", "-1 day");
+    await confine(HOLDER, "expired", "-2 days", "-1 day");
+    expect(await counted()).toEqual({ ...empty, canEndLast: 2 });
+    await confine(HOLDER, "active", "1 day");
+    expect(await counted()).toEqual({
+      people: 1,
+      withSoleLongest: 1,
+      canEndLast: 1
+    });
+    // One that ends earlier changes nothing; one that ends no earlier does.
+    await confine(HOLDER, "active", "-2 days", "5 days");
+    expect(await counted()).toEqual({
+      people: 1,
+      withSoleLongest: 1,
+      canEndLast: 1
+    });
+    await confine(HOLDER);
+    expect(await counted()).toEqual({
+      people: 1,
+      withSoleLongest: 0,
+      canEndLast: 1
+    });
+
+    // The owner may, confined or not.
+    await confine(OWNER);
+    expect(await counted()).toEqual({
+      people: 2,
+      withSoleLongest: 1,
+      canEndLast: 1
+    });
+
+    // A person who cannot sign in cannot end one either.
+    for (const status of ["inactive", "locked"]) {
+      await admin`
+        UPDATE awcms_identities SET status = ${status}
+        WHERE id = (SELECT identity_id FROM awcms_tenant_users WHERE id = ${OWNER})
+      `;
+      expect(await counted()).toEqual({
+        people: 2,
+        withSoleLongest: 1,
+        canEndLast: 0
+      });
+    }
+    await admin`
+      UPDATE awcms_identities SET status = 'active'
+      WHERE id = (SELECT identity_id FROM awcms_tenant_users WHERE id = ${OWNER})
+    `;
+    expect(await counted()).toEqual({
+      people: 2,
+      withSoleLongest: 1,
+      canEndLast: 1
+    });
+    await admin`
+      UPDATE awcms_tenant_users SET status = 'inactive' WHERE id = ${OWNER}
+    `;
+
+    const result = await report(TENANT);
+
+    expect(result.liveConfinements).toEqual({
+      people: 2,
+      withSoleLongest: 1,
+      canEndLast: 0
+    });
+    expect(result.verdict).toEqual({ ready: true, reasons: [] });
+  });
+
+  test("a revocation that would be refused changes the verdict", async () => {
+    // HOLDER holds no revoke key at all, so this person counts as confined.
+    const last = await seedScopeAssignment(OWNER, null);
+
+    expect((await report(TENANT)).verdict.ready).toBe(true);
+
+    const previous = process.env.IDENTITY_ACCESS_GRANTER_BOUND_MODE;
+
+    process.env.IDENTITY_ACCESS_GRANTER_BOUND_MODE = "report";
+    try {
+      const result = await withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+        revokeBusinessScopeAssignment(tx, TENANT, HOLDER, last, {
+          revokeReason: "done"
+        })
+      );
+
+      expect(result.ok).toBe(true);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.IDENTITY_ACCESS_GRANTER_BOUND_MODE;
+      } else {
+        process.env.IDENTITY_ACCESS_GRANTER_BOUND_MODE = previous;
+      }
+    }
+
+    const after = await report(TENANT);
+
+    expect(after.recent).toMatchObject({
+      wouldRefuseAttempts: 1,
+      assigners: 1
+    });
+    expect(after.recent.items[0]).toMatchObject({
+      assigner: HOLDER.slice(0, 8),
+      attempts: 1,
+      maxKeysOverBound: 0
+    });
+    expect(after.verdict.ready).toBe(false);
+    expect(formatReport(after).join("\n")).toContain("revoke_business_scope");
   });
 
   test("a scope assignment is judged at its scope: a scoped grant of the granter at an ancestor counts", async () => {

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](production-preflight-runbook.md)
 
-<!-- i18n-source-hash: sha256:10e077faeb323253fb615da172e724ef3a2cfc378cbb1949d8a5a0e54bfefc63 -->
+<!-- i18n-source-hash: sha256:2065e62b50274cbc3a9539d0933b60767f5d3d95a312bd9247299366a91ee594 -->
 
 # Preflight Produksi — Runbook Gladi, Apply, dan Rollback
 
@@ -36,6 +36,8 @@ verifikasi DR (interupsi worker, outage provider, backup/restore/
 rollback), perkakas yang saling melengkapi tapi berbeda: preflight
 memeriksa kesiapan untuk migrasi/deploy; gladi DR membuktikan perilaku
 pemulihan benar-benar bekerja di bawah kegagalan terkendali.
+
+**Pernyataan hukumnya adalah pembacaan proyek atas hukum, bukan nasihat hukum:** [`legal-basis-and-retention.id.md`](legal-basis-and-retention.id.md).
 
 ## Kenapa ini ada
 
@@ -267,6 +269,19 @@ FROM pg_available_extensions WHERE name = 'btree_gist';
 Bila ekstensi tidak bisa dibuat, berhenti dan catat pengecualiannya (booking.md
 §8.2) — jangan terapkan, dan jangan edit `sql/180`.
 
+### Butir hukum sebelum go-live pertama
+
+Seseorang memastikan butir ini; tidak ada perintah yang memeriksanya.
+
+- [ ] Operator, dan tiap organisasi yang menjalankan sistem atas namanya sendiri, terdaftar
+      sebagai penyelenggara sistem elektronik (PSE) **sebelum** orang memakainya (PP 71/2019
+      Pasal 6).
+- [ ] Perjanjian pemrosesan antara tiap tenant dan operator sudah ditandatangani.
+- [ ] Petugas pelindungan data sudah ditunjuk bila hukum mewajibkannya (UU PDP Pasal 53).
+- [ ] Saluran ke otoritas untuk pemberitahuan kegagalan data sudah ditanyakan.
+- [ ] Badan publik menyimpan data dan cadangannya di Indonesia (PP 71/2019 Pasal 20).
+- [ ] DPIA tiap modul berisiko tinggi yang akan dinyalakan sudah diadopsi pengendali.
+
 ## Tahap 4 — Apply (produksi)
 
 Hanya setelah Tahap 3 melaporkan `GO-LIVE DIIZINKAN`:
@@ -330,9 +345,7 @@ Simpan, per apply produksi: dump backup + checksum (sesuai
 `BACKUP_RETENTION_DAYS` di `deploy/backup/backup-postgres.sh`), konfirmasi
 uji-restore, laporan preflight `--json-output`, dan catatan satu baris
 tentang keputusan rollback bila apply itu pernah dibalik. Untuk modul
-finansial/payroll ERP, retensi bukti juga wajib memperhitungkan periode
-retensi statutori/pajak (lihat
-[`data-lifecycle.md`](data-lifecycle.md)), bukan hanya kenyamanan
+finansial/payroll ERP, retensi bukti juga wajib memperhitungkan minimum menurut hukum 10 tahun untuk catatan keuangan dan penggajian (lihat [`data-lifecycle.md`](data-lifecycle.id.md)), bukan hanya kenyamanan
 operasional.
 
 **Berita acara gerbang dan catatan latihan** (alur v2.1.0,

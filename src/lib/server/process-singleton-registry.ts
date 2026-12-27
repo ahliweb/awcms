@@ -120,6 +120,15 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
     "Memoized dedicated-role pool used only by a job (a separate container, never the app process); per process by design.",
     "Pool peran khusus yang dimemo dan hanya dipakai satu job (container terpisah, bukan proses aplikasi); per proses menurut desain."
   ),
+  "src/modules/channel-accounts/application/secret-store.ts#missingFunctionReported":
+    pure(
+      "Keeps one warning per process about a database without sql/1085; each process says it once by design. Goes with the fallback of Issue #2352 in the next release.",
+      "Menjaga satu peringatan per proses tentang basis data tanpa sql/1085; setiap proses mengatakannya sekali menurut desain. Hilang bersama fallback Issue #2352 pada rilis berikutnya."
+    ),
+  "src/lib/database/channel-secrets-rekey-client.ts#client": pure(
+    "Memoized dedicated-role pool used only by the channel-accounts:secrets:rekey job (a separate container, never the app process); per process by design.",
+    "Pool peran khusus yang dimemo dan hanya dipakai job channel-accounts:secrets:rekey (container terpisah, bukan proses aplikasi); per proses menurut desain."
+  ),
   "src/lib/database/crm-leads-rekey-client.ts#client": pure(
     "Memoized dedicated-role pool used only by the crm-leads:contacts:rekey job (a separate container, never the app process); per process by design.",
     "Pool peran khusus yang dimemo dan hanya dipakai job crm-leads:contacts:rekey (container terpisah, bukan proses aplikasi); per proses menurut desain."
@@ -127,6 +136,10 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
   "src/lib/database/workflow-purge-client.ts#client": pure(
     "Memoized dedicated-role pool used only by the workflow:purge job (a separate container, never the app process); per process by design.",
     "Pool peran khusus yang dimemo dan hanya dipakai job workflow:purge (container terpisah, bukan proses aplikasi); per proses menurut desain."
+  ),
+  "src/lib/database/tenant-context.ts#rolledBackResponses": pure(
+    "WeakSet keyed by Response: marks one answer until it is sent, never across requests or processes.",
+    "WeakSet berkunci Response: menandai satu jawaban sampai terkirim, tak pernah lintas request atau proses."
   ),
   "src/lib/database/work-class.ts#gates": pure(
     "Work-class gates cap THIS process's concurrency; sizes stay per process and non-tunable (ADR-0172 Decision 6).",
@@ -511,6 +524,11 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
     "Composed from the reviewed base themes; immutable for the life of the process.",
     "Disusun dari tema dasar yang telah ditinjau; tak berubah selama hidup proses."
   ),
+  "src/modules/whatsapp-delivery/application/whatsapp-meta-directory.ts#templateIdentityTableSeen":
+    pure(
+      "Remembers that sql/1060 has created its table. Only a yes is kept, and it stays true; a process without it asks the database again on every send.",
+      "Mengingat bahwa sql/1060 sudah membuat tabelnya. Hanya jawaban ya yang disimpan, dan itu tetap benar; proses yang belum memilikinya bertanya lagi ke basis data pada setiap pengiriman."
+    ),
   "src/modules/whatsapp-delivery/domain/whatsapp-templates.ts#loadedDescriptors":
     pure(
       "Per-process memo of which descriptors were already loaded into the registry.",

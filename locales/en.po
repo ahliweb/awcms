@@ -49,6 +49,9 @@ msgstr ""
 msgid "You can only assign a scope you hold yourself, or one under it. Ask someone who holds that scope."
 msgstr ""
 
+msgid "Ending this scope assignment would leave this person without a scope limit, now or later. Only an owner, or someone who is not limited to a scope, can end it."
+msgstr ""
+
 msgid "Notifications are blocked for this site. This page cannot ask again — allow them in the browser or iOS Settings for this site or app, then reload. No notification will be sent until you do."
 msgstr ""
 
@@ -8855,6 +8858,9 @@ msgstr ""
 msgid "The rules every booking follows. A blank field uses the built-in default shown beside it, which is not the same as unlimited."
 msgstr ""
 
+msgid "The session could not be checked. Try again in a moment."
+msgstr ""
+
 msgid "The server could not be reached. Please try again."
 msgstr ""
 
@@ -11154,7 +11160,7 @@ msgstr ""
 msgid "Submissions"
 msgstr ""
 
-msgid "Newest first. Contact details are masked here: reading them in full is a separate, audited permission that this screen does not offer. A submission is evidence of what a visitor consented to, so it cannot be edited."
+msgid "Newest first. Contact details are masked here: reading them in full is a separate, audited permission that this screen does not offer. A submission is evidence of what a visitor agreed to or was told, so it cannot be edited."
 msgstr ""
 
 msgid "Websites and their access tokens"
@@ -11184,7 +11190,7 @@ msgstr ""
 msgid "Website submission"
 msgstr ""
 
-msgid "One submission with its consent record and provenance. Contact details are masked."
+msgid "One submission with its consent or notice and its provenance. Contact details are masked."
 msgstr ""
 
 msgid "Back to submissions"
@@ -11214,7 +11220,16 @@ msgstr ""
 msgid "Purposes"
 msgstr ""
 
-msgid "Consent copy version"
+msgid "Consent or notice"
+msgstr ""
+
+msgid "None: the website showed a notice"
+msgstr ""
+
+msgid "What the form does"
+msgstr ""
+
+msgid "Text version"
 msgstr ""
 
 msgid "Shown on page"
@@ -11256,7 +11271,7 @@ msgstr ""
 msgid "Withdraw this submission"
 msgstr ""
 
-msgid "Withdrawing is permanent. The contact details are erased and downstream consumers are told to stop using this submission. The consent record and attribution are kept."
+msgid "Withdrawing is permanent. The contact details are erased and downstream consumers are told to stop using this submission. The record of the consent or notice and the attribution are kept."
 msgstr ""
 
 msgid "Withdraw this submission? The contact details are erased and this cannot be undone."
@@ -11403,6 +11418,42 @@ msgid "Map link clicked"
 msgstr ""
 
 msgid "Download clicked"
+msgstr ""
+
+msgid "Asks for consent"
+msgstr ""
+
+msgid "Shows a notice only"
+msgstr ""
+
+msgid "Request before a contract"
+msgstr ""
+
+msgid "Public task"
+msgstr ""
+
+msgid "Legal basis"
+msgstr ""
+
+msgid "Choose a legal basis"
+msgstr ""
+
+msgid "Reference to your analysis"
+msgstr ""
+
+msgid "Choose a legal basis for the notice. Nothing was saved."
+msgstr ""
+
+msgid "Enter the reference to your analysis of the legitimate interest. Nothing was saved."
+msgstr ""
+
+msgid "The legal basis or its reference does not fit the setting this source has now. Reload the page and try again. Nothing was saved."
+msgstr ""
+
+msgid "The basis on which you process what visitors send. It is stored with every submission. A request before a contract fits only when an agreement is in view, such as a question about a price or an order; a general question needs another basis."
+msgstr ""
+
+msgid "The number or title of the document in which you weighed your interest against the visitor's. Do not enter personal data."
 msgstr ""
 
 msgid "Turnstile challenge"
@@ -12401,7 +12452,7 @@ msgstr ""
 msgid "Cancel editing"
 msgstr ""
 
-msgid "Check the form: a code of 2 to 40 lower-case letters, digits, dashes or underscores starting with a letter, a name, a consent copy version, and at least one accepted kind."
+msgid "Check the form: a code of 2 to 40 lower-case letters, digits, dashes or underscores starting with a letter, a name, a text version, and at least one accepted kind."
 msgstr ""
 
 msgid "Copied."
@@ -12452,6 +12503,9 @@ msgstr ""
 msgid "Saving needs a signed-in person; a machine credential cannot do it."
 msgstr ""
 
+msgid "Enter a new text version when you change between consent and notice or choose another legal basis. Nothing was saved."
+msgstr ""
+
 msgid "That source code is already in use."
 msgstr ""
 
@@ -12461,7 +12515,10 @@ msgstr ""
 msgid "The key configuration for website engagement is not valid on this deployment, so a token cannot be issued."
 msgstr ""
 
-msgid "The version label of the consent text this website shows next to its form. It is stored with every submission."
+msgid "Choose the notice when the website only tells visitors how their data is used and has no required box. Its submissions then record no consent to be answered, and a lead rule whose legal basis is consent makes no lead from them. Marketing follow-up needs its own box in both cases."
+msgstr ""
+
+msgid "The version label of the consent or notice text this website shows next to its form. It is stored with every submission. Give it a new label whenever the text changes, you change between consent and notice, or you choose another legal basis. Put the new label on the website too."
 msgstr ""
 
 msgid "This is the only time the token is shown. It cannot be read back later: if it is lost, rotate the source to get a new one."

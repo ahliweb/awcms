@@ -23,7 +23,7 @@ import { createEmailAuthNotificationAdapter } from "../../../../../modules/email
 import { requestPasswordReset } from "../../../../../modules/identity-access/application/password-reset";
 import { withPublicAuthTenant } from "../../../../../modules/identity-access/application/public-auth-tenant";
 import { validateForgotIdentifierInput } from "../../../../../modules/identity-access/domain/password-reset-validation";
-import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
+import { recordPublicAuthAuditEvent } from "../../../../../modules/identity-access/application/public-auth-audit";
 import { resolveDeclaredBaseUrl } from "../../../../../lib/http/site-origin";
 
 const TOKEN_TTL_MIN = Number(
@@ -175,7 +175,7 @@ export const POST: APIRoute = async ({ request, clientAddress, locals }) => {
           );
         }
 
-        await recordAuditEvent(tx, {
+        await recordPublicAuthAuditEvent(tx, {
           tenantId,
           // No `actorTenantUserId`: this is an unauthenticated self-service
           // request. `result.identityId` is an identity id, not a tenant_user id,

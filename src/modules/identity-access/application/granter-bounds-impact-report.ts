@@ -20,7 +20,12 @@
  *      whose role exceeds what the person who GRANTED them holds now, judged at
  *      the assigned scope. `enforce` revokes nothing, so they do not change the
  *      verdict. Assignments that break the SCOPE rule are not listed.
- *   4. A verdict: whether it is safe to switch to `enforce`.
+ *   4. Informational (ADR-0191 amendment 5): how many people have a live
+ *      confinement, how many of them have one that ends later than all their
+ *      others (the one the rule protects), and how many people could end such a
+ *      one under `enforce` (able to sign in, holding the revoke key
+ *      tenant-wide, and not confined or a tenant-wide `owner`).
+ *   5. A verdict: whether it is safe to switch to `enforce`.
  *
  * In `report` one business-scope request can break two rules and then has one
  * audit row per rule (`enforce` stops at the first); the scope rule's path is printed as `assign_business_scope(scope)`.
@@ -45,12 +50,15 @@ import type {
   BusinessScopeHierarchyPort,
   BusinessScopeReference
 } from "../../_shared/ports/business-scope-hierarchy-port";
+import { tenantWidePermissionHolders } from "./auth-context";
 import {
   countKeysOverGranterBound,
   type GranterHoldings,
   fetchTargetPermissions,
   resolveGranterBoundMode,
+  REVOKE_SCOPE_KEY,
   SCOPE_BOUND_RULE,
+  tenantWideOwners,
   type GranterBoundMode
 } from "./granter-bounds";
 
@@ -124,6 +132,20 @@ export type ScopeAssignmentSection = {
   items: ScopeAssignmentImpact[];
 };
 
+/** Informational: never part of the verdict. */
+export type LiveConfinementSection = {
+  /** People with at least one live confinement. */
+  people: number;
+  /**
+   * Of `people`, those with one that no other of theirs outlasts or equals: a
+   * confined person may not end it. The others have two or more that end last
+   * together.
+   */
+  withSoleLongest: number;
+  /** People who may end such a one under `enforce`. */
+  canEndLast: number;
+};
+
 export type GranterBoundsImpactReport = {
   tenantId: string;
   generatedAt: string;
@@ -143,6 +165,7 @@ export type GranterBoundsImpactReport = {
   pendingInvitations: PendingArtifactSection;
   unredeemedDelegatedGrants: PendingArtifactSection;
   activeScopeAssignments: ScopeAssignmentSection;
+  liveConfinements: LiveConfinementSection;
   verdict: { ready: boolean; reasons: string[] };
 };
 
@@ -232,7 +255,7 @@ export function buildVerdict(input: {
 
   if (input.wouldRefuseAttempts > 0) {
     reasons.push(
-      `${input.wouldRefuseAttempts} grant attempt(s) in the window would be refused: resolve with the assigners or widen their holdings`
+      `${input.wouldRefuseAttempts} grant or revoke attempt(s) in the window would be refused: resolve with the assigners or widen their holdings`
     );
   }
 
@@ -308,6 +331,16 @@ export function formatReport(report: GranterBoundsImpactReport): string[] {
       `    id=${item.id} granter=${item.granter} scopeType=${item.scopeType} keysOverBound=${item.keysOverBound}`
     );
   }
+
+  const live = report.liveConfinements;
+
+  lines.push(
+    `  liveConfinements: people=${live.people} withSoleLongest=${live.withSoleLongest} canEndLast=${live.canEndLast} (informational: ${
+      live.canEndLast > 0
+        ? "under enforce only an owner, or somebody who is not confined, ends one that no other outlasts"
+        : "NOBODY can end one that no other outlasts under enforce"
+    })`
+  );
 
   lines.push(
     "  Counts and masked ids only. Recent attempts reflect activity in the window, not every existing grant."
@@ -471,6 +504,60 @@ async function evaluateScopeAssignments(
   };
 }
 
+/** Live means what it means to the rule: active, not ended, not tenant-wide. */
+async function countLiveConfinements(
+  tx: Sql,
+  tenantId: string,
+  now: Date
+): Promise<LiveConfinementSection> {
+  const rows = (await tx`
+    WITH ranked AS (
+      SELECT tenant_user_id,
+             rank() OVER (
+               PARTITION BY tenant_user_id ORDER BY effective_to DESC NULLS FIRST
+             ) AS place
+      FROM awcms_business_scope_assignments
+      WHERE tenant_id = ${tenantId}
+        AND status = 'active'
+        AND scope_type <> 'tenant'
+        AND (effective_to IS NULL OR effective_to > ${now})
+    ),
+    live AS (
+      SELECT tenant_user_id, count(*) FILTER (WHERE place = 1) AS longest
+      FROM ranked
+      GROUP BY tenant_user_id
+    )
+    SELECT
+      (SELECT count(*)::int FROM live) AS people,
+      (SELECT count(*)::int FROM live WHERE longest = 1) AS with_sole_longest,
+      (SELECT count(*)::int
+         FROM (${tenantWidePermissionHolders(tx, tenantId, REVOKE_SCOPE_KEY)}) holders
+         JOIN awcms_tenant_users tu
+           ON tu.tenant_id = ${tenantId} AND tu.id = holders.tenant_user_id
+         JOIN awcms_identities i
+           ON i.tenant_id = tu.tenant_id AND i.id = tu.identity_id
+         WHERE tu.status = 'active' AND i.status = 'active'
+           AND (
+             NOT EXISTS (SELECT 1 FROM live WHERE live.tenant_user_id = tu.id)
+             OR EXISTS (
+               SELECT 1 FROM (${tenantWideOwners(tx, tenantId)}) owners
+               WHERE owners.tenant_user_id = tu.id
+             )
+           )) AS can_end_last
+  `) as Array<{
+    people: number;
+    with_sole_longest: number;
+    can_end_last: number;
+  }>;
+  const row = rows[0]!;
+
+  return {
+    people: row.people,
+    withSoleLongest: row.with_sole_longest,
+    canEndLast: row.can_end_last
+  };
+}
+
 /**
  * Reads one tenant under its own row-level security. `now` judges expiry.
  * `hierarchyPort` is the composition root's (the script passes the office one).
@@ -590,6 +677,7 @@ export async function buildGranterBoundsImpactReport(
     maxExamined,
     hierarchyPort
   );
+  const liveConfinements = await countLiveConfinements(tx, tenantId, now);
 
   return {
     tenantId,
@@ -610,6 +698,7 @@ export async function buildGranterBoundsImpactReport(
     pendingInvitations,
     unredeemedDelegatedGrants,
     activeScopeAssignments,
+    liveConfinements,
     verdict: buildVerdict({
       mode,
       wouldRefuseAttempts: aggregate.wouldRefuseAttempts,

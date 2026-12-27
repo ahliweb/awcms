@@ -2,7 +2,8 @@
  * Phone-number handling for `whatsapp_delivery` (Issue #963, ADR-0133 section
  * 5.6): normalise to E.164, keyed-hash for lookups, mask for display. Pure.
  *
- * The raw number is stored in exactly one column (`awcms_whatsapp_messages.
+ * The raw number, or the business-scoped user id of somebody whose number Meta
+ * keeps back (Issue #2347), is stored in exactly one column (`awcms_whatsapp_messages.
  * recipient`) because no adapter can deliver to a hash. Everything else —
  * suppression, consent, rate limits, logs, audit rows, events, list responses —
  * uses the hash or the masked form.
@@ -170,6 +171,23 @@ export function buildUserIdHashes(
   );
 }
 
+/** What `awcms_whatsapp_messages.recipient` holds (Issue #2347): an E.164 number or a business-scoped user id. */
+export type RecipientValue = {
+  kind: "phone" | "user_id";
+  value: string;
+};
+
+/** The one place that picks the hash. A user id hashed as a number would miss its ban and its reply window. */
+export function recipientHashes(
+  tenantId: string,
+  recipient: RecipientValue,
+  ring: Extract<RecipientKeyRing, { ok: true }>
+): RecipientHashes {
+  return recipient.kind === "user_id"
+    ? buildUserIdHashes(tenantId, recipient.value, ring)
+    : buildRecipientHashes(tenantId, recipient.value, ring);
+}
+
 /**
  * The form a hash list takes in a query: `recipient_hash = ANY(
  * string_to_array(${text}, ','))`. A Bun.SQL array binding arrives as comma-
@@ -189,6 +207,15 @@ export function maskRecipient(e164: string): string {
   }
 
   return `+${"*".repeat(digits.length - 4)}${digits.slice(-4)}`;
+}
+
+/** The masked form of either: of a user id the country and, unless it is short, the last four characters. */
+export function maskRecipientValue({ kind, value }: RecipientValue): string {
+  if (kind === "phone") return maskRecipient(value);
+
+  const [country, id = ""] = value.split(".", 2);
+
+  return `${country}.****${id.length > 8 ? id.slice(-4) : ""}`;
 }
 
 /** What stands in place of a number, its hash and its masked form after an erasure (Issue #2341). The same text the data-subject executor writes. */

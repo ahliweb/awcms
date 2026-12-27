@@ -94,22 +94,32 @@ payable is opaque, supplied through the neutral port in
 
 ## 4. Classification and retention
 
-Retention **numbers are deliberately absent** (they go stale; the gated place is
-the descriptor, and the legal periods are OQ-L1). Each row gets a retention
-class; the descriptor holds the real value.
+The legal minimum per class follows the project's reading of the law, which is not legal
+advice ([`legal-basis-and-retention.md`](../legal-basis-and-retention.md), section 4).
+The gated value is the descriptor of each table; it must not be below the minimum.
 
-| Data                                      | Classification   | Retention class                              | Reveal / masking                              |
-| ----------------------------------------- | ---------------- | -------------------------------------------- | --------------------------------------------- |
-| Catalog, price versions                   | internal         | business record                              | none                                          |
-| Billing profile name, address, contact    | personal         | while relationship, then legal-minimum class | masked in lists; subject-data registry entry  |
-| **Tax id**                                | **sensitive**    | as profile                                   | encrypted, keyed hash, masked, reveal audited |
-| Invoices, lines, credit notes             | financial record | **legal record-keeping class (OQ-L1)**       | none; immutable                               |
-| Attempts, allocations, settlements        | financial record | legal record-keeping class                   | provider references only                      |
-| Provider event inbox (hash, ids, verdict) | operational      | short operational class; body purged earlier | no raw body in any API                        |
-| Outbox rows                               | operational      | short operational class after completion     | none                                          |
-| Reconciliation items and history          | financial record | legal record-keeping class                   | masked                                        |
-| Merchant credentials                      | **secret**       | until rotated or removed, then crypto-erased | write-only, never returned                    |
-| Pay link tokens                           | security         | until expiry plus short grace                | hash only                                     |
+- **Financial record:** 10 years from the end of the financial year. A descriptor in days
+  needs at least 4,018 days for that.
+- **Customer, order and complaint data:** at least 5 years **from when the data was
+  obtained**, when the deployment is an electronic commerce operator (PP 80/2019 Pasal
+  25(1)(b)).
+- **Billing profile:** until the relationship ends, and 5 years more for such an operator.
+  Those 5 years are longer than the minimum: a **proposal, the owner decides**, not law.
+- **Identity printed on an invoice** stays with the invoice. A profile field that was never
+  printed can go when the relationship ends, unless the 5 years above apply.
+
+| Data                                      | Classification   | Retention class                                                                 | Reveal / masking                              |
+| ----------------------------------------- | ---------------- | ------------------------------------------------------------------------------- | --------------------------------------------- |
+| Catalog, price versions                   | internal         | business record                                                                 | none                                          |
+| Billing profile name, address, contact    | personal         | while relationship; then 5 years or nothing, see above                          | masked in lists; subject-data registry entry  |
+| **Tax id**                                | **sensitive**    | as profile                                                                      | encrypted, keyed hash, masked, reveal audited |
+| Invoices, lines, credit notes             | financial record | **financial record, 10 years**                                                  | none; immutable                               |
+| Attempts, allocations, settlements        | financial record | financial record, 10 years                                                      | provider references only                      |
+| Provider event inbox (hash, ids, verdict) | operational      | short; a message that proves a payment counts as a financial record (inference) | no raw body in any API                        |
+| Outbox rows                               | operational      | short operational class after completion                                        | none                                          |
+| Reconciliation items and history          | financial record | financial record, 10 years                                                      | masked                                        |
+| Merchant credentials                      | **secret**       | until rotated or removed, then crypto-erased                                    | write-only, never returned                    |
+| Pay link tokens                           | security         | until expiry plus short grace                                                   | hash only                                     |
 
 Legal hold: a resource under legal hold is refused by manual purge (the repo
 already refuses it for retention purge endpoints). The subject-data registry

@@ -574,6 +574,12 @@ export const RULES: readonly Rule[] = [
   { name: "WHATSAPP_ENABLED", required: false, type: "bool" },
   // Issue #2342: files with a reply. Off by default.
   { name: "WHATSAPP_ATTACHMENTS_ENABLED", required: false, type: "bool" },
+  // Issue #2347: messages to a business-scoped user id. Off by default.
+  {
+    name: "WHATSAPP_USER_ID_RECIPIENTS_ENABLED",
+    required: false,
+    type: "bool"
+  },
   {
     name: "WHATSAPP_PROVIDER",
     required: false,
@@ -718,6 +724,13 @@ export const RULES: readonly Rule[] = [
   // section 5). Read by the job only, with no fallback.
   {
     name: "CRM_LEADS_REKEY_DATABASE_URL",
+    required: false,
+    type: "url-postgres"
+  },
+  // The channel-secret rekey job's own login (Issue #2352, ADR-0148 section 5).
+  // Read by the job only, with no fallback.
+  {
+    name: "CHANNEL_SECRETS_REKEY_DATABASE_URL",
     required: false,
     type: "url-postgres"
   },

@@ -5,6 +5,7 @@
 - **Status:** Accepted. **Approved 2026-12-21**, every row as proposed (see §Approval). RTO is **provisional** until the first production restore drill measures it.
 - **Date:** 2026-12-21
 - **Decision maker:** ahliweb (owner), decided 2026-12-21 through the standard choice dialog, per group of rows.
+- **Amended:** 2026-12-27 by [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md), see the amendment at the end.
 - **Related:** [ADR-0196](0196-awcms-is-declared-a-high-approval-area-closing-the-open-item-of-adr-0195-section-5.md) (High Approval Area, closed; not reopened here), [ADR-0195](0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §6 (the numbers that "stay not yet set by the owner"), [ADR-0083](0083-this-template-deploys-to-one-environment.md) (one environment, no staging), [`docs/awcms/alur-pengembangan.md`](../awcms/alur-pengembangan.md) (gap table, §9, §15), [`restore-drill.md`](../awcms/restore-drill.md), [`release-process.md`](../awcms/release-process.md), [`production-preflight-runbook.md`](../awcms/production-preflight-runbook.md), [`observability-metrics.md`](../awcms/observability-metrics.md), [`incident-postmortem.md`](../awcms/incident-postmortem.md), [`templates/gate-record.md`](../awcms/templates/gate-record.md), [`SECURITY.md`](../../SECURITY.md).
 
 **Docs and governance only.** This ADR adds no code, migration, route, dependency or check. It records the numbers and the same pull request writes them into the flow, templates and runbooks listed under each number. **The numbers apply from the merge of this pull request; the ASVS level, any legal deadline and the RTO as a measured value stay open.**
@@ -172,3 +173,13 @@ Still open: the **target ASVS level** and **any legal deadline**. The sections b
 - [`deploy/cron/awcms.crontab`](../../deploy/cron/awcms.crontab), [`deploy/backup/backup-postgres.sh`](../../deploy/backup/backup-postgres.sh), [`deploy/backup/README.md`](../../deploy/backup/README.md).
 - [`scripts/dependency-audit-check.ts`](../../scripts/dependency-audit-check.ts), [`scripts/dependency-audit-exceptions.ts`](../../scripts/dependency-audit-exceptions.ts), [`.github/workflows/keamanan.yml`](../../.github/workflows/keamanan.yml).
 - [`docs/awcms/data-lifecycle.md`](../awcms/data-lifecycle.md) (legal and tax retention warning).
+
+## Amendment 2026-12-27 — the statutory numbers no longer wait for counsel (ADR-0201)
+
+- **Decision maker:** the owner, in the choice dialogue of 2026-12-27 (ADR-0201).
+- This is the project's own reading of the law, not legal advice: [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.md).
+
+- **Breach of personal data:** the controller tells the people concerned and the authority within 3 x 24 hours (UU PDP Pasal 46(1)). The operator tells the tenant at once, at the latest 24 hours after T0, the first credible indication (payroll breach runbook, section 5). The post-mortem deadline of this ADR is a separate, internal number.
+- **Retention:** tax, accounting and payroll records have a legal minimum of 10 years from the end of the financial year. The list is in ADR-0201 section 3.
+- **The 24 months for gate and incident records** are allowed: no text that was read sets a period. The file of a personal-data breach is kept for 5 years (project advice).
+- The label "needs legal counsel" in this ADR is replaced by these answers. The approved numbers do not change.

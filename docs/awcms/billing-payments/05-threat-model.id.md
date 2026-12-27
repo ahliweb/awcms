@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](05-threat-model.md)
 
-<!-- i18n-source-hash: sha256:8d56fc257ecec767404a5ab80fa3441595909b0ee14329ee01ede1f7438477f7 -->
+<!-- i18n-source-hash: sha256:ac66eb3c266a3607e24651bfb2837891f0e3377d08cb57feeeaf3b4b4ad3f692 -->
 
 # 05. Model ancaman — billing dan pembayaran (irisan pertama)
 
@@ -11,6 +11,8 @@ Ia menjawab "siapa penyerangnya"; [berkas 06](06-dpia-draft.id.md) menjawab
 "data siapa yang ada di sini". Indeks: [README](README.id.md). Review keamanan
 oleh `awcms-security-auditor` atas inti payments dan tiap adapter wajib sebelum
 merge (ADR-0190 bagian 11); dokumen ini adalah masukannya, bukan hasilnya.
+
+**Pernyataan hukumnya adalah pembacaan proyek atas hukum, bukan nasihat hukum:** [`legal-basis-and-retention.id.md`](../legal-basis-and-retention.id.md).
 
 ## 1. Aset
 
@@ -133,7 +135,9 @@ terdokumentasi dan putaran sandbox (langkah manusia) mengonfirmasinya.
 - Pay link adalah bearer token: siapa pun yang memegangnya dapat memulai attempt
   untuk invoice itu (tidak membaca lebih, tidak menandai apa pun paid). Diterima
   hanya bila validasi UX mengonfirmasinya (OQ-P1).
-- Kelas cakupan PCI adalah asumsi (OQ-L3).
+- Kelas cakupan PCI adalah asumsi (OQ-L3): hanya acquirer yang dapat memastikannya.
+- Bahwa uang tidak pernah lewat operator adalah aturan desain yang masih dipastikan pemilik
+  (OQ-BP1).
 - Admin tenant dengan `payments.accounts.manage` dapat mengarahkan akunnya ke
   merchant-nya sendiri; itu disengaja (merchant adalah milik tenant) dan uang
   mengalir ke mereka, bukan ke operator.

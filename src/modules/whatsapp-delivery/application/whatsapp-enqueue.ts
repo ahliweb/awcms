@@ -54,26 +54,28 @@ import { isValidWhatsappAttachment } from "../domain/whatsapp-attachment";
 import {
   isWhatsappAttachmentsEnabled,
   isWhatsappEnabled,
+  isWhatsappUserIdRecipientsEnabled,
   resolveWhatsappDefaultCountryCode,
   resolveWhatsappRatePerRecipientPerHour,
   resolveWhatsappRatePerTenantPerHour,
   resolveWhatsappRateSecurityPerRecipientPerHour
 } from "../domain/whatsapp-config";
+import { isBusinessScopedUserId } from "../domain/meta-cloud-policy";
 import { decideEligibility } from "../domain/whatsapp-eligibility";
 import { WHATSAPP_MESSAGE_QUEUED_EVENT_TYPE } from "../domain/whatsapp-events";
 import {
-  buildRecipientHashes,
   hashListParam,
-  maskRecipient,
+  maskRecipientValue,
   normalizePhoneNumber,
   parseRecipientHashKeys,
-  type RecipientHashes
+  recipientHashes,
+  type RecipientHashes,
+  type RecipientValue
 } from "../domain/whatsapp-recipient";
 import {
   META_AUTHENTICATION_CODE_MAX_LENGTH,
   authenticationCodeVariable,
   getWhatsappTemplate,
-  metaTemplateIdentity,
   renderWhatsappTemplate
 } from "../domain/whatsapp-templates";
 import type { BusinessScopeHierarchyPort } from "../../_shared/ports/business-scope-hierarchy-port";
@@ -115,7 +117,7 @@ export type EnqueueWhatsappOptions = {
 };
 
 type ResolvedRecipient =
-  | { ok: true; e164: string; profileId: string | null }
+  | ({ ok: true; profileId: string | null } & RecipientValue)
   | { ok: false; reason: "RECIPIENT_INVALID" | "RECIPIENT_UNRESOLVED" };
 
 async function resolveRecipient(
@@ -125,6 +127,14 @@ async function resolveRecipient(
 ): Promise<ResolvedRecipient> {
   const defaultCountryCode = resolveWhatsappDefaultCountryCode(env);
 
+  if (input.recipient.kind === "user_id") {
+    const { userId } = input.recipient;
+
+    return isBusinessScopedUserId(userId)
+      ? { ok: true, kind: "user_id", value: userId, profileId: null }
+      : { ok: false, reason: "RECIPIENT_INVALID" };
+  }
+
   if (input.recipient.kind === "address") {
     const phone = normalizePhoneNumber(
       input.recipient.phone,
@@ -132,7 +142,7 @@ async function resolveRecipient(
     );
 
     return phone.valid
-      ? { ok: true, e164: phone.e164, profileId: null }
+      ? { ok: true, kind: "phone", value: phone.e164, profileId: null }
       : { ok: false, reason: "RECIPIENT_INVALID" };
   }
 
@@ -156,7 +166,7 @@ async function resolveRecipient(
   );
 
   return phone.valid
-    ? { ok: true, e164: phone.e164, profileId }
+    ? { ok: true, kind: "phone", value: phone.e164, profileId }
     : { ok: false, reason: "RECIPIENT_UNRESOLVED" };
 }
 
@@ -301,8 +311,8 @@ export async function enqueueWhatsappMessage(
     return { status: "refused", reason: "TEXT_TOO_LONG" };
   }
 
-  const hashes = buildRecipientHashes(input.tenantId, recipient.e164, ring);
-  const recipientMasked = maskRecipient(recipient.e164);
+  const hashes = recipientHashes(input.tenantId, recipient, ring);
+  const recipientMasked = maskRecipientValue(recipient);
 
   const sender = await resolveEnqueueSender(tx, {
     tenantId: input.tenantId,
@@ -319,14 +329,28 @@ export async function enqueueWhatsappMessage(
     return { status: "refused", reason: sender.reason };
   }
 
+  const ownMetaNumber =
+    sender.senderAccountId !== null &&
+    sender.resolved?.provider === "whatsapp_cloud";
+
   // Only Meta takes a file here, and only through the tenant's own number.
   if (
     attachment !== null &&
-    (!isWhatsappAttachmentsEnabled(env) ||
-      sender.senderAccountId === null ||
-      sender.resolved?.provider !== "whatsapp_cloud")
+    (!isWhatsappAttachmentsEnabled(env) || !ownMetaNumber)
   ) {
     return { status: "refused", reason: "ATTACHMENT_NOT_SUPPORTED" };
+  }
+
+  // Issue #2347: the id means nothing to another provider, Meta sends no
+  // one-time code to it, and no marketing opt-in can be recorded under it. No
+  // other sender is tried.
+  if (
+    recipient.kind === "user_id" &&
+    (!isWhatsappUserIdRecipientsEnabled(env) ||
+      !ownMetaNumber ||
+      template.purpose !== "transactional")
+  ) {
+    return { status: "refused", reason: "RECIPIENT_NOT_SUPPORTED" };
   }
 
   // The brand of a MARKETING message decides which opt-in covers it, so it must
@@ -383,7 +407,7 @@ export async function enqueueWhatsappMessage(
       senderAccountId: sender.senderAccountId,
       wabaId: sender.resolved.containerExternalId!,
       purpose: template.purpose,
-      providerTemplate: metaTemplateIdentity(template, template.purpose),
+      template,
       hashes,
       now
     });
@@ -419,8 +443,8 @@ export async function enqueueWhatsappMessage(
   const inserted = (await tx`
     INSERT INTO awcms_whatsapp_messages
       (tenant_id, idempotency_key, correlation_id, template_key,
-       template_version, purpose, recipient, recipient_hash, recipient_masked,
-       profile_id, variables, body, contains_secret, status, not_before,
+       template_version, purpose, recipient, recipient_kind, recipient_hash,
+       recipient_masked, profile_id, variables, body, contains_secret, status, not_before,
        expires_at, next_attempt_at, created_by, sender_account_id,
        sender_selection, sender_policy_version, business_scope_type,
        business_scope_id, sender_external_id, sender_container_external_id,
@@ -430,7 +454,8 @@ export async function enqueueWhatsappMessage(
     VALUES (
       ${input.tenantId}, ${input.idempotencyKey}, ${input.correlationId ?? null},
       ${template.key}, ${template.version}, ${template.purpose},
-      ${recipient.e164}, ${hashes.primary}, ${recipientMasked},
+      ${recipient.value}, ${recipient.kind}, ${hashes.primary},
+      ${recipientMasked},
       ${recipient.profileId}, ${rendered.variables}::jsonb, ${rendered.body},
       ${rendered.containsSecret}, 'queued', ${input.notBefore ?? null},
       ${expiresAt}, ${dueAt}, ${input.createdBy ?? null},

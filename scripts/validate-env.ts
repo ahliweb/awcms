@@ -767,6 +767,21 @@ export function crmLeadsRekeyLoginProblems(env: EnvBag): string[] {
 }
 
 /**
+ * Issue #2352: the login of the channel-secret rekey job must be its OWN role
+ * (`awcms_channel_secret_rekey`, sql/1086). Checked only when a value is set: an
+ * operator activates the role for a rotation.
+ */
+export function channelSecretsRekeyLoginProblems(env: EnvBag): string[] {
+  return dedicatedLoginProblems(
+    env,
+    "CHANNEL_SECRETS_REKEY_DATABASE_URL",
+    "CHANNEL_SECRETS_REKEY_DATABASE_URL must be a postgres URL with a user (role awcms_channel_secret_rekey, sql/1086).",
+    (name) =>
+      `CHANNEL_SECRETS_REKEY_DATABASE_URL uses the same user as ${name}; channel-accounts:secrets:rekey must log in as its own role (awcms_channel_secret_rekey).`
+  );
+}
+
+/**
  * Issue #1146 (ADR-0157 section 6): the social dispatcher's login must be its
  * OWN role, for the same reason as the Telegram one above.
  */
@@ -1474,6 +1489,11 @@ export function validateEnv(
   // Issue #1683: the same for the crm_leads contact-point rekey job's login.
   if ((env.CRM_LEADS_REKEY_DATABASE_URL ?? "").trim() !== "") {
     problems.push(...crmLeadsRekeyLoginProblems(env));
+  }
+
+  // Issue #2352: the same for the login of the channel-secret rekey job.
+  if ((env.CHANNEL_SECRETS_REKEY_DATABASE_URL ?? "").trim() !== "") {
+    problems.push(...channelSecretsRekeyLoginProblems(env));
   }
   // ADR-0174 slice S2: the app secret never in this environment, the token
   // job's own login, and the Facebook exchange switch.

@@ -21,10 +21,12 @@
 > to store transaction/tax/bookkeeping evidence under the KUP law and the
 > related tax regulations, generally for years, often exceeding the typical
 > 1-5 years for security audit logs). Every descriptor for a finance/payroll
-> table (ledger entries, payroll records, tax invoice) MUST review its own
-> actual legal/contractual retention requirement before setting
-> `retentionMinDays`/`retentionMaxDays` — do not simply inherit the generic
-> CMS/telemetry retention numbers from the base.
+> table (ledger entries, payroll records, tax invoice) has a
+> legal minimum of **10 years from the end of the financial year** (4,018 days if it is
+> expressed in days). Do not inherit the generic CMS/telemetry numbers from the base. The
+> periods are in [ADR-0201 section 3](../adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md#3-retention-periods),
+> the reasons in [`legal-basis-and-retention.md`](legal-basis-and-retention.md);
+> both are the project's reading of the law, not legal advice.
 
 The `data_lifecycle` module (`type: "system"`) — a registry of
 module-contributed high-volume tables and a safe lifecycle engine
@@ -91,7 +93,7 @@ yet — there is no finance/inventory/HR-payroll module yet):
 | ------------------------------------- | ------------------------------- | ---------------- | ----------- | ----------------------- |
 | `logging.audit_events`                | `awcms_audit_events`            | `logging`        | `delegated` | `audit_security`        |
 | `finance.ledger_entries`              | `awcms_ledger_entries`          | `finance`        | `delegated` | `financial_record`      |
-| `hr_payroll.payroll_records`          | `awcms_payroll_records`         | `hr_payroll`     | `delegated` | `payroll_record`        |
+| `hr_payroll.*` (names come with #957) | not created yet                 | `hr_payroll`     | `delegated` | `payroll_record`        |
 | `integration.webhook_delivery_events` | `awcms_webhook_delivery_events` | `integration`    | `delegated` | `operational_telemetry` |
 | `data_lifecycle.data_lifecycle_runs`  | `awcms_data_lifecycle_runs`     | `data_lifecycle` | `generic`   | `operational_queue`     |
 
@@ -101,17 +103,16 @@ Principle: **there is no single universal legal retention period** — each
 descriptor declares its own retention class and safety bounds, mapped to that
 table's specific business/compliance needs, not a generic number forced onto
 all data. For AWCMS this means the `financial_record`/`payroll_record`
-classes MUST be reviewed against the actual tax/bookkeeping retention
-obligations (see the note above), not simply copied from the base's inherited
+classes carry the legal minimum of the note above and are not copied from the base's inherited
 `audit_security`/`analytics_telemetry` classes.
 
-| Descriptor                            | Default (illustrative) | Safety bounds (min–max, illustrative) | Rationale                                                                                                                                                      |
-| ------------------------------------- | ---------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `logging.audit_events`                | 730 days               | 365–1825 days                         | Security/audit log: 1–5 years as needed — the midpoint of the range                                                                                            |
-| `finance.ledger_entries`              | **not yet set**        | **legal/tax review required**         | The obligation to store bookkeeping/financial transaction evidence usually far exceeds technical audit log retention — do not default to a generic base number |
-| `hr_payroll.payroll_records`          | **not yet set**        | **legal/labour review required**      | Payroll/employment data retention obligations vary by jurisdiction/contract — an explicit decision is required, not an inherited default                       |
-| `integration.webhook_delivery_events` | 90 days                | 7–730 days                            | External integration telemetry (payment gateway/marketplace/logistics) — retention far shorter than the financial data itself                                  |
-| `data_lifecycle.data_lifecycle_runs`  | 180 days               | 30–1825 days                          | The lifecycle execution history ITSELF is compliance evidence (ISO 27001/22301) — medium retention, archived before physical purge                             |
+| Descriptor                            | Default (illustrative)                                                           | Safety bounds (min–max, illustrative) | Rationale                                                                                                                          |
+| ------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `logging.audit_events`                | 730 days                                                                         | 365–1825 days                         | Security/audit log: 1–5 years as needed — the midpoint of the range                                                                |
+| `finance.ledger_entries`              | 10 years from the end of the financial year                                      | minimum 4,018 days                    | UU 8/1997 Pasal 11(1), KUP Pasal 28(11). Decided, not built                                                                        |
+| `hr_payroll.*`                        | until 10 years after the end of the financial year in which the employment ended | minimum 4,018 days                    | Owner decision of 27 December 2026. Decided, not built (#1447)                                                                     |
+| `integration.webhook_delivery_events` | 90 days                                                                          | 7–730 days                            | External integration telemetry (payment gateway/marketplace/logistics) — retention far shorter than the financial data itself      |
+| `data_lifecycle.data_lifecycle_runs`  | 180 days                                                                         | 30–1825 days                          | The lifecycle execution history ITSELF is compliance evidence (ISO 27001/22301) — medium retention, archived before physical purge |
 
 `retentionDaysOverride` (on-demand dry-run, `POST
 /api/v1/data-lifecycle/dry-run`) is always clamped to the descriptor's
@@ -416,8 +417,7 @@ per-data-class decision declared by the table's owner** (see §Data
 retention), not one universal legal number claimed to be correct for every
 jurisdiction/data type. This module provides the MECHANISM (registry,
 dry-run, legal hold, archive, safe purge) — the organisation using AWCMS is
-still obliged to set the actual retention periods according to its own tax
-regulations, employment law, and internal policy for finance/payroll data —
+still obliged to adopt its retention policy, within the legal minimum of the note above, —
 this is an additional responsibility compared with a generic CMS base, not
 something that becomes automatically correct once the code is ported.
 
@@ -458,14 +458,14 @@ instead of one uniform strategy.
 
 ### ISO/IEC 27005:2023 (risk management)
 
-| Risk                                                            | Mitigation (target)                                                                                                                                                                                                |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| An unbounded purge locking an old table                         | A mandatory `batchLimit` per descriptor (validated by the registry gate, absolute maximum 50,000), bounded statements, never a `DELETE` without a `LIMIT`                                                          |
-| Legal hold silently bypassed                                    | Precedence is checked unconditionally before any purge branch; `legalHold.applicable` is not a technical gate (see §Legal hold)                                                                                    |
-| Accidental cross-tenant purge                                   | RLS FORCE + an explicit `tenant_id` filter in every query; the job iterates tenants ONE BY ONE via separate tenant-scoped transactions, never one cross-tenant query                                               |
-| A corrupt/unrecoverable archive artifact                        | A mandatory SHA-256 checksum per manifest, `verify()` before use, tested end-to-end                                                                                                                                |
-| Credentials leaking through logs/archives                       | `artifactLocation` is always a path/URI, never a credential; no new mechanism writes a raw secret to a log                                                                                                         |
-| An early purge of finance/payroll data breaking legal retention | `finance.*`/`hr_payroll.*` descriptors require a legal review before `retentionMinDays`/`retentionMaxDays` are set (see the note at the start of this document) — a risk with no counterpart in a generic CMS base |
+| Risk                                                            | Mitigation (target)                                                                                                                                                                                                                           |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| An unbounded purge locking an old table                         | A mandatory `batchLimit` per descriptor (validated by the registry gate, absolute maximum 50,000), bounded statements, never a `DELETE` without a `LIMIT`                                                                                     |
+| Legal hold silently bypassed                                    | Precedence is checked unconditionally before any purge branch; `legalHold.applicable` is not a technical gate (see §Legal hold)                                                                                                               |
+| Accidental cross-tenant purge                                   | RLS FORCE + an explicit `tenant_id` filter in every query; the job iterates tenants ONE BY ONE via separate tenant-scoped transactions, never one cross-tenant query                                                                          |
+| A corrupt/unrecoverable archive artifact                        | A mandatory SHA-256 checksum per manifest, `verify()` before use, tested end-to-end                                                                                                                                                           |
+| Credentials leaking through logs/archives                       | `artifactLocation` is always a path/URI, never a credential; no new mechanism writes a raw secret to a log                                                                                                                                    |
+| An early purge of finance/payroll data breaking legal retention | `finance.*`/`hr_payroll.*` descriptors need a `retentionMinDays` of at least 4,018 (see the note at the start of this document); the present `hr_workforce` descriptors allow less (#1447) — a risk with no counterpart in a generic CMS base |
 
 ### ISO/IEC 27701:2025 (privacy extension to ISO 27001, PIMS)
 

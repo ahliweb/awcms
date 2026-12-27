@@ -26,12 +26,17 @@ import {
   type MetaDeliveryStatus,
   type MetaMessagingLimitTier,
   type MetaRestrictionReason,
-  type MetaSendDecision,
+  type MetaSendRefusal,
   type MetaTemplateCategory,
   type MetaTemplateStatus,
   type MetaWebhookAction,
   META_DELIVERY_STATUS_RANK
 } from "../domain/meta-cloud-policy";
+import {
+  metaTemplateIdentity,
+  type MetaTemplateIdentity,
+  type WhatsappTemplateDefinition
+} from "../domain/whatsapp-templates";
 import { OUTCOME_UNKNOWN_FAILURE_CODE } from "../domain/whatsapp-provider-contract";
 import {
   WHATSAPP_EVENT_VERSION,
@@ -44,8 +49,10 @@ import {
   buildRecipientHashes,
   buildUserIdHashes,
   hashListParam,
+  recipientHashes,
   type RecipientHashes,
-  type RecipientKeyRing
+  type RecipientKeyRing,
+  type RecipientValue
 } from "../domain/whatsapp-recipient";
 import { emitWhatsappMessageEvent } from "./whatsapp-event-emit";
 
@@ -118,11 +125,65 @@ export async function readMetaRestriction(
   return rows[0]?.restriction_reason ?? null;
 }
 
+let templateIdentityTableSeen = false;
+
+/**
+ * Whether `sql/1060` has run. This code may start before it, and a query on a
+ * missing table would end the caller's transaction and with it every send. Asked
+ * until the answer is yes, so no restart is needed after the migration.
+ */
+async function hasTemplateIdentityTable(tx: Bun.SQL): Promise<boolean> {
+  if (!templateIdentityTableSeen) {
+    const rows = (await tx`
+      SELECT to_regclass('awcms_whatsapp_meta_template_identities') IS NOT NULL
+        AS present
+    `) as { present: boolean }[];
+
+    templateIdentityTableSeen = rows[0]?.present === true;
+  }
+
+  return templateIdentityTableSeen;
+}
+
+/**
+ * The name this template has at Meta on ONE WABA (Issue #2254): what an operator
+ * set there, else what its module declares. `undefined`: none.
+ */
+export async function resolveMetaTemplateIdentity(
+  tx: Bun.SQL,
+  input: {
+    tenantId: string;
+    wabaId: string;
+    purpose: WhatsappPurpose;
+    template: WhatsappTemplateDefinition;
+  }
+): Promise<MetaTemplateIdentity | undefined> {
+  if (!(await hasTemplateIdentityTable(tx))) {
+    return metaTemplateIdentity(input.template, input.purpose);
+  }
+
+  const rows = (await tx`
+    SELECT template_name AS name, language
+    FROM awcms_whatsapp_meta_template_identities
+    WHERE tenant_id = ${input.tenantId}
+      AND waba_external_id = ${input.wabaId}
+      AND template_key = ${input.template.key}
+  `) as MetaTemplateIdentity[];
+
+  return metaTemplateIdentity(input.template, input.purpose, rows[0]);
+}
+
+/** `identity`: the name that was found approved, and so the only one to send. */
+export type MetaMessageDecision =
+  | { ok: true; mode: "template"; identity: MetaTemplateIdentity }
+  | { ok: true; mode: "session" }
+  | { ok: false; reason: MetaSendRefusal };
+
 /**
  * The whole Meta send rule for one message through one Meta sender: the
- * template's approval on THAT sender's WABA, or (for a registration without a
- * provider template) the window opened by this recipient writing to THAT
- * number. Read inside the caller's transaction.
+ * template's approval on THAT sender's WABA, or (for a template without a name
+ * at Meta) the window opened by this recipient writing to THAT number. Read
+ * inside the caller's transaction.
  */
 export async function decideMetaSendForMessage(
   tx: Bun.SQL,
@@ -131,27 +192,31 @@ export async function decideMetaSendForMessage(
     senderAccountId: string;
     wabaId: string;
     purpose: WhatsappPurpose;
-    providerTemplate: { name: string; language: string } | undefined;
+    template: WhatsappTemplateDefinition;
     hashes: RecipientHashes;
     now: Date;
   }
-): Promise<MetaSendDecision> {
-  if (input.providerTemplate) {
-    return decideMetaSend({
+): Promise<MetaMessageDecision> {
+  const identity = await resolveMetaTemplateIdentity(tx, input);
+
+  if (identity) {
+    const decision = decideMetaSend({
       purpose: input.purpose,
       hasProviderTemplate: true,
       approval: await readMetaTemplateApproval(
         tx,
         input.tenantId,
         input.wabaId,
-        input.providerTemplate.name,
-        input.providerTemplate.language
+        identity.name,
+        identity.language
       ),
       windowOpen: false
     });
+
+    return decision.ok ? { ok: true, mode: "template", identity } : decision;
   }
 
-  return decideMetaSend({
+  const decision = decideMetaSend({
     purpose: input.purpose,
     hasProviderTemplate: false,
     approval: null,
@@ -167,6 +232,8 @@ export async function decideMetaSendForMessage(
         input.now
       )
   });
+
+  return decision.ok ? { ok: true, mode: "session" } : decision;
 }
 
 // ---------------------------------------------------------------------------
@@ -468,6 +535,7 @@ export async function recordWebhookReceipt(
 type StatusTarget = {
   id: string;
   template_key: string;
+  recipient_kind: RecipientValue["kind"];
   recipient_hash: string;
   provider_status: MetaDeliveryStatus | null;
   correlation_id: string | null;
@@ -505,8 +573,8 @@ async function lockRowByOwnId(
   providerMessageId: string
 ): Promise<StatusTarget | undefined> {
   const rows = (await tx`
-    SELECT id, template_key, recipient_hash, provider_status, correlation_id,
-           status, purpose, recipient_masked, provider_message_id, failure_code
+    SELECT id, template_key, recipient_kind, recipient_hash, provider_status,
+           correlation_id, status, purpose, recipient_masked, provider_message_id, failure_code
     FROM awcms_whatsapp_messages
     WHERE tenant_id = ${tenantId} AND id = ${messageId}
       AND sender_account_id = ${senderAccountId}
@@ -704,8 +772,8 @@ export async function applyMetaWebhookActions(
         // status naming another sender's message (even of the same tenant)
         // matches nothing.
         const rows = (await tx`
-          SELECT id, template_key, recipient_hash, provider_status,
-                 correlation_id
+          SELECT id, template_key, recipient_kind, recipient_hash,
+                 provider_status, correlation_id
           FROM awcms_whatsapp_messages
           WHERE tenant_id = ${tenantId}
             AND sender_account_id = ${binding.accountId}
@@ -730,25 +798,28 @@ export async function applyMetaWebhookActions(
           break;
         }
 
-        // A row found by its own id needs Meta to name the recipient too.
-        if (target.unsettled && action.recipientDigits === null) {
+        // Of the two names Meta may give, only the kind the message was sent to
+        // is compared (Issue #2347); the other one is not written anywhere.
+        const named: RecipientValue | null =
+          target.recipient_kind === "user_id"
+            ? action.recipientUserId === null
+              ? null
+              : { kind: "user_id", value: action.recipientUserId }
+            : action.recipientDigits === null
+              ? null
+              : { kind: "phone", value: `+${action.recipientDigits}` };
+
+        // A row found by its own id needs Meta to name the recipient too. A
+        // recipient that is named must be the row's own (under any ring key).
+        if (
+          named === null
+            ? target.unsettled
+            : !recipientHashes(tenantId, named, ring).all.includes(
+                target.recipient_hash
+              )
+        ) {
           result.statusesUnmatched += 1;
           break;
-        }
-
-        // When Meta names the recipient, it must be the row's own (under any
-        // ring key): a mismatch is not this message.
-        if (action.recipientDigits !== null) {
-          const hashes = buildRecipientHashes(
-            tenantId,
-            `+${action.recipientDigits}`,
-            ring
-          );
-
-          if (!hashes.all.includes(target.recipient_hash)) {
-            result.statusesUnmatched += 1;
-            break;
-          }
         }
 
         if (target.unsettled) {

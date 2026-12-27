@@ -112,10 +112,11 @@ A person who may hand out roles cannot hand out more than they hold, and nobody 
 - **Business-scope assignment (ADR-0191 Amendment 4).** `createBusinessScopeAssignment` applies two rules, after the scope is resolved and before the segregation-of-duties evaluation:
   - Key rule (`409 ROLE_NOT_WITHIN_HOLDINGS`): the role's keys must be within the granter's tenant-wide keys plus the keys of their scoped grants at that scope or an ancestor of it. The role on an assignment confers no key today (ADR-0080). A blank role has no key to compare.
   - Scope rule (`409 SCOPE_NOT_WITHIN_HOLDINGS`, `assertScopeWithinGranterBounds`): a granter confined to some scopes gives away only a scope they hold, or one under it. A granter with no scope assignment of their own that has not ended, who holds the create permission tenant-wide, is not confined; they and a tenant-wide `owner` are free. A confinement that has not started yet confines and holds nothing. The audit row carries `rule: scope_not_within_holdings` and the scope type, never the scope id.
-  - Revocation and expiry are outside this bound. They do not only narrow access: when a confinement ends, a person can reach more than before. A rule for them is a separate owner decision.
+  - Revocation (`409 LAST_SCOPE_ASSIGNMENT`, `assertLastConfinementKept`, ADR-0191 Amendment 5): somebody who is confined does not end a person's last live confinement, their own or another's, because that lifts the limit. The last one is the one that ends last: another one counts only when it ends no earlier, so a confined administrator cannot replace a permanent confinement with a dated one; an owner or somebody who is not confined does. Somebody who is not confined and a tenant-wide `owner` are free, by the same definition as in the scope rule (`isLimitedByConfinement`). The person's live confinements are locked first and compared after that, on the clock of the database. The audit row carries `rule: last_confinement`.
+  - Expiry is not a revocation: the end date is set when the assignment is made. No path changes the dates, the scope or the person of an existing assignment, or deletes one. Deactivating a person or deleting an office leaves it active.
   - Ids are compared in normalized form (`_shared/uuid-text.ts`).
 - **Switch.** `IDENTITY_ACCESS_GRANTER_BOUND_MODE` = `off` / `report` (default) / `enforce`. In `report` the audit event `grant_bound_would_refuse` is recorded (severity `warning`) and the grant proceeds; in `enforce` the audit event `grant_bound_refused` is recorded and the request is refused. An unrecognized non-empty value fails closed to `enforce` (logged once). The self-grant refusals are not behind it. The check costs a few queries on an administrative path, not on request authorization.
-- **Static gate.** `bun run access:granter-bounds:check` fails when a source file that writes a grant table or calls a grant function neither calls the helper nor is a named exception with a reason. The gate is file-granular; `tests/granter-bounds-writers-gate.test.ts` pins each bounded function by name.
+- **Static gate.** `bun run access:granter-bounds:check` fails when a source file that writes a grant table or calls a grant function neither calls the helper nor is a named exception with a reason. The gate is a tripwire: it reads the text of the TypeScript files under `src` only, and it is file-granular; `tests/granter-bounds-writers-gate.test.ts` pins each bounded function by name.
 - **Impact report (enforce runbook).** `bun run identity-access:granter-bounds:report -- --tenant <uuid> [--days 30] [--max 200] [--json]` is read-only and prints counts and masked ids only:
   - the assigners with `grant_bound_would_refuse` rows in the window, and the earliest such row (to confirm `report` mode covered the window);
   - every still-pending invitation (expired ones counted separately, because a resend revives them) and every unredeemed delegated grant whose role exceeds its creator's CURRENT holdings; `--max` (1 to 5000) caps the pending artifacts examined per kind, unexpired first;
@@ -357,6 +358,11 @@ Adapted from awcms-micro Issue #496. Two public endpoints + two pages:
   expired, already-used, an identity deactivated after the token was issued, and
   password login being disabled after the token was issued. This endpoint is
   therefore not a token-status oracle.
+- **Same answer for an unknown tenant.** A tenant id that does not exist gets,
+  on the invitation, password recovery and registration routes, the status and
+  body a known tenant gets for an unknown token or address. There is no tenant to audit
+  it under, so the event goes to the log as `…unknown_tenant`
+  (`application/public-auth-audit.ts`).
 - **Single-use in the DATABASE, not in JS** — reading the token uses
   `FOR UPDATE`. Without the row lock, two redemptions of the same link both read
   `used_at IS NULL` and **both** succeed in resetting the password (proven red
@@ -431,7 +437,8 @@ Adapted from awcms-micro. `POST /api/v1/auth/register` (public) +
   pending request, an inactive tenant, and a brand-new request all reply with an identical 200.
   "This address is already registered" is the most useful sentence an attacker
   could obtain here — which is exactly why it is never spoken. The audit records which one
-  happened (WITHOUT the address, for failed submits).
+  happened (WITHOUT the address, for failed submits). The answer leaves at the
+  same 500 ms step as `/password/forgot`.
 - **`approve` and `reject` are SEPARATE permissions** (`registration_requests.*`,
   a new activity — `access_control` is the RBAC catalogue, not the authority to admit
   people; `/api/v1/users` in this repo is read-only, so approval is the FIRST
