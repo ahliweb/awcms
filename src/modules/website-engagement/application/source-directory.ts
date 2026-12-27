@@ -28,6 +28,7 @@ import type {
 import {
   SOURCE_TOKEN_HASH_PURPOSE,
   type ChallengeMode,
+  type ConsentMode,
   type SourceStatus,
   type SubmissionKind
 } from "../domain/website-engagement-constants";
@@ -48,6 +49,7 @@ export type SourceView = {
   contractVersion: string;
   acceptedKinds: SubmissionKind[];
   consentCopyVersion: string;
+  consentMode: ConsentMode;
   challengeMode: ChallengeMode;
   tokenPrefix: string;
   tokenRotatedAt: string;
@@ -65,6 +67,7 @@ type SourceRow = {
   contract_version: string;
   accepted_kinds: SubmissionKind[];
   consent_copy_version: string;
+  consent_mode: ConsentMode;
   challenge_mode: ChallengeMode;
   token_prefix: string;
   token_rotated_at: Date;
@@ -82,6 +85,7 @@ function toView(row: SourceRow, domains: SourceDomainView[]): SourceView {
     contractVersion: row.contract_version,
     acceptedKinds: row.accepted_kinds,
     consentCopyVersion: row.consent_copy_version,
+    consentMode: row.consent_mode,
     challengeMode: row.challenge_mode,
     tokenPrefix: row.token_prefix,
     tokenRotatedAt: row.token_rotated_at.toISOString(),
@@ -125,8 +129,8 @@ export async function listSources(
 ): Promise<SourceView[]> {
   const rows = (await tx`
     SELECT id, code, name, status, contract_version, accepted_kinds,
-           consent_copy_version, challenge_mode, token_prefix, token_rotated_at,
-           revoked_at, created_at, updated_at
+           consent_copy_version, consent_mode, challenge_mode, token_prefix,
+           token_rotated_at, revoked_at, created_at, updated_at
     FROM awcms_engagement_sources
     WHERE tenant_id = ${tenantId} AND deleted_at IS NULL
     ORDER BY created_at DESC, id DESC
@@ -148,8 +152,8 @@ export async function fetchSource(
 ): Promise<SourceView | null> {
   const rows = (await tx`
     SELECT id, code, name, status, contract_version, accepted_kinds,
-           consent_copy_version, challenge_mode, token_prefix, token_rotated_at,
-           revoked_at, created_at, updated_at
+           consent_copy_version, consent_mode, challenge_mode, token_prefix,
+           token_rotated_at, revoked_at, created_at, updated_at
     FROM awcms_engagement_sources
     WHERE tenant_id = ${tenantId} AND id = ${sourceId} AND deleted_at IS NULL
   `) as SourceRow[];
@@ -251,11 +255,12 @@ export async function createSource(
 
   const inserted = (await tx`
     INSERT INTO awcms_engagement_sources
-      (id, tenant_id, code, name, consent_copy_version, challenge_mode,
-       accepted_kinds, token_hash, token_prefix, created_by, updated_by)
+      (id, tenant_id, code, name, consent_copy_version, consent_mode,
+       challenge_mode, accepted_kinds, token_hash, token_prefix, created_by, updated_by)
     VALUES
       (${sourceId}, ${tenantId}, ${input.code}, ${input.name},
-       ${input.consentCopyVersion}, ${input.challengeMode},
+       ${input.consentCopyVersion}, ${input.consentMode ?? "consent"},
+       ${input.challengeMode},
        ${tx.array(input.acceptedKinds, "text")}, ${tokenHash}, ${sourceTokenPrefix(secret)},
        ${actor}, ${actor})
     ON CONFLICT (tenant_id, code) WHERE deleted_at IS NULL DO NOTHING
@@ -306,6 +311,7 @@ export async function updateSource(
     UPDATE awcms_engagement_sources
     SET name = ${patch.name ?? current.name},
         consent_copy_version = ${patch.consentCopyVersion ?? current.consentCopyVersion},
+        consent_mode = ${patch.consentMode ?? current.consentMode},
         challenge_mode = ${patch.challengeMode ?? current.challengeMode},
         accepted_kinds = ${tx.array(patch.acceptedKinds ?? current.acceptedKinds, "text")},
         status = ${patch.status ?? current.status},

@@ -6,7 +6,7 @@ Implements [ADR-0155](../adr/0155-website-engagement-is-an-intake-only-system-mo
 
 ## What it is, and is not
 
-A tenant's website posts a **contact request**, a **lead** or an **interaction** to one public endpoint. The module stores it with its **provenance** (which source, which verified host, what challenge protected it) and its **consent** (what the visitor explicitly ticked, against which exact copy version, on which page), and announces it with an outbox event. A downstream CRM adapter (`awcms-one`) consumes that event.
+A tenant's website posts a **contact request**, a **lead** or an **interaction** to one public endpoint. The module stores it with its **provenance** (which source, which verified host, what challenge protected it) and its **consent** (what the visitor explicitly ticked, or that the website only showed a notice, against which exact copy version, on which page), and announces it with an outbox event. A downstream CRM adapter (`awcms-one`) consumes that event.
 
 It is **intake only**. It is not a CRM, a lead pipeline, a forms engine or a chat widget. It creates, matches and merges **no person** (ADR-0148 I7), infers **no visitor identity** (no fingerprint, cookie, IP or user agent is stored), does **no CRM conversion**, accepts **no HTML and no upload**, and makes **no outbound request while ingesting** (so it has no SSRF surface). Stages, owners, scoring and deduplication belong downstream (ADR-0153).
 
@@ -68,6 +68,20 @@ An unparseable token, an unknown tenant or source, a wrong secret, a paused or r
 - **Encrypted at rest**: name, email, phone, company, subject and message are one AES-256-GCM envelope bound to purpose, tenant and row id; keyed hashes of email and phone exist for lookup; lists show masked values. Nothing decrypts except the audited **reveal** endpoint under its own permission.
 - **Retention** is declared on day one through `data_lifecycle` (`awcms_engagement_submissions`, cursor `received_at`, **default 180 days**, bounds 30-730, hard delete, legal-hold aware). The default is the maintainer's to confirm and the tenant sets the final window. The worker role can find and delete aged rows, and withdraw one live row for a reason of the system (column grants and a RESTRICTIVE policy, `sql/1025`). It reads **no** identifier, hash or ciphertext, so a job cannot search by contact.
 - The **DPIA**, the consent copy and the retention window are human sign-offs this change cannot give.
+
+### Consent or notice (Issue #2379)
+
+`consentMode` of a source says what the website shows.
+
+| `consentMode`       | What a contact or lead needs                                  | What is stored                                                                          |
+| ------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `consent` (default) | `respond_to_inquiry` and the current `copyVersion`            | mode `consent`, the ticked purposes, the version and `consentAt`                        |
+| `notice`            | the current `copyVersion`, which is the version of the notice | mode `notice`, the version, and `marketing_follow_up` with `consentAt` if it was ticked |
+
+- `respond_to_inquiry` is never stored for a `notice` submission, also when the form still sends it. The database refuses it.
+- The submission keeps its own copy of the mode. A change of the source is audited at warning and does not touch older records.
+- A lead intake rule of `crm_leads` whose legal basis is `consent` makes no lead from a `notice` submission. Give that rule the basis that applies before you switch a source that feeds it.
+- The mode does not state a legal basis. That is the controller's decision.
 
 ## The outward seam: the CRM event
 

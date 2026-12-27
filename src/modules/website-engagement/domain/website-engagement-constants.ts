@@ -76,6 +76,16 @@ export const CONSENT_PURPOSES = [
 ] as const;
 export type ConsentPurpose = (typeof CONSENT_PURPOSES)[number];
 
+/**
+ * How a source tells the visitor about the processing (Issue #2379). `consent`:
+ * the website asks for a tick, and `respond_to_inquiry` is required. `notice`:
+ * the website only shows a notice, so a submission never holds that purpose.
+ * Marketing follow-up needs its own tick in both modes. This says nothing about
+ * the legal basis, which the controller decides.
+ */
+export const CONSENT_MODES = ["consent", "notice"] as const;
+export type ConsentMode = (typeof CONSENT_MODES)[number];
+
 export const SOURCE_STATUSES = ["active", "paused", "revoked"] as const;
 export type SourceStatus = (typeof SOURCE_STATUSES)[number];
 

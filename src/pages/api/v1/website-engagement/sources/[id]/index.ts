@@ -53,7 +53,8 @@ const PATCH_SCOPE = "website_engagement_source_downgrade_challenge";
  * Setting `challengeMode: "none"` (switching the third-party challenge OFF for a
  * source, audit L6) REQUIRES an `Idempotency-Key` (`400 IDEMPOTENCY_REQUIRED`
  * without it), and any change of the mode writes a warning audit row naming the
- * old and the new mode. No secret is involved.
+ * old and the new mode. No secret is involved. A change of `consentMode` (Issue
+ * #2379) is audited the same way; it needs no key.
  */
 export const PATCH = defineTenantRoute<PatchPrepared>({
   workClass: "interactive",
@@ -122,13 +123,19 @@ export const PATCH = defineTenantRoute<PatchPrepared>({
         severity: "warning",
         message: "Website source changed.",
         attributes: {
-          // Which fields changed, never their values (the two challenge modes
-          // are fixed codes, not secrets).
+          // Which fields changed, never their values (the modes of the
+          // challenge and of the consent are fixed codes, not secrets).
           fields: Object.keys(prepared.input).sort(),
           ...(prepared.input.challengeMode !== undefined && before
             ? {
                 challengeModeFrom: before.challengeMode,
                 challengeModeTo: prepared.input.challengeMode
+              }
+            : {}),
+          ...(prepared.input.consentMode !== undefined && before
+            ? {
+                consentModeFrom: before.consentMode,
+                consentModeTo: prepared.input.consentMode
               }
             : {})
         }

@@ -36,6 +36,7 @@ import { logAdminPageError } from "../../../lib/logging/error-log";
 import { getTranslatorFor } from "../../../lib/i18n";
 import {
   challengeOutcomeLabel,
+  consentModeLabel,
   consentPurposeLabel,
   interactionTypeLabel,
   originViaLabel,
@@ -283,15 +284,27 @@ const text = (value: string | null) => (value === null ? dash : value);
           {t("Consent")}
         </h2>
         <dl class="admin-detail-list" id="website-engagement-consent">
+          <dt>{t("Consent or notice")}</dt>
+          <dd data-consent-mode={submission.consent.mode}>
+            {submission.consent.mode === null
+              ? dash
+              : consentModeLabel(t, submission.consent.mode)}
+          </dd>
           <dt>{t("Purposes")}</dt>
           <dd>
             {submission.consent.purposes.length === 0
-              ? dash
+              ? submission.consent.mode === "notice"
+                ? t("None: the website showed a notice")
+                : dash
               : submission.consent.purposes
                   .map((purpose) => consentPurposeLabel(t, purpose))
                   .join(", ")}
           </dd>
-          <dt>{t("Consent copy version")}</dt>
+          <dt>
+            {submission.consent.mode === "notice"
+              ? t("Notice version")
+              : t("Consent copy version")}
+          </dt>
           <dd>{text(submission.consent.copyVersion)}</dd>
           <dt>{t("Shown on page")}</dt>
           <dd>{text(submission.consent.pagePath)}</dd>

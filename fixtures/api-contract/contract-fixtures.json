@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "8971cb6a9349b50b1012c0bc34cacb599d678a837f69444fa67bca33ef435e20",
-  "contentSha256": "17f1ef1150f3ab3cc5d9ff07b3a9b04640fc2c6076b82df8aba1da44808f64b9",
+  "contractSha256": "36221461488c21a357fbb4933a7384a4d8c05c531647e388a9ad3a5f1fe660e5",
+  "contentSha256": "9c9db68d133ef40f1ada36d3754e6f188d3013c26c8d5bca3ebe98df2c7fde6e",
   "summary": {
     "operations": 792,
     "fixtures": 1970,
@@ -45352,6 +45352,7 @@
                     "contact"
                   ],
                   "consentCopyVersion": "example",
+                  "consentMode": "consent",
                   "challengeMode": "turnstile",
                   "challengeEffective": "turnstile",
                   "tokenPrefix": "example",
@@ -45398,6 +45399,7 @@
                 "contact"
               ],
               "consentCopyVersion": "example",
+              "consentMode": "consent",
               "challengeMode": "turnstile",
               "challengeEffective": "turnstile",
               "tokenPrefix": "example",
@@ -45484,6 +45486,7 @@
           "code": "example",
           "name": "example",
           "consentCopyVersion": "example",
+          "consentMode": "consent",
           "challengeMode": "turnstile",
           "acceptedKinds": [
             "contact"
@@ -45511,6 +45514,7 @@
                 "contact"
               ],
               "consentCopyVersion": "example",
+              "consentMode": "consent",
               "challengeMode": "turnstile",
               "challengeEffective": "turnstile",
               "tokenPrefix": "example",
@@ -45561,6 +45565,7 @@
                 "contact"
               ],
               "consentCopyVersion": "example",
+              "consentMode": "consent",
               "challengeMode": "turnstile",
               "challengeEffective": "turnstile",
               "tokenPrefix": "example",
@@ -45632,6 +45637,7 @@
         "value": {
           "name": "example",
           "consentCopyVersion": "example",
+          "consentMode": "consent",
           "challengeMode": "turnstile",
           "acceptedKinds": [
             "contact"
@@ -45692,6 +45698,7 @@
                 "contact"
               ],
               "consentCopyVersion": "example",
+              "consentMode": "consent",
               "challengeMode": "turnstile",
               "challengeEffective": "turnstile",
               "tokenPrefix": "example",
@@ -45745,6 +45752,7 @@
                 "contact"
               ],
               "consentCopyVersion": "example",
+              "consentMode": "consent",
               "challengeMode": "turnstile",
               "challengeEffective": "turnstile",
               "tokenPrefix": "example",
@@ -45837,6 +45845,7 @@
                   "emailMasked": "example",
                   "phoneMasked": "example",
                   "consent": {
+                    "mode": "consent",
                     "purposes": [
                       "respond_to_inquiry"
                     ],
@@ -46082,6 +46091,7 @@
               "emailMasked": "example",
               "phoneMasked": "example",
               "consent": {
+                "mode": "consent",
                 "purposes": [
                   "respond_to_inquiry"
                 ],
@@ -46215,6 +46225,7 @@
               "emailMasked": "example",
               "phoneMasked": "example",
               "consent": {
+                "mode": "consent",
                 "purposes": [
                   "respond_to_inquiry"
                 ],

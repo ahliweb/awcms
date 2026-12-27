@@ -18,6 +18,7 @@
  */
 import type {
   ChallengeMode,
+  ConsentMode,
   SubmissionKind
 } from "../../modules/website-engagement/domain/website-engagement-constants";
 
@@ -25,6 +26,7 @@ export type SourceFormValues = {
   code: string;
   name: string;
   consentCopyVersion: string;
+  consentMode: ConsentMode;
   challengeMode: ChallengeMode;
   acceptedKinds: SubmissionKind[];
   domainIds: string[];
@@ -53,6 +55,7 @@ export function buildCreateBody(values: SourceFormValues): CreateBody {
     code: values.code.trim(),
     name: values.name.trim(),
     consentCopyVersion: values.consentCopyVersion.trim(),
+    consentMode: values.consentMode,
     challengeMode: values.challengeMode,
     acceptedKinds: sorted(values.acceptedKinds) as SubmissionKind[],
     domainIds: sorted(values.domainIds)
@@ -73,6 +76,10 @@ export function buildUpdateBody(
 
   if (after.consentCopyVersion.trim() !== before.consentCopyVersion) {
     body.consentCopyVersion = after.consentCopyVersion.trim();
+  }
+
+  if (after.consentMode !== before.consentMode) {
+    body.consentMode = after.consentMode;
   }
 
   if (after.challengeMode !== before.challengeMode) {

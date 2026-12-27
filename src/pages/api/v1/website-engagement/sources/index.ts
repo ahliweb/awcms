@@ -114,7 +114,8 @@ export const POST = defineTenantRoute<Prepared>({
           attributes: {
             code: result.source.code,
             domainCount: result.source.domains.length,
-            challengeMode: result.source.challengeMode
+            challengeMode: result.source.challengeMode,
+            consentMode: result.source.consentMode
           }
         });
 

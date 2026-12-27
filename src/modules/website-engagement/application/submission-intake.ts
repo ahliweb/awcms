@@ -74,6 +74,7 @@ import {
   WEBSITE_ENGAGEMENT_TURNSTILE_PROVIDER_KEY,
   type ChallengeMode,
   type ChallengeOutcome,
+  type ConsentMode,
   type SubmissionKind
 } from "../domain/website-engagement-constants";
 
@@ -88,6 +89,7 @@ export type VerifiedSource = {
   code: string;
   acceptedKinds: SubmissionKind[];
   consentCopyVersion: string;
+  consentMode: ConsentMode;
   challengeMode: ChallengeMode;
   origin: SubmissionOrigin;
 };
@@ -99,6 +101,7 @@ type SourceRow = {
   token_hash: string;
   accepted_kinds: SubmissionKind[];
   consent_copy_version: string;
+  consent_mode: ConsentMode;
   challenge_mode: ChallengeMode;
 };
 
@@ -128,7 +131,7 @@ export async function verifyIntake(
     );
     const sourceRows = (await tx`
       SELECT id, code, status, token_hash, accepted_kinds,
-             consent_copy_version, challenge_mode
+             consent_copy_version, consent_mode, challenge_mode
       FROM awcms_engagement_sources
       WHERE tenant_id = ${token.tenantId}
         AND id = ${token.sourceId}
@@ -200,6 +203,7 @@ export async function verifyIntake(
       code: source.code,
       acceptedKinds: source.accepted_kinds,
       consentCopyVersion: source.consent_copy_version,
+      consentMode: source.consent_mode,
       challengeMode: source.challenge_mode,
       origin
     };
@@ -220,7 +224,10 @@ export type SourceRuleRefusal =
  * about any person.
  */
 export function checkSourceRules(
-  source: Pick<VerifiedSource, "acceptedKinds" | "consentCopyVersion">,
+  source: Pick<
+    VerifiedSource,
+    "acceptedKinds" | "consentCopyVersion" | "consentMode"
+  >,
   request: SubmissionRequest
 ): SourceRuleRefusal {
   if (!source.acceptedKinds.includes(request.kind)) {
@@ -230,8 +237,12 @@ export function checkSourceRules(
   if (request.kind === "interaction") return { ok: true };
 
   // A contact/lead is stored only with an explicit, un-implied consent to be
-  // responded to, stated against the exact text the website currently shows.
-  if (!request.consent.purposes.includes("respond_to_inquiry")) {
+  // responded to. A source that shows a notice instead asks for none (Issue
+  // #2379). Both name the exact text the website currently shows.
+  if (
+    source.consentMode !== "notice" &&
+    !request.consent.purposes.includes("respond_to_inquiry")
+  ) {
     return { ok: false, status: 422, code: "CONSENT_REQUIRED" };
   }
 
@@ -396,8 +407,17 @@ export async function recordSubmission(
       !isInteraction && contact?.phoneNormalized
         ? maskIdentifierValue(contact.phoneNormalized, "phone")
         : null;
-    const consentAt = isInteraction ? null : now;
-    const purposes = isInteraction ? [] : request.consent.purposes;
+    const consentMode = isInteraction ? null : source.consentMode;
+    // On a notice nobody asked for the consent to be answered, so it is not
+    // stored even when an older form still sends it (Issue #2379).
+    const purposes = isInteraction
+      ? []
+      : consentMode === "notice"
+        ? request.consent.purposes.filter(
+            (purpose) => purpose !== "respond_to_inquiry"
+          )
+        : request.consent.purposes;
+    const consentAt = purposes.length > 0 ? now : null;
     const a = request.attribution;
 
     const inserted = (await tx`
@@ -405,7 +425,8 @@ export async function recordSubmission(
         (id, tenant_id, source_id, event_id, kind, interaction_type, topic, locale,
          privacy_class, occurred_at, received_at,
          contact_encrypted, email_hash, phone_hash, email_masked, phone_masked,
-         consent_purposes, consent_copy_version, consent_page_path, consent_at,
+         consent_mode, consent_purposes, consent_copy_version, consent_page_path,
+         consent_at,
          landing_path, referrer_host, utm_source, utm_medium, utm_campaign,
          utm_term, utm_content,
          origin_host, origin_via, challenge_outcome, contract_version)
@@ -414,7 +435,7 @@ export async function recordSubmission(
          ${request.kind}, ${request.interactionType}, ${request.topic}, ${request.locale},
          ${isInteraction ? "anonymous" : "personal"}, ${occurredAt}, ${now},
          ${encrypted}, ${emailHash}, ${phoneHash}, ${emailMasked}, ${phoneMasked},
-         ${tx.array(purposes, "text")},
+         ${consentMode}, ${tx.array(purposes, "text")},
          ${isInteraction ? null : request.consent.copyVersion},
          ${isInteraction ? null : request.consent.pagePath}, ${consentAt},
          ${a.landingPath}, ${a.referrerHost}, ${a.utmSource}, ${a.utmMedium},
@@ -446,6 +467,7 @@ export async function recordSubmission(
       originVia: source.origin.via,
       challenge,
       consent: {
+        mode: consentMode,
         purposes,
         copyVersion: isInteraction ? null : request.consent.copyVersion,
         pagePath: isInteraction ? null : request.consent.pagePath,

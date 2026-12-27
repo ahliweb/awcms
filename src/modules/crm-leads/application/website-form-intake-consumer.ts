@@ -14,8 +14,9 @@
  * `malformed`) is logged at warning with its tenant and event id and is not
  * retried: a retry cannot repair it. A skip (no rule, a disabled rule, a kind
  * the rule does not name, the tenant switch off, a withdrawn or unknown
- * submission) is the DESIGNED answer and writes nothing. A database failure is
- * thrown, so the delivery is retried and then dead-lettered, never swallowed.
+ * submission) is the DESIGNED answer and writes nothing. So is a rule that states
+ * `consent` for a submission that only saw a notice (Issue #2379), which is also
+ * logged at warning. A database failure is thrown, so the delivery is retried and then dead-lettered, never swallowed.
  *
  * No identifier is read or written: the event carries none and the lead is born
  * without a name or a contact point (staff reveal the submission through
@@ -51,6 +52,7 @@ export type WebsiteIntakeResult =
         | "kind_not_ruled"
         | "submission_not_found"
         | "before_activation"
+        | "notice_is_not_consent"
         | "tenant_disabled"
         | "no_rule"
         | "pipeline_unavailable";
@@ -117,6 +119,16 @@ export async function handleWebsiteSubmissionReceived(
     )
   `) as FunctionRow[];
   const row = rows[0]!;
+
+  if (row.o_outcome === "notice_is_not_consent") {
+    // The rule and the website disagree, and only a person can settle it.
+    log("warning", "crm_leads.website_intake_notice_is_not_consent", {
+      tenantId,
+      moduleKey: CRM_LEADS_MODULE_KEY,
+      eventId: event.id,
+      sourceId: s.sourceId
+    });
+  }
 
   if (row.o_outcome !== "created") {
     return {

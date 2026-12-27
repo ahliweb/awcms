@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](website-engagement.md)
 
-<!-- i18n-source-hash: sha256:05b79d834db184593cfcc378d46f1a73c05f15022e80a0d56343edd1ae05cd02 -->
+<!-- i18n-source-hash: sha256:5d60eb2d3e6e514f0455e96efba8bd9e29b981907720b0dddedbc7e8d8644abd -->
 
 # Website engagement — intake lead dan kontak (Issue #1153, ADR-0155)
 
@@ -70,6 +70,20 @@ Token yang tak bisa di-parse, tenant atau source tak dikenal, secret salah, sour
 - **Terenkripsi saat disimpan**: nama, email, telepon, perusahaan, subjek, dan pesan adalah satu amplop AES-256-GCM yang terikat pada tujuan, tenant, dan id baris; hash berkunci email dan telepon tersedia untuk pencarian; daftar menampilkan nilai tersamar. Tidak ada yang mendekripsi kecuali endpoint **reveal** teraudit di bawah izinnya sendiri.
 - **Retensi** dideklarasikan sejak hari pertama lewat `data_lifecycle` (`awcms_engagement_submissions`, kursor `received_at`, **bawaan 180 hari**, batas 30-730, hard delete, sadar legal hold). Bawaan itu untuk dikonfirmasi maintainer dan tenant menentukan jendela akhir. Role worker dapat menemukan dan menghapus baris usang, dan menarik satu baris yang masih hidup dengan alasan milik sistem (hak per kolom dan policy RESTRICTIVE, `sql/1025`). Ia **tidak** dapat membaca identifier, hash, atau ciphertext apa pun, jadi job tidak bisa mencari menurut kontak.
 - **DPIA**, teks persetujuan, dan jendela retensi adalah persetujuan manusia yang tidak dapat diberikan perubahan ini.
+
+### Persetujuan atau pemberitahuan (Issue #2379)
+
+`consentMode` sebuah source menyatakan apa yang ditampilkan situs web.
+
+| `consentMode`      | Yang wajib ada pada contact atau lead                 | Yang disimpan                                                                        |
+| ------------------ | ----------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `consent` (bawaan) | `respond_to_inquiry` dan `copyVersion` yang berlaku   | mode `consent`, tujuan yang dicentang, versinya, dan `consentAt`                     |
+| `notice`           | `copyVersion` yang berlaku, yaitu versi pemberitahuan | mode `notice`, versinya, dan `marketing_follow_up` dengan `consentAt` bila dicentang |
+
+- `respond_to_inquiry` tidak pernah disimpan untuk kiriman `notice`, juga bila formulirnya masih mengirimnya. Database menolaknya.
+- Kiriman menyimpan salinan modenya sendiri. Perubahan source diaudit pada tingkat warning dan tidak menyentuh catatan lama.
+- Aturan intake lead di `crm_leads` yang dasar hukumnya `consent` tidak membuat lead dari kiriman `notice`. Beri aturan itu dasar yang berlaku sebelum mengubah source yang memasoknya.
+- Mode tidak menyatakan dasar hukum. Itu keputusan pengendali.
 
 ## Sambungan keluar: event CRM
 

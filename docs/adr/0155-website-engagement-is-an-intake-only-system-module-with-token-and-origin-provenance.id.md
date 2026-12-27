@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0155-website-engagement-is-an-intake-only-system-module-with-token-and-origin-provenance.md)
 
-<!-- i18n-source-hash: sha256:95f2439629b4feed39d90fc9d6209a8d50e87f26fe65ff748043a0bc5c61ac09 -->
+<!-- i18n-source-hash: sha256:327c807588103a608437273ec14f773418e5d6ef6814e1b607082dfe80db7f36 -->
 
 # ADR-0155 — Penangkapan lead dan kontak situs web adalah modul sistem khusus intake, `website_engagement`, dengan provenance token sumber dan Origin
 
@@ -147,3 +147,20 @@ Pengendali bisa wajib menghapus lebih cepat daripada masa simpan minimum 30 hari
 11. **Yang tidak dilakukan.** Lead yang dibuat dari kiriman tetap ada; menghapusnya adalah operasi `crm_leads`. Masa simpan minimum tidak berubah.
 
 Ditolak: fungsi SECURITY DEFINER dengan role sendiri sebagai ganti hak per kolom. Itu lebih ketat, tetapi menambah satu role berhak istimewa untuk dirawat, dan policy-nya sudah membatasi perubahan pada penghapusan.
+
+## Addendum 2026-12-27 — sumber formulir boleh menampilkan pemberitahuan tanpa meminta persetujuan (Issue #2379)
+
+Bagian 5 menjadikan `respond_to_inquiry` kotak yang wajib ada di setiap contact dan lead. Situs web yang hanya menjawab pertanyaan, dan memberi tahu pengunjungnya tanpa kotak, tetap harus mengirimnya. Catatannya lalu menyebut persetujuan yang tidak pernah diminta.
+
+1. **Sumber punya `consentMode`: `consent` atau `notice`.** `consent` adalah bawaan dan nilai setiap sumber yang sudah ada; aturannya tidak berubah. `notice` menyatakan apa yang ditampilkan situs web. Nilai itu tidak menyatakan dasar hukum pengendali: itu tetap keputusan pengendali.
+2. **Kiriman `notice` butuh versi pemberitahuan dan tidak butuh tujuan.** Versi yang tidak ada atau usang ditolak seperti sebelumnya (`409 CONSENT_COPY_MISMATCH`).
+3. **`respond_to_inquiry` tidak pernah disimpan untuk kiriman `notice`.** Formulir yang masih mengirimnya diterima, dan tujuan itu tidak masuk ke catatan maupun event. Database juga menolak baris seperti itu.
+4. **`marketing_follow_up` butuh kotaknya sendiri di kedua mode.** `consent_at` diisi hanya bila ada kotak yang dicentang.
+5. **Kiriman menyimpan salinan modenya** (`consent_mode`), yang tidak dapat diubah karena penjaga bukti. Perubahan sumber kemudian hari tidak mengubah arti catatan lama. Contact atau lead dari sebelum `sql/1050` tidak punya nilai dan merupakan persetujuan; interaksi tidak punya nilai karena memang tanpa persetujuan. Tidak ada baris yang ditulis ulang.
+6. **Pembaca bisa membedakan keduanya.** `consent.mode` ada di API admin, di kedua layar, dan di `submission.received`, yang tetap versi 1.0 karena field itu tambahan.
+7. **Lead tidak pernah menyebut pemberitahuan sebagai persetujuan.** `crm_leads` mencatat lead dengan dasar hukum dari aturan intake tenant. Bila dasar itu `consent` dan kirimannya hanya melihat pemberitahuan, penulisnya menjawab `notice_is_not_consent`, tidak membuat lead, dan mencatat peringatan di log. Aturan dengan dasar lain tetap membuat lead.
+8. **Perubahan mode diaudit** pada tingkat warning dengan nilai lama dan baru.
+
+Ditolak: tujuan ketiga seperti `informed`. Tujuan adalah apa yang dicentang pengunjung, dan pembaca yang hanya memeriksa adanya tujuan akan menganggapnya persetujuan.
+
+Rollback: kembalikan setiap sumber ke `consent`. CHECK lama bisa dipasang lagi setelah tidak ada baris `notice`.

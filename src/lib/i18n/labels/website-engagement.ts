@@ -1,7 +1,7 @@
 /**
  * Translated labels for the closed vocabularies of the website engagement
  * screens (Issue #1153, ADR-0155): submission kind, interaction type,
- * submission and source status, challenge mode and outcome, consent purpose and
+ * submission and source status, challenge mode and outcome, consent mode and purpose,
  * withdrawal reason.
  *
  * Rendered on three screens, so one shared helper ("No raw enums",
@@ -94,6 +94,17 @@ export function challengeModeLabel(t: T, mode: string): string {
       return t("Turnstile challenge");
     case "none":
       return t("No challenge");
+    default:
+      return mode;
+  }
+}
+
+export function consentModeLabel(t: T, mode: string): string {
+  switch (mode) {
+    case "consent":
+      return t("Asks for consent");
+    case "notice":
+      return t("Shows a notice only");
     default:
       return mode;
   }

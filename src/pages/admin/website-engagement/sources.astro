@@ -38,6 +38,7 @@ import { logAdminPageError } from "../../../lib/logging/error-log";
 import { getTranslatorFor } from "../../../lib/i18n";
 import {
   challengeModeLabel,
+  consentModeLabel,
   sourceStatusLabel,
   sourceStatusTone,
   submissionKindLabel
@@ -93,6 +94,7 @@ const sources = data?.sources ?? [];
 const domains = data?.domains ?? [];
 const kinds = ["contact", "lead", "interaction"] as const;
 const modes = ["turnstile", "none"] as const;
+const consentModes = ["consent", "notice"] as const;
 ---
 
 <AdminLayout
@@ -278,6 +280,30 @@ const modes = ["turnstile", "none"] as const;
               />
             </div>
             <div class="admin-field">
+              <label for="website-engagement-source-consent-mode">
+                {t("Consent or notice")}
+              </label>
+              <select
+                id="website-engagement-source-consent-mode"
+                name="consentMode"
+                aria-describedby="website-engagement-source-consent-mode-hint"
+              >
+                {consentModes.map((mode) => (
+                  <option value={mode} selected={mode === "consent"}>
+                    {consentModeLabel(t, mode)}
+                  </option>
+                ))}
+              </select>
+              <p
+                class="admin-field-hint"
+                id="website-engagement-source-consent-mode-hint"
+              >
+                {t(
+                  "Choose the notice when the website only tells visitors how their data is used and has no required box. Its submissions then record no consent to be answered, and a lead rule whose legal basis is consent makes no lead from them. Marketing follow-up needs its own box in both cases."
+                )}
+              </p>
+            </div>
+            <div class="admin-field">
               <label for="website-engagement-source-consent">
                 {t("Consent copy version")}
               </label>
@@ -295,7 +321,7 @@ const modes = ["turnstile", "none"] as const;
                 id="website-engagement-source-consent-hint"
               >
                 {t(
-                  "The version label of the consent text this website shows next to its form. It is stored with every submission."
+                  "The version label of the consent or notice text this website shows next to its form. It is stored with every submission."
                 )}
               </p>
             </div>
@@ -456,8 +482,15 @@ const modes = ["turnstile", "none"] as const;
                       .map((kind) => submissionKindLabel(t, kind))
                       .join(", ")}
                   </td>
-                  <td data-label={t("Consent copy version")}>
+                  <td
+                    data-label={t("Consent copy version")}
+                    data-consent-mode={source.consentMode}
+                  >
                     {source.consentCopyVersion}
+                    <span class="cell-muted">
+                      {" "}
+                      {consentModeLabel(t, source.consentMode)}
+                    </span>
                   </td>
                   <td
                     data-label={t("Anti-abuse challenge")}
@@ -503,6 +536,7 @@ const modes = ["turnstile", "none"] as const;
                                 name: source.name,
                                 status: source.status,
                                 consentCopyVersion: source.consentCopyVersion,
+                                consentMode: source.consentMode,
                                 challengeMode: source.challengeMode,
                                 acceptedKinds: source.acceptedKinds,
                                 domainIds: source.domains.map(
@@ -671,6 +705,7 @@ const modes = ["turnstile", "none"] as const;
     code: string;
     name: string;
     consentCopyVersion: string;
+    consentMode: "consent" | "notice";
     challengeMode: "turnstile" | "none";
     acceptedKinds: ("contact" | "lead" | "interaction")[];
     domainIds: string[];
@@ -692,6 +727,10 @@ const modes = ["turnstile", "none"] as const;
       code: value("website-engagement-source-code"),
       name: value("website-engagement-source-name"),
       consentCopyVersion: value("website-engagement-source-consent"),
+      consentMode:
+        value("website-engagement-source-consent-mode") === "notice"
+          ? "notice"
+          : "consent",
       challengeMode:
         value("website-engagement-source-challenge") === "none"
           ? "none"
@@ -722,6 +761,10 @@ const modes = ["turnstile", "none"] as const;
     set(
       "website-engagement-source-consent",
       snapshot?.consentCopyVersion ?? ""
+    );
+    set(
+      "website-engagement-source-consent-mode",
+      snapshot?.consentMode ?? "consent"
     );
     set(
       "website-engagement-source-challenge",

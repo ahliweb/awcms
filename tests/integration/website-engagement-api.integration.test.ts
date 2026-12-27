@@ -959,7 +959,7 @@ suite("website_engagement HTTP surface (Issue #1153)", () => {
     expect(source.consentMode).toBe("consent");
 
     const patch = (body: Record<string, unknown>) =>
-      call(updateSource, {
+      call(patchSource, {
         method: "PATCH",
         path: `${BASE}/sources/${source.id}`,
         params: { id: source.id },

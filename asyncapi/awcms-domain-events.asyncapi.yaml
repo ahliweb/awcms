@@ -1699,6 +1699,15 @@ components:
           type: object
           required: [purposes]
           properties:
+            mode:
+              type: string
+              nullable: true
+              enum: [consent, notice, null]
+              description: >-
+                `notice`: the website showed a notice and asked for no consent
+                (Issue #2379), so the submission is not a consent to be answered.
+                Null for an interaction. Absent in events published before this
+                field existed, which were consents.
             purposes:
               type: array
               items:

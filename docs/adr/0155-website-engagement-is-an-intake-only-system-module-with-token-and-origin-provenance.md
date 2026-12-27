@@ -145,3 +145,20 @@ A controller may have to erase sooner than the 30-day retention minimum: a child
 11. **What this does not do.** A lead made from the submission stays; erasing it is an operation of `crm_leads`. The retention minimum does not change.
 
 Rejected: a SECURITY DEFINER function with its own role instead of column grants. It would be tighter, but it is one more privileged role to maintain, and the policy already limits the change to an erasure.
+
+## Addendum 2026-12-27 — a form source may show a notice instead of asking for consent (Issue #2379)
+
+Section 5 made `respond_to_inquiry` a box that every contact and lead had to carry. A website that only answers a question, and tells the visitor so without a box, had to send it as well. Its record then named a consent that nobody was asked for.
+
+1. **A source has a `consentMode`: `consent` or `notice`.** `consent` is the default and the value of every source that exists; its rules do not change. `notice` says what the website shows. It does not say which legal basis the controller has: that stays the controller's decision.
+2. **A `notice` submission needs the version of the notice and no purpose.** A missing or stale version is refused as before (`409 CONSENT_COPY_MISMATCH`).
+3. **`respond_to_inquiry` is never stored for a `notice` submission.** A form that still sends it is accepted, and the purpose is left out of the record and the event. The database refuses such a row too.
+4. **`marketing_follow_up` needs its own box in both modes.** `consent_at` is set only when a box was ticked.
+5. **The submission keeps a copy of the mode** (`consent_mode`), which the evidence guard makes unchangeable. A later change of the source does not change what an older record means. A contact or lead from before `sql/1050` has none and was a consent; an interaction has none because it has no consent at all. No row was rewritten.
+6. **Readers can tell the two apart.** `consent.mode` is in the admin API, on both screens and in `submission.received`, which stays version 1.0 because the field is an addition.
+7. **A lead never calls a notice a consent.** `crm_leads` files a lead with the legal basis of the tenant's intake rule. When that basis is `consent` and the submission saw a notice, the writer answers `notice_is_not_consent`, makes no lead and logs a warning. A rule with another basis makes the lead.
+8. **A change of the mode is audited** at warning with the old and the new value.
+
+Rejected: a third purpose such as `informed`. The purposes are what a visitor ticked, and a reader that only checks for a purpose would have taken it for a consent.
+
+Rollback: set every source back to `consent`. The old CHECK can return once no `notice` row is left.

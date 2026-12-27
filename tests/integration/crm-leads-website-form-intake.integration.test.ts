@@ -726,7 +726,7 @@ suite("crm_leads website-form intake (Issue #1674, sql/720)", () => {
         FROM awcms_crm_lead_source_touches t
         JOIN awcms_engagement_submissions s ON s.id::text = t.external_event_id
         JOIN awcms_domain_events e
-          ON e.aggregate_id = t.lead_id::text
+          ON e.aggregate_id::text = t.lead_id::text
          AND e.event_type = 'awcms.crm_leads.lead.created'
         WHERE t.external_event_id = ${id}
       `) as {

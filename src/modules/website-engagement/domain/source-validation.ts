@@ -4,11 +4,13 @@
  */
 import {
   CHALLENGE_MODES,
+  CONSENT_MODES,
   MAX_SOURCE_DOMAINS,
   SOURCE_STATUSES,
   SUBMISSION_KINDS,
   WITHDRAWAL_REASONS,
   type ChallengeMode,
+  type ConsentMode,
   type SourceStatus,
   type SubmissionKind,
   type SubmissionStatus,
@@ -36,6 +38,8 @@ export type CreateSourceInput = {
   code: string;
   name: string;
   consentCopyVersion: string;
+  /** Left out: `consent`, as before Issue #2379. */
+  consentMode?: ConsentMode;
   challengeMode: ChallengeMode;
   acceptedKinds: SubmissionKind[];
   domainIds: string[];
@@ -44,6 +48,7 @@ export type CreateSourceInput = {
 export type UpdateSourceInput = {
   name?: string;
   consentCopyVersion?: string;
+  consentMode?: ConsentMode;
   challengeMode?: ChallengeMode;
   acceptedKinds?: SubmissionKind[];
   status?: Exclude<SourceStatus, "revoked">;
@@ -54,6 +59,7 @@ const CREATE_KEYS = new Set([
   "code",
   "name",
   "consentCopyVersion",
+  "consentMode",
   "challengeMode",
   "acceptedKinds",
   "domainIds"
@@ -61,6 +67,7 @@ const CREATE_KEYS = new Set([
 const UPDATE_KEYS = new Set([
   "name",
   "consentCopyVersion",
+  "consentMode",
   "challengeMode",
   "acceptedKinds",
   "status",
@@ -181,6 +188,26 @@ function readChallengeMode(
   return raw as ChallengeMode;
 }
 
+function readConsentMode(
+  raw: unknown,
+  errors: FieldError[]
+): ConsentMode | undefined {
+  if (raw === undefined) return undefined;
+
+  if (
+    typeof raw !== "string" ||
+    !(CONSENT_MODES as readonly string[]).includes(raw)
+  ) {
+    errors.push({
+      field: "consentMode",
+      message: "consentMode is not recognised."
+    });
+    return undefined;
+  }
+
+  return raw as ConsentMode;
+}
+
 export function validateCreateSource(
   raw: unknown
 ): Validated<CreateSourceInput> {
@@ -207,6 +234,7 @@ export function validateCreateSource(
     errors,
     true
   );
+  const consentMode = readConsentMode(raw.consentMode, errors);
   const challengeMode = readChallengeMode(raw.challengeMode, errors);
   const acceptedKinds = readKinds(raw.acceptedKinds, errors);
   const domainIds = readDomainIds(raw.domainIds, errors);
@@ -219,6 +247,7 @@ export function validateCreateSource(
       code: raw.code as string,
       name: name as string,
       consentCopyVersion: consentCopyVersion as string,
+      consentMode: consentMode ?? "consent",
       challengeMode: challengeMode ?? "turnstile",
       acceptedKinds: acceptedKinds ?? [...SUBMISSION_KINDS],
       domainIds: domainIds ?? []
@@ -251,7 +280,9 @@ export function validateUpdateSource(
     value.consentCopyVersion = consentCopyVersion;
   }
 
+  const consentMode = readConsentMode(raw.consentMode, errors);
   const challengeMode = readChallengeMode(raw.challengeMode, errors);
+  if (consentMode !== undefined) value.consentMode = consentMode;
   if (challengeMode !== undefined) value.challengeMode = challengeMode;
 
   const acceptedKinds = readKinds(raw.acceptedKinds, errors);
