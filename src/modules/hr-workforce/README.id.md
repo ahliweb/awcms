@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:c738731ec90c00cb0dfdb3c586db6b4bdcd96c4381c7add515c62db6af3bca4f -->
+<!-- i18n-source-hash: sha256:79af16e1ab41936c18e2fc77e2024f0e52d668ecfa9ff85b0442c02823c26dad -->
 
 # `hr_workforce`
 

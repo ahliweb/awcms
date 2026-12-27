@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md)
 
-<!-- i18n-source-hash: sha256:cf37d5454ca138d28f1ddff2527714b9497822dc0533361585feb78a790e5466 -->
+<!-- i18n-source-hash: sha256:6de0faa17b91e77ea462fadfcc2dd26ce851dde5f114e03e30bc710baf2c2261 -->
 
 # ADR-0201 — Proyek membaca sendiri hukum yang berlaku, dan catatan penggajian disimpan sampai sepuluh tahun setelah hubungan kerja berakhir
 

@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 452   |
+| Migrations                          | 454   |
 | `awcms_*` tables                    | 303   |
 | Tables with `FORCE` RLS             | 281   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1442  |
+| Test files                          | 1443  |
 | Route files                         | 754   |
 | ADR                                 | 404   |
 
@@ -517,6 +517,8 @@
 | 450 | `sql/1080_awcms_crm_leads_erasure_notice_due.sql`                      |
 | 451 | `sql/1085_awcms_channel_webhook_secret_reader.sql`                     |
 | 452 | `sql/1086_awcms_channel_secret_rekey_role.sql`                         |
+| 453 | `sql/1160_awcms_hr_location_evidence_subject_erasure.sql`              |
+| 454 | `sql/1161_awcms_hr_geolocation_switch_off_once.sql`                    |
 
 ### Tables & Row-Level Security
 
@@ -832,7 +834,7 @@
 | ------------- | ---------- |
 | `(root)`      | 982        |
 | `e2e`         | 54         |
-| `integration` | 404        |
+| `integration` | 405        |
 | `unit`        | 2          |
 
 ### Routes

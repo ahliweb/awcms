@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0108-what-an-export-withholds-and-what-an-erasure-destroys-are-different-questions.md)
 
-<!-- i18n-source-hash: sha256:0a501d01b57fded3e96cde3ad114ef74033deda4040746f04181db8c4ea7b799 -->
+<!-- i18n-source-hash: sha256:d18110c6db81207c5487eb3bc96e22275a121d5a27de51a904bdc3b397178cb7 -->
 
 # ADR-0108 — Apa yang DITAHAN sebuah ekspor dan apa yang DIHANCURKAN sebuah penghapusan adalah dua pertanyaan berbeda
 

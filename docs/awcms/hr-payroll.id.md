@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:baf972d3dcd4cf87cfd1a3cecd979c44a9b4d98ce4c411e75c192e89ce49f669 -->
+<!-- i18n-source-hash: sha256:2e399b3b309dc738531f0062a1eddf16a60b10dfe482412ef339f9635360a6cb -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
