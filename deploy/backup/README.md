@@ -196,6 +196,28 @@ locally. Off-site retention is whatever policy the destination in
 `OFFSITE_SSH_TARGET` applies — `offsite-copy.sh` only copies, it never
 prunes the destination.
 
+## The list of executed erasures
+
+A restore brings back what was erased after the backup. `export-erasures.sh`
+writes the list of executed erasures (tenant ids, record ids, kinds, times and,
+for a WhatsApp recipient, the keyed hashes of the number)
+beside the backups, encrypted and authenticated as a dump is, and copies it to
+`OFFSITE_SSH_TARGET` when that is set. Schedule it hourly, with the same
+variables as the backup (`deploy/cron/awcms.crontab`):
+
+```bash
+./deploy/backup/export-erasures.sh
+```
+
+- Each file is the whole list, kept in the database for 400 days. Old files are
+  pruned with the backups; the newest is never removed.
+- It needs the role the backup uses. A role that row-level security filters fails.
+- `restore-postgres.sh --target` exports the target's list first. When that
+  fails it stops, unless `--erasure-list=<file>` names a list exported earlier.
+- After a restore, repeat the erasures before serving anybody
+  (`docs/awcms/restore-drill.md`, section 5, step 7). No command replays the list
+  yet (#2404).
+
 ## RPO/RTO and retention as configurable policy, not one organization's numbers
 
 This repo ships no hard-coded RPO/RTO target or retention policy — those are

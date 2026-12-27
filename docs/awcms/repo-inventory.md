@@ -8,13 +8,13 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 457   |
-| `awcms_*` tables                    | 304   |
-| Tables with `FORCE` RLS             | 282   |
+| Migrations                          | 458   |
+| `awcms_*` tables                    | 305   |
+| Tables with `FORCE` RLS             | 283   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1458  |
+| Test files                          | 1459  |
 | Route files                         | 754   |
-| ADR                                 | 404   |
+| ADR                                 | 406   |
 
 ### Modules
 
@@ -522,6 +522,7 @@
 | 455 | `sql/1086_awcms_channel_secret_rekey_role.sql`                         |
 | 456 | `sql/1130_awcms_tax_snapshots_retention_floor.sql`                     |
 | 457 | `sql/1140_awcms_end_webhook_subscriptions_of_revoked_accounts.sql`     |
+| 458 | `sql/1180_awcms_executed_erasures.sql`                                 |
 
 ### Tables & Row-Level Security
 
@@ -640,6 +641,7 @@
 | `awcms_engagement_sources`                     | `sql/325_awcms_website_engagement_schema.sql`              | yes | yes   |
 | `awcms_engagement_submissions`                 | `sql/325_awcms_website_engagement_schema.sql`              | yes | yes   |
 | `awcms_entitlements`                           | `sql/109_awcms_entitlement_schema.sql`                     | no  | no    |
+| `awcms_executed_erasures`                      | `sql/1180_awcms_executed_erasures.sql`                     | yes | yes   |
 | `awcms_external_identities`                    | `sql/025_awcms_oidc_sso_schema.sql`                        | yes | yes   |
 | `awcms_form_drafts`                            | `sql/062_awcms_form_drafts_schema.sql`                     | yes | yes   |
 | `awcms_hr_attendance_corrections`              | `sql/198_awcms_hr_attendance_schema.sql`                   | yes | yes   |
@@ -838,7 +840,7 @@
 | ------------- | ---------- |
 | `(root)`      | 988        |
 | `e2e`         | 54         |
-| `integration` | 414        |
+| `integration` | 415        |
 | `unit`        | 2          |
 
 ### Routes

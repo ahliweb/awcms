@@ -89,6 +89,7 @@ info() {
 usage() {
   cat <<'USAGE'
 Usage: restore-postgres.sh <dump-file> [--target=<dbname>] [--yes] [--keep]
+                           [--erasure-list=<file>]
 
   <dump-file>     A plain --format=custom dump, OR an age-encrypted
                   <name>.dump.age with its <name>.dump.age.manifest.json next
@@ -104,6 +105,11 @@ Usage: restore-postgres.sh <dump-file> [--target=<dbname>] [--yes] [--keep]
   --yes           Skip the type-the-database-name confirmation for --target.
                   Required for non-interactive use; there is no other way to
                   make this script destructive without a human present.
+  --erasure-list=<file>
+                  With --target: the target's erasure ledger is exported before
+                  it is overwritten (export-erasures.sh). When that export
+                  fails, the restore stops unless this names a list that was
+                  exported earlier.
   --keep          Drill only: leave the scratch database in place for
                   inspection instead of dropping it.
 USAGE
@@ -344,11 +350,39 @@ verify_restored_database() {
   info "verified: ${migrations} applied migration(s), ${tenants} tenant row(s), ${forced} table(s) with FORCE RLS"
 }
 
+export_erasures_before_overwrite() {
+  local target="$1"
+  local erasure_list="$2"
+  local ledger
+
+  ledger="$(scalar_in "$target" "SELECT to_regclass('public.awcms_executed_erasures') IS NOT NULL")" ||
+    ledger="unknown"
+
+  if [ "$ledger" = "f" ]; then
+    info "'${target}' has no erasure ledger: nothing to export"
+    return 0
+  fi
+
+  local script_dir
+  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+  if env -u DATABASE_URL -u BACKUP_DATABASE_URL \
+    "${script_dir}/export-erasures.sh" "--database=${target}"; then
+    return 0
+  fi
+
+  [ -n "$erasure_list" ] ||
+    die "the erasure list of '${target}' could not be exported. Nothing was changed. Fix the export, or pass --erasure-list=<file> with a list exported earlier: erasures made after that list are lost."
+
+  info "WARNING: going on with ${erasure_list}. Erasures made after it was written are not listed."
+}
+
 main() {
   local dump_path=""
   local target=""
   local assume_yes=""
   local keep_scratch=""
+  local erasure_list=""
 
   if [ "$#" -eq 0 ]; then
     usage >&2
@@ -367,6 +401,10 @@ main() {
         # An empty --target= would fall through to the drill path, which is the
         # opposite of what the operator asked for. Refuse instead.
         [ -n "$target" ] || die "--target= given with an empty database name."
+        ;;
+      --erasure-list=*)
+        erasure_list="${arg#--erasure-list=}"
+        [ -f "$erasure_list" ] || die "erasure list not found: $erasure_list"
         ;;
       --yes) assume_yes="1" ;;
       --keep) keep_scratch="1" ;;
@@ -456,6 +494,10 @@ main() {
     read -r typed
     [ "$typed" = "$target" ] || die "confirmation did not match '${target}'. Nothing was changed."
   fi
+
+  # The restore rolls the ledger back with everything else, so it is exported
+  # first (Issue #2404).
+  export_erasures_before_overwrite "$target" "$erasure_list"
 
   info "restoring into '${target}' with --clean --if-exists"
   pg_restore --dbname="$target" --no-password --clean --if-exists "$dump_path" ||

@@ -215,6 +215,11 @@ AWCMS_LOG=/var/log/awcms
 # unset to keep writing a plain dump, e.g. on the offline/LAN profile.
 0 2 * * * $AWCMS_PGRUN /scripts/backup-postgres.sh >> $AWCMS_LOG/backup-postgres.log 2>&1
 
+# ---- the list of executed erasures, hourly (Issue #2404) -------------------
+# What a restore has to erase again. Written beside the backups, and copied
+# off-site by the script itself when OFFSITE_SSH_TARGET is set.
+40 * * * * $AWCMS_PGRUN /scripts/export-erasures.sh >> $AWCMS_LOG/export-erasures.log 2>&1
+
 # Off-site copy, right after the backup completes. Requires OFFSITE_SSH_TARGET
 # (and usually OFFSITE_SSH_KEY_FILE) in the env file; never deletes the local
 # copy regardless of transfer outcome (ADR-0123).
