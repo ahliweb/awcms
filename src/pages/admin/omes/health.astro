@@ -165,7 +165,7 @@ function checkEntries(checks: unknown): [string, unknown][] {
     {canSeeAnything && !loadError && mode === "latest" && (
       <section
         class="admin-section fade-in-up"
-        aria-label="OMES health summary"
+        aria-label={t("OMES health summary")}
       >
         <div class="admin-stat-card-grid stagger-children">
           <div class="admin-stat-card">
@@ -198,7 +198,7 @@ function checkEntries(checks: unknown): [string, unknown][] {
     {canSeeAnything && !loadError && mode === "history" && (
       <section
         class="admin-section fade-in-up"
-        aria-label="OMES health history"
+        aria-label={t("OMES health history")}
       >
         <p class="admin-card-hint">
           {t("Snapshot history for server {serverId}.", {

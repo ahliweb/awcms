@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](PROJECT_STATE.md)
 
-<!-- i18n-source-hash: sha256:a3574eeaa1e1d47feccf41ce3dffd0cf6473d5a58288e165d3fd9cd62e2888b0 -->
+<!-- i18n-source-hash: sha256:650279f3a8f78da5f744e3ff00f4bbaf06776d56b3022eb9fc2376ffc1fceb02 -->
 
 # AWCMS — Project State & Continuation
 
@@ -139,7 +139,7 @@ Model tata kelola dipakai-langsung/tanpa-repo-turunan (ADR-0034 §2/§3) **tidak
 | Migrasi                            | **445** (`sql/001`–`1055`)                                                                                     | `ls sql/`                                                                               |
 | ADR                                | **0000**–**0199** (`0000` = template; status ADR tertinggi: **Accepted**)                                      | `ls docs/adr/`                                                                          |
 | Layar admin                        | **110** berkas `.astro` di `src/pages/admin/`; **1 dari 40** modul tanpa `navigation:` (`telegram-engagement`) | `find src/pages/admin -name '*.astro'`, `grep -L 'navigation:' src/modules/*/module.ts` |
-| Berkas `.astro`                    | **141** (83.479 baris) — soal typecheck lihat §6                                                               | `find src -name '*.astro'`                                                              |
+| Berkas `.astro`                    | **141** (83.735 baris) — soal typecheck lihat §6                                                               | `find src -name '*.astro'`                                                              |
 | Gerbang                            | **85** di rantai `bun run check`                                                                               | `scripts.check` di `package.json`, dipisah pada `&&`                                    |
 | Kontrak                            | OpenAPI modular per-modul + AsyncAPI; `MODULE_CONTRACT_VERSION` **4.28.0**                                     | `openapi/`, `asyncapi/`, `_shared/module-contract.ts`                                   |
 

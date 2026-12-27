@@ -19,6 +19,15 @@ import {
   type BlogContentVisibility
 } from "../../../modules/blog-content/domain/post-status";
 import type { TaxonomyType } from "../../../modules/blog-content/domain/taxonomy-policy";
+import type {
+  AdContentClass,
+  AdRotationMode,
+  AdTargetType
+} from "../../../modules/blog-content/domain/ad-placement-policy";
+import type { HomepageSectionType } from "../../../modules/blog-content/domain/homepage-section-policy";
+import type { PageType } from "../../../modules/blog-content/domain/page-type";
+import type { PortableTextBlockStyle } from "../../../modules/blog-content/domain/portable-text";
+import type { WidgetPosition } from "../../../modules/blog-content/domain/widget-policy";
 
 /**
  * Accepts a plain `string` (not just `BlogContentStatus`) because
@@ -71,4 +80,102 @@ export function blogTaxonomyHeadings(
     channel: t("Channels"),
     topic: t("Topics")
   };
+}
+
+/**
+ * The words of the blog option lists that used to show their stored value
+ * (Issue #2247). Each `Record` is keyed by the domain union, so a new member
+ * fails typecheck here until it has a label.
+ */
+export function blogPageTypeLabel(t: Translator["t"], value: PageType): string {
+  const LABELS: Record<PageType, string> = {
+    standard: t("Standard"),
+    landing: t("Landing page"),
+    legal: t("Legal"),
+    system: t("System")
+  };
+
+  return LABELS[value];
+}
+
+export function blogAdRotationModeLabel(
+  t: Translator["t"],
+  value: AdRotationMode
+): string {
+  const LABELS: Record<AdRotationMode, string> = {
+    latest: t("Latest first"),
+    priority: t("By priority"),
+    random_safe: t("Random"),
+    weighted: t("Weighted")
+  };
+
+  return LABELS[value];
+}
+
+export function blogAdContentClassLabel(
+  t: Translator["t"],
+  value: AdContentClass
+): string {
+  const LABELS: Record<AdContentClass, string> = {
+    standard: t("Standard"),
+    advertorial: t("Advertorial"),
+    sponsored: t("Sponsored")
+  };
+
+  return LABELS[value];
+}
+
+export function blogAdTargetTypeLabel(
+  t: Translator["t"],
+  value: AdTargetType
+): string {
+  const LABELS: Record<AdTargetType, string> = {
+    global: t("Whole site"),
+    widget: t("Widget"),
+    post: t("Post"),
+    page: t("Page")
+  };
+
+  return LABELS[value];
+}
+
+export function homepageSectionTypeLabel(
+  t: Translator["t"],
+  value: HomepageSectionType
+): string {
+  const LABELS: Record<HomepageSectionType, string> = {
+    headline: t("Headline"),
+    latest_posts: t("Latest posts"),
+    featured_posts: t("Featured posts"),
+    editor_picks: t("Editor's picks"),
+    category_grid: t("Category grid"),
+    gallery_block: t("Gallery")
+  };
+
+  return LABELS[value];
+}
+
+export function widgetPositionLabel(
+  t: Translator["t"],
+  value: WidgetPosition
+): string {
+  const LABELS: Record<WidgetPosition, string> = {
+    header: t("Header"),
+    sidebar: t("Sidebar"),
+    footer: t("Footer"),
+    content_before: t("Before the content"),
+    content_after: t("After the content")
+  };
+
+  return LABELS[value];
+}
+
+export function portableTextStyleLabel(
+  t: Translator["t"],
+  value: PortableTextBlockStyle
+): string {
+  if (value === "normal") return t("Normal text");
+  if (value === "blockquote") return t("Quote");
+
+  return t("Heading {level}", { level: value.slice(1) });
 }

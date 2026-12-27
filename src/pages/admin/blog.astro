@@ -173,7 +173,8 @@ import { getTranslatorFor } from "../../lib/i18n";
 import {
   blogContentStatusLabel,
   blogContentVisibilityLabel,
-  blogTaxonomyHeadings
+  blogTaxonomyHeadings,
+  portableTextStyleLabel
 } from "../../lib/i18n/labels/blog-content";
 
 const ssr = Astro.locals.ssrContext!;
@@ -1006,7 +1007,9 @@ const institutionPickerText = {
               </button>
               <select class="pt-style" aria-label={t("Block style")}>
                 {PORTABLE_TEXT_BLOCK_STYLES.map((style) => (
-                  <option value={style}>{style}</option>
+                  <option value={style}>
+                    {portableTextStyleLabel(t, style)}
+                  </option>
                 ))}
               </select>
               <button type="button" class="pt-list" data-list="bullet">
