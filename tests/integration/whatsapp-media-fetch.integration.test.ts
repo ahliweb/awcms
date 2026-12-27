@@ -739,6 +739,30 @@ suite("whatsapp:media:fetch (#2359)", () => {
       expect(received.map(({ tenantId }) => tenantId)).toEqual([TENANT_B]);
     });
 
+    test("whether it is switched off cannot be read: the file waits, uncounted", async () => {
+      const id = await request();
+
+      await getAdminSql()`
+        REVOKE SELECT (enabled) ON awcms_tenant_modules FROM awcms_worker
+      `;
+      try {
+        expect(await run()).toMatchObject({ claimed: 1, held: 1 });
+      } finally {
+        await getAdminSql()`
+          GRANT SELECT (enabled) ON awcms_tenant_modules TO awcms_worker
+        `;
+      }
+
+      const waiting = await row(id);
+
+      expect(waiting).toMatchObject({ status: "waiting", attempts: 0 });
+      expect(waiting.wait).toBeGreaterThan(14 * 60);
+      expect(calls).toEqual([]);
+      await due(id);
+      await run();
+      expect((await row(id)).status).toBe("delivered");
+    });
+
     test("the person was erased during the download: it is not handed over", async () => {
       const id = await request();
 
