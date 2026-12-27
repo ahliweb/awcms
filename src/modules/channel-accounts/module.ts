@@ -196,7 +196,7 @@ export const channelAccountsModule = defineModule({
       schedule: {
         mode: "manual",
         because:
-          "A key-rotation action (Issue #1140): run by an operator after adding a new first key to CHANNEL_SECRETS_ENCRYPTION_KEYS, until no secret remains under a non-active key id, and only then is the old key removed. A timer would re-scan an unchanged table forever."
+          "A key-rotation action (Issue #1140): run by an operator after adding a new first key to CHANNEL_SECRETS_ENCRYPTION_KEYS, until no secret remains under a non-active key id, and only then is the old key removed. A timer would re-scan an unchanged table forever. It logs in as its own role (awcms_channel_secret_rekey, Issue #2352), which ships without LOGIN."
       },
       purpose:
         "Re-encrypt every `awcms_channel_secrets` row whose key id is not the ring's active (first) key onto it, in bounded keyset batches. Idempotent and resumable; refuses to run (exit 1) without the key ring or its own login; exits 2 when a tenant still has readable rows on an old key and 3 when rows cannot be decrypted under the ring.",

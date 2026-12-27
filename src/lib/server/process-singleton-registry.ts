@@ -120,6 +120,10 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
     "Memoized dedicated-role pool used only by a job (a separate container, never the app process); per process by design.",
     "Pool peran khusus yang dimemo dan hanya dipakai satu job (container terpisah, bukan proses aplikasi); per proses menurut desain."
   ),
+  "src/lib/database/channel-secrets-rekey-client.ts#client": pure(
+    "Memoized dedicated-role pool used only by the channel-accounts:secrets:rekey job (a separate container, never the app process); per process by design.",
+    "Pool peran khusus yang dimemo dan hanya dipakai job channel-accounts:secrets:rekey (container terpisah, bukan proses aplikasi); per proses menurut desain."
+  ),
   "src/lib/database/crm-leads-rekey-client.ts#client": pure(
     "Memoized dedicated-role pool used only by the crm-leads:contacts:rekey job (a separate container, never the app process); per process by design.",
     "Pool peran khusus yang dimemo dan hanya dipakai job crm-leads:contacts:rekey (container terpisah, bukan proses aplikasi); per proses menurut desain."
