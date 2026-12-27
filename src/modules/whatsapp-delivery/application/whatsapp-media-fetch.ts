@@ -333,8 +333,8 @@ function createFetcher(
         WHATSAPP_MODULE_KEY
       ));
     } catch {
-      // tx-swallow-ok: a transaction of its own, which ended with the error. The
-      // file waits, and that is logged with its cause.
+      // tx-swallow-ok: a pooled client, not a transaction; the read's own one has
+      // ended. The file waits, and that is logged with its cause.
       return "unknown";
     }
   }
