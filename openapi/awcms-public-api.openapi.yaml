@@ -18420,6 +18420,7 @@ paths:
                   type: object
                 locale:
                   type: string
+                  description: Language of the title and the body, for example `id`. Default is the tenant's default language. `ID`, `id_ID` and `id-ID` are read as `id`. A value that is no language tag gives English, and so does a language that the template does not have in the subject and in every body it has.
                 senderAccountId:
                   type: string
                   format: uuid
@@ -18506,6 +18507,7 @@ paths:
                   type: object
                 locale:
                   type: string
+                  description: Language of the sample. Same default as the announcement, so the sample is in the language of the mail.
       responses:
         "200":
           description: Preview (count + sample render).
@@ -19516,6 +19518,7 @@ paths:
               properties:
                 locale:
                   type: string
+                  description: Language to show. Default `en`. Read like the `locale` of an announcement. The answer names the language that is shown, which is `en` when the template does not have the requested one in every field.
                 variables:
                   type: object
       responses:
@@ -54021,7 +54024,7 @@ components:
           type: string
           nullable: true
           pattern: ^[a-z]{2}(-[A-Z]{2})?$
-          description: Language for the confirmation mail. Falls back to `en`.
+          description: Language for the title and the body of the confirmation mail. Default is the tenant's default language.
         challengeId:
           type: string
           maxLength: 4096

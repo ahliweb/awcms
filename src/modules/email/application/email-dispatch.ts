@@ -18,9 +18,9 @@
  *    safe rendering: per-category variable allowlist + locale resolution,
  *    Issue #498) and calls the resolved `EmailProvider`
  *    (`../infrastructure/email-provider-resolver.ts`) *outside* any
- *    transaction. Rendering locale is the tenant's `default_locale`
- *    (`awcms_tenants`, no per-message override yet — #496/#497 can add
- *    one if a real need surfaces).
+ *    transaction. The body is rendered in the language of the queue row
+ *    (`locale`, Issue #2315), or in the tenant's `default_locale` when the
+ *    row has none.
  * 3. FINALIZE — one short transaction per row flips `sending` to `sent`,
  *    or (on failure) to `retry_wait` with backoff
  *    (`../domain/email-retry.ts`) or `failed` once retries are exhausted
@@ -108,6 +108,8 @@ type ClaimedRow = {
   correlation_id: string | null;
   category: string;
   template_key: string | null;
+  /** `null`: the tenant's default language (Issue #2315). */
+  locale: string | null;
   to_address: string;
   to_address_hash: string;
   subject: string;
@@ -293,7 +295,7 @@ async function claimEligibleEntries(
               + CASE WHEN t.status = 'sending' THEN 1 ELSE 0 END
         FROM due
         WHERE t.id = due.id
-        RETURNING t.id, t.correlation_id, t.category, t.template_key,
+        RETURNING t.id, t.correlation_id, t.category, t.template_key, t.locale,
                   t.to_address, t.to_address_hash, t.subject, t.variables,
                   t.retry_count, t.created_at, due.reclaimed, t.purpose
       `;
@@ -409,7 +411,7 @@ async function claimSenderLane(
               + CASE WHEN t.status = 'sending' THEN 1 ELSE 0 END
         FROM due
         WHERE t.id = due.id
-        RETURNING t.id, t.correlation_id, t.category, t.template_key,
+        RETURNING t.id, t.correlation_id, t.category, t.template_key, t.locale,
                   t.to_address, t.to_address_hash, t.subject, t.variables,
                   t.retry_count, t.created_at, due.reclaimed,
                   t.sender_account_id, t.sender_address, t.sender_name,
@@ -951,7 +953,7 @@ export async function dispatchEmailQueue(
       template,
       toStringVariables(entry.variables),
       entry.template_key!,
-      renderLocale!
+      entry.locale ?? renderLocale!
     );
 
     const deliveryResult = await context.provider.send({
