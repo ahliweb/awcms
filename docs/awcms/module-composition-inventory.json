@@ -195,7 +195,13 @@
       "type": "system",
       "dependencies": ["tenant_admin", "identity_access", "logging"],
       "capabilitiesProvided": [],
-      "capabilitiesConsumed": [],
+      "capabilitiesConsumed": [
+        {
+          "capability": "commission_subject_scope",
+          "providedBy": "hr_commission",
+          "optional": false
+        }
+      ],
       "permissionCount": 10,
       "navigationCount": 2,
       "jobCount": 3,
@@ -263,8 +269,17 @@
       "version": "0.5.0",
       "status": "active",
       "type": "domain",
-      "dependencies": ["tenant_admin", "hr_workforce", "domain_event_runtime"],
-      "capabilitiesProvided": ["commission_accrual", "commission_intake"],
+      "dependencies": [
+        "tenant_admin",
+        "identity_access",
+        "hr_workforce",
+        "domain_event_runtime"
+      ],
+      "capabilitiesProvided": [
+        "commission_accrual",
+        "commission_intake",
+        "commission_subject_scope"
+      ],
       "capabilitiesConsumed": [],
       "permissionCount": 14,
       "navigationCount": 1,

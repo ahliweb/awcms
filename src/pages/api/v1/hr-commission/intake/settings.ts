@@ -2,6 +2,10 @@ import { fail, ok } from "../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
 import {
+  commissionCaller,
+  refuseUnlessTenantWide
+} from "../../../../../modules/hr-commission/application/commission-scope";
+import {
   getIntakeSetting,
   setIntakeEnabled
 } from "../../../../../modules/hr-commission/application/hr-commission-intake-store";
@@ -64,8 +68,16 @@ export const PUT = defineTenantRoute<PutPrepared>({
     return input instanceof Response ? input : { idempotencyKey, input };
   },
   authorize: HR_COMMISSION_GUARDS.intake.configure,
-  handler: async ({ tx, tenantId, auth, prepared, locals }) =>
-    runIdempotent(
+  handler: async (context) => {
+    const { tx, tenantId, auth, prepared, locals } = context;
+    const refused = await refuseUnlessTenantWide(
+      commissionCaller(context),
+      HR_COMMISSION_GUARDS.intake.configure
+    );
+
+    if (refused) return refused;
+
+    return runIdempotent(
       tx,
       tenantId,
       IDEMPOTENCY_SCOPE,
@@ -118,5 +130,6 @@ export const PUT = defineTenantRoute<PutPrepared>({
 
         return { status: 200, body: result.setting };
       }
-    )
+    );
+  }
 });

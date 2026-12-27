@@ -48,6 +48,7 @@ import {
   type IntakeKind,
   type IntakeStatus
 } from "../domain/hr-commission-intake";
+import { employmentsOfOffices } from "./office-employments";
 
 /** The tenant's switch. No row means off (default-deny). */
 export async function readIntakeEnabled(
@@ -439,6 +440,7 @@ export function parseExceptionCursor(cursor: string): KeysetCursor | null {
 export async function summarizeIntake(
   tx: Bun.SQL,
   tenantId: string,
+  officeIds: readonly string[] | null,
   countCap: number = INTAKE_SUMMARY_COUNT_CAP
 ): Promise<IntakeSummary> {
   const cap = Math.max(
@@ -452,6 +454,9 @@ export async function summarizeIntake(
     refused: 0,
     failed: 0
   };
+  const limited = officeIds
+    ? tx`employment_id IN (${employmentsOfOffices(tx, tenantId, officeIds)})`
+    : tx`true`;
   const grouped = (await tx`
     SELECT
       s.status::text AS status,
@@ -462,6 +467,7 @@ export async function summarizeIntake(
           FROM awcms_hr_commission_intents AS i
           WHERE i.tenant_id = ${tenantId}
             AND i.status = s.status
+            AND ${limited}
           LIMIT ${cap}
         ) AS bounded
       ) AS count
@@ -479,6 +485,7 @@ export async function summarizeIntake(
         SELECT created_at AS oldest_at
         FROM awcms_hr_commission_intents
         WHERE tenant_id = ${tenantId} AND status = 'pending'
+          AND ${limited}
         ORDER BY created_at ASC
         LIMIT 1
       )
@@ -487,6 +494,7 @@ export async function summarizeIntake(
         SELECT created_at AS oldest_at
         FROM awcms_hr_commission_intents
         WHERE tenant_id = ${tenantId} AND status = 'posting'
+          AND ${limited}
         ORDER BY created_at ASC
         LIMIT 1
       )
@@ -505,10 +513,13 @@ export async function summarizeIntake(
 /**
  * The refused and failed requests of this tenant, newest settlement first, keyset
  * paginated. An outcome code and masked ids only: no amount, no rule, no actor.
+ * `officeIds` is `coveredOfficeIds(...)` (`null` is no limit) and holds for the
+ * summary as well.
  */
 export async function listIntakeExceptions(
   tx: Bun.SQL,
   tenantId: string,
+  officeIds: readonly string[] | null,
   cursor?: KeysetCursor
 ): Promise<IntakeExceptionPage> {
   const limit = INTAKE_EXCEPTION_PAGE_SIZE;
@@ -519,6 +530,11 @@ export async function listIntakeExceptions(
     FROM awcms_hr_commission_intents
     WHERE tenant_id = ${tenantId}
       AND status IN ('refused', 'failed')
+      AND ${
+        officeIds
+          ? tx`employment_id IN (${employmentsOfOffices(tx, tenantId, officeIds)})`
+          : tx`true`
+      }
       AND (${cursor?.createdAt ?? null}::timestamptz IS NULL
            OR (updated_at, id) < (${cursor?.createdAt ?? null}::timestamptz, ${cursor?.id ?? null}::uuid))
     ORDER BY updated_at DESC, id DESC
@@ -544,6 +560,6 @@ export async function listIntakeExceptions(
       rows.length > limit && last
         ? encodeKeysetCursor(last.cursor_ts, last.id)
         : null,
-    summary: await summarizeIntake(tx, tenantId)
+    summary: await summarizeIntake(tx, tenantId, officeIds)
   };
 }

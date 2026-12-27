@@ -1078,7 +1078,7 @@ suite("hr_commission intake queue and poster (Issue #1189)", () => {
       expect(await count("awcms_hr_commission_accruals", TENANT_A)).toBe(1);
 
       const page = await inTenant(TENANT_A, (tx) =>
-        listIntakeExceptions(tx, TENANT_A)
+        listIntakeExceptions(tx, TENANT_A, null)
       );
       const text = JSON.stringify(page);
 
@@ -1138,7 +1138,7 @@ suite("hr_commission intake queue and poster (Issue #1189)", () => {
       ).toEqual([{ status: "payable" }]);
 
       const page = await inTenant(TENANT_A, (tx) =>
-        listIntakeExceptions(tx, TENANT_A)
+        listIntakeExceptions(tx, TENANT_A, null)
       );
 
       expect(page.exceptions.map((e) => e.outcomeCode)).toEqual([
@@ -1309,7 +1309,7 @@ suite("hr_commission intake queue and poster (Issue #1189)", () => {
       expect((await post(TENANT_A)).refused).toBe(52);
 
       const first = await inTenant(TENANT_A, (tx) =>
-        listIntakeExceptions(tx, TENANT_A)
+        listIntakeExceptions(tx, TENANT_A, null)
       );
 
       expect(first.exceptions).toHaveLength(50);
@@ -1317,7 +1317,7 @@ suite("hr_commission intake queue and poster (Issue #1189)", () => {
 
       const cursor = parseExceptionCursor(first.nextCursor!)!;
       const second = await inTenant(TENANT_A, (tx) =>
-        listIntakeExceptions(tx, TENANT_A, cursor)
+        listIntakeExceptions(tx, TENANT_A, null, cursor)
       );
 
       expect(second.exceptions).toHaveLength(2);
@@ -1617,7 +1617,7 @@ suite("hr_commission intake queue and poster (Issue #1189)", () => {
       expect((await post(TENANT_A)).refused).toBe(1);
 
       const page = await inTenant(TENANT_A, (tx) =>
-        listIntakeExceptions(tx, TENANT_A)
+        listIntakeExceptions(tx, TENANT_A, null)
       );
 
       expect(page.exceptions.map((e) => e.outcomeCode).sort()).toEqual([
@@ -2016,7 +2016,7 @@ suite("hr_commission intake queue and poster (Issue #1189)", () => {
       await submitAsWorker(TENANT_A, sale(employment, "ORD-2"));
 
       const summary = await inTenant(TENANT_A, (tx) =>
-        summarizeIntake(tx, TENANT_A, 1)
+        summarizeIntake(tx, TENANT_A, null, 1)
       );
 
       expect(summary.counts.pending).toBe(1);

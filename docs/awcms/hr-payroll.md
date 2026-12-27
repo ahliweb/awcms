@@ -821,6 +821,11 @@ routes that use these checks are #958 and #960.
   version or a commission changed, with the employment id and, for a pay version, its start
   date. An audit row never carries an amount. The page of domain events shows it the same
   trace for a voided commission, also without an amount.
+- **Commission lists follow the office of the caller.** Pay is for tenant-wide holders only;
+  commission is open to a caller limited to an office for the employees who belong to it, or
+  to an office below it, today. What holds for every office, a rule or the intake switch, is
+  read by such a caller and changed by a tenant-wide holder. The rules are in the README of
+  `hr_commission`.
 - **Per-instance rules in the database.** `approved_by <> calculated_by` and
   `approved_by <> paid_by` hold **in both modes, unconditionally**.
   `finalized_by <> calculated_by` and `paid_by` differing from `calculated_by` and

@@ -28,6 +28,12 @@ export const dataLifecycleModule = defineModule({
   description:
     "Module-contributed high-volume table registry and safe lifecycle engine: retention/partition/archive/legal-hold/purge descriptors declared by owning modules, dry-run planning, bounded archive/purge on the shared worker runner, a provider-neutral archive port, and legal holds that override ordinary retention/purge (ported from awcms-micro Issue #745, ADR-0037). Provides the LegalHoldGuardPort (_shared/ports/legal-hold-guard-port.ts) that logging and visitor_analytics consume at their purge composition roots so an active legal hold blocks their purge; real archive/purge is never exposed over HTTP (job only).",
   dependencies: ["tenant_admin", "identity_access", "logging"],
+  capabilities: {
+    // The subject export asks whether the caller may see the person's commission.
+    consumes: [
+      { capability: "commission_subject_scope", providedBy: "hr_commission" }
+    ]
+  },
   type: "system",
   api: {
     openApiPath: "openapi/modules/data-lifecycle.openapi.yaml",
