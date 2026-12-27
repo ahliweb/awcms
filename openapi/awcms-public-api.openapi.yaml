@@ -6371,7 +6371,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "422":
-          description: One or more image/video-thumbnail references in the restored content are not valid R2 media objects in full-online R2-only mode.
+          description: "The revision cannot be restored, and the post is not changed. `NEWS_MEDIA_REFERENCE_INVALID`: an image or video-thumbnail reference is not a valid R2 media object in full-online R2-only mode, or a `video_news` block is invalid. `REVISION_BODY_NOT_RESTORABLE`: the revision predates the Portable Text body and its blocks cannot be converted to a body a save would accept."
           content:
             application/json:
               schema:
@@ -23789,7 +23789,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The Idempotency-Key was already used with a different request (`IDEMPOTENCY_CONFLICT`), the assignment is a segregation-of-duties conflict (`SOD_CONFLICT`), or, only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce`, it gives more than the granter holds (`ROLE_NOT_WITHIN_HOLDINGS`, `SCOPE_NOT_WITHIN_HOLDINGS`).
+          description: The Idempotency-Key was already used with a different request (`IDEMPOTENCY_CONFLICT`), the assignment is a segregation-of-duties conflict (`SOD_CONFLICT`), or, only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce`, it gives more than the granter holds (`ROLE_NOT_WITHIN_HOLDINGS`, `SCOPE_NOT_WITHIN_HOLDINGS`). A refusal stores no idempotency record, so the same key can be used again.
           content:
             application/json:
               schema:
@@ -23805,7 +23805,7 @@ paths:
                       message: The role confers more than you hold.
                 scopeNotWithinHoldings:
                   summary: SCOPE_NOT_WITHIN_HOLDINGS (ADR-0191 amendment 4)
-                  description: Same switch. The granter is confined to some business scopes and the requested scope is neither one of them nor under one of them. A granter who is not confined, and a holder of the `owner` system role, are not limited.
+                  description: Same switch. The granter is confined to some business scopes and the requested scope is neither one of them nor under one of them. A granter who holds the create permission tenant-wide and has no scope assignment of their own is not confined; neither they nor a holder of the `owner` system role are limited.
                   value:
                     success: false
                     error:

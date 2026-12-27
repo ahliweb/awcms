@@ -48,6 +48,8 @@ The **deployment sender** (`senderAccountId = null`) is chosen per **deployment*
 - `WHATSAPP_PROVIDER=log` — records "would have sent", calls nothing.
 - `fonnte` (`WHATSAPP_FONNTE_TOKEN`) — free text over Fonnte's HTTP API.
 - `meta` (`WHATSAPP_META_ACCESS_TOKEN`, `WHATSAPP_META_PHONE_NUMBER_ID`) — WhatsApp Cloud API **template** messages. A template with no approved `providerTemplate` fails terminally; it never falls back to free text.
+  - **Graph API version.** The default is `v27.0` (Issue #2380). `WHATSAPP_META_API_VERSION` overrides it. A deployment that sets its own value must raise it before Meta ends that version; `v21.0` ends on 21 January 2027.
+  - **What changed since `v21.0`**, read in Meta's changelogs on 2026-12-27. `v23.0` adds error `132018` for a template with wrong parameters: it is handled as a refusal that is not retried. `v24.0` drops the `conversation` object from most status webhooks, changes `messaging_limit_tier` on `GET /{phone-number-id}` and adds error `131059` to the template list: none of them is read here. No real Meta account was called with `v27.0` yet, so send one test message after the upgrade.
 
 A missing or unknown provider does not crash the dispatcher and does not silently become `log`: it resolves to a provider that fails every send **non-retryably**, and `config:validate` rejects `WHATSAPP_ENABLED=true` without one. Every call goes through `ssrfSafeFetch` under a total timeout; only the **adapter** feeds the circuit breaker, so a per-message rejection (bad number, bad template) never trips it. A provider that reports a number cannot receive WhatsApp makes the dispatcher record a `hard_failure` suppression.
 

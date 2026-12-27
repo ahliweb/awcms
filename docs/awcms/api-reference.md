@@ -2187,7 +2187,7 @@ Grants a subject a role/permission context restricted to one business scope. The
   - Description: Resource not found.
   - Schema: [`ApiError`](#standard-error-envelope)
 - **409**
-  - Description: The Idempotency-Key was already used with a different request (`IDEMPOTENCY_CONFLICT`), the assignment is a segregation-of-duties conflict (`SOD_CONFLICT`), or, only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce`, it gives more than the granter holds (`ROLE_NOT_WITHIN_HOLDINGS`, `SCOPE_NOT_WITHIN_HOLDINGS`).
+  - Description: The Idempotency-Key was already used with a different request (`IDEMPOTENCY_CONFLICT`), the assignment is a segregation-of-duties conflict (`SOD_CONFLICT`), or, only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce`, it gives more than the granter holds (`ROLE_NOT_WITHIN_HOLDINGS`, `SCOPE_NOT_WITHIN_HOLDINGS`). A refusal stores no idempotency record, so the same key can be used again.
   - Schema: [`ApiError`](#standard-error-envelope)
 - **429**
   - Description: RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.
@@ -7530,15 +7530,27 @@ Gated by blog_content.revisions.restore. High-risk, requires Idempotency-Key. Re
 
 **Responses**
 
-| Status | Description                                                                                                                      | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Post restored to the given revision (or an idempotent replay).                                                                   | object                                 |
-| 400    | Validation error.                                                                                                                | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                      | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                      | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 409    | The Idempotency-Key was already used with a different request.                                                                   | [`ApiError`](#standard-error-envelope) |
-| 422    | One or more image/video-thumbnail references in the restored content are not valid R2 media objects in full-online R2-only mode. | [`ApiError`](#standard-error-envelope) |
+- **200**
+  - Description: Post restored to the given revision (or an idempotent replay).
+  - Schema: object
+- **400**
+  - Description: Validation error.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **401**
+  - Description: Missing or invalid session.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **403**
+  - Description: Access denied by RBAC/ABAC.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **404**
+  - Description: Resource not found.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **409**
+  - Description: The Idempotency-Key was already used with a different request.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **422**
+  - Description: The revision cannot be restored, and the post is not changed. `NEWS_MEDIA_REFERENCE_INVALID`: an image or video-thumbnail reference is not a valid R2 media object in full-online R2-only mode, or a `video_news` block is invalid. `REVISION_BODY_NOT_RESTORABLE`: the revision predates the Portable Text body and its blocks cannot be converted to a body a save would accept.
+  - Schema: [`ApiError`](#standard-error-envelope)
 
 ### `POST /api/v1/blog/posts/{id}/schedule` — Schedule a blog post for future publishing
 
