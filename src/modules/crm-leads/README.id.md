@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:44c319a5e8efff64de829bf7634c3d56be8142b1718928f9c745496a2c54d8e5 -->
+<!-- i18n-source-hash: sha256:eb66de3067e99effaabc5f24d0c367e673f18255d4c54f62b476b649f76850bc -->
 
 # `crm_leads`
 
@@ -255,7 +255,7 @@ Keputusan pemilik 6 dan 8 Desember 2026. `bun run crm-leads:retention:sweep` (ha
 - **Kewajiban job itu.** Berjalan paling sedikit sekali sehari, selalu dari halaman pertama, dan menyimpan catatannya sendiri tentang siapa yang sudah diberi tahu. Commit sebelum mengirim. Tidak pernah menulis nomornya ke log, event, baris audit, atau URL. Salinan yang disimpan, untuk pemberitahuan setelah penghapusan, dienkripsi dengan kuncinya sendiri dan punya descriptor retensi dan subjek datanya sendiri.
 - **Pemberitahuan setelah penghapusan.** `listErasedLeadIds` menyebut lead mana yang sudah dianonimkan, dan `readLeadState` menjawab `identityErasedAt` untuk bekas pelanggan (hanya pada role permintaan).
 - **Audit.** Satu baris untuk setiap halaman yang tidak kosong: `crm_leads.lead.erasure_notice_listed`, hanya berisi hitungan.
-- **Ukuran.** Paling banyak 100 lead per halaman, menurut urutan `dueAt`. Diukur dengan 100.000 lead terlambat di satu tenant: rata-rata 0,13 detik per halaman, paling lama 0,42 detik, dan 140 detik untuk seluruh 1.000 halaman (waktu basis data saja, di mesin bersama berprosesor 4 yang sedang sibuk). Lebih dari itu belum diukur.
+- **Ukuran.** Paling banyak 100 lead per halaman, menurut urutan `dueAt`. Diukur dengan 100.000 lead terlambat di satu tenant: dua pengukuran memberi rata-rata 0,14 dan 0,17 detik per halaman, paling lama 0,42 detik, dan 140 dan 169 detik untuk seluruh 1.000 halaman (waktu basis data saja, di mesin bersama berprosesor 4 yang sedang sibuk). Lebih dari itu belum diukur.
 - **Untuk operator.** Jalankan job pemberitahuan paling sedikit 7 hari sebelum baris crontab sapuan benar-benar diaktifkan. Sebelum jendela dipendekkan atau hold dilepas, biarkan sapuan mati, atau hold tetap terpasang, sampai 7 hari setelah job pemberitahuan melihat lead-nya.
 - **Menghentikannya:** cabut kuncinya dari job itu, atau cabut EXECUTE pada `awcms_crm_lead_erasure_notice_due` lewat migrasi baru.
 
