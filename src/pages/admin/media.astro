@@ -131,6 +131,7 @@ import { decodeKeysetCursor } from "../../modules/_shared/keyset-pagination";
 import { MAX_DELETE_REASON_LENGTH } from "../../modules/media-library/domain/media-lifecycle-validation";
 import ReasonPanel from "../../components/ReasonPanel.astro";
 import { getTranslatorFor } from "../../lib/i18n";
+import type { CopyrightStatus } from "../../modules/media-library/domain/media-rights-policy";
 import { LOCALE_INTL_TAG } from "../../lib/i18n/locales";
 import { formatByteSize } from "../../lib/ui/media-image-compression-plan";
 import { resolveNewsMediaR2Config } from "../../modules/media-library/domain/media-r2-config";
@@ -510,6 +511,21 @@ const STATUS_VARIANT: Record<string, string> = {
 };
 
 /** `NewsMediaObjectStatus` — one screen only. */
+const DELETION_LABEL: Record<string, string> = {
+  live: t("Not deleted"),
+  deleted: t("Deleted"),
+  all: t("All")
+};
+
+const COPYRIGHT_STATUS_LABEL: Record<CopyrightStatus, string> = {
+  unknown: t("Unknown"),
+  owned: t("Owned"),
+  licensed: t("Licensed"),
+  public_domain: t("Public domain"),
+  permission_granted: t("Permission granted"),
+  fair_use: t("Fair use")
+};
+
 const MEDIA_STATUS_LABEL: Record<string, string> = {
   pending_upload: t("Pending upload"),
   uploaded: t("Uploaded"),
@@ -710,7 +726,7 @@ const columnCount = canActOnAny ? 10 : 9;
   )}
 
   {canRead && !loadError && (
-    <section class="admin-section fade-in-up" aria-label="Media summary">
+    <section class="admin-section fade-in-up" aria-label={t("Media summary")}>
       <div class="admin-stat-card-grid stagger-children">
         <div class="admin-stat-card">
           <span class="admin-stat-card-label">{t("On this page")}</span>
@@ -757,7 +773,7 @@ const columnCount = canActOnAny ? 10 : 9;
             <option value="">{t("Any")}</option>
             {STATUS_OPTIONS.map((option) => (
               <option value={option} selected={statusRaw === option}>
-                {option}
+                {mediaStatusLabel(option)}
               </option>
             ))}
           </select>
@@ -768,7 +784,7 @@ const columnCount = canActOnAny ? 10 : 9;
           <select name="deletion" class="field-input">
             {DELETION_OPTIONS.map((option) => (
               <option value={option} selected={deletionFilter === option}>
-                {option}
+                {DELETION_LABEL[option]}
               </option>
             ))}
           </select>
@@ -1113,7 +1129,7 @@ const columnCount = canActOnAny ? 10 : 9;
                 value={status}
                 selected={status === rightsEditing.copyrightStatus}
               >
-                {status}
+                {COPYRIGHT_STATUS_LABEL[status]}
               </option>
             ))}
           </select>
@@ -1145,7 +1161,7 @@ const columnCount = canActOnAny ? 10 : 9;
                 value={status}
                 selected={status === rightsEditing.rightsVerificationStatus}
               >
-                {status}
+                {rightsStatusLabel(status)}
               </option>
             ))}
           </select>
@@ -1199,6 +1215,7 @@ const columnCount = canActOnAny ? 10 : 9;
     reasonLabel={t("Reason")}
     reasonHint={t("Recorded on the media object's audit row.")}
     defaultSubmitLabel={t("Confirm")}
+    defaultBusyLabel={t("Please wait…")}
     defaultFailureMessage={t(
       "Could not delete the media object. Please try again."
     )}

@@ -164,8 +164,8 @@ const canDelete = screen.state === "allowed" && screen.data.canDelete;
 /** Rendered as a short, single-line preview beside the collapsed payload. */
 function payloadSummary(payload: Record<string, unknown>): string {
   const keys = Object.keys(payload ?? {});
-  if (keys.length === 0) return "empty payload";
-  return `${keys.length} field(s)`;
+  if (keys.length === 0) return t("empty payload");
+  return tn("{count} field", "{count} fields", keys.length);
 }
 
 const columnCount = canDelete ? 7 : 6;
