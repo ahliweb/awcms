@@ -144,8 +144,9 @@ deployment menunjuk langsung ke Varnish lewat jaringan internal (`http://<varnis
   tenant, dan hanya baris yang sudah dicoba yang kehilangan satu percobaan. Token
   atau alamat pemanggil yang ditolak (401, 403) juga menghentikan run, tidak
   memakai percobaan, dan membuat job keluar dengan kode 1 (Issue #2248), karena
-  itu tidak menyangkut key-nya. 4xx lain tetap langsung menghentikan barisnya di
-  `failed`. Saat menambah langkah yang bisa gagal, pisahkan kegagalan yang
+  itu tidak menyangkut key-nya. Hanya 400 yang langsung menghentikan barisnya di `failed`: itu satu-satunya
+  jawaban VCL tentang key. Status lain di bawah 500, misalnya 404 dari endpoint
+  yang keliru, juga menahan antrean dan keluar dengan kode 1 (Issue #2270). Saat menambah langkah yang bisa gagal, pisahkan kegagalan yang
   menyangkut barisnya dari kegagalan layanan di belakangnya, dan hentikan run
   untuk jenis kedua. Dijaga
   `tests/integration/edge-cache-purge-job.integration.test.ts`, yang menjalankan
