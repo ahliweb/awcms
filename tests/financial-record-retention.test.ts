@@ -227,10 +227,10 @@ describe("the floor holds for every module", () => {
   test("every registered financial_tax descriptor starts at the floor or later", () => {
     for (const descriptor of all) {
       if (descriptor.retentionClass !== "financial_tax") continue;
-      expect([descriptor.key, messages(descriptor)]).toEqual([
-        descriptor.key,
-        ""
-      ]);
+      // `messages` starts from tax.snapshots: its row statement (#2434) is not
+      // the statement of a descriptor that makes none.
+      const own = { purgeableRows: undefined, ...descriptor };
+      expect([descriptor.key, messages(own)]).toEqual([descriptor.key, ""]);
       expect(descriptor.retentionMinDays).toBeGreaterThanOrEqual(
         FINANCIAL_RECORD_RETENTION_DAYS
       );

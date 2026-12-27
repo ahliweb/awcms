@@ -32,22 +32,8 @@ import {
   COUNT_FUNCTION_PATTERN,
   DELEGATED_COUNT_FUNCTIONS
 } from "../domain/known-unreadable-delegated";
+import { purgeCandidates } from "../domain/purgeable-rows";
 import { findArchivedThroughCursor } from "./manifest-store";
-
-const TABLE_NAME_PATTERN = /^awcms_[a-z][a-z0-9_]*$/;
-const COLUMN_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
-
-function assertSafeIdentifier(name: string, kind: "table" | "column"): string {
-  const pattern = kind === "table" ? TABLE_NAME_PATTERN : COLUMN_NAME_PATTERN;
-
-  if (!pattern.test(name)) {
-    throw new Error(
-      `planLifecycleDryRun: refusing to build SQL from an unsafe ${kind} identifier: ${JSON.stringify(name)}.`
-    );
-  }
-
-  return name;
-}
 
 function clampRetentionDays(
   descriptor: HighVolumeTableDescriptor,
@@ -98,12 +84,11 @@ export async function planLifecycleDryRun(
   const retentionDays = clampRetentionDays(descriptor, retentionDaysOverride);
   const cutoff = new Date(now.getTime() - retentionDays * 24 * 60 * 60 * 1000);
 
-  const tableName = assertSafeIdentifier(descriptor.tableName, "table");
-  const tenantColumn = assertSafeIdentifier(
-    descriptor.tenantColumn ?? "tenant_id",
-    "column"
+  const { table, cursorColumn, where, params } = purgeCandidates(
+    descriptor,
+    tenantId,
+    cutoff
   );
-  const cursorColumn = assertSafeIdentifier(descriptor.cursorColumn, "column");
 
   const evaluation = evaluateLegalHoldForDescriptor(
     activeHolds,
@@ -135,13 +120,13 @@ export async function planLifecycleDryRun(
 
     const rows = (await tx.unsafe(
       `SELECT ${countFunction}($1, $2, $3) AS count`,
-      [tableName, tenantId, cutoff]
+      [table, tenantId, cutoff]
     )) as { count: number }[];
     eligibleCount = rows[0]?.count ?? 0;
   } else {
     const eligibleRows = (await tx.unsafe(
-      `SELECT count(*)::int AS count FROM ${tableName} WHERE ${tenantColumn} = $1 AND ${cursorColumn} < ${cursorBoundSql(descriptor.cursorColumnType, 2)}`,
-      [tenantId, cutoff]
+      `SELECT count(*)::int AS count FROM ${table} AS r WHERE ${where}`,
+      params
     )) as { count: number }[];
     eligibleCount = eligibleRows[0]?.count ?? 0;
   }
@@ -204,8 +189,8 @@ export async function planLifecycleDryRun(
   const archivedThroughBound = applyCursorBoundarySafetyMargin(archivedThrough);
 
   const archivedRows = (await tx.unsafe(
-    `SELECT count(*)::int AS count FROM ${tableName} WHERE ${tenantColumn} = $1 AND ${cursorColumn} < ${cursorBoundSql(descriptor.cursorColumnType, 2)} AND ${cursorColumn} <= ${cursorBoundSql(descriptor.cursorColumnType, 3)}`,
-    [tenantId, cutoff, archivedThroughBound]
+    `SELECT count(*)::int AS count FROM ${table} AS r WHERE ${where} AND r.${cursorColumn} <= ${cursorBoundSql(descriptor.cursorColumnType, params.length + 1)}`,
+    [...params, archivedThroughBound]
   )) as { count: number }[];
   const archivedCount = archivedRows[0]?.count ?? 0;
 

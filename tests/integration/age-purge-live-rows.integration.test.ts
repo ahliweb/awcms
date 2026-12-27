@@ -27,6 +27,14 @@ import {
   teardownIntegrationDatabase,
   workerRoleActivated
 } from "./harness";
+import {
+  AGE_PURGE_FLOOR_POLICIES,
+  pinPolicyExpression
+} from "../../scripts/security-readiness";
+import {
+  parseTableColumns,
+  readMigrations
+} from "../../scripts/subject-data-registry-check";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { listModules } from "../../src/modules";
 import type { ArchivePort } from "../../src/modules/data-lifecycle/domain/archive-port";
@@ -53,7 +61,7 @@ const memoryArchive = {
     return {
       artifactLocation: "memory",
       rowCount: input.rows.length,
-      checksumHex: "00",
+      checksumHex: "0".repeat(64),
       restoreProcedureRef: "test"
     };
   }
@@ -274,8 +282,10 @@ suite("the age purge spares rows that still count (#2434)", () => {
         expired: await enrollment("expired", 31),
         pendingOpen: await enrollment("pending", 399, -1),
         pendingLapsed: await enrollment("pending", 399, 31),
-        // Its server record is gone, so it identifies no worker any more.
-        orphan: await enrollment("enrolled", 399, 400, "srv-unknown")
+        ofRetired: await enrollment("enrolled", 399, 400, "srv-late"),
+        ofRetiredLong: await enrollment("enrolled", 399, 400, "srv-gone"),
+        // An earlier purge may have deleted the server record by mistake.
+        serverLost: await enrollment("enrolled", 399, 400, "srv-unknown")
       };
       const settings = {
         repository: await seed("awcms_omes_repository_progress_config", {
@@ -286,19 +296,25 @@ suite("the age purge spares rows that still count (#2434)", () => {
       };
       await run();
 
+      // Its enrollment goes first, so the retired server goes one run later.
+      expect(await left("awcms_omes_servers", servers)).toContain("retired");
+      expect(await left("awcms_omes_enrollments", enrollments)).toEqual([
+        "enrolled",
+        "revokedLately",
+        "pendingOpen",
+        "ofRetired",
+        "serverLost"
+      ]);
+      expect(
+        await left("awcms_omes_repository_progress_config", settings)
+      ).toEqual(["repository"]);
+
+      await run();
       expect(await left("awcms_omes_servers", servers)).toEqual([
         "live",
         "silent",
         "retiredLately"
       ]);
-      expect(await left("awcms_omes_enrollments", enrollments)).toEqual([
-        "enrolled",
-        "revokedLately",
-        "pendingOpen"
-      ]);
-      expect(
-        await left("awcms_omes_repository_progress_config", settings)
-      ).toEqual(["repository"]);
     }
   );
 
@@ -624,12 +640,15 @@ suite("the age purge spares rows that still count (#2434)", () => {
 
       // Decided long ago after all: it is archived first and then purged, and so
       // is the row that waited behind it.
-      await getAdminSql()`
-        UPDATE awcms_subject_requests
-        SET status = 'rejected', decided_by = gen_random_uuid(),
-            decided_at = now() - interval '2690 days'
-        WHERE id = ${rows.open}
-      `;
+      await getAdminSql().begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`
+          UPDATE awcms_subject_requests
+          SET status = 'rejected', decided_by = gen_random_uuid(),
+              decided_at = now() - interval '2690 days'
+          WHERE id = ${rows.open}
+        `;
+      });
       await run();
 
       expect(ids()).toEqual([rows.first, rows.open, rows.later]);
@@ -653,6 +672,11 @@ suite("the age purge spares rows that still count (#2434)", () => {
       await job("completed", 61);
       await request("requested", 399);
       await request("rejected", 61);
+      await seed("awcms_omes_repository_progress_config", {
+        owner: text("example"),
+        name: text("example"),
+        created_at: ago(4000)
+      });
       await run(true);
 
       const counts = async () => {
@@ -681,6 +705,18 @@ suite("the age purge spares rows that still count (#2434)", () => {
           count: plan.counted
         });
       }
+      // The query of docs/awcms/data-lifecycle.md for operators.
+      const audited = (await getAdminSql()`
+        SELECT resource_type AS key, count(*)::int AS runs,
+               sum((attributes->>'purgedCount')::int)::int AS deleted_rows
+        FROM awcms_audit_events
+        WHERE module_key = 'data_lifecycle' AND action = 'purge'
+        GROUP BY resource_type
+      `) as { key: string; runs: number; deleted_rows: number }[];
+      expect(
+        audited.find((row) => row.key === "newsletter.subscribers")
+      ).toEqual({ key: "newsletter.subscribers", runs: 1, deleted_rows: 1 });
+
       expect(planned.get("newsletter.subscribers")!.counted).toBe(1);
       expect(planned.get("omes_control.servers")!.counted).toBe(1);
       expect(planned.get("omes_control.enrollments")!.counted).toBe(1);
@@ -777,4 +813,110 @@ suite("the age purge spares rows that still count (#2434)", () => {
       expect(String(refused?.errno)).toBe("42501");
     }
   );
+
+  test("the four floors are the reviewed ones, and a loosened one is noticed", async () => {
+    const admin = getAdminSql();
+    expect(AGE_PURGE_FLOOR_POLICIES.length).toBe(4);
+
+    for (const pin of AGE_PURGE_FLOOR_POLICIES) {
+      expect(await pinPolicyExpression(admin, pin)).toBeNull();
+      const rolledBack = new Error("roll back");
+      // tx-swallow-ok: the throw is the rollback; `begin` owns the transaction.
+      await admin
+        .begin(async (tx) => {
+          await tx.unsafe(
+            `ALTER POLICY ${pin.policy} ON ${pin.table} USING (true)`
+          );
+          expect(await pinPolicyExpression(tx, pin)).not.toBeNull();
+          throw rolledBack;
+        })
+        .catch((error: unknown) => {
+          if (error !== rolledBack) throw error;
+        });
+    }
+  });
+
+  test("the columns the gate reads from sql/ are the real ones", async () => {
+    const parsed = parseTableColumns(readMigrations());
+
+    for (const { tableName } of generic) {
+      const rows = (await getAdminSql()`
+        SELECT attname AS name FROM pg_attribute
+        WHERE attrelid = to_regclass(${tableName}) AND attnum > 0 AND NOT attisdropped
+        ORDER BY attname
+      `) as { name: string }[];
+      expect({
+        tableName,
+        columns: [...(parsed.get(tableName) ?? [])].sort()
+      }).toEqual({ tableName, columns: rows.map((row) => row.name).sort() });
+    }
+  });
+
+  test("every condition reads a column the worker may read and a value the table knows", async () => {
+    for (const { tableName, purgeableRows } of generic) {
+      if (purgeableRows?.rows !== "only") continue;
+
+      const own = purgeableRows.anyOf.flat().flatMap((condition) => {
+        if ("column" in condition) return [{ table: tableName, condition }];
+        if ("rowIn" in condition) {
+          return condition.where.map((c) => ({
+            table: condition.rowIn,
+            condition: c
+          }));
+        }
+
+        return [];
+      });
+
+      for (const { table, condition } of own) {
+        const [row] = (await getAdminSql()`
+          SELECT has_column_privilege('awcms_worker', ${table}, ${condition.column}, 'SELECT') AS readable,
+                 (SELECT string_agg(pg_get_constraintdef(oid), ' ') FROM pg_constraint
+                  WHERE conrelid = to_regclass(${table}) AND contype = 'c') AS checks,
+                 (SELECT format_type(atttypid, NULL) FROM pg_attribute
+                  WHERE attrelid = to_regclass(${table}) AND attname = ${condition.column}) AS type
+        `) as { readable: boolean; checks: string; type: string }[];
+        expect({ table, column: condition.column, ...row! }).toMatchObject({
+          readable: true
+        });
+        if ("before" in condition) {
+          expect(row!.type).toBe("timestamp with time zone");
+        }
+        if ("in" in condition) {
+          for (const value of condition.in) {
+            expect(row!.checks).toContain(`'${value}'::text`);
+          }
+        }
+      }
+    }
+  });
+
+  test("every table that points at a purged one is accounted for", async () => {
+    const tables = generic.map((d) => d.tableName);
+    const rows = (await getAdminSql()`
+      SELECT DISTINCT conrelid::regclass::text AS child, confrelid::regclass::text AS parent,
+             confdeltype::text AS on_delete
+      FROM pg_constraint WHERE contype = 'f'
+    `) as { child: string; parent: string; on_delete: string }[];
+
+    expect(
+      rows
+        .filter((row) => tables.includes(row.parent))
+        .map((row) => `${row.parent} <- ${row.child} (${row.on_delete})`)
+        .sort()
+    ).toEqual([
+      // a: no action, so the parent waits (`noRowIn`); c: goes with its parent;
+      // n: the reference is cleared.
+      "awcms_delegated_access_grants <- awcms_abac_decision_logs (a)",
+      "awcms_delegated_access_grants <- awcms_audit_events (a)",
+      "awcms_inbox_conversations <- awcms_inbox_activity (c)",
+      "awcms_inbox_conversations <- awcms_inbox_conversation_tags (c)",
+      "awcms_inbox_conversations <- awcms_inbox_notes (c)",
+      "awcms_invitations <- awcms_invitation_policies (c)",
+      "awcms_omes_enrollments <- awcms_omes_worker_nonces (c)",
+      // Longer period than its job, so the job waits for it (`noRowIn`).
+      "awcms_omes_jobs <- awcms_omes_worker_results (c)",
+      "awcms_omes_operation_requests <- awcms_omes_jobs (n)"
+    ]);
+  });
 });

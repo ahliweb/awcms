@@ -1712,7 +1712,13 @@ export const identityAccessModule = defineModule({
       batchLimit: 5000,
       backupRestoreNotes:
         "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). Restoring an old backup can revive tokens that were already expired at backup time — they stay unusable, because expiry is evaluated against the clock, not against a flag.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "only",
+        anyOf: [[{ column: "expires_at", before: "cutoff" }]],
+        reason:
+          "A reset link that still works stays, however long its lifetime was configured. The days count from the end of the link."
+      }
     },
     /**
      * `awcms_passkey_challenges` (sql/472, ADR-0168 S2b, A9). `generic` on
@@ -1763,7 +1769,13 @@ export const identityAccessModule = defineModule({
       batchLimit: 5000,
       backupRestoreNotes:
         "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). A restored backup can revive challenges that had not expired at backup time — harmless: the guard trigger refuses to consume one whose `expires_at` has passed, against the database clock.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        stateColumns: ["expires_at", "consumed_at"],
+        reason:
+          "The cursor is the end of the challenge, so an old row is always over."
+      }
     },
     /**
      * `awcms_registration_requests` (sql/074). Also `generic`: once a request
@@ -1815,7 +1827,13 @@ export const identityAccessModule = defineModule({
       batchLimit: 5000,
       backupRestoreNotes:
         "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). A restored backup can revive already-reviewed rows — harmless: `status` is not `pending`, so they never re-enter the queue.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        stateColumns: ["status", "reviewed_at"],
+        reason:
+          "A request nobody answered in the retention period goes like an answered one: it holds the address of an applicant who was never admitted, and the applicant can ask again."
+      }
     },
     /**
      * `awcms_invitations` (sql/106) — ADR-0082. `generic` for the same reason
@@ -1831,10 +1849,11 @@ export const identityAccessModule = defineModule({
      *
      * Two consequences of `generic` that are stated rather than discovered:
      *
-     * A purge deletes by AGE alone, with no status predicate, so a 90-day-old
-     * row still marked `pending` goes too. That is correct — its link expired
-     * long before, and `evaluateInvitation` answers from `expires_at` rather
-     * than from the status value, so nothing was holding it open.
+     * The purge asks for the end of the link, not for the status (Issue #2434).
+     * A row still marked `pending` goes once its link has been over for 90 days:
+     * `evaluateInvitation` answers from `expires_at` rather than from the status
+     * value, so nothing was holding it open. Sending an invitation again moves
+     * `expires_at`, so an old row with a new link stays.
      *
      * And `awcms_invitation_policies` is removed WITH its parent, by the
      * `ON DELETE CASCADE` in `sql/106`. Without that cascade this purge would
@@ -1881,7 +1900,13 @@ export const identityAccessModule = defineModule({
       batchLimit: 5000,
       backupRestoreNotes:
         "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). Restoring an old backup can revive invitations that had already expired — they stay unusable, because `evaluateInvitation` decides against the clock rather than against the status value. A revived `accepted` row is likewise harmless: the membership it names either exists in the same backup or the row's foreign key would not have restored.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "only",
+        anyOf: [[{ column: "expires_at", before: "cutoff" }]],
+        reason:
+          "Sending an invitation again gives an old row a new link. The days count from the end of the last link."
+      }
     },
     /**
      * `awcms_delegated_access_grants` (sql/117) — ADR-0090.
@@ -1901,11 +1926,12 @@ export const identityAccessModule = defineModule({
      * `audit_security`, not `operational_queue` — the rows are evidence, not a
      * work queue, and legal hold overrides the purge for the same reason.
      *
-     * `generic` is safe here in a way it is NOT for most tables in this list,
-     * and the reason is `revoked_at`: an age-only purge with no status predicate
-     * deletes live grants everywhere else, but a grant older than 365 days
-     * CANNOT be live — `sql/117` caps its TTL at 31. There is no live row old
-     * enough for the sweep to reach.
+     * A grant older than 365 days cannot be live: `sql/117` caps its lifetime
+     * at 31 days. What `purgeableRows` adds (Issue #2434) is the other half.
+     * `awcms_audit_events` and `awcms_abac_decision_logs` keep a foreign key to
+     * the grant and may be kept longer than it. One such row used to fail the
+     * delete of the whole batch, so no grant of that tenant went at all. A grant
+     * now stays as long as a row still names it.
      */
     {
       key: "identity_access.delegated_access_grants",
@@ -1946,7 +1972,25 @@ export const identityAccessModule = defineModule({
       batchLimit: 1000,
       backupRestoreNotes:
         "Included in ordinary full-database backup/restore. Restoring an old backup CAN revive a revoked grant row, and that is inert: the reach it describes lived in `awcms_tenant_users`, whose row restores deactivated, and in sessions, which restore revoked and expired. A revived grant with a non-NULL `access_code_hash` is likewise dead — every redemption path re-checks `expires_at`, and `sql/117` caps it at 31 days.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "only",
+        anyOf: [
+          [
+            { column: "expires_at", before: "cutoff" },
+            {
+              noRowIn: "awcms_audit_events",
+              match: { delegated_grant_id: "id" }
+            },
+            {
+              noRowIn: "awcms_abac_decision_logs",
+              match: { delegated_grant_id: "id" }
+            }
+          ]
+        ],
+        reason:
+          "The days count from the end of the grant. Audit events and access decisions keep a foreign key to the grant they were made under, so the grant stays as long as one of them does."
+      }
     },
     /**
      * `awcms_abac_decision_logs` (sql/005) — Issue #427, ADR-0072.
@@ -2004,7 +2048,12 @@ export const identityAccessModule = defineModule({
       batchLimit: 5000,
       backupRestoreNotes:
         "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). Restoring a backup older than the retention window revives rows already purged — harmless for authorization (nothing reads this table to decide anything), but it will make `reporting`'s access-audit projection rebuildable further back than the live database allows, so the two can legitimately disagree after a restore.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        stateColumns: ["decision"],
+        reason: "A log of decisions that were made. No row is in force."
+      }
     },
     /**
      * The four "Kredensial sementara" tables (Issue #1833, sql/860; epic #1397,
@@ -2066,7 +2115,13 @@ export const identityAccessModule = defineModule({
       batchLimit: 5000,
       backupRestoreNotes:
         "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). A restored backup can bring back sessions that had not yet expired at backup time — they stay valid only for what their own expires_at and revoked_at allow, exactly as before the backup.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        stateColumns: ["expires_at", "revoked_at"],
+        reason:
+          "The cursor is the end of the session, so an old row is always over."
+      }
     },
     {
       key: "identity_access.mfa_challenges",
@@ -2107,7 +2162,13 @@ export const identityAccessModule = defineModule({
       batchLimit: 5000,
       backupRestoreNotes:
         "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). A restored backup can bring back challenges that had not expired at backup time — they stay usable only within their own short expires_at, and a consumed one stays consumed.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        stateColumns: ["expires_at", "consumed_at"],
+        reason:
+          "The cursor is the end of the challenge, so an old row is always over."
+      }
     },
     {
       key: "identity_access.session_handoff_codes",
@@ -2148,7 +2209,13 @@ export const identityAccessModule = defineModule({
       batchLimit: 5000,
       backupRestoreNotes:
         "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). A restored backup can bring back codes that had not expired at backup time — they stay usable only within their own one-minute expires_at, and a redeemed one stays redeemed.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        stateColumns: ["expires_at", "redeemed_at"],
+        reason:
+          "The cursor is the end of the code, so an old row is always over."
+      }
     },
     {
       key: "identity_access.oidc_auth_requests",
@@ -2189,7 +2256,13 @@ export const identityAccessModule = defineModule({
       batchLimit: 5000,
       backupRestoreNotes:
         "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). A restored backup can bring back requests that had not expired at backup time — they stay usable only within their own expires_at, and a consumed one stays consumed.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        stateColumns: ["expires_at", "consumed_at"],
+        reason:
+          "The cursor is the end of the sign-in attempt, so an old row is always over."
+      }
     }
   ]
 });

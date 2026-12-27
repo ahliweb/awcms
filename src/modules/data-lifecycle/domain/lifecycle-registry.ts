@@ -57,6 +57,53 @@ export function collectHighVolumeTableDescriptors(
 }
 
 /**
+ * Whether a `generic` descriptor says, in a form the engine can apply, which
+ * rows may go (Issue #2434). Whether the named columns exist, and whether a
+ * state-like column was left out, is checked against the migrations by
+ * `scripts/data-lifecycle-registry-check.ts`.
+ */
+function describePurgeableRowsProblems(
+  descriptor: Pick<HighVolumeTableDescriptor, "purgeableRows">
+): string[] {
+  const statement = descriptor.purgeableRows;
+
+  if (!statement) {
+    return [
+      'executionMode "generic" requires purgeableRows: say whether all old rows may go, only some of them, or none. The engine deletes by age, so a row still in force has to be named here to stay.'
+    ];
+  }
+
+  const problems: string[] = [];
+
+  if (!statement.reason?.trim()) {
+    problems.push("purgeableRows.reason is required.");
+  }
+
+  if (statement.rows === "only") {
+    const lists: (readonly unknown[])[] = [
+      statement.anyOf,
+      ...statement.anyOf,
+      ...statement.anyOf.flat().flatMap((condition) => {
+        if ("in" in condition) return [condition.in];
+        if ("match" in condition) return [Object.keys(condition.match)];
+
+        return [];
+      })
+    ];
+
+    if (lists.some((list) => list.length === 0)) {
+      problems.push(
+        "purgeableRows.anyOf, each of its groups, each list of values and each match must have at least one entry."
+      );
+    }
+  } else if (statement.rows !== "all" && statement.rows !== "none") {
+    problems.push('purgeableRows.rows must be "all", "only" or "none".');
+  }
+
+  return problems;
+}
+
+/**
  * The descriptor shape the two registries share.
  *
  * `ownerModuleKey` is optional HERE and nowhere else. A module-declared
@@ -313,7 +360,15 @@ export function validateLifecycleDescriptorShape(
         'executionMode "delegated" requires existingAdopter.purgeFunctionRef documenting the mechanism this descriptor adopts rather than duplicates.'
       );
     }
+    if (descriptor.purgeableRows) {
+      push(
+        'executionMode "delegated" must not declare purgeableRows: the owning module\'s own job decides which rows go, and this statement would not bind it.'
+      );
+    }
   } else if (descriptor.executionMode === "generic") {
+    for (const problem of describePurgeableRowsProblems(descriptor)) {
+      push(problem);
+    }
     if (descriptor.existingAdopter) {
       push(
         'executionMode "generic" must not also declare existingAdopter — a table cannot both delegate to an existing mechanism and opt into generic execution at the same time.'

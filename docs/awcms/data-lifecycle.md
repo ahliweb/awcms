@@ -54,7 +54,11 @@ Every owning module declares a `HighVolumeTableDescriptor` in its own
 columns, retention class + safety bounds, partitioning eligibility, archive
 policy, deletion behaviour, legal hold applicability, mandatory indexes,
 batch limits, and execution mode (`"delegated"` — an adopter of an existing
-mechanism; or `"generic"` — executed directly by this engine). Validated by
+mechanism; or `"generic"` — executed directly by this engine). A `"generic"`
+descriptor also states **which old rows may go** (`purgeableRows`: all, only some,
+or none), because age does not tell whether a row is still in force
+(Issue #2434; rules in the
+[module README](../../src/modules/data-lifecycle/README.md)). Validated by
 `bun run data-lifecycle:registry:check` (part of `bun run check`) and by
 `security:readiness`'s `checkDataLifecycleRegistryValid`.
 
@@ -294,8 +298,8 @@ telemetry. Iterates tenant-first; legal holds are re-fetched for each tenant
 on each invocation (a new hold takes effect starting on the next pass, not
 waiting for the next invocation).
 
-- `"generic"` descriptors (`data_lifecycle.data_lifecycle_runs`): archive
-  batch (if `archive.archivable`) then purge batch, both bounded
+- `"generic"` descriptors: archive batch (if `archive.archivable`) then purge
+  batch, both limited to the rows that `purgeableRows` lets go and both bounded
   (`batchLimit` per pass, `maxPasses` safety bound). Only
   `deletion.mode === "hard_delete"` is executed.
 - `"delegated"` descriptors (audit/finance/payroll/integration): a dry-run
@@ -318,6 +322,38 @@ test — see the module's technical documentation for the full detail once it
 is ported). The impact if not handled: purge loses exactly one row per cycle
 (the boundary row is never deleted), and archive resume re-archives the last
 row endlessly up to the `DEFAULT_MAX_PASSES` bound.
+
+### Rows that earlier releases deleted too early (Issue #2434)
+
+Before the release with `sql/1210`, the job chose rows of the `"generic"` tables by
+age alone. Where it was scheduled, it may have deleted rows that still counted:
+confirmed, unsubscribed and suppressed newsletter subscribers 30 days after they
+signed up, OMES servers and the repository setting after 365 days, OMES worker
+enrollments after 30 days, and OMES requests and jobs that were still open after 60
+days. The repository cannot tell whether that happened in a given deployment.
+
+**What was deleted can be counted.** Every purge wrote an audit event. Run this per
+tenant, with the tenant set (`app.current_tenant_id`), and read it together with the
+descriptor key:
+
+```sql
+SELECT resource_type, count(*) AS runs,
+       sum((attributes->>'purgedCount')::int) AS deleted_rows,
+       min(created_at) AS first_run, max(created_at) AS last_run
+FROM awcms_audit_events
+WHERE module_key = 'data_lifecycle' AND action = 'purge'
+GROUP BY resource_type ORDER BY resource_type;
+```
+
+The event holds the number of rows, not which rows. For `newsletter.subscribers`
+the number also contains requests nobody confirmed, which were meant to go. Audit
+events have a retention period of their own, so older runs may be missing.
+
+**Restoring is only possible from a backup, and it is the operator's decision.**
+Points to weigh: somebody may have unsubscribed or asked for erasure after the
+backup was made, and an address that lost its `suppressed` or `unsubscribed` row
+could have signed up again since. A worker whose enrollment was deleted has to be
+enrolled again.
 
 ## Archive port and restore procedure (local/offline archive)
 

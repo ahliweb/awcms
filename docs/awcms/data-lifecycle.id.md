@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:25380e94886b8d492b6e17e3ac67c5cfebbb39396acaa0f56329572779266eb4 -->
+<!-- i18n-source-hash: sha256:f829cea3a260e5bfe439b62c1f6c8076786495be261c91170d39335ce98a0694 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -55,7 +55,11 @@ Setiap modul pemilik mendeklarasikan `HighVolumeTableDescriptor` di
 tenant/cursor, kelas retensi + batas aman, kelayakan partisi, kebijakan
 arsip, perilaku deletion, keberlakuan legal hold, index wajib, batas
 batch, dan mode eksekusi (`"delegated"` — adopter mekanisme yang sudah
-ada; atau `"generic"` — dieksekusi langsung oleh mesin ini). Divalidasi
+ada; atau `"generic"` — dieksekusi langsung oleh mesin ini). Descriptor
+`"generic"` juga menyatakan **baris lama mana yang boleh dihapus**
+(`purgeableRows`: semua, sebagian, atau tidak ada), karena umur tidak memberi tahu
+apakah sebuah baris masih berlaku (Issue #2434; aturannya di
+[README modul](../../src/modules/data-lifecycle/README.id.md)). Divalidasi
 `bun run data-lifecycle:registry:check` (bagian `bun run check`) dan
 `security:readiness`'s `checkDataLifecycleRegistryValid`.
 
@@ -297,8 +301,9 @@ JSON telemetry. Iterasi tenant-first; legal hold di-fetch ulang tiap
 tenant tiap invocation (hold baru berlaku mulai pass berikutnya, bukan
 menunggu invocation berikutnya).
 
-- Descriptor `"generic"` (`data_lifecycle.data_lifecycle_runs`): archive
-  batch (bila `archive.archivable`) lalu purge batch, keduanya bounded
+- Descriptor `"generic"`: archive batch (bila `archive.archivable`) lalu purge
+  batch, keduanya terbatas pada baris yang boleh dihapus menurut
+  `purgeableRows` dan keduanya bounded
   (`batchLimit` per pass, `maxPasses` safety bound). Hanya
   `deletion.mode === "hard_delete"` yang dieksekusi.
 - Descriptor `"delegated"` (audit/finance/payroll/integration): snapshot
@@ -322,6 +327,39 @@ untuk detail lengkap begitu diporting). Dampak bila tidak ditangani:
 purge kehilangan tepat satu baris tiap siklus (baris batas tidak pernah
 terhapus), dan archive resume mengarsipkan ulang baris terakhir tanpa
 henti sampai batas `DEFAULT_MAX_PASSES`.
+
+### Baris yang terlalu cepat dihapus rilis sebelumnya (Issue #2434)
+
+Sebelum rilis yang membawa `sql/1210`, job memilih baris tabel `"generic"` menurut
+umur saja. Di tempat job itu dijadwalkan, baris yang masih berlaku bisa ikut
+terhapus: pelanggan newsletter yang sudah konfirmasi, berhenti, atau diblokir 30 hari
+setelah mendaftar, server OMES dan setelan repositori setelah 365 hari, pendaftaran
+worker OMES setelah 30 hari, serta permintaan dan job OMES yang masih terbuka setelah
+60 hari. Repo ini tidak bisa mengetahui apakah hal itu terjadi di sebuah pemasangan.
+
+**Jumlah yang terhapus bisa dihitung.** Setiap purge menulis peristiwa audit.
+Jalankan ini per tenant, dengan tenant sudah disetel (`app.current_tenant_id`), lalu
+baca bersama kunci deskriptornya:
+
+```sql
+SELECT resource_type, count(*) AS runs,
+       sum((attributes->>'purgedCount')::int) AS deleted_rows,
+       min(created_at) AS first_run, max(created_at) AS last_run
+FROM awcms_audit_events
+WHERE module_key = 'data_lifecycle' AND action = 'purge'
+GROUP BY resource_type ORDER BY resource_type;
+```
+
+Peristiwa itu memuat jumlah baris, bukan baris yang mana. Untuk
+`newsletter.subscribers`, jumlahnya juga mencakup permintaan yang tidak pernah
+dikonfirmasi, yang memang harus dihapus. Peristiwa audit punya masa simpan sendiri,
+jadi run yang lama bisa sudah tidak ada.
+
+**Pemulihan hanya bisa dari cadangan, dan itu keputusan operator.** Yang perlu
+dipertimbangkan: seseorang bisa sudah berhenti berlangganan atau meminta
+penghapusan setelah cadangan dibuat, dan alamat yang kehilangan baris `suppressed`
+atau `unsubscribed` bisa sudah mendaftar lagi. Worker yang pendaftarannya terhapus
+harus didaftarkan ulang.
 
 ## Archive port dan restore procedure (local/offline archive)
 
