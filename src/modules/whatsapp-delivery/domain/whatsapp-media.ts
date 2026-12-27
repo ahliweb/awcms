@@ -32,7 +32,7 @@ const REFERENCE = /^[A-Za-z0-9._:-]{1,200}$/;
 /**
  * Meta states no form for either value. Every example on its pages is a number
  * and a base64 hash (read on 27 December 2026):
- * https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/image
+ * developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/image
  * and `/audio` and `/document` beside it. An id of another form is refused.
  */
 const MEDIA_ID = /^\d{1,40}$/;
