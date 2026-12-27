@@ -2096,6 +2096,26 @@ dbSuite("tax — what the database itself enforces (ADR-0127)", () => {
         ),
         "deleting a row whose tax date is inside the floor"
       );
+
+      // The edge: on day 4018 after the tax date the row is still kept. The day
+      // comes from the database, whose clock the trigger reads.
+      const [edge] = await getAdminSql()<{ day: string }[]>`
+        SELECT ((now() AT TIME ZONE INTERVAL '0')::date - 4018)::text AS day
+      `;
+      const onTheEdge = await insertSnapshot(T1, version, {
+        documentId: "EDGE",
+        net: "10.00",
+        tax: "1.00",
+        createdAt: new Date(Date.now() - 4019 * 86_400_000).toISOString(),
+        taxDate: edge!.day
+      });
+      await assertRejected(
+        asOwner(
+          T1,
+          (tx) => tx`DELETE FROM awcms_tax_snapshots WHERE id = ${onTheEdge}`
+        ),
+        "deleting a row on the last day of the floor by its tax date"
+      );
     });
 
     test("a snapshot cannot be pointed at a rule version that does not exist, and a version it cites cannot be deleted", async () => {
