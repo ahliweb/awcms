@@ -50,8 +50,10 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 15 0 * * * AWCMS_JOB_INTERVAL_SECONDS=86400 /usr/bin/flock -n -E 111 $AWCMS_LOCK/analytics-rollup.lock $AWCMS_RUN_JOB analytics:rollup >> $AWCMS_JOB_LOG/analytics-rollup.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED analytics:rollup: the previous run still holds the lock" >> $AWCMS_JOB_LOG/analytics-rollup.log; else exit $s; fi; }
 
 # blog_content — Publish every due `status='scheduled'` blog post
-# (scheduled_at <= now()) for every active tenant. Idempotent — a post already
-# published, or still in the future, is a no-op on re-run.
+# (scheduled_at <= now()) for every active tenant. A post that the content
+# check refuses stays scheduled, is shown as held in /admin/blog and is
+# checked again. Idempotent — a post already published, or still in the
+# future, is a no-op on re-run.
 */5 * * * * AWCMS_JOB_INTERVAL_SECONDS=300 /usr/bin/flock -n -E 111 $AWCMS_LOCK/blog-publish-scheduled.lock $AWCMS_RUN_JOB blog:publish:scheduled >> $AWCMS_JOB_LOG/blog-publish-scheduled.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED blog:publish:scheduled: the previous run still holds the lock" >> $AWCMS_JOB_LOG/blog-publish-scheduled.log; else exit $s; fi; }
 
 # booking — Expires booking holds whose lifetime has elapsed on the database

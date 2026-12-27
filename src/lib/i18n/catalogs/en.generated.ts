@@ -9,5 +9,5 @@
 import type { CompiledCatalog } from "../catalog";
 
 export const EN_CATALOG: CompiledCatalog = {
-  "A legal hold applies to this list, so the entry cannot be removed. Release the hold first.": ["A legal hold applies to this list, so the entry cannot be removed. Release the hold first."]
+
 };
