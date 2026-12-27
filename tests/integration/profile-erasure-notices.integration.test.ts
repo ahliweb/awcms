@@ -913,6 +913,29 @@ suite("notices about the automatic erasure of a profile (#2405)", () => {
       expect(await notices(due)).toEqual(before);
     });
 
+    test("the worker cannot delete a notice that still counts, only one past its retention", async () => {
+      if (!workerReady()) return;
+
+      const recent = await profile(T1, "recent", 84 * DAY);
+      const old = await profile(T1, "old", 84 * DAY);
+      await address(T1, recent, "recent@example.test");
+      await address(T1, old, "old@example.test");
+      await notify();
+      await getAdminSql()`
+        UPDATE awcms_data_lifecycle_erasure_notices
+        SET created_at = now() - interval '731 days' WHERE profile_id = ${old}
+      `;
+      await withTenantOrThrow(
+        getWorkerRoleSql(),
+        T1,
+        (tx) => tx`DELETE FROM awcms_data_lifecycle_erasure_notices`,
+        { workClass: "maintenance" }
+      );
+
+      expect(await notices(recent)).toHaveLength(1);
+      expect(await notices(old)).toHaveLength(0);
+    });
+
     test("security:readiness notices a changed floor, function, trigger or grant", async () => {
       const admin = getAdminSql();
 
