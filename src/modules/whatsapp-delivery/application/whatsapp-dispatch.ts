@@ -133,7 +133,9 @@ import {
   senderScopeAllows
 } from "../domain/whatsapp-sender";
 import {
+  authenticationCodeVariable,
   getWhatsappTemplate,
+  metaTemplateIdentity,
   type WhatsappDeliveryPolicy
 } from "../domain/whatsapp-templates";
 import { META_MEDIA_UPLOAD_TIMEOUT_MS } from "../infrastructure/meta-cloud-provider";
@@ -1600,9 +1602,19 @@ export async function dispatchWhatsappQueue(
       if (!cleared) return;
     }
 
-    const { provider, providerName, hashes, template, serviceWindowOpen } =
-      cleared;
+    const {
+      provider,
+      providerName,
+      hashes,
+      template,
+      identity,
+      serviceWindowOpen
+    } = cleared;
     const variables = entry.variables ?? {};
+    const codeVariable =
+      entry.purpose === "security"
+        ? authenticationCodeVariable(template)
+        : null;
 
     // 4d. From here on the message may be out (Issue #2324).
     if (atMostOnce) {
@@ -1625,10 +1637,11 @@ export async function dispatchWhatsappQueue(
       toMasked: entry.recipient_masked,
       body: entry.body,
       templateKey: entry.template_key,
-      ...(template.providerTemplate
-        ? { providerTemplate: template.providerTemplate }
-        : {}),
+      ...(identity ? { providerTemplate: identity } : {}),
       parameters: template.variables.map((name) => variables[name] ?? ""),
+      ...(codeVariable !== null
+        ? { authenticationCode: variables[codeVariable] ?? "" }
+        : {}),
       correlationId: messageCorrelationId,
       ...(atMostOnce ? { messageId: entry.id } : {}),
       ...(serviceWindowOpen ? { serviceWindowOpen: true } : {}),
@@ -2050,6 +2063,10 @@ export async function dispatchWhatsappQueue(
       //     free-text row must still be inside the recipient's 24-hour window
       //     with THIS number. Terminal, never free text instead of a template,
       //     never another number.
+      const identity = metaTemplateIdentity(
+        template,
+        entry.purpose as "transactional" | "security" | "marketing"
+      );
       let serviceWindowOpen = false;
 
       if (metaWabaId !== null && lane.senderAccountId !== null) {
@@ -2064,7 +2081,7 @@ export async function dispatchWhatsappQueue(
               wabaId: metaWabaId,
               purpose: entry.purpose as
                 "transactional" | "security" | "marketing",
-              providerTemplate: template.providerTemplate,
+              providerTemplate: identity,
               hashes,
               now: clock()
             }),
@@ -2091,10 +2108,13 @@ export async function dispatchWhatsappQueue(
           return null;
         }
 
-        serviceWindowOpen = meta.mode === "session";
+        // A second lock on the same rule: a one-time code is never free text,
+        // whatever the decision above says (Issue #2254).
+        serviceWindowOpen =
+          meta.mode === "session" && entry.purpose !== "security";
       }
 
-      return { ...gate, hashes, template, serviceWindowOpen };
+      return { ...gate, hashes, template, identity, serviceWindowOpen };
     }
 
     /** `null`: there is nothing to send, and the row has been ended, held or scheduled here. */

@@ -60,7 +60,10 @@ import {
   isKnownWhatsappProvider,
   isWhatsappEnabled
 } from "../../modules/whatsapp-delivery/domain/whatsapp-config";
-import { listWhatsappTemplates } from "../../modules/whatsapp-delivery/domain/whatsapp-templates";
+import {
+  listWhatsappTemplates,
+  metaTemplateIdentity
+} from "../../modules/whatsapp-delivery/domain/whatsapp-templates";
 
 const ssr = Astro.locals.ssrContext!;
 const { t } = getTranslatorFor(Astro.locals.locale);
@@ -799,7 +802,8 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
                         : template.variables.join(", ")}
                     </td>
                     <td data-label={t("Provider approval")}>
-                      {template.providerTemplate
+                      {metaTemplateIdentity(template, template.purpose) !==
+                      undefined
                         ? t("Approved template set")
                         : t("None")}
                     </td>
