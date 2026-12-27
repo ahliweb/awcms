@@ -1,0 +1,169 @@
+🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
+
+<!-- i18n-source-hash: sha256:adf05a79255a9c6b7228d15a12970f97573ecf3ca3ed5fe6604f4ee1399bc9b7 -->
+
+# ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
+
+- **Status:** Usulan
+- **Tanggal:** 2026-12-27
+- **Pengambil keputusan:** pemilik memutuskan tiga hal pada 27 Desember 2026 (bagian 7). ADR ini secara keseluruhan belum diterima.
+- **Terkait:** Issue #2403, #960, #2404, dan #2437; [ADR-0094](0094-a-data-subject-is-answered-per-tenant.id.md), [ADR-0138](0138-geolocation-attendance-evidence-verdict-only-off-by-default.id.md), [ADR-0202](0202-executed-erasures-are-kept-in-a-ledger-and-listed-beside-the-backups.id.md); [`legal-basis-and-retention.id.md`](../awcms/legal-basis-and-retention.id.md) P14.
+
+**Hanya dokumen.** Tidak ada yang di bawah ini sudah dibangun. Sebelum dibangun, ini
+bukan pengaman.
+
+## Konteks
+
+Seseorang bisa meminta pengendali menunda atau membatasi pemrosesan datanya. Sistem bisa
+mengekspor dan menghapus data satu orang, tetapi tidak punya tanda "dibatasi", dan tidak
+ada modul yang bisa menanyakannya. DPIA fase 3 mencatat ini sebagai R-16.
+
+Yang diminta hukum, menurut pembacaan proyek sendiri (P14, bukan nasihat hukum):
+
+- Pengendali bertindak dalam 72 jam sejak permintaan, untuk seluruh atau sebagian
+  pemrosesan.
+- Ia hanya boleh menolak atas tiga dasar, disertai alasan dan konsekuensinya.
+- Selama pembatasan berlaku, ia hanya boleh **menyimpan** datanya.
+- Data yang dibatasi harus teridentifikasi jelas di dalam sistem.
+- Orangnya diberi tahu bahwa pembatasan sudah dilakukan.
+
+Risiko utamanya adalah tanda yang tidak ditanyakan siapa pun: kelihatannya seperti
+pelindungan.
+
+## Keputusan
+
+### 1. Tandanya melekat pada orang
+
+Kuncinya profil (`profile_id`) di satu tenant. Setiap hubungan kerja dan setiap akun
+memilikinya. Kunci berupa hubungan kerja akan melewatkan pesan dan akun; kunci berupa akun
+akan melewatkan karyawan tanpa login.
+
+Tabel baru `awcms_processing_restrictions`, milik `data_lifecycle`, memuat satu baris per
+permintaan:
+
+- **Langkah:** `requested`, lalu `applied`, `refused`, atau `closed` (ditarik oleh
+  orangnya, atau identitas tidak terverifikasi); `applied`, lalu `lifted`. Setiap langkah
+  menyimpan siapa dan kapan. Baris itu juga menyimpan kapan orangnya diberi tahu.
+- **Sebagian pemrosesan:** baris itu menyebut pemrosesan yang tetap berjalan, masing-masing
+  dengan salah satu dari tiga dasar hukum. Bila tidak menyebut apa pun, semuanya dibatasi.
+- **Riwayat:** paling banyak satu baris terbuka per orang. Permintaan baru adalah baris
+  baru. Role aplikasi tidak bisa menghapus baris, sebuah trigger hanya mengizinkan langkah
+  di atas, dan tidak ada purge yang membuang barisnya.
+- Profil dengan baris terbuka tidak bisa digabungkan ke profil lain.
+
+### 2. Apa yang bertanya, dan apa yang tidak
+
+| Pemrosesan                                    | Modul                                    | Versi pertama                                 |
+| --------------------------------------------- | ---------------------------------------- | --------------------------------------------- |
+| Putusan lokasi saat absen                     | `hr_workforce`                           | **Bertanya**, sebelum posisinya dinilai       |
+| Run penggajian                                | `hr_payroll`                             | Kontrak di bagian 5; dibangun bersama #960    |
+| Usulan dan persetujuan gaji                   | `hr_payroll`                             | Tidak bertanya                                |
+| Komisi: catat, setujui, cairkan, bayar        | `hr_commission`                          | Belum bertanya: issue sendiri (bagian 7)      |
+| Absensi, koreksi, shift, hubungan kerja       | `hr_workforce`                           | Tidak bertanya: catatan absensinya disimpan   |
+| Angka kerja; staf yang dijadwalkan di booking | `hr_workforce`, `booking`                | Tidak bertanya                                |
+| Pesan email, push, Telegram, dan WhatsApp     | modul pengiriman                         | Tidak bertanya; email keamanan selalu dikirim |
+| Tugas workflow, kunjungan orang yang login    | `workflow`, `visitor_analytics`          | Tidak bertanya                                |
+| Laporan, komentar, media                      | `reporting`, `comments`, `media_library` | Tidak bertanya                                |
+| Purge putusan lokasi                          | `hr_workforce`                           | **Bertanya**: orang yang dibatasi dilewati    |
+| Purge retensi lainnya                         | setiap modul                             | Belum bertanya: issue sendiri (bagian 7)      |
+| Login, sesi, audit                            | `identity_access`, `logging`             | Tidak pernah bertanya: keamanan               |
+
+Yang juga tidak tercakup: rekan kerja tetap bisa membuka dan mengekspor datanya; cadangan;
+data yang sudah ada di penyedia; WhatsApp ke nomor saja, yang tidak menyebut orang.
+
+Tabel ini menjadi daftar di dalam kode. API mengembalikannya bersama sebuah pembatasan, dan
+layarnya menampilkan "Berhenti sendiri" dan "Hentikan ini secara manual". Sebuah uji gagal
+bila daftarnya menyebut "bertanya" tetapi modulnya tidak memanggil port.
+
+### 3. Cara sebuah modul bertanya
+
+Port di `_shared/ports` menerima id profil dan jenis pemrosesan, lalu mengembalikan yang
+dibatasi. Modul yang menulis memegang kunci bersama atas orang itu sampai transaksinya
+selesai, dan penerapan pembatasan mengambil kunci eksklusifnya, jadi pekerjaan yang sedang
+berjalan selesai dulu. Bila pertanyaannya gagal, putusan lokasi tidak dibuat, absensinya
+tetap tercatat, dan purge tidak menghapus apa pun.
+
+### 4. Siapa yang memutuskan, dan jamnya
+
+- Empat izin `data_lifecycle.processing_restriction`: `read`, `create` (mencatat
+  permintaan), `approve` (menerapkan, menolak, atau menutup), dan `release` (mencabut).
+  Tidak ada maker dan checker: penerapan itu mendesak dan bisa dibatalkan.
+- **Permintaan atas diri sendiri:** siapa pun yang memegang izinnya boleh menerapkan
+  pembatasan atas dirinya. Menolak, menutup, atau mencabut miliknya sendiri ditolak dengan
+  pesan yang jelas, kecuali tidak ada akun aktif lain di tenant itu yang memegang izinnya.
+  Baris auditnya menandai keputusan seperti itu.
+- Kredensial mesin dan sesi bantuan tidak bisa memutuskan atau mencabut.
+- Penolakan wajib menyebut alasan dan salah satu dari tiga dasar hukum. Pencabutan menyebut
+  apakah orangnya yang mengakhiri atau dasarnya sudah berakhir.
+- **Jam:** 72 jam sejak permintaan diterima untuk memutuskan, lalu 72 jam untuk memberi tahu
+  orangnya. Hukum membolehkan penolakan dihitung sejak verifikasi; satu jam yang lebih ketat
+  lebih sederhana. Bila waktunya lewat, permintaan itu tampil paling atas sebagai terlambat,
+  dan tetap bertanda terlambat. Sistem tidak pernah memutuskan sendiri dan tidak pernah
+  mengakhiri pembatasan.
+- Setiap perubahan memerlukan `Idempotency-Key` dan menulis baris audit tanpa teks bebas.
+- Tanda "Pemrosesan dibatasi" juga tampil di halaman karyawan dan halaman pengguna.
+
+### 5. Kontrak untuk penggajian (#960)
+
+1. Hitung, finalisasi, dan bayar masing-masing bertanya lagi.
+2. Orang yang penggajiannya dibatasi muncul di run sebagai temuan
+   `PROCESSING_RESTRICTED`, tanpa jumlah.
+3. Penyetuju memutuskan untuk run itu, dengan alasan dan dasar hukum: sertakan orangnya,
+   atau tinggalkan (bagian 7). Ini tidak pernah mencabut pembatasannya.
+4. Run dengan temuan yang belum diputuskan tidak bisa difinalisasi. Orang yang ditinggalkan
+   tetap tercantum sebagai upah yang belum dibayar. Upah tidak pernah hilang diam-diam.
+5. Bila pembatasannya menyebut penggajian sebagai pemrosesan yang tetap berjalan, tidak ada
+   temuan.
+
+### 6. Di samping mekanisme lain
+
+- **Penghapusan:** tidak dihalangi pembatasan, karena orangnya meminta keduanya. Barisnya
+  tetap ada.
+- **Ekspor:** tetap berjalan, dan memuat pembatasannya beserta alasannya.
+- **Penahanan hukum:** menyimpan baris; pembatasan menghentikan pemakaiannya. Keduanya bisa
+  berlaku bersamaan.
+- **Pemulihan:** pembatasan yang dibuat setelah cadangan akan hilang, dan pemrosesan
+  berlanjut diam-diam. Pembatasan harus diulang seperti penghapusan. Daftar ADR-0202 hanya
+  menyebut akun dan penghapusan, jadi ini menjadi bagian #2437. Sebelum itu ada, tidak ada
+  apa pun di luar basis data yang menyebut pembatasan yang hilang.
+
+### 7. Diputuskan pemilik
+
+Pemilik memilih tiga jawaban ini pada 27 Desember 2026, sekitar pukul 23.00 WIB, lewat dialog
+pilihan. Ketiganya tercatat di #2403.
+
+1. **Penghapusan menurut umur juga berhenti untuk orang yang dibatasi, bertahap.** Putusan
+   lokasi lebih dulu, jenis data lainnya dalam issue masing-masing.
+   - Alasannya: "hanya menyimpan" mendukungnya, dan seseorang bisa meminta justru karena ia
+     memerlukan buktinya. Tanpa ini hanya penahanan hukum yang menyimpan buktinya, dan
+     penahanan berlaku untuk seluruh tabel, bukan satu orang.
+   - Datanya lalu disimpan lebih lama dari masa simpan normalnya. Kebijakan privasi harus
+     menyebutkannya.
+   - Setelah pembatasannya berakhir, purge berikutnya membuang yang sudah lewat masanya.
+2. **Upah orang yang dibatasi boleh dihitung dengan keputusan tercatat di setiap run**,
+   seperti bagian 5, dengan alasan dan dasar hukum. Tanpa ini orangnya menunggu sampai
+   pembatasannya berakhir, dan upah bisa terlambat.
+3. **Komisi mengikuti aturan yang sama, dalam issue sendiri, sebelum penggajian bisa
+   dinyalakan.** Sebelum itu dibangun, komisi tetap berjalan untuk orang yang dibatasi dan
+   harus dihentikan manual.
+
+## Konsekuensi
+
+- **Positif:** sebuah permintaan bisa dijawab tepat waktu dan jawabannya bisa dibuktikan.
+  Setiap celah disebut di tempat keputusan diambil.
+- **Negatif:** di versi pertama sebagian besar pemrosesan masih harus dihentikan manual.
+- **Negatif:** data orang yang dibatasi disimpan lebih lama dari masa simpan normalnya.
+- **Negatif:** pembatasan tidak punya tanggal akhir dan bisa terlupakan. Layarnya
+  menampilkan umurnya.
+- **Negatif:** satu kueri tambahan saat absen, hanya di tempat bukti lokasi menyala.
+- **Rollback:** kembalikan perubahannya. Tabelnya tetap sebagai catatan.
+
+## Alternatif yang ditolak
+
+- **Jenis permintaan tambahan di `awcms_subject_requests`:** tabel itu menyebut akun, jadi
+  karyawan tanpa login tidak bisa punya permintaan, dan tidak ada langkah pencabutan.
+- **Kolom ya atau tidak di profil:** tanpa riwayat, alasan, atau jam.
+- **Menerapkan otomatis setelah 72 jam:** pengendali harus menimbang permintaannya, dan
+  pembatasan bisa menghentikan upah.
+- **Membangun semua modul yang harus bertanya sekaligus:** pemakaian pertamanya jadi jauh
+  lebih lama. Daftarnya membuat selisihnya tetap terlihat.
