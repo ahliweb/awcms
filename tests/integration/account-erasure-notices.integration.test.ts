@@ -1169,6 +1169,66 @@ suite("notices about the erasure of an account (#2405)", () => {
     });
   });
 
+  test("of several addresses of the profile, the primary one, and none that was deleted or cannot receive mail", async () => {
+    const admin = getAdminSql();
+    const due = await account(T1, "several", 91 * DAY, { login: "worker-20" });
+    const add = async (value: string, minutesAgo: number, primary = false) => {
+      await profileAddress(T1, due.profileId, value);
+      await admin`
+        UPDATE awcms_profile_identifiers
+        SET is_primary = ${primary},
+            created_at = now() - make_interval(mins => ${minutesAgo}::int)
+        WHERE normalized_value = ${value}
+      `;
+    };
+    const chosen = async () => {
+      const [row] = (await withTenantOrThrow(
+        getRuntimeSql(),
+        T1,
+        (tx) =>
+          tx`SELECT awcms_account_erasure_notice_address(${T1}, ${due.id}) AS address`
+      )) as { address: string | null }[];
+
+      return row!.address;
+    };
+
+    await add("primary@example.test", 30, true);
+    await add("older@example.test", 20);
+    await add("newer@example.test", 10);
+    await add("no-address", 1);
+    await add(`${"x".repeat(250)}@example.test`, 2);
+    expect(await chosen()).toBe("primary@example.test");
+
+    await admin`
+      UPDATE awcms_profile_identifiers SET deleted_at = now()
+      WHERE normalized_value = 'primary@example.test'
+    `;
+    expect(await chosen()).toBe("newer@example.test");
+    await admin`
+      UPDATE awcms_profile_identifiers SET verification_status = 'verified'
+      WHERE normalized_value = 'older@example.test'
+    `;
+    expect(await chosen()).toBe("older@example.test");
+  });
+
+  test("the rule accepts a lead of 0 to 7 days only", async () => {
+    const lead = (days: number | null) =>
+      outcomeOf(
+        getAdminSql(),
+        T1,
+        (tx) =>
+          tx`SELECT * FROM awcms_retention_anonymization_due(${T1}, NULL, false, ${days}::int)`
+      );
+
+    expect([
+      await lead(-1),
+      await lead(0),
+      await lead(7),
+      await lead(8),
+      await lead(null)
+    ]).toEqual(["22023", "accepted", "accepted", "22023", "22023"]);
+  });
+
   test("the list of people to tell and the list of accounts due agree", async () => {
     // One definition of "due" (`awcms_retention_anonymization_due`) serves both.
     const due = await account(T1, "agree", 91 * DAY);
