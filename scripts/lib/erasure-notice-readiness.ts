@@ -77,6 +77,15 @@ export const ERASURE_NOTIFIER_FLOOR_POLICIES: readonly PinnedPolicy[] = [
   }
 ];
 
+/** The worker deletes a notice only when its retention is over. */
+export const ERASURE_NOTICE_RETENTION_FLOOR: PinnedPolicy = {
+  table: "awcms_data_lifecycle_erasure_notices",
+  policy: "awcms_data_lifecycle_erasure_notices_worker_retention_floor",
+  role: "awcms_worker",
+  command: "d",
+  expression: "(created_at < (now() - '730 days'::interval))"
+};
+
 /** EVERY privilege the role holds, as columns. */
 export const ERASURE_NOTIFIER_COLUMN_GRANTS: Readonly<
   Record<string, Readonly<Record<string, readonly string[]>>>

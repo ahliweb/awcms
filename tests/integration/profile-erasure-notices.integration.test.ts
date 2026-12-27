@@ -947,6 +947,10 @@ suite("notices about the automatic erasure of a profile (#2405)", () => {
           null
         ],
         [
+          "ALTER POLICY awcms_data_lifecycle_erasure_notices_worker_retention_floor ON awcms_data_lifecycle_erasure_notices USING (true)",
+          null
+        ],
+        [
           "ALTER POLICY awcms_email_messages_erasure_notifier_floor ON awcms_email_messages WITH CHECK (true)",
           null
         ],

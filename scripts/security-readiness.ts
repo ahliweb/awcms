@@ -111,6 +111,7 @@ import {
   ERASURE_NOTICE_FUNCTIONS,
   ERASURE_NOTICE_MAIL_TRIGGER,
   ERASURE_NOTIFIER_COLUMN_GRANTS,
+  ERASURE_NOTICE_RETENTION_FLOOR,
   ERASURE_NOTIFIER_FLOOR_POLICIES,
   ERASURE_NOTIFIER_ROLE,
   readErasureNoticeState
@@ -17809,7 +17810,10 @@ export async function findProfileErasureNoticeFindings(
     if (finding) findings.push(finding);
   }
 
-  for (const pin of ERASURE_NOTIFIER_FLOOR_POLICIES) {
+  for (const pin of [
+    ...ERASURE_NOTIFIER_FLOOR_POLICIES,
+    ERASURE_NOTICE_RETENTION_FLOOR
+  ]) {
     const finding = await pinPolicyExpression(db, pin);
 
     if (finding) findings.push(finding);

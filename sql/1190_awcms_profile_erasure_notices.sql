@@ -80,6 +80,14 @@ REVOKE ALL ON awcms_data_lifecycle_erasure_notices FROM awcms_app, awcms_worker;
 GRANT SELECT ON awcms_data_lifecycle_erasure_notices TO awcms_app;
 GRANT SELECT, DELETE ON awcms_data_lifecycle_erasure_notices TO awcms_worker;
 
+-- A notice that was deleted would let the worker record "cannot be told" in its place
+-- and skip the 72 hours. The shortest retention its descriptor allows.
+DROP POLICY IF EXISTS awcms_data_lifecycle_erasure_notices_worker_retention_floor
+  ON awcms_data_lifecycle_erasure_notices;
+CREATE POLICY awcms_data_lifecycle_erasure_notices_worker_retention_floor
+  ON awcms_data_lifecycle_erasure_notices AS RESTRICTIVE FOR DELETE TO awcms_worker
+  USING (created_at < now() - interval '730 days');
+
 -- 2. The owner role and its columns.
 DO $$
 BEGIN
