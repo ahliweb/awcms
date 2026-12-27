@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:4088770331b28865b76426b648ccfa3d2cc88aaf2037efadbaa6a81b294a3ef3 -->
+<!-- i18n-source-hash: sha256:d0d88f108649883e370992d844caf8ef153f1c4e4d3d935b70ff00b4060b0393 -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -671,11 +671,18 @@ pemusnahan.
   (c) jenis datanya, (d) alasannya, (e) tanggal efektifnya, (f) informasi kontak
   pengendali.
 - **Jawaban:** base menjawab lead mana yang akan dihapus dalam **7 hari** (#2378), dan mana
-  yang sudah dihapus (`listErasedLeadIds`). Modul yang mengirim wajib mengirim **kedua**
-  pemberitahuan. Teks lead yang sudah dikonversi tidak masuk pemberitahuan.
+  yang sudah dihapus: `listErasedLeadIds` untuk lead yang dianonimkan,
+  `listIdentityErasedLeadIds` untuk bekas pelanggan yang nama dan titik kontaknya sudah
+  dihapus. Modul yang mengirim wajib mengirim **kedua** pemberitahuan. Teks lead yang
+  sudah dikonversi tidak masuk pemberitahuan.
 - **Yang tersisa:** teks itu dapat memuat data pribadi (Inferensi), jadi melewatkannya
-  adalah risiko kecil.
-- **Status:** diputuskan pemilik. Jawaban 7 hari itu sudah dibangun (#2378, `sql/1080`).
+  adalah risiko kecil. Selain itu, bekas pelanggan yang hubungannya dilaporkan aktif, atau
+  yang konversinya dibatalkan, di antara penghapusan dan pertanyaan job berikutnya tidak
+  lagi disebut, jadi tidak ada yang mengirimi orang itu pemberitahuan sesudah. Cara
+  menutupnya belum diputuskan.
+- **Status:** diputuskan pemilik. Kedua jawaban sudah dibangun (#2378): sebelum
+  penghapusan `sql/1080`, sesudahnya `sql/1081`. Belum ada modul yang mengirim
+  pemberitahuannya.
 
 #### CRM-4. Kewajiban yang sama untuk penghapusan otomatis lain
 

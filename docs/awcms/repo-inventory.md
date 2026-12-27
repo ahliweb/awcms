@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 454   |
+| Migrations                          | 456   |
 | `awcms_*` tables                    | 303   |
 | Tables with `FORCE` RLS             | 281   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1443  |
+| Test files                          | 1450  |
 | Route files                         | 754   |
 | ADR                                 | 404   |
 
@@ -514,11 +514,13 @@
 | 447 | `sql/1052_awcms_website_engagement_consent_mode_validate.sql`          |
 | 448 | `sql/1055_awcms_email_message_locale.sql`                              |
 | 449 | `sql/1060_awcms_whatsapp_meta_template_identities.sql`                 |
-| 450 | `sql/1080_awcms_crm_leads_erasure_notice_due.sql`                      |
-| 451 | `sql/1085_awcms_channel_webhook_secret_reader.sql`                     |
-| 452 | `sql/1086_awcms_channel_secret_rekey_role.sql`                         |
-| 453 | `sql/1160_awcms_hr_location_evidence_subject_erasure.sql`              |
-| 454 | `sql/1161_awcms_hr_geolocation_switch_off_once.sql`                    |
+| 450 | `sql/1065_awcms_whatsapp_recipient_kind.sql`                           |
+| 451 | `sql/1080_awcms_crm_leads_erasure_notice_due.sql`                      |
+| 452 | `sql/1081_awcms_crm_leads_identity_erased.sql`                         |
+| 453 | `sql/1085_awcms_channel_webhook_secret_reader.sql`                     |
+| 454 | `sql/1086_awcms_channel_secret_rekey_role.sql`                         |
+| 455 | `sql/1160_awcms_hr_location_evidence_subject_erasure.sql`              |
+| 456 | `sql/1161_awcms_hr_geolocation_switch_off_once.sql`                    |
 
 ### Tables & Row-Level Security
 
@@ -832,9 +834,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 982        |
+| `(root)`      | 984        |
 | `e2e`         | 54         |
-| `integration` | 405        |
+| `integration` | 410        |
 | `unit`        | 2          |
 
 ### Routes

@@ -1,5 +1,6 @@
 import type { APIRoute } from "astro";
 
+import { applyAfterCommit } from "../../../../../../../lib/auth/after-commit";
 import { clearPrincipalLockoutForIdentity } from "../../../../../../../modules/identity-access/application/principal-store";
 import { fail, ok } from "../../../../../../../modules/_shared/api-response";
 import { getDatabaseClient } from "../../../../../../../lib/database/client";
@@ -118,7 +119,9 @@ export const POST: APIRoute = async ({
   const sessionTokenHash = token ? hashSessionToken(token) : null;
   const policy = resolveLoginPolicyConfig();
 
-  return withTenant(sql, tenantId, async (tx) => {
+  const afterCommit: Array<() => void> = [];
+
+  const response = await withTenant(sql, tenantId, async (tx) => {
     const auth = await resolveEnrollAuth(
       tx,
       tenantId,
@@ -274,7 +277,14 @@ export const POST: APIRoute = async ({
         }
       });
 
-      setSessionCookies(cookies, tenantId, created.token, policy.sessionTtlMin);
+      afterCommit.push(() => {
+        setSessionCookies(
+          cookies,
+          tenantId,
+          created.token,
+          policy.sessionTtlMin
+        );
+      });
 
       return ok({
         activated: true,
@@ -287,4 +297,6 @@ export const POST: APIRoute = async ({
 
     return ok({ activated: true, recoveryCodes: result.recoveryCodes });
   });
+
+  return applyAfterCommit(response, afterCommit);
 };

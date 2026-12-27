@@ -5,7 +5,11 @@ import {
   ok
 } from "../../../../../modules/_shared/api-response";
 import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
+import {
+  withTenant,
+  withTenantOrThrow,
+  DatabaseBusyError
+} from "../../../../../lib/database/tenant-context";
 import { hashSessionToken } from "../../../../../lib/auth/session-token";
 import {
   authorizeInTransaction,
@@ -15,7 +19,8 @@ import {
   computeRequestHash,
   findIdempotencyRecord,
   saveIdempotencyRecord,
-  userIdempotencyActor
+  userIdempotencyActor,
+  IdempotencyRaceLostError
 } from "../../../../../modules/_shared/idempotency";
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
 import { findProjectionDescriptor } from "../../../../../modules/reporting/application/projection-directory";
@@ -248,7 +253,7 @@ export const POST: APIRoute = async ({
     };
   });
 
-  // Pool-gate refusal — forwarded as-is (see the note on `withTenant`).
+  // Refused or rolled back, forwarded as-is (see the note on `withTenant`).
   if (preCheck instanceof Response) {
     return preCheck;
   }
@@ -266,7 +271,11 @@ export const POST: APIRoute = async ({
     correlationId
   });
 
-  return withTenant(sql, tenantId, async (tx) => {
+  // The export is written and recorded by now, so no refusal of this
+  // transaction may answer "try again": a repeat would write a second file.
+  // Another request with the same key can have recorded its answer first; that
+  // one is replayed, as `withTenant` does.
+  return withTenantOrThrow(sql, tenantId, async (tx) => {
     await recordAuditEvent(tx, {
       tenantId,
       actorTenantUserId: preCheck.actorTenantUserId,
@@ -300,5 +309,27 @@ export const POST: APIRoute = async ({
     );
 
     return successResponse;
+  }).catch((error: unknown) => {
+    if (error instanceof IdempotencyRaceLostError) {
+      return error.replay
+        ? jsonResponse(error.replay.responseBody, {
+            status: error.replay.responseStatus
+          })
+        : fail(
+            409,
+            "IDEMPOTENCY_CONFLICT",
+            "Idempotency-Key was already used with a different request."
+          );
+    }
+
+    if (error instanceof DatabaseBusyError) {
+      return fail(
+        500,
+        "INTERNAL_ERROR",
+        "The export was created, but recording the request did not finish. Check the export list before starting another."
+      );
+    }
+
+    throw error;
   });
 };

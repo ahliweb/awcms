@@ -13,6 +13,7 @@ import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../lib/security/request-body-limit";
+import { pacedResponse } from "../../../../lib/security/paced-response";
 import {
   enforcePublicFormCaptcha,
   PUBLIC_FORM_NAMES
@@ -21,7 +22,7 @@ import { fail, ok } from "../../../../modules/_shared/api-response";
 import { withPublicAuthTenant } from "../../../../modules/identity-access/application/public-auth-tenant";
 import { submitRegistrationRequest } from "../../../../modules/identity-access/application/self-registration";
 import { validateRegistrationInput } from "../../../../modules/identity-access/domain/self-registration-validation";
-import { recordAuditEvent } from "../../../../modules/logging/application/audit-log";
+import { recordPublicAuthAuditEvent } from "../../../../modules/identity-access/application/public-auth-audit";
 
 const RATE_LIMIT_MAX_ATTEMPTS = Number(
   process.env.AUTH_SELF_REGISTRATION_RATE_LIMIT_MAX ?? 5
@@ -29,6 +30,9 @@ const RATE_LIMIT_MAX_ATTEMPTS = Number(
 const RATE_LIMIT_WINDOW_SEC = Number(
   process.env.AUTH_SELF_REGISTRATION_RATE_LIMIT_WINDOW_SEC ?? 900
 );
+
+/** See `lib/security/paced-response.ts`. The work takes a few milliseconds. */
+const ANSWER_STEP_MS = 500;
 
 /** The ONE body a well-formed request ever gets back, whatever actually happened. */
 const GENERIC_MESSAGE =
@@ -130,35 +134,37 @@ export const POST: APIRoute = async ({ request, clientAddress, locals }) => {
     userAgent: summarizeUserAgent(request)
   };
 
-  return withPublicAuthTenant(
-    sql,
-    tenantId,
-    { workClass: "interactive" },
-    async (tx) => {
-      const result = await submitRegistrationRequest(
-        tx,
-        tenantId,
-        validation.value
-      );
+  return pacedResponse(ANSWER_STEP_MS, () =>
+    withPublicAuthTenant(
+      sql,
+      tenantId,
+      { workClass: "interactive" },
+      async (tx) => {
+        const result = await submitRegistrationRequest(
+          tx,
+          tenantId,
+          validation.value
+        );
 
-      await recordAuditEvent(tx, {
-        tenantId,
-        // Unauthenticated: there is no actor tenant_user.
-        moduleKey: "identity_access",
-        action: "registration_requested",
-        resourceType: "registration_request",
-        resourceId: result.requestId,
-        severity: "info",
-        message: `Self-registration submitted: ${result.outcome}.`,
-        // The submitted identifier is deliberately absent — it is an email
-        // address supplied by an anonymous caller, and persisting it on a
-        // rejected submission is the enumeration leak in reverse. The stored
-        // ROW holds it when one was created; a miss records only the outcome.
-        attributes: { outcome: result.outcome, ...source },
-        correlationId
-      });
+        await recordPublicAuthAuditEvent(tx, {
+          tenantId,
+          // Unauthenticated: there is no actor tenant_user.
+          moduleKey: "identity_access",
+          action: "registration_requested",
+          resourceType: "registration_request",
+          resourceId: result.requestId,
+          severity: "info",
+          message: `Self-registration submitted: ${result.outcome}.`,
+          // The submitted identifier is deliberately absent — it is an email
+          // address supplied by an anonymous caller, and persisting it on a
+          // rejected submission is the enumeration leak in reverse. The stored
+          // ROW holds it when one was created; a miss records only the outcome.
+          attributes: { outcome: result.outcome, ...source },
+          correlationId
+        });
 
-      return ok({ requested: true, message: GENERIC_MESSAGE });
-    }
+        return ok({ requested: true, message: GENERIC_MESSAGE });
+      }
+    )
   );
 };

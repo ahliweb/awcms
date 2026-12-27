@@ -217,6 +217,50 @@ describe("tenant transaction circuit breaker (Issue #599, extended by Issue #601
     }
   );
 
+  test.each(["57014", "40001", "40P01", "55P03"])(
+    "the request form answers %s with 503 and Retry-After, and does not count it",
+    async (sqlstate) => {
+      const sql = fakeSql();
+      const failure = new Bun.SQL.PostgresError("load outcome", {
+        code: "ERR_POSTGRES_SERVER_ERROR",
+        errno: sqlstate
+      });
+
+      for (let i = 0; i < 5; i++) {
+        const response = (await withTenant(sql, TENANT_ID, async () => {
+          throw failure;
+        })) as Response;
+
+        expect(response.status).toBe(503);
+        expect(response.headers.get("retry-after")).not.toBeNull();
+        expect(response.headers.get("cache-control")).toContain("no-store");
+        expect(await response.json()).toMatchObject({
+          error: { code: "DATABASE_BUSY" }
+        });
+      }
+
+      expect(getDatabaseCircuitBreaker().wouldAllowAttempt(new Date())).toBe(
+        true
+      );
+    }
+  );
+
+  test("the request form still throws any other database or handler error", async () => {
+    const sql = fakeSql();
+    const violation = new Bun.SQL.PostgresError("duplicate key value", {
+      code: "ERR_POSTGRES_SERVER_ERROR",
+      errno: "23505"
+    });
+
+    for (const failure of [violation, new Error("unexpected failure")]) {
+      const outcome = withTenant(sql, TENANT_ID, async () => {
+        throw failure;
+      });
+
+      await expect(outcome).rejects.toBe(failure);
+    }
+  });
+
   test.each(["08006", "08003", "53300", "57P01", "57P02", "57P03", "58000"])(
     "five consecutive infrastructure failures (%s) open the breaker (Issue #1967)",
     async (sqlstate) => {

@@ -10,6 +10,7 @@ import {
 import type { SuppressionReason } from "./whatsapp-eligibility";
 import { isWhatsappRecordUuid, parseBusinessScope } from "./whatsapp-sender";
 import {
+  isBusinessScopedUserId,
   isMetaTemplateCategory,
   isMetaTemplateStatus,
   type MetaTemplateCategory,
@@ -141,26 +142,32 @@ export function validateEmptyObject(
     : { valid: true, value: {} };
 }
 
-export type SuppressionCreateInput = {
-  phone: string;
-  reason: Extract<SuppressionReason, "manual" | "stop_reply">;
-};
+export type SuppressionCreateInput = (
+  { phone: string; userId?: undefined } | { userId: string; phone?: undefined }
+) & { reason: Extract<SuppressionReason, "manual" | "stop_reply"> };
 
 export function validateSuppressionCreateInput(
   raw: unknown,
   defaultCountryCode?: string
 ): ValidationResult<SuppressionCreateInput> {
-  const shape = checkShape(raw, ["phone", "reason"]);
+  const shape = checkShape(raw, ["phone", "userId", "reason"]);
 
   if ("errors" in shape) {
     return { valid: false, errors: shape.errors };
   }
 
   const errors: string[] = [];
-  const { phone, reason } = shape.record;
+  const { phone, userId, reason } = shape.record;
 
-  if (typeof phone !== "string") {
-    errors.push("phone is required.");
+  // Issue #2347: somebody Meta names only by a business-scoped user id.
+  if (userId !== undefined) {
+    if (phone !== undefined || !isBusinessScopedUserId(userId)) {
+      errors.push(
+        "userId must be a business-scoped user id such as US.13491208655302741918, without phone."
+      );
+    }
+  } else if (typeof phone !== "string") {
+    errors.push("phone or userId is required.");
   } else {
     errors.push(
       ...phoneErrors(normalizePhoneNumber(phone, defaultCountryCode))
@@ -178,7 +185,9 @@ export function validateSuppressionCreateInput(
     : {
         valid: true,
         value: {
-          phone: phone as string,
+          ...(userId !== undefined
+            ? { userId: userId as string }
+            : { phone: phone as string }),
           reason: reason as SuppressionCreateInput["reason"]
         }
       };
