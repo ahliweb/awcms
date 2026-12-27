@@ -355,7 +355,7 @@ export async function finalizeNewsMediaUploadSession(
     }
   );
 
-  // The pool gate refused before `fn` ever ran (`503 DATABASE_BUSY`, or the
+  // Refused before `fn` ran or rolled back (`503 DATABASE_BUSY`, or the
   // idempotency race's own answer). Forwarded as-is: it is already the exact
   // response this endpoint should send, `Retry-After` included.
   if (precheck instanceof Response) {

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:06ed5bd287e7fc540513e8e284edf369eec08b78d50e1899229f5f8757bf73ac -->
+<!-- i18n-source-hash: sha256:db8d65dfaaff429296c31f06a14081c9ce4cc55118e58ff0669f8ff2329f731e -->
 
 # Identity & Access
 
@@ -363,6 +363,11 @@ Diadaptasi dari awcms-micro Issue #496. Dua endpoint publik + dua halaman:
   expired, already-used, identity dinonaktifkan setelah token terbit, dan
   password-login dimatikan setelah token terbit. Endpoint ini karena itu bukan
   oracle status token.
+- **Jawaban sama untuk tenant tak dikenal.** Id tenant yang tidak ada mendapat,
+  di rute undangan, pemulihan kata sandi, dan registrasi, status dan body yang
+  didapat tenant yang dikenal untuk token atau alamat tak dikenal. Tidak ada tenant
+  untuk mencatat auditnya, jadi kejadiannya masuk log sebagai `…unknown_tenant`
+  (`application/public-auth-audit.ts`).
 - **Single-use di DATABASE, bukan di JS** — pembacaan token memakai
   `FOR UPDATE`. Tanpa row lock, dua penebusan link yang sama sama-sama membaca
   `used_at IS NULL` dan **keduanya** berhasil me-reset password (terbukti merah
@@ -438,7 +443,8 @@ Diadaptasi dari awcms-micro. `POST /api/v1/auth/register` (publik) +
   pending, tenant non-aktif, dan request baru semuanya membalas 200 identik.
   "Alamat ini sudah terdaftar" adalah kalimat paling berguna yang bisa didapat
   penyerang di sini — justru itu tak pernah diucapkan. Audit mencatat mana yang
-  terjadi (TANPA alamatnya, untuk submit yang gagal).
+  terjadi (TANPA alamatnya, untuk submit yang gagal). Jawaban dikirim pada
+  langkah 500 ms yang sama dengan `/password/forgot`.
 - **`approve` dan `reject` permission TERPISAH** (`registration_requests.*`,
   activity baru — `access_control` adalah katalog RBAC, bukan otoritas menerima
   orang; `/api/v1/users` di repo ini read-only, jadi approval adalah jalur admin

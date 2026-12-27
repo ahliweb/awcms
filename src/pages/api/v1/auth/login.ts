@@ -1,5 +1,6 @@
 import type { APIRoute } from "astro";
 
+import { applyAfterCommit } from "../../../../lib/auth/after-commit";
 import { fail, ok } from "../../../../modules/_shared/api-response";
 import type { LoginDenyReason } from "../../../../modules/identity-access/domain/login-policy";
 import { evaluateLoginAttempt } from "../../../../modules/identity-access/domain/login-policy";
@@ -8,12 +9,14 @@ import {
   resolveLoginPolicyConfig,
   verifyPasswordOrDummy
 } from "../../../../modules/identity-access/application/login-policy";
+import { recordPublicAuthAuditEvent } from "../../../../modules/identity-access/application/public-auth-audit";
 import { recordAuditEvent } from "../../../../modules/logging/application/audit-log";
 import { getDatabaseClient } from "../../../../lib/database/client";
 import {
   withTenant,
   withTenantOrThrow,
-  normalizeTenantId
+  normalizeTenantId,
+  isRolledBackResponse
 } from "../../../../lib/database/tenant-context";
 import {
   generateSessionToken,
@@ -165,41 +168,25 @@ async function recordLoginFailure(
     correlationId?: string;
   }
 ): Promise<void> {
-  // `awcms_audit_events.tenant_id` is `NOT NULL REFERENCES awcms_tenants (id)`,
-  // so there is no tenant-scoped audit row to write for a tenant that does not
-  // exist — attempting it violates the FK, aborts the transaction, and turns
-  // this endpoint's intended 403 into a 500. A well-formed but unknown tenant
-  // header is reachable by any unauthenticated caller, so that would be a
-  // trivial way to force 500s.
-  //
-  // The attempt is not lost: it goes to the structured log instead, which is
-  // not tenant-scoped. Nothing tenant-scoped can be recorded here by
-  // definition — there is no tenant.
-  if (!input.tenantExists) {
-    log("warning", "identity_access.login_failed.unknown_tenant", {
+  await recordPublicAuthAuditEvent(
+    tx,
+    {
+      tenantId: input.tenantId,
       moduleKey: "identity_access",
-      reason: input.reason,
-      correlationId: input.correlationId,
-      ...input.audit
-    });
-    return;
-  }
-
-  await recordAuditEvent(tx, {
-    tenantId: input.tenantId,
-    moduleKey: "identity_access",
-    action: "login_failed",
-    resourceType: "identity",
-    resourceId: input.identityId,
-    severity: "warning",
-    message: `Password sign-in failed: ${input.reason}.`,
-    attributes: {
-      method: "password",
-      reason: input.reason,
-      ...input.audit
+      action: "login_failed",
+      resourceType: "identity",
+      resourceId: input.identityId,
+      severity: "warning",
+      message: `Password sign-in failed: ${input.reason}.`,
+      attributes: {
+        method: "password",
+        reason: input.reason,
+        ...input.audit
+      },
+      correlationId: input.correlationId
     },
-    correlationId: input.correlationId
-  });
+    input.tenantExists
+  );
 }
 
 /**
@@ -689,7 +676,8 @@ export const POST: APIRoute = async ({
       throw error;
     }
 
-    return withTenant(sql, tenantId, async (tx) => {
+    const afterCommit: Array<() => void> = [];
+    const response = await withTenant(sql, tenantId, async (tx) => {
       const {
         tenantRows,
         tenantStatus,
@@ -1043,26 +1031,40 @@ export const POST: APIRoute = async ({
         maxAge: policy.sessionTtlMin * 60,
         secure: process.env.AUTH_COOKIE_SECURE === "true"
       };
-      cookies.set(SESSION_COOKIE_NAME, token, cookieOptions);
-      cookies.set(TENANT_COOKIE_NAME, tenantId, cookieOptions);
+      afterCommit.push(() => {
+        cookies.set(SESSION_COOKIE_NAME, token, cookieOptions);
+        cookies.set(TENANT_COOKIE_NAME, tenantId, cookieOptions);
+      });
 
       return ok({ token, expiresAt: expiresAt.toISOString() });
     });
+
+    return applyAfterCommit(response, afterCommit);
   };
 
-  return runLogin().catch(async (error: unknown) => {
-    // Issue #145 — the login transaction was rolled back, so any `login_failed`
-    // row `recordLoginFailure` wrote inside it is gone. Re-record it on a fresh
-    // transaction, then rethrow untouched: this handler observes the failure for
-    // the audit trail, it does not swallow or reshape it. Covers an exception in
-    // any of the three phases (Issue #1962), as it covered the one transaction
-    // before.
-    await recordLoginFailureOutOfBand(sql, {
+  const recordRolledBack = () =>
+    recordLoginFailureOutOfBand(sql, {
       tenantId,
       audit: auditContext,
       correlationId: locals.correlationId
     });
 
-    throw error;
-  });
+  return runLogin()
+    .then(async (response) => {
+      // The request form answers a rolled-back transaction instead of throwing.
+      if (isRolledBackResponse(response)) await recordRolledBack();
+
+      return response;
+    })
+    .catch(async (error: unknown) => {
+      // Issue #145 — the login transaction was rolled back, so any `login_failed`
+      // row `recordLoginFailure` wrote inside it is gone. Re-record it on a fresh
+      // transaction, then rethrow untouched: this handler observes the failure for
+      // the audit trail, it does not swallow or reshape it. Covers an exception in
+      // any of the three phases (Issue #1962), as it covered the one transaction
+      // before.
+      await recordRolledBack();
+
+      throw error;
+    });
 };

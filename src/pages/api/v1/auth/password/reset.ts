@@ -30,6 +30,7 @@ import {
 } from "../../../../../modules/identity-access/application/password-reset";
 import { withPublicAuthTenant } from "../../../../../modules/identity-access/application/public-auth-tenant";
 import { validateCompleteResetInput } from "../../../../../modules/identity-access/domain/password-reset-validation";
+import { recordPublicAuthAuditEvent } from "../../../../../modules/identity-access/application/public-auth-audit";
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
 
 const RATE_LIMIT_MAX_ATTEMPTS = Number(
@@ -158,7 +159,7 @@ export const POST: APIRoute = async ({ request, clientAddress, locals }) => {
       );
     }
 
-    await recordAuditEvent(tx, {
+    await recordPublicAuthAuditEvent(tx, {
       tenantId,
       moduleKey: "identity_access",
       action: "password_reset_failed",
