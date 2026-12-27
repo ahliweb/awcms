@@ -30,6 +30,9 @@ import { readLead } from "./lead-directory";
 import { recordConversion, reverseConversion } from "./lead-lifecycle";
 import { recordRelationshipEnd } from "./relationship-end-directory";
 
+/** Each id costs one call of a database function (sql/1081). */
+const MAX_IDENTITY_ERASED_IDS = 1000;
+
 /**
  * `ring` is an ARGUMENT and never read here: jobs import this file, and no job
  * is given the contact keys. Without it `resolveContactDestination` answers
@@ -136,6 +139,29 @@ export function createCrmLeadPortAdapter(ring?: KeyRing): CrmLeadPort {
       const known = new Set(kept.map((lead) => lead.id));
 
       return asked.filter((id) => !known.has(id));
+    },
+
+    async listIdentityErasedLeadIds(tx, tenantId, leadIds): Promise<string[]> {
+      // Refused, not cut: an id left out would read as "not erased".
+      if (leadIds.length > MAX_IDENTITY_ERASED_IDS) {
+        throw new RangeError(
+          `listIdentityErasedLeadIds takes at most ${MAX_IDENTITY_ERASED_IDS} lead ids`
+        );
+      }
+
+      const asked = [
+        ...new Set(leadIds.filter(isUuid).map((id) => id.toLowerCase()))
+      ];
+
+      if (asked.length === 0) return [];
+
+      // The background role may ask yes or no for one lead (sql/1081).
+      const erased = (await tx`
+        SELECT a.id FROM unnest(${tx.array(asked, "uuid")}::uuid[]) AS a (id)
+        WHERE awcms_crm_lead_identity_erased(${tenantId}, a.id)
+      `) as { id: string }[];
+
+      return erased.map((lead) => lead.id);
     },
 
     async resolveContactDestination(

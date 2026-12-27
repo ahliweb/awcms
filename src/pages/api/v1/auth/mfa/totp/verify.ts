@@ -1,5 +1,6 @@
 import type { APIRoute } from "astro";
 
+import { applyAfterCommit } from "../../../../../../lib/auth/after-commit";
 import { fail, ok } from "../../../../../../modules/_shared/api-response";
 import { getDatabaseClient } from "../../../../../../lib/database/client";
 import {
@@ -105,7 +106,9 @@ export const POST: APIRoute = async ({
   const now = new Date();
   const policy = resolveLoginPolicyConfig();
 
-  return withTenant(sql, tenantId, async (tx) => {
+  const afterCommit: Array<() => void> = [];
+
+  const response = await withTenant(sql, tenantId, async (tx) => {
     const result = await verifyMfaChallenge(
       tx,
       tenantId,
@@ -208,7 +211,9 @@ export const POST: APIRoute = async ({
       correlationId: locals.correlationId
     });
 
-    setSessionCookies(cookies, tenantId, created.token, policy.sessionTtlMin);
+    afterCommit.push(() => {
+      setSessionCookies(cookies, tenantId, created.token, policy.sessionTtlMin);
+    });
 
     return ok({
       token: created.token,
@@ -216,4 +221,6 @@ export const POST: APIRoute = async ({
       assuranceLevel: "aal2"
     });
   });
+
+  return applyAfterCommit(response, afterCommit);
 };
