@@ -8,6 +8,7 @@ import {
   jsonResponse,
   ok
 } from "../../../../../../modules/_shared/api-response";
+import { textFieldProblem } from "../../../../../../modules/_shared/body-fields";
 import {
   computeRequestHash,
   findIdempotencyRecord,
@@ -79,6 +80,9 @@ export const POST = defineTenantRoute<Prepared>({
     if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
 
     const body = bodyRead.value;
+    const fieldProblem = textFieldProblem(body, [], ["note"]);
+    if (fieldProblem) return fail(400, "VALIDATION_ERROR", fieldProblem);
+
     const note =
       isRecord(body) && typeof body.note === "string"
         ? body.note.slice(0, 2000)
