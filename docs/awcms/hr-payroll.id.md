@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:c4acb194dadfb8de3856b56b8ac4e9bb4776513798719b213501a2f362d0df57 -->
+<!-- i18n-source-hash: sha256:a5dd916d611244407b956753787769bb565a369af7d759aba2eafc2ef8c4a5c9 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -245,7 +245,7 @@ Issue #970 (`sql/306`): tabel, dua permission (`attendance_evidence.read`,
 `geolocation_evidence.configure`), evaluator geofence, dan route di bawah
 `/api/v1/hr-workforce/geolocation/*` sudah ada, dan saklar mati untuk setiap tenant
 sampai seseorang yang memegang permission khusus mengaktifkannya dengan rujukan
-DPIA, pemberitahuan, dan geofence.**
+DPIA, pemberitahuan, dan geofence.** **Fitur ini belum bisa diaktifkan:** kodenya menolak sampai permintaan penghapusan yang dikabulkan menjangkau buktinya (#2401, #2402).
 Posisi yang dilaporkan klien dapat dipalsukan: putusan adalah indikator
 pendukung untuk ditinjau manusia, bukan bukti, dan tidak memutuskan apa pun
 sendiri. `attendance_evidence.read` berlaku seluruh tenant dan khusus HR (belum

@@ -48,6 +48,7 @@ import { readFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 
+import { isGeolocationErasureLinked } from "../src/modules/hr-workforce/domain/hr-geolocation-availability";
 import { getDatabaseClient } from "../src/lib/database/client";
 import {
   findRestrictedCreatePrivileges,
@@ -13784,6 +13785,93 @@ async function countEnabledGatedModuleRows(): Promise<number> {
 }
 
 // ---------------------------------------------------------------------------
+// Location evidence switched on while it is blocked (Issue #2401)
+// ---------------------------------------------------------------------------
+
+/**
+ * A tenant that turned the switch on before the block keeps it stored; it has no
+ * effect. The operator is told how many, never which tenant or person. A count
+ * that cannot be read is "not checked": a warning, never zero.
+ */
+export async function checkGeolocationSwitchedOn(
+  options: { countTenants?: () => Promise<number>; client?: Bun.SQL } = {}
+): Promise<SecurityCheckResult> {
+  const name = "Location evidence is not switched on while it is blocked";
+  const severity: CheckSeverity = "warning";
+
+  if (isGeolocationErasureLinked()) {
+    return {
+      name,
+      severity,
+      status: "pass",
+      evidence: "Location evidence is not blocked."
+    };
+  }
+
+  try {
+    const tenants = await (options.countTenants
+      ? options.countTenants()
+      : countGeolocationSwitchedOn(options.client));
+
+    return tenants === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: "No tenant has the location evidence switch on."
+        }
+      : {
+          name,
+          severity,
+          status: "fail",
+          evidence: `${tenants} tenant(s) have the location evidence switch stored as on. It has no effect (no verdict is recorded) until a granted erasure request reaches the evidence (#2402). Switch it off with PUT /api/v1/hr-workforce/geolocation/settings {"enabled": false}.`
+        };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Not checked: the location evidence switch could not be read (${errorMessage(error)}).`
+    };
+  }
+}
+
+/** The settings table is FORCE RLS, so each tenant is read in its own context. */
+async function countGeolocationSwitchedOn(client?: Bun.SQL): Promise<number> {
+  if (!client && !process.env.DATABASE_URL) {
+    throw new Error("DATABASE_URL is not set.");
+  }
+
+  const sql = client ?? getDatabaseClient();
+  const tenants = (await sql`
+    SELECT id FROM awcms_tenants ORDER BY id
+  `) as { id: string }[];
+  let switchedOn = 0;
+
+  for (const tenant of tenants) {
+    const rows = await withTenantOrThrow(
+      sql,
+      tenant.id,
+      async (tx) =>
+        (await tx`
+          SELECT count(*)::int AS n FROM awcms_hr_geolocation_settings
+          WHERE tenant_id = ${tenant.id} AND enabled
+        `) as { n: number }[],
+      { workClass: "maintenance" }
+    );
+
+    // An open circuit breaker answers with a `Response`, not with rows.
+    if (typeof rows[0]?.n !== "number") {
+      throw new Error("a tenant could not be read");
+    }
+
+    switchedOn += rows[0].n;
+  }
+
+  return switchedOn;
+}
+
+// ---------------------------------------------------------------------------
 // 11. Sync HMAC secret is not left at its documented default (warning/info)
 // ---------------------------------------------------------------------------
 
@@ -18819,6 +18907,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkPlatformTenantIdentifiable(),
     checkEnvConfigValid(),
     await checkPayrollAddendumOnRecord(),
+    await checkGeolocationSwitchedOn(),
     checkSyncHmacSecretNotDefault(),
     checkSyncLegacySignaturesRefused(),
     checkMfaEncryptionKeyConfigured(),
