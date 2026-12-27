@@ -21,7 +21,10 @@ import {
 } from "../../../lib/security/request-body-limit";
 import { authorizeInTransaction } from "../../identity-access/application/access-guard";
 import { getMfaStatus } from "../../identity-access/application/mfa";
-import { requireStepUp } from "../../identity-access/application/mfa-session-assurance";
+import {
+  requireStepUp,
+  resolveSessionAssurance
+} from "../../identity-access/application/mfa-session-assurance";
 import { holdsTenantWidePermissionKey } from "../../identity-access/application/auth-context";
 import {
   queryCallerScopeConfined,
@@ -31,7 +34,7 @@ import {
   createAuthorizationReadCache,
   type AuthorizationReadCache
 } from "../../identity-access/application/authorization-read-cache";
-import type { ConnectionView } from "./connection-directory";
+import type { ConnectionView, OAuthActor } from "./connection-directory";
 import { officeScopeHierarchyPortAdapter } from "../../tenant-admin/application/office-scope-hierarchy-port-adapter";
 import type { AccessRequest } from "../../identity-access/domain/access-control";
 import {
@@ -207,6 +210,32 @@ export async function requireConditionalStepUp(
   );
 
   return stepUp.ok ? null : stepUp.denied;
+}
+
+/**
+ * Who runs an authorization: the person and the id of THIS session (ADR-0205).
+ * The guard has already accepted the session; one that ended since answers as
+ * the guard would.
+ */
+export async function oauthActorOf(
+  context: Pick<
+    TenantRouteHandlerContext<unknown>,
+    "tx" | "tenantId" | "tokenHash" | "auth" | "now"
+  >
+): Promise<OAuthActor | Response> {
+  const session = await resolveSessionAssurance(
+    context.tx,
+    context.tenantId,
+    context.tokenHash,
+    context.now
+  );
+
+  return session
+    ? {
+        tenantUserId: context.auth.context.tenantUserId,
+        sessionId: session.sessionId
+      }
+    : fail(401, "AUTH_REQUIRED", "Session is invalid or expired.");
 }
 
 export function asUuid(value: string | undefined | null): string | null {

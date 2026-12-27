@@ -3246,7 +3246,10 @@ export const WORKER_COLUMN_GRANTS: Record<
       "auth_mode",
       "grant_state",
       "access_secret_id",
-      "expires_at"
+      "expires_at",
+      // sql/1110 (ADR-0205): may this account publish? Asked when an article is
+      // published on schedule and its social posts are queued.
+      "purpose"
     ]
   },
   awcms_channel_secrets: {
@@ -3498,6 +3501,8 @@ export const SOCIAL_DISPATCH_COLUMN_GRANTS: typeof WORKER_COLUMN_GRANTS = {
       "id",
       "tenant_id",
       "provider",
+      // sql/1110 (ADR-0205): the token policy names the purpose.
+      "purpose",
       "grant_state",
       "access_secret_id",
       "expires_at"
@@ -3565,7 +3570,7 @@ export const SOCIAL_DISPATCH_PINNED_POLICIES: readonly PinnedPolicy[] = [
     role: SOCIAL_DISPATCH_ROLE,
     command: "r",
     expression:
-      "(((purpose = 'provider_access_token'::text) AND (EXISTS ( SELECT 1 FROM ((awcms_channel_provider_connections c JOIN awcms_channel_accounts a ON (((a.tenant_id = c.tenant_id) AND (a.connection_id = c.id) AND (a.provider = c.provider)))) JOIN awcms_channel_account_capabilities k ON (((k.tenant_id = a.tenant_id) AND (k.account_id = a.id)))) WHERE ((c.tenant_id = awcms_channel_secrets.tenant_id) AND (c.access_secret_id = awcms_channel_secrets.id) AND (c.provider = ANY (ARRAY['facebook'::text, 'instagram'::text])) AND (c.grant_state = 'active'::text) AND (a.deleted_at IS NULL) AND (a.status = 'connected'::text) AND (k.capability = 'publish'::text) AND (k.state = 'granted'::text))))) OR ((purpose = 'bot_token'::text) AND (EXISTS ( SELECT 1 FROM (awcms_channel_accounts b JOIN awcms_channel_accounts ch ON (((ch.tenant_id = b.tenant_id) AND (ch.parent_account_id = b.id)))) WHERE ((b.tenant_id = awcms_channel_secrets.tenant_id) AND (b.secret_id = awcms_channel_secrets.id) AND (b.provider = 'telegram'::text) AND (b.account_kind = 'bot'::text) AND (b.auth_mode = 'bot_token'::text) AND (b.deleted_at IS NULL) AND (b.status = 'connected'::text) AND b.publish_authorized AND (ch.provider = 'telegram'::text) AND (ch.account_kind = 'channel'::text) AND (ch.deleted_at IS NULL) AND (ch.status = ANY (ARRAY['pending'::text, 'connected'::text, 'degraded'::text]))))))) "
+      "(((purpose = 'provider_access_token'::text) AND (EXISTS ( SELECT 1 FROM ((awcms_channel_provider_connections c JOIN awcms_channel_accounts a ON (((a.tenant_id = c.tenant_id) AND (a.connection_id = c.id) AND (a.provider = c.provider)))) JOIN awcms_channel_account_capabilities k ON (((k.tenant_id = a.tenant_id) AND (k.account_id = a.id)))) WHERE ((c.tenant_id = awcms_channel_secrets.tenant_id) AND (c.access_secret_id = awcms_channel_secrets.id) AND (c.provider = ANY (ARRAY['facebook'::text, 'instagram'::text])) AND (c.purpose = 'publishing'::text) AND (c.grant_state = 'active'::text) AND (a.deleted_at IS NULL) AND (a.status = 'connected'::text) AND (k.capability = 'publish'::text) AND (k.state = 'granted'::text))))) OR ((purpose = 'bot_token'::text) AND (EXISTS ( SELECT 1 FROM (awcms_channel_accounts b JOIN awcms_channel_accounts ch ON (((ch.tenant_id = b.tenant_id) AND (ch.parent_account_id = b.id)))) WHERE ((b.tenant_id = awcms_channel_secrets.tenant_id) AND (b.secret_id = awcms_channel_secrets.id) AND (b.provider = 'telegram'::text) AND (b.account_kind = 'bot'::text) AND (b.auth_mode = 'bot_token'::text) AND (b.deleted_at IS NULL) AND (b.status = 'connected'::text) AND b.publish_authorized AND (ch.provider = 'telegram'::text) AND (ch.account_kind = 'channel'::text) AND (ch.deleted_at IS NULL) AND (ch.status = ANY (ARRAY['pending'::text, 'connected'::text, 'degraded'::text]))))))) "
   },
   {
     table: "awcms_channel_accounts",
@@ -5232,15 +5237,26 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
   },
   {
     // sql/320 (identity guard), sql/479 and sql/482 (the split-role guards),
-    // sql/480 (set-once on the subject column). The narrower closed map
+    // sql/480 (set-once on the subject column), sql/1110 (the purpose). The
+    // narrower closed map
     // SOCIAL_TOKEN_CONNECTION_UPDATE_TRIGGERS covers the BEFORE UPDATE
     // triggers alone; this set covers every event.
     table: "awcms_channel_provider_connections",
     triggers: [
       "awcms_channel_provider_connections_identity_guard",
+      "awcms_channel_provider_connections_purpose_of_state",
+      "awcms_channel_provider_connections_purpose_set_once",
       "awcms_channel_provider_connections_social_token_guard",
       "awcms_channel_provider_connections_social_token_insert_guard",
       "awcms_channel_provider_connections_subject_set_once"
+    ]
+  },
+  {
+    // sql/320 (single use), sql/1110 (its purpose and session never change).
+    table: "awcms_channel_oauth_states",
+    triggers: [
+      "awcms_channel_oauth_states_origin_set_once",
+      "awcms_channel_oauth_states_single_use_guard"
     ]
   },
   {
@@ -5364,13 +5380,16 @@ export async function probeSocialDispatchSecretVisibility(
         purpose: string;
         capability: "granted" | "denied";
         grantState?: string;
+        connectionPurpose?: "publishing" | "conversation";
       }): Promise<string> => {
         const secretId = await secret(input.purpose);
         const connection = (await tx`
           INSERT INTO awcms_channel_provider_connections
-            (tenant_id, provider, auth_mode, grant_state, access_secret_id)
+            (tenant_id, provider, auth_mode, grant_state, access_secret_id,
+             purpose)
           VALUES (${tenant}, ${input.provider}, 'oauth2',
-                  ${input.grantState ?? "active"}, ${secretId})
+                  ${input.grantState ?? "active"}, ${secretId},
+                  ${input.connectionPurpose ?? "publishing"})
           RETURNING id
         `) as { id: string }[];
         const created = (await tx`
@@ -5512,6 +5531,22 @@ export async function probeSocialDispatchSecretVisibility(
         purpose: "provider_refresh_token",
         capability: "granted"
       });
+
+      // sql/1110 (ADR-0205): the token of a conversation connection is not the
+      // publisher's, even when somebody recorded `publish` on its account.
+      for (const [provider, kind] of [
+        ["facebook", "page"],
+        ["instagram", "professional_account"]
+      ] as const) {
+        await account({
+          provider,
+          kind,
+          status: "connected",
+          purpose: "provider_access_token",
+          capability: "granted",
+          connectionPurpose: "conversation"
+        });
+      }
 
       // sql/570: Telegram. One bot token is visible (a `connected` bot with a
       // live `pending` channel); every other shape is not.
@@ -10513,6 +10548,10 @@ export const CHANNEL_REPLY_COLUMN_GRANTS: Readonly<
       "id",
       "tenant_id",
       "provider",
+      // sql/1110 (ADR-0205): the token policy names the purpose, the resolver
+      // the scopes the person granted.
+      "purpose",
+      "granted_scopes",
       "grant_state",
       "access_secret_id",
       "expires_at"
@@ -10555,7 +10594,7 @@ export const CHANNEL_REPLY_PINNED_POLICIES: readonly PinnedPolicy[] = [
     role: CHANNEL_REPLY_ROLE,
     command: "r",
     expression:
-      "((purpose = 'provider_access_token'::text) AND (EXISTS ( SELECT 1 FROM ((awcms_channel_provider_connections c JOIN awcms_channel_accounts a ON (((a.tenant_id = c.tenant_id) AND (a.connection_id = c.id) AND (a.provider = c.provider)))) JOIN awcms_channel_account_capabilities k ON (((k.tenant_id = a.tenant_id) AND (k.account_id = a.id)))) WHERE ((c.tenant_id = awcms_channel_secrets.tenant_id) AND (c.access_secret_id = awcms_channel_secrets.id) AND (c.grant_state = 'active'::text) AND ((c.expires_at IS NULL) OR (c.expires_at > now())) AND (((a.provider = 'facebook'::text) AND (a.account_kind = 'page'::text)) OR ((a.provider = 'instagram'::text) AND (a.account_kind = 'professional_account'::text))) AND (a.deleted_at IS NULL) AND (a.status = 'connected'::text) AND (k.capability = 'reply'::text) AND (k.state = 'granted'::text)))))"
+      "((purpose = 'provider_access_token'::text) AND (EXISTS ( SELECT 1 FROM ((awcms_channel_provider_connections c JOIN awcms_channel_accounts a ON (((a.tenant_id = c.tenant_id) AND (a.connection_id = c.id) AND (a.provider = c.provider)))) JOIN awcms_channel_account_capabilities k ON (((k.tenant_id = a.tenant_id) AND (k.account_id = a.id)))) WHERE ((c.tenant_id = awcms_channel_secrets.tenant_id) AND (c.access_secret_id = awcms_channel_secrets.id) AND (c.purpose = 'conversation'::text) AND (c.grant_state = 'active'::text) AND ((c.expires_at IS NULL) OR (c.expires_at > now())) AND (((a.provider = 'facebook'::text) AND (a.account_kind = 'page'::text)) OR ((a.provider = 'instagram'::text) AND (a.account_kind = 'professional_account'::text))) AND (a.deleted_at IS NULL) AND (a.status = 'connected'::text) AND (k.capability = 'reply'::text) AND (k.state = 'granted'::text)))))"
   }
 ];
 
@@ -10614,6 +10653,40 @@ export const SOCIAL_TOKEN_DEFINER_FUNCTIONS: readonly PinnedDefinerFunction[] =
   ];
 
 /**
+ * sql/1110 (Issue #2358, ADR-0205): what a connection was authorized FOR.
+ *
+ * Which database role may read a token rests on the purpose of its connection,
+ * and who may complete an authorization on the session its state names. Both are
+ * properties of the row for EVERY writer, so a dropped or rewritten trigger is a
+ * finding whether or not the split roles are in use.
+ */
+export const CHANNEL_CONNECTION_PURPOSE_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_channel_oauth_states",
+    trigger: "awcms_channel_oauth_states_origin_set_once",
+    fn: "awcms_channel_oauth_state_origin_set_once",
+    events: "update",
+    columns: ["purpose", "initiated_session_id"],
+    body: "BEGIN IF NEW.purpose IS DISTINCT FROM OLD.purpose OR NEW.initiated_session_id IS DISTINCT FROM OLD.initiated_session_id THEN RAISE EXCEPTION 'the purpose and the session of an OAuth state never change' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+  },
+  {
+    table: "awcms_channel_provider_connections",
+    trigger: "awcms_channel_provider_connections_purpose_set_once",
+    fn: "awcms_channel_connection_purpose_set_once",
+    events: "update",
+    columns: ["purpose"],
+    body: "BEGIN IF NEW.purpose IS DISTINCT FROM OLD.purpose THEN RAISE EXCEPTION 'the purpose of a provider connection never changes' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+  },
+  {
+    table: "awcms_channel_provider_connections",
+    trigger: "awcms_channel_provider_connections_purpose_of_state",
+    fn: "awcms_channel_connection_purpose_of_state",
+    events: "insert",
+    body: "BEGIN IF NEW.oauth_state_id IS NOT NULL AND NOT EXISTS ( SELECT 1 FROM awcms_channel_oauth_states s WHERE s.tenant_id = NEW.tenant_id AND s.id = NEW.oauth_state_id AND s.purpose = NEW.purpose ) THEN RAISE EXCEPTION 'a provider connection has the purpose of the authorization it came from' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+  }
+];
+
+/**
  * sql/480 (Issue #2063 item 4; review of PR #2060, finding S3): set-once as a
  * property of the COLUMN.
  *
@@ -10633,8 +10706,8 @@ export const CHANNEL_CONNECTION_SUBJECT_SET_ONCE_TRIGGERS: readonly PinnedTrigge
       fn: "awcms_channel_connection_subject_set_once",
       events: "update",
       // sql/480 declares `BEFORE UPDATE OF external_subject_id`, so the
-      // narrowing is reviewed and pinned (Issue #1937). It is the only pin
-      // that carries a column list: widening or moving it is a finding.
+      // narrowing is reviewed and pinned (Issue #1937). Widening or moving it is
+      // a finding.
       columns: ["external_subject_id"],
       body: "BEGIN IF OLD.external_subject_id IS NOT NULL AND NEW.external_subject_id IS DISTINCT FROM OLD.external_subject_id THEN RAISE EXCEPTION 'awcms_channel_provider_connections.external_subject_id is set once and never changed' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
     }
@@ -10673,7 +10746,9 @@ export const SOCIAL_TOKEN_COLUMN_GRANTS: typeof WORKER_COLUMN_GRANTS = {
       "created_at",
       "external_subject_id",
       // sql/900 (Issue #1839 item 2): the audit policy compares it with now().
-      "updated_at"
+      "updated_at",
+      // sql/1110 (ADR-0205): which connector serves the row.
+      "purpose"
     ],
     UPDATE: [
       "grant_state",
@@ -10707,11 +10782,14 @@ export const SOCIAL_TOKEN_COLUMN_GRANTS: typeof WORKER_COLUMN_GRANTS = {
       "connected_by",
       "business_scope_type",
       "business_scope_id",
-      "external_subject_id"
+      "external_subject_id",
+      // sql/1110: copied from the hand-off.
+      "purpose"
     ]
   },
   awcms_channel_oauth_states: {
-    SELECT: ["id", "tenant_id", "pkce_secret_id", "requested_scopes"]
+    // `purpose`: sql/1110, compared by the insert trigger of the connections.
+    SELECT: ["id", "tenant_id", "pkce_secret_id", "requested_scopes", "purpose"]
   },
   // sql/482: whether an account claims a connection (the unclaimed sweep), and nothing else.
   awcms_channel_accounts: {
@@ -10894,7 +10972,10 @@ export const SOCIAL_TOKEN_CONNECTION_UPDATE_TRIGGERS: Readonly<
   // token role. The set is closed both ways, so this entry is what keeps a
   // DROPPED set-once trigger a finding as well.
   awcms_channel_provider_connections_subject_set_once:
-    "awcms_channel_connection_subject_set_once"
+    "awcms_channel_connection_subject_set_once",
+  // sql/1110 (ADR-0205).
+  awcms_channel_provider_connections_purpose_set_once:
+    "awcms_channel_connection_purpose_set_once"
 };
 
 /**
@@ -10938,7 +11019,10 @@ export const SOCIAL_TOKEN_CONNECTION_INSERT_TRIGGERS: Readonly<
   Record<string, string>
 > = {
   awcms_channel_provider_connections_social_token_insert_guard:
-    "awcms_channel_provider_connections_social_token_insert_guard"
+    "awcms_channel_provider_connections_social_token_insert_guard",
+  // sql/1110 (ADR-0205).
+  awcms_channel_provider_connections_purpose_of_state:
+    "awcms_channel_connection_purpose_of_state"
 };
 
 /**
@@ -12587,7 +12671,10 @@ export async function checkWorkerSetupRoleGrants(
     // ever write NULL -> value, and this trigger is what holds the column for
     // every other writer, so a deployment that never opted into the split token
     // role must still be told when it is missing or rewritten.
-    for (const pin of CHANNEL_CONNECTION_SUBJECT_SET_ONCE_TRIGGERS) {
+    for (const pin of [
+      ...CHANNEL_CONNECTION_SUBJECT_SET_ONCE_TRIGGERS,
+      ...CHANNEL_CONNECTION_PURPOSE_TRIGGERS
+    ]) {
       const finding = await pinTriggerFunction(sql, pin);
 
       if (finding) findings.push(finding);
@@ -16685,6 +16772,7 @@ export const TELEGRAM_DISPATCH_TRIGGERS: readonly PinnedTrigger[] = [
 export const EVERY_PINNED_TRIGGER_FAMILY: Readonly<
   Record<string, readonly PinnedTrigger[]>
 > = {
+  CHANNEL_CONNECTION_PURPOSE_TRIGGERS,
   CHANNEL_CONNECTION_SUBJECT_SET_ONCE_TRIGGERS,
   COMMENTS_REPORTS_RETENTION_TRIGGERS,
   CRM_FOLLOW_UP_RETENTION_TRIGGERS,

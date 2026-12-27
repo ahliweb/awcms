@@ -804,6 +804,22 @@ suite("the Instagram Professional connector against PostgreSQL", () => {
       }
     ]);
 
+    const [profile] = (await getAdminSql()`
+      INSERT INTO awcms_profiles (tenant_id, profile_type, display_name)
+      VALUES (${TENANT_A}, 'person', 'Operator') RETURNING id
+    `) as { id: string }[];
+    const [identity] = (await getAdminSql()`
+      INSERT INTO awcms_identities
+        (tenant_id, profile_id, login_identifier, password_hash)
+      VALUES (${TENANT_A}, ${profile!.id}, 'operator@example.test', 'x')
+      RETURNING id
+    `) as { id: string }[];
+
+    await getAdminSql()`
+      INSERT INTO awcms_tenant_users (id, tenant_id, identity_id)
+      VALUES (${FIXTURE_ACTOR}, ${TENANT_A}, ${identity!.id})
+    `;
+
     // The person connects it: the token's own subject is the account.
     await getAdminSql()`
       UPDATE awcms_channel_provider_connections
@@ -957,7 +973,8 @@ suite("the Instagram Professional connector against PostgreSQL", () => {
     });
 
     /**
-     * Each widening drops the CURRENT policy of sql/775 and installs a wider
+     * Each widening drops the CURRENT policy (sql/775; the secret policy was
+     * re-created by sql/1110) and installs a wider
      * one; readiness must go red and green again once it is restored.
      */
     const MUTATIONS: [string, string, string, (s: string) => string][] = [
@@ -982,6 +999,12 @@ suite("the Instagram Professional connector against PostgreSQL", () => {
         "awcms_channel_secrets_social_dispatch_publish",
         "the publish capability no longer required",
         (s) => s.replace("AND k.state = 'granted'", "")
+      ],
+      [
+        "awcms_channel_secrets",
+        "awcms_channel_secrets_social_dispatch_publish",
+        "the purpose of the connection no longer tested",
+        (s) => s.replace("AND c.purpose = 'publishing'", "")
       ],
       [
         "awcms_social_publish_jobs",
@@ -1010,7 +1033,9 @@ suite("the Instagram Professional connector against PostgreSQL", () => {
       test(`readiness FAILS with ${label} on ${policy}, and passes once it is restored`, async () => {
         const local = new Bun.SQL(process.env.DATABASE_URL!, { max: 1 });
         const original = await Bun.file(
-          "sql/775_awcms_social_dispatch_instagram.sql"
+          table === "awcms_channel_secrets"
+            ? "sql/1110_awcms_channel_connection_purpose.sql"
+            : "sql/775_awcms_social_dispatch_instagram.sql"
         ).text();
         const from = original.indexOf(`CREATE POLICY ${policy}\n`);
         const statement = original.slice(

@@ -157,7 +157,13 @@ paths:
         ACCOUNT_ALREADY_REGISTERED` whether this tenant or another holds it (one
         answer, so the conflict is not an oracle); a tenant that registers the
         same id twice is always refused. The account starts `pending` and becomes
-        `connected` only when a connector verifies it; a verification that loses
+        `connected` only when a connector verifies it. The provider's own answer
+        is such a proof: a Facebook Page, Instagram, Threads, TikTok, YouTube or
+        LinkedIn account whose `connectionId` holds an active grant for exactly
+        this external id is `connected` at once (health reason
+        `SUBJECT_VERIFIED`; Issue #2358). For a `conversation` connection that
+        answer is required: one without a proven id is `422
+        CONNECTION_NOT_FOUND`; a verification that loses
         to another tenant leaves it `pending` with health `failing` and reason
         `ACCOUNT_ALREADY_REGISTERED`. The dispute path is
         `POST /api/v1/channel-accounts/claims/release` (platform). No credential
@@ -647,6 +653,125 @@ paths:
         "503":
           description: >-
             `CHANNEL_ACCOUNTS_DISABLED` or `SECRET_STORE_UNAVAILABLE`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/channel-accounts/accounts/{id}/connection:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    put:
+      operationId: setChannelAccountConnection
+      tags:
+        - Channel Accounts
+      summary: Point an account at an authorization of the same external account.
+      description: >-
+        For an account whose authorization ended or was revoked: name a new
+        ACTIVE connection of the same provider and purpose whose token belongs to
+        this account's external id, and the account becomes `connected`. Naming
+        the current connection again connects an account that is still `pending`.
+        The previous connection is revoked and its token ciphertexts are deleted
+        (`previousConnectionRevoked`), unless another live account uses it. An
+        account that was `revoked` comes back WITHOUT the capabilities it had:
+        record them again. Nothing is queued or sent by this call. Does not call
+        the provider.
+
+
+        High-risk, audited at `warning`, conditional step-up. `Idempotency-Key`
+        required. Requires `channel_accounts.accounts.connect`, the `owner`
+        assignment where the account is assigned, the same authority over the new
+        connection as registering an account on it, and
+        `channel_accounts.accounts.disconnect` when a different connection would
+        be ended.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - connectionId
+              additionalProperties: false
+              properties:
+                connectionId:
+                  type: string
+                  format: uuid
+      responses:
+        "200":
+          description: The account uses the connection.
+          content:
+            application/json:
+              example:
+                {
+                  "success": true,
+                  "data":
+                    {
+                      "id": "00000000-0000-4000-8000-000000000000",
+                      "provider": "instagram",
+                      "accountKind": "professional_account",
+                      "externalId": "17841400000000001",
+                      "displayName": "Example shop",
+                      "authMode": "oauth2",
+                      "status": "connected",
+                      "connectionId": "00000000-0000-4000-8000-000000000001",
+                      "previousConnectionRevoked": true
+                    },
+                  "meta": {}
+                }
+              schema:
+                type: object
+                required: [success, data, meta]
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    allOf:
+                      - $ref: "#/components/schemas/ChannelAccount"
+                      - type: object
+                        required: [previousConnectionRevoked]
+                        properties:
+                          previousConnectionRevoked:
+                            type: boolean
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: "`ACCOUNT_STATE_INVALID` (the account is disabled) or `IDEMPOTENCY_CONFLICT`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "422":
+          description: >-
+            `AUTH_MODE_INVALID` (the account uses no provider authorization),
+            `CONNECTION_NOT_FOUND` (unknown, or outside the caller's authority;
+            one answer), `CONNECTION_NOT_ACTIVE`, `CONNECTION_MISMATCH` (another
+            provider, or a token that does not prove this external id) or
+            `CONNECTION_PURPOSE_MISMATCH` (authorized for the other purpose).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: "`CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment."
           content:
             application/json:
               schema:
@@ -1338,6 +1463,13 @@ paths:
         the cell (`CAPABILITY_NOT_GRANTABLE`, `PROVIDER_UNVERIFIED`,
         `PROVIDER_BARRED`), and a `restricted` cell needs a `contract_reference`
         or `written_authorization` evidence kind (`PROVIDER_RESTRICTED`).
+        `SCOPE_NOT_GRANTED`: the account's connection was authorized for another
+        purpose (a `publishing` connection never carries `reply`, `dm`,
+        `comments` or `inbound` of a Facebook Page, Instagram or YouTube account;
+        a `conversation` connection never carries `publish`), or the person did
+        not grant the scopes this capability needs. On a `conversation`
+        connection a `scope_list_hash` evidence is written by the server from the
+        scopes the provider reported; the `evidenceRef` sent is not used.
         Granting does NOT make the capability usable by itself: every use is
         re-evaluated against the matrix, the evidence, the account status and
         its connection's grant. High-risk, audited at `warning`.
@@ -1403,7 +1535,8 @@ paths:
         "422":
           description: >-
             `CAPABILITY_NOT_GRANTABLE`, `PROVIDER_BARRED`, `PROVIDER_UNVERIFIED`,
-            `PROVIDER_RESTRICTED` or `ACCOUNT_STATE_INVALID`.
+            `PROVIDER_RESTRICTED`, `SCOPE_NOT_GRANTED` or
+            `ACCOUNT_STATE_INVALID`.
           content:
             application/json:
               schema:
@@ -2013,6 +2146,16 @@ paths:
         and is NOT an input. Returns the provider's authorisation URL.
 
 
+        `purpose` says what the person authorizes: `publishing` (the default) or
+        `conversation` (messages and comments). It is copied to the connection,
+        never changes, and decides which job may read the token (Issue #2358,
+        ADR-0205). A provider without a connector for the purpose is
+        `PROVIDER_ADAPTER_UNAVAILABLE`; no connector for `conversation` is
+        installed yet. The callback must arrive in the SAME sign-in session: a
+        new sign-in, a tenant switch or a renewed session in between answers
+        `400 STATE_INVALID` there, and the person starts again.
+
+
         `422 PROVIDER_ADAPTER_UNAVAILABLE` for a provider whose connector is not
         installed: this module does not guess a provider's authorisation endpoint.
         The same code when the deployment has no declared `APP_URL` (the callback
@@ -2046,6 +2189,8 @@ paths:
                   maxItems: 64
                   items:
                     type: string
+                purpose:
+                  $ref: "#/components/schemas/ChannelConnectionPurpose"
                 businessScope:
                   $ref: "#/components/schemas/ChannelBusinessScope"
       responses:
@@ -2111,8 +2256,9 @@ paths:
         A top-level browser navigation that carries the signed-in session; it is
         authorised like any call (`channel_accounts.accounts.create`) and is NOT
         a public endpoint. The `state` must exist, be unexpired and unconsumed,
-        belong to THIS tenant and to THIS signed-in person, and have been issued
-        against this deployment's own redirect URI. Every failure, replay and
+        belong to THIS tenant, to THIS signed-in person and to the session that
+        started it, and have been issued against this deployment's own redirect
+        URI. Every failure, replay and
         cross-tenant or cross-person attempt answers the same
         `400 STATE_INVALID`. The state is consumed by a compare-and-swap, so two
         racing callbacks have one winner.
@@ -2411,6 +2557,16 @@ components:
           type: string
           format: uuid
           description: Required for a child kind (a phone number's WABA, a sender's ESP account).
+    ChannelConnectionPurpose:
+      type: string
+      description: >-
+        What a connection was authorized for (Issue #2358, ADR-0205):
+        `publishing` posts content, `conversation` reads and answers messages and
+        comments. One connection has one purpose, and it never changes.
+      default: publishing
+      enum:
+        - publishing
+        - conversation
     ChannelConnection:
       type: object
       properties:
@@ -2419,6 +2575,8 @@ components:
           format: uuid
         provider:
           type: string
+        purpose:
+          $ref: "#/components/schemas/ChannelConnectionPurpose"
         authMode:
           $ref: "#/components/schemas/ChannelAuthMode"
         grantState:

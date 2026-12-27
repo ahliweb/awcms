@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](omnichannel-foundation.md)
 
-<!-- i18n-source-hash: sha256:e5574233b72e501b004db44dddc6c912bbd1f90611b5c58db6c1e657a9e86187 -->
+<!-- i18n-source-hash: sha256:58903fff1d4120cb1323a4e0eb800d19db233087f3806bc22f2047dfacc533d2 -->
 
 # Fondasi omnichannel — paket kesiapan (v1, 24 Oktober 2026)
 
@@ -101,6 +101,16 @@ Aturan membaca: baris yang labelnya berakhir `(P3)` atau `(P4)` adalah provider 
 - Komentar pada video milik akun itu sendiri dapat dibaca, dijawab, disembunyikan, dan dihapus; aplikasinya memerlukan izin yang sesuai ([komentar](https://business-api.tiktok.com/portal/docs/manage-comments-on-owned-tiktok-videos/v1.3)).
 
 Karena itu keempat sel ini `restricted` untuk jenis `business_account`. Jenis `creator_account` tetap hanya untuk penerbitan: [daftar scope](https://developers.tiktok.com/doc/tiktok-api-scopes) tidak memuat izin untuk mengirim pesan atau untuk komentar, hanya izin mengekspor pesan milik pengguna sendiri. Akun Business ditolak untuk `publish` di sini: penerbitan lewat akun itu memakai API lain yang belum ditinjau untuk register ini. Belum ada penghubung TikTok untuk pesan atau komentar.
+
+**Tujuan dan scope (Issue #2358, [ADR-0205](../adr/0205-a-provider-connection-is-authorized-for-one-purpose-and-the-purpose-decides-who-may-read-its-token.id.md)).** Koneksi sosial diotorisasi untuk `publishing` atau untuk `conversation`. Sel `candidate` hanya bisa dipakai pada koneksi dengan tujuannya, dan pada koneksi percakapan hanya dengan scope berikut:
+
+| Penyedia      | `dm`                                       | `comments`                                           | `reply`, `inbound`  |
+| ------------- | ------------------------------------------ | ---------------------------------------------------- | ------------------- |
+| Instagram     | `instagram_business_manage_messages`       | `instagram_business_manage_comments`                 | salah satu          |
+| Page Facebook | `pages_messaging`, `pages_manage_metadata` | `pages_manage_engagement`, `pages_read_user_content` | salah satu set      |
+| YouTube       | tidak ditawarkan                           | `youtube.force-ssl`                                  | hanya `reply`: sama |
+
+TikTok, Threads, dan LinkedIn belum punya daftar, jadi tidak ada yang diberikan untuk mereka pada koneksi percakapan.
 
 ### 3.1 Register provider berfase-gerbang (Issue #1152, revisi register 2, 11 November 2026)
 

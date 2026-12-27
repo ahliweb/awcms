@@ -26,6 +26,11 @@ import {
   externalIdShapeOk,
   normalizeExternalId
 } from "../domain/provider-matrix";
+import {
+  isSocialTokenProvider,
+  purposeAdmitsAccountKind,
+  type ConnectionPurpose
+} from "../domain/connection-purpose";
 import { isRiskAcknowledgementProvider } from "../domain/risk-acknowledgements";
 import type {
   AccessModeInput,
@@ -361,16 +366,19 @@ export async function createAccount(
     input.externalId
   );
 
+  let subjectVerified = false;
+
   if (input.authMode === "oauth2") {
     // `FOR SHARE`: a revocation (which locks the row `FOR UPDATE`) cannot
     // commit between this check and the insert below.
     const connection = (await tx`
-      SELECT provider, auth_mode, grant_state, external_subject_id
+      SELECT provider, purpose, auth_mode, grant_state, external_subject_id
       FROM awcms_channel_provider_connections
       WHERE tenant_id = ${tenantId} AND id = ${input.connectionId}
       FOR SHARE
     `) as {
       provider: string;
+      purpose: ConnectionPurpose;
       auth_mode: string;
       grant_state: string;
       external_subject_id: string | null;
@@ -417,6 +425,27 @@ export async function createAccount(
     ) {
       return { outcome: "refused", code: "CONNECTION_MISMATCH" };
     }
+
+    // ADR-0205. A conversation connection always names its subject: without one
+    // nobody can say whose messages the token reads. And the kind must be one
+    // the provider authorizes for that purpose.
+    if (
+      isSocialTokenProvider(input.provider) &&
+      ((connection[0]!.purpose === "conversation" &&
+        connection[0]!.external_subject_id === null) ||
+        !purposeAdmitsAccountKind(
+          input.provider,
+          connection[0]!.purpose,
+          input.accountKind
+        ))
+    ) {
+      return { outcome: "refused", code: "CONNECTION_MISMATCH" };
+    }
+
+    // The provider named this very account when the code was exchanged.
+    subjectVerified =
+      isSocialTokenProvider(input.provider) &&
+      connection[0]!.external_subject_id === externalId;
   }
 
   if (shape.parentKind) {
@@ -519,7 +548,26 @@ export async function createAccount(
             ${actorTenantUserId})
   `;
 
-  return { outcome: "created", account: toViewWithMode(rows[0]!) };
+  if (!subjectVerified) {
+    return { outcome: "created", account: toViewWithMode(rows[0]!) };
+  }
+
+  // ADR-0205: proven by the provider, asked for by this person. An account
+  // without that proof stays `pending`.
+  await recordAccountHealth(tx, tenantId, rows[0]!.id, {
+    state: "ok",
+    reasonCode: SUBJECT_VERIFIED_REASON_CODE
+  });
+
+  const verified = await fetchAccountRecord(tx, tenantId, rows[0]!.id);
+
+  return {
+    outcome: "created",
+    account: {
+      ...toViewWithMode(rows[0]!),
+      ...toPublicAccount(verified!)
+    }
+  };
 }
 
 export type ListAccountsResult =
@@ -1039,7 +1087,7 @@ async function lockAccountWithConnection(
  * would cut that account off, which is the explicit "revoke connection" act.
  * The caller holds the connection's row lock (`lockAccountWithConnection`).
  */
-async function revokeOrphanedConnection(
+export async function revokeOrphanedConnection(
   tx: Bun.SQL,
   store: SecretStorePort,
   tenantId: string,
@@ -1394,6 +1442,9 @@ export type RecordHealthInput = {
 
 export const CLAIM_LOST_REASON_CODE = "ACCOUNT_ALREADY_REGISTERED";
 
+/** The provider named the account itself as the subject of the grant a person bound it to (ADR-0205). */
+export const SUBJECT_VERIFIED_REASON_CODE = "SUBJECT_VERIFIED";
+
 export type RecordHealthResult = {
   recorded: boolean;
   /**
@@ -1429,8 +1480,10 @@ function isClaimConflict(error: unknown): boolean {
  * with no status call a connector could verify with. That is the single
  * recorded exception to "a person cannot assert that an account works"; it is
  * stamped `OPERATOR_ATTESTED` and gated by the attester's own risk
- * acknowledgement and a step-up. Every other route is read-only here. It
- * records the latest health and moves the account between
+ * acknowledgement and a step-up. Binding an account to a connection (register,
+ * `PUT /accounts/{id}/connection`) reports `ok` too, but asserts nothing: the
+ * provider named that account as the grant's subject (ADR-0205). Every other
+ * route is read-only here. It records the latest health and moves the account between
  * `pending`/`connected`/`degraded`:
  *
  *   ok       pending|degraded -> connected

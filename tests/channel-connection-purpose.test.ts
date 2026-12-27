@@ -2,8 +2,10 @@
  * Issue #2358, slice 1 (ADR-0205): what a connection was authorized FOR, and
  * which scopes a conversation capability needs. Pure rules, no database.
  */
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { CHANNEL_CONNECTION_PURPOSE_TRIGGERS } from "../scripts/security-readiness";
 import {
   clearChannelOAuthAdaptersForTests,
   getChannelOAuthAdapter,
@@ -255,6 +257,38 @@ describe("one adapter per provider AND purpose", () => {
         adapter({ purpose: "conversation", permittedScopes: undefined })
       )
     ).toThrow();
+  });
+});
+
+describe("readiness pins the triggers of sql/1110", () => {
+  const migration = readFileSync(
+    new URL(
+      "../sql/1110_awcms_channel_connection_purpose.sql",
+      import.meta.url
+    ),
+    "utf8"
+  );
+
+  test("each pin is the text the migration creates, for every writer, and fires on exactly those columns", () => {
+    expect(CHANNEL_CONNECTION_PURPOSE_TRIGGERS).toHaveLength(3);
+
+    for (const pin of CHANNEL_CONNECTION_PURPOSE_TRIGGERS) {
+      const body = new RegExp(
+        `FUNCTION ${pin.fn}\\(\\)[\\s\\S]*?AS \\$function\\$\\n([\\s\\S]*?)\\n\\$function\\$;`
+      ).exec(migration);
+
+      expect(body?.[1]?.replace(/\s+/g, " ").trim(), pin.fn).toBe(pin.body);
+      expect(pin.body, pin.fn).not.toContain("current_user");
+      expect(migration.replace(/\s+/g, " "), pin.trigger).toContain(
+        `CREATE TRIGGER ${pin.trigger} BEFORE ${
+          pin.events === "insert"
+            ? "INSERT"
+            : `UPDATE OF ${pin.columns!.join(", ")}`
+        } ON ${pin.table} FOR EACH ROW EXECUTE FUNCTION ${pin.fn}();`
+      );
+    }
+
+    expect(migration).not.toContain("SECURITY DEFINER");
   });
 });
 

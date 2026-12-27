@@ -141,6 +141,12 @@ async function seedTenant(
   }
 }
 
+/** The one session of each person in this file (ADR-0205: a flow belongs to it). */
+const inSession = (tenantUserId: string) => ({
+  tenantUserId,
+  sessionId: tenantUserId
+});
+
 /** Start a flow as `actor` and return the `state` query value of the authorisation URL. */
 async function startFlow(
   tenantId: string,
@@ -153,8 +159,13 @@ async function startFlow(
       tx,
       store,
       tenantId,
-      actor,
-      { provider: "instagram", scopes, businessScope: null },
+      inSession(actor),
+      {
+        provider: "instagram",
+        purpose: "publishing",
+        scopes,
+        businessScope: null
+      },
       now,
       ENV
     )
@@ -186,7 +197,7 @@ const callback = (
       tx,
       store,
       tenantId,
-      actor,
+      inSession(actor),
       {
         stateParam: state,
         code: options.code === undefined ? CODE : options.code,
@@ -542,8 +553,13 @@ suite("Instagram Login: start, callback and token exchange together", () => {
           tx,
           store,
           TENANT_A,
-          USER_A,
-          { provider: "instagram", scopes, businessScope: null },
+          inSession(USER_A),
+          {
+            provider: "instagram",
+            purpose: "publishing",
+            scopes,
+            businessScope: null
+          },
           new Date(),
           ENV
         )

@@ -1,0 +1,113 @@
+🇬🇧 English (source) · 🇮🇩 [Bahasa Indonesia](0205-a-provider-connection-is-authorized-for-one-purpose-and-the-purpose-decides-who-may-read-its-token.id.md)
+
+# ADR-0205 — A provider connection is authorized for one purpose, and the purpose decides who may read its token
+
+- **Status:** Proposed
+- **Date:** 2026-12-28
+- **Decision makers:** the owner for the four decisions marked below (27 December 2026, issue #2358); the rest is not accepted yet.
+- **Related:** Issue #2358; [ADR-0148](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.md) (sections 2, 3 and 5), [ADR-0174](0174-social-token-ingress-runs-as-its-own-database-role-derives-one-least-privilege-token-per-page-and-discards-the-user-token.md) (the token jobs).
+
+## Context
+
+Tenants want to answer messages and comments of their social accounts. The
+connection that exists today was built to publish. It does not say what the
+person authorized, so:
+
+- the publisher could read any social token whose account carries a `publish`
+  grant, and that grant was a line somebody typed;
+- the scopes a person granted were stored and never read again;
+- an Instagram or Page account never became `connected`, and an account whose
+  authorization ended could not get a new one.
+
+## Decision
+
+1. **One connection, one purpose** (`sql/1110`): `publishing` or
+   `conversation`. It is chosen at `oauth/start` (default `publishing`), copied to
+   the connection, and never changes; triggers hold that for every database role.
+   Every connection that existed before is a publishing one.
+2. **The purpose decides which job reads the token.** The publisher
+   (`awcms_social_dispatch`) sees publishing connections only, the reply role
+   (`awcms_channel_reply`) conversation connections only.
+3. **An account may have two connections, one per purpose** (owner). The second
+   one is a later slice. Until it lands, an account keeps the purpose
+   it was registered for, and a connection of the other purpose is refused.
+4. **The provider app belongs to the tenant** for Instagram, Facebook and TikTok,
+   and to the deployment for YouTube (owner). This replaces ADR-0174 Q4 for
+   conversation connections. The code comes with a later slice.
+5. **A capability needs the scopes the person granted.** On a conversation
+   connection `reply`, `dm`, `comments` and `inbound` are refused with
+   `SCOPE_NOT_GRANTED` when the scopes are missing, when it is recorded and again
+   at each use. A publishing connection never carries these four for a Page,
+   Instagram or YouTube account; a conversation connection never carries
+   `publish`. The server writes the scope fingerprint as evidence, not the person.
+   TikTok, Threads and LinkedIn have no scope list yet, so nothing is granted for
+   them on a conversation connection.
+6. **An answer wider than the request** is handled by purpose. For
+   `conversation`, any extra scope ends the grant. For `publishing`, an extra
+   scope that reads messages or comments ends it; every other extra one is left
+   out of the record, as before. See "Why the wide answer differs".
+7. **The callback belongs to the session that started it.** The state holds the
+   session id. In any other session, also one of the same person, and for a state
+   without one, the answer is the normal `STATE_INVALID` and the person starts
+   again.
+8. **An account becomes `connected` when the provider named it.** When a person
+   registers an account, or points it at a connection, and the subject of the
+   active grant is exactly that account, it is connected (`SUBJECT_VERIFIED`). A
+   conversation connection without a subject binds nothing. No migration and no
+   job connects an account.
+9. **An account can be pointed at a new connection** with
+   `PUT /accounts/{id}/connection`: same provider, purpose and subject. The old
+   connection is ended. An account that had been revoked comes back without its
+   capabilities.
+10. **Each provider is admitted by its own pull request** (owner), and each
+    connector stays switched off until then. YouTube is allowed although its only
+    permission for answering also allows uploading and deleting videos (owner); the
+    connect screen has to say so. A revoked authorization is shown on the screen
+    and sent once by email (choice of the project). TikTok waits until a person has
+    read its official pages.
+
+## Why the wide answer differs
+
+The plan was to end every grant whose answer holds a scope nobody asked for. For
+a publishing connection that would end grants that work today: a provider can
+report scopes the person gave the same app earlier, and Meta adds
+`public_profile` by itself. Dropping such a scope from the record does hide
+something, because the token still carries it. But the publisher cannot use it to
+read messages, unless it is a message or comment scope, and exactly those end the
+grant. A conversation connection is new, so nothing breaks by being strict, and
+its token is the one that reads private messages.
+
+Ending a grant here does not withdraw it at the provider. The person removes the
+app there.
+
+## Consequences
+
+- Recording `reply`, `dm`, `comments` or `inbound` on a publishing connection of a
+  Page, Instagram or YouTube account is refused now, and an existing grant of that
+  kind is no longer effective. Only the reply role would use it, and nothing
+  composes that role.
+- A person who signs in again, switches tenant or renews the session between
+  start and callback has to start again.
+- During a rollout the previous release still writes publishing connections. Its
+  open states have no session, so the new release refuses them.
+- A compromised job that holds its own role and the key ring can still read the
+  tokens of its purpose for every tenant (ADR-0148, section 5). The purpose
+  separates the two jobs, not the tenants.
+
+## Alternatives
+
+- **One connection with all permissions.** Less to build, but the publisher then
+  holds a token that reads messages.
+- **A second table for conversation tokens.** Same separation, but every guard of
+  the connection table would exist twice.
+- **Binding the callback to the person only,** as before. Another session of the
+  same person, for example a stolen one, could then complete the flow.
+
+## Still open
+
+- Whether one Meta app may hold both purposes. It may report the permissions
+  given for the other purpose, and then a conversation grant ends.
+- The Facebook conversation connector has to name `public_profile` in its own
+  scope list, because Meta adds it.
+- No provider was contacted. The provider facts on issue #2358 were read on
+  27 December 2026; a person reads the pages again before this ADR is accepted.

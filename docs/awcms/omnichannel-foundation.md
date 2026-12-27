@@ -100,6 +100,16 @@ Reading rules: a row whose label ends in `(P3)` or `(P4)` is a **phase-gated** p
 
 So these four cells are `restricted` for the kind `business_account`. The kind `creator_account` keeps publishing only: the [scope list](https://developers.tiktok.com/doc/tiktok-api-scopes) has none for sending messages or for comments, only one to export a user's own messages. A Business account is refused `publish` here: publishing through it is a different API, not reviewed for this register. There is no TikTok connector for messages or comments.
 
+**Purpose and scopes (Issue #2358, [ADR-0205](../adr/0205-a-provider-connection-is-authorized-for-one-purpose-and-the-purpose-decides-who-may-read-its-token.md)).** A social connection is authorized for `publishing` or for `conversation`. A `candidate` cell is usable only on a connection of its purpose, and on a conversation connection only with these scopes:
+
+| Provider      | `dm`                                       | `comments`                                           | `reply`, `inbound`     |
+| ------------- | ------------------------------------------ | ---------------------------------------------------- | ---------------------- |
+| Instagram     | `instagram_business_manage_messages`       | `instagram_business_manage_comments`                 | either                 |
+| Facebook Page | `pages_messaging`, `pages_manage_metadata` | `pages_manage_engagement`, `pages_read_user_content` | either set             |
+| YouTube       | not offered                                | `youtube.force-ssl`                                  | `reply` only: the same |
+
+TikTok, Threads and LinkedIn have no list yet, so nothing is granted for them on a conversation connection.
+
 ### 3.1 Phase-gated provider register (Issue #1152, register revision 2, 11 November 2026)
 
 **Design and adoption decisions only.** Nothing here adds a connector, a permission or a promise. The phase-gated rows live in the §3 matrix (labels ending `(P3)` or `(P4)`) and in its code mirror, `src/modules/channel-accounts/domain/provider-matrix.ts`, where each carries a `phase`, is not registrable, declares no account kind or authentication mode, and has **every cell refused** by `cellGrantability` (`PROVIDER_UNVERIFIED`). `tests/channel-accounts-provider-matrix.test.ts` holds the two equal cell by cell. Capability stays fail-closed per account (ADR-0148 I2). ADR-0148 is Accepted (#1139); this register is the evidence base an admission ADR would start from, not that ADR.

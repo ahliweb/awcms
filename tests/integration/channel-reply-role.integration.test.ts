@@ -43,6 +43,7 @@ import {
   type SecretStorePort
 } from "../../src/modules/channel-accounts/application/secret-store";
 import { resolveChannelSecretsRing } from "../../src/modules/channel-accounts/domain/channel-accounts-config";
+import { conversationScopesOf } from "../../src/modules/channel-accounts/domain/connection-purpose";
 import { PROVIDER_MATRIX_VERSION } from "../../src/modules/channel-accounts/domain/provider-matrix";
 
 const TENANT_A = "a2333c00-0000-4000-8000-00000000000a";
@@ -50,6 +51,8 @@ const TENANT_B = "a2333c00-0000-4000-8000-00000000000b";
 const ROLE = "awcms_channel_reply";
 const ROLE_PASSWORD = "t2333-fixture-password";
 const ROLE_FILE = "sql/1005_awcms_channel_reply_role.sql";
+/** Re-created the token policy: conversation connections only (Issue #2358). */
+const PURPOSE_FILE = "sql/1110_awcms_channel_connection_purpose.sql";
 const TOKEN = "fixture-reply-token";
 const ENV = {
   CHANNEL_ACCOUNTS_ENABLED: "true"
@@ -129,9 +132,10 @@ async function seed(options: Seed = {}) {
     connectionId = (
       (await admin`
         INSERT INTO awcms_channel_provider_connections
-          (tenant_id, provider, auth_mode, grant_state, access_secret_id,
-           expires_at)
-        VALUES (${tenantId}, ${provider}, 'oauth2',
+          (tenant_id, provider, purpose, granted_scopes, auth_mode,
+           grant_state, access_secret_id, expires_at)
+        VALUES (${tenantId}, ${provider}, 'conversation',
+                ${conversationScopesOf(provider)}, 'oauth2',
                 ${options.grantState ?? "active"}, ${secretId},
                 now() + ${seconds}::int * interval '1 second')
         RETURNING id
@@ -510,8 +514,18 @@ suite("#2333: the channel reply role against PostgreSQL", () => {
   test("readiness passes as shipped and fails on every widening", async () => {
     // Readiness reads the database of DATABASE_URL, not the harness's own copy.
     const admin = new Bun.SQL(process.env.DATABASE_URL!, { max: 1 });
-    const restore = await Bun.file(ROLE_FILE).text();
     const secretPolicy = "awcms_channel_secrets_channel_reply_token";
+    const policyIn = (text: string) => {
+      const from = text.indexOf(`CREATE POLICY ${secretPolicy}\n`);
+
+      expect(from).toBeGreaterThan(0);
+
+      return text.slice(from, text.indexOf("\n  );", from) + "\n  );".length);
+    };
+    const shippedRole = await Bun.file(ROLE_FILE).text();
+    // A function: the policy text is no replacement pattern.
+    const current = policyIn(await Bun.file(PURPOSE_FILE).text());
+    const restore = shippedRole.replace(policyIn(shippedRole), () => current);
     const widened = (find: string, replace: string) => {
       expect(restore).toContain(find);
 
@@ -532,7 +546,8 @@ suite("#2333: the channel reply role against PostgreSQL", () => {
     // The probe on its own, without the exact pins beside it.
     for (const [find, hidden] of [
       ["c.grant_state = 'active'", "an expired grant"],
-      ["k.state = 'granted'", "an account whose reply is denied"]
+      ["k.state = 'granted'", "an account whose reply is denied"],
+      ["c.purpose = 'conversation'", "the token of a publishing connection"]
     ] as const) {
       try {
         await admin.unsafe(widened(find, "true")).simple();
@@ -553,6 +568,10 @@ suite("#2333: the channel reply role against PostgreSQL", () => {
           "purpose = 'provider_access_token'",
           "purpose IN ('provider_access_token', 'provider_refresh_token')"
         )
+      ],
+      [
+        "a publishing connection",
+        widened("c.purpose = 'conversation'", "true")
       ],
       ["an expired grant", widened("c.grant_state = 'active'", "true")],
       ["a passed expiry", widened("c.expires_at > now()", "true")],

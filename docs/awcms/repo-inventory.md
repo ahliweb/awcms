@@ -8,13 +8,13 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 468   |
+| Migrations                          | 469   |
 | `awcms_*` tables                    | 308   |
 | Tables with `FORCE` RLS             | 286   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1487  |
-| Route files                         | 762   |
-| ADR                                 | 406   |
+| Test files                          | 1489  |
+| Route files                         | 763   |
+| ADR                                 | 408   |
 
 ### Modules
 
@@ -521,19 +521,20 @@
 | 453 | `sql/1081_awcms_crm_leads_identity_erased.sql`                         |
 | 454 | `sql/1085_awcms_channel_webhook_secret_reader.sql`                     |
 | 455 | `sql/1086_awcms_channel_secret_rekey_role.sql`                         |
-| 456 | `sql/1130_awcms_tax_snapshots_retention_floor.sql`                     |
-| 457 | `sql/1140_awcms_end_webhook_subscriptions_of_revoked_accounts.sql`     |
-| 458 | `sql/1150_awcms_hr_payroll_permissions.sql`                            |
-| 459 | `sql/1151_awcms_hr_payroll_foundation_schema.sql`                      |
-| 460 | `sql/1170_awcms_subject_export_stored_answers_removed.sql`             |
-| 461 | `sql/1171_awcms_tenant_service_end.sql`                                |
-| 462 | `sql/1172_awcms_tenant_service_end_permission.sql`                     |
-| 463 | `sql/1180_awcms_executed_erasures.sql`                                 |
-| 464 | `sql/1181_awcms_executed_erasures_backfill.sql`                        |
-| 465 | `sql/1200_awcms_blog_posts_schedule_held.sql`                          |
-| 466 | `sql/1201_awcms_media_switch_worker_read.sql`                          |
-| 467 | `sql/1202_awcms_edge_cache_purges_worker_enqueue.sql`                  |
-| 468 | `sql/1210_awcms_age_purge_spares_live_rows.sql`                        |
+| 456 | `sql/1110_awcms_channel_connection_purpose.sql`                        |
+| 457 | `sql/1130_awcms_tax_snapshots_retention_floor.sql`                     |
+| 458 | `sql/1140_awcms_end_webhook_subscriptions_of_revoked_accounts.sql`     |
+| 459 | `sql/1150_awcms_hr_payroll_permissions.sql`                            |
+| 460 | `sql/1151_awcms_hr_payroll_foundation_schema.sql`                      |
+| 461 | `sql/1170_awcms_subject_export_stored_answers_removed.sql`             |
+| 462 | `sql/1171_awcms_tenant_service_end.sql`                                |
+| 463 | `sql/1172_awcms_tenant_service_end_permission.sql`                     |
+| 464 | `sql/1180_awcms_executed_erasures.sql`                                 |
+| 465 | `sql/1181_awcms_executed_erasures_backfill.sql`                        |
+| 466 | `sql/1200_awcms_blog_posts_schedule_held.sql`                          |
+| 467 | `sql/1201_awcms_media_switch_worker_read.sql`                          |
+| 468 | `sql/1202_awcms_edge_cache_purges_worker_enqueue.sql`                  |
+| 469 | `sql/1210_awcms_age_purge_spares_live_rows.sql`                        |
 
 ### Tables & Row-Level Security
 
@@ -852,16 +853,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 997        |
+| `(root)`      | 998        |
 | `e2e`         | 57         |
-| `integration` | 431        |
+| `integration` | 432        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 619   |
+| `/api/v1/**`    | 620   |
 | `/admin/**`     | 111   |
 | publik / anonim | 32    |
 

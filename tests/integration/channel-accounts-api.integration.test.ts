@@ -1624,6 +1624,7 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
       expect(audit).toHaveLength(1);
       expect(audit[0]!.attributes).toEqual({
         provider: "instagram",
+        purpose: "publishing",
         scopeCount: 2
       });
     });
@@ -1875,7 +1876,8 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
            external_subject_id, connected_by, purpose, granted_scopes,
            scope_list_hash)
         VALUES (${env.tenantId}, ${options.provider ?? "facebook"}, 'oauth2',
-                ${options.grantState ?? "active"}, ${secret!.id},
+                ${options.grantState ?? "active"},
+                ${options.grantState === "revoked" ? null : secret!.id},
                 ${options.subject === undefined ? PAGE : options.subject},
                 ${options.connectedBy ?? env.ownerTenantUserId},
                 ${options.purpose ?? "publishing"}, ${options.scopes ?? []},
@@ -2190,13 +2192,14 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
 
       // An assigned account the caller does not own is the uniform 404.
       await admin()`
-        UPDATE awcms_channel_accounts SET access_mode = 'assigned'
-        WHERE id = ${page}
-      `;
-      await admin()`
         INSERT INTO awcms_channel_account_assignments
           (tenant_id, account_id, tenant_user_id, kind)
-        VALUES (${env.tenantId}, ${page}, ${operator.tenantUserId}, 'operator')
+        VALUES (${env.tenantId}, ${page}, ${env.ownerTenantUserId}, 'owner'),
+               (${env.tenantId}, ${page}, ${operator.tenantUserId}, 'operator')
+      `;
+      await admin()`
+        UPDATE awcms_channel_accounts SET access_mode = 'assigned'
+        WHERE id = ${page}
       `;
       expect(
         (await bind(page, await theirs(operator), { token: operator.token }))

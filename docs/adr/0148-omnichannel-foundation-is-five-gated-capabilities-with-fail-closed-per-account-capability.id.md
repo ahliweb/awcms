@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.md)
 
-<!-- i18n-source-hash: sha256:683feab845e011c28282f5ae6e84ebd3e7fa1d019d9cc9840cc4d72d4a0515e4 -->
+<!-- i18n-source-hash: sha256:ed009eabd98b4a9148da5a873cbd4825880ab879a12c29ff64db0743b005e51f -->
 
 # ADR-0148 — Fondasi omnichannel adalah lima kapabilitas yang digerbangi terpisah, bukan satu modul; kapabilitas provider bersifat fail-closed per akun
 
@@ -164,3 +164,11 @@ Setiap issue implementasi membutuhkan: Definition of Ready-nya sendiri; `bun run
 
 - Teks StarSender dan perjanjian provider butuh **pemilik bisnis**, yang merupakan pihak yang berkontrak. Tinjauan penasihat hukum opsional. DPIA dan teks consent butuh pengendali.
 - LinkedIn: seseorang menyetujui tiap posting, dan tiap deployment mendaftarkan aplikasinya sendiri. Operator adalah prosesor tenant (O5).
+
+## Amendemen 2026-12-28 — koneksi memiliki satu tujuan (Issue #2358)
+
+[ADR-0205](0205-a-provider-connection-is-authorized-for-one-purpose-and-the-purpose-decides-who-may-read-its-token.id.md) (Usulan) mengubah tiga hal di ADR ini:
+
+- **Bagian 5, kredensial balasan.** Role balasan hanya melihat token koneksi `conversation`, dan penerbit hanya token koneksi `publishing` (`sql/1110`). Akun pada koneksi bersama tidak lagi membuka token untuk keduanya.
+- **Bagian 3.** Di Facebook, Instagram, dan YouTube, kapabilitas untuk pesan atau komentar juga membutuhkan scope yang diberikan orangnya.
+- **Bagian 3, TikTok.** Pertanyaan bagaimana koneksi diikat ke satu jenis akun terjawab: `conversation` menerima `business_account`, `publishing` menerima `creator_account`.
