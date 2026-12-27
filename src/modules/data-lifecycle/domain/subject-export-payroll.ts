@@ -53,8 +53,8 @@ export type ExportedTable = {
   /** Rows that only stamp the person (Issue #1845): metadata, but still a payroll table's rows. */
   actorStampedRows?: Record<string, unknown>[];
   rowIds?: string[];
-  /** A table whose rows carry no `id`: a replay does not read it again. */
-  rereadWhole?: true;
+  /** A table with a row that has no UUID `id`: a replay withholds it. */
+  rowIdsMissing?: true;
   rowsStripped?: true;
   /** A record stored before Issue #2417 named the payroll ids this way. */
   payrollRowIds?: string[];
@@ -65,7 +65,7 @@ export type ExportedTable = {
 /**
  * The tables as they may be STORED: each keeps its metadata and the ids of its
  * rows, never the rows. A table with a row that has no UUID `id` is marked
- * (`rereadWhole`); a replay withholds it.
+ * (`rowIdsMissing`); a replay withholds it.
  */
 export function stripExportRows<T extends ExportedTable>(
   tables: readonly T[]
@@ -83,7 +83,7 @@ export function stripExportRows<T extends ExportedTable>(
       rowsStripped: true,
       ...(identified
         ? { rowIds: all.map((row) => String(row.id)) }
-        : { rereadWhole: true })
+        : { rowIdsMissing: true })
     };
   });
 }
@@ -94,7 +94,7 @@ export function stripExportRows<T extends ExportedTable>(
  * rows are only looked at for their ids.
  */
 export function storedRowIds(table: ExportedTable): string[] | null {
-  if (table.rereadWhole) return null;
+  if (table.rowIdsMissing) return null;
   if (Array.isArray(table.rowIds)) return table.rowIds;
   if (Array.isArray(table.payrollRowIds)) return table.payrollRowIds;
 

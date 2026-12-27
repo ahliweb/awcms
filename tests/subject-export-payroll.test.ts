@@ -87,7 +87,7 @@ describe("what the idempotency store may keep of an export (audit M2, Issue #241
     expect(tables[0]!.rows).toHaveLength(2);
   });
 
-  test("a table with a row that has no id is read again as a whole", () => {
+  test("a table with a row that has no id is marked as having no row ids", () => {
     const [stored] = stripExportRows<ExportedTable>([
       {
         key: "logging.sensitive_read_windows",

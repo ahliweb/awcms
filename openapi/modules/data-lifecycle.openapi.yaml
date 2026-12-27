@@ -423,7 +423,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
+          description: IDEMPOTENCY_CONFLICT. The Idempotency-Key was reused with a different request, or a concurrent first request with the same key finished first; in the second case retry, and the retry is a replay.
           content:
             application/json:
               schema:

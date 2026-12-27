@@ -16,6 +16,10 @@
 -- only. An instance that still runs the previous release during a rolling
 -- upgrade has its export refused (and rolled back) rather than stored whole.
 --
+-- The delete and the CHECK's validation hold ACCESS EXCLUSIVE on the table:
+-- idempotent writes wait. The table is small relative to the business tables,
+-- but run the migration in a quiet window on a very large installation.
+--
 -- No explicit BEGIN/COMMIT: the migration runner wraps each file.
 
 ALTER TABLE awcms_idempotency_keys NO FORCE ROW LEVEL SECURITY;
@@ -41,9 +45,12 @@ ALTER TABLE awcms_idempotency_keys
   ADD CONSTRAINT awcms_idempotency_keys_export_receipt_only
   CHECK (
     request_scope <> 'data_lifecycle_subject_export'
-    OR NOT (
-      jsonb_path_exists(response_body, '$.data.tables[*].rows[*]')
-      OR jsonb_path_exists(response_body, '$.data.tables[*].actorStampedRows[*]')
-      OR jsonb_path_exists(response_body, '$.data.request.reason')
+    OR (
+      jsonb_typeof(response_body) = 'object'
+      AND NOT (
+        jsonb_path_exists(response_body, '$.data.tables[*].rows[*]')
+        OR jsonb_path_exists(response_body, '$.data.tables[*].actorStampedRows[*]')
+        OR jsonb_path_exists(response_body, '$.data.request.reason')
+      )
     )
   );

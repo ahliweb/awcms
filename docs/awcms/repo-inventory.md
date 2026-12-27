@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 455   |
+| Migrations                          | 456   |
 | `awcms_*` tables                    | 303   |
 | Tables with `FORCE` RLS             | 281   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1453  |
+| Test files                          | 1454  |
 | Route files                         | 754   |
 | ADR                                 | 404   |
 
@@ -520,6 +520,7 @@
 | 453 | `sql/1085_awcms_channel_webhook_secret_reader.sql`                     |
 | 454 | `sql/1086_awcms_channel_secret_rekey_role.sql`                         |
 | 455 | `sql/1130_awcms_tax_snapshots_retention_floor.sql`                     |
+| 456 | `sql/1170_awcms_subject_export_stored_answers_removed.sql`             |
 
 ### Tables & Row-Level Security
 
@@ -835,7 +836,7 @@
 | ------------- | ---------- |
 | `(root)`      | 987        |
 | `e2e`         | 54         |
-| `integration` | 410        |
+| `integration` | 411        |
 | `unit`        | 2          |
 
 ### Routes

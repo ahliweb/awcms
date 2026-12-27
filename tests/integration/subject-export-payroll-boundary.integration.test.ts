@@ -640,19 +640,41 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
         stored_marker: "from-the-store"
       }));
     }
-    await admin()`
+    // The handler database outlives this test: the planted row goes and the
+    // constraint comes back whatever happens.
+    const constraint = (await admin()`
+      SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint
+      WHERE conname = 'awcms_idempotency_keys_export_receipt_only'
+    `) as { definition: string }[];
+    expect(constraint).toHaveLength(1);
+
+    try {
+      await admin()`
       ALTER TABLE awcms_idempotency_keys
       DROP CONSTRAINT IF EXISTS awcms_idempotency_keys_export_receipt_only
     `;
-    await admin()`
+      await admin()`
       UPDATE awcms_idempotency_keys SET response_body = ${legacy}
       WHERE tenant_id = ${tenantId} AND idempotency_key = ${key}
     `;
 
-    const replay = await exportAs(caller.token, key);
-    expect(replay.status).toBe(200);
-    expect(JSON.stringify(replay.body)).not.toContain("from-the-store");
-    expect(JSON.stringify(replay.body)).not.toContain("outdated_column");
+      const replay = await exportAs(caller.token, key);
+      expect(replay.status).toBe(200);
+      expect(JSON.stringify(replay.body)).not.toContain("from-the-store");
+      expect(JSON.stringify(replay.body)).not.toContain("outdated_column");
+    } finally {
+      await admin()`
+        DELETE FROM awcms_idempotency_keys
+        WHERE tenant_id = ${tenantId} AND idempotency_key = ${key}
+      `;
+      await admin().unsafe(`
+        ALTER TABLE awcms_idempotency_keys
+        DROP CONSTRAINT IF EXISTS awcms_idempotency_keys_export_receipt_only;
+        ALTER TABLE awcms_idempotency_keys
+        ADD CONSTRAINT awcms_idempotency_keys_export_receipt_only
+        ${constraint[0]!.definition}
+      `);
+    }
   });
 
   test("#2417: after an erasure, neither the store nor a replay holds the erased values", async () => {

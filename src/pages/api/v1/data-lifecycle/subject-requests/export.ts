@@ -361,7 +361,7 @@ export const POST = defineTenantRoute<Prepared>({
 
         const {
           rowIds: _rowIds,
-          rereadWhole: _whole,
+          rowIdsMissing: _noIds,
           rowsStripped: _marker,
           payrollRowIds: _legacyIds,
           payrollRowsStripped: _legacyMarker,

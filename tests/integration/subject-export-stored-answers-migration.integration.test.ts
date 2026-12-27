@@ -22,7 +22,11 @@ import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import { adminUrlForDatabase, integrationEnabled } from "./harness";
+import {
+  adminUrlForDatabase,
+  assertRejected,
+  integrationEnabled
+} from "./harness";
 
 const REPO = new URL("../..", import.meta.url).pathname;
 const SUFFIX = String(process.pid);
@@ -151,6 +155,12 @@ suite("sql/1170 as a non-superuser owner", () => {
     expect(result.code).not.toBe(0);
     expect(result.output).toContain("stored subject export answers remain");
     expect(await scopes()).toHaveLength(4);
+    // The failed run rolled FORCE back with everything else.
+    const rls = (await scratch`
+      SELECT relforcerowsecurity FROM pg_class
+      WHERE relname = 'awcms_idempotency_keys'
+    `) as { relforcerowsecurity: boolean }[];
+    expect(rls[0]!.relforcerowsecurity).toBe(true);
     await scratch.unsafe("DROP TRIGGER m1170_keep ON awcms_idempotency_keys");
   }, 300_000);
 
@@ -182,9 +192,31 @@ suite("sql/1170 as a non-superuser owner", () => {
       { data: { tables: [{ actorStampedRows: [{ id: "x" }] }] } },
       { data: { request: { id: "x", reason: "why" }, tables: [] } }
     ]) {
-      await expect(
-        Promise.resolve(insert(tenantId, SCOPE, "refused", body))
-      ).rejects.toThrow("awcms_idempotency_keys_export_receipt_only");
+      const error = await assertRejected(
+        Promise.resolve(insert(tenantId, SCOPE, "refused", body)),
+        "rows in a stored export answer"
+      );
+      expect(error.message).toContain(
+        "awcms_idempotency_keys_export_receipt_only"
+      );
+    }
+
+    for (const literal of [`'"text"'`, `'[]'`, "'1'", "'null'"]) {
+      const error = await assertRejected(
+        Promise.resolve(
+          scratch.unsafe(`
+            INSERT INTO awcms_idempotency_keys
+              (tenant_id, request_scope, actor_key, idempotency_key,
+               request_hash, response_status, response_body)
+            VALUES ('${tenantId}', '${SCOPE}', 'anonymous', 'no-object', 'h',
+                    200, ${literal}::jsonb)
+          `)
+        ),
+        `a stored export answer that is ${literal}`
+      );
+      expect(error.message).toContain(
+        "awcms_idempotency_keys_export_receipt_only"
+      );
     }
 
     await insert(tenantId, SCOPE, "receipt", {
