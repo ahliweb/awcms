@@ -87,6 +87,14 @@ const WIDE = `
     ON awcms_channel_secrets FROM awcms_app;
   GRANT SELECT ON awcms_channel_secrets TO awcms_app`;
 
+/** The code of this release on a database that has not had `sql/1085` yet. */
+const WITHOUT_FUNCTION = `
+  ALTER FUNCTION awcms_channel_webhook_secret_ciphertext(uuid, uuid)
+    RENAME TO it2352_absent`;
+const WITH_FUNCTION = `
+  ALTER FUNCTION it2352_absent(uuid, uuid)
+    RENAME TO awcms_channel_webhook_secret_ciphertext`;
+
 const ENV = {
   CHANNEL_ACCOUNTS_ENABLED: "true",
   CHANNEL_SECRETS_ENCRYPTION_KEYS: `k1:${Buffer.from(
@@ -377,16 +385,22 @@ suite("#2352: the web role's read of a webhook secret", () => {
     });
   });
 
-  for (const schema of ["today's grants", "the next release's grants"]) {
+  const schemas: [label: string, apply: string, undo: string][] = [
+    ["today's grants", "", ""],
+    ["the next release's grants", NARROW, WIDE],
+    ["no sql/1085 yet", WITHOUT_FUNCTION, WITH_FUNCTION]
+  ];
+
+  for (const [schema, apply, undo] of schemas) {
     describe(`with ${schema}`, () => {
-      const narrowed = schema !== "today's grants";
+      const narrowed = apply === NARROW;
 
       beforeAll(async () => {
-        if (narrowed) await getAdminSql().unsafe(NARROW);
+        if (apply !== "") await getAdminSql().unsafe(apply);
       });
 
       afterAll(async () => {
-        if (narrowed) await getAdminSql().unsafe(WIDE);
+        if (undo !== "") await getAdminSql().unsafe(undo);
       });
 
       if (narrowed) {

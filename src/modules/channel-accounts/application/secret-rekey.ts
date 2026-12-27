@@ -19,6 +19,7 @@
  */
 import type { KeyRing } from "../../../lib/security/field-encryption";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
+import { safeErrorDetail } from "../../../lib/logging/error-sanitizer";
 import { log } from "../../../lib/logging/logger";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import type { ChannelSecretPurpose } from "../domain/channel-accounts-constants";
@@ -180,46 +181,15 @@ async function countAfterRekey(
   );
 }
 
-/**
- * Moves every secret of one tenant onto the active key. It walks the table again
- * until a pass converts nothing, so a row that another process wrote under the
- * old key behind the cursor is moved too. `maxBatches` bounds the whole run; what
- * it leaves is `remaining`. A tenant that had something due gets one audit row.
- */
-export async function rekeyChannelSecretsForTenant(
+/** Counts the tenant, and writes one log line and one audit row when something was due. */
+async function recordRekeyRun(
   sql: Bun.SQL,
   tenantId: string,
   ring: KeyRing,
-  options: { limit?: number; maxBatches?: number; correlationId?: string } = {}
+  converted: ReadonlySet<string>,
+  undecryptable: ReadonlySet<string>,
+  correlationId: string | undefined
 ): Promise<ChannelSecretRekeyCounts> {
-  const maxBatches =
-    options.maxBatches ?? CHANNEL_SECRET_REKEY_DEFAULT_MAX_BATCHES;
-  const converted = new Set<string>();
-  const undecryptable = new Set<string>();
-  let afterId: string | null = null;
-  let convertedInPass = 0;
-
-  for (let batch = 0; batch < maxBatches; batch += 1) {
-    const result: RekeyChannelSecretsBatchResult =
-      await rekeyChannelSecretsBatch(sql, tenantId, ring, {
-        afterId,
-        ...(options.limit === undefined ? {} : { limit: options.limit })
-      });
-
-    for (const id of result.convertedIds) converted.add(id);
-    for (const id of result.undecryptableIds) undecryptable.add(id);
-
-    convertedInPass += result.convertedIds.length;
-    afterId = result.lastId;
-
-    if (result.complete) {
-      if (convertedInPass === 0) break;
-
-      afterId = null;
-      convertedInPass = 0;
-    }
-  }
-
   const counts = await countAfterRekey(
     sql,
     tenantId,
@@ -229,8 +199,6 @@ export async function rekeyChannelSecretsForTenant(
   );
 
   if (counts.rekeyed + counts.undecryptable + counts.remaining > 0) {
-    const correlationId = options.correlationId;
-
     log("info", "channel_accounts.secrets.rekeyed", {
       tenantId,
       moduleKey: "channel_accounts",
@@ -259,6 +227,74 @@ export async function rekeyChannelSecretsForTenant(
   }
 
   return counts;
+}
+
+/**
+ * Moves every secret of one tenant onto the active key. It walks the table again
+ * until a pass converts nothing, so a row that another process wrote under the
+ * old key behind the cursor is moved too. `maxBatches` bounds the whole run; what
+ * it leaves is `remaining`. A tenant that had something due gets one audit row,
+ * also when an error ends the run: the batches before it are committed. A killed
+ * process writes none.
+ */
+export async function rekeyChannelSecretsForTenant(
+  sql: Bun.SQL,
+  tenantId: string,
+  ring: KeyRing,
+  options: { limit?: number; maxBatches?: number; correlationId?: string } = {}
+): Promise<ChannelSecretRekeyCounts> {
+  const maxBatches =
+    options.maxBatches ?? CHANNEL_SECRET_REKEY_DEFAULT_MAX_BATCHES;
+  const converted = new Set<string>();
+  const undecryptable = new Set<string>();
+  let afterId: string | null = null;
+  let convertedInPass = 0;
+
+  const record = () =>
+    recordRekeyRun(
+      sql,
+      tenantId,
+      ring,
+      converted,
+      undecryptable,
+      options.correlationId
+    );
+
+  try {
+    for (let batch = 0; batch < maxBatches; batch += 1) {
+      const result: RekeyChannelSecretsBatchResult =
+        await rekeyChannelSecretsBatch(sql, tenantId, ring, {
+          afterId,
+          ...(options.limit === undefined ? {} : { limit: options.limit })
+        });
+
+      for (const id of result.convertedIds) converted.add(id);
+      for (const id of result.undecryptableIds) undecryptable.add(id);
+
+      convertedInPass += result.convertedIds.length;
+      afterId = result.lastId;
+
+      if (result.complete) {
+        if (convertedInPass === 0) break;
+
+        afterId = null;
+        convertedInPass = 0;
+      }
+    }
+  } catch (error) {
+    // The error of the batch is the one to report, whatever happens here.
+    await record().catch((auditError: unknown) => {
+      log("error", "channel_accounts.secrets.rekey_audit_failed", {
+        tenantId,
+        moduleKey: "channel_accounts",
+        error: safeErrorDetail(auditError)
+      });
+    });
+
+    throw error;
+  }
+
+  return record();
 }
 
 /** Secrets per key id for one tenant (counts only), for `security:readiness` and the rotation runbook. */

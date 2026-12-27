@@ -6,7 +6,7 @@
  * `tests/integration/channel-webhook-secret-reader.integration.test.ts` and
  * `tests/integration/channel-secrets-rekey.integration.test.ts`.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import {
@@ -29,6 +29,7 @@ import {
 } from "../src/lib/database/channel-secrets-rekey-client";
 import {
   createWebhookSecretStore,
+  resetMissingFunctionWarningForTests,
   resetSecretDecryptCounts,
   snapshotSecretDecryptCounts
 } from "../src/modules/channel-accounts/application/secret-store";
@@ -52,13 +53,23 @@ const ring = resolveChannelSecretsRing({
   ).toString("base64")}`
 } as unknown as NodeJS.ProcessEnv);
 
-/** A `tx` that answers every query with `ciphertext` and records the queries. */
-function fakeTx(ciphertext: string | null) {
+/**
+ * A `tx` that answers every query with `ciphertext` and records the queries.
+ * With `refusal`, a call of the function fails with that SQLSTATE.
+ */
+function fakeTx(ciphertext: string | null, refusal?: string) {
   const queries: string[] = [];
-  const tx = ((strings: TemplateStringsArray) => {
-    queries.push(squash(strings.join("?")));
+  const run = (strings: TemplateStringsArray) => {
+    const query = squash(strings.join("?"));
 
-    return Promise.resolve([{ ciphertext }]);
+    queries.push(query);
+
+    return refusal && query.includes("awcms_channel_webhook_secret_ciphertext(")
+      ? Promise.reject(Object.assign(new Error("refused"), { errno: refusal }))
+      : Promise.resolve([{ ciphertext }]);
+  };
+  const tx = Object.assign(run, {
+    savepoint: (work: (sp: unknown) => Promise<unknown>) => work(tx)
   }) as unknown as Bun.SQL;
 
   return { tx, queries };
@@ -131,6 +142,44 @@ describe("the resolver of webhook secrets", () => {
       )
     ).toBe("KEY_RING_UNAVAILABLE");
     expect(queries).toEqual([]);
+  });
+
+  test("without sql/1085 it reads the webhook secret from the table, and says so once per process", async () => {
+    const lines: string[] = [];
+    const spies = (["log", "warn", "error"] as const).map((method) =>
+      spyOn(console, method).mockImplementation((...args: unknown[]) => {
+        lines.push(args.join(" "));
+      })
+    );
+
+    resetMissingFunctionWarningForTests();
+
+    try {
+      for (let i = 0; i < 2; i += 1) {
+        const { tx, queries } = fakeTx(sealed, "42883");
+
+        expect(await ask(store, tx)).toBe("fixture-seed");
+        expect(queries).toHaveLength(2);
+        expect(queries[1]).toMatch(
+          /FROM awcms_channel_secrets WHERE tenant_id = \? AND id = \? AND purpose = \?/
+        );
+      }
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("webhook_secret_function_missing");
+    expect(lines[0]).not.toMatch(new RegExp(`fixture-seed|v2:|${SECRET}`));
+  });
+
+  test("any other database error is passed on, without a read of the table", async () => {
+    for (const code of ["42501", "42P01", "57014"]) {
+      const { tx, queries } = fakeTx(sealed, code);
+
+      await expect(ask(store, tx)).rejects.toMatchObject({ errno: code });
+      expect(queries).toHaveLength(1);
+    }
   });
 
   test("it can only read: no method stores or removes", () => {
@@ -347,5 +396,23 @@ describe("the pins are held to the migration text", () => {
       );
       expect(migration).not.toMatch(/^REVOKE[^;]*FROM awcms_app/m);
     }
+  });
+
+  test("sql/1086 sets the attributes of an existing role again, and keeps a login an operator gave it", () => {
+    const again = rekey.match(
+      /^ALTER ROLE awcms_channel_secret_rekey\s+([A-Z ]+);/m
+    );
+
+    expect(squash(again?.[1] ?? "")).toBe(
+      "NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE"
+    );
+  });
+
+  test("sql/1086 locks the audit table in its last statements", () => {
+    const code = rekey.replace(/^\s*--.*$/gm, "");
+    const policy = code.search(/DROP POLICY IF EXISTS awcms_audit_events/);
+
+    expect(policy).toBeGreaterThan(0);
+    expect(code.slice(policy)).not.toMatch(/\b(TRIGGER|GRANT|ROLE)\b/);
   });
 });

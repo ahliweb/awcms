@@ -41,6 +41,7 @@ import type {
   KeyRing,
   KeyRingResult
 } from "../../../lib/security/field-encryption";
+import { log } from "../../../lib/logging/logger";
 import {
   decryptChannelSecret,
   encryptChannelSecret,
@@ -236,11 +237,71 @@ export function createKeyRingSecretStore(
   };
 }
 
+const UNDEFINED_FUNCTION = "42883";
+
+let missingFunctionReported = false;
+
+/** Test-only: the next missing function is reported again. */
+export function resetMissingFunctionWarningForTests(): void {
+  missingFunctionReported = false;
+}
+
 /**
- * Opens webhook signing secrets, for the web process (Issue #2352). It never
- * selects from the table: the function of `sql/1085` answers a webhook secret of
- * the transaction tenant and NULL for everything else. A request for another
- * purpose is refused here without a query.
+ * The ciphertext of one webhook secret, through the function of `sql/1085`.
+ *
+ * THIS RELEASE ONLY (Issue #2352): new code may run for a moment on a database
+ * that has not been migrated yet, and refusing every webhook until then would
+ * lose deliveries. So a missing function, and nothing else, falls back to the
+ * table read of the release before, for the same purpose. The savepoint keeps
+ * the caller's transaction usable. The release that narrows the grant of
+ * `awcms_app` removes the fallback, the savepoint and the warning.
+ */
+async function readWebhookCiphertext(
+  tx: Bun.SQL,
+  tenantId: string,
+  secretId: string
+): Promise<string | null> {
+  try {
+    const rows = (await (tx as Bun.TransactionSQL).savepoint(
+      (sp) => sp`
+        SELECT awcms_channel_webhook_secret_ciphertext(
+          ${tenantId}::uuid, ${secretId}::uuid) AS ciphertext
+      `
+    )) as { ciphertext: string | null }[];
+
+    return rows[0]?.ciphertext ?? null;
+  } catch (error) {
+    if (
+      String((error as { errno?: unknown } | null)?.errno) !==
+      UNDEFINED_FUNCTION
+    ) {
+      throw error;
+    }
+  }
+
+  if (!missingFunctionReported) {
+    missingFunctionReported = true;
+    log("warning", "channel_accounts.webhook_secret_function_missing", {
+      moduleKey: "channel_accounts",
+      hint: "sql/1085 is not applied; run the migrations before the new code"
+    });
+  }
+
+  const rows = (await tx`
+    SELECT ciphertext FROM awcms_channel_secrets
+    WHERE tenant_id = ${tenantId} AND id = ${secretId}
+      AND purpose = ${"webhook_signing_secret"}
+  `) as { ciphertext: string }[];
+
+  return rows[0]?.ciphertext ?? null;
+}
+
+/**
+ * Opens webhook signing secrets, for the web process (Issue #2352): the function
+ * of `sql/1085` answers a webhook secret of the transaction tenant and NULL for
+ * everything else. A request for another purpose is refused here without a
+ * query. The table is read only while that function is missing
+ * ({@link readWebhookCiphertext}).
  */
 export function createWebhookSecretStore(
   ringProvider: () => KeyRingResult
@@ -253,11 +314,11 @@ export function createWebhookSecretStore(
         throw new SecretStoreError("SECRET_NOT_FOUND");
       }
 
-      const rows = (await tx`
-        SELECT awcms_channel_webhook_secret_ciphertext(
-          ${input.tenantId}::uuid, ${input.secretId}::uuid) AS ciphertext
-      `) as { ciphertext: string | null }[];
-      const ciphertext = rows[0]?.ciphertext ?? null;
+      const ciphertext = await readWebhookCiphertext(
+        tx,
+        input.tenantId,
+        input.secretId
+      );
 
       if (ciphertext === null) throw new SecretStoreError("SECRET_NOT_FOUND");
 

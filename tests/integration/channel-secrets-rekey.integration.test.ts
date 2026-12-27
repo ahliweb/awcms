@@ -378,6 +378,62 @@ suite("#2352: channel-accounts:secrets:rekey as its own role", () => {
     });
   });
 
+  describe("a run that a database error interrupts", () => {
+    const interrupted = async (): Promise<string | null> => {
+      const ids = [await seed(T1, "api_token"), await seed(T1, "bot_token")];
+      const last = ids.sort()[1]!;
+
+      await getAdminSql().unsafe(`
+        CREATE FUNCTION it2352_interrupt() RETURNS trigger LANGUAGE plpgsql AS $f$
+        BEGIN
+          IF NEW.id = '${last}' THEN
+            RAISE EXCEPTION 'it2352 interrupted' USING ERRCODE = '53100';
+          END IF;
+          RETURN NEW;
+        END; $f$;
+        CREATE TRIGGER it2352_interrupt BEFORE UPDATE ON awcms_channel_secrets
+          FOR EACH ROW EXECUTE FUNCTION it2352_interrupt()`);
+
+      try {
+        return await sqlState(() =>
+          rekeyChannelSecretsForTenant(jobSql!, T1, ROTATED, { limit: 1 })
+        );
+      } finally {
+        await getAdminSql().unsafe(`
+          DROP TRIGGER it2352_interrupt ON awcms_channel_secrets;
+          DROP FUNCTION it2352_interrupt()`);
+      }
+    };
+
+    test("fails with that error and still audits what it committed", async () => {
+      expect(await interrupted()).toBe("53100");
+      expect((await auditRows()).map((row) => row.attributes)).toEqual([
+        {
+          total: 2,
+          rekeyed: 1,
+          alreadyActive: 0,
+          undecryptable: 0,
+          remaining: 1
+        }
+      ]);
+    });
+
+    test("keeps its own error when the audit row cannot be written either", async () => {
+      await getAdminSql().unsafe(
+        `REVOKE INSERT (action) ON awcms_audit_events FROM ${ROLE}`
+      );
+
+      try {
+        expect(await interrupted()).toBe("53100");
+        expect(await auditRows()).toEqual([]);
+      } finally {
+        await getAdminSql().unsafe(
+          `GRANT INSERT (action) ON awcms_audit_events TO ${ROLE}`
+        );
+      }
+    });
+  });
+
   describe("what the role may write", () => {
     test("a new key id with a fresh envelope and the next version, and nothing else", async () => {
       const id = await seed(T1, "api_token");
@@ -648,6 +704,19 @@ suite("#2352: channel-accounts:secrets:rekey as its own role", () => {
         ran: true,
         findings: []
       });
+    });
+
+    test("the web login reads the same grants, although information_schema hides them from it", async () => {
+      expect(await findingsAfter("SET LOCAL ROLE awcms_app")).toBe("");
+      expect(
+        await findingsAfter(
+          `GRANT SELECT ON awcms_channel_accounts TO ${READER};
+           GRANT UPDATE (purpose) ON awcms_channel_secrets TO ${ROLE};
+           SET LOCAL ROLE awcms_app`
+        )
+      ).toMatch(
+        /SELECT on awcms_channel_accounts at table level.*UPDATE awcms_channel_secrets\.purpose/
+      );
     });
 
     test("the check is part of the critical checks", async () => {

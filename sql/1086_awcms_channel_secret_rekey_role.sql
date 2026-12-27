@@ -32,6 +32,11 @@ BEGIN
 END
 $$;
 
+-- Holds on a cluster where the role already exists. Without NOLOGIN: an operator
+-- may have activated the login for a rotation.
+ALTER ROLE awcms_channel_secret_rekey
+  NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+
 GRANT USAGE ON SCHEMA public TO awcms_channel_secret_rekey;
 
 GRANT SELECT (id) ON awcms_tenants TO awcms_channel_secret_rekey;
@@ -47,45 +52,6 @@ GRANT INSERT (
   module_key, action, resource_type, resource_id, severity, message,
   attributes, correlation_id
 ) ON awcms_audit_events TO awcms_channel_secret_rekey;
-
-DROP POLICY IF EXISTS awcms_audit_events_channel_secret_rekey_insert
-  ON awcms_audit_events;
-
-CREATE POLICY awcms_audit_events_channel_secret_rekey_insert
-  ON awcms_audit_events
-  AS RESTRICTIVE
-  FOR INSERT
-  TO awcms_channel_secret_rekey
-  WITH CHECK (
-    module_key = 'channel_accounts'
-    AND action = 'secrets_rekey'
-    AND resource_type = 'channel_secrets'
-    AND resource_id IS NULL
-    AND severity = 'info'
-    AND message = 'Channel secret rekey of a tenant run.'
-    AND actor_tenant_user_id IS NULL
-    AND actor_tenant_id IS NULL
-    AND delegated_grant_id IS NULL
-    AND (correlation_id IS NULL
-         OR correlation_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
-    AND jsonb_typeof(attributes) = 'object'
-    AND (attributes - ARRAY[
-      'total', 'rekeyed', 'alreadyActive', 'undecryptable', 'remaining'
-    ]) = '{}'::jsonb
-    AND attributes ?& ARRAY[
-      'total', 'rekeyed', 'alreadyActive', 'undecryptable', 'remaining'
-    ]
-    AND jsonb_typeof(attributes -> 'total') = 'number'
-    AND jsonb_typeof(attributes -> 'rekeyed') = 'number'
-    AND jsonb_typeof(attributes -> 'alreadyActive') = 'number'
-    AND jsonb_typeof(attributes -> 'undecryptable') = 'number'
-    AND jsonb_typeof(attributes -> 'remaining') = 'number'
-    AND (attributes ->> 'total') ~ '^(0|[1-9][0-9]{0,8})$'
-    AND (attributes ->> 'rekeyed') ~ '^(0|[1-9][0-9]{0,8})$'
-    AND (attributes ->> 'alreadyActive') ~ '^(0|[1-9][0-9]{0,8})$'
-    AND (attributes ->> 'undecryptable') ~ '^(0|[1-9][0-9]{0,8})$'
-    AND (attributes ->> 'remaining') ~ '^(0|[1-9][0-9]{0,8})$'
-  );
 
 -- SECURITY INVOKER on purpose: `current_user` is the role that writes.
 CREATE OR REPLACE FUNCTION awcms_channel_secrets_rekey_guard()
@@ -126,3 +92,44 @@ COMMENT ON ROLE awcms_channel_secret_rekey IS
 
 ALTER ROLE awcms_channel_secret_rekey SET idle_in_transaction_session_timeout = '15s';
 ALTER ROLE awcms_channel_secret_rekey SET transaction_timeout = '30s';
+
+-- Last on purpose: a policy change takes an exclusive lock on the audit table,
+-- which every request writes, and holds it until this migration commits.
+DROP POLICY IF EXISTS awcms_audit_events_channel_secret_rekey_insert
+  ON awcms_audit_events;
+
+CREATE POLICY awcms_audit_events_channel_secret_rekey_insert
+  ON awcms_audit_events
+  AS RESTRICTIVE
+  FOR INSERT
+  TO awcms_channel_secret_rekey
+  WITH CHECK (
+    module_key = 'channel_accounts'
+    AND action = 'secrets_rekey'
+    AND resource_type = 'channel_secrets'
+    AND resource_id IS NULL
+    AND severity = 'info'
+    AND message = 'Channel secret rekey of a tenant run.'
+    AND actor_tenant_user_id IS NULL
+    AND actor_tenant_id IS NULL
+    AND delegated_grant_id IS NULL
+    AND (correlation_id IS NULL
+         OR correlation_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+    AND jsonb_typeof(attributes) = 'object'
+    AND (attributes - ARRAY[
+      'total', 'rekeyed', 'alreadyActive', 'undecryptable', 'remaining'
+    ]) = '{}'::jsonb
+    AND attributes ?& ARRAY[
+      'total', 'rekeyed', 'alreadyActive', 'undecryptable', 'remaining'
+    ]
+    AND jsonb_typeof(attributes -> 'total') = 'number'
+    AND jsonb_typeof(attributes -> 'rekeyed') = 'number'
+    AND jsonb_typeof(attributes -> 'alreadyActive') = 'number'
+    AND jsonb_typeof(attributes -> 'undecryptable') = 'number'
+    AND jsonb_typeof(attributes -> 'remaining') = 'number'
+    AND (attributes ->> 'total') ~ '^(0|[1-9][0-9]{0,8})$'
+    AND (attributes ->> 'rekeyed') ~ '^(0|[1-9][0-9]{0,8})$'
+    AND (attributes ->> 'alreadyActive') ~ '^(0|[1-9][0-9]{0,8})$'
+    AND (attributes ->> 'undecryptable') ~ '^(0|[1-9][0-9]{0,8})$'
+    AND (attributes ->> 'remaining') ~ '^(0|[1-9][0-9]{0,8})$'
+  );

@@ -180,11 +180,15 @@ async function findRoleFindings(
     );
   }
 
-  // A column grant never shows in `role_table_grants`, so ANY row is table level.
+  // From the catalog, not `information_schema`: that shows a grant only to a
+  // member of the role that gave or holds it, and the readiness run is
+  // documented with the web login, which is a member of neither.
   const tableLevel = (await db`
-    SELECT table_name, privilege_type
-    FROM information_schema.role_table_grants
-    WHERE grantee = ${role} AND table_schema = current_schema()
+    SELECT c.relname AS table_name, a.privilege_type
+    FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
+    WHERE a.grantee = to_regrole(${role})::oid
+      AND c.relnamespace = current_schema()::regnamespace
+    ORDER BY 1, 2
   `) as { table_name: string; privilege_type: string }[];
 
   for (const grant of tableLevel) {
@@ -196,9 +200,12 @@ async function findRoleFindings(
   const held = new Set(
     (
       (await db`
-        SELECT privilege_type || ' ' || table_name || '.' || column_name AS held
-        FROM information_schema.column_privileges
-        WHERE grantee = ${role} AND table_schema = current_schema()
+        SELECT a.privilege_type || ' ' || c.relname || '.' || t.attname AS held
+        FROM pg_class c
+        JOIN pg_attribute t ON t.attrelid = c.oid AND NOT t.attisdropped
+        CROSS JOIN LATERAL aclexplode(t.attacl) a
+        WHERE a.grantee = to_regrole(${role})::oid
+          AND c.relnamespace = current_schema()::regnamespace
       `) as { held: string }[]
     ).map((entry) => entry.held)
   );
