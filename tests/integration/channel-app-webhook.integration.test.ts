@@ -34,7 +34,10 @@ import {
 } from "../../src/modules/channel-accounts/application/account-directory";
 import { createChannelAppWebhookAdapter } from "../../src/modules/channel-accounts/application/app-webhook-verifier";
 import { revokeConnection } from "../../src/modules/channel-accounts/application/connection-directory";
-import { createKeyRingSecretStore } from "../../src/modules/channel-accounts/application/secret-store";
+import {
+  createKeyRingSecretStore,
+  createWebhookSecretStore
+} from "../../src/modules/channel-accounts/application/secret-store";
 import {
   createAppWebhookSubscription,
   createChannelWebhookVerifierAdapter,
@@ -646,7 +649,7 @@ suite("#2332: app-level webhooks against PostgreSQL", () => {
       await asApp(TENANT_A, async (tx) => {
         expect(
           await createChannelAppWebhookAdapter({
-            store: createKeyRingSecretStore(() => ({
+            store: createWebhookSecretStore(() => ({
               ok: false,
               reason: "fixture"
             })),
