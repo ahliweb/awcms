@@ -1,0 +1,160 @@
+🇬🇧 English (source) · 🇮🇩 [Bahasa Indonesia](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.id.md)
+
+# ADR-0203 — Processing of one person's data can be restricted, and the system names what does not stop
+
+- **Status:** Proposed
+- **Date:** 2026-12-27
+- **Decision maker:** the owner decided three points on 27 December 2026 (section 7). The ADR as a whole is not yet accepted.
+- **Related:** Issues #2403, #960, #2404 and #2437; [ADR-0094](0094-a-data-subject-is-answered-per-tenant.md), [ADR-0138](0138-geolocation-attendance-evidence-verdict-only-off-by-default.md), [ADR-0202](0202-executed-erasures-are-kept-in-a-ledger-and-listed-beside-the-backups.md); [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.md) P14.
+
+**Docs only.** Nothing below is built. It is not a safeguard until it is.
+
+## Context
+
+A person can ask a controller to postpone or restrict the processing of their data.
+The system can export and erase the data of one person, but it has no mark that says
+"restricted", and no module could ask for it. The DPIA of phase 3 records this as R-16.
+
+What the law asks, in the project's own reading (P14, not legal advice):
+
+- The controller acts within 72 hours of the request, for all or part of the processing.
+- It may refuse only on three grounds, with the reason and the consequences.
+- While a restriction lasts it may only **store** the data.
+- Restricted data must be clearly recognizable in the system.
+- The person is told that it was done.
+
+The main risk is a mark that nobody asks for: it would look like protection.
+
+## Decision
+
+### 1. The mark belongs to a person
+
+The key is the profile (`profile_id`) in one tenant. Every employment and every account
+has one. An employment as the key would miss messages and accounts; an account as the
+key would miss employees without a login.
+
+A new table `awcms_processing_restrictions`, owned by `data_lifecycle`, holds one row
+per request:
+
+- **Steps:** `requested`, then `applied`, `refused` or `closed` (withdrawn by the
+  person, or identity not verified); `applied`, then `lifted`. Every step stores who
+  and when. The row also stores when the person was told.
+- **Part of the processing:** the row names the processing that goes on, each with one
+  of the three legal grounds. When it names none, everything is restricted.
+- **History:** at most one open row per person. A new request is a new row. The
+  application role cannot delete a row, a trigger allows only the steps above, and no
+  purge removes rows.
+- A profile with an open row cannot be merged into another one.
+
+### 2. What asks, and what does not
+
+| Processing                                   | Module                                   | First version                               |
+| -------------------------------------------- | ---------------------------------------- | ------------------------------------------- |
+| Location verdict at a clock-in               | `hr_workforce`                           | **Asks**, before the position is evaluated  |
+| Payroll run                                  | `hr_payroll`                             | Contract in section 5; built with #960      |
+| Pay proposals and approvals                  | `hr_payroll`                             | Does not ask                                |
+| Commission: post, approve, release, pay      | `hr_commission`                          | Does not ask yet: own issue (section 7)     |
+| Attendance, corrections, shifts, employment  | `hr_workforce`                           | Does not ask: the attendance record is kept |
+| Work figures; staff planned on bookings      | `hr_workforce`, `booking`                | Does not ask                                |
+| Email, push, Telegram and WhatsApp messages  | the delivery modules                     | Does not ask; security mail always goes     |
+| Workflow tasks, visits of a signed-in person | `workflow`, `visitor_analytics`          | Does not ask                                |
+| Reports, comments, media                     | `reporting`, `comments`, `media_library` | Does not ask                                |
+| Purge of location verdicts                   | `hr_workforce`                           | **Asks**: a restricted person is skipped    |
+| Other retention purges                       | every module                             | Do not ask yet: own issues (section 7)      |
+| Login, sessions, audit                       | `identity_access`, `logging`             | Never ask: security                         |
+
+Also not covered: colleagues can still open and export the data; backups; data already
+with a provider; WhatsApp to a bare number, which names no person.
+
+The table is a list in code. The API returns it with a restriction, and the screen shows
+"Stops by itself" and "Stop this by hand". A test fails when the list says "asks" and the
+module does not call the port.
+
+### 3. How a module asks
+
+A port in `_shared/ports` takes profile ids and the kind of processing and returns the
+restricted ones. A module that writes holds a shared lock on the person until its
+transaction ends, and applying a restriction takes the exclusive one, so work under way
+ends first. When the question fails, a location verdict is not made, the clock-in is still
+recorded, and a purge deletes nothing.
+
+### 4. Who decides, and the clock
+
+- Four permissions of `data_lifecycle.processing_restriction`: `read`, `create`
+  (record a request), `approve` (apply, refuse or close) and `release` (lift). There
+  is no maker and checker: applying is urgent and can be undone.
+- **One's own request:** anybody with the permission may apply a restriction to
+  themselves. Refusing, closing or lifting one's own is refused with a clear message,
+  unless no other active account of the tenant holds that permission. The audit row
+  marks such a decision.
+- Machine credentials and support sessions cannot decide or lift.
+- A refusal needs a reason and one of the three legal grounds. A lift says whether the
+  person ended the restriction or its ground ended.
+- **Clock:** 72 hours from the receipt of the request to decide, then 72 hours to tell
+  the person. The law lets a refusal count from verification; one stricter clock is
+  simpler. When the time is over, the request is shown first as overdue, and it stays
+  marked as late. The system never decides by itself and never ends a restriction.
+- Every change needs an `Idempotency-Key` and writes an audit row without free text.
+- A mark "Processing restricted" also shows on the pages of the employee and the user.
+
+### 5. Contract for payroll (#960)
+
+1. Calculate, finalize and pay each ask again.
+2. A person whose payroll is restricted appears in the run as the finding
+   `PROCESSING_RESTRICTED`, without an amount.
+3. An approver decides for that run, with a reason and a legal ground: include the
+   person, or leave them out (section 7). This never lifts the restriction.
+4. A run with an undecided finding cannot be finalized. A person who is left out stays
+   listed as wages still open. Wages never disappear silently.
+5. When the restriction names payroll as processing that goes on, there is no finding.
+
+### 6. Next to the other mechanisms
+
+- **Erasure:** a restriction does not block it, because the person asked for both. The
+  row stays.
+- **Export:** goes on, and contains the restriction with its reason.
+- **Legal hold:** keeps rows; a restriction stops their use. Both can apply.
+- **Restore:** a restriction made after the backup is lost and processing would resume
+  silently. It has to be repeated like an erasure. The list of ADR-0202 names accounts
+  and erasures only, so this becomes part of #2437. Until then nothing outside the
+  database names the lost restrictions.
+
+### 7. Decided by the owner
+
+The owner chose these three answers on 27 December 2026, about 23:00 WIB, in a choice
+dialogue. They are recorded on #2403.
+
+1. **Deletion by age also stops for a restricted person, step by step.** Location verdicts
+   come first, the other kinds of data in issues of their own.
+   - Why: "only store" speaks for it, and a person may ask because they need the evidence.
+     Without it, only a legal hold keeps the evidence, and a hold covers a whole table, not
+     one person.
+   - Data then stays longer than its normal period. The privacy notice has to say so.
+   - When the restriction ends, the next purge removes what is past its period.
+2. **Wages of a restricted person may be calculated by a recorded decision in each run**, as
+   in section 5, with a reason and a legal ground. Otherwise the person would wait until the
+   restriction ends, and wages could be late.
+3. **Commission follows the same rule, in an issue of its own, before payroll can be switched
+   on.** Until that is built, commission goes on for a restricted person and has to be
+   stopped by hand.
+
+## Consequences
+
+- **Positive:** a request can be answered in time and the answer can be proved. Every
+  gap is named where the decision is made.
+- **Negative:** in the first version most processing still has to be stopped by hand.
+- **Negative:** data of a restricted person is kept longer than its normal period.
+- **Negative:** a restriction has no end date and can be forgotten. The screen shows its
+  age.
+- **Negative:** one more query at a clock-in, only where location evidence is on.
+- **Rollback:** revert the change. The table stays as a record.
+
+## Rejected alternatives
+
+- **More request types in `awcms_subject_requests`:** it names an account, so an employee
+  without a login cannot have a request, and it has no step for a lift.
+- **A yes or no column on the profile:** no history, no reason, no clock.
+- **Applying automatically after 72 hours:** the controller has to weigh the request, and
+  a restriction can stop wages.
+- **Building every module that has to ask at once:** the first use would come much later.
+  The list keeps the difference visible.
