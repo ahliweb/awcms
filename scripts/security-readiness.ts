@@ -66,6 +66,17 @@ import {
   pinChannelAccountsAccessGuards,
   probeChannelAccountsAccessGuards
 } from "./lib/channel-accounts-access-guards";
+import {
+  CHANNEL_SECRET_ACCESS_POLICIES,
+  CHANNEL_SECRET_GUARD_TRIGGERS,
+  CHANNEL_SECRET_REKEY_COLUMN_GRANTS,
+  CHANNEL_REKEY_ROLE,
+  CHANNEL_WEBHOOK_SECRET_FUNCTION,
+  CHANNEL_WEBHOOK_SECRET_READER_COLUMN_GRANTS,
+  CHANNEL_WEBHOOK_SECRET_READER_ROLE,
+  findChannelSecretRoleFindings,
+  probeChannelSecretAccess
+} from "./lib/channel-secret-access-readiness";
 import { probeLegalHoldIntegrity } from "./lib/legal-hold-integrity-probe";
 import {
   MEDIA_VISIBILITY_CHECKS,
@@ -1610,6 +1621,8 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     CRM_LEAD_INBOUND_INTAKER_COLUMN_GRANTS,
     CRM_LEAD_CONSISTENCY_COLUMN_GRANTS,
     CHANNEL_SUBJECT_BINDER_COLUMN_GRANTS,
+    CHANNEL_WEBHOOK_SECRET_READER_COLUMN_GRANTS,
+    CHANNEL_SECRET_REKEY_COLUMN_GRANTS,
     INVENTORY_RECONCILER_COLUMN_GRANTS,
     CRM_LEAD_FUNNEL_BUILDER_COLUMN_GRANTS
   ];
@@ -5110,10 +5123,11 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
   },
   {
     // sql/320 (ciphertext immutability), sql/482 (a secret the split role
-    // deletes must be unreferenced).
+    // deletes must be unreferenced), sql/1086 (what the rekey role may write).
     table: "awcms_channel_secrets",
     triggers: [
       "awcms_channel_secrets_immutability_guard",
+      "awcms_channel_secrets_rekey_guard",
       "awcms_channel_secrets_social_token_referenced"
     ]
   },
@@ -13199,6 +13213,11 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // `external_subject_id` alone (CHANNEL_SUBJECT_BINDER_COLUMN_GRANTS),
   // nothing else.
   "awcms_channel_subject_binder",
+  // sql/1085 (Issue #2352): owns the function through which the web role reads a
+  // webhook signing secret; column SELECT on four columns of
+  // `awcms_channel_secrets`, bounded by a RESTRICTIVE policy to that purpose,
+  // nothing else, never a write.
+  "awcms_channel_webhook_secret_reader",
   // sql/750 (Issue #1813, ADR-0183): owns the trigger function that stamps a
   // follow-up row with its lead's pipeline; column SELECT of three columns of
   // `awcms_crm_leads`, nothing else.
@@ -17501,6 +17520,64 @@ export async function checkCrmLeadContactRekeyRole(): Promise<SecurityCheckResul
   }
 }
 
+/** Every pin of sql/1085 and sql/1086 (Issue #2352): the function, the policies, the guards on an UPDATE, and both roles. */
+export async function findChannelSecretAccessFindings(
+  db: Bun.SQL
+): Promise<string[]> {
+  const pins = [await pinDefinerFunction(db, CHANNEL_WEBHOOK_SECRET_FUNCTION)];
+
+  for (const pin of CHANNEL_SECRET_ACCESS_POLICIES) {
+    pins.push(await pinPolicyExpression(db, pin));
+  }
+  for (const pin of CHANNEL_SECRET_GUARD_TRIGGERS) {
+    pins.push(await pinTriggerFunction(db, pin));
+  }
+
+  return [
+    ...pins.filter((finding) => finding !== null),
+    ...(await findChannelSecretRoleFindings(db))
+  ];
+}
+
+/**
+ * Issue #2352 (ADR-0148 section 5): the narrow read of a channel ciphertext by
+ * the web role, and the role of the key-rotation job.
+ */
+export async function checkChannelSecretCiphertextAccess(): Promise<SecurityCheckResult> {
+  const name =
+    "Channel secrets: webhook secret read, rekey role and update guards pinned, behaviour probed";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = getDatabaseClient();
+    const probe = await probeChannelSecretAccess(sql);
+    const findings = [
+      ...(await findChannelSecretAccessFindings(sql)),
+      ...probe.findings
+    ];
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `${CHANNEL_WEBHOOK_SECRET_FUNCTION.signature} matches its pin and is executable by the web role alone; ${CHANNEL_WEBHOOK_SECRET_READER_ROLE} and ${CHANNEL_REKEY_ROLE} hold exactly their reviewed columns and policies; both guards on an UPDATE of a stored credential match their pins${probe.ran ? ", and the rolled-back probe behaved as sql/1085 and sql/1086 require" : " (the behavioural probe needs a superuser connection and was skipped)"}.`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the access to channel secrets: ${errorMessage(error)}`
+    };
+  }
+}
+
 /**
  * sql/755-sql/759 (Issue #1818, ADR-0185 slice S1): the vocabulary of the
  * workflow retention purge, as a check of its OWN. Nothing is deleted by this
@@ -18813,6 +18890,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkCrmLeadErasureNotice(),
     await checkCrmLeadSweepTimeZone(),
     await checkCrmLeadContactRekeyRole(),
+    await checkChannelSecretCiphertextAccess(),
     await checkCrmLeadFunnelBoundary(),
     await checkInventoryReconcileBoundary(),
     await checkWorkflowRetentionExpand(),

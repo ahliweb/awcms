@@ -44,8 +44,8 @@
  * `resolveEmailCredential` is composed by `scripts/email-dispatch.ts` (as
  * `awcms_worker`, which sees a Mailketing account token only through the
  * provider-aware row policy of `sql/348`). `resolveEmailAccountCredential` is
- * composed by `scripts/email-senders-verify.ts` (as `awcms_app`), for the two
- * read-only probes that verify senders and read the credit balance.
+ * composed by `scripts/email-senders-verify.ts` (as
+ * `awcms_email_senders_verify`, `sql/460`), for the two read-only probes that verify senders and read the credit balance.
  */
 import type {
   ChannelEmailAccountCredentialPort,
