@@ -462,7 +462,7 @@ suite("the granter-bounds impact report (ADR-0191 step 4)", () => {
     expect(capped.verdict.ready).toBe(true);
   });
 
-  test("counts the people with a live confinement those the rule protects, and the people who can end such a one", async () => {
+  test("counts the people with a live confinement, those the rule protects, and the people who can end such a one", async () => {
     const empty = { people: 0, withSoleLongest: 0, canEndLast: 0 };
     const counted = async () => (await report(TENANT)).liveConfinements;
 

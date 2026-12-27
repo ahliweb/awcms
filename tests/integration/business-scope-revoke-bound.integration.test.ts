@@ -157,12 +157,25 @@ function revoke(
   );
 }
 
+const releases: Array<() => void> = [];
+
+/**
+ * A promise and the function that resolves it. A transaction that waits for one
+ * is let go after the test in any case, so a failure does not hold up the rest.
+ */
+function gate(): { opened: Promise<void>; open: () => void } {
+  let open!: () => void;
+  const opened = new Promise<void>((resolve) => (open = resolve));
+
+  releases.push(open);
+
+  return { opened, open };
+}
+
 /** A revocation that is written but not committed until `release` is called. */
 async function revokeAndHold(actor: string, assignmentId: string) {
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => (release = resolve));
-  let written!: () => void;
-  const reached = new Promise<void>((resolve) => (written = resolve));
+  const { opened: held, open: release } = gate();
+  const { opened: reached, open: written } = gate();
   const done = withTenantOrThrow(getRuntimeSql(), TENANT, async (tx) => {
     const result = await revokeBusinessScopeAssignment(
       tx,
@@ -284,6 +297,7 @@ suite("the bound on ending a business-scope assignment (Issue #2176)", () => {
   });
 
   afterEach(() => {
+    for (const release of releases.splice(0)) release();
     if (previous === undefined) delete process.env[MODE];
     else process.env[MODE] = previous;
   });
@@ -579,10 +593,8 @@ suite("the bound on ending a business-scope assignment (Issue #2176)", () => {
 
     const last = await confine(TARGET);
     const admin = getAdminSql();
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => (release = resolve));
-    let locked!: () => void;
-    const reached = new Promise<void>((resolve) => (locked = resolve));
+    const { opened: held, open: release } = gate();
+    const { opened: reached, open: locked } = gate();
 
     await admin`
       UPDATE awcms_business_scope_assignments
@@ -637,10 +649,8 @@ suite("the bound on ending a business-scope assignment (Issue #2176)", () => {
 
     const open = await confine(TARGET, A);
     const ending = await confine(TARGET, B, { to: ago(1) });
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => (release = resolve));
-    let locked!: () => void;
-    const reached = new Promise<void>((resolve) => (locked = resolve));
+    const { opened: held, open: release } = gate();
+    const { opened: reached, open: locked } = gate();
     // Stops the job after it has changed the row and before it commits.
     const blocker = getAdminSql().begin(async (tx) => {
       await tx`LOCK TABLE awcms_business_scope_assignment_events IN SHARE ROW EXCLUSIVE MODE`;
