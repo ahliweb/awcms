@@ -99,7 +99,9 @@ bukan nilai yang boleh menyamar sebagai hasil. Karena itu ada dua bentuk:
 
 - **`withTenant(...)` → `Promise<T | Response>`** untuk jalur request. Penolakan
   datang sebagai `503 DATABASE_BUSY` + `Retry-After` yang tinggal diteruskan
-  (`if (result instanceof Response) return result;`).
+  (`if (result instanceof Response) return result;`). Batas waktu statement,
+  kegagalan serialisasi, deadlock, atau batas waktu kunci (SQLSTATE `57014`,
+  `40001`, `40P01`, `55P03`) dijawab sama, dan tidak dihitung circuit breaker.
 - **`withTenantOrThrow<T>(...)` → `Promise<T>`** untuk semua yang bukan handler
   HTTP — worker, job terjadwal, frontmatter SSR, resolver tenant, fixture test.
   Melempar `DatabaseBusyError` (membawa response `503` yang identik), yang
