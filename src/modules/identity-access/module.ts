@@ -1778,8 +1778,9 @@ export const identityAccessModule = defineModule({
       }
     },
     /**
-     * `awcms_registration_requests` (sql/074). Also `generic`: once a request
-     * is reviewed there is no module-owned sweep to delegate to.
+     * `awcms_registration_requests` (sql/074). Also `generic`: there is no
+     * module-owned sweep to delegate to. Every request goes by its age, also one
+     * that nobody ever reviewed.
      *
      * The retention window is longer than the reset tokens' above (90d default
      * vs 7d) and deliberately so — a rejected applicant re-applying, or a
@@ -1806,12 +1807,12 @@ export const identityAccessModule = defineModule({
       archive: {
         archivable: false,
         rationale:
-          "A reviewed request is an onboarding decision whose durable record is the audit event, not this row. Archiving would preserve an anonymous submitter's email address past the window this retention exists to close, duplicating what the audit trail already states without the address."
+          "The durable record of a decision is the audit event, not this row, and a request nobody reviewed decided nothing. Archiving would preserve an anonymous submitter's email address past the window this retention exists to close, duplicating what the audit trail already states without the address."
       },
       deletion: {
         mode: "hard_delete",
         rationale:
-          "`status` already records the decision and there is nothing further to transition to; the row's only sensitive column is the submitted address, which anonymization would empty rather than preserve."
+          "Every request is deleted once the retention period since it was made is over, reviewed or not. There is nothing to transition to first; the row's only sensitive column is the submitted address, which anonymization would empty rather than preserve."
       },
       legalHold: {
         applicable: false,
@@ -1826,7 +1827,7 @@ export const identityAccessModule = defineModule({
       ],
       batchLimit: 5000,
       backupRestoreNotes:
-        "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). A restored backup can revive already-reviewed rows — harmless: `status` is not `pending`, so they never re-enter the queue.",
+        "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). A restored backup can revive old rows. A reviewed one never re-enters the queue; one nobody reviewed does, until the next purge.",
       executionMode: "generic",
       purgeableRows: {
         rows: "all",

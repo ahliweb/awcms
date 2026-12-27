@@ -82,7 +82,7 @@ CREATE POLICY awcms_omes_enrollments_worker_retention_floor
     )
     OR (
       status = 'pending'
-      AND challenge_expires_at < now() - interval '7 days'
+      AND COALESCE(challenge_expires_at, created_at) < now() - interval '7 days'
     )
     OR EXISTS (
       SELECT 1

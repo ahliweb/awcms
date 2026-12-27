@@ -247,6 +247,7 @@ export const telegramEngagementModule = defineModule({
       why: "A receipt is a replay key and an audit anchor for a few days of Telegram retries (ADR-0150 section 2). It holds no body and no sender; keeping it longer proves nothing the consent evidence does not.",
       purgeableRows: {
         rows: "all",
+        stateColumns: ["outcome"],
         reason:
           "A receipt that guards against the same update arriving twice. Telegram stops trying again after hours."
       }
@@ -263,7 +264,13 @@ export const telegramEngagementModule = defineModule({
       why: "An outbound row's text is cleared at its terminal state; what is left is a delivery status the conversation authority downstream keeps if it needs it. Archiving would only keep a person's delivery history beyond the window.",
       purgeableRows: {
         rows: "all",
-        stateColumns: ["status", "lease_until", "expires_at", "finalized_at"],
+        stateColumns: [
+          "status",
+          "lease_until",
+          "expires_at",
+          "finalized_at",
+          "sent_at"
+        ],
         reason:
           "A message is sent within hours or gives up at `expires_at`, long before the shortest period ends."
       }

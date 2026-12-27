@@ -194,7 +194,7 @@ export const websiteEngagementModule = defineModule({
       executionMode: "generic",
       purgeableRows: {
         rows: "all",
-        stateColumns: ["status", "withdrawn_at"],
+        stateColumns: ["status", "withdrawn_at", "challenge_outcome"],
         reason:
           "The period is the one the visitor was told. A withdrawn submission is no reason to keep the others longer."
       }

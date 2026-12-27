@@ -115,10 +115,14 @@ export function purgeCandidates(
   ): string => {
     const column = `${alias}.${assertSafeIdentifier(condition.column, "column")}`;
 
-    if ("isNull" in condition) return `${column} IS NULL`;
-    if ("before" in condition) return `${column} < $2::timestamptz`;
-
-    if (condition.in.length === 0) {
+    if ("isNull" in condition && condition.isNull === true) {
+      return `${column} IS NULL`;
+    }
+    if ("before" in condition && condition.before === "cutoff") {
+      return `${column} < $2::timestamptz`;
+    }
+    // Also a condition of an unknown shape: refuse it, never guess.
+    if (!("in" in condition) || condition.in.length === 0) {
       throw new MissingPurgeableRowsError(descriptor.key);
     }
 

@@ -51,10 +51,10 @@ import {
  * two kinds of rows, and its owner has to say what happens to each.
  */
 const STATE_COLUMN_PATTERNS: readonly RegExp[] = [
-  /^(?:.+_)?(?:status|state|decision)$/,
+  /^(?:.+_)?(?:status|state|decision|outcome)$/,
   /^(?:is_.+|active|enabled|confirmed|reconciled|revoked|resolved)$/,
   /_until$/,
-  /^(?:.+_)?(?:accepted|archived|breached|cancelled|closed|completed|confirmed|consumed|deactivated|decided|decommissioned|deleted|disabled|ended|expires|expired|finalized|finished|redeemed|rejected|released|resolved|reviewed|revoked|suppressed|suspended|terminated|unsubscribed|used|withdrawn)_at$/
+  /^(?:.+_)?(?:accepted|archived|breached|cancelled|closed|completed|confirmed|consumed|deactivated|decided|decommissioned|deleted|disabled|ended|ends|expires|expired|finalized|finished|locked|posted|processed|redeemed|rejected|released|resolved|reviewed|revoked|sent|superseded|suppressed|suspended|terminated|unsubscribed|used|withdrawn)_at$/
 ];
 
 export function isStateColumn(column: string): boolean {

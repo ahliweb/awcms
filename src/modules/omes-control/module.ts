@@ -469,7 +469,7 @@ export const omesControlModule = defineModule({
       deletion: {
         mode: "hard_delete",
         rationale:
-          "Terminal completed, failed, or cancelled jobs past the retention window are deleted."
+          "Completed, failed and cancelled jobs are deleted after the retention period, but never before their operation request and their worker result. A result is kept for 730 days by default, so a job with a result stays that long, beyond retentionMaxDays."
       },
       legalHold: {
         applicable: true,
@@ -572,7 +572,7 @@ export const omesControlModule = defineModule({
       deletion: {
         mode: "hard_delete",
         rationale:
-          "Decommissioned server records past retention window may be purged."
+          "A decommissioned server record is deleted once the retention period since then is over and none of its enrollments, deployments and posture rows is left."
       },
       legalHold: {
         applicable: true,
@@ -597,11 +597,19 @@ export const omesControlModule = defineModule({
             {
               noRowIn: "awcms_omes_enrollments",
               match: { server_id: "server_id" }
+            },
+            {
+              noRowIn: "awcms_omes_deployments",
+              match: { server_id: "server_id" }
+            },
+            {
+              noRowIn: "awcms_omes_ai_privacy_posture",
+              match: { server_id: "server_id" }
             }
           ]
         ],
         reason:
-          "A server that is still in use stays. The days count from the day it was taken out of use. Its worker enrollments go first, because they are judged by this row."
+          "A server that is still in use stays. The days count from the day it was decommissioned; a heartbeat after that does not move them. Its worker enrollments, deployments and AI privacy posture go first, because they are judged by this row. The posture is kept longest, so the server stays that long when it has one."
       }
     },
     {
@@ -653,6 +661,11 @@ export const omesControlModule = defineModule({
             { column: "challenge_expires_at", before: "cutoff" }
           ],
           [
+            // Before sql/158 a challenge had no end, so its creation counts.
+            { column: "status", in: ["pending"] },
+            { column: "challenge_expires_at", isNull: true }
+          ],
+          [
             {
               rowIn: "awcms_omes_servers",
               match: { server_id: "server_id" },
@@ -688,7 +701,7 @@ export const omesControlModule = defineModule({
       deletion: {
         mode: "hard_delete",
         rationale:
-          "Old deployment reconciliation state is purged after retention window."
+          "The deployment rows of a server that was decommissioned longer ago than the retention period are deleted."
       },
       legalHold: {
         applicable: true,
@@ -707,10 +720,19 @@ export const omesControlModule = defineModule({
       purgeableRows: {
         rows: "only",
         anyOf: [
-          [{ noRowIn: "awcms_omes_servers", match: { server_id: "server_id" } }]
+          [
+            {
+              rowIn: "awcms_omes_servers",
+              match: { server_id: "server_id" },
+              where: [
+                { column: "status", in: ["decommissioned"] },
+                { column: "updated_at", before: "cutoff" }
+              ]
+            }
+          ]
         ],
         reason:
-          "One row holds the present state of a server, also when nothing changed for a long time. It goes after its server record."
+          "One row holds the present state of a server, also when nothing changed for a long time. It goes once its server has been decommissioned for that long. A row whose server record is missing stays, because an earlier release could delete the record of an active server."
       }
     },
     {
@@ -792,11 +814,12 @@ export const omesControlModule = defineModule({
       archive: {
         archivable: false,
         rationale:
-          "Rotated backup metadata can be removed once underlying physical backups expire."
+          "Only the catalog entry is deleted, by its own age. Nothing here knows whether the backup file still exists."
       },
       deletion: {
         mode: "hard_delete",
-        rationale: "Expired backup catalog entries are deleted after rotation."
+        rationale:
+          "Every catalog entry is deleted once the retention period since captured_at is over, also the last one of a server that stopped making backups."
       },
       legalHold: {
         applicable: true,
@@ -816,7 +839,7 @@ export const omesControlModule = defineModule({
         rows: "all",
         stateColumns: ["status"],
         reason:
-          "A catalog of backups that were made. A server that still makes backups adds newer rows."
+          "Every entry goes by the age of its backup, also the last known one. A server that still makes backups adds newer entries."
       }
     },
     {
@@ -933,7 +956,7 @@ export const omesControlModule = defineModule({
       deletion: {
         mode: "hard_delete",
         rationale:
-          "Posture rows for a decommissioned/removed server past retention window are purged."
+          "The posture rows of a server that was decommissioned longer ago than the retention period are deleted."
       },
       legalHold: {
         applicable: true,
@@ -952,10 +975,19 @@ export const omesControlModule = defineModule({
       purgeableRows: {
         rows: "only",
         anyOf: [
-          [{ noRowIn: "awcms_omes_servers", match: { server_id: "server_id" } }]
+          [
+            {
+              rowIn: "awcms_omes_servers",
+              match: { server_id: "server_id" },
+              where: [
+                { column: "status", in: ["decommissioned"] },
+                { column: "updated_at", before: "cutoff" }
+              ]
+            }
+          ]
         ],
         reason:
-          "One row holds the present posture of a server, also when nothing changed for a long time. It goes after its server record."
+          "One row holds the present posture of a server, also when nothing changed for a long time. It goes once its server has been decommissioned for that long. A row whose server record is missing stays, because an earlier release could delete the record of an active server."
       }
     },
     {

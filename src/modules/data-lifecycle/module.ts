@@ -334,7 +334,7 @@ export const dataLifecycleModule = defineModule({
           ]
         ],
         reason:
-          "A request that still waits for a decision stays. The days of a decided one count from the decision."
+          "A request that still waits for a decision stays. The days of a decided one count from the decision. The table is archived in order of age, so a very old request that nobody decided holds back the archive and the deletion of every younger one until somebody decides it."
       }
     },
     {

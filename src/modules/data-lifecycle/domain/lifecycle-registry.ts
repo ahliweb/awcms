@@ -91,6 +91,29 @@ function describePurgeableRowsProblems(
       })
     ];
 
+    const columnConditions = statement.anyOf
+      .flat()
+      .flatMap((condition) =>
+        "where" in condition
+          ? [...condition.where]
+          : "match" in condition
+            ? []
+            : [condition]
+      ) as readonly Record<string, unknown>[];
+
+    if (
+      columnConditions.some(
+        (condition) =>
+          !Array.isArray(condition.in) &&
+          condition.before !== "cutoff" &&
+          condition.isNull !== true
+      )
+    ) {
+      problems.push(
+        'purgeableRows: a condition must be one of `in: [...]`, `before: "cutoff"` or `isNull: true`.'
+      );
+    }
+
     if (lists.some((list) => list.length === 0)) {
       problems.push(
         "purgeableRows.anyOf, each of its groups, each list of values and each match must have at least one entry."

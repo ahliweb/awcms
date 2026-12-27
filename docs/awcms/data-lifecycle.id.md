@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:f829cea3a260e5bfe439b62c1f6c8076786495be261c91170d39335ce98a0694 -->
+<!-- i18n-source-hash: sha256:f514246681c242ea33dcedeb7f3276762035c89ba098e91348e071722567947e -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -332,10 +332,33 @@ henti sampai batas `DEFAULT_MAX_PASSES`.
 
 Sebelum rilis yang membawa `sql/1210`, job memilih baris tabel `"generic"` menurut
 umur saja. Di tempat job itu dijadwalkan, baris yang masih berlaku bisa ikut
-terhapus: pelanggan newsletter yang sudah konfirmasi, berhenti, atau diblokir 30 hari
-setelah mendaftar, server OMES dan setelan repositori setelah 365 hari, pendaftaran
-worker OMES setelah 30 hari, serta permintaan dan job OMES yang masih terbuka setelah
-60 hari. Repo ini tidak bisa mengetahui apakah hal itu terjadi di sebuah pemasangan.
+terhapus. Repo ini tidak bisa mengetahui apakah hal itu terjadi di sebuah
+pemasangan. Sebuah baris hanya terkena bila umurnya melewati masa di tabel ini, jadi
+pemasangan yang memiliki tabelnya lebih singkat dari itu biasanya tidak kehilangan
+apa pun dari sana.
+
+| Deskriptor                                | Baris yang terlalu cepat dihapus                                                     | Setelah                           | Sejak     |
+| ----------------------------------------- | ------------------------------------------------------------------------------------ | --------------------------------- | --------- |
+| `newsletter.subscribers`                  | yang sudah konfirmasi, berhenti, atau diblokir; yang baru saja mendaftar lagi        | 30 hari sejak pendaftaran pertama | `v10.0.0` |
+| `identity_access.password_reset_tokens`   | tautan yang masih berlaku, hanya bila masa berlakunya diatur lebih dari 7 hari       | 7 hari sejak dibuat               | `v7.0.0`  |
+| `identity_access.invitations`             | undangan yang dikirim ulang dan masih berlaku                                        | 90 hari sejak undangan pertama    | `v8.0.0`  |
+| `data_lifecycle.subject_requests`         | permintaan ekspor atau penghapusan yang masih menunggu persetujuan (diarsipkan dulu) | 2555 hari sejak dibuat            | `v9.0.0`  |
+| `omes_control.enrollments`                | worker yang terdaftar dan challenge yang masih berlaku                               | 30 hari sejak dibuat              | `v10.4.0` |
+| `omes_control.operation_requests`, `jobs` | permintaan dan job yang masih terbuka                                                | 60 hari sejak dibuat              | `v10.4.0` |
+| `omes_control.worker_results`             | hasil, terhapus bersama job-nya                                                      | 60 hari, seharusnya 730           | `v10.4.0` |
+| `omes_control.deployments`                | keadaan terkini server yang masih dipakai                                            | 180 hari sejak perubahan terakhir | `v10.4.0` |
+| `omes_control.servers`                    | server yang masih dipakai                                                            | 365 hari sejak dibuat             | `v10.4.0` |
+| `omes_control.repository_progress_config` | setelan repositori                                                                   | 365 hari sejak dibuat             | `v10.4.0` |
+| `omes_control.ai_egress_approvals`        | persetujuan yang belum diputuskan                                                    | 730 hari sejak dibuat             | `v10.4.0` |
+| `omes_control.ai_privacy_posture`         | postur terkini server yang masih dipakai                                             | 730 hari sejak laporan terakhir   | `v10.4.0` |
+
+**Hentikan job lama sebelum menerapkan `sql/1210`.** Keluarkan baris crontab yang
+memuat `data-lifecycle:archive-purge` (ada di `deploy/cron/awcms.crontab` dan
+`ops/awcms-jobs.crontab`), atau hentikan timer systemd atau tugas platform yang Anda
+buat untuk perintah itu, dan tunggu run yang sedang berjalan selesai. Pasang kembali
+setelah rilis baru berjalan. Database hanya menolak penghapusan keliru dari job lama
+untuk pelanggan newsletter, akses bantuan, server OMES, pendaftaran worker OMES, dan
+setelan repositori. Dari tabel lain di atas, job lama tetap menghapus menurut umur.
 
 **Jumlah yang terhapus bisa dihitung.** Setiap purge menulis peristiwa audit.
 Jalankan ini per tenant, dengan tenant sudah disetel (`app.current_tenant_id`), lalu
@@ -359,7 +382,10 @@ jadi run yang lama bisa sudah tidak ada.
 dipertimbangkan: seseorang bisa sudah berhenti berlangganan atau meminta
 penghapusan setelah cadangan dibuat, dan alamat yang kehilangan baris `suppressed`
 atau `unsubscribed` bisa sudah mendaftar lagi. Worker yang pendaftarannya terhapus
-harus didaftarkan ulang.
+harus didaftarkan ulang. Purge tidak punya bukti bahwa server tanpa catatan server
+sudah dinonaktifkan, jadi pendaftaran worker, deployment, dan postur privasi AI yang
+menyebut server seperti itu tetap disimpan; hapus sendiri bila servernya memang
+sudah tidak ada.
 
 ## Archive port dan restore procedure (local/offline archive)
 
