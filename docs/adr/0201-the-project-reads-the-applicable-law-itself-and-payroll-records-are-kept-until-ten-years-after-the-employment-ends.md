@@ -80,7 +80,7 @@ A legal hold stops every purge. "FY" is the financial year of the company.
 | Electronic medical records                                   | 25 years after the last visit                                       | Permenkes 24/2022 39(1)         | Out of scope of the file drive    |
 | Gate and incident records                                    | 24 months                                                           | ADR-0197                        | In force                          |
 | File of a personal-data breach                               | 5 years                                                             | Project advice                  | In force from this ADR            |
-| Backups                                                      | 14 days by default; erasures are replayed after a restore           | Owner                           | Replay not built (#968)           |
+| Backups                                                      | 14 days by default; erasures are replayed after a restore           | Owner                           | Replay not built (new issue)      |
 
 Ten years from the end of a financial year can be 4,018 days after a row was
 written. The present maximum of 3,650 days in `hr_workforce`, `inventory` and

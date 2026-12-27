@@ -149,7 +149,7 @@ This section gives the reasons. A legal hold always stops a purge.
   Pengendali Data Pribadi".
 - **Answer:** encrypted backups age out. A list of erasures is replayed after every
   restore, and the notice to the person says so.
-- **Status:** decided by the owner. The replay step is not built (#968).
+- **Status:** decided by the owner. The replay step is not built (new issue).
 
 #### C2. The older five-year minimum
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:b403cb09db2695ccf809e160da7a5779edfce2b78a1a763dfbd791f9dccb5d43 -->
+<!-- i18n-source-hash: sha256:36a25c686445359e3a3f390a80bc2896c9436db7cf4476fb364b8bcf137ee252 -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -152,7 +152,7 @@ pemusnahan.
   Pengendali Data Pribadi".
 - **Jawaban:** cadangan terenkripsi kedaluwarsa sendiri. Daftar penghapusan diputar
   ulang setelah setiap pemulihan, dan pemberitahuan kepada orangnya menyebutkan itu.
-- **Status:** diputuskan pemilik. Langkah putar ulang belum dibangun (#968).
+- **Status:** diputuskan pemilik. Langkah putar ulang belum dibangun (issue baru).
 
 #### C2. Batas minimum lima tahun yang lama
 

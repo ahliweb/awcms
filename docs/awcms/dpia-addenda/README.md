@@ -34,8 +34,22 @@ intended speed bump, not a defect.
 
 That the signatory is who the record says, or that the content is legally
 adequate. It proves a deployment cannot go live without a completed, signed-off,
-unmodified document. Legal sufficiency stays with the controller and counsel
-(owner decision K13); this repository is not legal advice.
+unmodified document. Legal sufficiency stays with the controller (owner decision K13).
+This repository gives the project's reading of the law, not legal advice
+([`legal-basis-and-retention.md`](../legal-basis-and-retention.md)).
+
+Two differences between the gate and
+[ADR-0201](../../adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md),
+decided and not built (#1449):
+
+- The gate does not check that the controller adopted the platform DPIA (document A).
+- The gate still requires a counsel review date, although that review is now optional.
+  Never enter a date without a review.
+
+## This repository is public
+
+An approved addendum names a signatory and describes who can reach payroll data. Do not
+add one to the public template. A deployment keeps it in its own private fork.
 
 The design, and why it is enforced at the module-enable path and at the
 `authorizeInTransaction` chokepoint, is in
