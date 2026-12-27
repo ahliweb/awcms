@@ -10,12 +10,17 @@
  * Read-only. The behaviour is proved by
  * `tests/integration/hr-location-evidence-erasure.integration.test.ts`.
  */
-import type { PinnedDefinerFunction } from "../security-readiness";
+import type {
+  DigestPinnedDefinerFunction,
+  PinnedDefinerFunction
+} from "../security-readiness";
 
 const SUBJECT_ERASER_ROLE = "awcms_hr_location_subject_eraser";
 const EVIDENCE_ERASER_ROLE = "awcms_hr_geo_evidence_eraser";
 
-export const HR_LOCATION_ERASURE_FUNCTIONS: readonly PinnedDefinerFunction[] = [
+export const HR_LOCATION_ERASURE_FUNCTIONS: readonly (
+  PinnedDefinerFunction | DigestPinnedDefinerFunction
+)[] = [
   {
     signature: "awcms_hr_erase_subject_location_evidence(uuid,uuid)",
     owner: SUBJECT_ERASER_ROLE,
@@ -30,7 +35,10 @@ export const HR_LOCATION_ERASURE_FUNCTIONS: readonly PinnedDefinerFunction[] = [
     executors: ["awcms_worker", SUBJECT_ERASER_ROLE],
     returns: "integer",
     volatility: "v",
-    body: "DECLARE v_count integer; BEGIN DELETE FROM awcms_hr_attendance_location_evidence AS x WHERE x.tenant_id = p_tenant_id AND x.employment_id = p_employment_id; GET DIAGNOSTICS v_count = ROW_COUNT; RETURN v_count; END;"
+    // sql/306: deletes the verdicts of one employment and returns the count.
+    body: {
+      sha256: "80da52f42acc8f4256e19c6a81cbce16a7fac3d1c790f5d4c9cc3882c4dbf8d4"
+    }
   }
 ];
 

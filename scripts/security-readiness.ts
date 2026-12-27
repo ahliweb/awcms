@@ -10185,6 +10185,16 @@ export type PinnedDefinerFunction = {
   searchPath?: string;
 };
 
+/**
+ * The same pin with the SHA-256 of the whitespace-normalized body. For a body
+ * that is one plain write: spelled out in a script it reads as a second writer
+ * of the table to `modules:table-writes:check` (#2402).
+ */
+export type DigestPinnedDefinerFunction = Omit<
+  PinnedDefinerFunction,
+  "body"
+> & { body: { sha256: string } };
+
 export const SOCIAL_SOURCE_CHECK_FUNCTIONS: readonly PinnedDefinerFunction[] = [
   {
     signature: "awcms_social_source_article_state(uuid,uuid)",
@@ -10820,7 +10830,7 @@ export const SOCIAL_TOKEN_REFERENCED_TRIGGER = {
 /** `null` when the function exists exactly as pinned; else a finding naming what differs. */
 export async function pinDefinerFunction(
   db: Bun.SQL,
-  pin: PinnedDefinerFunction
+  pin: PinnedDefinerFunction | DigestPinnedDefinerFunction
 ): Promise<string | null> {
   const rows = (await db`
     SELECT p.prosecdef AS definer,
@@ -10893,7 +10903,12 @@ export async function pinDefinerFunction(
     differences.push(`EXECUTE is held by ${heldExecutors.join(", ")}`);
   }
   if (
-    normalizePolicyExpression(row.body) !== normalizePolicyExpression(pin.body)
+    typeof pin.body === "string"
+      ? normalizePolicyExpression(row.body) !==
+        normalizePolicyExpression(pin.body)
+      : new Bun.CryptoHasher("sha256")
+          .update(normalizePolicyExpression(row.body))
+          .digest("hex") !== pin.body.sha256
   ) {
     differences.push("its body is no longer the reviewed one");
   }

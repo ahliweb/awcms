@@ -642,6 +642,10 @@ suite("a granted erasure request deletes location verdicts (#2402)", () => {
          p_tenant_id uuid, p_tenant_user_id uuid) RETURNS integer
          LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
          AS 'BEGIN RETURN 0; END;'`,
+      `CREATE OR REPLACE FUNCTION awcms_hr_erase_location_evidence(
+         p_tenant_id uuid, p_employment_id uuid) RETURNS integer
+         LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
+         AS 'BEGIN RETURN 0; END;'`,
       `ALTER ROLE ${role} BYPASSRLS`,
       `CREATE POLICY extra ON awcms_hr_employments TO ${role} USING (true)`,
       `CREATE TABLE awcms_owned (id int); ALTER TABLE awcms_owned OWNER TO ${role}`,
