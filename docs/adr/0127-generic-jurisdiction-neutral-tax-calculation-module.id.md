@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0127-generic-jurisdiction-neutral-tax-calculation-module.md)
 
-<!-- i18n-source-hash: sha256:429a2ae00a377dfc82b6d8eddf9d8e8a03cf896b5ab22c51351efd3dfc4240bc -->
+<!-- i18n-source-hash: sha256:5eeeb7c391a92dd2a117fc77c49745fd5848f38bf2decc4a486fd2108e384e9a -->
 
 # ADR-0127 — modul kalkulasi pajak generik yang netral yurisdiksi (`tax`)
 

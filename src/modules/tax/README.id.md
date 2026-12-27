@@ -1,5 +1,7 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
+<!-- i18n-source-hash: sha256:3a07f219c56a6324a9e0109cc58374d955beddcb215009b9d73925b2035fbad2 -->
+
 # Pajak
 
 Modul `tax` (ADR-0127): desain, API, dan tabelnya diuraikan di
