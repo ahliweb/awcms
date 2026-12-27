@@ -62,6 +62,7 @@ import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
 import { getTranslatorFor } from "../../lib/i18n";
+import { homepageSectionTypeLabel } from "../../lib/i18n/labels/blog-content";
 import {
   listHomepageSections,
   type HomepageSectionView
@@ -382,7 +383,9 @@ const columnCount = 6 + (canConfigure ? 1 : 0);
           ) : (
             <select id="section-type" name="sectionType" required>
               {HOMEPAGE_SECTION_TYPES.map((type) => (
-                <option value={type}>{type}</option>
+                <option value={type}>
+                  {homepageSectionTypeLabel(t, type)}
+                </option>
               ))}
             </select>
           )}

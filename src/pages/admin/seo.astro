@@ -268,6 +268,23 @@ function redirectStateVariant(state: string): string {
 }
 
 /** `awcms_seo_redirects.state` (sql/060) — one screen only. */
+const URL_CHANGE_POLICY_LABEL: Record<
+  (typeof URL_CHANGE_AUTO_POLICIES)[number],
+  string
+> = {
+  skip: t("Do nothing"),
+  propose: t("Propose a redirect"),
+  create: t("Create the redirect")
+};
+
+const REDIRECT_TARGET_TYPE_LABEL: Record<
+  (typeof REDIRECT_TARGET_TYPES)[number],
+  string
+> = {
+  relative_same_tenant: t("Path on this site"),
+  verified_external: t("Verified external address")
+};
+
 const REDIRECT_STATE_LABEL: Record<"active" | "inactive" | "archived", string> =
   {
     active: t("Active"),
@@ -646,7 +663,7 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
               value={value}
               selected={value === redirectSettings.urlChangeAutoPolicy}
             >
-              {value}
+              {URL_CHANGE_POLICY_LABEL[value]}
             </option>
           ))}
         </select>
@@ -718,7 +735,7 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
           <option value="">{t("any")}</option>
           {REDIRECT_STATE_FILTERS.map((value) => (
             <option value={value} selected={value === stateFilter}>
-              {value}
+              {redirectStateLabel(value)}
             </option>
           ))}
         </select>
@@ -728,7 +745,7 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
           <option value="">{t("any")}</option>
           {REDIRECT_TARGET_TYPES.map((value) => (
             <option value={value} selected={value === targetTypeFilter}>
-              {value}
+              {REDIRECT_TARGET_TYPE_LABEL[value]}
             </option>
           ))}
         </select>
@@ -921,7 +938,9 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
                       <input
                         type="text"
                         value={rule.target}
-                        aria-label={`Target for ${rule.normalizedSourcePath}`}
+                        aria-label={t("Target for {path}", {
+                          path: rule.normalizedSourcePath
+                        })}
                         data-redirect-target={rule.id}
                       />
                     ) : (
@@ -934,7 +953,9 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
                   >
                     {canUpdateRedirect ? (
                       <select
-                        aria-label={`Status code for ${rule.normalizedSourcePath}`}
+                        aria-label={t("Status code for {path}", {
+                          path: rule.normalizedSourcePath
+                        })}
                         data-redirect-code={rule.id}
                       >
                         {ALLOWED_REDIRECT_STATUS_CODES.map((value) => (
@@ -965,7 +986,9 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
                   >
                     {canUpdateRedirect ? (
                       <select
-                        aria-label={`Preserve query for ${rule.normalizedSourcePath}`}
+                        aria-label={t("Preserve query for {path}", {
+                          path: rule.normalizedSourcePath
+                        })}
                         data-redirect-query={rule.id}
                       >
                         <option value="false" selected={!rule.preserveQuery}>
@@ -1266,7 +1289,12 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
                           <input
                             type="text"
                             placeholder="redirect rule id (optional)"
-                            aria-label={`Suggested redirect rule id for ${row.normalizedPath}`}
+                            aria-label={t(
+                              "Suggested redirect rule id for {path}",
+                              {
+                                path: row.normalizedPath
+                              }
+                            )}
                             data-observation-suggested={row.id}
                             value={row.suggestedRedirectId ?? ""}
                           />

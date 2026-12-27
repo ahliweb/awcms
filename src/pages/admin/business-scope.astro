@@ -335,7 +335,7 @@ function day(value: Date): string {
 }
 
 function scopeLabel(scopeType: string | null, scopeId: string | null): string {
-  if (!scopeType) return "tenant-wide";
+  if (!scopeType) return t("tenant-wide");
   return scopeId ? `${scopeType} · ${scopeId}` : scopeType;
 }
 
@@ -1016,6 +1016,7 @@ const decidedColumns = canRevokeException ? 7 : 6;
     reasonLabel={t("Reason")}
     reasonHint={t("Recorded in the audit trail.")}
     defaultSubmitLabel={t("Confirm")}
+    defaultBusyLabel={t("Please wait…")}
     defaultFailureMessage={t(
       "Could not complete this action. Please try again."
     )}

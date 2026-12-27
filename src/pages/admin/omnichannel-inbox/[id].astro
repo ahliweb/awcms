@@ -68,7 +68,7 @@ import {
 } from "../../../modules/omnichannel-inbox/domain/inbox-constants";
 
 const ssr = Astro.locals.ssrContext!;
-const { t, tn } = getTranslatorFor(Astro.locals.locale);
+const { t, tn, tx } = getTranslatorFor(Astro.locals.locale);
 const LIST_PATH = "/admin/omnichannel-inbox";
 const conversationId = asUuid(Astro.params.id);
 
@@ -246,7 +246,7 @@ const assigneeText =
           </dd>
           <dt>{t("Assignee")}</dt>
           <dd>{assigneeText}</dd>
-          <dt>{t("Tags")}</dt>
+          <dt>{tx("omnichannel", "Tags")}</dt>
           <dd>
             {conversation.tagIds.length === 0
               ? "—"
@@ -352,7 +352,9 @@ const assigneeText =
                 data-inbox-form="tags"
               >
                 <fieldset disabled={!reachable}>
-                  <legend class="field-label">{t("Tags")}</legend>
+                  <legend class="field-label">
+                    {tx("omnichannel", "Tags")}
+                  </legend>
                   {tags.length === 0 ? (
                     <p class="cell-muted">
                       {t("No tags exist yet. An administrator creates them.")}
@@ -425,7 +427,7 @@ const assigneeText =
                 </button>
                 <div id="omnichannel-assign-other-picker" hidden>
                   <label class="field-label" for="omnichannel-assignee-select">
-                    {t("Person")}
+                    {tx("assignee", "Person")}
                   </label>
                   <select
                     class="field-input"

@@ -102,7 +102,11 @@ import {
 } from "../../modules/blog-content/domain/content-validation";
 import { readParagraphBodyText } from "../../lib/ui/blog-body-editor";
 import { getTranslatorFor } from "../../lib/i18n";
-import { blogContentStatusLabel } from "../../lib/i18n/labels/blog-content";
+import {
+  blogContentStatusLabel,
+  blogContentVisibilityLabel,
+  blogPageTypeLabel
+} from "../../lib/i18n/labels/blog-content";
 
 const ssr = Astro.locals.ssrContext!;
 const { t } = getTranslatorFor(Astro.locals.locale);
@@ -344,7 +348,7 @@ const editingBodyText = editingPage
               `scheduled` would filter for states no page can reach. */}
         {BLOG_PAGE_STATUSES.map((value) => (
           <option value={value} selected={statusFilter === value}>
-            {value}
+            {blogContentStatusLabel(t, value)}
           </option>
         ))}
       </select>
@@ -356,7 +360,7 @@ const editingBodyText = editingPage
         </option>
         {PAGE_TYPES.map((value) => (
           <option value={value} selected={pageTypeFilter === value}>
-            {value}
+            {blogPageTypeLabel(t, value)}
           </option>
         ))}
       </select>
@@ -662,7 +666,7 @@ const editingBodyText = editingPage
           <select id="edit-page-type" name="pageType">
             {PAGE_TYPES.map((value) => (
               <option value={value} selected={editingPage.pageType === value}>
-                {value}
+                {blogPageTypeLabel(t, value)}
               </option>
             ))}
           </select>
@@ -775,7 +779,7 @@ const editingBodyText = editingPage
           {t("Page type")}
           <select id="create-page-type" name="pageType">
             {PAGE_TYPES.map((value) => (
-              <option value={value}>{value}</option>
+              <option value={value}>{blogPageTypeLabel(t, value)}</option>
             ))}
           </select>
         </label>
@@ -784,7 +788,9 @@ const editingBodyText = editingPage
           {t("Visibility")}
           <select id="create-visibility" name="visibility">
             {BLOG_CONTENT_VISIBILITIES.map((value) => (
-              <option value={value}>{value}</option>
+              <option value={value}>
+                {blogContentVisibilityLabel(t, value)}
+              </option>
             ))}
           </select>
         </label>

@@ -80,6 +80,7 @@ import {
 } from "../../modules/blog-content/domain/widget-policy";
 import { BLOG_THEME_MODES } from "../../modules/blog-content/domain/theme-policy";
 import { getTranslatorFor } from "../../lib/i18n";
+import { widgetPositionLabel } from "../../lib/i18n/labels/blog-content";
 
 const ssr = Astro.locals.ssrContext!;
 const { t, tn } = getTranslatorFor(Astro.locals.locale);
@@ -257,10 +258,10 @@ function linkWith(overrides: Record<string, string | null>): string {
 }
 
 const SECTION_LABEL: Record<Section, string> = {
-  templates: "Templates",
-  menus: "Menus",
-  widgets: "Widgets",
-  theme: "Theme"
+  templates: t("Templates"),
+  menus: t("Menus"),
+  widgets: t("Widgets"),
+  theme: t("Theme")
 };
 
 const editingTemplate =
@@ -300,7 +301,10 @@ const editingWidget =
   )}
 
   {section !== null && (
-    <nav class="admin-toolbar fade-in-up" aria-label="Presentation sections">
+    <nav
+      class="admin-toolbar fade-in-up"
+      aria-label={t("Presentation sections")}
+    >
       {availableSections.map((entry) => (
         <a
           class="quick-link"
@@ -709,7 +713,7 @@ const editingWidget =
           </option>
           {WIDGET_POSITIONS.map((value) => (
             <option value={value} selected={positionFilter === value}>
-              {value}
+              {widgetPositionLabel(t, value)}
             </option>
           ))}
         </select>
@@ -830,7 +834,7 @@ const editingWidget =
                 value={value}
                 selected={(editingWidget?.position ?? "sidebar") === value}
               >
-                {value}
+                {widgetPositionLabel(t, value)}
               </option>
             ))}
           </select>

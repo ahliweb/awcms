@@ -39,6 +39,14 @@ const STATUS_OPTIONS = [
   "drifted",
   "failed"
 ] as const;
+
+const RECONCILIATION_LABEL: Record<(typeof STATUS_OPTIONS)[number], string> = {
+  pending: t("Pending"),
+  in_progress: t("In progress"),
+  converged: t("Converged"),
+  drifted: t("Drifted"),
+  failed: t("Failed")
+};
 const STATUS_VARIANT: Record<string, string> = {
   pending: "neutral",
   in_progress: "info",
@@ -127,7 +135,7 @@ const staleCount = deployments.filter((deployment) => deployment.stale).length;
     {canSeeAnything && !loadError && (
       <section
         class="admin-section fade-in-up"
-        aria-label="OMES deployment summary"
+        aria-label={t("OMES deployment summary")}
       >
         <div class="admin-stat-card-grid stagger-children">
           <div class="admin-stat-card">
@@ -189,7 +197,7 @@ const staleCount = deployments.filter((deployment) => deployment.stale).length;
             </option>
             {STATUS_OPTIONS.map((value) => (
               <option value={value} selected={statusFilter === value}>
-                {value}
+                {RECONCILIATION_LABEL[value]}
               </option>
             ))}
           </select>

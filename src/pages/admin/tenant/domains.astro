@@ -21,6 +21,10 @@ import ReasonPanel from "../../../components/ReasonPanel.astro";
 import { loadAdminScreen } from "../../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../../lib/logging/error-log";
 import { getTranslatorFor } from "../../../lib/i18n";
+import type {
+  TenantDomainRouteMode,
+  TenantDomainType
+} from "../../../modules/tenant-domain/domain/tenant-domain-validation";
 import {
   listTenantDomains,
   type TenantDomainView
@@ -104,6 +108,16 @@ function statusVariant(status: string): string {
 }
 
 /** `awcms_tenant_domains.status` (sql/046) — one screen only. */
+const DOMAIN_TYPE_LABEL: Record<TenantDomainType, string> = {
+  subdomain: t("Subdomain"),
+  custom_domain: t("Custom domain")
+};
+
+const ROUTE_MODE_LABEL: Record<TenantDomainRouteMode, string> = {
+  canonical: t("Canonical"),
+  legacy_blog: t("Legacy blog")
+};
+
 const DOMAIN_STATUS_LABEL: Record<string, string> = {
   pending_verification: t("Pending verification"),
   active: t("Active"),
@@ -164,7 +178,7 @@ function domainStatusLabel(value: string): string {
       <select id="domain-type" name="domainType">
         {TENANT_DOMAIN_TYPES.map((value) => (
           <option value={value} selected={value === "custom_domain"}>
-            {value}
+            {DOMAIN_TYPE_LABEL[value]}
           </option>
         ))}
       </select>
@@ -173,7 +187,7 @@ function domainStatusLabel(value: string): string {
       <select id="domain-route-mode" name="routeMode">
         {TENANT_DOMAIN_ROUTE_MODES.map((value) => (
           <option value={value} selected={value === "canonical"}>
-            {value}
+            {ROUTE_MODE_LABEL[value]}
           </option>
         ))}
       </select>
@@ -339,6 +353,7 @@ function domainStatusLabel(value: string): string {
     reasonLabel={t("Reason")}
     reasonHint={t("Recorded on the domain's audit row.")}
     defaultSubmitLabel={t("Confirm")}
+    defaultBusyLabel={t("Please wait…")}
     defaultFailureMessage={t("Could not delete the domain. Please try again.")}
   />
 </AdminLayout>

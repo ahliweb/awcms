@@ -48,6 +48,11 @@ import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
 import { getTranslatorFor } from "../../lib/i18n";
 import {
+  blogAdContentClassLabel,
+  blogAdRotationModeLabel,
+  blogAdTargetTypeLabel
+} from "../../lib/i18n/labels/blog-content";
+import {
   listAdPlacements,
   type AdPlacementView
 } from "../../modules/blog-content/application/ad-placement-directory";
@@ -443,7 +448,7 @@ const filledSlots = bySlot.filter((slot) => slot.placements.length > 0).length;
                 value={mode}
                 selected={(editing?.rotationMode ?? "latest") === mode}
               >
-                {mode}
+                {blogAdRotationModeLabel(t, mode)}
               </option>
             ))}
           </select>
@@ -464,7 +469,7 @@ const filledSlots = bySlot.filter((slot) => slot.placements.length > 0).length;
                   (editing?.contentClass ?? "standard") === contentClass
                 }
               >
-                {contentClass}
+                {blogAdContentClassLabel(t, contentClass)}
               </option>
             ))}
           </select>
@@ -500,7 +505,7 @@ const filledSlots = bySlot.filter((slot) => slot.placements.length > 0).length;
                 value={type}
                 selected={(editing?.targetType ?? "global") === type}
               >
-                {type}
+                {blogAdTargetTypeLabel(t, type)}
               </option>
             ))}
           </select>
