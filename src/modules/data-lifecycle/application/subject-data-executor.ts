@@ -34,7 +34,6 @@ import type {
 import { erasureTargets } from "../domain/subject-data-plan";
 import { listModules } from "../../index";
 import { collectAllLifecycleDescriptorTables } from "../domain/infrastructure-lifecycle-registry";
-import type { LegalHoldGuardPort } from "../../_shared/ports/legal-hold-guard-port";
 import { isLegalHoldActive } from "../domain/legal-hold";
 import { legalHoldGuardPortAdapter } from "./legal-hold-guard-port-adapter";
 import { fetchActiveLegalHoldsForSweep } from "./legal-hold-service";
@@ -775,11 +774,6 @@ function combineHolds(
   };
 }
 
-/** Asked instead of the register, so that an eraser answers "do you have rows here". */
-const EVERYTHING_HELD: LegalHoldGuardPort = {
-  isDescriptorHeld: async () => true
-};
-
 /**
  * The legal holds that reach this erasure, or `null`: those that keep a table
  * in which it would write a row of this person (see `heldTables`).
@@ -809,7 +803,7 @@ export async function findSubjectErasureHold(
       // The eraser finds its rows in its own way, in all of its tables.
       found =
         (await runEraser(entry.key, () =>
-          eraser.run.blockedBy(tx, eraser.subject, EVERYTHING_HELD)
+          eraser.run.blockedBy(tx, eraser.subject, legalHoldGuardPortAdapter)
         )) !== null;
     } else if (!entry.via && entry.erasureMatches.length > 0) {
       const predicate = subjectPredicate(entry, 2);
