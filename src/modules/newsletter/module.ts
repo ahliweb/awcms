@@ -143,7 +143,22 @@ export const newsletterModule = defineModule({
       batchLimit: 1000,
       backupRestoreNotes:
         "A restore that omits this table loses the subscriber list, including the record of who unsubscribed — which is the half that matters legally. It is small; back it up.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "only",
+        anyOf: [
+          [
+            { column: "status", in: ["pending"] },
+            { column: "confirmation_sent_at", before: "cutoff" }
+          ],
+          [
+            { column: "status", in: ["pending"] },
+            { column: "confirmation_sent_at", isNull: true }
+          ]
+        ],
+        reason:
+          "Only a request nobody confirmed goes. Subscribers, people who left and suppressed addresses stay. Asking again reuses the old row, so the days count from the last confirmation mail."
+      }
     }
   ],
   subjectData: [

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:34bd288364af771424d531effbbc1705473ca31258b82da6e4be4ece977ba3b3 -->
+<!-- i18n-source-hash: sha256:41c1547f24dcae0b9fdf17ce70b9a25a1546fceb89ed272d43f4eabd60040699 -->
 
 # Data Lifecycle
 
@@ -95,14 +95,43 @@ diubah.
 - **`"generic"`** — belum ada mekanisme; modul pemilik meng-opt-in-kan tabelnya
   ke eksekusi archive/purge terbatas milik `data_lifecycle`, memakai HANYA
   metadata yang dideklarasikan di sini (nama tabel/tenant/kolom cursor, batas
-  batch). TIDAK BOLEH sekaligus mendeklarasikan `existingAdopter`.
+  batch, dan baris mana yang boleh dihapus). TIDAK BOLEH sekaligus
+  mendeklarasikan `existingAdopter`.
 
-**Satu-satunya adopter `"generic"` adalah tabel riwayat jalannya `data_lifecycle`
-sendiri** (`data_lifecycle.data_lifecycle_runs`, dideklarasikan di `module.ts`
-modul ini sendiri) — modul ini memakan makanan anjingnya sendiri dengan
-menjalankan engine generik-nya di atas data yang sepenuhnya ia miliki,
-satu-satunya cara membuktikan eksekusi archive/purge sungguhan (non-delegated)
-tanpa menjangkau schema modul lain. Di antara tabel yang terdaftar sebagai
+### `purgeableRows`: baris lama mana yang boleh dihapus (Issue #2434)
+
+Engine mencari baris menurut umur. Umur tidak memberi tahu apakah sebuah baris
+masih berlaku: pelanggan newsletter yang sudah konfirmasi dan server yang aktif
+itu lama, tetapi tetap dipakai. Karena itu setiap deskriptor `"generic"`
+menyatakan baris mana yang boleh dihapus, selalu **di samping** syarat umur:
+
+| `rows`   | Arti                                                            | Perlu                                                               |
+| -------- | --------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `"all"`  | Semua baris lama boleh dihapus.                                 | `stateColumns`: setiap kolom yang tampak seperti status atau akhir. |
+| `"none"` | Umur tidak pernah menghapus baris. Worker tidak butuh `DELETE`. |                                                                     |
+| `"only"` | Baris dihapus bila memenuhi semua syarat dari salah satu grup.  | `anyOf`: grup-grup syarat.                                          |
+
+Syarat ditulis bertipe, bukan SQL: kolom dengan daftar nilai, waktu yang lebih
+awal dari batas (`before: "cutoff"`), kolom kosong, atau baris yang ada atau tidak
+ada di tabel lain milik tenant yang sama (`rowIn`, `noRowIn`).
+
+- **Hitung dari akhirnya.** Bila baris punya akhir (`expires_at`, `decided_at`,
+  `updated_at` dari job yang selesai), masa simpan dihitung dari sana. Tidak ada
+  masa simpan yang menjadi lebih pendek.
+- **Satu tempat.** `domain/purgeable-rows.ts` mengubah pernyataan itu menjadi
+  klausa `WHERE`. Purge, arsip, dan hitungan dry-run memakainya. `DELETE` membawa
+  klausa itu sekali lagi pada barisnya sendiri, sehingga baris yang berubah saat
+  purge menunggu kuncinya diperiksa ulang.
+- **Tabel yang diarsipkan** hanya diarsipkan sampai baris tertua yang belum boleh
+  dihapus. Tanpa itu, baris tersebut kelak bisa dihapus tanpa pernah diarsipkan.
+- **Gagal tertutup.** Tanpa pernyataan, gerbang menolak deskriptornya dan engine
+  tidak menghapus apa pun dari tabel itu (`MissingPurgeableRowsError`).
+- **Kunci kedua di database** (`sql/1210`): policy hapus RESTRICTIVE untuk
+  `awcms_worker` pada pelanggan newsletter, akses bantuan, server OMES,
+  pendaftaran worker OMES, dan job OMES. Kunci ini berlaku walaupun job dari rilis lama yang
+  berjalan.
+
+Di antara tabel yang terdaftar sebagai
 adopter `"delegated"` (kini jauh lebih banyak) adalah `logging.audit_events`,
 `visitor_analytics.visit_events` dan, sejak Issue #1686,
 `visitor_analytics.visitor_sessions` — pilot tinjauan retensi PII (epik #1397):
@@ -121,7 +150,10 @@ partition/archive/deletion/legalHold hadir dan konsisten secara internal
 true` WAJIB berpasangan dengan `precedence: "overrides_retention"` — ini tidak
 bisa dideklarasikan-hilang), minimal satu indeks wajib (komposit tenant+cursor
 khusus untuk deskriptor `"generic"`), `batchLimit` yang masuk akal, serta
-konsistensi `executionMode`/`existingAdopter`.
+konsistensi `executionMode`/`existingAdopter`/`purgeableRows`. Skrip di sekitarnya juga membaca `sql/`: kolom
+yang disebut `purgeableRows` harus ada, dan `rows: "all"` harus menyebut setiap
+kolom yang tampak seperti status atau akhir (`status`, `revoked_at`,
+`expires_at`…), sehingga kolom status yang ditambahkan kelak menggagalkan gerbang.
 
 Terpasang ke `bun run check` lewat `bun run data-lifecycle:registry:check`
 (`scripts/data-lifecycle-registry-check.ts`). Diperiksa ulang juga oleh
@@ -199,7 +231,8 @@ pembatalan yang sadar SIGTERM/SIGINT, telemetri JSON.
   (hold yang dibuat di tengah backlog berlaku pada lintasan berikutnya persis).
 - Deskriptor `"generic"`: lintasan archive terbatas (SELECT batch -> tulis lewat
   port archive DI LUAR transaksi DB mana pun -> catat manifest + majukan cursor
-  di transaksi baru), lalu lintasan purge terbatas (`DELETE ... RETURNING`
+  di transaksi baru), lalu lintasan purge terbatas atas baris yang boleh dihapus
+  (`purgeableRows`, di atas; `DELETE ... RETURNING`
   terbatas dalam satu transaksi, hanya mem-purge baris yang sudah dicakup sebuah
   manifest archive bila `archive.archivable`). Hanya
   `deletion.mode === "hard_delete"` yang dieksekusi.

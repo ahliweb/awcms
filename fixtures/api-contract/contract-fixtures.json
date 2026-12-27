@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "a341c5653a65417f8bb067f77eb9601af95fb9255497fc68769757c6f7ef70d6",
-  "contentSha256": "85b1f6642cf5d69dd4cbd715506636d2f0c024cd37412cff8c2b09050a4df562",
+  "contractSha256": "22e3e31d62e6883e4d7b37944b78a418a9db367d7567dc4d110613fd7d7f4fc4",
+  "contentSha256": "b5bfeee67b305af182127c41017a73399d1ecd3b9c995c8d40f6d219d8f181c9",
   "summary": {
     "operations": 806,
     "fixtures": 2032,
@@ -20473,7 +20473,19 @@
                   "retentionMaxDays": 1,
                   "defaultRetentionDays": 1,
                   "batchLimit": 1,
-                  "executionMode": "delegated"
+                  "executionMode": "delegated",
+                  "purgeableRows": {
+                    "rows": "all",
+                    "reason": "example",
+                    "stateColumns": [
+                      "example"
+                    ],
+                    "anyOf": [
+                      [
+                        {}
+                      ]
+                    ]
+                  }
                 }
               ],
               "infrastructureDescriptors": [
