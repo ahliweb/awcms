@@ -357,7 +357,7 @@ describe("the repository", () => {
     // Lower a number together with its list. None of them goes up. A line that
     // is swapped for another leaves the number as it is: only a review sees it.
     expect(sizeOf(LEDGER)).toEqual({
-      silentDefaults: 146,
+      silentDefaults: 111,
       notReplaced: 26,
       notFollowed: 7
     });

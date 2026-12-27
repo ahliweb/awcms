@@ -154,10 +154,14 @@ export function validateMenuItemInput(
     }
   }
 
-  const sortOrder =
-    typeof record.sortOrder === "number" && Number.isInteger(record.sortOrder)
-      ? record.sortOrder
-      : index;
+  const { sortOrder = index } = record;
+
+  if (!Number.isInteger(sortOrder)) {
+    errors.push({
+      field: `${prefix}.sortOrder`,
+      message: "sortOrder must be an integer when provided."
+    });
+  }
 
   if (errors.length > 0) {
     return { valid: false, errors };
@@ -172,7 +176,7 @@ export function validateMenuItemInput(
       linkType: record.linkType as MenuLinkType,
       targetId,
       url,
-      sortOrder
+      sortOrder: sortOrder as number
     }
   };
 }
