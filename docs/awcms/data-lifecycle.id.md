@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:c7e5595a03509c3441dc657ba8e81d464cb9e664dc58bf7a28076824fe5ed27c -->
+<!-- i18n-source-hash: sha256:16d85a56bebab8ae326de0a88e38fe456a057038dee51606d02c688689602e03 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -242,33 +242,40 @@ saat data yang dilindungi masih relevan secara hukum.
 
 Persetujuan permintaan penghapusan ditolak seluruhnya (`409 ERASURE_BLOCKED`)
 bila sebuah penahanan mencakup tabel yang barisnya milik orang itu akan ditulis
-oleh penghapusan. `error.details` menyebut kunci deskriptor yang ditahan dan
-apakah penahanan seluruh tenant menjangkaunya. Tidak ada yang dihapus,
-penolakannya dicatat di audit, dan permintaan tetap menunggu sehingga dapat
-disetujui setelah penahanan dilepas. Penahanan dibaca di bawah kunci retensi per
-tenant yang sama, yang dipegang penghapusan sampai commit, sehingga penahanan
-yang dipasang pada saat bersamaan menang.
+oleh penghapusan:
 
-Tabel berikut ditulis oleh penghapusan dan tidak punya deskriptor siklus hidup.
-Tidak ada penahanan yang dapat menyebutnya; hanya penahanan seluruh tenant yang
-menjaganya:
+- tabel yang punya deskriptor siklus hidup dijaga oleh penahanan yang
+  menyebutnya;
+- tabel tanpa deskriptor dijaga oleh penahanan atas deskriptor mana pun dari
+  modulnya, sehingga penahanan atas deskriptor `identity_access.*` juga menjaga
+  akun, identitas, identitas eksternal, kredensial mesin, dan kebijakan
+  autentikasi, dan penahanan atas deskriptor `crm_leads.*` menjaga anggaran
+  pengungkapan kontak;
+- penahanan seluruh tenant menjaga semua tabel.
+
+Tidak ada yang dihapus, penolakannya dicatat di audit beserta penahanan
+penyebabnya, dan permintaan tetap menunggu sehingga dapat disetujui setelah
+penahanan dilepas. Pemanggil yang boleh membaca register penahanan mendapat
+kunci deskriptor di `error.details`. Penahanan dibaca di bawah kunci retensi per
+tenant yang sama, yang dipegang penghapusan sampai commit, sehingga penahanan
+yang dipasang pada saat bersamaan menang. Baris yang muncul di tabel tertahan
+saat penghapusan berjalan membatalkan seluruh penghapusan.
+
+Modul pemilik tabel berikut tidak mendeklarasikan deskriptor siklus hidup, jadi
+saat ini tidak ada penahanan yang dapat menyebutnya; hanya penahanan seluruh
+tenant yang menjaganya. Ini termasuk tabel profil `profile_identity`:
 
 - `awcms_channel_account_assignments`
-- `awcms_crm_lead_contact_reveal_budgets`
-- `awcms_external_identities`
-- `awcms_identities`
-- `awcms_machine_credentials`
 - `awcms_profile_entity_links`
 - `awcms_profile_identifiers`
 - `awcms_profiles`
-- `awcms_tenant_auth_policies`
-- `awcms_tenant_users`
 - `awcms_theming_preview_sessions`
 
 Jalur terjadwal juga membaca penahanan: usulan akun tidak dijalankan selama ada
-penahanan seluruh tenant, `identity_access.*`, atau `profile_identity.*`
-(ADR-0184), dan pekerjaan profil tanpa pemilik tidak melakukan apa pun di bawah
-penahanan seluruh tenant atau `profile_identity.*` (ADR-0188).
+penahanan seluruh tenant atau `identity_access.*` (ADR-0184), dan pekerjaan
+profil tanpa pemilik tidak melakukan apa pun di bawah penahanan seluruh tenant
+(ADR-0188). Keduanya juga menghormati `profile_identity.*`, yang saat ini tidak
+dapat disebut penahanan mana pun.
 
 ### Legal hold dan sapuan retensi terserialisasi per tenant (Issue #1938)
 

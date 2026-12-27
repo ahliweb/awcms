@@ -8926,7 +8926,7 @@ ADR-0094 Decision 3. Gated by data_lifecycle.subject_erasure.approve — a DIFFE
   - Description: Resource not found.
   - Schema: [`ApiError`](#standard-error-envelope)
 - **409**
-  - Description: The decision was attempted by the requester (SOD_MAKER_IS_CHECKER), or, for a retention proposal, by the person it is about (SOD_SUBJECT_IS_CHECKER), the request is no longer pending (REQUEST_NOT_PENDING), an approved retention proposal is no longer due (SUBJECT_NOT_DUE), a legal hold covers data the erasure would write, so nothing was erased and the request stays pending (ERASURE_BLOCKED; `error.details` carries `descriptorKeys`, the lifecycle descriptor keys under hold, and `tenantWide`, true when a hold that names no descriptor reaches it), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
+  - Description: The decision was attempted by the requester (SOD_MAKER_IS_CHECKER), or, for a retention proposal, by the person it is about (SOD_SUBJECT_IS_CHECKER), the request is no longer pending (REQUEST_NOT_PENDING), an approved retention proposal is no longer due (SUBJECT_NOT_DUE), a legal hold covers data the erasure would write, so nothing was erased and the request stays pending (ERASURE_BLOCKED; for a caller who also holds `data_lifecycle.legal_hold.read`, `error.details` carries `descriptorKeys`, the lifecycle descriptor keys under hold, and `tenantWide`, true when a hold that names no descriptor is active), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
   - Schema: [`ApiError`](#standard-error-envelope)
 - **429**
   - Description: RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.

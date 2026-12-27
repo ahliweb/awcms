@@ -1,6 +1,6 @@
 /**
- * The tables an erasure writes that no lifecycle descriptor covers can only be
- * held by a tenant-wide legal hold. `docs/awcms/data-lifecycle.md` names them;
+ * The tables an erasure writes whose module declares no lifecycle descriptor
+ * can only be held by a tenant-wide legal hold. `docs/awcms/data-lifecycle.md` names them;
  * this keeps that list true.
  */
 import { describe, expect, test } from "bun:test";
@@ -16,7 +16,7 @@ import { collectSubjectDataDescriptors } from "../src/modules/data-lifecycle/dom
 
 describe("subject erasure and legal hold coverage", () => {
   test.each(["data-lifecycle.md", "data-lifecycle.id.md"])(
-    "%s names every written table without a lifecycle descriptor",
+    "%s names every written table that no named hold can keep",
     (file) => {
       const covered = new Set(
         collectAllLifecycleDescriptorTables(listModules()).map(
@@ -36,6 +36,15 @@ describe("subject erasure and legal hold coverage", () => {
         ...new Set(erasureWrites(plan).map((entry) => entry.tableName))
       ]
         .filter((tableName) => !covered.has(tableName))
+        .filter((tableName) => {
+          const owner = erasureWrites(plan)
+            .find((entry) => entry.tableName === tableName)!
+            .key.split(".")[0];
+
+          return !collectAllLifecycleDescriptorTables(listModules()).some(
+            (descriptor) => descriptor.key.startsWith(`${owner}.`)
+          );
+        })
         .sort();
       const document = readFileSync(`docs/awcms/${file}`, "utf8");
       const listed = [

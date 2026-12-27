@@ -60,7 +60,7 @@ function retainedDecision(input: {
       rationale:
         "Not performed by any job. A consent or suppression is a decision the recipient made or that was made about them; removal is an explicit, audited operator action (suppression DELETE) or a data-subject erasure that clears the hash, never an age-based sweep."
     },
-    legalHold: { applicable: false, precedence: "not_applicable" },
+    legalHold: { applicable: true, precedence: "overrides_retention" },
     requiredIndexes: [
       {
         columns: ["tenant_id", "recipient_hash"],

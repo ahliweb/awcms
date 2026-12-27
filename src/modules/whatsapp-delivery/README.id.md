@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:8e11401493ce4e2e2e1724ebfa809d9a64c6fd348a330d18dc77018ace75a042 -->
+<!-- i18n-source-hash: sha256:8118e0e9c775cef6297beefb608ba5f087cec1c866fa5ee15b57f7038642e84b -->
 
 # `whatsapp_delivery`
 
@@ -104,7 +104,7 @@ Purge lebih dulu mengedaluwarsakan baris non-terminal yang basi (mengosongkan OT
 - **Berkas yang dikirim orang itu:** permintaan yang menunggu dibatalkan (`sender_erased`), yang lain dilepas tautannya. Berkas yang sudah diserahkan harus dihapus oleh modulnya.
 - **Disimpan:** hash berkunci dari supresi atau persetujuan yang ditarik, sehingga nomor itu tetap ditolak. Daftar admin menampilkan baris seperti itu sebagai `[erased]`. Menghapus barisnya mencabut larangan, dan tidak ada lagi yang dapat melihat milik siapa baris itu.
 - **Dilepas tautannya:** persetujuan yang masih berlaku. Pemasaran butuh persetujuan baru.
-- **Ditolak:** saat ada penahanan hukum atas pesan, percobaan kirim, jendela balasan, permintaan media, persetujuan, atau supresi (`held`, atau `409 ERASURE_BLOCKED`), dan oleh port bila `WHATSAPP_RECIPIENT_HASH_KEYS` tidak dapat dipakai (`misconfigured`). Pada keduanya tidak ada yang ditulis.
+- **Ditolak:** saat ada penahanan hukum atas pesan, percobaan kirim, jendela balasan, permintaan media, persetujuan, atau supresi (`held`, atau `409 ERASURE_BLOCKED`), dan oleh port bila `WHATSAPP_RECIPIENT_HASH_KEYS` tidak dapat dipakai (`misconfigured`). Pada keduanya tidak ada yang dihapus.
 - **Jangan mencabut kunci dari ring** selama larangan yang dibuat dengannya harus berlaku: setelah penghapusan, hash-nya tidak dapat dihitung ulang.
 
 Port hanya berjalan sebagai `awcms_app`, tidak memeriksa akses, dan menulis satu baris audit berisi hitungan. Panggil sebelum Anda melupakan nomornya, di transaksi yang sama, dan hentikan dulu pengantrean untuk orang itu. Yang tidak terjangkau (salinan di penyedia, cadangan, log dengan nomor tersamar) tercantum di [ADR-0133](../../../docs/adr/0133-generic-delivery-capability-whatsapp-promotion.id.md).

@@ -240,31 +240,36 @@ from "silently expiring" while the protected data is still legally relevant.
 
 Approving an erasure request is refused as a whole (`409 ERASURE_BLOCKED`)
 when a hold covers a table in which the erasure would write a row of the
-person. `error.details` names the held descriptor keys and says whether a
-tenant-wide hold reaches it. Nothing is erased, the refusal is audited, and
-the request stays pending so it can be approved after the release. The holds
-are read under the same per-tenant retention lock that the erasure keeps until
-it commits, so a hold placed at the same time wins.
+person:
 
-These tables are written by an erasure and have no lifecycle descriptor. No
-hold can name them; only a tenant-wide hold keeps them:
+- a table with a lifecycle descriptor is kept by a hold that names it;
+- a table without one is kept by a hold on any descriptor of its module, so a
+  hold on an `identity_access.*` descriptor also keeps the accounts, identities,
+  external identities, machine credentials and authentication policies, and a
+  hold on a `crm_leads.*` descriptor the contact reveal budgets;
+- a tenant-wide hold keeps every table.
+
+Nothing is erased, the refusal is audited with the holds that caused it, and
+the request stays pending so it can be approved after the release. A caller who
+may read the hold register gets the descriptor keys in `error.details`. The
+holds are read under the same per-tenant retention lock that the erasure keeps
+until it commits, so a hold placed at the same time wins. A row that appears in
+a held table while the erasure runs rolls the whole erasure back.
+
+The modules of these tables declare no lifecycle descriptor, so no hold can
+name them today; only a tenant-wide hold keeps them. This includes the profile
+tables of `profile_identity`:
 
 - `awcms_channel_account_assignments`
-- `awcms_crm_lead_contact_reveal_budgets`
-- `awcms_external_identities`
-- `awcms_identities`
-- `awcms_machine_credentials`
 - `awcms_profile_entity_links`
 - `awcms_profile_identifiers`
 - `awcms_profiles`
-- `awcms_tenant_auth_policies`
-- `awcms_tenant_users`
 - `awcms_theming_preview_sessions`
 
 The scheduled paths read holds too: an account proposal is not executed while a
-tenant-wide, `identity_access.*` or `profile_identity.*` hold is active
-(ADR-0184), and the unowned-profile job does nothing under a tenant-wide or
-`profile_identity.*` hold (ADR-0188).
+tenant-wide or `identity_access.*` hold is active (ADR-0184), and the
+unowned-profile job does nothing under a tenant-wide hold (ADR-0188). Both also
+honour `profile_identity.*`, which no hold can name today.
 
 ### A hold and a retention sweep are serialized per tenant (Issue #1938)
 

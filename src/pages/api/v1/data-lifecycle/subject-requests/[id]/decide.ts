@@ -22,9 +22,12 @@ import { collectSubjectDataDescriptors } from "../../../../../../modules/data-li
 import {
   findSubjectErasureBlock,
   findSubjectErasureHold,
+  SubjectErasureHeldError,
+  type SubjectErasureHold,
   loadColumnTypes,
   loadUniqueColumns,
-  runSubjectErasure
+  runSubjectErasure,
+  type SubjectErasureResult
 } from "../../../../../../modules/data-lifecycle/application/subject-data-executor";
 import {
   claimPendingErasure,
@@ -166,6 +169,61 @@ export const POST = defineTenantRoute<Prepared>({
       return fail(400, "VALIDATION_ERROR", "Request id is required.");
     }
 
+    /**
+     * The 409 of a legal hold, with its audit row. The row always says which
+     * holds; the caller is told only if it may read the hold register.
+     */
+    const refuseHeld = async (
+      subjectTenantUserId: string,
+      block: string | null,
+      hold: SubjectErasureHold | null
+    ): Promise<Response> => {
+      const heldBy = {
+        descriptorKeys: hold?.descriptorKeys ?? [],
+        tenantWide: hold?.tenantWide ?? false
+      };
+
+      // The deadline of a request can pass during a hold: this shows that
+      // somebody tried. It commits with the refusal.
+      await recordAuditEvent(tx, {
+        tenantId,
+        actorTenantUserId: auth.context.tenantUserId,
+        moduleKey: "data_lifecycle",
+        action: "subject_erasure.blocked",
+        resourceType: "subject_request",
+        resourceId: requestId,
+        severity: "warning",
+        message:
+          "Erasure not executed: data of this person is under a legal hold",
+        attributes: {
+          subjectTenantUserId,
+          blockedBy: block ?? "LEGAL_HOLD",
+          ...heldBy
+        },
+        correlationId: locals.correlationId ?? undefined
+      });
+
+      const readHolds = await authorizeInTransaction(
+        tx,
+        tenantId,
+        tokenHash,
+        new Date(),
+        {
+          moduleKey: "data_lifecycle",
+          activityCode: "legal_hold",
+          action: "read"
+        }
+      );
+
+      return fail(
+        409,
+        "ERASURE_BLOCKED",
+        "Data of this person is under a legal hold. Nothing was erased and the request stays pending; approve it again after the hold is released.",
+        {},
+        readHolds.allowed ? heldBy : undefined
+      );
+    };
+
     const existing = await findIdempotencyRecord(
       tx,
       tenantId,
@@ -271,40 +329,12 @@ export const POST = defineTenantRoute<Prepared>({
       const block = await findSubjectErasureBlock(tx, plan);
 
       if (hold !== null || block !== null) {
-        const heldBy = {
-          descriptorKeys: hold?.descriptorKeys ?? [],
-          tenantWide: hold?.tenantWide ?? false
-        };
-
-        // The deadline of a request can pass during a hold: this shows that
-        // somebody tried. It commits with the refusal.
-        await recordAuditEvent(tx, {
-          tenantId,
-          actorTenantUserId: auth.context.tenantUserId,
-          moduleKey: "data_lifecycle",
-          action: "subject_erasure.blocked",
-          resourceType: "subject_request",
-          resourceId: requestId,
-          severity: "warning",
-          message:
-            "Erasure not executed: data of this person is under a legal hold",
-          attributes: {
-            subjectTenantUserId: pending.subjectTenantUserId,
-            blockedBy: block ?? "LEGAL_HOLD",
-            ...heldBy
-          },
-          correlationId: locals.correlationId ?? undefined
-        });
-
-        return fail(
-          409,
-          "ERASURE_BLOCKED",
-          "Data of this person is under a legal hold. Nothing was erased and the request stays pending; approve it again after the hold is released.",
-          {},
-          heldBy
-        );
+        return refuseHeld(pending.subjectTenantUserId, block, hold);
       }
     }
+
+    // A hold found by the erasure itself takes the claim and every write back.
+    await tx.unsafe("SAVEPOINT subject_erasure");
 
     const claim = await claimPendingErasure(
       tx,
@@ -374,14 +404,24 @@ export const POST = defineTenantRoute<Prepared>({
       // Sequential, not `Promise.all`: both run on the SAME transaction
       // connection, and one Postgres connection serves one query at a time.
       const uniqueColumns = await loadUniqueColumns(tx, tables);
-      const result = await runSubjectErasure(
-        tx,
-        tenantId,
-        plan,
-        columnTypes,
-        uniqueColumns,
-        { revokedByTenantUserId: auth.context.tenantUserId }
-      );
+      let result: SubjectErasureResult;
+
+      try {
+        result = await runSubjectErasure(
+          tx,
+          tenantId,
+          plan,
+          columnTypes,
+          uniqueColumns,
+          { revokedByTenantUserId: auth.context.tenantUserId }
+        );
+      } catch (error) {
+        if (!(error instanceof SubjectErasureHeldError)) throw error;
+
+        await tx.unsafe("ROLLBACK TO SAVEPOINT subject_erasure");
+
+        return refuseHeld(claim.request.subjectTenantUserId, null, error.hold);
+      }
 
       erasedTables = result.outcomes.map((outcome) => ({
         key: outcome.key,

@@ -34,10 +34,8 @@ import type {
 import { erasureTargets } from "../domain/subject-data-plan";
 import { listModules } from "../../index";
 import { collectAllLifecycleDescriptorTables } from "../domain/infrastructure-lifecycle-registry";
-import {
-  evaluateLegalHoldForDescriptor,
-  isLegalHoldActive
-} from "../domain/legal-hold";
+import type { LegalHoldGuardPort } from "../../_shared/ports/legal-hold-guard-port";
+import { isLegalHoldActive } from "../domain/legal-hold";
 import { legalHoldGuardPortAdapter } from "./legal-hold-guard-port-adapter";
 import { fetchActiveLegalHoldsForSweep } from "./legal-hold-service";
 
@@ -699,57 +697,120 @@ export async function findSubjectErasureBlock(
 }
 
 export type SubjectErasureHold = {
-  /** Keys of the lifecycle descriptors under hold that the erasure reaches, sorted. */
+  /** Keys of the lifecycle descriptors under hold that reach the erasure, sorted. */
   descriptorKeys: readonly string[];
-  /** A hold that names no descriptor is active, and the person has a row here. */
+  /** A hold that names no descriptor is active. */
   tenantWide: boolean;
 };
 
+/** A hold keeps data this erasure wrote or would write. Roll the erasure back. */
+export class SubjectErasureHeldError extends Error {
+  constructor(readonly hold: SubjectErasureHold) {
+    super("The erasure must not run now: LEGAL_HOLD.");
+    this.name = "SubjectErasureHeldError";
+  }
+}
+
+const moduleOf = (key: string) => key.split(".")[0];
+
 /**
- * The legal holds that reach this erasure, or `null`.
+ * For each table the erasure writes, the active holds that keep it.
  *
- * A hold reaches it when the erasure would write a row of this person in a
- * table whose lifecycle descriptor the hold names, whatever that descriptor
- * declares in `legalHold.applicable`. A tenant-wide hold reaches any row. A
- * table with no lifecycle descriptor can only be held tenant-wide.
+ * A table with lifecycle descriptors is kept by a hold that names one of them,
+ * whatever it declares in `legalHold.applicable`. A table without one is kept
+ * by a hold on any descriptor of its module, as the scheduled paths treat a
+ * module (sql/881, sql/940). A tenant-wide hold keeps every table.
  *
  * The holds are read under the tenant's shared retention lock, which stays
  * until `tx` ends, so a hold cannot be committed between this answer and the
  * erasure of the same transaction (`createLegalHold` takes the exclusive
  * form).
  */
+async function heldTables(
+  tx: Bun.TransactionSQL,
+  tenantId: string,
+  plan: SubjectPlan
+): Promise<ReadonlyMap<string, SubjectErasureHold>> {
+  const holds = (await fetchActiveLegalHoldsForSweep(tx, tenantId)).filter(
+    isLegalHoldActive
+  );
+  const held = new Map<string, SubjectErasureHold>();
+
+  if (holds.length === 0) return held;
+
+  const descriptors = collectAllLifecycleDescriptorTables(listModules());
+  const tenantWide = holds.some((hold) => hold.descriptorKey === null);
+  const named = holds.flatMap((hold) => hold.descriptorKey ?? []);
+
+  for (const entry of erasureTargets(plan)) {
+    for (const table of [entry, ...(entry.eraser?.alsoWrites ?? [])]) {
+      const own = descriptors
+        .filter(({ tableName }) => tableName === table.tableName)
+        .map(({ key }) => key);
+      const descriptorKeys = named.filter((key) =>
+        own.length > 0
+          ? own.includes(key)
+          : moduleOf(key) === moduleOf(table.key)
+      );
+
+      if (tenantWide || descriptorKeys.length > 0) {
+        held.set(table.tableName, { descriptorKeys, tenantWide });
+      }
+    }
+  }
+
+  return held;
+}
+
+function combineHolds(
+  holds: readonly SubjectErasureHold[]
+): SubjectErasureHold | null {
+  if (holds.length === 0) return null;
+
+  return {
+    descriptorKeys: [
+      ...new Set(holds.flatMap((hold) => hold.descriptorKeys))
+    ].sort(),
+    tenantWide: holds.some((hold) => hold.tenantWide)
+  };
+}
+
+/** Asked instead of the register, so that an eraser answers "do you have rows here". */
+const EVERYTHING_HELD: LegalHoldGuardPort = {
+  isDescriptorHeld: async () => true
+};
+
+/**
+ * The legal holds that reach this erasure, or `null`: those that keep a table
+ * in which it would write a row of this person (see `heldTables`).
+ */
 export async function findSubjectErasureHold(
   tx: Bun.TransactionSQL,
   tenantId: string,
   plan: SubjectPlan
 ): Promise<SubjectErasureHold | null> {
-  const holds = (await fetchActiveLegalHoldsForSweep(tx, tenantId)).filter(
-    isLegalHoldActive
-  );
+  const held = await heldTables(tx, tenantId, plan);
 
-  if (holds.length === 0) return null;
+  if (held.size === 0) return null;
 
-  const descriptors = collectAllLifecycleDescriptorTables(listModules());
-  const onEverything = holds.some((hold) => hold.descriptorKey === null);
-  const namedKeys = holds.filter((hold) => hold.descriptorKey !== null);
-  const descriptorKeys = new Set<string>();
-  let tenantWide = false;
+  const reached: SubjectErasureHold[] = [];
 
   for (const entry of erasureTargets(plan)) {
     const eraser = entry.eraser;
-    let reached: string[] = [];
+    const tables = [entry, ...(eraser?.alsoWrites ?? [])]
+      .map(({ tableName }) => held.get(tableName))
+      .filter((hold) => hold !== undefined);
 
-    if (
-      eraser &&
-      (await runEraser(entry.key, () =>
-        eraser.run.blockedBy(tx, eraser.subject, legalHoldGuardPortAdapter)
-      )) !== null
-    ) {
+    if (tables.length === 0) continue;
+
+    let found = false;
+
+    if (eraser) {
       // The eraser finds its rows in its own way, in all of its tables.
-      reached = [
-        entry.tableName,
-        ...eraser.alsoWrites.map((other) => other.tableName)
-      ];
+      found =
+        (await runEraser(entry.key, () =>
+          eraser.run.blockedBy(tx, eraser.subject, EVERYTHING_HELD)
+        )) !== null;
     } else if (!entry.via && entry.erasureMatches.length > 0) {
       const predicate = subjectPredicate(entry, 2);
       const [row] = (await tx.unsafe(
@@ -758,26 +819,13 @@ export async function findSubjectErasureHold(
         [tenantId, ...predicate.values]
       )) as { found: boolean }[];
 
-      if (row?.found) reached = [entry.tableName];
+      found = row?.found === true;
     }
 
-    if (reached.length === 0) continue;
-
-    tenantWide ||= onEverything;
-
-    for (const { key, tableName } of descriptors) {
-      if (
-        reached.includes(tableName) &&
-        evaluateLegalHoldForDescriptor(namedKeys, key).held
-      ) {
-        descriptorKeys.add(key);
-      }
-    }
+    if (found) reached.push(...tables);
   }
 
-  return tenantWide || descriptorKeys.size > 0
-    ? { descriptorKeys: [...descriptorKeys].sort(), tenantWide }
-    : null;
+  return combineHolds(reached);
 }
 
 /**
@@ -811,13 +859,15 @@ export async function runSubjectErasure(
 
   const outcomes: SubjectErasureOutcome[] = [];
   const skipped: string[] = [];
-  const block =
-    (await findSubjectErasureBlock(tx, plan)) ??
-    ((await findSubjectErasureHold(tx, tenantId, plan)) && "LEGAL_HOLD");
+  const block = await findSubjectErasureBlock(tx, plan);
 
   if (block !== null) {
     throw new Error(`The erasure must not run now: ${block}.`);
   }
+
+  const before = await findSubjectErasureHold(tx, tenantId, plan);
+
+  if (before !== null) throw new SubjectErasureHeldError(before);
 
   // Before every generic write: an eraser may need what those overwrite (the
   // phone number of the profile).
@@ -985,6 +1035,17 @@ export async function runSubjectErasure(
       rowsAffected: Math.max(rowsAffected, erasedByModule.get(entry.key) ?? 0)
     });
   }
+
+  // A row can have appeared in a held table since the check above. Nothing
+  // stops that insert, so what was really written is checked too.
+  const held = await heldTables(tx, tenantId, plan);
+  const written = combineHolds(
+    outcomes.flatMap((outcome) =>
+      outcome.rowsAffected > 0 ? (held.get(outcome.tableName) ?? []) : []
+    )
+  );
+
+  if (written !== null) throw new SubjectErasureHeldError(written);
 
   return { outcomes, skippedColumns: skipped };
 }
