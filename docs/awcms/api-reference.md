@@ -17241,7 +17241,7 @@ Requires `website_engagement.submissions.reveal`, a separately grantable permiss
 - **operationId**: `withdrawWebsiteEngagementSubmission`
 - **Security**: bearerAuth + tenantHeader
 
-Requires `website_engagement.submissions.withdraw` and a signed-in person (a machine credential is refused with `403 INTERACTIVE_SESSION_REQUIRED`). Marks the submission withdrawn and publishes `awcms.website_engagement.submission.withdrawn`, which downstream consumers must honour. One-way, audited at warning, and idempotent: the same `Idempotency-Key` replays the stored answer, and withdrawing an already withdrawn submission changes and publishes nothing. A raw public withdrawal request is a recorded limitation of this first slice.
+Requires `website_engagement.submissions.withdraw` and a signed-in person (a machine credential is refused with `403 INTERACTIVE_SESSION_REQUIRED`). Marks the submission withdrawn and publishes `awcms.website_engagement.submission.withdrawn`, which downstream consumers must honour. One-way, audited at warning, and idempotent: the same `Idempotency-Key` replays the stored answer, and withdrawing an already withdrawn submission changes and publishes nothing. While a legal hold covers the tenant's submissions, one that is not withdrawn yet is refused with `409 LEGAL_HOLD_ACTIVE`: nothing is erased, the refusal is audited at warning and not stored, so the same `Idempotency-Key` decides again after the release. A raw public withdrawal request is a recorded limitation of this first slice.
 
 **Parameters**
 
@@ -17255,15 +17255,15 @@ Requires `website_engagement.submissions.withdraw` and a signed-in person (a mac
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The withdrawn submission (masked).                                                                             | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | `IDEMPOTENCY_CONFLICT`: the key was used with a different request.                                             | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                              | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The withdrawn submission (masked).                                                                                                                       | object                                 |
+| 400    | Validation error.                                                                                                                                        | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 409    | `IDEMPOTENCY_CONFLICT`: the key was used with a different request. `LEGAL_HOLD_ACTIVE`: an active legal hold covers the submissions; nothing was erased. | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                           | [`ApiError`](#standard-error-envelope) |
 
 ## Omnichannel Inbox
 
