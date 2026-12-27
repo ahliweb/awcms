@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:b557c91fd0fad78b450d664ba37651e1d01dc5a93ef19a5f1f0d10d3b2987947 -->
+<!-- i18n-source-hash: sha256:1558324d932927bd662bbde4b322e11a72222d49af09d578fb8b54c97110703e -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -195,6 +195,16 @@ dikomentari. Pemilik mengaktifkannya per environment setelah membaca laporan
 dry run; sampai saat itu entri ledger retensi keenam tabel workflow tetap
 seperti semula. Lihat `src/modules/workflow-approval/README.id.md` untuk
 irisan-irisannya (S3 dan S4 dikirim di sini, S5 pengaktifan tersisa).
+
+## Ekspor data subjek dan penyimpanan idempotensi (Issue #2417)
+
+Ekspor data subjek (`POST /api/v1/data-lifecycle/subject-requests/export`)
+menyimpan tanda terima tanpa isi untuk `Idempotency-Key`-nya: id baris, bukan
+barisnya. Pengulangan membaca baris itu lagi dan menampilkan nilai saat ini, jadi
+nilai yang sudah dihapus tidak muncul lagi; lihat [ADR-0094](../adr/0094-a-data-subject-is-answered-per-tenant.id.md).
+Pengulangan dicatat sebagai pengungkapan (`replay: true`), dan tabel yang
+barisnya tidak punya `id` disebut di `withheld`. `sql/1170` menghapus jawaban
+yang disimpan sebelum perubahan ini dan sejak itu menolak baris di scope ini.
 
 ## Legal hold
 

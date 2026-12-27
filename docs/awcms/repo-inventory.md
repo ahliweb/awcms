@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 459   |
+| Migrations                          | 460   |
 | `awcms_*` tables                    | 307   |
 | Tables with `FORCE` RLS             | 285   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1463  |
+| Test files                          | 1464  |
 | Route files                         | 761   |
 | ADR                                 | 404   |
 
@@ -525,6 +525,7 @@
 | 457 | `sql/1140_awcms_end_webhook_subscriptions_of_revoked_accounts.sql`     |
 | 458 | `sql/1150_awcms_hr_payroll_permissions.sql`                            |
 | 459 | `sql/1151_awcms_hr_payroll_foundation_schema.sql`                      |
+| 460 | `sql/1170_awcms_subject_export_stored_answers_removed.sql`             |
 
 ### Tables & Row-Level Security
 
@@ -844,7 +845,7 @@
 | ------------- | ---------- |
 | `(root)`      | 991        |
 | `e2e`         | 54         |
-| `integration` | 416        |
+| `integration` | 417        |
 | `unit`        | 2          |
 
 ### Routes
