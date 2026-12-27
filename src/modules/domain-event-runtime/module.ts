@@ -430,7 +430,13 @@ export const domainEventRuntimeModule = defineModule({
       batchLimit: 5000,
       backupRestoreNotes:
         "Safe to restore empty or stale. A restore missing this table only means a retry of a recent mutation is no longer recognised as a replay for the window; a restored backup older than the retention window brings back expired rows, which the next purge removes again.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        stateColumns: ["response_status"],
+        reason:
+          "A stored answer to a finished request. The shortest period is far longer than any retry."
+      }
     },
     {
       key: DOMAIN_EVENTS_LIFECYCLE_KEY,

@@ -14882,3 +14882,6 @@ msgstr ""
 
 msgid "Last checked:"
 msgstr ""
+
+msgid "A legal hold applies to this list, so the entry cannot be removed. Release the hold first."
+msgstr ""

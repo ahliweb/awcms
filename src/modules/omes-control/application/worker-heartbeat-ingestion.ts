@@ -13,7 +13,9 @@
  * A `decommissioned` server is terminal: a heartbeat for one is acknowledged
  * (still authenticates and consumes its nonce) but does NOT resurrect
  * `status`, and the response tells the worker to re-enroll rather than
- * implying it is still in service.
+ * implying it is still in service. It leaves `updated_at` alone: that is the
+ * day the server was decommissioned, from which its retention period counts
+ * (Issue #2434).
  */
 import { redactSensitiveAttributes } from "../../_shared/redaction";
 
@@ -72,7 +74,7 @@ export async function ingestWorkerHeartbeat(
   if (server.status === "decommissioned") {
     await tx`
       UPDATE awcms_omes_servers
-      SET last_heartbeat_at = ${now}, last_heartbeat_evidence = ${evidence}::jsonb, updated_at = now()
+      SET last_heartbeat_at = ${now}, last_heartbeat_evidence = ${evidence}::jsonb
       WHERE tenant_id = ${input.tenantId} AND server_id = ${input.serverId}
     `;
 

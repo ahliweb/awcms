@@ -115,7 +115,14 @@ ownership matrix — "no shared-table write").
      (global assumption of doc 04) and a composite tenant+cursor index (checked by the
      registry gate). Only `deletion.mode: "hard_delete"` is executed by this
      engine today — other modes are rejected (with a clear error), not
-     silently executed wrongly.
+     silently executed wrongly. **`purgeableRows` is MANDATORY** (Issue #2434):
+     the engine finds rows by age, so say which old rows may go. `rows: "all"`
+     names every state-like column in `stateColumns`; `rows: "only"` lists typed
+     conditions and counts from the END of the row (`before: "cutoff"` on
+     `expires_at`, `decided_at`…); `rows: "none"` keeps everything. Look at the
+     foreign keys that point at the table: `NO ACTION` fails the batch (use
+     `noRowIn`), `CASCADE` deletes a child that may have a longer period. Grant
+     `awcms_worker` SELECT on each column a condition reads.
 
 3. `bun run data-lifecycle:registry:check` — fix the errors it
    reports (they name the exact field and reason).
@@ -366,3 +373,6 @@ registry gate — never from request/user input. Same pattern as
 - `executionMode: "generic"` descriptor: a large-volume test (>batchLimit)
   proves multi-pass is correct with no duplicated/skipped rows, and the
   resulting archive manifest passes `ArchivePort.verify()`.
+- `purgeableRows` with `rows: "only"`: an integration test as `awcms_worker` in
+  which one row still in force and one row that may go are both past the period
+  (`tests/integration/age-purge-live-rows.integration.test.ts`).

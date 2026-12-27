@@ -14806,3 +14806,6 @@ msgstr "Artikel terbit setelah hal ini diperbaiki."
 
 msgid "Last checked:"
 msgstr "Terakhir diperiksa:"
+
+msgid "A legal hold applies to this list, so the entry cannot be removed. Release the hold first."
+msgstr "Penahanan hukum berlaku untuk daftar ini, jadi entri tidak dapat dihapus. Lepaskan penahanannya dulu."

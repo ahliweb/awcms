@@ -295,7 +295,13 @@ export const seoDistributionModule = defineModule({
       batchLimit: 5000,
       backupRestoreNotes:
         "No special backup/restore implications: derived, purgeable, privacy-minimized telemetry. A restore that omits this table loses only historical 404 aggregates (regenerated from live traffic), never any source-of-truth data.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        stateColumns: ["resolved_at"],
+        reason:
+          "An observation of missing pages. The cursor is the last time the page was asked for, so a page people still ask for stays."
+      }
     }
   ]
 });

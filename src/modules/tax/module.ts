@@ -192,7 +192,12 @@ export const taxModule = defineModule({
       batchLimit: 500,
       backupRestoreNotes:
         "A restore that omits this table loses the tenant's tax ledger and every reversal's evidence. Back it up with the database, and verify with GET /api/v1/tax/reports/reconciliation (integrity block) after a restore.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        reason:
+          "A frozen calculation of a document. The archive runs first and the period is the legal one."
+      }
     }
   ],
   subjectData: [
