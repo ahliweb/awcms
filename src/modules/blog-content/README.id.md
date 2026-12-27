@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:c00ecdf01dc57140b7f0429df8380229db7aa7e7a93afa35ebee80a48fa590d6 -->
+<!-- i18n-source-hash: sha256:bc60c9e1a05cb00892b67d4c8e8d0b9664e3c1d869343f6d3f917591d4b3ae0f -->
 
 # Blog Content
 
@@ -459,6 +459,8 @@ Semantik `PATCH` sendiri (snapshot keadaan pasca-edit) tidak berubah. **Keputusa
 ### Restore — append-only, tidak pernah menimpa
 
 `POST .../revisions/{revisionId}/restore`: (1) ambil konten revisi target, (2) tulis kembali ke baris post yang hidup lewat `updateBlogPost` biasa, (3) `createBlogRevision` lagi untuk mencatat state hasil restore itu sendiri (`changeNote: "Restored from revision {n}."`). Langkah 3 berarti restore **menambah** baris baru di `awcms_blog_revisions`, tidak pernah `UPDATE`/`DELETE` baris manapun yang sudah ada — riwayat lengkap termasuk revisi-revisi "di antara" tetap utuh dan bisa dibaca lagi nanti.
+
+Revisi yang dibuat sebelum isi Portable Text (ADR-0100) punya isi kosong dan teksnya ada di `contentJson.blocks`, yang dikonversi rute ini dengan `convertLegacyBody`. Bila hasilnya tidak akan diterima saat disimpan, ada blok bertipe tak dikenal, atau ada blok rusak, rute menjawab `422 REVISION_BODY_NOT_RESTORABLE` dengan jalur kesalahannya dan tidak mengubah apa pun (#2219).
 
 Permission `blog_content.revisions.restore` **eksplisit wajib** — tidak ada ownership override seperti `PATCH /api/v1/blog/posts/{id}` (author pemilik post tidak otomatis boleh restore revisinya sendiri tanpa permission itu; lihat §ABAC di §Admin API — Blog Posts untuk kontras pola). `Idempotency-Key` wajib (scope `blog_revision_restore`) — replay key yang sama mengembalikan response tersimpan tanpa menambah revisi kedua.
 

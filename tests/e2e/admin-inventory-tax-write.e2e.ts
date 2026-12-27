@@ -14,6 +14,8 @@
  */
 import { test, expect } from "@playwright/test";
 
+import { actAndAwaitReload } from "./support/e2e-reload";
+
 const seeded = Boolean(
   process.env.E2E_TENANT_ID &&
   process.env.E2E_LOGIN_IDENTIFIER &&
@@ -133,16 +135,17 @@ test.describe("inventory and tax screens (owner, writes)", () => {
     await page.locator("#threshold-item-type").fill("product");
     await page.locator("#threshold-item-ref").fill(itemKept);
     await page.locator("#threshold-value").fill("10");
-    // The client reloads the page on success; wait for the response, then let the
-    // reload settle before navigating away, or the goto aborts the reload.
     const saved = page.waitForResponse(
       (response) =>
         response.url().includes("/api/v1/inventory/balances/threshold") &&
         response.request().method() === "PUT"
     );
-    await page.locator("#threshold-submit").click();
-    expect((await saved).status()).toBe(200);
-    await page.waitForLoadState("load");
+    // The client reloads the page on success: return only once it has, or the
+    // next goto races the reload (#2265).
+    await actAndAwaitReload(page, async () => {
+      await page.locator("#threshold-submit").click();
+      expect((await saved).status()).toBe(200);
+    });
 
     await page.goto(
       `/admin/inventory?view=balances&lowStockOnly=1&itemRef=${encodeURIComponent(itemKept)}`
