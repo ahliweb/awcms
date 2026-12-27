@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 444   |
-| `awcms_*` tables                    | 302   |
-| Tables with `FORCE` RLS             | 280   |
+| Migrations                          | 445   |
+| `awcms_*` tables                    | 303   |
+| Tables with `FORCE` RLS             | 281   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1417  |
-| Route files                         | 753   |
+| Test files                          | 1418  |
+| Route files                         | 754   |
 | ADR                                 | 400   |
 
 ### Modules
@@ -509,6 +509,7 @@
 | 442 | `sql/1024_awcms_crm_follow_up_task_create_permission.sql`              |
 | 443 | `sql/1025_awcms_website_engagement_system_withdrawal.sql`              |
 | 444 | `sql/1040_awcms_tenant_domains_verified_hostname_unique.sql`           |
+| 445 | `sql/1060_awcms_whatsapp_meta_template_identities.sql`                 |
 
 ### Tables & Row-Level Security
 
@@ -802,6 +803,7 @@
 | `awcms_whatsapp_delivery_attempts`             | `sql/178_awcms_whatsapp_delivery_schema.sql`               | yes | yes   |
 | `awcms_whatsapp_messages`                      | `sql/178_awcms_whatsapp_delivery_schema.sql`               | yes | yes   |
 | `awcms_whatsapp_meta_sender_signals`           | `sql/365_awcms_whatsapp_meta_sender_binding.sql`           | yes | yes   |
+| `awcms_whatsapp_meta_template_identities`      | `sql/1060_awcms_whatsapp_meta_template_identities.sql`     | yes | yes   |
 | `awcms_whatsapp_meta_templates`                | `sql/365_awcms_whatsapp_meta_sender_binding.sql`           | yes | yes   |
 | `awcms_whatsapp_sender_policies`               | `sql/322_awcms_whatsapp_sender_routing.sql`                | yes | yes   |
 | `awcms_whatsapp_service_windows`               | `sql/365_awcms_whatsapp_meta_sender_binding.sql`           | yes | yes   |
@@ -823,14 +825,14 @@
 | ------------- | ---------- |
 | `(root)`      | 975        |
 | `e2e`         | 47         |
-| `integration` | 393        |
+| `integration` | 394        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 610   |
+| `/api/v1/**`    | 611   |
 | `/admin/**`     | 111   |
 | publik / anonim | 32    |
 

@@ -1,6 +1,6 @@
 /**
  * Reads what the Meta enablement preflight needs, for ONE tenant, in a
- * tenant-scoped transaction (Issue #1298 L5). READ-ONLY: three SELECTs, no
+ * tenant-scoped transaction (Issue #1298 L5). READ-ONLY: SELECTs only, no
  * write, no provider call. It runs as `awcms_worker` (the role of the
  * dispatcher whose verdict it predicts), which already holds every column read
  * here, and never decrypts a credential.
@@ -14,6 +14,7 @@ import {
   evaluateMetaEnablement,
   type MetaPreflightApproval,
   type MetaPreflightGroup,
+  type MetaPreflightIdentity,
   type MetaPreflightNumber,
   type MetaPreflightReport
 } from "../domain/meta-enablement-preflight";
@@ -158,11 +159,20 @@ export async function runMetaEnablementPreflight(
         : []
     );
 
+  const identities = (await tx`
+    SELECT waba_external_id AS "wabaId", template_key AS "templateKey",
+           template_name AS name, language
+    FROM awcms_whatsapp_meta_template_identities
+    WHERE tenant_id = ${tenantId}
+      AND template_key = ANY(string_to_array(${groups.map((group) => group.templateKey).join(",")}, ','))
+  `) as MetaPreflightIdentity[];
+
   return {
     ...evaluateMetaEnablement({
       numbers,
       groups,
       approvals,
+      identities,
       lookupTemplate: getWhatsappTemplate
     }),
     approvalsTruncated: approvalRows.length > META_PREFLIGHT_APPROVAL_LIMIT

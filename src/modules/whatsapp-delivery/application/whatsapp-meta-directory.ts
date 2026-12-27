@@ -26,12 +26,17 @@ import {
   type MetaDeliveryStatus,
   type MetaMessagingLimitTier,
   type MetaRestrictionReason,
-  type MetaSendDecision,
+  type MetaSendRefusal,
   type MetaTemplateCategory,
   type MetaTemplateStatus,
   type MetaWebhookAction,
   META_DELIVERY_STATUS_RANK
 } from "../domain/meta-cloud-policy";
+import {
+  metaTemplateIdentity,
+  type MetaTemplateIdentity,
+  type WhatsappTemplateDefinition
+} from "../domain/whatsapp-templates";
 import { OUTCOME_UNKNOWN_FAILURE_CODE } from "../domain/whatsapp-provider-contract";
 import {
   WHATSAPP_EVENT_VERSION,
@@ -119,10 +124,40 @@ export async function readMetaRestriction(
 }
 
 /**
+ * The name this template has at Meta on ONE WABA (Issue #2254): what an operator
+ * set there, else what its module declares. `undefined`: none.
+ */
+export async function resolveMetaTemplateIdentity(
+  tx: Bun.SQL,
+  input: {
+    tenantId: string;
+    wabaId: string;
+    purpose: WhatsappPurpose;
+    template: WhatsappTemplateDefinition;
+  }
+): Promise<MetaTemplateIdentity | undefined> {
+  const rows = (await tx`
+    SELECT template_name AS name, language
+    FROM awcms_whatsapp_meta_template_identities
+    WHERE tenant_id = ${input.tenantId}
+      AND waba_external_id = ${input.wabaId}
+      AND template_key = ${input.template.key}
+  `) as MetaTemplateIdentity[];
+
+  return metaTemplateIdentity(input.template, input.purpose, rows[0]);
+}
+
+/** `identity`: the name that was found approved, and so the only one to send. */
+export type MetaMessageDecision =
+  | { ok: true; mode: "template"; identity: MetaTemplateIdentity }
+  | { ok: true; mode: "session" }
+  | { ok: false; reason: MetaSendRefusal };
+
+/**
  * The whole Meta send rule for one message through one Meta sender: the
- * template's approval on THAT sender's WABA, or (for a registration without a
- * provider template) the window opened by this recipient writing to THAT
- * number. Read inside the caller's transaction.
+ * template's approval on THAT sender's WABA, or (for a template without a name
+ * at Meta) the window opened by this recipient writing to THAT number. Read
+ * inside the caller's transaction.
  */
 export async function decideMetaSendForMessage(
   tx: Bun.SQL,
@@ -131,27 +166,31 @@ export async function decideMetaSendForMessage(
     senderAccountId: string;
     wabaId: string;
     purpose: WhatsappPurpose;
-    providerTemplate: { name: string; language: string } | undefined;
+    template: WhatsappTemplateDefinition;
     hashes: RecipientHashes;
     now: Date;
   }
-): Promise<MetaSendDecision> {
-  if (input.providerTemplate) {
-    return decideMetaSend({
+): Promise<MetaMessageDecision> {
+  const identity = await resolveMetaTemplateIdentity(tx, input);
+
+  if (identity) {
+    const decision = decideMetaSend({
       purpose: input.purpose,
       hasProviderTemplate: true,
       approval: await readMetaTemplateApproval(
         tx,
         input.tenantId,
         input.wabaId,
-        input.providerTemplate.name,
-        input.providerTemplate.language
+        identity.name,
+        identity.language
       ),
       windowOpen: false
     });
+
+    return decision.ok ? { ok: true, mode: "template", identity } : decision;
   }
 
-  return decideMetaSend({
+  const decision = decideMetaSend({
     purpose: input.purpose,
     hasProviderTemplate: false,
     approval: null,
@@ -167,6 +206,8 @@ export async function decideMetaSendForMessage(
         input.now
       )
   });
+
+  return decision.ok ? { ok: true, mode: "session" } : decision;
 }
 
 // ---------------------------------------------------------------------------

@@ -258,6 +258,9 @@ export type MetaTemplateRecordInput = {
   evidenceRef: string | null;
 };
 
+/** `<module>.<name>`, as `sql/1060` checks it. */
+const TEMPLATE_KEY = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/;
+const TEMPLATE_KEY_MAX_LENGTH = 200;
 const META_TEMPLATE_NAME = /^[a-z0-9_]{1,512}$/;
 const META_LANGUAGE = /^[A-Za-z]{2,3}([_-][A-Za-z0-9]{2,8}){0,2}$/;
 // eslint-disable-next-line no-control-regex
@@ -338,6 +341,86 @@ export function validateMetaTemplateRecord(
           category: category as MetaTemplateCategory,
           status: status as MetaTemplateStatus,
           evidenceRef: evidence === null ? null : (evidence as string).trim()
+        }
+      };
+}
+
+export type MetaTemplateIdentityTarget = {
+  containerAccountId: string;
+  templateKey: string;
+};
+
+function identityTargetErrors(record: Record<string, unknown>): string[] {
+  const { containerAccountId, templateKey } = record;
+
+  return [
+    ...(isWhatsappRecordUuid(containerAccountId)
+      ? []
+      : ["containerAccountId must be the uuid of a WABA account."]),
+    ...(typeof templateKey === "string" &&
+    templateKey.length <= TEMPLATE_KEY_MAX_LENGTH &&
+    TEMPLATE_KEY.test(templateKey)
+      ? []
+      : ["templateKey must be the key of a registered WhatsApp template."])
+  ];
+}
+
+const identityTarget = (
+  record: Record<string, unknown>
+): MetaTemplateIdentityTarget => ({
+  containerAccountId: (record.containerAccountId as string).toLowerCase(),
+  templateKey: record.templateKey as string
+});
+
+/** Issue #2254. Which template on which WABA. */
+export function validateMetaTemplateIdentityTarget(
+  raw: unknown
+): ValidationResult<MetaTemplateIdentityTarget> {
+  const shape = checkShape(raw, ["containerAccountId", "templateKey"]);
+  const errors =
+    "errors" in shape ? shape.errors : identityTargetErrors(shape.record);
+
+  return "errors" in shape || errors.length > 0
+    ? { valid: false, errors }
+    : { valid: true, value: identityTarget(shape.record) };
+}
+
+/** Issue #2254. The name and language a template has at Meta on one WABA. */
+export function validateMetaTemplateIdentity(
+  raw: unknown
+): ValidationResult<
+  MetaTemplateIdentityTarget & { name: string; language: string }
+> {
+  const shape = checkShape(raw, [
+    "containerAccountId",
+    "templateKey",
+    "name",
+    "language"
+  ]);
+
+  if ("errors" in shape) {
+    return { valid: false, errors: shape.errors };
+  }
+
+  const { name, language } = shape.record;
+  const errors = identityTargetErrors(shape.record);
+
+  if (typeof name !== "string" || !META_TEMPLATE_NAME.test(name)) {
+    errors.push("name must be a Meta template name (lower-case, digits, _).");
+  }
+
+  if (typeof language !== "string" || !META_LANGUAGE.test(language)) {
+    errors.push("language must be a Meta language code (e.g. id, en_US).");
+  }
+
+  return errors.length > 0
+    ? { valid: false, errors }
+    : {
+        valid: true,
+        value: {
+          ...identityTarget(shape.record),
+          name: name as string,
+          language: language as string
         }
       };
 }

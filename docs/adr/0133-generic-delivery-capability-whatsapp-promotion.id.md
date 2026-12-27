@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0133-generic-delivery-capability-whatsapp-promotion.md)
 
-<!-- i18n-source-hash: sha256:5a24bb0ee2eed6625dae3383f3be7c70ab6bc6e958f1f48d82b148038ef9aff9 -->
+<!-- i18n-source-hash: sha256:62c057ac3b080af5ed33f5ccde06684ca1e0162003ef0320ef0ac3d3d12c3830 -->
 
 # ADR-0133 — Pengiriman WhatsApp dipromosikan menjadi kapabilitas upstream generik (`whatsapp_delivery`); Telegram dan orkestrasi ditunda
 
@@ -294,3 +294,17 @@ Adendum ini memperluas bagian 4 dan 5 dan menjawab pertanyaan 4 pada bagian 10 u
 Belum terbukti: permintaan ke akun Meta yang nyata. Bentuknya berasal dari dokumentasi Meta.
 
 Ditolak: field pada template yang menyebut kodenya (variabel rahasia sudah menyebutnya); menolak template semacam itu saat start-up (deployment dengan provider lain akan ikut berhenti).
+
+## Adendum 2026-12-27: nama template di Meta ditetapkan per WABA (Issue #2254)
+
+Adendum ini memperluas bagian 4 dan 5. Keputusan pemilik, dialog baku, 27 Desember 2026: arahnya seperti pada adendum sebelum ini, dan untuk tempat orang menetapkan namanya: "API saja dulu (Disarankan)".
+
+1. **Operator boleh memberi template nama dan bahasa lain pada satu WABA** (`awcms_whatsapp_meta_template_identities`, `sql/1060`). Modul menyatakan satu nama untuk semua tenant, tetapi Meta menyetujui per WABA dan setiap bisnis memilih namanya sendiri. Tanpa baris, nama yang dinyatakan modul berlaku.
+2. **Nama tidak menyetujui apa pun.** Ia perlu baris persetujuannya sendiri pada WABA yang sama dengan kategori pesannya, diperiksa saat enqueue dan sekali lagi sebelum dikirim. Bila tidak ada, pesannya ditolak. Nama yang dinyatakan modul tidak dicoba sebagai gantinya, karena pesan akan keluar dengan teks yang sudah diganti operator.
+3. **Satu fungsi menjawab untuk enqueue, dispatcher, dan preflight**, dan dispatcher mengirim nama yang persetujuannya baru saja ia baca. Baris antrean tidak menyimpan salinan, jadi nama yang diperbaiki menolong pesan yang menunggu.
+4. **Pagar yang sama dengan persetujuan:** `whatsapp_delivery.meta_templates.configure`, penugasan `operator` pada akun WABA, `Idempotency-Key`, audit `warning`. `awcms_worker` hanya boleh membaca.
+5. **Tidak untuk setiap template.** Yang membawa berkas atau teks multi-baris, atau template kode tanpa tepat satu variabel rahasia, tidak mendapat nama. Nomor Meta milik deployment tetap memakai nama yang dinyatakan modul: ia punya satu WABA untuk semua tenant dan tidak ada akun tempat menempelkan nama.
+
+Batas: satu bahasa per template dan WABA. Tidak ada layar, sama seperti persetujuan.
+
+Ditolak: nama per tenant (dua WABA milik satu tenant bisa berbeda); salinan pada baris antrean; kembali ke nama yang dinyatakan modul bila nama yang ditetapkan tidak disetujui.

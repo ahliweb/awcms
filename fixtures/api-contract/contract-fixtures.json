@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "8971cb6a9349b50b1012c0bc34cacb599d678a837f69444fa67bca33ef435e20",
-  "contentSha256": "17f1ef1150f3ab3cc5d9ff07b3a9b04640fc2c6076b82df8aba1da44808f64b9",
+  "contractSha256": "6e245bd88c122538a33ae7562deb6fcc1c2a1f57ba075a16e4dac87e484e8f3b",
+  "contentSha256": "d2f8574968f0916c72a9d944000a212b5367912e102c0af9970802b85307303f",
   "summary": {
-    "operations": 792,
-    "fixtures": 1970,
+    "operations": 795,
+    "fixtures": 1979,
     "declared": 83,
-    "generated": 1887,
+    "generated": 1896,
     "skipped": 8
   },
   "sharedResponses": {
@@ -46678,6 +46678,194 @@
         }
       },
       "operationId": "clearWhatsappMetaRestriction"
+    },
+    "GET /api/v1/whatsapp/meta-template-identities": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "items": [
+                {
+                  "containerAccountId": "00000000-0000-4000-8000-000000000000",
+                  "templateKey": "example",
+                  "name": "example",
+                  "language": "example",
+                  "approval": {
+                    "providerStatus": "APPROVED",
+                    "category": "MARKETING"
+                  },
+                  "sendable": true,
+                  "updatedAt": "2026-01-01T00:00:00Z"
+                }
+              ],
+              "itemsTruncated": true
+            },
+            "meta": {}
+          }
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        }
+      },
+      "operationId": "listWhatsappMetaTemplateIdentities"
+    },
+    "PUT /api/v1/whatsapp/meta-template-identities": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "containerAccountId": "00000000-0000-4000-8000-000000000000",
+              "templateKey": "example",
+              "name": "example",
+              "language": "example",
+              "approval": {
+                "providerStatus": "APPROVED",
+                "category": "MARKETING"
+              },
+              "sendable": true,
+              "updatedAt": "2026-01-01T00:00:00Z"
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "413": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "422": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "setWhatsappMetaTemplateIdentity",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "containerAccountId": "00000000-0000-4000-8000-000000000000",
+          "templateKey": "booking.reminder",
+          "name": "example",
+          "language": "USD"
+        }
+      }
+    },
+    "DELETE /api/v1/whatsapp/meta-template-identities": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "containerAccountId": "00000000-0000-4000-8000-000000000000",
+              "templateKey": "example",
+              "removed": true
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "422": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "removeWhatsappMetaTemplateIdentity"
     },
     "GET /api/v1/whatsapp/meta-templates": {
       "responses": {

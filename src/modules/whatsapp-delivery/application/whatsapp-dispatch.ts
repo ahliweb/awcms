@@ -2063,10 +2063,11 @@ export async function dispatchWhatsappQueue(
       //     free-text row must still be inside the recipient's 24-hour window
       //     with THIS number. Terminal, never free text instead of a template,
       //     never another number.
-      const identity = metaTemplateIdentity(
-        template,
-        entry.purpose as "transactional" | "security" | "marketing"
-      );
+      //     The deployment's own sender has no WABA of a tenant, so it keeps
+      //     the declared name (Issue #2254).
+      const purpose = entry.purpose as
+        "transactional" | "security" | "marketing";
+      let identity = metaTemplateIdentity(template, purpose);
       let serviceWindowOpen = false;
 
       if (metaWabaId !== null && lane.senderAccountId !== null) {
@@ -2079,9 +2080,8 @@ export async function dispatchWhatsappQueue(
               tenantId,
               senderAccountId,
               wabaId: metaWabaId,
-              purpose: entry.purpose as
-                "transactional" | "security" | "marketing",
-              providerTemplate: identity,
+              purpose,
+              template,
               hashes,
               now: clock()
             }),
@@ -2108,6 +2108,7 @@ export async function dispatchWhatsappQueue(
           return null;
         }
 
+        identity = meta.mode === "template" ? meta.identity : undefined;
         serviceWindowOpen = meta.mode === "session";
       }
 
