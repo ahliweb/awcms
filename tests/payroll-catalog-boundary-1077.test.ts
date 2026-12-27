@@ -13,6 +13,7 @@ import { describe, expect, test } from "bun:test";
 import {
   PAYROLL_INDIRECT_READ_PATTERN,
   PAYROLL_OWNED_NON_PAYROLL_TABLES,
+  PAYROLL_REQUIRED_FOREIGN_KEYS,
   PAYROLL_REQUIRED_TABLE_FINGERPRINTS,
   PAYROLL_REQUIRED_TRIGGERS,
   PAYROLL_REQUIRED_TABLES
@@ -186,7 +187,11 @@ describe("M1 - a payroll table renamed out of the family", () => {
       "awcms_hr_commission_transitions",
       "awcms_hr_payroll_settings",
       "awcms_hr_compensation",
-      "awcms_hr_payroll_periods"
+      "awcms_hr_payroll_periods",
+      "awcms_hr_payroll_deduction_types",
+      "awcms_hr_payroll_runs",
+      "awcms_hr_payroll_run_lines",
+      "awcms_hr_payroll_run_events"
     ]);
   });
 
@@ -1173,7 +1178,7 @@ describe("re-verification audit of #1077", () => {
   test("catalog: the transition log must still reference the ledger (HIGH-1)", () => {
     // The pinned fingerprints (Issue #1436) miss every other foreign key too.
     expect(codes(snapshot({ foreignKeys: [] }))).toEqual([
-      "payroll-fk-missing",
+      ...PAYROLL_REQUIRED_FOREIGN_KEYS.map(() => "payroll-fk-missing"),
       ...REQUIRED.map(() => "payroll-fingerprint-drift")
     ]);
   });

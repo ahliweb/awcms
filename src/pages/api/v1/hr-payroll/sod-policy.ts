@@ -9,6 +9,7 @@ import {
   getSodPolicy,
   setSodPolicy
 } from "../../../../modules/hr-payroll/application/hr-payroll-sod-policy-store";
+import { refuseScopeConfinedCaller } from "../../../../modules/hr-payroll/application/hr-payroll-tenant-wide-caller";
 import { HR_PAYROLL_GUARDS } from "../../../../modules/hr-payroll/domain/hr-payroll-permissions";
 import {
   validateSodPolicy,
@@ -25,7 +26,17 @@ export const GET = defineTenantRoute<Record<string, never>>({
   machineWrite: "refuse",
   prepare: () => ({}),
   authorize: HR_PAYROLL_GUARDS.sodPolicy.read,
-  handler: async ({ tx, tenantId }) => ok(await getSodPolicy(tx, tenantId))
+  handler: async ({ tx, tenantId, auth, tokenHash, now }) => {
+    const refused = await refuseScopeConfinedCaller(
+      tx,
+      { tenantId, tenantUserId: auth.context.tenantUserId, tokenHash, now },
+      HR_PAYROLL_GUARDS.sodPolicy.read
+    );
+
+    if (refused) return refused;
+
+    return ok(await getSodPolicy(tx, tenantId));
+  }
 });
 
 /**
@@ -55,6 +66,14 @@ export const PUT = defineTenantRoute<{
   },
   authorize: HR_PAYROLL_GUARDS.sodPolicy.configure,
   handler: async ({ tx, tenantId, auth, prepared, locals, tokenHash, now }) => {
+    const refused = await refuseScopeConfinedCaller(
+      tx,
+      { tenantId, tenantUserId: auth.context.tenantUserId, tokenHash, now },
+      HR_PAYROLL_GUARDS.sodPolicy.configure
+    );
+
+    if (refused) return refused;
+
     return runIdempotent(
       tx,
       tenantId,

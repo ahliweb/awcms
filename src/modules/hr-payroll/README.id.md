@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:422c9ed8747c00d513a4543ddef5758215b82578f37e2f82f0327754faf65d78 -->
+<!-- i18n-source-hash: sha256:d141821d28666d5b3bfb60265a716333c64733cd0afbe4f64257d32ded476fd4 -->
 
 # `hr_payroll`
 
@@ -19,28 +19,36 @@ yang berjalan di belakang saklar; sebuah uji menjaganya tetap begitu.
 
 ## Yang ada di sini
 
-| Tabel                       | Isi                                                           |
-| --------------------------- | ------------------------------------------------------------- |
-| `awcms_hr_payroll_settings` | mode pemisahan tugas tenant (`strict` atau `relaxed`)         |
-| `awcms_hr_compensation`     | versi gaji sebuah kepegawaian, masing-masing bertanggal mulai |
-| `awcms_hr_payroll_periods`  | kalender payroll tenant                                       |
+| Tabel                              | Isi                                                                        |
+| ---------------------------------- | -------------------------------------------------------------------------- |
+| `awcms_hr_payroll_settings`        | mode pemisahan tugas tenant (`strict` atau `relaxed`)                      |
+| `awcms_hr_compensation`            | versi gaji sebuah kepegawaian, masing-masing bertanggal mulai              |
+| `awcms_hr_payroll_periods`         | kalender payroll tenant                                                    |
+| `awcms_hr_payroll_deduction_types` | jenis potongan, masing-masing dengan dasar hukum yang ditulis tenant       |
+| `awcms_hr_payroll_runs`            | header sebuah run payroll: status, total, dan siapa melakukan langkah mana |
+| `awcms_hr_payroll_run_lines`       | yang dibayarkan atau dipotong untuk tiap pegawai dalam sebuah run          |
+| `awcms_hr_payroll_run_events`      | setiap langkah run, ditulis trigger, tanpa jumlah                          |
 
-| Route (di bawah `/api/v1/hr-payroll`)        | Izin                                                  |
-| -------------------------------------------- | ----------------------------------------------------- |
-| `GET`, `POST /compensation`                  | `compensation.read`, `compensation.create`            |
-| `GET /compensation/{id}`                     | `compensation.read` (satu-satunya yang memuat jumlah) |
-| `POST /compensation/{id}/approve`, `/reject` | `compensation.approve`                                |
-| `GET`, `POST /periods`                       | `periods.read`, `periods.create`                      |
-| `POST /periods/{id}/void`                    | `periods.create`                                      |
-| `GET`, `PUT /sod-policy`                     | `sod_policy.read`, `sod_policy.configure`             |
+| Route (di bawah `/api/v1/hr-payroll`)           | Izin                                                |
+| ----------------------------------------------- | --------------------------------------------------- |
+| `GET`, `POST /compensation`                     | `compensation.read`, `compensation.create`          |
+| `GET /compensation/{id}`                        | `compensation.read` (dengan jumlah yang disepakati) |
+| `POST /compensation/{id}/approve`, `/reject`    | `compensation.approve`                              |
+| `GET`, `POST /periods`                          | `periods.read`, `periods.create`                    |
+| `POST /periods/{id}/void`                       | `periods.create`                                    |
+| `GET`, `PUT /sod-policy`                        | `sod_policy.read`, `sod_policy.configure`           |
+| `GET`, `POST /deduction-types`                  | `deduction_types.read`, `deduction_types.create`    |
+| `POST /deduction-types/{id}/publish`, `/retire` | `deduction_types.publish`                           |
+| `GET /runs`, `/runs/{id}`                       | `runs.read` (total, tanpa orang)                    |
+| `GET /runs/{id}/lines`                          | `run_lines.read` (gaji tiap pegawai)                |
 
-**Belum ada:** run dan barisnya (pull request berikutnya untuk #957), perhitungan (#958),
-rekening pembayaran (#959), persetujuan dan pembayaran run (#960), slip gaji (#961), dan
-layar admin apa pun. Modul ini tidak memuat tarif pajak maupun aturan negara mana pun.
+**Belum ada:** route apa pun yang menulis run. Perhitungan adalah #958, rekening pembayaran
+#959, persetujuan dan pembayaran run #960, slip gaji #961. Pembalikan run yang sudah dibayar
+adalah pull request terakhir #957. Belum ada layar admin. Modul ini tidak memuat tarif pajak maupun aturan negara mana pun.
 
 ## Aturan yang membuatnya aman
 
-Database memegang aturan ini di trigger dan constraint (`sql/1151`); handler hanya
+Database memegang aturan ini di trigger dan constraint (`sql/1151`, `sql/1153`); handler hanya
 mengubah penolakan menjadi status yang tepat.
 
 - **Database yang mencatat siapa pelakunya.** Cap yang dikirim klien ditolak. Trigger
@@ -54,6 +62,19 @@ mengubah penolakan menjadi status yang tepat.
 - **Periode terkunci sudah tertutup.** Versi yang mulai pada atau sebelum hari terakhir
   periode terkunci mana pun ditolak. Kedua penulis mengambil kunci yang sama per tenant,
   jadi keduanya tidak dapat saling mendahului.
+- **Run diperiksa database, bukan pemanggilnya.** Penyetujunya tidak menghitungnya, tidak
+  menulis atau menghapus barisnya, dan tidak membayarnya, di kedua mode. `strict` juga memisahkan
+  perhitungan, finalisasi, dan pembayaran. Tidak ada yang menjalankan run yang membayar
+  dirinya, kecuali untuk membatalkannya.
+- **Persetujuan berlaku untuk satu perhitungan.** Ia menyebut revisi yang dibaca. Bila sebuah
+  baris atau total berubah sejak itu, persetujuan, finalisasi, dan pembayaran ditolak.
+- **Sejak disetujui, barisnya beku.** Sebelumnya baris dihapus lalu ditulis lagi,
+  tidak pernah disunting, dan baris yang dihapus tetap tercatat beserta penghapusnya.
+- **Potongan butuh dasar hukum.** Ia menyebut jenis yang disusun satu orang dan diterbitkan
+  orang lain. Produk tidak membawa jenis apa pun.
+- **Hanya pemegang izin seluruh tenant.** Pemanggil yang dibatasi ke satu kantor atau lingkup
+  bisnis lain ditolak pada setiap route, termasuk yang menulis, dan ekspor data subjek menahan
+  gaji darinya.
 - **Tanpa sesi dukungan, tanpa mesin.** Sesi dukungan dari partner atau platform ditolak
   pada setiap izin payroll, peran apa pun yang dipegangnya; kredensial mesin juga ditolak
   pada setiap route.
@@ -70,8 +91,9 @@ mengubah penolakan menjadi status yang tepat.
 - **Satu kalender per tenant.** Tenant yang punya staf mingguan sekaligus bulanan belum
   didukung: satu kunci bulan dipakai sekali dan periode tidak pernah tumpang tindih.
 - **Periode tidak dapat disunting atau dihapus.** Batalkan yang salah ketik selama masih
-  terbuka, lalu tambahkan lagi. Periode terkunci tidak dapat dibatalkan.
+  terbuka, lalu tambahkan lagi. Periode yang terkunci, atau yang dirujuk sebuah run, tidak
+  dapat dibatalkan.
 - **Penyetuju gaji juga butuh `compensation.read`.** Dengan `compensation.approve` saja ia
   memutuskan tanpa melihat jumlahnya.
-- Mode ini belum mengikat apa pun, karena belum ada run yang diperiksa. Izin yang saling
-  bertentangan sudah ditolak saat peran diberikan.
+- **Pada mode `strict`, orang yang memegang dua tugas ditolak pada langkah kedua**, bukan saat
+  peran diberikan. Pasangan yang dilarang di kedua mode juga ditolak saat peran diberikan.
