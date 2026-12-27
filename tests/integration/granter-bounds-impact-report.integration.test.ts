@@ -25,6 +25,10 @@ import {
 } from "./harness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import {
+  createDummyBusinessScopeHierarchyResolver,
+  type DummyScopeNode
+} from "../fixtures/example-domain-modules/modules/example-crm/business-scope-hierarchy-adapter";
+import {
   buildGranterBoundsImpactReport,
   formatReport
 } from "../../src/modules/identity-access/application/granter-bounds-impact-report";
@@ -45,6 +49,19 @@ const ROLE_PLATFORM = id(15); // one platform-scoped permission
 const NOGRANT = id(3); // a creator with no grant left
 const GROUP_USER = id(4); // gets {K1, K2, K3} only through a group
 const GROUP = id(21);
+const PARENT = id(31); // office PARENT -> CHILD
+const CHILD = id(32);
+
+const HIERARCHY: DummyScopeNode[] = [
+  { tenantId: TENANT, scopeType: "office", scopeId: PARENT, parent: null },
+  {
+    tenantId: TENANT,
+    scopeType: "office",
+    scopeId: CHILD,
+    parent: { scopeType: "office", scopeId: PARENT }
+  }
+];
+const hierarchyPort = createDummyBusinessScopeHierarchyResolver(HIERARCHY);
 
 async function seedUser(userId: string, label: string): Promise<void> {
   const admin = getAdminSql();
@@ -240,10 +257,34 @@ function report(
         new Date(),
         30,
         mode,
-        maxExamined
+        maxExamined,
+        hierarchyPort
       ),
     { workClass: "maintenance" }
   );
+}
+
+async function seedScopeAssignment(
+  granter: string,
+  roleId: string | null,
+  options: { status?: string; ended?: boolean } = {}
+): Promise<string> {
+  const revoked = options.status === "revoked";
+  const rows = (await getAdminSql()`
+    INSERT INTO awcms_business_scope_assignments
+      (tenant_id, tenant_user_id, role_id, scope_type, scope_id,
+       effective_from, effective_to, granted_by_tenant_user_id, status,
+       revoked_at, revoked_by_tenant_user_id, revoke_reason)
+    VALUES (${TENANT}, ${NOGRANT}, ${roleId}, 'office', ${CHILD},
+            now() - interval '9 days',
+            ${options.ended ? new Date(Date.now() - 86_400_000) : null},
+            ${granter}, ${options.status ?? "active"},
+            ${revoked ? new Date() : null}, ${revoked ? granter : null},
+            ${revoked ? "ended" : null})
+    RETURNING id
+  `) as { id: string }[];
+
+  return rows[0]!.id;
 }
 
 async function rowCounts(): Promise<string> {
@@ -379,6 +420,63 @@ suite("the granter-bounds impact report (ADR-0191 step 4)", () => {
     const result = await report(TENANT);
 
     expect(result.recent.earliestWouldRefuseAt).not.toBeNull();
+  });
+
+  test("active scope assignments over their granter's holdings are listed and do not change the verdict", async () => {
+    const over = await seedScopeAssignment(HOLDER, ROLE_BIG);
+
+    await seedScopeAssignment(HOLDER, ROLE_SMALL);
+    await seedScopeAssignment(OWNER, ROLE_BIG);
+    await seedScopeAssignment(HOLDER, null);
+    await seedScopeAssignment(HOLDER, ROLE_BIG, { status: "revoked" });
+    await seedScopeAssignment(HOLDER, ROLE_BIG, { ended: true });
+
+    const before = await rowCounts();
+    const result = await report(TENANT);
+
+    expect(result.activeScopeAssignments).toEqual({
+      withRole: 3,
+      overBound: 1,
+      notExamined: 0,
+      items: [
+        {
+          id: over.slice(0, 8),
+          granter: HOLDER.slice(0, 8),
+          scopeType: "office",
+          keysOverBound: 1
+        }
+      ]
+    });
+    expect(result.verdict).toEqual({ ready: true, reasons: [] });
+    expect(JSON.stringify(result)).not.toContain(CHILD);
+    expect(await rowCounts()).toBe(before);
+
+    // The cap leaves the rest unexamined, and that does not block either.
+    const capped = await report(TENANT, "report", 1);
+
+    expect(capped.activeScopeAssignments).toMatchObject({
+      withRole: 3,
+      notExamined: 2
+    });
+    expect(capped.verdict.ready).toBe(true);
+  });
+
+  test("a scope assignment is judged at its scope: a scoped grant of the granter at an ancestor counts", async () => {
+    await seedScopeAssignment(HOLDER, ROLE_BIG);
+    await getAdminSql()`
+      INSERT INTO awcms_access_policies
+        (tenant_id, subject_type, tenant_user_id, role_id, scope_type, scope_id)
+      VALUES (${TENANT}, 'tenant_user', ${HOLDER}, ${ROLE_BIG}, 'office', ${PARENT})
+    `;
+
+    expect((await report(TENANT)).activeScopeAssignments).toMatchObject({
+      withRole: 1,
+      overBound: 0
+    });
+
+    // The same scoped grant does not cover a tenant-wide artifact.
+    await seedInvitation(HOLDER, ROLE_BIG, "scoped@example.test");
+    expect((await report(TENANT)).pendingInvitations.overBound).toBe(1);
   });
 
   test("a clean tenant is ready, and another tenant's rows never leak in", async () => {

@@ -1,5 +1,6 @@
 import { MAX_REASON_LENGTH } from "./reason-bounds";
 import { parseRealInstant } from "../../_shared/calendar-date";
+import { sameUuid } from "../../_shared/uuid-text";
 /**
  * Delegation/substitute-assignment domain logic (Issue #747). Pure
  * functions — `application/workflow-delegation-directory.ts` owns all
@@ -138,7 +139,7 @@ export function validateCreateDelegationRequestBody(
       field: "delegateTenantUserId",
       message: "delegateTenantUserId must be a UUID."
     });
-  } else if (delegateTenantUserId === delegatorTenantUserId) {
+  } else if (sameUuid(delegateTenantUserId, delegatorTenantUserId)) {
     errors.push({
       field: "delegateTenantUserId",
       message: "Cannot delegate to yourself."
