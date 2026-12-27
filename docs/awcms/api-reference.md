@@ -1059,7 +1059,7 @@ Gated on `identity_access.abac_policies.read`. 404 when the policy does not exis
 - **operationId**: `accessUpdateAbacPolicy`
 - **Security**: bearerAuth + tenantHeader
 
-Validates the condition DSL fail-closed before any write. A policy from GET cannot be sent back as it is, because its `id`, `isDslManaged`, `createdAt` and `updatedAt` are refused. Gated on `identity_access.abac_policies.configure`. 404 when the policy does not exist; 409 on a policyCode collision.
+Validates the condition DSL fail-closed before any write. A policy from GET cannot be sent back as it is, because its `id`, `isDslManaged`, `createdAt` and `updatedAt` are refused. `isActive` is not changed here, whatever is sent; use `/enable` and `/disable`, and read the state in the answer. Gated on `identity_access.abac_policies.configure`. 404 when the policy does not exist; 409 on a policyCode collision.
 
 **Request body** (required): [`AbacDslPolicyWriteRequest`](#schema-abacdslpolicywriterequest)
 
@@ -1116,7 +1116,7 @@ Marks the policy active so the evaluator applies it. Gated on `identity_access.a
 - **operationId**: `accessSimulateAbacPolicy`
 - **Security**: bearerAuth + tenantHeader
 
-Returns what `evaluateAccess` would decide for a hypothetical subject/request/environment against the tenant's active policies, plus a per-policy structural trace (no attribute VALUES, no PII). Writes no decision log. Gated on `identity_access.abac_policies.analyze`; simulating a DIFFERENT existing tenant user additionally requires `identity_access.access_control.read`.
+Returns what `evaluateAccess` would decide for a hypothetical subject/request/environment against the tenant's active policies, plus a per-policy structural trace (no attribute VALUES, no PII). Writes no decision log. A field with a wrong value is refused with 400 and named in the answer; a field that is missing keeps its default. Gated on `identity_access.abac_policies.analyze`; simulating a DIFFERENT existing tenant user additionally requires `identity_access.access_control.read`.
 
 **Request body** (required): [`AbacSimulationRequest`](#schema-abacsimulationrequest)
 
@@ -1952,6 +1952,8 @@ Audited (#1643): every call writes one `identity_access` / `own_sessions.revoked
 - **operationId**: `createSsoProvider`
 - **Security**: bearerAuth + tenantHeader
 
+A field with a wrong value is refused with 400 and named in the answer. A field that is missing keeps its default.
+
 **Request body** (required): object
 
 **Responses**
@@ -1991,6 +1993,8 @@ Audited (#1643): every call writes one `identity_access` / `own_sessions.revoked
 
 - **operationId**: `updateSsoProvider`
 - **Security**: bearerAuth + tenantHeader
+
+A field with a wrong value is refused with 400 and named in the answer. A field that is missing stays as it is.
 
 **Parameters**
 
@@ -13351,7 +13355,7 @@ Gated by `hr_workforce.geolocation_evidence.configure` (high-risk). Undoes a sof
 - **operationId**: `hrWorkforceGeolocationNoticeStatus`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_workforce.clock.create` and an employment linked to the caller's login (anything else is 403). What the clock client needs BEFORE it offers a position: whether the tenant has the feature on, the accuracy ceiling, the current notice and whether this employee acknowledged it. While the feature is off, `enabled` is false and no notice is returned: the client must not ask for a position. `no-store`.
+Gated by `hr_workforce.clock.create` and an employment linked to the caller's login (anything else is 403). What the clock client needs BEFORE it offers a position: whether the tenant has the feature on, the accuracy ceiling, the current notice and whether this employee acknowledged it. While the feature is off, `enabled` is false and no notice is returned: the client must not ask for a position. `enabled` is the EFFECTIVE value: it is `false` while the feature is blocked (#2401), even where the stored switch is on. `no-store`.
 
 **Parameters**
 
@@ -13451,7 +13455,7 @@ Gated by `hr_workforce.geolocation_evidence.configure` (high-risk). Append-only,
 - **operationId**: `hrWorkforceGeolocationSettingsGet`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_workforce.geolocation_evidence.configure` (not granted to the tenant owner by default, ADR-0138 section 3). The switch is FALSE for every tenant until an authorised person enables it. Responses are `no-store`.
+Gated by `hr_workforce.geolocation_evidence.configure` (not granted to the tenant owner by default, ADR-0138 section 3). The switch is FALSE for every tenant until an authorised person enables it. `enabled` is the STORED value: a switch stored as on before the block of #2401 reads `true` here, although it has no effect. Responses are `no-store`.
 
 **Parameters**
 
@@ -13473,7 +13477,7 @@ Gated by `hr_workforce.geolocation_evidence.configure` (not granted to the tenan
 - **operationId**: `hrWorkforceGeolocationSettingsSet`
 - **Security**: bearerAuth + tenantHeader
 
-ENABLING needs `hr_workforce.geolocation_evidence.configure` (403 otherwise) and, in the resulting state, a DPIA reference + date (409 `GEOLOCATION_DPIA_REQUIRED`), a published notice (409 `GEOLOCATION_NOTICE_REQUIRED`) and at least one live geofence (409 `GEOLOCATION_GEOFENCE_REQUIRED`). DISABLING has no precondition, and a holder of `hr_workforce.settings.configure` may send a bare `{ "enabled": false }`; anything else needs the dedicated permission. An omitted field keeps its value; `null` clears `dpiaReference`, `dpiaRecordedOn` or `noticeId`. Requires an Idempotency-Key. Audited at CRITICAL severity when the switch flips (warning otherwise) with the before/after STATE and the actor, never a location. Pointing `noticeId` at a newer version re-requests every employee's acknowledgement.
+ENABLING is refused with 409 `GEOLOCATION_ERASURE_NOT_LINKED` until a granted erasure request reaches the evidence (ADR-0138; Issues #2401, #2402); a switch already stored as on records nothing meanwhile. Behind that block, ENABLING needs `hr_workforce.geolocation_evidence.configure` (403 otherwise) and, in the resulting state, a DPIA reference + date (409 `GEOLOCATION_DPIA_REQUIRED`), a published notice (409 `GEOLOCATION_NOTICE_REQUIRED`) and at least one live geofence (409 `GEOLOCATION_GEOFENCE_REQUIRED`). DISABLING has no precondition, and a holder of `hr_workforce.settings.configure` may send a bare `{ "enabled": false }`; anything else needs the dedicated permission. An omitted field keeps its value; `null` clears `dpiaReference`, `dpiaRecordedOn` or `noticeId`. Requires an Idempotency-Key. Audited at CRITICAL severity when the switch flips (warning otherwise) with the before/after STATE and the actor, never a location. Pointing `noticeId` at a newer version re-requests every employee's acknowledgement.
 
 **Parameters**
 
@@ -13486,15 +13490,15 @@ ENABLING needs `hr_workforce.geolocation_evidence.configure` (403 otherwise) and
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The settings.                                                                                                  | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 409    | IDEMPOTENCY_CONFLICT, GEOLOCATION_DPIA_REQUIRED, GEOLOCATION_NOTICE_REQUIRED or GEOLOCATION_GEOFENCE_REQUIRED. | [`ApiError`](#standard-error-envelope) |
-| 422    | NOTICE_NOT_FOUND.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                    | Schema                                 |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The settings.                                                                                                                                  | object                                 |
+| 400    | Validation error.                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, GEOLOCATION_ERASURE_NOT_LINKED, GEOLOCATION_DPIA_REQUIRED, GEOLOCATION_NOTICE_REQUIRED or GEOLOCATION_GEOFENCE_REQUIRED. | [`ApiError`](#standard-error-envelope) |
+| 422    | NOTICE_NOT_FOUND.                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                 | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/hr-workforce/me` — The caller's own employment summary
 
@@ -15458,7 +15462,7 @@ Numbers that no WhatsApp message is sent to, with the reason; recipients masked.
 | 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
 | 422    | `limit` is invalid.         | [`ApiError`](#standard-error-envelope) |
 
-### `POST /api/v1/whatsapp/suppressions` — Suppress a number.
+### `POST /api/v1/whatsapp/suppressions` — Suppress a number or a user id.
 
 - **operationId**: `createWhatsappSuppression`
 - **Security**: bearerAuth + tenantHeader
@@ -20481,19 +20485,19 @@ A bounded, deterministic condition AST (Issue #179). A node is either a composit
 
 ### Schema: AbacDslPolicyWriteRequest
 
-| Field          | Type                                                         | Required | Nullable | Description                                                                           |
-| -------------- | ------------------------------------------------------------ | -------- | -------- | ------------------------------------------------------------------------------------- |
-| `policyCode`   | string                                                       | yes      | no       | 3-100 chars, alphanumerics plus . _ - (not at the edges).                             |
-| `effect`       | enum(`allow`, `deny`)                                        | yes      | no       |                                                                                       |
-| `description`  | string                                                       | no       | yes      |                                                                                       |
-| `moduleKey`    | string                                                       | no       | yes      | Applicability filter — null is a wildcard.                                            |
-| `activityCode` | string                                                       | no       | yes      |                                                                                       |
-| `action`       | string                                                       | no       | yes      |                                                                                       |
-| `resourceType` | string                                                       | no       | yes      |                                                                                       |
-| `dslVersion`   | integer                                                      | no       | no       | Defaults to the current DSL version (1). A value newer than supported is rejected.    |
-| `priority`     | integer                                                      | no       | no       | Lower evaluates first (deterministic). Defaults to 100.                               |
-| `conditions`   | [`AbacDslPolicyConditions`](#schema-abacdslpolicyconditions) | yes      | no       |                                                                                       |
-| `isActive`     | boolean                                                      | no       | yes      | On create only — author enabled immediately. Defaults to false (author, then enable). |
+| Field          | Type                                                         | Required | Nullable | Description                                                                                                                  |
+| -------------- | ------------------------------------------------------------ | -------- | -------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `policyCode`   | string                                                       | yes      | no       | 3-100 chars, alphanumerics plus . _ - (not at the edges).                                                                    |
+| `effect`       | enum(`allow`, `deny`)                                        | yes      | no       |                                                                                                                              |
+| `description`  | string                                                       | no       | yes      |                                                                                                                              |
+| `moduleKey`    | string                                                       | no       | yes      | Applicability filter — null is a wildcard.                                                                                   |
+| `activityCode` | string                                                       | no       | yes      |                                                                                                                              |
+| `action`       | string                                                       | no       | yes      |                                                                                                                              |
+| `resourceType` | string                                                       | no       | yes      |                                                                                                                              |
+| `dslVersion`   | integer                                                      | no       | no       | Defaults to the current DSL version (1). A value newer than supported is rejected.                                           |
+| `priority`     | integer                                                      | no       | no       | Lower evaluates first (deterministic). Defaults to 100.                                                                      |
+| `conditions`   | [`AbacDslPolicyConditions`](#schema-abacdslpolicyconditions) | yes      | no       |                                                                                                                              |
+| `isActive`     | boolean                                                      | no       | yes      | On create only — author enabled immediately. Defaults to false (author, then enable). Replacing a policy leaves it as it is. |
 
 **Example**
 
@@ -20515,11 +20519,11 @@ A bounded, deterministic condition AST (Issue #179). A node is either a composit
 
 ### Schema: AbacSimulationRequest
 
-| Field         | Type   | Required | Nullable | Description |
-| ------------- | ------ | -------- | -------- | ----------- |
-| `subject`     | object | no       | no       |             |
-| `request`     | object | yes      | no       |             |
-| `environment` | object | no       | no       |             |
+| Field         | Type   | Required | Nullable | Description                                                                |
+| ------------- | ------ | -------- | -------- | -------------------------------------------------------------------------- |
+| `subject`     | object | no       | yes      | The subject to simulate. Missing or null simulates a caller without roles. |
+| `request`     | object | yes      | no       |                                                                            |
+| `environment` | object | no       | yes      | Missing or null simulates an untrusted address at the present time.        |
 
 **Example**
 
@@ -26923,16 +26927,19 @@ Enum values: `APPROVED`, `ARCHIVED`, `UNARCHIVED`, `DELETED`, `DISABLED`, `FLAGG
 
 ### Schema: WhatsappSuppressionCreateRequest
 
-| Field    | Type                         | Required | Nullable | Description                                                                                                                                                      |
-| -------- | ---------------------------- | -------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `phone`  | string                       | yes      | no       | E.164 (`+62...`) or `00`-prefixed; a national number with a leading 0 is accepted only when the deployment configures a default country code. Never echoed back. |
-| `reason` | enum(`manual`, `stop_reply`) | yes      | no       |                                                                                                                                                                  |
+Exactly one of `phone` and `userId`, and the reason.
+
+| Field    | Type                         | Required | Nullable | Description                                                                                                                                                                                                                                   |
+| -------- | ---------------------------- | -------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `phone`  | string                       | no       | no       | E.164 (`+62...`) or `00`-prefixed; a national number with a leading 0 is accepted only when the deployment configures a default country code. Never echoed back.                                                                              |
+| `userId` | string                       | no       | no       | Meta's business-scoped user id of somebody whose number it keeps back (Issue #2347), such as `US.13491208655302741918`; not a parent id. Never echoed back. A ban on an id does not cover the same person's number, nor the other way around. |
+| `reason` | enum(`manual`, `stop_reply`) | yes      | no       |                                                                                                                                                                                                                                               |
 
 **Example**
 
 ```json
 {
-  "phone": "string",
+  "phone": "+12025550123",
   "reason": "manual"
 }
 ```

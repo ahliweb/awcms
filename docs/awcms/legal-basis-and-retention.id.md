@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:99b138da4691d988142589d92b1e4d6030e24ed5e107cc50dd2b4eca1447058c -->
+<!-- i18n-source-hash: sha256:f1fe5e5302b878154a9352f63f5f5df9f04241623be705ee26c2d53d016e6b96 -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -99,9 +99,8 @@ pemusnahan.
   memeriksanya ke kantor pajaknya.
 - **Status:** dijawab.
 - **Akibat pada kode:** baris 1 Januari butuh sampai 4.018 hari dengan tahun buku
-  kalender. Descriptor `hr_workforce` mengizinkan 2.555 sampai 3.650 hari, dan itu
-  kurang; `inventory` dan `procurement` memakai angka yang sama. Diputuskan, belum
-  dibangun (#1447).
+  kalender. Descriptor keuangan `hr_workforce`, `inventory`, `procurement`, dan `tax`
+  membawa lantai itu (#1447).
 
 #### P5b. Berapa lama setelah 10 tahun itu
 
@@ -127,7 +126,8 @@ pemusnahan.
   itu), bukan masa yang lebih panjang untuk catatan penggajian, karena dapat membuktikan
   lembur. Sesudah itu tuntutan lembur bertumpu pada jumlah di baris run. Baris audit
   umum tetap 730 hari. Baris audit pembukaan (reveal) atau ekspor gaji: 5 tahun.
-- **Status:** diputuskan pemilik. Belum dibangun (#1447).
+- **Status:** diputuskan pemilik. Lantai untuk baris kehadiran sudah dibangun (#1447);
+  5 tahun untuk baris audit gaji belum.
 
 #### P6. "Selama umur tenant" bukan masa simpan
 
@@ -189,9 +189,10 @@ pemusnahan.
   pengaduan.
 - **Jawaban:** baris keuangan 10 tahun sejak akhir tahun buku. Data pelanggan,
   pesanan, dan pengaduan paling singkat 5 tahun, **dihitung sejak datanya diperoleh**,
-  bila deployment itu penyelenggara perdagangan elektronik (PPMSE). Menyimpan profil
-  penagihan sampai 5 tahun setelah hubungannya berakhir lebih panjang dari minimum itu:
-  **usulan, pemilik yang memutuskan**, bukan hukum. Pesan penyedia yang membuktikan pembayaran dihitung
+  bila deployment itu penyelenggara perdagangan elektronik (PPMSE). **Diputuskan pemilik,
+  27 Desember 2026:** profil penagihan (nama, alamat, dan kontak pada faktur) disimpan
+  sampai 5 tahun setelah hubungannya berakhir, di setiap deployment. Itu lebih panjang dari
+  minimum di atas: pilihan pemilik, bukan hukum. Pesan penyedia yang membuktikan pembayaran dihitung
   sebagai data pembayaran (Inferensi).
 - **Status:** dijawab. Bawaan `booking` 1.095 hari di bawah 5 tahun untuk deployment
   seperti itu; hari ini tidak ada pemusnahan yang berjalan di sana.
@@ -425,7 +426,8 @@ pemusnahan.
 - **Jawaban:** boleh, **dengan batas 50 persen dari tiap pembayaran**; sisanya dibawa ke
   periode berikutnya.
 - **Status:** dijawab. Rancangan di ADR-0136 Amandemen A1 tidak punya batas dan
-  dikoreksi. **Penerimaan A1 butuh pemelihara.**
+  dikoreksi. Pemilik menerima A1 pada
+  27 Desember 2026.
 
 #### C4. Potongan lain dan keterlambatan bayar
 
@@ -671,11 +673,18 @@ pemusnahan.
   (c) jenis datanya, (d) alasannya, (e) tanggal efektifnya, (f) informasi kontak
   pengendali.
 - **Jawaban:** base menjawab lead mana yang akan dihapus dalam **7 hari** (#2378), dan mana
-  yang sudah dihapus (`listErasedLeadIds`). Modul yang mengirim wajib mengirim **kedua**
-  pemberitahuan. Teks lead yang sudah dikonversi tidak masuk pemberitahuan.
+  yang sudah dihapus: `listErasedLeadIds` untuk lead yang dianonimkan,
+  `listIdentityErasedLeadIds` untuk bekas pelanggan yang nama dan titik kontaknya sudah
+  dihapus. Modul yang mengirim wajib mengirim **kedua** pemberitahuan. Teks lead yang
+  sudah dikonversi tidak masuk pemberitahuan.
 - **Yang tersisa:** teks itu dapat memuat data pribadi (Inferensi), jadi melewatkannya
-  adalah risiko kecil.
-- **Status:** diputuskan pemilik. Jawaban 7 hari itu sudah dibangun (#2378, `sql/1080`).
+  adalah risiko kecil. Selain itu, bekas pelanggan yang hubungannya dilaporkan aktif, atau
+  yang konversinya dibatalkan, di antara penghapusan dan pertanyaan job berikutnya tidak
+  lagi disebut, jadi tidak ada yang mengirimi orang itu pemberitahuan sesudah. Cara
+  menutupnya belum diputuskan.
+- **Status:** diputuskan pemilik. Kedua jawaban sudah dibangun (#2378): sebelum
+  penghapusan `sql/1080`, sesudahnya `sql/1081`. Belum ada modul yang mengirim
+  pemberitahuannya.
 
 #### CRM-4. Kewajiban yang sama untuk penghapusan otomatis lain
 
@@ -683,13 +692,15 @@ pemusnahan.
   sebelum dan sesudah. Untuk data yang tidak menunjuk siapa pun yang dapat dihubungi,
   pemberitahuan privasi tetap menyebut masa pastinya. Paruh kedua adalah inferensi:
   teksnya tidak memberi pengecualian untuk mereka.
-- **Usulan, pemilik yang memutuskan:** dua penghapusan tidak cocok dengan jawaban itu.
-  Verdict lokasi kehadiran kedaluwarsa setiap hari, jadi karyawan akan terus-menerus
-  mendapat pemberitahuan. Alamat buletin yang kedaluwarsa tidak pernah dikonfirmasi, jadi
-  pemberitahuannya bisa sampai ke orang yang tidak pernah memintanya. Rekomendasi: sebut
-  keduanya, dengan masa pastinya, di pemberitahuan privasi, dan jangan mengirim apa pun.
-  Risiko: teksnya tidak memberi pengecualian untuk keduanya.
-- **Status:** diputuskan pemilik, tanpa usulan itu. Belum dibangun (#2405, tindak lanjut
+- **Diputuskan pemilik, 27 Desember 2026:** dua penghapusan disebut, masing-masing dengan
+  masa pastinya, hanya di pemberitahuan privasi, dan tidak ada pemberitahuan yang dikirim
+  untuk keduanya: verdict lokasi kehadiran (bawaan 90 hari, deployment boleh menetapkan 30
+  sampai 180) dan alamat buletin yang tidak pernah dikonfirmasi (bawaan 30 hari, 7 sampai
+  365). Pemberitahuan menyebut masa yang berlaku. Verdict kedaluwarsa setiap hari, jadi
+  karyawan akan terus-menerus mendapat pemberitahuan; alamat yang tidak dikonfirmasi bisa
+  milik orang yang tidak pernah memintanya.
+- **Risiko yang diketahui:** teksnya tidak memberi pengecualian untuk keduanya.
+- **Status:** diputuskan pemilik. Belum dibangun (#2405, lanjutan
   #1397).
 
 #### FORM-1. Formulir kontak tanpa kotak persetujuan
@@ -726,7 +737,7 @@ pemusnahan.
   yang dikabulkan menghapusnya seketika, kecuali sedang ditahan (Inferensi). Kodenya belum
   bisa melakukannya dari permintaan itu, jadi **fitur ini tetap diblokir di setiap tenant
   sampai executor untuk permintaan penghapusan yang dikabulkan tersambung** (#2402).
-  Saklarnya sendiri belum memeriksa itu (#2401).
+  Kodenya menolak menyalakan saklar, dan saklar yang sudah menyala tidak mencatat apa pun (#2401).
 - **Status:** dijawab; dasarnya diputuskan pemilik. Sambungannya belum dibangun.
 
 #### WF-1. Metrik untuk menilai orang
@@ -766,7 +777,6 @@ Ini kontrak penyedia. Undang-undang tidak menjawabnya.
 | Jadwal retensi arsip (JRA) dan penyetuju pemusnahan                   | Instansi                                           |
 | Kontrak penyedia: pembayaran, LinkedIn, Google, StarSender            | Pemilik                                            |
 | Dasar hukum daftar lead yang nyata; teks tiap situs                   | Tenant                                             |
-| Penerimaan ADR-0136 Amandemen A1                                      | Pemelihara                                         |
 
 ## 7. Tidak dibaca, dan belum terkonfirmasi
 

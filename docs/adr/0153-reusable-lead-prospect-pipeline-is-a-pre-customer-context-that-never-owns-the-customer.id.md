@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.md)
 
-<!-- i18n-source-hash: sha256:8d42daceb5257afda1003484ac09a56a4f0cb2ccbbfe11e792c4aefac95e7bdb -->
+<!-- i18n-source-hash: sha256:0b6f56ce3f1aa6c4bbb3af826a7417b454560b1a65c7233181ffe83261265770 -->
 
 # ADR-0153 — Pipeline lead/prospek yang dapat dipakai ulang diadmisi sebagai konteks pra-pelanggan `crm_leads` dengan katalog tahap yang ditentukan tenant dan berversi; ia tidak pernah memiliki pelanggan, identitas, atau consent
 
@@ -334,7 +334,7 @@ Ia bekerja satu tenant sekali jalan, commit sebelum mengirim, dan menyimpan cata
 - **Positif:** nomor lead yang sisa waktunya lebih dari 7 hari, yang terkena hold, atau milik tenant lain tidak bisa dijangkau lewat jalan ini, dengan atau tanpa kunci.
 - **Negatif:** masa 7 hari membuka lebih banyak nomor pada satu waktu daripada 96 jam: penghapusan seminggu, bukan empat hari.
 - **Negatif:** setiap job yang berjalan sebagai `awcms_worker` bisa memanggil fungsi ini dan membaca ciphertext lead tersebut, tenant demi tenant. Tanpa kunci itu bukan nomor. Login tersendiri untuk job pemberitahuan ditawarkan dan tidak dipilih.
-- **Negatif:** job belum bisa mengetahui bahwa nama dan titik kontak seorang bekas pelanggan sudah dihapus, jadi pemberitahuan sesudah penghapusan belum mungkin untuk kelompok itu (ADR-0189, butir 8 adendumnya).
+- **Sesudahnya:** job mengetahui bahwa nama dan titik kontak seorang bekas pelanggan sudah dihapus lewat jawaban ya atau tidak untuk satu id lead (`sql/1081`, port 1.7.0; ADR-0189, butir 8 adendumnya). Tidak ada nilai dan tidak ada tanggal yang dijawab, jadi L6 tidak mendapat pengecualian baru.
 - **Negatif:** container job pemberitahuan memegang kunci yang membuka setiap nilai kontak tersimpan. Ia tidak boleh punya jalan lain ke ciphertext itu, misalnya salinan basis data.
 - **Rollback:** cabut kuncinya dari job itu, atau cabut EXECUTE lewat migrasi baru. Tidak ada yang disimpan di sini.
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](edge-cache-architecture.md)
 
-<!-- i18n-source-hash: sha256:f0ebc5220f945f06bcba28b2201d2f404aab5ca376ca1ee71a88865707e3f958 -->
+<!-- i18n-source-hash: sha256:089094813a7b7aaf3d1a3125109f8a854f64adfa0a1654bbdbcbf4187f261fa8 -->
 
 # Arsitektur cache tepi (Varnish)
 
@@ -173,7 +173,8 @@ Pengiriman bisa gagal dengan empat cara, dan worker memperlakukannya berbeda:
   kembali ke `pending` tanpa dihitung (Issue #2248).
 - **400**: key-nya salah. Itu satu-satunya jawaban VCL bawaan tentang key.
   Barisnya langsung berhenti di `failed` dan run lanjut ke baris berikutnya.
-- **Status lain di bawah 500, misalnya 404**: VCL bawaan tidak pernah menjawab
+- **Status lain di bawah 500, misalnya 404, pengalihan, atau 2xx selain 200**:
+  hanya 200 yang berarti berhasil dan pengalihan tidak diikuti. VCL bawaan tidak pernah menjawab
   purge dengan status itu, jadi permintaannya sampai ke tempat lain:
   `EDGE_CACHE_PURGE_ENDPOINT` yang keliru, atau VCL tanpa jalur purge.
   Perlakuannya sama dengan token yang ditolak: antrean ditahan, tidak ada

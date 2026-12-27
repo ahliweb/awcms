@@ -1,4 +1,6 @@
 import type { WhatsappAttachmentInput } from "../whatsapp-attachment-contract";
+import type { WhatsappInboundSender } from "../whatsapp-inbound-contract";
+import type { WhatsappMediaFailureReason } from "../whatsapp-media-contract";
 import type { LegalHoldGuardPort } from "./legal-hold-guard-port";
 
 /**
@@ -102,6 +104,33 @@ import type { LegalHoldGuardPort } from "./legal-hold-guard-port";
  * characters. New failure code: `authentication_code_invalid`, for a code that is
  * empty or too long when it is sent.
  *
+ * ## Port version 1.7.0: somebody without a number (Issue #2347)
+ *
+ * ADDITIVE: the recipient `{ kind: "user_id" }` and the refusal
+ * `RECIPIENT_NOT_SUPPORTED`; `eraseRecipient` takes a `userId` in place of a
+ * `phone`. The user id is the one an inbound handler receives as its sender. It
+ * works only through a tenant-owned Meta number, only for a `transactional`
+ * template, and only when the deployment switched it on
+ * (`WHATSAPP_USER_ID_RECIPIENTS_ENABLED`). Free text needs the 24-hour window
+ * that person opened. Name the sender they wrote to (`senderAccountId`). New
+ * failure code: `recipient_not_supported`.
+ *
+ * Ban and erasure know the id or the number, never one through the other, and a
+ * data-subject request finds no message to an id. So a module that sends to an
+ * id MUST also erase by that id (`eraseRecipient({ userId })`) when it erases the
+ * person, and one that knows both calls for both.
+ *
+ * ## Port version 1.8.0: a file somebody sent (Issue #2359)
+ *
+ * ADDITIVE: `requestInboundMedia` and `getInboundMediaStatus`. A module that
+ * declares a receiver (`whatsappMediaReceivers`) asks for one file with the
+ * values of the webhook message, and gets it later from a job. Ask from your own
+ * job or when a member of staff opens the message, not from an inbound handler,
+ * which may write only its own tables. This port does not know that member of
+ * staff: check that they may see the message before you ask. Off by default
+ * (`WHATSAPP_MEDIA_FETCH_ENABLED`). `eraseRecipient` also cancels what the
+ * person's files still wait for; a file already handed over is the module's.
+ *
  * - The sender is `senderAccountId`, else the prospective default of the
  *   message's business scope, else the deployment sender, and is SNAPSHOTTED on
  *   the queue row. It is never a token, a phone number id or a device id: the
@@ -119,7 +148,14 @@ export type WhatsappTenantTx = Bun.TransactionSQL;
 export type WhatsappPurpose = "transactional" | "security" | "marketing";
 
 export type WhatsappRecipient =
-  { kind: "profile"; profileId: string } | { kind: "address"; phone: string };
+  | { kind: "profile"; profileId: string }
+  | { kind: "address"; phone: string }
+  /** Port 1.7.0. Meta's business-scoped user id (`US.1349…`), not a parent id. */
+  | { kind: "user_id"; userId: string };
+
+/** Port 1.7.0. Exactly one of the two. */
+export type WhatsappRecipientIdentifier =
+  { phone: string; userId?: undefined } | { userId: string; phone?: undefined };
 
 export type EnqueueWhatsappInput = {
   tenantId: string;
@@ -222,7 +258,13 @@ export type EnqueueWhatsappRefusalReason =
    * Port 1.6.0 (Issue #2342). The sender is not a tenant-owned Meta number, or
    * the deployment has not switched files on.
    */
-  | "ATTACHMENT_NOT_SUPPORTED";
+  | "ATTACHMENT_NOT_SUPPORTED"
+  /**
+   * Port 1.7.0 (Issue #2347). The recipient is a business-scoped user id, and
+   * the sender is not a tenant-owned Meta number or the message is a one-time
+   * code. Nothing is queued and no other sender is tried.
+   */
+  | "RECIPIENT_NOT_SUPPORTED";
 
 export type EnqueueWhatsappResult =
   | { status: "queued"; messageId: string }
@@ -274,16 +316,85 @@ export interface WhatsappDeliveryPort {
    * transaction is refused by the database), makes no access check, and writes
    * its own audit row with counts. It reaches every message to the number,
    * whichever profile it was sent for: ask first when a number is shared.
+   * Port 1.7.0: or to one user id.
    */
   eraseRecipient(
     tx: WhatsappTenantTx,
     input: EraseWhatsappRecipientInput
   ): Promise<EraseWhatsappRecipientResult>;
+  /** Port 1.8.0. One INSERT in the CALLER's transaction. No network I/O, no access check. */
+  requestInboundMedia(
+    tx: WhatsappTenantTx,
+    input: RequestWhatsappInboundMediaInput
+  ): Promise<RequestWhatsappInboundMediaResult>;
+  /** Port 1.8.0. `null` when unknown, and again some days after the end. */
+  getInboundMediaStatus(
+    tx: WhatsappTenantTx,
+    tenantId: string,
+    requestId: string
+  ): Promise<WhatsappInboundMediaStatus | null>;
 }
 
-export type EraseWhatsappRecipientInput = {
+/** Port 1.8.0. No other key is accepted. */
+export type RequestWhatsappInboundMediaInput = {
   tenantId: string;
-  phone: string;
+  /** The key of a declared receiver. */
+  receiver: string;
+  /**
+   * Your own id of the file, 1..200 of `A-Z a-z 0-9 . _ : -`; it comes back with
+   * the file. One request per receiver and reference: after a failure, ask again
+   * under a new one.
+   */
+  reference: string;
+  /** `accountId` of the inbound message, exactly as received. */
+  accountId: string;
+  /** Meta's id of the file: digits. */
+  mediaId: string;
+  /** Meta's `sha256` of the file, in base64 or as 64 lower-case hex characters. */
+  sha256: string;
+  /**
+   * `sender` of the inbound message, exactly as received. Kept as a keyed hash,
+   * for an erasure. Nothing ties the file to it: with another sender an erasure
+   * misses this request, or cancels somebody else's.
+   */
+  sender: WhatsappInboundSender;
+  /** `at` of the inbound message. Meta keeps a file for seven days. */
+  sentAt: Date;
+  /** 1..16 MB; 16 MB when omitted. */
+  maxBytes?: number;
+};
+
+export type RequestWhatsappInboundMediaResult =
+  | { status: "requested"; requestId: string }
+  /** Asked for before; `getInboundMediaStatus` says how it went. */
+  | { status: "duplicate"; requestId: string }
+  | {
+      status: "refused";
+      reason:
+        | "DISABLED"
+        /** The recipient-hash key ring is missing: an erasure would not find the request. */
+        | "MISCONFIGURED"
+        | "RECEIVER_UNKNOWN"
+        | "INPUT_INVALID"
+        /** Not a live Meta number of this tenant. */
+        | "ACCOUNT_NOT_SUPPORTED"
+        /** Older than seven days. */
+        | "EXPIRED"
+        /** 1,000 files of this tenant wait already. */
+        | "RATE_LIMITED";
+    };
+
+export type WhatsappInboundMediaStatus =
+  | { status: "waiting" | "delivered"; reason: null }
+  | { status: "failed"; reason: WhatsappMediaFailureReason }
+  /** The receiver is gone or its module is switched off, or the sender was erased. */
+  | {
+      status: "cancelled";
+      reason: "receiver_unavailable" | "sender_erased";
+    };
+
+export type EraseWhatsappRecipientInput = WhatsappRecipientIdentifier & {
+  tenantId: string;
   /** The composition root's adapter; a hold on the WhatsApp queue wins over the erasure. */
   legalHoldGuard: LegalHoldGuardPort;
   /** Who asked for it, for the audit row. */
@@ -303,9 +414,13 @@ export type EraseWhatsappRecipientResult =
       consents: number;
       suppressions: number;
       serviceWindows: number;
+      /** Port 1.8.0. Requests for files the person sent. */
+      mediaRequests: number;
     }
   /** Nothing was written. */
   | { outcome: "invalid_phone" }
+  /** Port 1.7.0. Also when a number came with it. */
+  | { outcome: "invalid_user_id" }
   | { outcome: "misconfigured" }
   /** A legal hold covers the WhatsApp queue. Repeat after its release. */
   | { outcome: "held" };

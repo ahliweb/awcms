@@ -1,5 +1,6 @@
 import type { APIRoute } from "astro";
 
+import { applyAfterCommit } from "../../../../../lib/auth/after-commit";
 import { fail, ok } from "../../../../../modules/_shared/api-response";
 import { getDatabaseClient } from "../../../../../lib/database/client";
 import { withTenant } from "../../../../../lib/database/tenant-context";
@@ -95,7 +96,9 @@ export const POST: APIRoute = async ({
   const now = new Date();
   const policy = resolveLoginPolicyConfig();
 
-  return withTenant(sql, tenantId, async (tx) => {
+  const afterCommit: Array<() => void> = [];
+
+  const response = await withTenant(sql, tenantId, async (tx) => {
     const session = await resolveSessionAssurance(tx, tenantId, tokenHash, now);
 
     if (!session) {
@@ -184,12 +187,14 @@ export const POST: APIRoute = async ({
     });
 
     if (rotation.rotated) {
-      setSessionCookies(
-        cookies,
-        tenantId,
-        rotation.token,
-        policy.sessionTtlMin
-      );
+      afterCommit.push(() => {
+        setSessionCookies(
+          cookies,
+          tenantId,
+          rotation.token,
+          policy.sessionTtlMin
+        );
+      });
 
       return ok({
         assuranceLevel: "aal2",
@@ -205,4 +210,6 @@ export const POST: APIRoute = async ({
       expiresAt: rotation.expiresAt.toISOString()
     });
   });
+
+  return applyAfterCommit(response, afterCommit);
 };

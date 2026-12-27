@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0133-generic-delivery-capability-whatsapp-promotion.md)
 
-<!-- i18n-source-hash: sha256:62c057ac3b080af5ed33f5ccde06684ca1e0162003ef0320ef0ac3d3d12c3830 -->
+<!-- i18n-source-hash: sha256:e1efe0afdf4bf87af9928528900aa00da45b6b19ee3c47032090d2f5f4e7ed33 -->
 
 # ADR-0133 — Pengiriman WhatsApp dipromosikan menjadi kapabilitas upstream generik (`whatsapp_delivery`); Telegram dan orkestrasi ditunda
 
@@ -308,3 +308,43 @@ Adendum ini memperluas bagian 4 dan 5. Keputusan pemilik, dialog baku, 27 Desemb
 Batas: satu bahasa per template dan WABA. Tidak ada layar, sama seperti persetujuan.
 
 Ditolak: nama per tenant (dua WABA milik satu tenant bisa berbeda); salinan pada baris antrean; kembali ke nama yang dinyatakan modul bila nama yang ditetapkan tidak disetujui.
+
+## Adendum 2026-12-27: pesan boleh dikirim ke business-scoped user id (Issue #2347)
+
+Adendum ini memperluas bagian 5 dan 8. Keputusan pemilik, dialog baku, 27 Desember 2026: "Setujui arah di issue (Disarankan)" untuk amendemen Issue #2254, #2347, dan #2359.
+
+Orang yang memakai username bisa menulis ke bisnis tanpa nomornya. Meta lalu menyebutnya dengan business-scoped user id. Jendela balasannya sudah disimpan (Issue #2323), tetapi tidak ada yang bisa membalasnya.
+
+1. **Id-nya menempati tempat nomor**, di `awcms_whatsapp_messages.recipient`; `recipient_kind` menyebut yang mana dari keduanya (`sql/1065`). Penghapusan, purge, ekspor, dan penyamaran sudah mencakup kolom itu. `awcms_worker` tidak bisa mengubah jenisnya.
+2. **Satu fungsi memilih hash menurut jenisnya.** Larangan, jendela balasan, batas laju, dan utas lalu bekerja seperti untuk nomor. User id tidak pernah di-hash sebagai nomor.
+3. **Hanya lewat nomor Meta milik tenant, dan hanya template `transactional`.** Meta tidak menerima kode sekali pakai untuk sebuah id, dan opt-in pemasaran tidak bisa dicatat di bawahnya. Selain itu ditolak saat enqueue (`RECIPIENT_NOT_SUPPORTED`), oleh tabelnya, dan oleh setiap adapter lain. Pengirim lain tidak dicoba. Parent id juga ditolak: ia mewakili orang itu di beberapa portofolio bisnis.
+4. **Permintaan membawa `recipient` dan tanpa `to`.** Bila ada keduanya, Meta akan mengirim ke nomor. Galat Meta `131062` (pesan ini tidak bisa dikirim ke user id) mengakhiri pesan dan tidak melarang siapa pun.
+5. **Status dibandingkan menurut jenis barisnya.** Meta bisa menyebut orangnya dengan id, dengan nomor, atau keduanya. Untuk pesan ke id hanya id-nya yang dihitung; nomor di sampingnya tidak dibandingkan dan tidak disimpan. Tanpa aturan ini pesan yang jawabannya hilang tidak akan pernah bisa diselesaikan.
+6. **Larangan dan penghapusan menerima satu nomor atau satu id.** Keduanya tidak menjangkau dari yang satu ke yang lain, karena tidak ada tautan yang disimpan (ADR-0150, N7 dan I7). Modul yang mengetahui keduanya memanggil untuk keduanya, dan modul yang mengirim ke sebuah id wajib menghapus dengan id itu.
+7. **Bawaan mati** (`WHATSAPP_USER_ID_RECIPIENTS_ENABLED`), dibaca saat enqueue: dispatcher versi lama akan menganggap id itu nomor. Nyalakan setelah `sql/1065` dijalankan dan aplikasi web serta job menjalankan versi ini. Mematikannya adalah jalan mundurnya: pesan baru ditolak, yang menunggu tetap dikirim, larangan dan penghapusan tetap bekerja.
+
+Batas: bila seseorang mengganti nomornya, Meta memberinya id baru, dan larangan lama tidak ikut (N8). Permintaan subjek data tidak menemukan pesan ke sebuah id; modul yang mengenal orangnya yang menghapusnya.
+
+Belum terbukti: permintaan ke akun Meta yang nyata. Bentuknya berasal dari dokumentasi Meta (dibaca 27 Desember 2026).
+
+Ditolak: kolom mentah kedua (setiap aturan untuk `recipient` akan dibutuhkan dua kali); mencari nomor dari sebuah id; menyalin larangan ketika Meta melaporkan id yang berubah.
+
+## Adendum 2026-12-27: sebuah modul bisa mengambil berkas yang dikirim seseorang (Issue #2359)
+
+Adendum ini memperluas bagian 5 dan 8. Keputusan pemilik, dialog baku, 27 Desember 2026: "16 MB (Disarankan)", "PDF, gambar, audio, video (Disarankan)", "Job sendiri, login yang ada (Disarankan)", dan untuk amendemennya "Setujui arah di issue (Disarankan)".
+
+Penangan pesan masuk menerima id berkas, bukan berkasnya. Meta hanya memberikan berkas kepada pemegang token nomor itu, dan token tersebut hanya dipinjamkan kepada pengirim (ADR-0148).
+
+1. **Modul meminta setiap berkas, dan tidak ada yang diambil dengan sendirinya.** Modul mendeklarasikan penerima (`whatsappMediaReceivers`) dan memanggil `requestInboundMedia`, dari job-nya sendiri atau ketika staf membuka pesannya. Platform tidak mendeklarasikan penerima apa pun.
+2. **Modul ini menyimpan permintaannya, tidak pernah berkasnya** (`awcms_whatsapp_media_requests`, `sql/1070`): id dari Meta, hash yang diumumkan webhook, rujukan milik modul peminta, dan hash berkunci dari pengirim. Id dan hash berkas dikosongkan pada setiap akhir, untuk setiap peran. Barisnya dihapus setelah delapan hari, satu hari lebih lama daripada Meta menyimpan berkasnya.
+3. **Job tersendiri yang mengambilnya, dengan peran basis data milik dispatcher.** Peran itu sudah bisa membaca token ini, jadi tidak ada yang mendapat akses lebih dari sebelumnya, dan kode sekali pakai tidak pernah menunggu sebuah berkas. Modul tidak pernah melihat token atau alamatnya.
+4. **Token hanya dikirim ke dua host**: host Graph milik Meta dan host berkasnya, dibandingkan sebagai nama utuh sebelum token dipasang. Keduanya tidak bisa dikonfigurasi, dan pengalihan tidak diikuti.
+5. **Isi berkas tidak dibuka di sini.** Berkas dihitung ukurannya, di-hash, dan dibandingkan dengan hash yang diumumkan. Byte pertamanya harus milik berkas PDF, JPEG, PNG, WebP, audio, atau video. Penerima mendapat jenis yang ditemukan di situ, tidak pernah jenis yang diklaim. Batasnya 16 MB.
+6. **Diserahkan satu kali, atau sekali lagi di bawah id permintaan yang sama.** Ada satu permintaan per penerima dan rujukan, serta sebuah sewa. Bila job berhenti tepat setelah penyerahan, penyerahan terjadi lagi; tanpa satu transaksi di atas kedua penyimpanan hal itu tidak bisa dicegah, jadi kontrak penerima menyebutkannya.
+7. **Penghapusan membatalkan yang menunggu dan melepas tautan sisanya**, menurut nomor atau user id. Berkas yang sudah diserahkan harus dihapus oleh modulnya. Penahanan hukum atas permintaan menghentikan penghapusan, seperti penahanan atas antrean.
+
+Batas: dokumen di atas 16 MB dan jenis lain (berkas Office, stiker bergerak, arsip) berakhir sebagai `too_large` atau `type_not_supported`. Modul ini tidak memindai malware; modul yang menyimpan berkas wajib melakukannya. Bawaan mati (`WHATSAPP_MEDIA_FETCH_ENABLED`).
+
+Belum terbukti: pengambilan dari Meta yang nyata. Dokumentasinya (dibaca 27 Desember 2026) hanya menunjukkan nama host berkas dalam sebuah contoh, dan tidak menyebut bagaimana id yang kedaluwarsa dijawab. Ambil satu berkas nyata sebelum pemakaian pertama.
+
+Ditolak: meminjamkan token kepada modul; memberikan alamatnya (alamat itu butuh token); mengambil di dalam `whatsapp:dispatch`, karena satu berkas lambat akan menahan teks; peran basis data tersendiri, karena setiap modul penerima harus memberinya hak atas tabelnya.

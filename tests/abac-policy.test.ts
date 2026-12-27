@@ -466,4 +466,93 @@ describe("validateAbacSimulationInput", () => {
     });
     expect(result.valid).toBe(false);
   });
+
+  // Issue #2396: a wrong value is refused, a missing one keeps its default.
+  const REQUEST = { moduleKey: "s", activityCode: "a", action: "read" };
+  const USER_ID = "5f3f8a52-4a0e-4c39-9d5f-0f8f6b0f1a11";
+
+  test.each<[object, string]>([
+    [{ request: "read" }, "request is required."],
+    [{ request: { ...REQUEST, moduleKey: 7 } }, "request.moduleKey"],
+    [{ request: { ...REQUEST, activityCode: 7 } }, "request.activityCode"],
+    [{ request: { ...REQUEST, action: 7 } }, "request.action"],
+    [
+      { request: { ...REQUEST, resourceType: 7 } },
+      "request.resourceType must be a string or null."
+    ],
+    [
+      { request: { ...REQUEST, resourceAttributes: "closed" } },
+      "request.resourceAttributes must be an object."
+    ],
+    [{ subject: "owner" }, "subject must be an object."],
+    [{ subject: ["owner"] }, "subject must be an object."],
+    [
+      { subject: { tenantUserId: 7 } },
+      "subject.tenantUserId must be a UUID or null."
+    ],
+    [
+      { subject: { tenantUserId: "" } },
+      "subject.tenantUserId must be a UUID or null."
+    ],
+    [
+      { subject: { tenantUserId: "me" } },
+      "subject.tenantUserId must be a UUID or null."
+    ],
+    [
+      { subject: { roles: "owner" } },
+      "subject.roles must be an array of strings."
+    ],
+    [{ environment: true }, "environment must be an object."],
+    [
+      { environment: { ipTrusted: 1 } },
+      "environment.ipTrusted must be a boolean."
+    ],
+    [
+      { environment: { now: 7 } },
+      "environment.now must be an ISO 8601 date string or null."
+    ]
+  ])("refuses %j and names the field", (fields, message) => {
+    const result = validateAbacSimulationInput({ request: REQUEST, ...fields });
+
+    expect(result.valid).toBe(false);
+    if (!result.valid) expect(result.errors.join(" ")).toContain(message);
+  });
+
+  const DEFAULTS = {
+    subject: { tenantUserId: null, roles: [] },
+    request: { ...REQUEST, resourceType: null, resourceAttributes: {} },
+    environment: { ipTrusted: false, now: null }
+  };
+
+  test.each<object>([
+    {},
+    { subject: {}, environment: {} },
+    { subject: null, environment: null },
+    {
+      subject: { tenantUserId: null },
+      request: { ...REQUEST, resourceType: null },
+      environment: { now: null }
+    }
+  ])("reads %j as nothing sent", (fields) => {
+    expect(
+      validateAbacSimulationInput({ request: REQUEST, ...fields })
+    ).toEqual({ valid: true, value: DEFAULTS });
+  });
+
+  test("keeps every field that it takes", () => {
+    const sent = {
+      subject: { tenantUserId: USER_ID, roles: ["editor"] },
+      request: {
+        ...REQUEST,
+        resourceType: "invoice",
+        resourceAttributes: { status: "closed" }
+      },
+      environment: { ipTrusted: true, now: "2027-01-01T00:00:00.000Z" }
+    };
+
+    expect(validateAbacSimulationInput(sent)).toEqual({
+      valid: true,
+      value: sent
+    });
+  });
 });

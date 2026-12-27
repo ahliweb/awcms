@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md)
 
-<!-- i18n-source-hash: sha256:cf37d5454ca138d28f1ddff2527714b9497822dc0533361585feb78a790e5466 -->
+<!-- i18n-source-hash: sha256:ed8903f5fefe591873ad558b8447d1f7f60ab668547f36368c21fd508068bee9 -->
 
 # ADR-0201 — Proyek membaca sendiri hukum yang berlaku, dan catatan penggajian disimpan sampai sepuluh tahun setelah hubungan kerja berakhir
 
@@ -66,26 +66,26 @@ atau pemilik. Beberapa butir butuh orang: nama, tanda tangan, pendaftaran, fakta
 Penahanan hukum (legal hold) menghentikan setiap pemusnahan. "TB" adalah tahun buku
 perusahaan.
 
-| Data                                                                   | Masa simpan                                                              | Dasar                                                      | Keadaan                              |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------- | ------------------------------------ |
-| Run penggajian, baris, slip gaji, data pajak, komisi yang dibayar      | 10 tahun setelah akhir TB saat hubungan kerja berakhir                   | Pemilik; batas minimum KUP 28(11)                          | Diputuskan, belum dibangun (#1447)   |
-| Fakta kompensasi dan jumlah yang tersimpan di baris run                | Sama dengan penggajian                                                   | Pemilik                                                    | Diputuskan, belum dibangun (#1447)   |
-| Baris kehadiran mentah, dipakai untuk gaji atau tidak                  | 10 tahun setelah akhir TB baris itu                                      | KUP 28(11); bahwa baris itu dokumen dasar adalah inferensi | Diputuskan, belum dibangun (#1447)   |
-| Rekening pembayaran setelah dipensiunkan                               | **Belum diputuskan.** Pengendali menetapkannya di adendum                | Tidak ditemukan                                            | Terbuka                              |
-| Versi aturan penggajian                                                | Selama run terlama yang memakainya                                       | Mengikuti run                                              | Diputuskan, belum dibangun (#958)    |
-| Bidang identitas yang dibutuhkan baris gaji                            | Sampai masa gaji berakhir; sisa profil langsung dihapus                  | Pemilik; PMK 168/2023 20(1)(c)                             | Diputuskan, belum dibangun (#1447)   |
-| Baris audit pembukaan atau ekspor gaji                                 | 5 tahun                                                                  | Pemilik                                                    | Diputuskan, belum dibangun (#1447)   |
-| Baris audit lain                                                       | 730 hari                                                                 | Sudah ada                                                  | Dibangun                             |
-| Verdict lokasi kehadiran                                               | 90 hari (30 sampai 180); dijadikan sandaran seseorang soal upah: ditahan | Sudah ada; pemilik untuk penahanannya                      | Dibangun; penahanannya manual        |
-| Catatan faktur, pembayaran, persediaan, dan pembelian                  | 10 tahun setelah akhir TB                                                | KUP 28(11), UU 8/1997 11(1)                                | Descriptor terlalu pendek (#1447)    |
-| Data pelanggan, pesanan, dan pengaduan penyelenggara dagang elektronik | Paling singkat 5 tahun sejak datanya diperoleh                           | PP 80/2019 25(1)(b)                                        | Terbuka untuk `booking` (1.095 hari) |
-| Lead, data pengunjung, formulir                                        | Masa pendek yang tidak berubah                                           | UU PDP 43(1)(a)                                            | Dibangun                             |
-| Baris tenant sendiri                                                   | 10 tahun setelah akhir TB saat layanan berakhir                          | Pemilik                                                    | Diputuskan, belum dibangun (#1698)   |
-| Arsip pemerintah                                                       | Jadwal retensi arsip (JRA) instansi sendiri                              | UU 43/2009 48 dan 51                                       | Butuh instansinya                    |
-| Rekam medis elektronik                                                 | 25 tahun setelah kunjungan terakhir                                      | Permenkes 24/2022 39(1)                                    | Di luar cakupan file drive           |
-| Catatan gerbang dan insiden                                            | 24 bulan                                                                 | ADR-0197                                                   | Berlaku                              |
-| Berkas kegagalan pelindungan data pribadi                              | 5 tahun                                                                  | Saran proyek                                               | Berlaku sejak ADR ini                |
-| Cadangan                                                               | 14 hari secara bawaan; penghapusan diputar ulang setelah pemulihan       | Pemilik                                                    | Putar ulang belum dibangun (#2404)   |
+| Data                                                                   | Masa simpan                                                              | Dasar                                                      | Keadaan                                                                                       |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Run penggajian, baris, slip gaji, data pajak, komisi yang dibayar      | 10 tahun setelah akhir TB saat hubungan kerja berakhir                   | Pemilik; batas minimum KUP 28(11)                          | Diputuskan, belum dibangun (#1447)                                                            |
+| Fakta kompensasi dan jumlah yang tersimpan di baris run                | Sama dengan penggajian                                                   | Pemilik                                                    | Diputuskan, belum dibangun (#1447)                                                            |
+| Baris kehadiran mentah, dipakai untuk gaji atau tidak                  | 10 tahun setelah akhir TB baris itu                                      | KUP 28(11); bahwa baris itu dokumen dasar adalah inferensi | Lantai dibangun (#1447); belum ada pemusnahan                                                 |
+| Rekening pembayaran setelah dipensiunkan                               | **Belum diputuskan.** Pengendali menetapkannya di adendum                | Tidak ditemukan                                            | Terbuka                                                                                       |
+| Versi aturan penggajian                                                | Selama run terlama yang memakainya                                       | Mengikuti run                                              | Diputuskan, belum dibangun (#958)                                                             |
+| Bidang identitas yang dibutuhkan baris gaji                            | Sampai masa gaji berakhir; sisa profil langsung dihapus                  | Pemilik; PMK 168/2023 20(1)(c)                             | Diputuskan, belum dibangun (#1447)                                                            |
+| Baris audit pembukaan atau ekspor gaji                                 | 5 tahun                                                                  | Pemilik                                                    | Diputuskan, belum dibangun (#1447)                                                            |
+| Baris audit lain                                                       | 730 hari                                                                 | Sudah ada                                                  | Dibangun                                                                                      |
+| Verdict lokasi kehadiran                                               | 90 hari (30 sampai 180); dijadikan sandaran seseorang soal upah: ditahan | Sudah ada; pemilik untuk penahanannya                      | Dibangun; penahanannya manual                                                                 |
+| Catatan faktur, pembayaran, persediaan, dan pembelian                  | 10 tahun setelah akhir TB                                                | KUP 28(11), UU 8/1997 11(1)                                | Lantai dibangun untuk persediaan dan pembelian (#1447); belum ada modul faktur dan pemusnahan |
+| Data pelanggan, pesanan, dan pengaduan penyelenggara dagang elektronik | Paling singkat 5 tahun sejak datanya diperoleh                           | PP 80/2019 25(1)(b)                                        | Terbuka untuk `booking` (1.095 hari)                                                          |
+| Lead, data pengunjung, formulir                                        | Masa pendek yang tidak berubah                                           | UU PDP 43(1)(a)                                            | Dibangun                                                                                      |
+| Baris tenant sendiri                                                   | 10 tahun setelah akhir TB saat layanan berakhir                          | Pemilik                                                    | Diputuskan, belum dibangun (#1698)                                                            |
+| Arsip pemerintah                                                       | Jadwal retensi arsip (JRA) instansi sendiri                              | UU 43/2009 48 dan 51                                       | Butuh instansinya                                                                             |
+| Rekam medis elektronik                                                 | 25 tahun setelah kunjungan terakhir                                      | Permenkes 24/2022 39(1)                                    | Di luar cakupan file drive                                                                    |
+| Catatan gerbang dan insiden                                            | 24 bulan                                                                 | ADR-0197                                                   | Berlaku                                                                                       |
+| Berkas kegagalan pelindungan data pribadi                              | 5 tahun                                                                  | Saran proyek                                               | Berlaku sejak ADR ini                                                                         |
+| Cadangan                                                               | 14 hari secara bawaan; penghapusan diputar ulang setelah pemulihan       | Pemilik                                                    | Putar ulang belum dibangun (#2404)                                                            |
 
 Sepuluh tahun sejak akhir tahun buku dapat berarti 4.018 hari setelah sebuah baris
 ditulis. Batas atas sekarang, 3.650 hari di `hr_workforce`, `inventory`, dan
@@ -153,3 +153,18 @@ Semua dibaca pada 27 Desember 2026. Tautan, keadaan, dan pasalnya ada di
   pajak, tetapi akan menghapus catatan orang yang masih bekerja di sana.
 - **Menghapus baris penasihat hukum dan kunci gerbangnya sekarang.** Itu perubahan kode
   dengan uji, dan tempatnya di pull request sendiri.
+
+## Amandemen 2026-12-27, kedua — pilihan yang dibuat sesudah ADR ini
+
+- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-27, sekitar 13.30 WIB.
+- Pembacaan proyek sendiri atas hukum, bukan nasihat hukum:
+  [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.id.md).
+
+- **Amandemen A1 ADR-0136 diterima.** Baris 0136 di bagian 4 dan kata "tetap Usulan" di
+  sana menggambarkan waktu sebelum catatan ini.
+- **Profil penagihan:** disimpan sampai 5 tahun setelah hubungannya berakhir. Diputuskan,
+  belum dibangun.
+- **Verdict lokasi kehadiran dan alamat buletin yang tidak dikonfirmasi:** disebut dengan
+  masa pastinya hanya di pemberitahuan privasi; tidak ada pemberitahuan yang dikirim.
+  Teksnya tidak memberi pengecualian untuk keduanya, jadi risiko itu tetap ada.
+  Diputuskan, belum dibangun (#2405).
