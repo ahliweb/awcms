@@ -354,13 +354,12 @@ The same class, the part ADR-0184 left to a sub-issue. A profile (`awcms_profile
 - **A profile a live record still refers to is not due** (ADR-0188, fail-closed): an account (`awcms_identities`), a live supplier or employment, a WhatsApp message or an entity link keeps it, and the identifiers of such a profile do not follow it. The list is `domain/retained-profile-referrers.ts`; a test and a `security:readiness` check fail when a new foreign key to `awcms_profiles` is not registered. The UPDATE floors of the owner role carry the same exclusions plus the legal hold. Restoring an anonymised profile answers `409 PROFILE_ANONYMIZED`. Statutory retention of payroll and tax records is not covered by this job.
 - **Bounded, no starvation.** At most 100 rows of each kind per pass, oldest first, erased rows drop out of the predicate; the job loops passes per tenant to a ceiling and reports `partial` when it hits it. One tenant's failure does not stop the others. The audit row carries counts only.
 - **`--dry-run`** counts what a run would reach per tenant and writes nothing. The job ships registered but NOT active (`backlog: "review-before-first-run"`, owner decision of 2026-12-08, ADR-0188): its crontab line is commented out until the operator has read `--dry-run` per production tenant, because a row soft-deleted more than 90 days before the release is due on the first pass and is overwritten irreversibly. Activation procedure in ADR-0188.
-- **People are told (Issue #2405).** `bun run data-lifecycle:erasure-notices:queue` (daily, also commented out until the first review) sends an e-mail from 7 days before the date. The sweep queues a second one in the transaction that erases. `sql/1191` refuses the erasure of somebody who was not told at least 72 hours before; somebody who cannot be told is erased on time and counted. Who, what and when: [`data-lifecycle.md`](../../../docs/awcms/data-lifecycle.md#automatic-erasures-and-who-is-told).
+- **People are told (Issue #2405).** `bun run data-lifecycle:erasure-notices:queue` (daily, also commented out until the first review) sends an e-mail from 7 days before the date. The sweep queues a second one in the transaction that erases. `sql/1191` refuses the erasure of somebody who was not told at least 72 hours before; somebody who cannot be told is erased on time and counted. After the erasure the daily job removes the address from both e-mails. Who, what and when: [`data-lifecycle.md`](../../../docs/awcms/data-lifecycle.md#automatic-erasures-and-who-is-told).
 
 ## Configuration
 
-Two env vars (doc 18): `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH`, the local/offline
-archive adapter's filesystem root, and `ERASURE_NOTICES_ENABLED`, on unless it is
-`false` (Issue #2405). Everything else (retention days, batch limits)
+One new env var: `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` (doc 18) — the local/offline
+archive adapter's filesystem root. Everything else (retention days, batch limits)
 is owned by each descriptor in code, or by a delegated adopter's own existing env
 var (e.g. `AUDIT_LOG_RETENTION_DAYS`) — never re-declared here.
 

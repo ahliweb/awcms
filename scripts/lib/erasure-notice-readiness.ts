@@ -1,13 +1,13 @@
 /**
  * `security:readiness` pins of the notices about the automatic erasure of a profile
- * (Issue #2405, sql/1190, ADR-0188): the two functions, their owner role
+ * (Issue #2405, sql/1190, ADR-0188): the three functions, their owner role
  * `awcms_erasure_notifier` with its column privileges and floors, and the trigger that
  * keeps the two mail categories for that role. The floors of sql/1191, which make the
  * erasure wait, are pinned with the other floors of the erasing role in
  * `../security-readiness.ts`.
  *
- * At the end two checks of the state, for the warning: people whose erasure is
- * overdue without a notice, and organizations that give no contact.
+ * At the end three checks of the state, for the warning: people whose erasure is
+ * overdue, organizations that give no contact, and addresses that stayed in the queue.
  *
  * Read-only: nothing here writes a table. The behaviour is proved by
  * `tests/integration/profile-erasure-notices.integration.test.ts`.
@@ -27,7 +27,7 @@ export const ERASURE_NOTICE_FUNCTIONS: readonly PinnedDefinerFunction[] = [
     owner: ERASURE_NOTIFIER_ROLE,
     executors: ["awcms_worker"],
     returns: "set",
-    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'erasure notices are read only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_phase IS NULL OR p_phase NOT IN ('before', 'after') THEN RAISE EXCEPTION 'unknown phase' USING ERRCODE = '22023'; END IF; RETURN QUERY SELECT p.id, a.id, a.normalized_value, coalesce(n.before_outcome = 'queued', false) FROM awcms_profiles p LEFT JOIN awcms_data_lifecycle_erasure_notices n ON n.tenant_id = p.tenant_id AND n.profile_id = p.id AND n.episode_started_at = p.deleted_at LEFT JOIN LATERAL ( SELECT i.id, i.normalized_value FROM awcms_profile_identifiers i WHERE i.tenant_id = p.tenant_id AND i.profile_id = p.id ORDER BY i.is_primary DESC, (i.verification_status = 'verified') DESC, i.created_at DESC, i.id LIMIT 1 ) a ON true WHERE p.tenant_id = p_tenant_id AND CASE p_phase -- Somebody who could not be told is asked again, once per daily run. WHEN 'before' THEN n.before_outcome IS NULL OR (n.before_outcome <> 'queued' AND n.before_recorded_at <= now() - interval '12 hours') -- Everybody whose 90 days are over, without those still in their 72 hours. ELSE p.deleted_at <= now() - interval '90 days' AND (n.before_outcome IS DISTINCT FROM 'queued' OR n.before_recorded_at <= now() - interval '72 hours') END ORDER BY p.deleted_at, p.id LIMIT least(greatest(coalesce(p_limit, 1), 1), 1000); END;"
+    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'erasure notices are read only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_phase IS NULL OR p_phase NOT IN ('before', 'after') THEN RAISE EXCEPTION 'unknown phase' USING ERRCODE = '22023'; END IF; RETURN QUERY SELECT p.id, a.id, a.normalized_value, coalesce(n.before_outcome = 'queued', false), p.profile_type = 'person' FROM awcms_profiles p LEFT JOIN awcms_data_lifecycle_erasure_notices n ON n.tenant_id = p.tenant_id AND n.profile_id = p.id AND n.episode_started_at = p.deleted_at LEFT JOIN LATERAL ( SELECT i.id, i.normalized_value FROM awcms_profile_identifiers i WHERE i.tenant_id = p.tenant_id AND i.profile_id = p.id ORDER BY i.is_primary DESC, (i.verification_status = 'verified') DESC, i.created_at DESC, i.id LIMIT 1 ) a ON true WHERE p.tenant_id = p_tenant_id AND (p.display_name IS DISTINCT FROM '[erased]' OR p.legal_name IS DISTINCT FROM '[erased]') AND CASE p_phase -- Somebody who could not be told is asked again, once per daily run. WHEN 'before' THEN n.before_outcome IS NULL OR (n.before_outcome <> 'queued' AND n.before_recorded_at <= now() - interval '12 hours') -- Everybody whose 90 days are over, without those still in their 72 hours. ELSE p.deleted_at <= now() - interval '90 days' AND (n.before_outcome IS DISTINCT FROM 'queued' OR n.before_recorded_at <= now() - interval '72 hours') END ORDER BY p.deleted_at, p.id LIMIT least(greatest(coalesce(p_limit, 1), 1), 1000); END;"
   },
   {
     signature:
@@ -37,7 +37,16 @@ export const ERASURE_NOTICE_FUNCTIONS: readonly PinnedDefinerFunction[] = [
     volatility: "v",
     returns: "text",
     // Reviewed in sql/1190.
-    body: "sha256:4311bc63179e6d5d487c0c38317efbff2248c6cbaaf8ff18ad0532851b90e48c"
+    body: "sha256:c1affcf3eeacfe20e582759aafca4b1a99bd451f1d9f394ed1d94f397178a8a2"
+  },
+  {
+    signature: "awcms_clear_erasure_notice_mail(uuid,integer)",
+    owner: ERASURE_NOTIFIER_ROLE,
+    executors: ["awcms_worker"],
+    volatility: "v",
+    returns: "integer",
+    // Reviewed in sql/1190.
+    body: "sha256:382a15881ae13390e95b62fbe561b631d97ed055a7089a29395305df035a75a0"
   }
 ];
 
@@ -46,7 +55,7 @@ export const ERASURE_NOTICE_MAIL_TRIGGER: PinnedTrigger = {
   table: "awcms_email_messages",
   trigger: "awcms_email_messages_erasure_notice_guard",
   fn: "awcms_email_guard_erasure_notice",
-  body: "DECLARE v_reserved constant text[] := ARRAY['system.erasure_notice_before', 'system.erasure_notice_after']; BEGIN IF NEW.category = ANY (v_reserved) OR NEW.template_key = ANY (v_reserved) THEN -- The dispatcher writes the status columns only, and those stay free. IF TG_OP = 'UPDATE' AND NEW.category IS NOT DISTINCT FROM OLD.category AND NEW.template_key IS NOT DISTINCT FROM OLD.template_key AND NEW.to_address IS NOT DISTINCT FROM OLD.to_address AND NEW.to_address_hash IS NOT DISTINCT FROM OLD.to_address_hash AND NEW.subject IS NOT DISTINCT FROM OLD.subject AND NEW.variables IS NOT DISTINCT FROM OLD.variables AND NEW.purpose IS NOT DISTINCT FROM OLD.purpose AND NEW.locale IS NOT DISTINCT FROM OLD.locale THEN RETURN NEW; END IF; IF current_user <> 'awcms_erasure_notifier' AND NOT EXISTS ( SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper ) THEN RAISE EXCEPTION 'awcms_email: EMAIL_ERASURE_NOTICE_RESERVED' USING ERRCODE = '42501'; END IF; END IF; RETURN NEW; END;"
+  body: "DECLARE v_reserved constant text[] := ARRAY['system.erasure_notice_before', 'system.erasure_notice_after']; BEGIN IF NEW.category = ANY (v_reserved) OR NEW.template_key = ANY (v_reserved) OR (TG_OP = 'UPDATE' AND (OLD.category = ANY (v_reserved) OR OLD.template_key = ANY (v_reserved))) THEN -- The dispatcher writes the status columns only, and those stay free. IF TG_OP = 'UPDATE' AND NEW.category IS NOT DISTINCT FROM OLD.category AND NEW.template_key IS NOT DISTINCT FROM OLD.template_key AND NEW.to_address IS NOT DISTINCT FROM OLD.to_address AND NEW.to_address_hash IS NOT DISTINCT FROM OLD.to_address_hash AND NEW.subject IS NOT DISTINCT FROM OLD.subject AND NEW.variables IS NOT DISTINCT FROM OLD.variables AND NEW.purpose IS NOT DISTINCT FROM OLD.purpose AND NEW.locale IS NOT DISTINCT FROM OLD.locale THEN RETURN NEW; END IF; IF current_user <> 'awcms_erasure_notifier' AND NOT EXISTS ( SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper ) THEN RAISE EXCEPTION 'awcms_email: EMAIL_ERASURE_NOTICE_RESERVED' USING ERRCODE = '42501'; END IF; END IF; RETURN NEW; END;"
 };
 
 export const ERASURE_NOTIFIER_FLOOR_POLICIES: readonly PinnedPolicy[] = [
@@ -56,7 +65,7 @@ export const ERASURE_NOTIFIER_FLOOR_POLICIES: readonly PinnedPolicy[] = [
     role: ERASURE_NOTIFIER_ROLE,
     command: "r",
     expression:
-      "((deleted_at IS NOT NULL) AND (deleted_at <= (now() - '83 days'::interval)) AND ((display_name IS DISTINCT FROM '[erased]'::text) OR (legal_name IS DISTINCT FROM '[erased]'::text)) AND (NOT (EXISTS ( SELECT 1 FROM awcms_identities ri WHERE ((ri.tenant_id = awcms_profiles.tenant_id) AND (ri.profile_id = awcms_profiles.id))))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_procurement_suppliers rs WHERE ((rs.tenant_id = awcms_profiles.tenant_id) AND (rs.profile_id = awcms_profiles.id) AND (rs.deleted_at IS NULL))))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_hr_employments re WHERE ((re.tenant_id = awcms_profiles.tenant_id) AND (re.profile_id = awcms_profiles.id) AND (re.deleted_at IS NULL))))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_whatsapp_messages rm WHERE ((rm.tenant_id = awcms_profiles.tenant_id) AND (rm.profile_id = awcms_profiles.id))))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_profile_entity_links rl WHERE ((rl.tenant_id = awcms_profiles.tenant_id) AND (rl.profile_id = awcms_profiles.id))))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE ((h.tenant_id = awcms_profiles.tenant_id) AND (h.status = 'active'::text) AND ((h.descriptor_key IS NULL) OR (h.descriptor_key ~~ 'profile\\_identity.%'::text)))))))"
+      "(((display_name = '[erased]'::text) AND (legal_name = '[erased]'::text)) OR ((deleted_at IS NOT NULL) AND (deleted_at <= (now() - '83 days'::interval)) AND (NOT (EXISTS ( SELECT 1 FROM awcms_identities ri WHERE ((ri.tenant_id = awcms_profiles.tenant_id) AND (ri.profile_id = awcms_profiles.id))))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_procurement_suppliers rs WHERE ((rs.tenant_id = awcms_profiles.tenant_id) AND (rs.profile_id = awcms_profiles.id) AND (rs.deleted_at IS NULL))))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_hr_employments re WHERE ((re.tenant_id = awcms_profiles.tenant_id) AND (re.profile_id = awcms_profiles.id) AND (re.deleted_at IS NULL))))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_whatsapp_messages rm WHERE ((rm.tenant_id = awcms_profiles.tenant_id) AND (rm.profile_id = awcms_profiles.id))))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_profile_entity_links rl WHERE ((rl.tenant_id = awcms_profiles.tenant_id) AND (rl.profile_id = awcms_profiles.id))))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE ((h.tenant_id = awcms_profiles.tenant_id) AND (h.status = 'active'::text) AND ((h.descriptor_key IS NULL) OR (h.descriptor_key ~~ 'profile\\_identity.%'::text))))))))"
   },
   {
     table: "awcms_profile_identifiers",
@@ -74,6 +83,24 @@ export const ERASURE_NOTIFIER_FLOOR_POLICIES: readonly PinnedPolicy[] = [
     expression: "",
     withCheck:
       "((category = ANY (ARRAY['system.erasure_notice_before'::text, 'system.erasure_notice_after'::text])) AND (template_key = category) AND (purpose = 'security'::text) AND (status = 'queued'::text) AND (sender_account_id IS NULL))"
+  },
+  {
+    table: "awcms_email_messages",
+    policy: "awcms_email_messages_erasure_notifier_read_floor",
+    role: ERASURE_NOTIFIER_ROLE,
+    command: "r",
+    expression:
+      "((category = ANY (ARRAY['system.erasure_notice_before'::text, 'system.erasure_notice_after'::text])) AND (status = ANY (ARRAY['sent'::text, 'failed'::text, 'cancelled'::text, 'suppressed'::text])))"
+  },
+  {
+    table: "awcms_email_messages",
+    policy: "awcms_email_messages_erasure_notifier_clear_floor",
+    role: ERASURE_NOTIFIER_ROLE,
+    command: "w",
+    expression:
+      "((category = ANY (ARRAY['system.erasure_notice_before'::text, 'system.erasure_notice_after'::text])) AND (status = ANY (ARRAY['sent'::text, 'failed'::text, 'cancelled'::text, 'suppressed'::text])) AND (NOT (EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE ((h.tenant_id = awcms_email_messages.tenant_id) AND (h.status = 'active'::text) AND ((h.descriptor_key IS NULL) OR (h.descriptor_key = 'email.messages'::text)))))))",
+    withCheck:
+      "((to_address = '[erased]'::text) AND (to_address_masked = '[erased]'::text) AND (variables = '{}'::jsonb))"
   }
 ];
 
@@ -83,7 +110,8 @@ export const ERASURE_NOTICE_RETENTION_FLOOR: PinnedPolicy = {
   policy: "awcms_data_lifecycle_erasure_notices_worker_retention_floor",
   role: "awcms_worker",
   command: "d",
-  expression: "(created_at < (now() - '730 days'::interval))"
+  expression:
+    "(GREATEST(created_at, before_recorded_at) < (now() - '730 days'::interval))"
 };
 
 /** EVERY privilege the role holds, as columns. */
@@ -100,7 +128,9 @@ export const ERASURE_NOTIFIER_COLUMN_GRANTS: Readonly<
       "tenant_id"
     ],
     SELECT: [
+      "after_message_id",
       "after_outcome",
+      "after_recorded_at",
       "before_message_id",
       "before_outcome",
       "before_recorded_at",
@@ -133,7 +163,9 @@ export const ERASURE_NOTIFIER_COLUMN_GRANTS: Readonly<
       "to_address_hash",
       "to_address_masked",
       "variables"
-    ]
+    ],
+    SELECT: ["category", "id", "status", "tenant_id", "to_address"],
+    UPDATE: ["to_address", "to_address_masked", "variables"]
   },
   awcms_email_worker_categories: { SELECT: ["category"] },
   awcms_hr_employments: { SELECT: ["deleted_at", "profile_id", "tenant_id"] },
@@ -157,7 +189,14 @@ export const ERASURE_NOTIFIER_COLUMN_GRANTS: Readonly<
     ]
   },
   awcms_profiles: {
-    SELECT: ["deleted_at", "display_name", "id", "legal_name", "tenant_id"]
+    SELECT: [
+      "deleted_at",
+      "display_name",
+      "id",
+      "legal_name",
+      "profile_type",
+      "tenant_id"
+    ]
   },
   awcms_site_profile: {
     SELECT: ["contact_email", "contact_phone", "tenant_id"]
@@ -181,6 +220,8 @@ export type ErasureNoticeState = {
   overdue: number;
   /** Organizations with a profile that will be erased and no contact in their site profile. */
   tenantsWithoutContact: number;
+  /** Mails of erased people that kept the address for more than 7 days; a legal hold is a reason. */
+  mailsNotCleared: number;
 };
 
 export async function readErasureNoticeState(
@@ -191,7 +232,11 @@ export async function readErasureNoticeState(
   const tenants = (await db`
     SELECT id FROM awcms_tenants WHERE status = 'active' ORDER BY id
   `) as { id: string }[];
-  const state: ErasureNoticeState = { overdue: 0, tenantsWithoutContact: 0 };
+  const state: ErasureNoticeState = {
+    overdue: 0,
+    tenantsWithoutContact: 0,
+    mailsNotCleared: 0
+  };
 
   for (const { id } of tenants) {
     await db.begin(async (tx) => {
@@ -200,20 +245,38 @@ export async function readErasureNoticeState(
         `SELECT
            (SELECT count(*)::int FROM awcms_profiles
             WHERE tenant_id = $1 AND deleted_at <= now() - interval '91 days'
+              AND (display_name IS DISTINCT FROM '[erased]'
+                   OR legal_name IS DISTINCT FROM '[erased]')
               AND ${due}) AS overdue,
            EXISTS (SELECT 1 FROM awcms_profiles
                    WHERE tenant_id = $1 AND deleted_at IS NOT NULL
+                     AND profile_type = 'person'
                      AND display_name IS DISTINCT FROM '[erased]')
            AND NOT EXISTS (
              SELECT 1 FROM awcms_site_profile s
              WHERE s.tenant_id = $1
                AND (nullif(btrim(s.contact_email), '') IS NOT NULL
                     OR nullif(btrim(s.contact_phone), '') IS NOT NULL)
-           ) AS without_contact`,
+           ) AS without_contact,
+           (SELECT count(*)::int
+            FROM awcms_data_lifecycle_erasure_notices n
+            JOIN awcms_profiles p ON p.tenant_id = n.tenant_id AND p.id = n.profile_id
+             AND p.display_name = '[erased]' AND p.legal_name = '[erased]'
+            JOIN awcms_email_messages m ON m.tenant_id = n.tenant_id
+             AND m.id IN (n.before_message_id, n.after_message_id)
+            WHERE n.tenant_id = $1 AND m.to_address <> '[erased]'
+              AND m.status IN ('sent', 'failed', 'cancelled', 'suppressed')
+              AND coalesce(m.sent_at, m.updated_at) < now() - interval '7 days'
+              AND n.after_recorded_at < now() - interval '7 days') AS not_cleared`,
         [id]
-      )) as { overdue: number; without_contact: boolean }[];
+      )) as {
+        overdue: number;
+        without_contact: boolean;
+        not_cleared: number;
+      }[];
 
       state.overdue += rows[0]!.overdue;
+      state.mailsNotCleared += rows[0]!.not_cleared;
       if (rows[0]!.without_contact) state.tenantsWithoutContact += 1;
     });
   }

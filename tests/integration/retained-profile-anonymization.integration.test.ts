@@ -54,7 +54,8 @@ import {
 } from "../../src/modules/data-lifecycle/application/retained-profile-anonymization";
 import {
   listProfileErasureNoticeCandidates,
-  recordProfileErasureNotice
+  recordProfileErasureNotice,
+  type ErasureNoticeDependencies
 } from "../../src/modules/data-lifecycle/application/erasure-notices";
 import { runRetainedProfileAnonymization } from "../../src/modules/data-lifecycle/application/retained-profile-anonymization-job";
 import {
@@ -63,6 +64,11 @@ import {
 } from "../../src/modules/data-lifecycle/domain/retained-profile-referrers";
 import { restoreParty } from "../../src/modules/profile-identity/application/party-directory";
 import { checkProfileAnonymizerPrivileges } from "../../scripts/security-readiness";
+
+/** E-mail is switched off, so nobody can be told. */
+const EMAIL_OFF: ErasureNoticeDependencies = {
+  mail: { checkAddress: async () => ({ outcome: "email_off" }) }
+};
 
 const T1 = "f1f1f1f1-f1f1-4f1f-8f1f-f1f1f1f1f1f1";
 const T2 = "f2f2f2f2-f2f2-4f2f-8f2f-f2f2f2f2f2f2";
@@ -233,9 +239,7 @@ async function recordCannotBeTold(
     limit
   )) {
     for (const phase of ["before", "after"] as const) {
-      await recordProfileErasureNotice(tx, tenant, phase, candidate, {
-        mail: null
-      });
+      await recordProfileErasureNotice(tx, tenant, phase, candidate, EMAIL_OFF);
     }
   }
 }
@@ -925,7 +929,7 @@ suite("autonomous anonymisation of profiles without an account (#1843)", () => {
       const dry = await runRetainedProfileAnonymization(
         getWorkerRoleSql(),
         ctx(true),
-        { mail: null }
+        EMAIL_OFF
       );
 
       expect(dry.profilesAnonymized).toBe(1);
@@ -940,7 +944,7 @@ suite("autonomous anonymisation of profiles without an account (#1843)", () => {
       const real = await runRetainedProfileAnonymization(
         getWorkerRoleSql(),
         ctx(false),
-        { mail: null }
+        EMAIL_OFF
       );
 
       expect(real.profilesAnonymized).toBe(1);
@@ -971,7 +975,7 @@ suite("autonomous anonymisation of profiles without an account (#1843)", () => {
       const bounded = await runRetainedProfileAnonymization(
         getWorkerRoleSql(),
         ctx(false),
-        { mail: null },
+        EMAIL_OFF,
         { batchLimit: 1, maxPasses: 2 }
       );
 
@@ -995,7 +999,7 @@ suite("autonomous anonymisation of profiles without an account (#1843)", () => {
         const result = await runRetainedProfileAnonymization(
           getWorkerRoleSql(),
           ctx(false),
-          { mail: null }
+          EMAIL_OFF
         );
 
         expect(result.failedTenants.map((row) => row.tenantId)).toEqual([T2]);

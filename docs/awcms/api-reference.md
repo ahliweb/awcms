@@ -4689,15 +4689,15 @@ Requires Idempotency-Key. email.notification.create for every request; email.ann
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Message cancelled.                                                                                             | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | The message is past a cancellable state.                                                                       | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                       | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Message cancelled.                                                                                                                                                                                                                                | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 409    | `NOT_CANCELLABLE`: the message is past a cancellable state. `ERASURE_NOTICE_NOT_CANCELLABLE`: the message tells a person about the erasure of their data (`system.erasure_notice_before`, `system.erasure_notice_after`) and cannot be cancelled. | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/email/progress` — Snapshot of the tenant's email delivery progress (the stream's REST snapshot and polling fallback)
 

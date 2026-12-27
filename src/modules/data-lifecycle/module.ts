@@ -124,10 +124,6 @@ export const dataLifecycleModule = defineModule({
         "Approve and execute a pending erasure request (checker half)"
     }
   ],
-  environment: {
-    // Issue #2405. Read by domain/data-lifecycle-config.ts.
-    rules: [{ name: "ERASURE_NOTICES_ENABLED", type: "bool" }]
-  },
   jobs: [
     {
       command: "bun run data-lifecycle:archive-purge",
@@ -172,7 +168,7 @@ export const dataLifecycleModule = defineModule({
       recommendedSchedule:
         "Daily via cron/systemd timer, before data-lifecycle:retained-profile-anonymization:run.",
       environmentNotes:
-        "Database-only operation; email:dispatch sends the mail. With EMAIL_ENABLED=true it needs EMAIL_RECIPIENT_HASH_KEYS and stops without it. Two SECURITY DEFINER functions of sql/1190 (owner awcms_erasure_notifier, NOLOGIN) list the people and queue the mail: awcms_worker has EXECUTE and cannot write a notice or such a mail itself. ERASURE_NOTICES_ENABLED=false switches the notices off.",
+        "Database-only operation; email:dispatch sends the mail. With EMAIL_ENABLED=true it needs EMAIL_RECIPIENT_HASH_KEYS and stops without it. Three SECURITY DEFINER functions of sql/1190 (owner awcms_erasure_notifier, NOLOGIN) list the people, queue the mail and later remove the address from it: awcms_worker has EXECUTE and cannot write a notice or such a mail itself.",
       safeInOfflineLan: true
     },
     {

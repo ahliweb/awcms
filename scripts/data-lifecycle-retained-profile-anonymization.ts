@@ -34,6 +34,7 @@ import {
 import { installEmailRecipientRingFromEnv } from "../src/modules/email/domain/email-recipient-ring-env";
 import { totalNoticeCount } from "../src/modules/data-lifecycle/application/erasure-notices";
 import {
+  emailOffWarning,
   erasureNoticeDependencies,
   formatNoticeCounts
 } from "./lib/erasure-notice-dependencies";
@@ -83,6 +84,12 @@ async function main() {
                 ? ` (WARNING: ${sweep.tenantsHitPassLimit.length} tenant(s) still had rows due after the pass-count safety bound)`
                 : "")
           );
+
+          const warning = emailOffWarning(
+            "data-lifecycle:retained-profile-anonymization:run",
+            [sweep.noticesBefore, sweep.noticesAfter]
+          );
+          if (warning !== null) console.warn(warning);
 
           return {
             // An aborted or incomplete run is PARTIAL, not success: the rows it

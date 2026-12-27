@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:89903936461bfccf44984a7e346a266e433d95c477028dea5eb368c333b7290a -->
+<!-- i18n-source-hash: sha256:eac4b29e46fb38ccb6db43764a0544f0984c1f3976cd0ebf6c906757ff27c659 -->
 
 # Email
 
@@ -213,8 +213,11 @@ Tidak ada kode yang memasukkan surel seperti itu ke antrean. Fungsi
 melakukannya, dan sebuah trigger menolak kedua kategori itu dari pihak lain, juga sebagai
 perubahan pada surel yang sudah mengantre. Adapter
 `application/erasure-notice-mail-adapter.ts` hanya menjawab apakah sebuah alamat boleh
-dipakai, beserta hash berkuncinya. Surel kedua tidak menyebut nama orangnya, karena saat itu
-namanya sudah dihapus.
+dipakai, beserta hash berkuncinya. Kedua surel tidak menyebut nama orangnya. Administrator
+tidak dapat membatalkannya (`409 ERASURE_NOTICE_NOT_CANCELLABLE`), karena masa tunggu sebelum
+penghapusan akan berjalan untuk orang yang tidak diberi tahu. Setelah orangnya dihapus dan
+surelnya mencapai status akhir, `awcms_clear_erasure_notice_mail` menimpa alamat dan
+variabelnya dengan `[erased]`; hash berkuncinya tetap sampai antrean dibersihkan.
 
 ## Observabilitas & operasional
 

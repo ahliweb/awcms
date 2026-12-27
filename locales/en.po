@@ -12796,6 +12796,9 @@ msgstr ""
 msgid "That message no longer exists. Reload the page."
 msgstr ""
 
+msgid "This message tells a person about the erasure of their data, so it cannot be cancelled."
+msgstr ""
+
 msgid "Waiting for the first event"
 msgstr ""
 

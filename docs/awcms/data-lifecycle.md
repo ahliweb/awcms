@@ -188,14 +188,31 @@ days. No code deletes one like that today, so there is no notice for it.
   before the date. The erasure waits at least 72 hours after the e-mail was queued; the
   database refuses it earlier (`sql/1191`). The second e-mail is queued in the
   transaction that erases.
+- The database holds the 72 hours from the moment an e-mail was queued. It sees itself
+  that there is no address, that the organization is not active, or that the profile is
+  an organization. That an address is blocked or that e-mail is off is the word of the
+  job.
 - **Queued is not delivered.** An e-mail that bounces does not stop the erasure.
 - Somebody who cannot be told is erased on time, and the reason is counted: no e-mail
   address, an address blocked by an administrator, a complaint or a hard bounce, e-mail
-  switched off, an organization that is not active, or `ERASURE_NOTICES_ENABLED=false`.
-  Each run asks again. An unsubscribe does not stop these e-mails.
+  switched off (`EMAIL_ENABLED`), or an organization that is not active. Each run asks
+  again. An unsubscribe does not stop these e-mails. The job warns when nobody of a run
+  was told because e-mail is off. There is no other switch.
+- The profile of an organization is no person: it gets no e-mail and is counted as
+  `not_a_person`.
+- An administrator cannot cancel a queued notice. To stop an erasure, restore the profile
+  or place a legal hold. A notice counts also after a long hold: when the hold ends, the
+  erasure can follow on the next run, without a new e-mail.
 - The texts are fixed in the code, in English and Indonesian, and use the language of the
   organization. They name the contact of the site profile. Without one they name only the
-  organization, and `security:readiness` warns.
+  organization, and `security:readiness` warns. They do not name the person.
+- **The address leaves the mail queue.** Once a profile is erased and an e-mail was sent or
+  has failed for good, the daily job overwrites its address and its variables with
+  `[erased]`: on the next day, and `security:readiness` warns after 7 days. A legal hold on
+  `email.messages` or on the whole organization keeps them until it ends. What stays: the
+  keyed hash of the address, with the row, until the queue is purged (90 days), and the
+  notice record without name and address (2,555 days). A bounce that arrives after the
+  address was removed is not matched to the e-mail any more.
 - A person who is restored after the first e-mail gets no second one, and no e-mail that
   says the erasure is off.
 - After a restore from a backup, somebody told after that backup is told again, and the

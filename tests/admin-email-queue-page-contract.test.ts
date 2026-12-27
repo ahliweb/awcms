@@ -201,8 +201,8 @@ describe("a notice about an erasure cannot be cancelled (Issue #2405)", () => {
 
     expect(cancel).toContain('"ERASURE_NOTICE_NOT_CANCELLABLE"');
     expect(page).toContain('case "ERASURE_NOTICE_NOT_CANCELLABLE":');
-    expect(page).toContain(
-      "!ERASURE_NOTICE_CATEGORIES.includes(message.category)"
+    expect(page).toMatch(
+      /isCancellableMessageStatus\(message\.status\) &&\s*!ERASURE_NOTICE_CATEGORIES\.includes\(\s*message\.category\s*\)/
     );
   });
 });

@@ -49,6 +49,14 @@ export const POST = defineTenantRoute({
       );
     }
 
+    if (result.outcome === "erasure_notice") {
+      return fail(
+        409,
+        "ERASURE_NOTICE_NOT_CANCELLABLE",
+        "This message tells a person that their data will be or was erased. It cannot be cancelled. Restore the profile or place a legal hold to stop the erasure itself."
+      );
+    }
+
     await recordAuditEvent(tx, {
       tenantId,
       actorTenantUserId: auth.context.tenantUserId,

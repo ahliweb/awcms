@@ -1544,6 +1544,15 @@ suite("notices about the automatic erasure of a profile (#2405)", () => {
       UPDATE awcms_email_messages SET sent_at = now() - interval '8 days'
       WHERE status = 'sent'
     `;
+    // Sent long ago, but erased only now: the job has not had its 7 days yet.
+    expect((await readErasureNoticeState(getAdminSql())).mailsNotCleared).toBe(
+      0
+    );
+    await getAdminSql()`
+      UPDATE awcms_data_lifecycle_erasure_notices
+      SET before_recorded_at = now() - interval '12 days',
+          after_recorded_at = now() - interval '8 days'
+    `;
     // An erased profile is not overdue, and a firm needs no contact.
     await profile(T1, "firm", 10 * DAY, "organization");
     expect(await readErasureNoticeState(getAdminSql())).toEqual({

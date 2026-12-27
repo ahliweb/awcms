@@ -210,8 +210,11 @@ No code inserts such a message. The function `awcms_record_profile_erasure_notic
 (`sql/1190`, called by `data_lifecycle`) does, and a trigger refuses the two categories
 from anybody else, also as a change of a queued message. The adapter
 `application/erasure-notice-mail-adapter.ts` only answers whether an address may be used,
-with its keyed hash. The second message does not name the person, because the name is
-erased by then.
+with its keyed hash. The messages do not name the person. An administrator cannot cancel
+one (`409 ERASURE_NOTICE_NOT_CANCELLABLE`), because the wait before the erasure would run for
+somebody who was not told. Once the person is erased and the message has its final state,
+`awcms_clear_erasure_notice_mail` overwrites address and variables with `[erased]`; the
+keyed hash stays until the queue is purged.
 
 ## Observability & ops
 

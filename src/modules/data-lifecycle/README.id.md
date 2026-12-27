@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:261a856e3b0b2f0ba6b4bf9a094c1c89147877dba403781eb06c773750da77ca -->
+<!-- i18n-source-hash: sha256:0546edd008fa40519ed4eddd7d39b35144775e5cff980d85ae6dd8bbe9f8a43a -->
 
 # Data Lifecycle
 
@@ -375,13 +375,12 @@ Kelas yang sama, bagian yang oleh ADR-0184 diserahkan ke sub-isu. Sebuah profil 
 - **Profil yang masih dirujuk record hidup tidak jatuh tempo** (ADR-0188, fail-closed): akun (`awcms_identities`), pemasok atau hubungan kerja yang hidup, pesan WhatsApp atau entity link menahannya, dan pengenal profil itu tidak mengikutinya. Daftarnya `domain/retained-profile-referrers.ts`; tes dan cek `security:readiness` gagal bila foreign key baru ke `awcms_profiles` tidak didaftarkan. Lantai UPDATE role pemilik membawa pengecualian yang sama ditambah legal hold. Restore profil yang sudah dianonimkan dijawab `409 PROFILE_ANONYMIZED`. Retensi statutori payroll dan pajak tidak dicakup job ini.
 - **Berbatas, tanpa kelaparan.** Paling banyak 100 baris per jenis per putaran, terlama dulu, baris yang sudah dihapus keluar dari predikat; job mengulang putaran per tenant sampai batas dan melapor `partial` bila menyentuhnya. Kegagalan satu tenant tidak menghentikan yang lain. Baris audit hanya memuat hitungan.
 - **`--dry-run`** menghitung apa yang dijangkau satu run per tenant dan tidak menulis apa pun. Job dikirim terdaftar tetapi TIDAK aktif (`backlog: "review-before-first-run"`, keputusan pemilik 2026-12-08, ADR-0188): baris crontab-nya dikomentari sampai operator membaca `--dry-run` per tenant produksi, karena baris yang di-soft-delete lebih dari 90 hari sebelum rilis jatuh tempo pada putaran pertama dan ditimpa tanpa bisa dibalik. Prosedur aktivasi ada di ADR-0188.
-- **Orangnya diberi tahu (Issue #2405).** `bun run data-lifecycle:erasure-notices:queue` (harian, juga dikomentari sampai tinjauan pertama) mengirim email mulai 7 hari sebelum tanggalnya. Sapuan memasukkan email kedua ke antrean dalam transaksi yang menghapus. `sql/1191` menolak penghapusan orang yang belum diberi tahu paling sedikit 72 jam sebelumnya; orang yang tidak dapat diberi tahu dihapus tepat waktu dan dihitung. Siapa, apa, dan kapan: [`data-lifecycle.id.md`](../../../docs/awcms/data-lifecycle.id.md#penghapusan-otomatis-dan-siapa-yang-diberi-tahu).
+- **Orangnya diberi tahu (Issue #2405).** `bun run data-lifecycle:erasure-notices:queue` (harian, juga dikomentari sampai tinjauan pertama) mengirim email mulai 7 hari sebelum tanggalnya. Sapuan memasukkan email kedua ke antrean dalam transaksi yang menghapus. `sql/1191` menolak penghapusan orang yang belum diberi tahu paling sedikit 72 jam sebelumnya; orang yang tidak dapat diberi tahu dihapus tepat waktu dan dihitung. Setelah penghapusan, job harian menghapus alamatnya dari kedua email. Siapa, apa, dan kapan: [`data-lifecycle.id.md`](../../../docs/awcms/data-lifecycle.id.md#penghapusan-otomatis-dan-siapa-yang-diberi-tahu).
 
 ## Konfigurasi
 
-Dua env var (doc 18): `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH`, root filesystem adapter
-archive lokal/offline, dan `ERASURE_NOTICES_ENABLED`, menyala kecuali nilainya
-`false` (Issue #2405). Selebihnya (hari retensi, batas batch) dimiliki
+Satu env var baru: `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` (doc 18) — root filesystem
+adapter archive lokal/offline. Selebihnya (hari retensi, batas batch) dimiliki
 tiap deskriptor di kode, atau oleh env var milik adopter delegated sendiri yang
 sudah ada (mis. `AUDIT_LOG_RETENTION_DAYS`) — tidak pernah dideklarasikan ulang
 di sini.
