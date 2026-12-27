@@ -44142,6 +44142,7 @@ components:
             caption:
               type: string
             thumbnailMediaObjectId:
+              description: On a write, a value that is not a string is refused with 400 and named.
               type: string
               format: uuid
             durationSeconds:
