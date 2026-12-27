@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](18_configuration_env_reference.md)
 
-<!-- i18n-source-hash: sha256:694d6293a07e35cbe583020b102da79310506a16a2e6f2cfe5e0f96f9eeceddb -->
+<!-- i18n-source-hash: sha256:5325a948f8c57c5835b5b77b155cae0bb7af6ec70cd453b3fc4db44874033806 -->
 
 # Bagian 18 — Configuration dan Environment Reference
 
@@ -564,6 +564,14 @@ Rotasi key ring kanal (Issue #2352, ADR-0148 bagian 5):
 | Var                                  | Wajib | Bawaan | Sensitif    | Fungsi                                                                                                                                                                                                                                      |
 | ------------------------------------ | ----- | ------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `CHANNEL_SECRETS_REKEY_DATABASE_URL` | –     | kosong | Ya (secret) | Login `channel-accounts:secrets:rekey` sebagai role `awcms_channel_secret_rekey` (`sql/1086`, dikirim `NOLOGIN`); TANPA fallback dan tanpa login bersama di sampingnya; dari berkas secret milik job itu, tidak pernah dari environment web |
+
+### WhatsApp: pesan ke user id (ADR-0133, Issue #2347)
+
+Variabel `WHATSAPP_*` lainnya ada di `.env.example` dan README modul.
+
+| Var                                   | Wajib | Default | Sensitif | Fungsi                                                                                                                                                                                                                                    |
+| ------------------------------------- | ----- | ------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WHATSAPP_USER_ID_RECIPIENTS_ENABLED` | –     | `false` | –        | Tepat `true` membolehkan modul mengirim ke orang yang disebut Meta hanya dengan business-scoped user id. Dibaca saat pesan diantrekan. Nyalakan setelah `sql/1065` dijalankan dan aplikasi web DAN job menjalankan versi yang mengenalnya |
 
 ### ERP & integrasi bisnis — placeholder
 

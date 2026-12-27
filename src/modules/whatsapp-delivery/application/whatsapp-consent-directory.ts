@@ -28,10 +28,15 @@ import {
   hashListParam,
   maskRecipient,
   normalizePhoneNumber,
+  maskRecipientValue,
   parseRecipientHashKeys,
+  recipientHashes,
   type RecipientHashes,
-  type RecipientKeyRing
+  type RecipientKeyRing,
+  type RecipientValue
 } from "../domain/whatsapp-recipient";
+import type { WhatsappRecipientIdentifier } from "../../_shared/ports/whatsapp-delivery-port";
+import { readRecipientIdentifier } from "./whatsapp-recipient-identifier";
 import type {
   ConsentStatus,
   EligibilityFacts,
@@ -562,17 +567,23 @@ async function cancelWaitingForStoredHash(
 
   if (ring.ok && ring.keys.length > 1) {
     const waiting = (await tx`
-      SELECT id, recipient FROM awcms_whatsapp_messages
+      SELECT id, recipient, recipient_kind FROM awcms_whatsapp_messages
       WHERE tenant_id = ${tenantId} AND status IN ('queued', 'retry_wait')
         AND (purpose = 'marketing'
              OR (${includeTransactional} AND purpose = 'transactional'))
         AND recipient_hash <> ${storedHash}
       LIMIT 5000
-    `) as { id: string; recipient: string }[];
+    `) as {
+      id: string;
+      recipient: string;
+      recipient_kind: RecipientValue["kind"];
+    }[];
     const matching = waiting.filter((row) =>
-      buildRecipientHashes(tenantId, row.recipient, ring).all.includes(
-        storedHash
-      )
+      recipientHashes(
+        tenantId,
+        { kind: row.recipient_kind, value: row.recipient },
+        ring
+      ).all.includes(storedHash)
     );
 
     for (const row of matching) {
@@ -719,11 +730,12 @@ export type CreateSuppressionResult =
       cancelledMessages: number;
     }
   | { outcome: "invalid_phone"; reason: string }
+  | { outcome: "invalid_user_id"; reason: string }
   | { outcome: "misconfigured"; reason: string };
 
 /**
- * Naturally idempotent: suppressing an already suppressed number (under ANY ring
- * key) is a safe no-op that reports the existing entry. A `manual` or
+ * Naturally idempotent: suppressing an already suppressed number or user id
+ * (Issue #2347; under ANY ring key) is a safe no-op that reports the existing entry. A `manual` or
  * `stop_reply` entry cancels waiting transactional and marketing messages but
  * never a `security` one (honours hard failures only, ADR-0133 section 4).
  */
@@ -731,7 +743,7 @@ export async function createSuppression(
   tx: Bun.SQL,
   tenantId: string,
   actorTenantUserId: string | null,
-  input: { phone: string; reason: SuppressionReason },
+  input: WhatsappRecipientIdentifier & { reason: SuppressionReason },
   options: { env?: NodeJS.ProcessEnv } = {}
 ): Promise<CreateSuppressionResult> {
   const ring = parseRecipientHashKeys(options.env);
@@ -740,16 +752,13 @@ export async function createSuppression(
     return { outcome: "misconfigured", reason: ring.reason };
   }
 
-  const phone = normalizePhoneNumber(
-    input.phone,
-    resolveWhatsappDefaultCountryCode(options.env)
-  );
+  const recipient = readRecipientIdentifier(input, options.env);
 
-  if (!phone.valid) {
-    return { outcome: "invalid_phone", reason: phone.reason };
+  if (!recipient.valid) {
+    return { outcome: recipient.outcome, reason: recipient.reason };
   }
 
-  const hashes = buildRecipientHashes(tenantId, phone.e164, ring);
+  const hashes = recipientHashes(tenantId, recipient, ring);
   const existing = (await tx`
     SELECT id, recipient_masked, reason, created_at
     FROM awcms_whatsapp_suppressions
@@ -769,7 +778,7 @@ export async function createSuppression(
   const inserted = (await tx`
     INSERT INTO awcms_whatsapp_suppressions
       (tenant_id, recipient_hash, recipient_masked, reason, created_by)
-    VALUES (${tenantId}, ${hashes.primary}, ${maskRecipient(phone.e164)},
+    VALUES (${tenantId}, ${hashes.primary}, ${maskRecipientValue(recipient)},
             ${input.reason}, ${actorTenantUserId})
     ON CONFLICT ON CONSTRAINT awcms_whatsapp_suppressions_recipient_unique
     DO NOTHING
