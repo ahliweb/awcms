@@ -62,6 +62,24 @@ export function resolveLocaleVariant(
 }
 
 /**
+ * The one language that a whole mail is written in (Issue #2315): the requested
+ * one when the subject and every authored body have it, otherwise the fallback.
+ * Choosing per field would put an Indonesian title over an English body.
+ */
+export function resolveTemplateLocale(
+  template: EmailTemplateSource,
+  locale: string
+): string {
+  return [
+    template.subjectTemplate,
+    template.textBodyTemplate,
+    template.htmlBodyTemplate
+  ].every((variants) => variants === null || Object.hasOwn(variants, locale))
+    ? locale
+    : FALLBACK_LOCALE;
+}
+
+/**
  * Only variables named in `getAllowedVariablesForCategory(category)` are
  * ever substituted — an unrecognized category resolves to "no variables
  * allowed" (every `{{token}}` renders empty), not "everything allowed".
@@ -91,8 +109,9 @@ export function renderEmailTemplate(
   template: EmailTemplateSource,
   variables: Record<string, string>,
   category: string,
-  locale = FALLBACK_LOCALE
+  requestedLocale = FALLBACK_LOCALE
 ): RenderedEmail {
+  const locale = resolveTemplateLocale(template, requestedLocale);
   const safeVariables = filterToAllowlist(variables, category);
   const subjectTemplate =
     resolveLocaleVariant(template.subjectTemplate, locale) ?? "";

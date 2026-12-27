@@ -228,7 +228,7 @@ export const POST: APIRoute = async ({ request, clientAddress, locals }) => {
           siteName: tenant.tenantName
         },
         locals.correlationId,
-        validation.value.locale ?? "en"
+        validation.value.locale ?? undefined
       );
 
       return null;

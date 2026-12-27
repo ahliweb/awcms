@@ -190,6 +190,30 @@ describe("addUserGroupMember: no self-add to a group that holds a role", () => {
     }
   });
 
+  test("ids are compared in normalized form, in every bound mode", async () => {
+    const previous = process.env.IDENTITY_ACCESS_GRANTER_BOUND_MODE;
+
+    try {
+      for (const mode of ["off", "report", "enforce"]) {
+        process.env.IDENTITY_ACCESS_GRANTER_BOUND_MODE = mode;
+        const { tx, writes, audits } = fakeTx({ heldRole: true });
+
+        await expect(
+          addUserGroupMember(tx, TENANT, ACTOR, {
+            userGroupId: GROUP,
+            tenantUserId: ACTOR.toUpperCase()
+          })
+        ).rejects.toBeInstanceOf(SelfAssignmentError);
+        expect(writes).toEqual([]);
+        expect(audits).toHaveLength(1);
+      }
+    } finally {
+      if (previous === undefined)
+        delete process.env.IDENTITY_ACCESS_GRANTER_BOUND_MODE;
+      else process.env.IDENTITY_ACCESS_GRANTER_BOUND_MODE = previous;
+    }
+  });
+
   test("allows adding yourself to a group that holds no role", async () => {
     const { tx, writes } = fakeTx({ heldRole: false });
     const result = await addUserGroupMember(tx, TENANT, ACTOR, {

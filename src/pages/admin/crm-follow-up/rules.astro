@@ -60,7 +60,7 @@ import {
 } from "../../../modules/crm-follow-up/domain/crm-follow-up-constants";
 
 const ssr = Astro.locals.ssrContext!;
-const { t, tn } = getTranslatorFor(Astro.locals.locale);
+const { t, tn, tx } = getTranslatorFor(Astro.locals.locale);
 const LIST_PATH = "/admin/crm-follow-up";
 const PATH = `${LIST_PATH}/rules`;
 const selectedRuleId = asUuid(Astro.url.searchParams.get("rule"));
@@ -193,7 +193,7 @@ const fieldLabels = {
   afterMinutes: t("Escalates after"),
   recipientTenantUserId: t("Escalation recipient"),
   mode: t("Assigned to"),
-  tenantUserId: t("Person"),
+  tenantUserId: tx("assignee", "Person"),
   maxOpenPerLead: t("Open tasks per lead, at most"),
   timeZone: t("Time zone"),
   workingDays: t("Working days"),
@@ -751,7 +751,7 @@ function durationText(totalMinutes: number): string {
               ))}
             </select>
             <div id="rule-assignee-user-box">
-              <label for="rule-assignee-user">{t("Person")}</label>
+              <label for="rule-assignee-user">{tx("assignee", "Person")}</label>
               <select
                 id="rule-assignee-user"
                 data-picker="staff"

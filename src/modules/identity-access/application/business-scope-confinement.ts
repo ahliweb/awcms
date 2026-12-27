@@ -22,10 +22,19 @@
  * at the chokepoint.
  */
 import type { BusinessScopeHierarchyPort } from "../../_shared/ports/business-scope-hierarchy-port";
+import { normalizeUuidText } from "../../_shared/uuid-text";
 import { SCOPE_NARROWING_ENABLED } from "../domain/scope-narrowing";
 import { activeRoleGrants } from "./grant-source";
 
 export type ConfinementScopeRef = { type: string; id: string };
+
+/**
+ * `type:id`, as `scope_type || ':' || scope_id::text` prints it, whatever the
+ * spelling of the id. An id that is not a uuid simply matches no row.
+ */
+export function scopeRefKey(scope: ConfinementScopeRef): string {
+  return `${scope.type}:${normalizeUuidText(scope.id)}`;
+}
 
 /** At most this many scopes are considered for one caller; past it the answer is truncated, which only ever HIDES rows (fail-closed). */
 export const MAX_COVERED_SCOPE_CANDIDATES = 200;
@@ -83,6 +92,40 @@ async function heldAssignmentScopes(
   `) as { scope_type: string; scope_id: string }[];
 
   return held.map((row) => ({ type: row.scope_type, id: row.scope_id }));
+}
+
+/**
+ * Whether the person holds one of `scopes` through a scope assignment of their
+ * own that has started and not ended. Asked for a scope and its ancestors, it
+ * answers "is this a scope they hold, or one under a scope they hold?".
+ *
+ * One existence query rather than a scan of {@link heldAssignmentScopes}: that
+ * list is truncated, and here a missing row would refuse instead of hide.
+ */
+export async function holdsAssignmentAtAny(
+  tx: Bun.SQL,
+  tenantId: string,
+  tenantUserId: string,
+  now: Date,
+  scopes: readonly ConfinementScopeRef[]
+): Promise<boolean> {
+  if (scopes.length === 0) return false;
+
+  const rows = (await tx`
+    SELECT 1 FROM awcms_business_scope_assignments
+    WHERE tenant_id = ${tenantId}
+      AND tenant_user_id = ${tenantUserId}
+      AND status = 'active'
+      AND scope_type <> 'tenant'
+      AND effective_from <= ${now}
+      AND (effective_to IS NULL OR effective_to > ${now})
+      AND scope_type || ':' || scope_id::text IN (
+        SELECT jsonb_array_elements_text(${scopes.map(scopeRefKey)}::jsonb)
+      )
+    LIMIT 1
+  `) as unknown[];
+
+  return rows.length > 0;
 }
 
 /**

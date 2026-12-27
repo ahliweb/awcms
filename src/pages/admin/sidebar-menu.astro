@@ -91,7 +91,7 @@ const typeOverrides = new Map(
 const typeOptions = [
   ...DEFAULT_MENU_TYPES.map((type) => ({
     typeKey: type.typeKey,
-    label: resolveSidebarLabel(type.labelKey)
+    label: tx("menu-section", resolveSidebarLabel(type.labelKey))
   })),
   ...(model?.arrangement.types ?? [])
     .filter(
@@ -162,7 +162,7 @@ const typeOptions = [
                     <td data-label={tx("noun", "Link")}>
                       <code>{entry.path}</code>{" "}
                       <span class="admin-muted">
-                        {resolveSidebarLabel(entry.defaultLabel)}
+                        {t(resolveSidebarLabel(entry.defaultLabel))}
                       </span>
                     </td>
                     <td data-label={t("Owner")}>{entry.moduleName}</td>
@@ -170,7 +170,9 @@ const typeOptions = [
                       <select
                         name="typeKey"
                         disabled={!canConfigure}
-                        aria-label={`Section for ${entry.path}`}
+                        aria-label={t("Section for {path}", {
+                          path: entry.path
+                        })}
                       >
                         {typeOptions.map((option) => (
                           <option
@@ -191,7 +193,9 @@ const typeOptions = [
                         name="position"
                         value={String(override?.position ?? 0)}
                         disabled={!canConfigure}
-                        aria-label={`Position for ${entry.path}`}
+                        aria-label={t("Position for {path}", {
+                          path: entry.path
+                        })}
                       />
                     </td>
                     <td data-label={t("Label override")}>
@@ -200,9 +204,11 @@ const typeOptions = [
                         name="labelOverride"
                         maxlength="120"
                         value={override?.labelOverride ?? ""}
-                        placeholder={resolveSidebarLabel(entry.defaultLabel)}
+                        placeholder={t(resolveSidebarLabel(entry.defaultLabel))}
                         disabled={!canConfigure}
-                        aria-label={`Label override for ${entry.path}`}
+                        aria-label={t("Label override for {path}", {
+                          path: entry.path
+                        })}
                       />
                     </td>
                     <td data-label={t("Hidden")}>
@@ -211,7 +217,7 @@ const typeOptions = [
                         name="hidden"
                         checked={override?.hidden === true}
                         disabled={!canConfigure}
-                        aria-label={`Hide ${entry.path}`}
+                        aria-label={t("Hide {path}", { path: entry.path })}
                       />
                     </td>
                   </tr>
@@ -252,7 +258,9 @@ const typeOptions = [
                         name="typePosition"
                         value={String(override?.position ?? index)}
                         disabled={!canConfigure}
-                        aria-label={`Position for section ${option.typeKey}`}
+                        aria-label={t("Position for section {section}", {
+                          section: option.typeKey
+                        })}
                       />
                     </td>
                     <td data-label={t("Label override")}>
@@ -263,7 +271,9 @@ const typeOptions = [
                         value={override?.labelOverride ?? ""}
                         placeholder={option.label}
                         disabled={!canConfigure}
-                        aria-label={`Label override for section ${option.typeKey}`}
+                        aria-label={t("Label override for section {section}", {
+                          section: option.typeKey
+                        })}
                       />
                     </td>
                     <td data-label={t("Hidden")}>
@@ -272,7 +282,9 @@ const typeOptions = [
                         name="typeHidden"
                         checked={override?.hidden === true}
                         disabled={!canConfigure}
-                        aria-label={`Hide section ${option.typeKey}`}
+                        aria-label={t("Hide section {section}", {
+                          section: option.typeKey
+                        })}
                       />
                     </td>
                   </tr>

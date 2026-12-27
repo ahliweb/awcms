@@ -62,6 +62,7 @@ import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
 import { getTranslatorFor } from "../../lib/i18n";
+import { homepageSectionTypeLabel } from "../../lib/i18n/labels/blog-content";
 import {
   listHomepageSections,
   type HomepageSectionView
@@ -252,7 +253,7 @@ const columnCount = 6 + (canConfigure ? 1 : 0);
                   <td data-label={t("Type")}>
                     <span class="admin-status-pill" data-tone="neutral">
                       <span class="admin-status-pill-dot" aria-hidden="true" />
-                      {section.sectionType}
+                      {homepageSectionTypeLabel(t, section.sectionType)}
                     </span>
                   </td>
                   <td data-label={t("Title")}>
@@ -352,7 +353,7 @@ const columnCount = 6 + (canConfigure ? 1 : 0);
               type="text"
               required
               maxlength="64"
-              pattern="[a-z0-9][a-z0-9_-]*"
+              pattern="[a-z0-9][a-z0-9_\-]*"
             />
           )}
           <p class="form-hint">
@@ -367,7 +368,9 @@ const columnCount = 6 + (canConfigure ? 1 : 0);
           {editing ? (
             <>
               <p class="form-hint">
-                <span set:text={editing.sectionType} />
+                <span
+                  set:text={homepageSectionTypeLabel(t, editing.sectionType)}
+                />
               </p>
               <input
                 type="hidden"
@@ -382,7 +385,9 @@ const columnCount = 6 + (canConfigure ? 1 : 0);
           ) : (
             <select id="section-type" name="sectionType" required>
               {HOMEPAGE_SECTION_TYPES.map((type) => (
-                <option value={type}>{type}</option>
+                <option value={type}>
+                  {homepageSectionTypeLabel(t, type)}
+                </option>
               ))}
             </select>
           )}
