@@ -1455,6 +1455,23 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
       );
     });
 
+    test("a period that a run refers to is never voided, also when the run is cancelled", async () => {
+      const run = await runAt("calculated");
+      const voiding = () =>
+        asActor(
+          TENANT_A,
+          carol.userId,
+          async (tx) =>
+            await tx`UPDATE awcms_hr_payroll_periods
+                     SET status = 'voided', void_reason_code = 'typed_wrong_dates'
+                     WHERE id = ${period} RETURNING id`
+        );
+
+      await assertRejected(voiding(), /a run refers to the period/);
+      await move(TENANT_A, alice.userId, run, cancel());
+      await assertRejected(voiding(), /a run refers to the period/);
+    });
+
     test("a finalized run of a locked period can still be paid", async () => {
       const run = await runAt("finalized");
       await lockPeriod(TENANT_A, carol.userId, period);

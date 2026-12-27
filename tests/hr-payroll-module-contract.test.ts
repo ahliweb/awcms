@@ -96,11 +96,13 @@ describe("permissions", () => {
     expect(guards.sort()).toEqual([...permissions].sort());
   });
 
-  test("the seed migration carries the same keys and texts", () => {
-    const sql = readFileSync(
-      `${REPO_ROOT}/sql/1150_awcms_hr_payroll_permissions.sql`,
-      "utf8"
-    );
+  test("the seed migrations carry the same keys and texts", () => {
+    const sql = [
+      "1150_awcms_hr_payroll_permissions.sql",
+      "1152_awcms_hr_payroll_run_permissions.sql"
+    ]
+      .map((file) => readFileSync(`${REPO_ROOT}/sql/${file}`, "utf8"))
+      .join("\n");
 
     for (const permission of hrPayrollModule.permissions ?? []) {
       expect(sql).toContain(
@@ -116,7 +118,11 @@ describe("permissions", () => {
       (hrPayrollModule.permissions ?? [])
         .filter((permission) => permission.requiresMfaEnrolment)
         .map((permission) => `${permission.activityCode}.${permission.action}`)
-    ).toEqual(["compensation.approve", "sod_policy.configure"]);
+    ).toEqual([
+      "compensation.approve",
+      "deduction_types.publish",
+      "sod_policy.configure"
+    ]);
   });
 
   test("every route of the module refuses a machine credential, reads included", () => {
@@ -234,9 +240,30 @@ describe("retention", () => {
     (hrPayrollModule.dataLifecycle ?? []).find((entry) => entry.key === key)!;
 
   test("a period has no ceiling of its own: it lives as long as its runs", () => {
-    for (const key of ["hr_payroll.compensation", "hr_payroll.periods"]) {
+    for (const key of [
+      "hr_payroll.compensation",
+      "hr_payroll.periods",
+      "hr_payroll.deduction_types"
+    ]) {
       expect(descriptor(key).retentionMaxDays).toBe(36500);
     }
+  });
+
+  test("no payroll table is purged by the generic job", () => {
+    const entries = hrPayrollModule.dataLifecycle ?? [];
+
+    expect(entries.map((entry) => entry.tableName).sort()).toEqual([
+      "awcms_hr_compensation",
+      "awcms_hr_payroll_deduction_types",
+      "awcms_hr_payroll_periods",
+      "awcms_hr_payroll_run_events",
+      "awcms_hr_payroll_run_lines",
+      "awcms_hr_payroll_runs",
+      "awcms_hr_payroll_settings"
+    ]);
+    expect(new Set(entries.map((entry) => entry.executionMode))).toEqual(
+      new Set(["delegated"])
+    );
   });
 
   test("the live configuration says that age never purges it", () => {

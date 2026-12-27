@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   validateCompensationProposal,
+  validateDeductionType,
   validateEmptyBody,
   validatePeriod,
   validateSodPolicy,
@@ -22,6 +23,12 @@ const PERIOD = {
   startsOn: "2099-02-01",
   endsOn: "2099-02-28",
   payDate: "2099-02-28"
+};
+const DEDUCTION = {
+  code: "loan_repayment",
+  legalGround: "Clause 7 of the invented company rules",
+  evidenceScope: "type",
+  evidenceRef: "doc:2099/7"
 };
 const POLICY = { mode: "relaxed", reasonCode: "small_team" };
 
@@ -212,5 +219,81 @@ describe("a decision", () => {
     for (const raw of [{ amount: "5" }, [], "x", 0]) {
       expect(validateEmptyBody(raw).valid).toBe(false);
     }
+  });
+});
+
+describe("a deduction type", () => {
+  test("is accepted with one document for all, or with one per line", () => {
+    expect(validateDeductionType(DEDUCTION)).toEqual({
+      valid: true,
+      value: DEDUCTION
+    } as never);
+
+    const { evidenceRef: _ref, ...without } = DEDUCTION;
+
+    for (const body of [without, { ...without, evidenceRef: null }]) {
+      expect(
+        validateDeductionType({ ...body, evidenceScope: "line" })
+      ).toMatchObject({ valid: true, value: { evidenceRef: null } });
+    }
+  });
+
+  test("a document of the type and a document per line exclude each other", () => {
+    expect(
+      refused(validateDeductionType({ ...DEDUCTION, evidenceScope: "line" }))
+    ).toEqual(["evidenceRef"]);
+    expect(
+      refused(validateDeductionType({ ...DEDUCTION, evidenceRef: null }))
+    ).toEqual(["evidenceRef"]);
+  });
+
+  test("is an object with known keys only", () => {
+    for (const raw of NOT_A_BODY) {
+      expect(refused(validateDeductionType(raw))).toContain("body");
+    }
+
+    for (const key of ["status", "version", "createdBy", "tenantId", "id"]) {
+      expect(
+        refused(validateDeductionType({ ...DEDUCTION, [key]: "x" }))
+      ).toEqual([key]);
+    }
+  });
+
+  const BAD: Record<string, unknown[]> = {
+    code: [...WRONG_TYPES, "Loan", "1loan", "a b", "a".repeat(41)],
+    legalGround: [
+      ...WRONG_TYPES,
+      "ab",
+      " padded",
+      "padded ",
+      "two\nlines",
+      "two\u2028lines",
+      "nul\u0000",
+      "\ud800 lone",
+      "x".repeat(301)
+    ],
+    evidenceScope: [...WRONG_TYPES, "both", "Type"],
+    evidenceRef: [5, true, {}, [], "", "has space", "/x", "a".repeat(121)]
+  };
+
+  for (const [field, values] of Object.entries(BAD)) {
+    test(`refuses a wrong ${field}`, () => {
+      for (const value of values) {
+        expect({
+          value,
+          fields: refused(
+            validateDeductionType({ ...DEDUCTION, [field]: value })
+          )
+        }).toEqual({ value, fields: [field] });
+      }
+    });
+  }
+
+  test("counts characters, not UTF-16 units", () => {
+    const ground = "\u{1F4C4}".repeat(300);
+
+    expect(
+      validateDeductionType({ ...DEDUCTION, legalGround: ground }).valid
+    ).toBe(true);
   });
 });
