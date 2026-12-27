@@ -6667,7 +6667,7 @@ paths:
         - Blog Content
       operationId: blogCreateTemplate
       summary: Create a presentation template
-      description: "Gated by blog_content.templates.configure. layoutJson is a whitelisted shape: { columns: 1|2|3, sidebarPosition: left|right|none }."
+      description: "Gated by blog_content.templates.configure. layoutJson is a whitelisted shape: { columns: 1|2|3, sidebarPosition: left|right|none }. A field with a wrong value is refused with 400 and named in the answer."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
       requestBody:
@@ -6688,6 +6688,7 @@ paths:
                   type: object
                 isActive:
                   type: boolean
+                  default: true
       responses:
         "200":
           description: Template created.
@@ -7159,10 +7160,16 @@ paths:
                   type: string
                 bodyText:
                   type: string
+                  default: ""
+                  description: A value that is not a string is refused with 400 and named.
                 isActive:
                   type: boolean
+                  default: true
+                  description: A value that is not a boolean is refused with 400 and named.
                 sortOrder:
                   type: integer
+                  default: 0
+                  description: A value that is not an integer is refused with 400 and named.
       responses:
         "200":
           description: Widget created.
@@ -26922,7 +26929,7 @@ paths:
       tags:
         - News Portal Ad Placements
       summary: Create an ad placement (R2-only image, verified media object required)
-      description: Gated by news_portal.ad_placements.configure. `mediaObjectId` must reference a verified (`verified`/`attached`) R2 media object for this tenant.
+      description: Gated by news_portal.ad_placements.configure. `mediaObjectId` must reference a verified (`verified`/`attached`) R2 media object for this tenant. A field with a wrong value is refused with 400 and named in the answer.
       operationId: newsPortalAdPlacementsCreate
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -27158,7 +27165,7 @@ paths:
       tags:
         - News Portal Homepage Sections
       summary: Create a homepage section
-      description: Gated by news_portal.homepage_sections.configure. `config` is validated per `sectionType`; every referenced post/category/media object must already exist for this tenant (and gallery_block media must be a verified R2 media object).
+      description: Gated by news_portal.homepage_sections.configure. `config` is validated per `sectionType`; every referenced post/category/media object must already exist for this tenant (and gallery_block media must be a verified R2 media object). A field with a wrong value is refused with 400 and named in the answer.
       operationId: newsPortalHomepageSectionsCreate
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -44054,6 +44061,7 @@ components:
       properties:
         blocks:
           type: array
+          description: On a write, a value that is not an array of objects is refused with 400 and named. So is a block type that is not a string, and in a gallery an items value that is not an array of objects or a mediaType or url that is not a string.
           items:
             $ref: "#/components/schemas/BlogContentBlock"
     BlogDeleteReceipt:
@@ -44327,6 +44335,7 @@ components:
           description: Required for `url`. An absolute http(s) URL, validated at write time by the same check `canonicalUrl` uses.
         sortOrder:
           type: integer
+          description: On a write that leaves it out, the position in the list. A value that is not an integer is refused with 400 and named.
     BlogPage:
       type: object
       required:
@@ -51228,6 +51237,7 @@ components:
           type: integer
         isEnabled:
           type: boolean
+          default: true
         startsAt:
           type: string
           format: date-time
