@@ -586,6 +586,7 @@ describe("the dedicated-role job (ADR-0157 section 6)", () => {
     // customer dispatcher too, Issue #1156), this one among them.
     expect(runner).toContain(
       renderRunnerDedicatedRoles([
+        "channel-accounts:secrets:rekey",
         "crm-leads:contacts:rekey",
         "email:senders:verify",
         "payroll:catalog-boundary:job",

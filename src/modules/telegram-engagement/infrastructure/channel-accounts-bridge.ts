@@ -14,7 +14,7 @@
  *
  * ## What leaves this file
  *
- * Metadata, booleans and, from the two `resolve*` functions only, a decrypted
+ * Metadata, booleans and, from the three `resolve*` functions only, a decrypted
  * secret held in memory by the caller for ONE provider call (the connector job,
  * the dispatcher and the webhook verification). Nothing here returns a secret
  * reference to a route response, and no route file imports this file's
@@ -22,7 +22,10 @@
  */
 import { fetchAccountRecord } from "../../channel-accounts/application/account-directory";
 import { resolveCapability } from "../../channel-accounts/application/capability-directory";
-import { defaultSecretStore } from "../../channel-accounts/application/secret-store";
+import {
+  defaultSecretStore,
+  webhookSecretStore
+} from "../../channel-accounts/application/secret-store";
 import { isChannelAccountsEnabled } from "../../channel-accounts/domain/channel-accounts-constants";
 import { resolveChannelSecretsRing } from "../../channel-accounts/domain/channel-accounts-config";
 import type { ChannelCapability } from "../../channel-accounts/domain/provider-matrix";
@@ -88,13 +91,30 @@ export async function storeWebhookSeed(
   return ref.secretId;
 }
 
-/** CONNECTOR, DISPATCHER AND WEBHOOK VERIFICATION ONLY. Throws `SecretStoreError`. */
+/** CONNECTOR AND DISPATCHER ONLY. Throws `SecretStoreError`. */
 export async function resolveWebhookSeed(
   tx: Bun.SQL,
   tenantId: string,
   secretId: string
 ): Promise<string> {
   return defaultSecretStore.resolve(tx, {
+    tenantId,
+    secretId,
+    purpose: "webhook_signing_secret"
+  });
+}
+
+/**
+ * WEBHOOK VERIFICATION ONLY: the web process, which reads a webhook secret
+ * through the function of `sql/1085` and no other credential (Issue #2352).
+ * Throws `SecretStoreError`.
+ */
+export async function resolveWebhookSeedForRequest(
+  tx: Bun.SQL,
+  tenantId: string,
+  secretId: string
+): Promise<string> {
+  return webhookSecretStore.resolve(tx, {
     tenantId,
     secretId,
     purpose: "webhook_signing_secret"

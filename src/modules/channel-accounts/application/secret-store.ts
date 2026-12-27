@@ -16,6 +16,14 @@
  * changing a caller: the stored reference is the same uuid, and the seam
  * `resolveKeyRing()` already provides is the only thing that changes.
  *
+ * ## The web process reads one kind of value
+ *
+ * It checks the signature of inbound webhooks, so it opens
+ * `webhook_signing_secret` and nothing else. {@link webhookSecretStore} does that
+ * through the function of `sql/1085` instead of the table (Issue #2352); the jobs
+ * that open the other kinds log in as their own role and use
+ * {@link defaultSecretStore}.
+ *
  * ## Fail closed
  *
  * No ring means no write and no read: `KEY_RING_UNAVAILABLE`, never a plaintext
@@ -29,10 +37,15 @@
  * the signal a dispatcher run compares against its own expectation; a compromised
  * worker enumerating credentials shows up as a rate nobody scheduled.
  */
-import type { KeyRingResult } from "../../../lib/security/field-encryption";
+import type {
+  KeyRing,
+  KeyRingResult
+} from "../../../lib/security/field-encryption";
+import { log } from "../../../lib/logging/logger";
 import {
   decryptChannelSecret,
-  encryptChannelSecret
+  encryptChannelSecret,
+  type ChannelSecretContext
 } from "../domain/channel-secret-crypto";
 import type { ChannelSecretPurpose } from "../domain/channel-accounts-constants";
 import { resolveChannelSecretsRing } from "../domain/channel-accounts-config";
@@ -85,6 +98,9 @@ export interface SecretStorePort {
   remove(tx: Bun.SQL, tenantId: string, secretId: string): Promise<void>;
 }
 
+/** The read half of the port, for a caller that stores nothing. */
+export type SecretResolver = Pick<SecretStorePort, "resolve">;
+
 // ---------------------------------------------------------------------------
 // Decrypt telemetry
 // ---------------------------------------------------------------------------
@@ -118,20 +134,39 @@ export function resetSecretDecryptCounts(): void {
 // The application key-ring adapter
 // ---------------------------------------------------------------------------
 
+function requireRing(ringProvider: () => KeyRingResult): KeyRing {
+  const ring = ringProvider();
+
+  if (!ring.ok) throw new SecretStoreError("KEY_RING_UNAVAILABLE");
+
+  return ring;
+}
+
+/** Decrypts what a store read, and counts it. */
+function openCiphertext(
+  ciphertext: string,
+  context: ChannelSecretContext,
+  ring: KeyRing
+): string {
+  let plaintext: string;
+
+  try {
+    plaintext = decryptChannelSecret(ciphertext, context, ring);
+  } catch {
+    throw new SecretStoreError("DECRYPT_FAILED");
+  }
+
+  countDecrypt(context.tenantId, context.purpose);
+
+  return plaintext;
+}
+
 export function createKeyRingSecretStore(
   ringProvider: () => KeyRingResult
 ): SecretStorePort {
-  function requireRing() {
-    const ring = ringProvider();
-
-    if (!ring.ok) throw new SecretStoreError("KEY_RING_UNAVAILABLE");
-
-    return ring;
-  }
-
   return {
     async put(tx, input) {
-      const ring = requireRing();
+      const ring = requireRing(ringProvider);
       // The id is chosen BEFORE encrypting because the associated data binds the
       // ciphertext to its own row.
       const secretId = crypto.randomUUID();
@@ -156,7 +191,7 @@ export function createKeyRingSecretStore(
     },
 
     async replace(tx, input) {
-      const ring = requireRing();
+      const ring = requireRing(ringProvider);
       const { ciphertext, keyId } = encryptChannelSecret(
         input.plaintext,
         {
@@ -181,7 +216,7 @@ export function createKeyRingSecretStore(
     },
 
     async resolve(tx, input) {
-      const ring = requireRing();
+      const ring = requireRing(ringProvider);
       const rows = (await tx`
         SELECT ciphertext FROM awcms_channel_secrets
         WHERE tenant_id = ${input.tenantId} AND id = ${input.secretId}
@@ -190,25 +225,7 @@ export function createKeyRingSecretStore(
 
       if (rows.length === 0) throw new SecretStoreError("SECRET_NOT_FOUND");
 
-      let plaintext: string;
-
-      try {
-        plaintext = decryptChannelSecret(
-          rows[0]!.ciphertext,
-          {
-            tenantId: input.tenantId,
-            secretId: input.secretId,
-            purpose: input.purpose
-          },
-          ring
-        );
-      } catch {
-        throw new SecretStoreError("DECRYPT_FAILED");
-      }
-
-      countDecrypt(input.tenantId, input.purpose);
-
-      return plaintext;
+      return openCiphertext(rows[0]!.ciphertext, input, ring);
     },
 
     async remove(tx, tenantId, secretId) {
@@ -219,6 +236,105 @@ export function createKeyRingSecretStore(
     }
   };
 }
+
+const UNDEFINED_FUNCTION = "42883";
+
+let missingFunctionReported = false;
+
+/** Test-only: the next missing function is reported again. */
+export function resetMissingFunctionWarningForTests(): void {
+  missingFunctionReported = false;
+}
+
+/**
+ * The ciphertext of one webhook secret, through the function of `sql/1085`.
+ *
+ * THIS RELEASE ONLY (Issue #2352): new code may run for a moment on a database
+ * that has not been migrated yet, and refusing every webhook until then would
+ * lose deliveries. So a missing function, and nothing else, falls back to the
+ * table read of the release before, for the same purpose. The savepoint keeps
+ * the caller's transaction usable. The release that narrows the grant of
+ * `awcms_app` removes the fallback, the savepoint and the warning.
+ */
+async function readWebhookCiphertext(
+  tx: Bun.SQL,
+  tenantId: string,
+  secretId: string
+): Promise<string | null> {
+  // The tenant setting lasts for one transaction, so a handle that can read a
+  // secret at all is one.
+  const trx = tx as Bun.TransactionSQL;
+
+  try {
+    const rows = (await trx.savepoint(
+      (sp) => sp`
+        SELECT awcms_channel_webhook_secret_ciphertext(
+          ${tenantId}::uuid, ${secretId}::uuid) AS ciphertext
+      `
+    )) as { ciphertext: string | null }[];
+
+    return rows[0]?.ciphertext ?? null;
+  } catch (error) {
+    if (
+      String((error as { errno?: unknown } | null)?.errno) !==
+      UNDEFINED_FUNCTION
+    ) {
+      throw error;
+    }
+  }
+
+  if (!missingFunctionReported) {
+    missingFunctionReported = true;
+    log("warning", "channel_accounts.webhook_secret_function_missing", {
+      moduleKey: "channel_accounts",
+      hint: "sql/1085 is not applied; run the migrations before the new code"
+    });
+  }
+
+  const rows = (await tx`
+    SELECT ciphertext FROM awcms_channel_secrets
+    WHERE tenant_id = ${tenantId} AND id = ${secretId}
+      AND purpose = ${"webhook_signing_secret"}
+  `) as { ciphertext: string }[];
+
+  return rows[0]?.ciphertext ?? null;
+}
+
+/**
+ * Opens webhook signing secrets, for the web process (Issue #2352): the function
+ * of `sql/1085` answers a webhook secret of the transaction tenant and NULL for
+ * everything else. A request for another purpose is refused here without a
+ * query. The table is read only while that function is missing
+ * ({@link readWebhookCiphertext}).
+ */
+export function createWebhookSecretStore(
+  ringProvider: () => KeyRingResult
+): SecretResolver {
+  return {
+    async resolve(tx, input) {
+      const ring = requireRing(ringProvider);
+
+      if (input.purpose !== "webhook_signing_secret") {
+        throw new SecretStoreError("SECRET_NOT_FOUND");
+      }
+
+      const ciphertext = await readWebhookCiphertext(
+        tx,
+        input.tenantId,
+        input.secretId
+      );
+
+      if (ciphertext === null) throw new SecretStoreError("SECRET_NOT_FOUND");
+
+      return openCiphertext(ciphertext, input, ring);
+    }
+  };
+}
+
+/** What the webhook endpoints use; the ring is re-read on every call, as below. */
+export const webhookSecretStore: SecretResolver = createWebhookSecretStore(() =>
+  resolveChannelSecretsRing()
+);
 
 /**
  * The store routes and jobs use: the application key ring from
