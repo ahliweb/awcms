@@ -268,6 +268,37 @@ describeOrSkip(
       expect(fetchCalls).toBe(0);
     });
 
+    test("(a') challenge fields that are null count as not sent, with and without a provider (Issue #2430)", async () => {
+      const { tenantId, loginIdentifier } = await seedTenantAndUser();
+      const signIn = () =>
+        callRoute(loginPOST, {
+          headers: { "x-awcms-tenant-id": tenantId },
+          body: {
+            loginIdentifier,
+            password: PASSWORD,
+            challengeId: null,
+            challengeAnswer: null,
+            challengeToken: null,
+            turnstileToken: null
+          }
+        });
+
+      const asked = await signIn();
+      expect(asked.status).toBe(400);
+      expect(asked.body?.error?.code).toBe("TURNSTILE_REQUIRED");
+
+      const enabled = process.env.TURNSTILE_ENABLED;
+      process.env.TURNSTILE_ENABLED = "false";
+      try {
+        const signedIn = await signIn();
+        expect(signedIn.status).toBe(200);
+        expect(signedIn.body?.data?.token).toBeTruthy();
+      } finally {
+        process.env.TURNSTILE_ENABLED = enabled;
+      }
+      expect(fetchCalls).toBe(0);
+    });
+
     test("(b) rejected token → 400 TURNSTILE_INVALID (siteverify called, login blocked)", async () => {
       const { tenantId, loginIdentifier } = await seedTenantAndUser();
       siteverifyBody = {

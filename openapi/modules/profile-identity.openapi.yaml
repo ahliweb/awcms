@@ -402,6 +402,7 @@ paths:
                     longer value is a 400 VALIDATION_ERROR.
                 isPrimary:
                   type: boolean
+                  default: false
       responses:
         "200":
           description: Identifier attached (masked value returned).

@@ -1217,7 +1217,7 @@ export const blogContentModule = defineModule({
         backlog: "bounded"
       },
       purpose:
-        "Publish every due `status='scheduled'` blog post (scheduled_at <= now()) for every active tenant. Idempotent — a post already published, or still in the future, is a no-op on re-run.",
+        "Publish every due `status='scheduled'` blog post (scheduled_at <= now()) for every active tenant. A post that the content check refuses stays scheduled, is shown as held in /admin/blog and is checked again. Idempotent — a post already published, or still in the future, is a no-op on re-run.",
       recommendedSchedule: "Every 1-5 minutes via cron/systemd timer.",
       environmentNotes:
         "No external provider call — pure database transition, safe to run in any deployment profile.",
