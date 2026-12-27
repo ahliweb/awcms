@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](dpia-hr-payroll-phase-3.md)
 
-<!-- i18n-source-hash: sha256:250e395666900b600f2a9285ec0ee3d4957d484d7ae59c4466144e5034337212 -->
+<!-- i18n-source-hash: sha256:1860d437f0651884bdfe31f2c3f43458425c5474793a8f994c4afd578b70b547 -->
 
 # DPIA (DRAF) — payroll HR fase 3 (`hr_payroll`)
 
@@ -188,8 +188,8 @@ tuntutan upah tidak punya batas waktu (UU 27/2026 Pasal 152) sedangkan data prib
 akhir. Tuntutan lembur yang lebih tua dari baris kehadirannya bertumpu pada jumlah di
 baris run.
 
-**Diputuskan, belum dibangun (#1447).** Hari ini baris fase 1 dibatasi descriptor paling
-lama 3.650 hari, lebih pendek dari yang diminta hukum. Baris komisi tidak punya
+**Diputuskan, belum dibangun (#1447).** Descriptor fase 1 membawa lantai
+4.018 hari; masa yang dihitung dari akhir hubungan kerja belum dibangun. Baris komisi tidak punya
 descriptor. Rute pemusnahan belum ada. Baris gaji pertama baru jatuh tempo sekitar
 sepuluh tahun setelah run pertama, jadi rutenya tidak menahan run itu, tetapi kebijakan
 tertulisnya menahan (PP 33/2026 Pasal 75).
