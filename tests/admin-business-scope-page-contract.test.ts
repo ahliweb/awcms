@@ -297,3 +297,31 @@ describe("the assign form explains a refusal of the granter bound (Issue #2176)"
     }
   });
 });
+
+describe("the revoke panel explains a refusal to lift the limit (Issue #2176)", () => {
+  test("the code the route answers has its own translated text on the revoke button", async () => {
+    const page = await readFile(PAGE, "utf8");
+    const route = await readFile(ROUTES[1]!, "utf8");
+    const id = await readFile("locales/id.po", "utf8");
+    const message =
+      "Ending this scope assignment would leave this person without a scope limit, now or later. Only an owner, or someone who is not limited to a scope, can end it.";
+    const button = page.slice(
+      page.indexOf(
+        "/api/v1/identity/business-scope/assignments/${assignment.id}/revoke`"
+      )
+    );
+    const attributes = button.slice(0, button.indexOf("</button>"));
+
+    expect(route).toContain('"LAST_SCOPE_ASSIGNMENT"');
+    expect(attributes).toContain(
+      'data-reason-refusal-code="LAST_SCOPE_ASSIGNMENT"'
+    );
+    expect(attributes).toContain("data-reason-refusal={t(");
+    expect(attributes).toContain(message);
+
+    const entry = id.slice(id.indexOf(`msgid "${message}"`));
+
+    expect(entry.startsWith(`msgid "${message}"`)).toBe(true);
+    expect(entry.split("\n")[1]).toMatch(/^msgstr ".+"$/);
+  });
+});

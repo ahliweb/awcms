@@ -150,7 +150,7 @@ function fakeTx(rows: {
     ) {
       return Promise.resolve(rows.targetKeys.map(toRow));
     }
-    if (sql.includes("r.role_code = 'owner'")) {
+    if (sql.includes(") owners")) {
       return Promise.resolve(rows.isOwner ? [{}] : []);
     }
     if (sql.includes("SELECT DISTINCT p.module_key")) {

@@ -73,7 +73,6 @@ import {
   META_AUTHENTICATION_CODE_MAX_LENGTH,
   authenticationCodeVariable,
   getWhatsappTemplate,
-  metaTemplateIdentity,
   renderWhatsappTemplate
 } from "../domain/whatsapp-templates";
 import type { BusinessScopeHierarchyPort } from "../../_shared/ports/business-scope-hierarchy-port";
@@ -383,7 +382,7 @@ export async function enqueueWhatsappMessage(
       senderAccountId: sender.senderAccountId,
       wabaId: sender.resolved.containerExternalId!,
       purpose: template.purpose,
-      providerTemplate: metaTemplateIdentity(template, template.purpose),
+      template,
       hashes,
       now
     });

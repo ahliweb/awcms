@@ -60,6 +60,8 @@ export type ReasonPanelConfig = {
   submitLabel: string;
   busyLabel: string;
   failureMessage: string;
+  /** One error code of the endpoint that has a text of its own. */
+  refusal?: { code: string; message: string };
   danger: boolean;
   minLength: number;
   /** `null` → no cap (the textarea's native `maxlength` is left unset). */
@@ -84,6 +86,8 @@ export type ReasonOpenerDataset = {
   reasonDanger?: string;
   reasonBusyLabel?: string;
   reasonFailure?: string;
+  reasonRefusalCode?: string;
+  reasonRefusal?: string;
   reasonIdempotent?: string;
 };
 
@@ -121,6 +125,9 @@ export function resolveOpenerConfig(
   const maxLength =
     Number.isInteger(maxLengthRaw) && maxLengthRaw > 0 ? maxLengthRaw : null;
 
+  const refusalCode = dataset.reasonRefusalCode?.trim();
+  const refusalMessage = dataset.reasonRefusal?.trim();
+
   const shared = {
     title,
     description: dataset.reasonDescription?.trim() || null,
@@ -128,6 +135,9 @@ export function resolveOpenerConfig(
     busyLabel: dataset.reasonBusyLabel?.trim() || defaults.defaultBusyLabel,
     failureMessage:
       dataset.reasonFailure?.trim() || defaults.defaultFailureMessage,
+    ...(refusalCode && refusalMessage
+      ? { refusal: { code: refusalCode, message: refusalMessage } }
+      : {}),
     danger: dataset.reasonDanger !== undefined,
     minLength,
     maxLength,
@@ -148,6 +158,16 @@ export function resolveOpenerConfig(
   }
 
   return { ...shared, mode: "form", formId: dataset.reasonForm! };
+}
+
+/** The text for a failed request: the opener's own for its named code. Pure. */
+export function failureTextFor(
+  config: ReasonPanelConfig,
+  errorCode: string | null
+): string {
+  return config.refusal && config.refusal.code === errorCode
+    ? config.refusal.message
+    : config.failureMessage;
 }
 
 /** Whether a reason value clears the panel's minimum-length bar. Pure. */
@@ -375,7 +395,7 @@ export function initReasonPanel(
     }
 
     elements!.error.hidden = false;
-    elements!.error.textContent = config.failureMessage;
+    elements!.error.textContent = failureTextFor(config, result.errorCode);
     unlock();
   });
 }
