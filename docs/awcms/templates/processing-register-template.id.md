@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](processing-register-template.md)
 
-<!-- i18n-source-hash: sha256:48ca544390bc1531beda9af96e1a1db820e08b3f0b0ce5065929201f9c0b0dc6 -->
+<!-- i18n-source-hash: sha256:647288ec8f061f4a4f3c4d230578fb6ef2163b57f3b94d61e2bd1830fcd866ea -->
 
 # Templat register pemrosesan data pribadi (langkah 3 alur pengembangan)
 
@@ -45,6 +45,8 @@ Nomor baris yang sama memuat sisa daftarnya:
 1. Kegiatan pemrosesan baru, atau tujuan yang berubah, sebaiknya menambah atau memperbarui baris **sebelum gerbang 9 ditinjau** (praktik yang dianjurkan, bukan cacat blocking baru).
 2. Baris yang memuat data pribadi sensitif menautkan analisis privasinya.
 3. Mencatat tanggal peninjauan itu wajib; jeda antar peninjauan belum ditetapkan pemilik.
-4. Setiap pemusnahan data meninggalkan berita acara (PP 33/2026 Pasal 86(2)(f)): satu per putaran purge, dengan hitungan dan aturan yang dipakai, tanpa data pribadi. **Diputuskan, belum dibangun** untuk job purge.
+4. Setiap pemusnahan data meninggalkan berita acara (PP 33/2026 Pasal 86(2)(f), mulai 16
+   Januari 2027): satu per putaran purge, dengan hitungan dan aturan yang dipakai, tanpa
+   data pribadi. **Diputuskan, belum dibangun** untuk job purge.
 5. Prosesor menyimpan daftarnya sendiri yang lebih pendek: nama dan kontak, lingkup, transfer, dan pengamanan (Pasal 74(5)).
 6. Baris dengan retensi yang berbeda dari descriptor bergerbang adalah cacat di salah satunya; perbaiki sumbernya, bukan salinannya.

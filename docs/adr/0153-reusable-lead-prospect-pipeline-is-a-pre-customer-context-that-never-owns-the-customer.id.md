@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.md)
 
-<!-- i18n-source-hash: sha256:11277719e81b15fd27c694824518dc3220f88414e91d6781c4b7f23d51806896 -->
+<!-- i18n-source-hash: sha256:7c1f03ba8c0963251a3cc1e9131a7b647990993f6145bdc5fb513c7d2ab4eb42 -->
 
 # ADR-0153 — Pipeline lead/prospek yang dapat dipakai ulang diadmisi sebagai konteks pra-pelanggan `crm_leads` dengan katalog tahap yang ditentukan tenant dan berversi; ia tidak pernah memiliki pelanggan, identitas, atau consent
 
@@ -305,6 +305,6 @@ Port menolak setiap penulisan selama modulnya dimatikan di deployment atau oleh 
 
 - **Peran:** tenant adalah pengendali lead-nya, operator adalah prosesor.
 - **Dasar yang dapat dinyatakan intake atau impor:** `consent`, `pre_contract_request`, `contract`, `legal_obligation`, dan `legitimate_interest`. Permintaan sebelum perjanjian hanya sah bila kedua pihak bermaksud membuat perjanjian (PP 33/2026 Pasal 42(1), berlaku mulai 16 Januari 2027).
-- **Impor (#1675):** tiap berkas menyatakan persetujuan (tanggal, sumber, bukti) atau permintaan orangnya. Baris tanpa itu tidak dapat dihubungi. `not_stated` ditolak untuk impor. Sebuah tugas mengingatkan tenant untuk memberi tahu orang yang datanya datang dari pihak lain, dalam 30 hari kerja (PP 33/2026 Pasal 64).
+- **Impor (#1675):** tiap berkas menyatakan persetujuan (tanggal, sumber, bukti) atau permintaan orangnya. Baris tanpa itu tidak dapat dihubungi. `not_stated` ditolak untuk impor. Sebuah tugas mengingatkan tenant untuk memberi tahu orang yang datanya datang dari pihak lain, dalam 30 hari kerja (PP 33/2026 Pasal 64, berlaku mulai 16 Januari 2027).
 - Diputuskan, belum dibangun: `crm_leads` masih menerima `not_stated` sebagai bawaan intake.
 - **Dasar sebuah daftar nyata** adalah fakta yang hanya diketahui tenant.

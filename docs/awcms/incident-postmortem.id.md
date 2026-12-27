@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](incident-postmortem.md)
 
-<!-- i18n-source-hash: sha256:1725bc2ec031c17718bdb1abcc2a80d2d03c39ba5081c0235609cc61380b81a7 -->
+<!-- i18n-source-hash: sha256:6181d36b1f152fe8e2098e4db8ee6296a2fc709788c5a340a85327d9dc7b879c -->
 
 # Standar insiden dan postmortem
 
@@ -142,8 +142,9 @@ lain**.
 ## 8. Data pribadi bocor
 
 Insiden yang memaparkan data pribadi berkeparahan setidaknya SEV-2 dan berpostmortem.
-Komandan melaporkannya kepada pemilik **dan kepada tenant yang terdampak** segera,
-paling lambat 24 jam setelah terdeteksi.
+Komandan melaporkannya kepada pemilik **dan kepada tenant yang terdampak** seketika,
+paling lambat 24 jam setelah T0, indikasi pertama yang kredibel ([runbook kegagalan
+data](payroll-breach-notification-runbook.id.md), bagian 5).
 
 - **Siapa yang memberi tahu:** pengendali, biasanya tenant. Ia memberi pemberitahuan tertulis
   kepada orang yang terdampak dan kepada otoritas **dalam 3 x 24 jam** (UU 27/2022 Pasal 46).

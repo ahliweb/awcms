@@ -179,7 +179,7 @@ Still open: the **target ASVS level** and **any legal deadline**. The sections b
 - **Decision maker:** the owner, in the choice dialogue of 2026-12-27 (ADR-0201).
 - This is the project's own reading of the law, not legal advice: [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.md).
 
-- **Breach of personal data:** the controller tells the people concerned and the authority within 3 x 24 hours (UU PDP Pasal 46(1)). The operator tells the tenant within 24 hours after detection. The post-mortem deadline of this ADR is a separate, internal number.
+- **Breach of personal data:** the controller tells the people concerned and the authority within 3 x 24 hours (UU PDP Pasal 46(1)). The operator tells the tenant at once, at the latest 24 hours after T0, the first credible indication (payroll breach runbook, section 5). The post-mortem deadline of this ADR is a separate, internal number.
 - **Retention:** tax, accounting and payroll records have a legal minimum of 10 years from the end of the financial year. The list is in ADR-0201 section 3.
 - **The 24 months for gate and incident records** are allowed: no text that was read sets a period. The file of a personal-data breach is kept for 5 years (project advice).
 - The label "needs legal counsel" in this ADR is replaced by these answers. The approved numbers do not change.

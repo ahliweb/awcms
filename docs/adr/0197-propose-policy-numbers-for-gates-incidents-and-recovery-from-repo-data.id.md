@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.md)
 
-<!-- i18n-source-hash: sha256:67433521da8c955d47d89987de72a69be3402f736100e54dddb01e34c21d2e10 -->
+<!-- i18n-source-hash: sha256:c126ff213b174e40aa2b16eaca6766a2a060d3cd997ef427bbf90ac2304ec1a0 -->
 
 # ADR-0197 — Angka kebijakan untuk gerbang, insiden, dan pemulihan, diusulkan dari data repo dan disetujui pemilik
 
@@ -181,7 +181,7 @@ Masih terbuka: **level ASVS target** dan **tenggat hukum apa pun**. Bagian di ba
 - **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-27 (ADR-0201).
 - Ini pembacaan proyek sendiri atas hukum, bukan nasihat hukum: [`legal-basis-and-retention.id.md`](../awcms/legal-basis-and-retention.id.md).
 
-- **Kegagalan pelindungan data pribadi:** pengendali memberi tahu orang yang terdampak dan lembaga dalam 3 x 24 jam (UU PDP Pasal 46(1)). Operator memberi tahu tenant dalam 24 jam setelah deteksi. Tenggat post-mortem di ADR ini adalah angka internal yang terpisah.
+- **Kegagalan pelindungan data pribadi:** pengendali memberi tahu orang yang terdampak dan lembaga dalam 3 x 24 jam (UU PDP Pasal 46(1)). Operator memberi tahu tenant seketika, paling lambat 24 jam setelah T0, indikasi pertama yang kredibel (runbook kegagalan data penggajian, bagian 5). Tenggat post-mortem di ADR ini adalah angka internal yang terpisah.
 - **Retensi:** catatan pajak, pembukuan, dan penggajian punya batas minimum menurut hukum 10 tahun sejak akhir tahun buku. Daftarnya di ADR-0201 bagian 3.
 - **24 bulan untuk catatan gerbang dan insiden** dibolehkan: tidak ada teks yang dibaca menetapkan masanya. Berkas kegagalan pelindungan data pribadi disimpan 5 tahun (saran proyek).
 - Label "butuh penasihat hukum" di ADR ini diganti jawaban di atas. Angka yang disetujui tidak berubah.

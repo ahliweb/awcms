@@ -201,7 +201,7 @@ The [README](README.md) register holds the answers of OQ-32 to OQ-36 in full.
 | Legal basis                        | Public task or legal duty (Pasal 20(2)(e), (c)); no consent of the people in the files   | The agency names its duty                  |
 | Roles (OQ-32)                      | Agency = controller. Operator and host = processor with a written agreement              | Signatures                                 |
 | Health data, records (OQ-33, OQ-3) | Specific data; not a store for medical records; JRA decides the period                   | Records officer                            |
-| Requests (OQ-34)                   | The agency answers within 72 hours; JRA and holds go before erasure                      | The officer who searches                   |
+| Requests (OQ-34)                   | The agency acts or answers within 72 hours; JRA and holds go before erasure              | The officer who searches                   |
 | Officer (OQ-35)                    | Mandatory for a public service (Pasal 53(1)(a))                                          | The name                                   |
 | Breach (OQ-35)                     | 72 hours to the people and the authority; public notice if a public service is disrupted | Channel to the authority                   |
 | Staff audit (OQ-36)                | Required (PP 71/2019 Pasal 22); not for scoring performance                              | The staff notice                           |

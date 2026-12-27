@@ -129,7 +129,9 @@ these terms approves the list in the addendum, section 5.
 ## 6. Transfers
 
 Payroll data, its backups and the support access stay in **Indonesia**. A complete copy
-of the payroll and tax records is always stored there (KUP Pasal 28(11)). If the Tenant
+of the payroll and tax records is always stored there, and the Tenant can open it at its
+seat (KUP Pasal 28(11) names the place of business or the seat of the taxpayer; that a
+hosted copy meets this is an inference). If the Tenant
 is a public body, everything stays there (PP 71/2019 Pasal 20(2)).
 
 Any other country needs three things before the first transfer: the Tenant's written
@@ -139,12 +141,12 @@ clauses with the official standard clauses when the authority issues them.
 
 ## 7. Data-subject requests
 
-**Variant A.** The Tenant answers requests. The Tenant has 72 hours for access, correction, withdrawal and
-restriction (UU PDP Pasal 30, 32, 40, 41). The Operator therefore forwards a request it
-receives within [[24 hours or less]] without answering it, and supplies the data or the
-audit extract the Tenant needs within [[24 hours or less]]. The product's
-subject-data export is per tenant (ADR-0094) and keeps earnings out of the
-stored report.
+**Variant A.** The Tenant answers requests. Within 72 hours the Tenant must have given
+access, made the correction, stopped after a withdrawal, or restricted (UU PDP Pasal 30,
+32, 40, 41). The Operator therefore forwards a request it receives within [[24 hours or
+less]] without answering it, and supplies the data or the audit extract the Tenant needs
+within [[24 hours or less]]. The product's subject-data export is per tenant (ADR-0094)
+and keeps earnings out of the stored report.
 
 **Variant B.** Requests are answered as allocated in the addendum, section 1; the
 Operator's own part is answered by the Operator.

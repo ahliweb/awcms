@@ -239,8 +239,9 @@ indicator for human review, never proof, and decides nothing by itself.
 `attendance_evidence.read` is tenant-wide and HR-only (no supervisor scope
 yet). A verdict is purged after its retention period. A granted erasure request removes
 it earlier, unless a legal hold applies; the operator runs the function by hand today.
-Enabling the feature in a tenant needs that tenant's own DPIA (ADR-0138, amendment of
-27 December 2026). The decision:
+**Enabling the feature stays blocked in every tenant** until the executor for a granted
+erasure request is linked to that function (new issue); after that it needs the tenant's
+own DPIA (ADR-0138, amendment of 27 December 2026). The decision:
 
 - **Verdict-only evidence.** At `clock_in`/`clock_out` only, the server evaluates
   one position sample against a tenant geofence and persists a verdict
@@ -1142,18 +1143,22 @@ deployment records what differs there.
 - **Minimisation.** No copy of identity fields; no evidence; coarse time-off kind;
   events without amounts; payslip notices without amounts; NIK and NPWP stay in
   `profile_identity`.
-- **Subject rights.** Access and portability: the `subject-data` export covers every
-  table with masked values. Rectification: effective-dated history is corrected by
-  appending, not editing, so the audit trail stays valid. Erasure: **limited by
-  legal retention**: employment, attendance, payroll and tax records stay for the period
-  below, and the person is told why. The identity fields that these records need stay
-  with them; the rest of the profile is erased at once. **Today the code anonymizes the
-  whole profile** (the ADR-0128 §7 posture); keeping those fields is decided, not built
-  (#1447). A payslip is a snapshot that does not rewrite; an additional note answers a
-  request for correction (#961). Every request gets its answer within 72 hours.
-- **Retention.** Payroll, tax, commission and attendance records are kept until 10 years
+- **Subject rights.** Access and portability: the `subject-data` export covers every table
+  with masked values. Rectification: effective-dated history is corrected by appending,
+  not editing, so the audit trail stays valid. Erasure: **limited by legal retention**:
+  employment, attendance, payroll and tax records stay for the period below, and the
+  person is told why. The identity fields that these records need stay with them; the rest
+  of the profile is erased at once. **Today the code anonymizes the whole profile** (the
+  ADR-0128 §7 posture); keeping those fields is decided, not built (#1447). A payslip is a
+  snapshot that does not rewrite; an additional note answers a request for correction
+  (#961). A correction is made, access is given and a restriction is applied within 72
+  hours (UU PDP Pasal 30, 32, 41); the same limit for the answer to other requests is a
+  project rule.
+- **Retention.** Payroll, tax and commission records are kept until 10 years
   after the end of the financial year in which the employment ended, then purged with a
-  record of destruction (ADR-0201). **Decided, not built (#1447):** the descriptors of
+  record of destruction (ADR-0201). The quantities a run used are stored in its lines and
+  follow them. Raw attendance rows are kept for 10 years after the end of their own
+  financial year. **Decided, not built (#1447):** the descriptors of
   phase 1 allow at most 3,650 days, which is shorter than the law asks for; no purge
   exists. The written period must exist before the first real run; the purge itself may
   follow later, because no row is due for about ten years.
@@ -1161,12 +1166,12 @@ deployment records what differs there.
   accounts encrypted at rest (design in ADR-0137, to be implemented before phase 3 ships); audit of reveals; backup handling
   follows the existing runbooks, and a restore requires the reconciliations in §14.
 - **Breach readiness.** The controller notifies within 72 hours and the operator tells it
-  within 24 hours ([runbook](payroll-breach-notification-runbook.md)). Audit and the
-  decision log answer "who read what": the
-  payout-account reveal has its own audit row, and reads of compensation, of
-  per-employee run lines and of other employees' payslips, and every export, are
-  recorded by the sensitive-read audit (§13.3, PS-18). They show only reads through the
-  application.
+  at once, at the latest 24 hours after T0
+  ([runbook](payroll-breach-notification-runbook.md)). Audit and the decision log answer
+  "who read what": the payout-account reveal has its own audit row, and reads of
+  compensation, of per-employee run lines and of other employees' payslips, and every
+  export, are recorded by the sensitive-read audit (§13.3, PS-18). They show only reads
+  through the application.
 - **Impact assessment.** Phase 1 (no evidence) is a routine employment-data
   processing; phase 3 and any evidence feature require an impact assessment by the
   controller **before personal data is processed**. The DPIA for phase 3 is
@@ -1905,36 +1910,36 @@ advice**; no lawyer reviewed it. Articles and quotes are in
 "Decided, not built" means that the code does not do it yet. The engine still ships no
 rate and no ceiling (O4).
 
-| #     | Question                                           | Answer                                                                                                                                                               | Status               | Apply in                                          |
-| ----- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ------------------------------------------------- |
-| L-A1  | Which date selects the rule version?               | Not one date for every kind: the due date for tax, the work period for wage and overtime, the contribution month for BPJS. Stored as `selection_basis` per rule kind | Decided, not built   | #958                                              |
-| L-A2  | Is `effective_from` enough?                        | No. A nullable `effective_to` and a `transition_note` are added; a gap makes the run fail closed                                                                     | Decided, not built   | #958                                              |
-| L-A3  | Correct a retroactive rule by reversal?            | Yes. The employer corrects the tax return itself                                                                                                                     | Answered             | §7.4                                              |
-| L-A4  | Publish a version dated inside a finalized period? | Yes, but publishing lists the affected finalized runs and requires a recorded decision for each: correct, or not affected                                            | Decided, not built   | #958                                              |
-| L-A5  | Is rounding on the version enough?                 | Yes, when the point can also be an intermediate base: tax income is rounded down to full thousands. Point "base" and unit 1,000 are added                            | Decided, not built   | #958, PS-08                                       |
-| L-B1  | Citation, or a copy of the source?                 | The citation with the effective date is enough. A digest of the source is an optional extra                                                                          | Answered             | §7.3                                              |
-| L-B2  | Must the reviewer have a qualification?            | No text read demands one; a named user of the tenant is enough. An outside person paid for tax work may fall under tax-consultant rules, which we did not read       | Answered             | §7.3                                              |
-| L-B3  | How long is a rule version kept?                   | As long as the longest-kept run that used it                                                                                                                         | Answered             | #1447                                             |
-| L-B4  | Rule and citation on the payslip?                  | The breakdown of the wage is mandatory at payment time; the citation is optional                                                                                     | Decided, not built   | #961                                              |
-| L-C1  | Is "never edit a published version" enough?        | Yes. Keep the wrong version, publish a new one, correct the runs                                                                                                     | Answered             | §7.3                                              |
-| L-C2  | Unchangeable payslip and the right to correction?  | Consistent. The person gets an answer within 72 hours; an additional note on the payslip can be that answer                                                          | Decided, not built   | #961                                              |
-| L-C3  | May an overpayment be netted against later pay?    | Yes, without consent, but all such deductions together take at most 50 percent of each payment; the rest is carried forward                                          | Decided, not built   | #957, #960                                        |
-| L-C4  | Other deductions and late payment?                 | Each deduction needs a legal ground and evidence. A calculation for late payment is missing                                                                          | Decided, not built   | #957, #960                                        |
-| L-D1  | Is two-person publication enough?                  | Yes, as an internal control                                                                                                                                          | Answered             | §7.3                                              |
-| L-D2  | May the operator publish a rule for a tenant?      | Only users of the tenant publish. The operator may prepare a draft                                                                                                   | Decided by the owner | #958                                              |
-| L-D3  | Is a disclaimer needed?                            | A plain statement in the product and the terms: no rates are shipped; the employer checks, publishes and stays responsible                                           | Decided, not built   | #958                                              |
-| L-D4  | Who answers for a wrong calculation?               | The employer. The operator answers to the tenant under their contract                                                                                                | Answered             | terms §11                                         |
-| L-P1  | Role of the operator (O5)?                         | Processor by default; each addendum records it                                                                                                                       | Decided by the owner | #1449                                             |
-| L-P2  | Lawful basis?                                      | Legal duty for wage, payslip, tax and BPJS; contract for the payout account. No consent. From 16 January 2027 the contract needs nine listed items                   | Answered             | §13.2                                             |
-| L-P3  | Is the payout account specific data?               | Read as yes (inference). The controls of ADR-0137 match what the text asks                                                                                           | Answered             | §11.2                                             |
-| L-P4  | Is a DPIA required?                                | Yes, by the controller, before personal data is processed. Building with the module off may start                                                                    | Decided by the owner | #976                                              |
-| L-P5  | Retention periods?                                 | Payroll: 10 years after the end of the financial year in which the employment ended. Audit of a reveal or export: 5 years. The full list is in ADR-0201              | Decided, not built   | #1447                                             |
-| L-P6  | "For the life of the tenant"?                      | Not a period, so not allowed as a rule. A written period must exist before the first run; the purge can follow later                                                 | Decided, not built   | #1447                                             |
-| L-P7  | Rows after an erasure request?                     | They stay, and the person is told why. The identity fields that they need stay too; the rest of the profile is erased                                                | Decided, not built   | #1447                                             |
-| L-P8  | Backups?                                           | They age out; erasures are replayed after a restore                                                                                                                  | Decided, not built   | new issue                                         |
-| L-P9  | Breach duty?                                       | The controller, within 72 hours, for every confirmed failure. The operator tells it within 24 hours                                                                  | Answered             | [runbook](payroll-breach-notification-runbook.md) |
-| L-P10 | Hosting abroad? Officer?                           | Stay in Indonesia. A public body must. The addendum has the three questions about the officer                                                                        | Decided by the owner | #1449                                             |
-| L-P11 | Is a notice to employees required?                 | Yes, before the first run and always easy to reach. An acknowledgment is not required                                                                                | Decided, not built   | #1449                                             |
+| #     | Question                                           | Answer                                                                                                                                                                                                                | Status               | Apply in                                          |
+| ----- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ------------------------------------------------- |
+| L-A1  | Which date selects the rule version?               | Not one date for every kind: the due date for tax, the work period for wage and overtime, the contribution month for BPJS. Stored as `selection_basis` per rule kind                                                  | Decided, not built   | #958                                              |
+| L-A2  | Is `effective_from` enough?                        | No. A nullable `effective_to` and a `transition_note` are added; a gap makes the run fail closed                                                                                                                      | Decided, not built   | #958                                              |
+| L-A3  | Correct a retroactive rule by reversal?            | Yes. The employer corrects the tax return itself                                                                                                                                                                      | Answered             | §7.4                                              |
+| L-A4  | Publish a version dated inside a finalized period? | Yes, but publishing lists the affected finalized runs and requires a recorded decision for each: correct, or not affected                                                                                             | Decided, not built   | #958                                              |
+| L-A5  | Is rounding on the version enough?                 | Yes, when the point can also be an intermediate base: tax income is rounded down to full thousands. Point "base" and unit 1,000 are added                                                                             | Decided, not built   | #958, PS-08                                       |
+| L-B1  | Citation, or a copy of the source?                 | The citation with the effective date is enough. A digest of the source is an optional extra                                                                                                                           | Answered             | §7.3                                              |
+| L-B2  | Must the reviewer have a qualification?            | No text read demands one; a named user of the tenant is enough. An outside person paid for tax work may fall under tax-consultant rules, which we did not read                                                        | Answered             | §7.3                                              |
+| L-B3  | How long is a rule version kept?                   | As long as the longest-kept run that used it                                                                                                                                                                          | Answered             | #1447                                             |
+| L-B4  | Rule and citation on the payslip?                  | The breakdown of the wage is mandatory at payment time; the citation is optional                                                                                                                                      | Decided, not built   | #961                                              |
+| L-C1  | Is "never edit a published version" enough?        | Yes. Keep the wrong version, publish a new one, correct the runs                                                                                                                                                      | Answered             | §7.3                                              |
+| L-C2  | Unchangeable payslip and the right to correction?  | Consistent. The correction is made within 72 hours; an additional note on the payslip is that correction                                                                                                              | Decided, not built   | #961                                              |
+| L-C3  | May an overpayment be netted against later pay?    | Yes, without consent, but all such deductions together take at most 50 percent of each payment; the rest is carried forward                                                                                           | Decided, not built   | #957, #960                                        |
+| L-C4  | Other deductions and late payment?                 | Each deduction needs a legal ground and evidence. A calculation for late payment is missing                                                                                                                           | Decided, not built   | #957, #960                                        |
+| L-D1  | Is two-person publication enough?                  | Yes, as an internal control                                                                                                                                                                                           | Answered             | §7.3                                              |
+| L-D2  | May the operator publish a rule for a tenant?      | Only users of the tenant publish. The operator may prepare a draft                                                                                                                                                    | Decided by the owner | #958                                              |
+| L-D3  | Is a disclaimer needed?                            | A plain statement in the product and the terms: no rates are shipped; the employer checks, publishes and stays responsible                                                                                            | Decided, not built   | #958                                              |
+| L-D4  | Who answers for a wrong calculation?               | The employer. The operator answers to the tenant under their contract                                                                                                                                                 | Answered             | terms §11                                         |
+| L-P1  | Role of the operator (O5)?                         | Processor by default; each addendum records it                                                                                                                                                                        | Decided by the owner | #1449                                             |
+| L-P2  | Lawful basis?                                      | Legal duty for wage, payslip, tax and BPJS; contract for the payout account. No consent. From 16 January 2027 the contract needs nine listed items                                                                    | Answered             | §13.2                                             |
+| L-P3  | Is the payout account specific data?               | Read as yes (inference). The design of ADR-0137, not built yet, aims at UU PDP Pasal 35; the text sets no technical standard                                                                                          | Answered             | §11.2                                             |
+| L-P4  | Is a DPIA required?                                | Yes, by the controller, before personal data is processed. Building with the module off may start                                                                                                                     | Decided by the owner | #976                                              |
+| L-P5  | Retention periods?                                 | Payroll: 10 years after the end of the financial year in which the employment ended. Raw attendance rows: 10 years after their own financial year. Audit of a reveal or export: 5 years. The full list is in ADR-0201 | Decided, not built   | #1447                                             |
+| L-P6  | "For the life of the tenant"?                      | Not a period, so not allowed as a rule. A written period must exist before the first run; the purge can follow later                                                                                                  | Decided, not built   | #1447                                             |
+| L-P7  | Rows after an erasure request?                     | They stay, and the person is told why. The identity fields that they need stay too; the rest of the profile is erased                                                                                                 | Decided, not built   | #1447                                             |
+| L-P8  | Backups?                                           | They age out; erasures are replayed after a restore                                                                                                                                                                   | Decided, not built   | new issue                                         |
+| L-P9  | Breach duty?                                       | The controller, within 72 hours, for every confirmed failure. The operator tells it at once, at the latest 24 hours after T0                                                                                          | Answered             | [runbook](payroll-breach-notification-runbook.md) |
+| L-P10 | Hosting abroad? Officer?                           | Stay in Indonesia. A public body must. The addendum has the three questions about the officer                                                                                                                         | Decided by the owner | #1449                                             |
+| L-P11 | Is a notice to employees required?                 | Yes, before the first run and always easy to reach. An acknowledgment is not required                                                                                                                                 | Decided, not built   | #1449                                             |
 
 ### 17.4 What still needs a person
 

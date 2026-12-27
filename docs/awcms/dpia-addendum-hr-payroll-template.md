@@ -18,7 +18,9 @@ deployment, who is controller, for what purpose, how many people, how long, with
 which processors, to which countries, who at the operator can see what, and what
 the employees were told. It closes residuals **R-11** (operator access and O5)
 and **R-13** (cross-border processing) of document A (#1449), and it parallels the per-tenant DPIA that ADR-0138 requires before geolocation evidence.
-The controller adopts **both documents**; together they are its assessment.
+The controller adopts **both documents**; together they are its assessment. The rules of
+PP 33/2026 that are named here bind from 16 January 2027; the template already follows
+them.
 
 ## How to use it
 
@@ -70,9 +72,9 @@ processes it on the tenant's documented instructions only. The operator may be a
 controller of its **own** data (operator accounts, security and audit data of its
 own staff), which this addendum lists in [[list or "none"]].
 
-- The tenant answers data-subject requests and gives the breach notices. Every
-  confirmed failure is notifiable; the law has no threshold. The operator tells the
-  tenant within 24 hours and supplies the evidence.
+- The tenant answers data-subject requests and gives the breach notices. Every confirmed
+  failure is notifiable; the law has no threshold. The operator tells the tenant at once,
+  at the latest 24 hours after T0 (runbook, section 5), and supplies the evidence.
 - A processing agreement between each tenant and the operator is **required**
   (`payroll-processing-terms-template.md`, variant A).
 
@@ -138,9 +140,9 @@ accounting records. **The mechanism is not built yet (#1447).**
 | --------------------------------------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | Compensation history                    | 10 years after the end of the FY in which the employment ended (ADR-0201; legal minimum KUP Pasal 28(11)) | [[purge with a record of destruction, or "not built yet"]] |
 | Run lines, payslips, tax data           | The same                                                                                                  | [[as above]]                                               |
-| Payout accounts (after retirement)      | The same, because the payment must stay provable                                                          | [[as above]]                                               |
+| Payout accounts (after retirement)      | [[period and reason, set by the controller; not decided in ADR-0201]]                                     | [[as above]]                                               |
 | Commission accruals                     | The same                                                                                                  | [[as above]]                                               |
-| Attendance facts                        | The same                                                                                                  | [[as above]]                                               |
+| Raw attendance rows                     | 10 years after the end of the FY of the row; the quantities a run used stay in its lines                  | [[as above]]                                               |
 | Backups containing the above            | [[days; 14 by default]], then they age out; erasures are replayed after a restore                         | [[who replays the list, and how]]                          |
 | Audit rows of a reveal or export of pay | 5 years                                                                                                   | [[as above]]                                               |
 | Other audit rows                        | 730 days                                                                                                  | The existing purge                                         |
@@ -170,13 +172,13 @@ Pasal 51(5)) and a written agreement.
 
 <!-- addendum-section: cross-border-transfers -->
 
-| Question                                                                                                           | Entry                                                                           |
-| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| Does any party in section 5 store or access payroll data outside Indonesia (including backups and support access)? | [[yes or no, per party]]                                                        |
-| Is a complete copy of the payroll and tax records stored in Indonesia?                                             | [[yes, where; "no" is not allowed (KUP Pasal 28(11))]]                          |
-| Is the tenant a public body?                                                                                       | [[yes or no; if yes, everything must be in Indonesia (PP 71/2019 Pasal 20(2))]] |
-| If there is a transfer: the binding written agreement and the assessment of the country (UU PDP Pasal 56)          | [[none, or the reference per transfer]]                                         |
-| Where the answer is "no safeguard yet"                                                                             | [[decision: keep data in-country, or do not go live]]                           |
+| Question                                                                                                           | Entry                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| Does any party in section 5 store or access payroll data outside Indonesia (including backups and support access)? | [[yes or no, per party]]                                                                         |
+| Is a complete copy of the payroll and tax records stored in Indonesia?                                             | [[yes, where, and how the company opens it at its seat; "no" is not allowed (KUP Pasal 28(11))]] |
+| Is the tenant a public body?                                                                                       | [[yes or no; if yes, everything must be in Indonesia (PP 71/2019 Pasal 20(2))]]                  |
+| If there is a transfer: the binding written agreement and the assessment of the country (UU PDP Pasal 56)          | [[none, or the reference per transfer]]                                                          |
+| Where the answer is "no safeguard yet"                                                                             | [[decision: keep data in-country, or do not go live]]                                            |
 
 **Rule (ADR-0201):** hosting, backups and support access stay in Indonesia. Anything
 else needs a written, binding agreement and an assessment per country. Consent is not a
@@ -245,15 +247,15 @@ external.
 
 <!-- addendum-section: employee-notice -->
 
-| Item                                                                                                                                                                             | Entry                                                   |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Where and how each employee is told, in Indonesian                                                                                                                               | [[channel, version]]                                    |
-| The notice contains: the legal basis; the purposes; the kinds of data and why they are needed; the retention period; the details collected; how long it is processed; the rights | [[yes, all seven]]                                      |
-| Permanent place where the notice can be read again                                                                                                                               | [[link, for example next to the payslip]]               |
-| Date the notice was first given, before payroll goes live                                                                                                                        | [[date]]                                                |
-| How a data-subject request reaches the controller                                                                                                                                | [[contact]]                                             |
-| Who answers it                                                                                                                                                                   | [[role]], within 72 hours (UU PDP Pasal 30, 32, 40, 41) |
-| How the processing is restricted for one person on request (no switch exists yet)                                                                                                | [[manual process]]                                      |
+| Item                                                                                                                                                                             | Entry                                                                                                                                                                        |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Where and how each employee is told, in Indonesian                                                                                                                               | [[channel, version]]                                                                                                                                                         |
+| The notice contains: the legal basis; the purposes; the kinds of data and why they are needed; the retention period; the details collected; how long it is processed; the rights | [[yes, all seven]]                                                                                                                                                           |
+| Permanent place where the notice can be read again                                                                                                                               | [[link, for example next to the payslip]]                                                                                                                                    |
+| Date the notice was first given, before payroll goes live                                                                                                                        | [[date]]                                                                                                                                                                     |
+| How a data-subject request reaches the controller                                                                                                                                | [[contact]]                                                                                                                                                                  |
+| Who answers it                                                                                                                                                                   | [[role]]. Correction, access, stopping and restriction are **done** within 72 hours (UU PDP Pasal 30, 32, 40, 41); any other request is answered in that time (project rule) |
+| How the processing is restricted for one person on request (no switch exists yet)                                                                                                | [[manual process]]                                                                                                                                                           |
 
 The content follows PP 33/2026 Pasal 62(1). An acknowledgment by the employee is not
 required. People who already work there need the notice before the first run.

@@ -27,7 +27,8 @@
 | Scope               | Compensation, payout accounts, payslips, withholding and contribution data, read paths, retention                                         |
 | What exists in code | **`hr_payroll` has no table, route or migration yet.** A control is marked _in code_ only when it is on `main`                            |
 
-**The four parts the law asks for** (PP 33/2026 Pasal 121(2)):
+**The four parts the law asks for** (PP 33/2026 Pasal 121(2)). Every rule of PP 33/2026
+in this document binds from 16 January 2027; the design already follows it.
 
 | Part                                                        | Where            |
 | ----------------------------------------------------------- | ---------------- |
@@ -102,12 +103,12 @@ the operator sets a purpose of its own. One legal entity that runs the system fo
 its own staff is controller without a processor. The addendum records the outcome
 per deployment (owner decision O5, Issue #1449).
 
-| Question                       | Variant A                                                     |
-| ------------------------------ | ------------------------------------------------------------- |
-| Who answers a person's request | The tenant, within 72 hours; the operator helps               |
-| Who notifies a breach          | The tenant; the operator tells the tenant within 24 hours     |
-| Who signs                      | Both sign the processing terms; the tenant signs the addendum |
-| Who approves sub-processors    | The tenant, in writing and before use (UU PDP Pasal 51(5))    |
+| Question                       | Variant A                                                                                               |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| Who answers a person's request | The tenant, within 72 hours (2.4); the operator helps                                                   |
+| Who notifies a breach          | The tenant; the operator tells the tenant at once, at the latest 24 hours after T0 (runbook, section 5) |
+| Who signs                      | Both sign the processing terms; the tenant signs the addendum                                           |
+| Who approves sub-processors    | The tenant, in writing and before use (UU PDP Pasal 51(5))                                              |
 
 Other parties: hosting and backup providers are sub-processors (addendum sections 5
 and 6). No payment provider, no bank file and no outbound transfer of an account
@@ -165,19 +166,21 @@ readers, no second copy (reports, search, export, AI), and an end date.
 
 ### 2.3 Retention
 
-| Record                                                       | Period                                                                         |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------ |
-| Compensation, runs, lines, payslips, tax and commission data | **10 years after the end of the financial year in which the employment ended** |
-| Attendance facts, used for pay or not                        | The same                                                                       |
-| Identity fields the rows need (name, NIK or NPWP, number)    | Until the payroll period ends; the rest of the profile is erased at once       |
-| Rule versions                                                | As long as the longest-kept run that used them                                 |
-| Audit rows of a reveal or export of pay                      | 5 years                                                                        |
-| Backups                                                      | They age out; erasures are replayed after a restore                            |
+| Record                                                       | Period                                                                                               |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| Compensation, runs, lines, payslips, tax and commission data | **10 years after the end of the financial year in which the employment ended**                       |
+| Raw attendance rows, used for pay or not                     | 10 years after the end of the financial year of the row. The quantities a run used stay in its lines |
+| Payout accounts after retirement                             | Not decided; the controller sets it in the addendum, section 4                                       |
+| Identity fields the rows need (name, NIK or NPWP, number)    | Until the payroll period ends; the rest of the profile is erased at once                             |
+| Rule versions                                                | As long as the longest-kept run that used them                                                       |
+| Audit rows of a reveal or export of pay                      | 5 years                                                                                              |
+| Backups                                                      | They age out; erasures are replayed after a restore                                                  |
 
-Then the rows are purged with a **record of destruction**. A legal hold stops the
-purge. Reason: the legal minimum is 10 years from the end of the financial year (KUP
-Pasal 28(11), UU 8/1997 Pasal 11(1)). The rest is an owner decision, because a wage
-claim has no time limit (UU 27/2026 Pasal 152) while personal data needs an end.
+Then the rows are purged with a **record of destruction**. A legal hold stops the purge.
+Reason: the legal minimum is 10 years from the end of the financial year (KUP Pasal
+28(11), UU 8/1997 Pasal 11(1)). The rest is an owner decision, because a wage claim has no
+time limit (UU 27/2026 Pasal 152) while personal data needs an end. An overtime claim
+older than the attendance rows rests on the quantities in the run lines.
 
 **Decided, not built (#1447).** Today phase 1 rows are bounded by a descriptor of at
 most 3,650 days, which is shorter than the law asks. Commission rows have no
@@ -187,14 +190,15 @@ does (PP 33/2026 Pasal 75).
 
 ### 2.4 Rights of the person
 
-| Right                  | How phase 3 answers it                                                                                                  | State                                                                                    |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Access and copy        | `subject-data` export per tenant, within 72 hours. Payroll tables have their own gate; the stored report keeps ids only | Framework in code (`tests/subject-export-payroll.test.ts`); phase 3 descriptors designed |
-| Correction             | A new dated version or a reversal. The payslip stays and gets an **additional note** (PP 33/2026 Pasal 71(4)); 72 hours | Designed; the note is decided, not built (#961)                                          |
-| Erasure                | Refused for rows under the retention duty, with the reason (UU PDP Pasal 16(2)(g)). The rest of the profile is erased   | Today the **whole** profile is made anonymous; keeping the needed fields is not built    |
-| Restriction, objection | Decision by the controller within 72 hours                                                                              | **No switch exists for payroll** (new issue); a manual process in the addendum           |
-| Notice                 | Before the first run, in Indonesian, always reachable, with the content of PP 33/2026 Pasal 62(1)                       | Template in the addendum; the page is not built (#1449)                                  |
-| Human decision         | A person approves every run                                                                                             | Designed (ADR-0136)                                                                      |
+| Right                  | How phase 3 answers it                                                                                                                                          | State                                                                                    |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Access and copy        | `subject-data` export per tenant. Access is **given** within 72 hours (UU PDP Pasal 32). Payroll tables have their own gate; the stored report keeps ids only   | Framework in code (`tests/subject-export-payroll.test.ts`); phase 3 descriptors designed |
+| Correction             | A new dated version or a reversal. The payslip stays and gets an **additional note** (PP 33/2026 Pasal 71(4)). It is **made** within 72 hours (UU PDP Pasal 30) | Designed; the note is decided, not built (#961)                                          |
+| Erasure                | Refused for rows under the retention duty, with the reason (UU PDP Pasal 16(2)(g)). The rest of the profile is erased                                           | Today the **whole** profile is made anonymous; keeping the needed fields is not built    |
+| Restriction            | **Done** within 72 hours (UU PDP Pasal 41), or refused with the reason in the same time (PP 33/2026 Pasal 100)                                                  | **No switch exists for payroll** (new issue); a manual process in the addendum           |
+| Objection, portability | The controller answers within 72 hours: a project rule, no such limit was found in the law                                                                      | A manual process                                                                         |
+| Notice                 | Before the first run, in Indonesian, always reachable, with the content of PP 33/2026 Pasal 62(1)                                                               | Template in the addendum; the page is not built (#1449)                                  |
+| Human decision         | A person approves every run                                                                                                                                     | Designed (ADR-0136)                                                                      |
 
 ## 3. Risks to the persons
 
@@ -293,8 +297,9 @@ controller accepts or treats them before go-live.
 | R-16 requests                        | Additional note, restriction switch, kept identity fields                           | Developers              | #961, #1447, new   |
 | R-17 boundary                        | Nothing is planned; each payroll migration is reviewed                              | Maintainer              | see 5.2            |
 
-If a high residual risk remains that the controller cannot lower, it may consult the
-authority (PP 33/2026 Pasal 122(1)); this is optional.
+The controller **may** consult the authority when the processing causes material or
+immaterial loss to a person, or when no operational technical measure is available
+(PP 33/2026 Pasal 122(1)). It is a choice, not a duty.
 
 ### 5.2 Limits of the payroll boundary, as a privacy risk
 
@@ -333,6 +338,22 @@ law asks for a documented assessment by the controller, not for a signature; thi
 asks for one as proof of adoption. An adopted copy names a person, so keep it in a place
 the controller chooses and record its reference in the addendum. This repository is
 public.
+
+**Before you sign.** Know what the signature covers:
+
+- It adopts a **design**. Nothing of phase 3 is built or installed. When a version is
+  installed, assess again against that version; a change of risk demands a review
+  (PP 33/2026 Pasal 121(5)).
+- No lawyer read this document. PP 33/2026 was read from an unofficial scan.
+- The periods in 2.3 bind nobody until they are in **your own written retention policy**.
+- The contract basis for the payout account needs an employment contract or annex with
+  the nine items of PP 33/2026 Pasal 43(1), from 16 January 2027.
+- Today an erasure makes the **whole** profile anonymous. It can remove identity that your
+  tax records still need (#1447).
+- The go-live gate checks the addendum. It does **not** check yet that this DPIA was
+  adopted.
+- Reports and payments to the tax office, BPJS and the bank are **outside** this DPIA. You
+  assess them yourself.
 
 Review: when a data category, a processor, a country or a rule profile changes, after a
 breach, when PP 33/2026 takes effect (16 January 2027), and at least once a year.

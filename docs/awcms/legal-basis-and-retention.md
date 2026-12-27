@@ -64,13 +64,13 @@ this reading.
 
 ## 3. Conflicts between rules
 
-| Id  | Conflict                                                                                                                                    | How the project reads it (Inference)                                                                                      |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| C1  | Breach notice within "3 x 24 (tiga kali dua puluh empat) jam" (UU PDP Pasal 46) or "14 (empat belas) hari" (Permenkominfo 20/2016 Pasal 28) | 3 x 24 hours. UU PDP Pasal 75 keeps older rules only "sepanjang tidak bertentangan"                                       |
-| C2  | Store at least "5 (lima) tahun" (Permenkominfo 20/2016 Pasal 15(3)(b)) or erase when "tidak lagi diperlukan" (UU PDP Pasal 43(1)(a))        | The later and higher law prevails, so short periods stay. A small risk remains while the ministerial rule is still listed |
-| C3  | Consent always (PP 71/2019 Pasal 14(3)) or one of six bases (UU PDP Pasal 20(2))                                                            | UU PDP prevails. Payroll does not need consent                                                                            |
-| C4  | Wage claims "tanpa batas waktu" (UU 27/2026 Pasal 152) or end the processing after the retention period (UU PDP Pasal 42 to 44)             | No text resolves it. The owner chose an end date (section 4, P5b)                                                         |
-| C5  | A private operator may store data abroad (PP 71/2019 Pasal 21(1)) or tax records must stay "di Indonesia" (KUP Pasal 28(11))                | Both apply. The copy that tax and accounting rely on must be in Indonesia                                                 |
+| Id  | Conflict                                                                                                                                    | How the project reads it (Inference)                                                                                                                    |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C1  | Breach notice within "3 x 24 (tiga kali dua puluh empat) jam" (UU PDP Pasal 46) or "14 (empat belas) hari" (Permenkominfo 20/2016 Pasal 28) | 3 x 24 hours. UU PDP Pasal 75 keeps older rules only "sepanjang tidak bertentangan"                                                                     |
+| C2  | Store at least "5 (lima) tahun" (Permenkominfo 20/2016 Pasal 15(3)(b)) or erase when "tidak lagi diperlukan" (UU PDP Pasal 43(1)(a))        | The later and higher law prevails, so short periods stay. A small risk remains while the ministerial rule is still listed                               |
+| C3  | Consent always (PP 71/2019 Pasal 14(3)) or one of six bases (UU PDP Pasal 20(2))                                                            | UU PDP prevails. Payroll does not need consent                                                                                                          |
+| C4  | Wage claims "tanpa batas waktu" (UU 27/2026 Pasal 152) or end the processing after the retention period (UU PDP Pasal 42 to 44)             | No text resolves it. UU 8/1997 Pasal 11(5) keeps the evidence value of papers that a claim may still need. The owner chose an end date (section 4, P5b) |
+| C5  | A private operator may store data abroad (PP 71/2019 Pasal 21(1)) or tax records must stay "di Indonesia" (KUP Pasal 28(11))                | Both apply. The records that tax and accounting rely on must be in Indonesia. Which place is right: P5a                                                 |
 
 ## 4. Retention: why the periods are what they are
 
@@ -80,15 +80,21 @@ This section gives the reasons. A legal hold always stops a purge.
 
 #### P5a. The legal minimum for payroll, tax and accounting records
 
-- **Law:** KUP Pasal 28(11): records and basis documents, electronic ones
-  included, "wajib disimpan selama 10 (sepuluh) tahun di Indonesia". UU 8/1997
-  Pasal 11(1): "10 (sepuluh) tahun terhitung sejak akhir tahun buku perusahaan
-  yang bersangkutan". PMK 168/2023 Pasal 20(1)(c) and (d): calculation papers per
-  recipient, kept under the applicable rules.
+- **Law:** KUP Pasal 28(11): records and basis documents, electronic ones included, "wajib
+  disimpan selama 10 (sepuluh) tahun di Indonesia, yaitu di tempat kegiatan atau tempat
+  tinggal Wajib Pajak orang pribadi, atau di tempat kedudukan Wajib Pajak badan". UU
+  8/1997 Pasal 11(1): "10 (sepuluh) tahun terhitung sejak akhir tahun buku perusahaan yang
+  bersangkutan". PMK 168/2023 Pasal 20(1)(c) and (d): calculation papers per recipient,
+  kept under the applicable rules.
 - **Answer:** 10 years from the **end of the financial year**, not from the date of
   the row. It covers runs, lines, payslips, withholding data and paid commission.
-  Attendance and compensation facts that a run used are basis documents
-  (Inference).
+  The compensation facts and the quantities (hours, days, overtime) stored in the
+  lines of a run follow the run. Raw attendance rows are basis documents too
+  (Inference): **10 years from the end of the financial year of the row**, used for
+  pay or not.
+- **Place:** the text names the place of business or the seat of the taxpayer, not only
+  the country. That a copy on a hosted server in Indonesia, which the company can open
+  at its seat, is enough is an **Inference**. The company checks it with its tax office.
 - **Status:** answered.
 - **Effect on the code:** a row of 1 January needs up to 4,018 days with a
   calendar financial year. The `hr_workforce` descriptor allows 2,555 to 3,650
@@ -97,21 +103,28 @@ This section gives the reasons. A legal hold always stops a purge.
 
 #### P5b. How long after those 10 years
 
-- **Law:** conflict C4.
+- **Law:** conflict C4. UU 8/1997 Pasal 11(5): the duty to keep papers "tidak
+  menghilangkan fungsi dokumen yang bersangkutan sebagai alat bukti", as the rules on
+  time-barred claims or another legal interest need. Pasal 19(3)(b): the management
+  answers for papers destroyed while it knew, or should have known, that they still had
+  to be kept.
 - **Answer:** payroll records are kept until **10 years after the end of the
   financial year in which the employment ended**, then purged with a record of
   destruction.
 - **What remains:** a wage claim made later meets missing records. That weakens the
-  employer's defense, not the employee's right.
+  employer's defense, not the employee's right. A claim that is known or expected puts
+  the records on a legal hold, so they are not purged.
 - **Status:** decided by the owner. Not built (#1447).
 
-#### P5c. Attendance not used for pay, and audit rows
+#### P5c. Attendance rows, and audit rows
 
 - **Law:** UU 8/1997 Pasal 11(3) and (4): other documents are kept "berdasarkan
   nilai guna", in a schedule the management adopts. PP 71/2019 Pasal 22(1): an
   audit trail is mandatory; no period is given.
-- **Answer:** attendance follows P5b, because it can prove overtime. General audit
-  rows stay at 730 days. Audit rows of a payroll reveal or export: 5 years.
+- **Answer:** attendance rows follow **P5a** (10 years from the end of the financial year
+  of the row), not the longer period of payroll records, because they can prove
+  overtime. After that, an overtime claim rests on the quantities in the run lines.
+  General audit rows stay at 730 days. Audit rows of a payroll reveal or export: 5 years.
 - **Status:** decided by the owner. Not built (#1447).
 
 #### P6. "For the life of the tenant" is not a period
@@ -171,8 +184,10 @@ This section gives the reasons. A legal hold always stops a purge.
   dan informasi diperoleh", which includes customers, orders, payment confirmations
   and complaints.
 - **Answer:** financial rows 10 years from the end of the financial year. Customer,
-  order and complaint data at least 5 years when the deployment is an electronic
-  commerce operator (PPMSE). A provider message that proves a payment counts as
+  order and complaint data at least 5 years, **counted from when the data was obtained**,
+  when the deployment is an electronic commerce operator (PPMSE). Keeping a billing
+  profile until 5 years after the relationship is longer than that minimum: a project
+  choice, not law. A provider message that proves a payment counts as
   payment data (Inference).
 - **Status:** answered. The `booking` default of 1,095 days is below 5 years for
   such a deployment; no purge runs on it today.
@@ -189,7 +204,8 @@ This section gives the reasons. A legal hold always stops a purge.
 #### RET-1. Records of gates, incidents and breaches
 
 - **Law:** no text that was read sets a period. From 16 January 2027, PP 33/2026
-  Pasal 116 demands documentation of a breach.
+  Pasal 116 demands documentation of a breach, which is submitted to the authority
+  (Pasal 116(2)).
 - **Answer:** 24 months for gate and incident records; 5 years for the file of a
   personal-data breach (project advice, not law).
 - **Status:** answered.
@@ -215,7 +231,8 @@ This section gives the reasons. A legal hold always stops a purge.
   dampak Pelindungan Data Pribadi dalam hal pemrosesan Data Pribadi memiliki
   potensi risiko tinggi". From 16 January 2027, PP 33/2026 Pasal 121(4):
   "mendokumentasikan"; Pasal 122(1): the controller "dapat berkonsultasi kepada
-  Lembaga".
+  Lembaga" when the processing causes material or immaterial loss to the person, or
+  when no operational technical measure is available.
 - **Answer:** the controller. It must be documented; the text asks for no signature
   and no submission. A processor may prepare it, but the duty stays with the
   controller. This project still asks for a signature, as proof that the controller
@@ -224,9 +241,10 @@ This section gives the reasons. A legal hold always stops a purge.
 
 #### G3. When must the DPIA be finished?
 
-- **Law:** PP 33/2026 Pasal 121(1): "dilaksanakan sebelum dilakukan pemrosesan Data
-  Pribadi".
-- **Answer:** before personal data is processed. Writing a schema or code that holds
+- **Law:** from 16 January 2027, PP 33/2026 Pasal 121(1): "dilaksanakan sebelum dilakukan
+  pemrosesan Data Pribadi".
+- **Answer:** before personal data is processed. The project applies this already now.
+  Writing a schema or code that holds
   no personal data is not processing (Inference from the list in UU PDP
   Pasal 16(1)).
 - **Status:** answered.
@@ -242,7 +260,7 @@ This section gives the reasons. A legal hold always stops a purge.
 
 #### G5. Is one platform DPIA plus an addendum per deployment enough?
 
-- **Law:** PP 33/2026 Pasal 121(2) sets four parts: description and purpose,
+- **Law:** from 16 January 2027, PP 33/2026 Pasal 121(2) sets four parts: description and purpose,
   "termasuk kepentingan dari Pengendali Data Pribadi"; "kebutuhan dan
   proporsionalitas"; "risiko terhadap hak Subjek Data Pribadi"; the protective
   measures. It sets no form.
@@ -278,8 +296,9 @@ This section gives the reasons. A legal hold always stops a purge.
 
 #### P1b. The processing agreement
 
-- **Law:** PP 33/2026 Pasal 14 lists items a to k, among them "penyelesaian Sengketa"
-  and a contact person appointed together. UU PDP Pasal 51(5): the processor needs
+- **Law:** from 16 January 2027, PP 33/2026 Pasal 14 lists items a to k, among them
+  "penyelesaian Sengketa" and a contact person appointed together. Already in force, UU
+  PDP Pasal 51(5): the processor needs
   "persetujuan tertulis" **before** it uses another processor.
 - **Answer:** the template now covers all items. "Tell the tenant, who may object" was
   not enough and is replaced by prior written approval.
@@ -293,8 +312,9 @@ This section gives the reasons. A legal hold always stops a purge.
 
 #### R5. Joint controllers
 
-- **Law:** PP 33/2026 Pasal 11(2) and (3): an agreement with bases, related purposes,
-  manner of processing, data types, division of duties and a shared contact.
+- **Law:** from 16 January 2027, PP 33/2026 Pasal 11(2) and (3): an agreement with bases,
+  related purposes, manner of processing, data types, division of duties and a shared
+  contact.
 - **Answer:** required for variant B. A duty to publish the "essence" of it was not
   found; that comes from European law.
 - **Status:** answered.
@@ -383,11 +403,12 @@ This section gives the reasons. A legal hold always stops a purge.
 
 #### C2-payslip. An unchangeable payslip and the right to correction
 
-- **Law:** PP 33/2026 Pasal 71(4): where the data cannot be replaced, the correction
-  "dapat dilakukan dengan membuat catatan tambahan". The answer is due in 3 x 24
-  hours (UU PDP Pasal 30).
-- **Answer:** the payslip stays, an additional note is attached, and the corrected run
-  follows.
+- **Law:** UU PDP Pasal 30: the correction itself must be made, and its result told,
+  within 3 x 24 hours. From 16 January 2027, PP 33/2026 Pasal 71(4): where the data
+  cannot be replaced, the correction "dapat dilakukan dengan membuat catatan
+  tambahan".
+- **Answer:** the payslip stays. The additional note is the correction and is attached
+  within that time; the corrected run follows.
 - **Status:** answered. Not built (#961).
 
 #### C3. Taking back an overpayment
@@ -403,10 +424,13 @@ This section gives the reasons. A legal hold always stops a purge.
 
 #### C4. Other deductions and late payment
 
-- **Law:** PP 36/2021 Pasal 63(3): rent and debt need a written agreement. Pasal 64(1)
-  and (2): third parties only with a "surat kuasa", revocable at any time. Pasal 61:
-  late payment costs 5 percent per day from day four to day eight, then 1 percent,
-  at most 50 percent in a month.
+- **Law:** PP 36/2021 Pasal 63(3): rent and debt need a written agreement. Pasal 64(1) and
+  (2): third parties only with a "surat kuasa", revocable at any time. Pasal 61(1), late
+  payment, adds up: (a) from day four to day eight, 5 percent per day; (b) after day
+  eight, the fine of (a) **plus** 1 percent per day, and this part is at most 50 percent
+  in one month; (c) after a month, (a) and (b) **plus** interest at the highest rate of
+  the state banks. So 50 percent is not a cap on the total. The wage itself stays due
+  (Pasal 61(2)).
 - **Answer:** each deduction type carries its legal ground and a reference to the
   evidence. A late-payment calculation is missing in the design.
 - **Status:** answered. Not built (#957, #960). Compare with UU 27/2026 Pasal 135
@@ -435,16 +459,16 @@ This section gives the reasons. A legal hold always stops a purge.
 
 #### P3. The payout account
 
-- **Answer:** treated as specific data. The security level follows "sifat dan risiko"
-  (UU PDP Pasal 35(b)); no algorithm is prescribed. ADR-0137 matches what the text
-  asks.
+- **Answer:** treated as specific data. The security level follows "sifat dan risiko" (UU
+  PDP Pasal 35(b)); the text sets no technical standard. The design in ADR-0137, not built
+  yet, aims at Pasal 35.
 - **Status:** answered.
 
 #### P11. The notice to employees
 
-- **Law:** PP 33/2026 Pasal 62(1): legality, purpose, type and relevance, retention
-  period, details collected, processing period and rights. Pasal 62(2): for **all**
-  bases. Pasal 62(4): before processing.
+- **Law:** from 16 January 2027, PP 33/2026 Pasal 62(1): legality, purpose, type and
+  relevance, retention period, details collected, processing period and rights. Pasal
+  62(2): for **all** bases. Pasal 62(4): before processing.
 - **Answer:** a specific notice is required, in Indonesian, always reachable, given
   before payroll starts. An acknowledgment is not required.
 - **Status:** answered. The text per employer **needs a person** (#1449).
@@ -452,8 +476,8 @@ This section gives the reasons. A legal hold always stops a purge.
 #### P10. Where payroll data may be
 
 - **Law:** conflict C5. For public bodies PP 71/2019 Pasal 20(2): storage "di wilayah
-  Indonesia". UU PDP Pasal 56 and PP 33/2026 Pasal 173(2): consent only for a transfer
-  that is "tidak berulang".
+  Indonesia". UU PDP Pasal 56 and, from 16 January 2027, PP 33/2026 Pasal 173(2): consent
+  only for a transfer that is "tidak berulang".
 - **Answer:** payroll, its backups and support access stay in Indonesia. Another choice
   needs a written, binding transfer agreement and an assessment per country. A public
   body must host in Indonesia.
@@ -470,13 +494,14 @@ This section gives the reasons. A legal hold always stops a purge.
   dan wajar"; Pasal 118: the processor reports "pada kesempatan pertama".
 - **Answer:** 72 clock hours. **No risk threshold appears in either text, so every
   confirmed failure is notifiable**, a loss of integrity or availability included. The
-  operator tells the tenant at once when exposure is plausible, at the latest 24 hours
-  after detection. Whether the operator's knowledge already starts the tenant's
-  clock is not stated; the careful reading is that it does.
+  operator tells the tenant at once, at the latest 24 hours after **T0**, the first
+  credible indication ([runbook](payroll-breach-notification-runbook.md), section 5).
+  Whether the operator's knowledge already starts the tenant's clock is not stated; the
+  careful reading is that it does.
 - **Also:** public notice when a public service is disrupted or the public interest is
-  seriously affected (PP 33/2026 Pasal 115). A serious system failure caused by
-  another party is reported "dalam kesempatan pertama" to law enforcement and the
-  ministry (PP 71/2019 Pasal 24(3)).
+  seriously affected (PP 33/2026 Pasal 115, from 16 January 2027). A serious system
+  failure caused by another party is reported "dalam kesempatan pertama" to law
+  enforcement and the ministry (PP 71/2019 Pasal 24(3)).
 - **Status:** answered.
 
 #### P9b. A first notice with later additions
@@ -511,9 +536,16 @@ This section gives the reasons. A legal hold always stops a purge.
 
 #### P14. Time limits
 
-- **Law:** UU PDP Pasal 30, 32, 40 and 41: correction, access, withdrawal of consent and
-  restriction, each within 3 x 24 hours.
-- **Answer:** 72 clock hours for the answer, including a refusal with its reason.
+- **Law:** four rights have a limit of 3 x 24 hours from the request, and it is a limit for
+  the **act**, not only for an answer: correct and tell the result (UU PDP Pasal 30), give
+  access (Pasal 32), stop after a withdrawal of consent (Pasal 40), postpone or restrict
+  (Pasal 41, with exceptions). From 16 January 2027 a refusal to restrict, with its reason
+  and consequences, has the same limit (PP 33/2026 Pasal 100).
+- **Not in the law:** for erasure, objection and portability no such limit was found in the
+  texts that were read.
+- **Answer:** 72 clock hours to act on the four rights. The project uses the same limit for
+  the answer to every other request and for every refusal with its reason: a **project
+  rule**, not law.
 - **Status:** answered. No switch exists to restrict payroll for one person: decided, not
   built (new issue).
 
@@ -521,7 +553,7 @@ This section gives the reasons. A legal hold always stops a purge.
 
 - **Law:** UU PDP Pasal 7.
 - **Answer:** the person may have it. The export may point to the right channel instead,
-  if that channel answers within 72 hours.
+  if that channel gives the data within 72 hours (access, UU PDP Pasal 32).
 - **Status:** answered.
 
 #### ADR142-b. The reason of a correction
@@ -532,12 +564,15 @@ This section gives the reasons. A legal hold always stops a purge.
 
 #### P15. Records of processing and of destruction
 
-- **Law:** UU PDP Pasal 31: "perekaman terhadap seluruh kegiatan pemrosesan Data
-  Pribadi". PP 33/2026 Pasal 74(2) lists the content; Pasal 86(2)(f) asks for a "berita
-  acara" of each destruction.
+- **Law:** UU PDP Pasal 31: "perekaman terhadap seluruh kegiatan pemrosesan Data Pribadi".
+  From 16 January 2027, PP 33/2026 Pasal 74(2) lists the content; Pasal 86(2)(f) asks for
+  a "berita acara" of each destruction. For company papers UU 8/1997 Pasal 21 already asks
+  for one: place and date, how it was done, signature and name, with a list of the papers
+  attached.
 - **Answer:** the [register template](templates/processing-register-template.md) carries
   the full list. One record of destruction per purge pass: counts and the rule used, no
-  personal data.
+  personal data. For payroll, tax and accounting records a person signs it, and the
+  attached list names the record classes and periods (Inference).
 - **Status:** answered. The record of destruction is decided, not built (#1447).
 
 ### 5.5 File drive
@@ -572,8 +607,8 @@ This section gives the reasons. A legal hold always stops a purge.
 - **OQ-33:** health data is specific. Permenkes 24/2022 Pasal 39(1): electronic medical
   records "paling singkat 25 (dua puluh lima) tahun sejak tanggal kunjungan terakhir
   Pasien". The file drive is **not** a medical-record system.
-- **OQ-34:** the agency receives and answers requests, also for data inside documents,
-  in 72 hours. Erasure yields to the JRA and to a hold.
+- **OQ-34:** the agency receives requests, also for data inside documents, and acts on
+  them or answers in 72 hours (P14). Erasure yields to the JRA and to a hold.
 - **OQ-35:** a DPIA is required, and an officer when the drive serves a public service.
 - **OQ-36:** an audit of who opened which file is required (PP 71/2019 Pasal 22(1)). Staff
   are told; the audit is not reused for scoring without a new assessment.
@@ -600,9 +635,9 @@ This section gives the reasons. A legal hold always stops a purge.
 
 #### CRM-1. Imported leads
 
-- **Law:** UU PDP Pasal 20(1): "wajib memiliki dasar pemrosesan Data Pribadi". PP 33/2026
-  Pasal 64: data not obtained from the person needs a notice "paling lambat 30 (tiga
-  puluh) Hari", which are working days.
+- **Law:** UU PDP Pasal 20(1): "wajib memiliki dasar pemrosesan Data Pribadi". From 16
+  January 2027, PP 33/2026 Pasal 64: data not obtained from the person needs a notice
+  "paling lambat 30 (tiga puluh) Hari", which are working days.
 - **Answer:** the importer states consent (date, source, proof) or a request by the person,
   per file. Without it the rows cannot be contacted. `not_stated` is not accepted for an
   import. The notice becomes a task.
@@ -635,8 +670,8 @@ This section gives the reasons. A legal hold always stops a purge.
 
 #### FORM-1. A contact form without a consent box
 
-- **Law:** PP 33/2026 Pasal 42(1)(b): a request is a basis only when both "akan
-  mengikatkan diri dalam suatu perjanjian".
+- **Law:** from 16 January 2027, PP 33/2026 Pasal 42(1)(b): a request is a basis only when
+  both "akan mengikatkan diri dalam suatu perjanjian".
 - **Answer:** a sales enquiry meets that, a plain question does not. The `notice` mode makes
   the site state its basis: a request before a contract, a legitimate interest with a
   reference to the analysis, or a public task.
@@ -652,13 +687,22 @@ This section gives the reasons. A legal hold always stops a purge.
 #### ADR138. Location
 
 - **Law:** UU PDP Pasal 34(2)(d): "evaluasi, penskoran, atau pemantauan yang sistematis".
+  From 16 January 2027, PP 33/2026 Pasal 53: a legitimate interest needs (a) an analysis
+  of need, purpose and balance, and (b) an assessment that the processing "tidak berdampak
+  hukum atau merugikan Subjek Data Pribadi", with countermeasures taken if there is an
+  effect. Pasal 54: documented.
 - **Answer:** location is not specific data, but a DPIA is still required. The basis is a
   **legitimate interest with a recorded balancing test**; refusing has no disadvantage.
-  90 days is allowed; a verdict that was used to deny pay is put on hold as evidence.
+  The test of the tenant covers both parts of Pasal 53. **A verdict alone never denies
+  pay** ([`hr-payroll.md`](hr-payroll.md) section 4.3): a person decides. 90 days is
+  allowed; a verdict that a person relied on in a pay decision is evidence and is put on
+  hold.
 - **Erasure on request:** UU PDP Pasal 43(1)(c): "terdapat permintaan dari Subjek Data
   Pribadi". No duty to keep a verdict was found, so a granted request erases it at once,
-  unless it is on hold (Inference).
-- **Status:** answered; the basis is decided by the owner.
+  unless it is on hold (Inference). The code cannot do that from the request yet, so **the
+  feature stays blocked in every tenant until the executor for a granted erasure request
+  is linked** (new issue).
+- **Status:** answered; the basis is decided by the owner. The link is not built.
 
 #### WF-1. Metrics used to judge people
 

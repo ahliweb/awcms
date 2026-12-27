@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:00d5c1cb6691fa149534a31fb6f0ca697b00461fa637b39a973eb4ae5bbc5182 -->
+<!-- i18n-source-hash: sha256:f1b9203f7c6fed6bfe60fe43774163bb10310088131e79dae0beec7cafaf7ea0 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -251,8 +251,10 @@ pendukung untuk ditinjau manusia, bukan bukti, dan tidak memutuskan apa pun
 sendiri. `attendance_evidence.read` berlaku seluruh tenant dan khusus HR (belum
 ada scope atasan). Putusan dimusnahkan setelah masa retensinya. Permintaan penghapusan
 yang dikabulkan menghapusnya lebih awal, kecuali ada penahanan hukum; hari ini operator
-menjalankan fungsinya dengan tangan. Mengaktifkan fitur ini di sebuah tenant butuh DPIA
-milik tenant itu sendiri (ADR-0138, amendemen 27 Desember 2026). Keputusannya:
+menjalankan fungsinya dengan tangan. **Mengaktifkan fitur ini tetap diblokir di setiap
+tenant** sampai executor untuk permintaan penghapusan yang dikabulkan tersambung ke fungsi
+itu (issue baru); sesudah itu butuh DPIA milik tenant itu sendiri (ADR-0138, amandemen
+27 Desember 2026). Keputusannya:
 
 - **Bukti hanya-putusan.** Hanya pada `clock_in`/`clock_out`, server
   mengevaluasi satu sampel posisi terhadap geofence tenant dan menyimpan putusan
@@ -1178,31 +1180,34 @@ deployment mencatat apa yang berbeda di sana.
   event tanpa jumlah; pemberitahuan slip tanpa jumlah; NIK dan NPWP tetap di
   `profile_identity`.
 - **Hak subjek.** Akses dan portabilitas: ekspor `subject-data` mencakup setiap tabel
-  dengan nilai ter-mask. Perbaikan: riwayat berlaku-efektif dikoreksi dengan
-  menambah, bukan menyunting, sehingga jejak audit tetap valid. Penghapusan:
-  **dibatasi retensi hukum**: catatan kepegawaian, kehadiran, payroll, dan pajak tetap ada
-  selama masa di bawah, dan orangnya diberi tahu alasannya. Bidang identitas yang
-  dibutuhkan catatan itu tetap bersamanya; sisa profil langsung dihapus. **Hari ini kodenya
-  menganonimkan seluruh profil** (sikap ADR-0128 §7); mempertahankan bidang itu
-  diputuskan, belum dibangun (#1447). Slip gaji adalah snapshot yang tidak ditulis ulang;
-  catatan tambahan menjawab permintaan perbaikan (#961). Setiap permintaan dijawab dalam
-  72 jam.
-- **Retensi.** Catatan payroll, pajak, komisi, dan kehadiran disimpan sampai 10 tahun
-  setelah akhir tahun buku saat hubungan kerja berakhir, lalu dimusnahkan dengan berita
-  acara (ADR-0201). **Diputuskan, belum dibangun (#1447):** deskriptor fase 1 membolehkan
-  paling lama 3.650 hari, lebih pendek dari yang diminta hukum; belum ada pemusnahan. Masa
-  tertulisnya harus ada sebelum run nyata pertama; pemusnahannya boleh menyusul, karena
-  belum ada baris yang jatuh tempo selama sekitar sepuluh tahun.
+  dengan nilai ter-mask. Perbaikan: riwayat berlaku-efektif dikoreksi dengan menambah,
+  bukan menyunting, sehingga jejak audit tetap valid. Penghapusan: **dibatasi retensi
+  hukum**: catatan kepegawaian, kehadiran, payroll, dan pajak tetap ada selama masa di
+  bawah, dan orangnya diberi tahu alasannya. Bidang identitas yang dibutuhkan catatan itu
+  tetap bersamanya; sisa profil langsung dihapus. **Hari ini kodenya menganonimkan seluruh
+  profil** (sikap ADR-0128 §7); mempertahankan bidang itu diputuskan, belum dibangun
+  (#1447). Slip gaji adalah snapshot yang tidak ditulis ulang; catatan tambahan menjawab
+  permintaan perbaikan (#961). Perbaikan dilakukan, akses diberikan, dan pembatasan
+  diterapkan dalam 72 jam (UU PDP Pasal 30, 32, 41); batas yang sama untuk jawaban atas
+  permintaan lain adalah aturan proyek.
+- **Retensi.** Catatan payroll, pajak, dan komisi disimpan sampai 10 tahun setelah akhir
+  tahun buku saat hubungan kerja berakhir, lalu dimusnahkan dengan berita acara
+  (ADR-0201). Jumlah yang dipakai sebuah run tersimpan di barisnya dan mengikutinya. Baris
+  kehadiran mentah disimpan 10 tahun setelah akhir tahun bukunya sendiri. **Diputuskan,
+  belum dibangun (#1447):** deskriptor fase 1 membolehkan paling lama 3.650 hari, lebih
+  pendek dari yang diminta hukum; belum ada pemusnahan. Masa tertulisnya harus ada sebelum
+  run nyata pertama; pemusnahannya boleh menyusul, karena belum ada baris yang jatuh tempo
+  selama sekitar sepuluh tahun.
 - **Pengamanan.** Enkripsi in-transit; kontrol akses di atas; rekening pembayaran
   dienkripsi saat diam (desain di ADR-0137, diimplementasikan sebelum fase 3 dirilis); audit atas reveal; penanganan backup
   mengikuti runbook yang ada, dan restore membutuhkan rekonsiliasi di §14.
 - **Kesiapan pelanggaran.** Pengendali memberitahukan dalam 72 jam dan operator memberi
-  tahunya dalam 24 jam ([runbook](payroll-breach-notification-runbook.id.md)). Audit dan
-  decision log menjawab "siapa membaca apa":
-  reveal rekening pembayaran punya baris auditnya sendiri, dan pembacaan
-  kompensasi, baris-baris per karyawan, dan slip gaji karyawan lain, serta setiap
-  ekspor, dicatat oleh audit pembacaan sensitif (§13.3, PS-18). Itu hanya menunjukkan
-  pembacaan lewat aplikasi.
+  tahunya seketika, paling lambat 24 jam setelah T0
+  ([runbook](payroll-breach-notification-runbook.id.md)). Audit dan decision log menjawab
+  "siapa membaca apa": reveal rekening pembayaran punya baris auditnya sendiri, dan
+  pembacaan kompensasi, baris-baris per karyawan, dan slip gaji karyawan lain, serta
+  setiap ekspor, dicatat oleh audit pembacaan sensitif (§13.3, PS-18). Itu hanya
+  menunjukkan pembacaan lewat aplikasi.
 - **Penilaian dampak.** Fase 1 (tanpa bukti) adalah pemrosesan data kepegawaian
   rutin; fase 3 dan fitur bukti apa pun membutuhkan penilaian dampak oleh pengendali
   **sebelum data pribadi diproses**. DPIA untuk fase 3 adalah
@@ -1972,36 +1977,36 @@ belum ada ahli hukum yang meninjaunya. Pasal dan kutipannya ada di
 "Diputuskan, belum dibangun" berarti kodenya belum mengerjakannya. Mesinnya tetap tidak
 membawa tarif dan batas (O4).
 
-| #     | Pertanyaan                                             | Jawaban                                                                                                                                                                                      | Status                     | Diterapkan di                                        |
-| ----- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ---------------------------------------------------- |
-| L-A1  | Tanggal mana yang memilih versi aturan?                | Bukan satu tanggal untuk semua jenis: tanggal terutang untuk pajak, periode kerja untuk upah dan lembur, bulan iuran untuk BPJS. Disimpan sebagai `selection_basis` per jenis aturan         | Diputuskan, belum dibangun | #958                                                 |
-| L-A2  | Apakah `effective_from` cukup?                         | Tidak. `effective_to` yang boleh kosong dan `transition_note` ditambahkan; celah membuat run gagal tertutup                                                                                  | Diputuskan, belum dibangun | #958                                                 |
-| L-A3  | Koreksi aturan berlaku surut lewat pembalikan?         | Ya. Pembetulan SPT dikerjakan pemberi kerja sendiri                                                                                                                                          | Dijawab                    | §7.4                                                 |
-| L-A4  | Menerbitkan versi bertanggal di dalam periode final?   | Ya, tetapi penerbitannya mendaftar run final yang terdampak dan mewajibkan keputusan tercatat untuk tiap run: koreksi, atau tidak terdampak                                                  | Diputuskan, belum dibangun | #958                                                 |
-| L-A5  | Apakah pembulatan pada versi cukup?                    | Ya, bila titiknya juga boleh dasar antara: penghasilan kena pajak dibulatkan ke bawah hingga ribuan penuh. Titik "base" dan satuan 1.000 ditambahkan                                         | Diputuskan, belum dibangun | #958, PS-08                                          |
-| L-B1  | Kutipan, atau salinan sumbernya?                       | Kutipan dengan tanggal berlaku sudah cukup. Digest sumbernya tambahan opsional                                                                                                               | Dijawab                    | §7.3                                                 |
-| L-B2  | Haruskah peninjaunya punya kualifikasi?                | Tidak ada teks yang dibaca memintanya; pengguna tenant yang bernama sudah cukup. Orang luar yang dibayar untuk urusan pajak mungkin tunduk pada aturan konsultan pajak, yang tidak kami baca | Dijawab                    | §7.3                                                 |
-| L-B3  | Berapa lama versi aturan disimpan?                     | Selama run terlama yang memakainya disimpan                                                                                                                                                  | Dijawab                    | #1447                                                |
-| L-B4  | Aturan dan kutipan di slip gaji?                       | Rincian upah wajib pada saat pembayaran; kutipannya opsional                                                                                                                                 | Diputuskan, belum dibangun | #961                                                 |
-| L-C1  | Apakah "versi terbit tidak pernah disunting" cukup?    | Ya. Simpan versi yang salah, terbitkan yang baru, koreksi run-nya                                                                                                                            | Dijawab                    | §7.3                                                 |
-| L-C2  | Slip gaji tetap dan hak perbaikan?                     | Sejalan. Orangnya mendapat jawaban dalam 72 jam; catatan tambahan pada slip dapat menjadi jawaban itu                                                                                        | Diputuskan, belum dibangun | #961                                                 |
-| L-C3  | Bolehkah kelebihan bayar dinetto dari gaji berikutnya? | Ya, tanpa persetujuan, tetapi seluruh potongan semacam itu paling banyak 50 persen dari tiap pembayaran; sisanya dibawa ke berikutnya                                                        | Diputuskan, belum dibangun | #957, #960                                           |
-| L-C4  | Potongan lain dan keterlambatan bayar?                 | Tiap potongan butuh dasar hukum dan bukti. Perhitungan untuk keterlambatan bayar belum ada                                                                                                   | Diputuskan, belum dibangun | #957, #960                                           |
-| L-D1  | Apakah penerbitan oleh dua orang cukup?                | Ya, sebagai kontrol internal                                                                                                                                                                 | Dijawab                    | §7.3                                                 |
-| L-D2  | Bolehkah operator menerbitkan aturan untuk tenant?     | Hanya pengguna tenant yang menerbitkan. Operator boleh menyiapkan draf                                                                                                                       | Diputuskan pemilik         | #958                                                 |
-| L-D3  | Perlukah pernyataan penafian?                          | Pernyataan lugas di produk dan ketentuannya: tidak ada tarif yang dikirim; pemberi kerja memeriksa, menerbitkan, dan tetap bertanggung jawab                                                 | Diputuskan, belum dibangun | #958                                                 |
-| L-D4  | Siapa bertanggung jawab atas perhitungan yang salah?   | Pemberi kerja. Operator bertanggung jawab kepada tenant menurut kontrak mereka                                                                                                               | Dijawab                    | ketentuan §11                                        |
-| L-P1  | Peran operator (O5)?                                   | Prosesor secara bawaan; tiap adendum mencatatnya                                                                                                                                             | Diputuskan pemilik         | #1449                                                |
-| L-P2  | Dasar hukum?                                           | Kewajiban hukum untuk upah, slip, pajak, dan BPJS; perjanjian untuk rekening pembayaran. Tanpa persetujuan. Mulai 16 Januari 2027 perjanjiannya butuh sembilan butir                         | Dijawab                    | §13.2                                                |
-| L-P3  | Apakah rekening pembayaran data spesifik?              | Dibaca sebagai ya (inferensi). Kontrol ADR-0137 sesuai dengan yang diminta teksnya                                                                                                           | Dijawab                    | §11.2                                                |
-| L-P4  | Apakah DPIA wajib?                                     | Ya, oleh pengendali, sebelum data pribadi diproses. Membangun dengan modul mati boleh dimulai                                                                                                | Diputuskan pemilik         | #976                                                 |
-| L-P5  | Masa retensi?                                          | Penggajian: 10 tahun setelah akhir tahun buku saat hubungan kerja berakhir. Audit pembukaan atau ekspor: 5 tahun. Daftar lengkapnya di ADR-0201                                              | Diputuskan, belum dibangun | #1447                                                |
-| L-P6  | "Selama usia tenant"?                                  | Bukan masa, jadi tidak boleh menjadi aturan. Masa tertulis harus ada sebelum run pertama; pemusnahannya boleh menyusul                                                                       | Diputuskan, belum dibangun | #1447                                                |
-| L-P7  | Baris setelah permintaan penghapusan?                  | Tetap ada, dan orangnya diberi tahu alasannya. Bidang identitas yang dibutuhkannya juga tetap; sisa profil dihapus                                                                           | Diputuskan, belum dibangun | #1447                                                |
-| L-P8  | Cadangan?                                              | Kedaluwarsa sendiri; penghapusan diputar ulang setelah pemulihan                                                                                                                             | Diputuskan, belum dibangun | issue baru                                           |
-| L-P9  | Kewajiban saat kegagalan data?                         | Pengendali, dalam 72 jam, untuk setiap kegagalan yang terkonfirmasi. Operator memberi tahunya dalam 24 jam                                                                                   | Dijawab                    | [runbook](payroll-breach-notification-runbook.id.md) |
-| L-P10 | Hosting di luar negeri? Petugas?                       | Tetap di Indonesia. Badan publik wajib. Adendum memuat tiga pertanyaan tentang petugas                                                                                                       | Diputuskan pemilik         | #1449                                                |
-| L-P11 | Apakah pemberitahuan kepada pegawai wajib?             | Ya, sebelum run pertama dan selalu mudah dijangkau. Tanda terima tidak wajib                                                                                                                 | Diputuskan, belum dibangun | #1449                                                |
+| #     | Pertanyaan                                             | Jawaban                                                                                                                                                                                                         | Status                     | Diterapkan di                                        |
+| ----- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ---------------------------------------------------- |
+| L-A1  | Tanggal mana yang memilih versi aturan?                | Bukan satu tanggal untuk semua jenis: tanggal terutang untuk pajak, periode kerja untuk upah dan lembur, bulan iuran untuk BPJS. Disimpan sebagai `selection_basis` per jenis aturan                            | Diputuskan, belum dibangun | #958                                                 |
+| L-A2  | Apakah `effective_from` cukup?                         | Tidak. `effective_to` yang boleh kosong dan `transition_note` ditambahkan; celah membuat run gagal tertutup                                                                                                     | Diputuskan, belum dibangun | #958                                                 |
+| L-A3  | Koreksi aturan berlaku surut lewat pembalikan?         | Ya. Pembetulan SPT dikerjakan pemberi kerja sendiri                                                                                                                                                             | Dijawab                    | §7.4                                                 |
+| L-A4  | Menerbitkan versi bertanggal di dalam periode final?   | Ya, tetapi penerbitannya mendaftar run final yang terdampak dan mewajibkan keputusan tercatat untuk tiap run: koreksi, atau tidak terdampak                                                                     | Diputuskan, belum dibangun | #958                                                 |
+| L-A5  | Apakah pembulatan pada versi cukup?                    | Ya, bila titiknya juga boleh dasar antara: penghasilan kena pajak dibulatkan ke bawah hingga ribuan penuh. Titik "base" dan satuan 1.000 ditambahkan                                                            | Diputuskan, belum dibangun | #958, PS-08                                          |
+| L-B1  | Kutipan, atau salinan sumbernya?                       | Kutipan dengan tanggal berlaku sudah cukup. Digest sumbernya tambahan opsional                                                                                                                                  | Dijawab                    | §7.3                                                 |
+| L-B2  | Haruskah peninjaunya punya kualifikasi?                | Tidak ada teks yang dibaca memintanya; pengguna tenant yang bernama sudah cukup. Orang luar yang dibayar untuk urusan pajak mungkin tunduk pada aturan konsultan pajak, yang tidak kami baca                    | Dijawab                    | §7.3                                                 |
+| L-B3  | Berapa lama versi aturan disimpan?                     | Selama run terlama yang memakainya disimpan                                                                                                                                                                     | Dijawab                    | #1447                                                |
+| L-B4  | Aturan dan kutipan di slip gaji?                       | Rincian upah wajib pada saat pembayaran; kutipannya opsional                                                                                                                                                    | Diputuskan, belum dibangun | #961                                                 |
+| L-C1  | Apakah "versi terbit tidak pernah disunting" cukup?    | Ya. Simpan versi yang salah, terbitkan yang baru, koreksi run-nya                                                                                                                                               | Dijawab                    | §7.3                                                 |
+| L-C2  | Slip gaji tetap dan hak perbaikan?                     | Sejalan. Perbaikannya dilakukan dalam 72 jam; catatan tambahan pada slip adalah perbaikan itu                                                                                                                   | Diputuskan, belum dibangun | #961                                                 |
+| L-C3  | Bolehkah kelebihan bayar dinetto dari gaji berikutnya? | Ya, tanpa persetujuan, tetapi seluruh potongan semacam itu paling banyak 50 persen dari tiap pembayaran; sisanya dibawa ke berikutnya                                                                           | Diputuskan, belum dibangun | #957, #960                                           |
+| L-C4  | Potongan lain dan keterlambatan bayar?                 | Tiap potongan butuh dasar hukum dan bukti. Perhitungan untuk keterlambatan bayar belum ada                                                                                                                      | Diputuskan, belum dibangun | #957, #960                                           |
+| L-D1  | Apakah penerbitan oleh dua orang cukup?                | Ya, sebagai kontrol internal                                                                                                                                                                                    | Dijawab                    | §7.3                                                 |
+| L-D2  | Bolehkah operator menerbitkan aturan untuk tenant?     | Hanya pengguna tenant yang menerbitkan. Operator boleh menyiapkan draf                                                                                                                                          | Diputuskan pemilik         | #958                                                 |
+| L-D3  | Perlukah pernyataan penafian?                          | Pernyataan lugas di produk dan ketentuannya: tidak ada tarif yang dikirim; pemberi kerja memeriksa, menerbitkan, dan tetap bertanggung jawab                                                                    | Diputuskan, belum dibangun | #958                                                 |
+| L-D4  | Siapa bertanggung jawab atas perhitungan yang salah?   | Pemberi kerja. Operator bertanggung jawab kepada tenant menurut kontrak mereka                                                                                                                                  | Dijawab                    | ketentuan §11                                        |
+| L-P1  | Peran operator (O5)?                                   | Prosesor secara bawaan; tiap adendum mencatatnya                                                                                                                                                                | Diputuskan pemilik         | #1449                                                |
+| L-P2  | Dasar hukum?                                           | Kewajiban hukum untuk upah, slip, pajak, dan BPJS; perjanjian untuk rekening pembayaran. Tanpa persetujuan. Mulai 16 Januari 2027 perjanjiannya butuh sembilan butir                                            | Dijawab                    | §13.2                                                |
+| L-P3  | Apakah rekening pembayaran data spesifik?              | Dibaca sebagai ya (inferensi). Rancangan ADR-0137, yang belum dibangun, ditujukan untuk memenuhi UU PDP Pasal 35; teksnya tidak menetapkan standar teknis                                                       | Dijawab                    | §11.2                                                |
+| L-P4  | Apakah DPIA wajib?                                     | Ya, oleh pengendali, sebelum data pribadi diproses. Membangun dengan modul mati boleh dimulai                                                                                                                   | Diputuskan pemilik         | #976                                                 |
+| L-P5  | Masa retensi?                                          | Penggajian: 10 tahun setelah akhir tahun buku saat hubungan kerja berakhir. Baris kehadiran mentah: 10 tahun setelah tahun bukunya sendiri. Audit pembukaan atau ekspor: 5 tahun. Daftar lengkapnya di ADR-0201 | Diputuskan, belum dibangun | #1447                                                |
+| L-P6  | "Selama usia tenant"?                                  | Bukan masa, jadi tidak boleh menjadi aturan. Masa tertulis harus ada sebelum run pertama; pemusnahannya boleh menyusul                                                                                          | Diputuskan, belum dibangun | #1447                                                |
+| L-P7  | Baris setelah permintaan penghapusan?                  | Tetap ada, dan orangnya diberi tahu alasannya. Bidang identitas yang dibutuhkannya juga tetap; sisa profil dihapus                                                                                              | Diputuskan, belum dibangun | #1447                                                |
+| L-P8  | Cadangan?                                              | Kedaluwarsa sendiri; penghapusan diputar ulang setelah pemulihan                                                                                                                                                | Diputuskan, belum dibangun | issue baru                                           |
+| L-P9  | Kewajiban saat kegagalan data?                         | Pengendali, dalam 72 jam, untuk setiap kegagalan yang terkonfirmasi. Operator memberi tahunya seketika, paling lambat 24 jam setelah T0                                                                         | Dijawab                    | [runbook](payroll-breach-notification-runbook.id.md) |
+| L-P10 | Hosting di luar negeri? Petugas?                       | Tetap di Indonesia. Badan publik wajib. Adendum memuat tiga pertanyaan tentang petugas                                                                                                                          | Diputuskan pemilik         | #1449                                                |
+| L-P11 | Apakah pemberitahuan kepada pegawai wajib?             | Ya, sebelum run pertama dan selalu mudah dijangkau. Tanda terima tidak wajib                                                                                                                                    | Diputuskan, belum dibangun | #1449                                                |
 
 ### 17.4 Yang tetap butuh orang
 

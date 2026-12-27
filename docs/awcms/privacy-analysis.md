@@ -114,8 +114,10 @@ This is what step 3 amounts to for a change, and the answers go into its PR:
 | rectification         | admin surfaces for profiles and identities                                                                                      | —                                                                                              |
 | restriction/objection | deactivating a tenant user + revoking sessions                                                                                  | no per-purpose flagging, and no switch that pauses payroll for one person (decided, not built) |
 
-**Time limit.** Correction, access, withdrawal of consent and restriction are each answered
-within 3 x 24 hours (UU PDP Pasal 30, 32, 40, 41), a refusal with its reason included. The
+**Time limit.** A correction is made, access is given, and the processing is stopped after
+a withdrawal of consent or restricted, each within 3 x 24 hours (UU PDP Pasal 30, 32, 40,
+41). An answer alone is not enough. For erasure, objection and portability no such limit
+was found; the project uses the same one for the answer. The
 [runbook template](templates/data-subject-rights-runbook-template.md) carries that limit.
 
 **CORRECTION 13 August 2026.** The first two rows of this table previously read

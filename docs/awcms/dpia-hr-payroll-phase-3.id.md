@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](dpia-hr-payroll-phase-3.md)
 
-<!-- i18n-source-hash: sha256:8d00e5689fa5b67afb97e3625a800a67e7f3ff39a185a618c858a58469e528a9 -->
+<!-- i18n-source-hash: sha256:205dd882cd030a757e75c67087946706780099d6ab8c7c5c1cc4d3d5b26399d2 -->
 
 # DPIA (DRAF) — payroll HR fase 3 (`hr_payroll`)
 
@@ -29,7 +29,8 @@
 | Cakupan          | Kompensasi, rekening pembayaran, slip gaji, data pemotongan dan iuran, jalur baca, retensi                                                       |
 | Yang ada di kode | **`hr_payroll` belum punya tabel, route, atau migrasi.** Kontrol ditandai _di kode_ hanya bila sudah ada di `main`                               |
 
-**Empat bagian yang diminta hukum** (PP 33/2026 Pasal 121(2)):
+**Empat bagian yang diminta hukum** (PP 33/2026 Pasal 121(2)). Setiap aturan PP 33/2026
+di dokumen ini mengikat mulai 16 Januari 2027; rancangannya sudah mengikutinya.
 
 | Bagian                                                   | Di mana        |
 | -------------------------------------------------------- | -------------- |
@@ -104,12 +105,12 @@ menetapkan tujuannya sendiri. Satu badan hukum yang menjalankan sistem untuk sta
 sendiri adalah pengendali tanpa prosesor. Adendum mencatat hasilnya per deployment
 (keputusan pemilik O5, Issue #1449).
 
-| Pertanyaan                          | Varian A                                                                    |
-| ----------------------------------- | --------------------------------------------------------------------------- |
-| Siapa menjawab permintaan seseorang | Tenant, dalam 72 jam; operator membantu                                     |
-| Siapa memberitahukan kegagalan data | Tenant; operator memberi tahu tenant dalam 24 jam                           |
-| Siapa menandatangani                | Keduanya menandatangani ketentuan pemrosesan; tenant menandatangani adendum |
-| Siapa menyetujui subprosesor        | Tenant, tertulis dan sebelum dipakai (UU PDP Pasal 51(5))                   |
+| Pertanyaan                          | Varian A                                                                                           |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Siapa menjawab permintaan seseorang | Tenant, dalam 72 jam (2.4); operator membantu                                                      |
+| Siapa memberitahukan kegagalan data | Tenant; operator memberi tahu tenant seketika, paling lambat 24 jam setelah T0 (runbook, bagian 5) |
+| Siapa menandatangani                | Keduanya menandatangani ketentuan pemrosesan; tenant menandatangani adendum                        |
+| Siapa menyetujui subprosesor        | Tenant, tertulis dan sebelum dipakai (UU PDP Pasal 51(5))                                          |
 
 Pihak lain: penyedia hosting dan cadangan adalah subprosesor (adendum bagian 5 dan 6).
 Belum ada dan belum diputuskan penyedia pembayaran, berkas bank, atau pengiriman nomor
@@ -170,20 +171,22 @@ tanggal akhirnya.
 
 ### 2.3 Retensi
 
-| Catatan                                                             | Masa simpan                                                        |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| Kompensasi, run, baris, slip gaji, data pajak dan komisi            | **10 tahun setelah akhir tahun buku saat hubungan kerja berakhir** |
-| Fakta kehadiran, dipakai untuk gaji atau tidak                      | Sama                                                               |
-| Bidang identitas yang dibutuhkan baris (nama, NIK atau NPWP, nomor) | Sampai masa gaji berakhir; sisa profil langsung dihapus            |
-| Versi aturan                                                        | Selama run terlama yang memakainya                                 |
-| Baris audit pembukaan atau ekspor gaji                              | 5 tahun                                                            |
-| Cadangan                                                            | Kedaluwarsa sendiri; penghapusan diputar ulang setelah pemulihan   |
+| Catatan                                                             | Masa simpan                                                                                       |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Kompensasi, run, baris, slip gaji, data pajak dan komisi            | **10 tahun setelah akhir tahun buku saat hubungan kerja berakhir**                                |
+| Baris kehadiran mentah, dipakai untuk gaji atau tidak               | 10 tahun setelah akhir tahun buku baris itu. Jumlah yang dipakai sebuah run tetap ada di barisnya |
+| Rekening pembayaran setelah dipensiunkan                            | Belum diputuskan; pengendali menetapkannya di adendum, bagian 4                                   |
+| Bidang identitas yang dibutuhkan baris (nama, NIK atau NPWP, nomor) | Sampai masa gaji berakhir; sisa profil langsung dihapus                                           |
+| Versi aturan                                                        | Selama run terlama yang memakainya                                                                |
+| Baris audit pembukaan atau ekspor gaji                              | 5 tahun                                                                                           |
+| Cadangan                                                            | Kedaluwarsa sendiri; penghapusan diputar ulang setelah pemulihan                                  |
 
 Lalu barisnya dimusnahkan dengan **berita acara**. Penahanan hukum menghentikan
 pemusnahan. Alasannya: batas minimum menurut undang-undang adalah 10 tahun sejak akhir
-tahun buku (KUP Pasal 28(11), UU 8/1997 Pasal 11(1)). Selebihnya keputusan pemilik,
-karena tuntutan upah tidak punya batas waktu (UU 27/2026 Pasal 152) sedangkan data
-pribadi butuh akhir.
+tahun buku (KUP Pasal 28(11), UU 8/1997 Pasal 11(1)). Selebihnya keputusan pemilik, karena
+tuntutan upah tidak punya batas waktu (UU 27/2026 Pasal 152) sedangkan data pribadi butuh
+akhir. Tuntutan lembur yang lebih tua dari baris kehadirannya bertumpu pada jumlah di
+baris run.
 
 **Diputuskan, belum dibangun (#1447).** Hari ini baris fase 1 dibatasi descriptor paling
 lama 3.650 hari, lebih pendek dari yang diminta hukum. Baris komisi tidak punya
@@ -193,14 +196,15 @@ tertulisnya menahan (PP 33/2026 Pasal 75).
 
 ### 2.4 Hak subjek data
 
-| Hak                    | Cara fase 3 memenuhinya                                                                                                   | Keadaan                                                                                       |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Akses dan salinan      | Ekspor `subject-data` per tenant, dalam 72 jam. Tabel penggajian punya gerbang sendiri; laporan tersimpan hanya memuat id | Kerangka di kode (`tests/subject-export-payroll.test.ts`); descriptor fase 3 didesain         |
-| Perbaikan              | Versi bertanggal baru atau pembalikan. Slip gaji tetap dan mendapat **catatan tambahan** (PP 33/2026 Pasal 71(4)); 72 jam | Didesain; catatannya diputuskan, belum dibangun (#961)                                        |
-| Penghapusan            | Ditolak untuk baris yang wajib disimpan, dengan alasannya (UU PDP Pasal 16(2)(g)). Sisa profil dihapus                    | Hari ini **seluruh** profil dianonimkan; mempertahankan bidang yang dibutuhkan belum dibangun |
-| Pembatasan, keberatan  | Keputusan pengendali dalam 72 jam                                                                                         | **Belum ada saklar untuk penggajian** (issue baru); proses manual di adendum                  |
-| Pemberitahuan          | Sebelum run pertama, berbahasa Indonesia, selalu mudah dijangkau, dengan isi PP 33/2026 Pasal 62(1)                       | Templat di adendum; halamannya belum dibangun (#1449)                                         |
-| Keputusan oleh manusia | Seseorang menyetujui tiap run                                                                                             | Didesain (ADR-0136)                                                                           |
+| Hak                     | Cara fase 3 memenuhinya                                                                                                                                                      | Keadaan                                                                                       |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Akses dan salinan       | Ekspor `subject-data` per tenant. Akses **diberikan** dalam 72 jam (UU PDP Pasal 32). Tabel penggajian punya gerbang sendiri; laporan tersimpan hanya memuat id              | Kerangka di kode (`tests/subject-export-payroll.test.ts`); descriptor fase 3 didesain         |
+| Perbaikan               | Versi bertanggal baru atau pembalikan. Slip gaji tetap dan mendapat **catatan tambahan** (PP 33/2026 Pasal 71(4)). Perbaikannya **dilakukan** dalam 72 jam (UU PDP Pasal 30) | Didesain; catatannya diputuskan, belum dibangun (#961)                                        |
+| Penghapusan             | Ditolak untuk baris yang wajib disimpan, dengan alasannya (UU PDP Pasal 16(2)(g)). Sisa profil dihapus                                                                       | Hari ini **seluruh** profil dianonimkan; mempertahankan bidang yang dibutuhkan belum dibangun |
+| Pembatasan              | **Dilakukan** dalam 72 jam (UU PDP Pasal 41), atau ditolak dengan alasannya dalam waktu yang sama (PP 33/2026 Pasal 100)                                                     | **Belum ada saklar untuk penggajian** (issue baru); proses manual di adendum                  |
+| Keberatan, portabilitas | Pengendali menjawab dalam 72 jam: aturan proyek, batas seperti itu tidak ditemukan di hukum                                                                                  | Proses manual                                                                                 |
+| Pemberitahuan           | Sebelum run pertama, berbahasa Indonesia, selalu mudah dijangkau, dengan isi PP 33/2026 Pasal 62(1)                                                                          | Templat di adendum; halamannya belum dibangun (#1449)                                         |
+| Keputusan oleh manusia  | Seseorang menyetujui tiap run                                                                                                                                                | Didesain (ADR-0136)                                                                           |
 
 ## 3. Risiko terhadap subjek data
 
@@ -299,8 +303,9 @@ Pengendali menerima atau menanganinya sebelum go-live.
 | R-16 permintaan                    | Catatan tambahan, saklar pembatasan, bidang identitas yang disimpan                       | Pengembang              | #961, #1447, baru    |
 | R-17 batas penggajian              | Tidak ada yang direncanakan; tiap migrasi penggajian ditinjau                             | Pemelihara              | lihat 5.2            |
 
-Bila risiko residual tinggi tersisa dan tidak dapat diturunkan, pengendali boleh
-berkonsultasi ke otoritas (PP 33/2026 Pasal 122(1)); ini opsional.
+Pengendali **boleh** berkonsultasi ke otoritas bila pemrosesannya menimbulkan kerugian
+materiil atau imateriil pada seseorang, atau bila langkah teknis operasional tidak
+tersedia (PP 33/2026 Pasal 122(1)). Ini pilihan, bukan kewajiban.
 
 ### 5.2 Batas dari batas penggajian, sebagai risiko privasi
 
@@ -339,6 +344,24 @@ R-11.
 penilaian yang didokumentasikan pengendali, bukan tanda tangan; proyek ini memintanya
 sebagai bukti adopsi. Salinan yang diadopsi menyebut nama orang, jadi simpan di tempat yang
 dipilih pengendali dan catat rujukannya di adendum. Repositori ini publik.
+
+**Sebelum Anda menandatangani.** Ketahui apa yang dicakup tanda tangannya:
+
+- Yang diadopsi adalah sebuah **rancangan**. Belum ada bagian fase 3 yang dibangun atau
+  dipasang. Saat sebuah versi dipasang, nilai lagi terhadap versi itu; perubahan risiko
+  mewajibkan peninjauan ulang (PP 33/2026 Pasal 121(5)).
+- Belum ada ahli hukum yang membaca dokumen ini. PP 33/2026 dibaca dari pindaian tidak
+  resmi.
+- Masa simpan di 2.3 belum mengikat siapa pun sebelum ada di **kebijakan retensi tertulis
+  milik Anda sendiri**.
+- Dasar perjanjian untuk rekening pembayaran butuh perjanjian kerja atau lampiran yang
+  memuat sembilan butir PP 33/2026 Pasal 43(1), mulai 16 Januari 2027.
+- Hari ini penghapusan menganonimkan **seluruh** profil. Itu dapat menghilangkan identitas
+  yang masih dibutuhkan catatan pajak Anda (#1447).
+- Gerbang go-live memeriksa adendumnya. Gerbang itu **belum** memeriksa apakah DPIA ini
+  sudah diadopsi.
+- Laporan dan pembayaran ke kantor pajak, BPJS, dan bank berada **di luar** DPIA ini. Anda
+  menilainya sendiri.
 
 Tinjauan ulang: bila kategori data, prosesor, negara, atau profil aturan berubah, setelah
 kegagalan data, saat PP 33/2026 berlaku (16 Januari 2027), dan paling sedikit setahun

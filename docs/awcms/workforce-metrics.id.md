@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](workforce-metrics.md)
 
-<!-- i18n-source-hash: sha256:e7d6145e61db509117f842aa981122090bbc821f1dde95d67f8048f7e14282c0 -->
+<!-- i18n-source-hash: sha256:10b39ac64b88441a33c55e1f0733770de7ac9fcbf303c6af12a92e91428fdf3f -->
 
 # Metrik tenaga kerja — fakta kehadiran, jam kerja, cakupan shift, dan produktivitas
 
@@ -276,16 +276,15 @@ menegakkan tinjauan itu — ia tidak bisa tahu sebuah keputusan diambil — itul
 sebabnya angka-angka ini fakta, bukan penanda, dan tidak ada field yang menandai
 seseorang sebagai masalah.
 
-**Belum dimitigasi oleh produk.** Belum ada **layar yang menghadap karyawan**:
-karyawan hanya bisa membaca angkanya sendiri dan meminta koreksi lewat API,
-sehingga "jalur untuk menyanggah" di atas ada di API tetapi belum sebagai sesuatu
-yang bisa ditemukan karyawan. Sampai layar tersedia, pemberi kerja harus
-menyediakan cara lain bagi karyawan untuk melihat angkanya sendiri bila diminta.
-Angka turunan tidak diekspor atau dihapus terpisah oleh perangkat hak subjek
-(angka dihitung langsung dari baris kehadiran dan shift, yang tercakup), dan HR
-tetap melihatnya, berkunci `employeeNo`, untuk employment yang orangnya sudah
-dianonimkan, selama baris employment-nya ada. Retensi catatan kehadiran dasar
-adalah keputusan pemberi kerja (ADR-0132 bagian 13.2).
+**Belum dimitigasi oleh produk.** Belum ada **layar yang menghadap karyawan**: karyawan
+hanya bisa membaca angkanya sendiri dan meminta koreksi lewat API, sehingga "jalur untuk
+menyanggah" di atas ada di API tetapi belum sebagai sesuatu yang bisa ditemukan karyawan.
+Sampai layar tersedia, pemberi kerja harus menyediakan cara lain bagi karyawan untuk
+melihat angkanya sendiri bila diminta. Angka turunan tidak diekspor atau dihapus terpisah
+oleh perangkat hak subjek (angka dihitung langsung dari baris kehadiran dan shift, yang
+tercakup), dan HR tetap melihatnya, berkunci `employeeNo`, untuk employment yang orangnya
+sudah dianonimkan, selama baris employment-nya ada. Baris kehadiran disimpan 10 tahun
+setelah akhir tahun bukunya sendiri (ADR-0201 bagian 3; diputuskan, belum dibangun).
 
 ## 8. Bukti
 

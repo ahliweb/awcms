@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](privacy-analysis.md)
 
-<!-- i18n-source-hash: sha256:d74c8611bcb81da058f21cecd1e4a04fe3561df6df70b5bfa4b4ad560bae9090 -->
+<!-- i18n-source-hash: sha256:724080fe7dedf375bae8d0e1d3af29ca3730df31c4fbf25ca67ffceb1d5f6831 -->
 
 # Analisis privasi (langkah 3 alur pengembangan)
 
@@ -116,8 +116,10 @@ Ini isi langkah 3 untuk sebuah perubahan, dan jawabannya masuk ke PR-nya:
 | koreksi              | permukaan admin untuk profil dan identitas                                                                                            | —                                                                                                                                   |
 | pembatasan/keberatan | penonaktifan tenant user + pencabutan sesi                                                                                            | tidak ada penandaan per-tujuan, dan tidak ada saklar yang menghentikan sementara penggajian satu orang (diputuskan, belum dibangun) |
 
-**Batas waktu.** Koreksi, akses, penarikan persetujuan, dan pembatasan masing-masing dijawab
-dalam 3 x 24 jam (UU PDP Pasal 30, 32, 40, 41), termasuk penolakan beserta alasannya.
+**Batas waktu.** Koreksi dilakukan, akses diberikan, dan pemrosesan dihentikan setelah
+persetujuan ditarik atau dibatasi, masing-masing dalam 3 x 24 jam (UU PDP Pasal 30, 32, 40,
+41). Jawaban saja tidak cukup. Untuk penghapusan, keberatan, dan portabilitas batas seperti
+itu tidak ditemukan; proyek memakai batas yang sama untuk jawabannya.
 [Templat runbook](templates/data-subject-rights-runbook-template.id.md) memuat batas itu.
 
 **KOREKSI 13 Agustus 2026.** Dua baris pertama tabel ini sebelumnya berbunyi

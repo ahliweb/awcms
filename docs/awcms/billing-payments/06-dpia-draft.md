@@ -63,9 +63,11 @@ descriptor holds the value that runs.
   subject's request** while that period runs. The product must say so rather than
   pretend otherwise.
 - Billing profile personal fields: kept while the relationship exists, and 5 years more
-  when the deployment is an electronic commerce operator. The subject-data registry gets
-  entries so an export covers them. Erasure of the profile **pseudonymises** the profile
-  fields; the identity that is printed on an invoice stays on it for its 10 years.
+  when the deployment is an electronic commerce operator. The law counts its 5 years from
+  when the data was obtained (PP 80/2019 Pasal 25(1)(b)); the longer period is a project
+  choice. The subject-data registry gets entries so an export covers them. Erasure of the
+  profile **pseudonymises** the profile fields; the identity that is printed on an invoice
+  stays on it for its 10 years.
 - Inbox raw bodies (if stored at all): shortest period reconciliation needs,
   redacted; hashes and ids longer.
 - Legal hold is honoured: manual purge of a held resource is refused.

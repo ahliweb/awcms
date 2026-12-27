@@ -19,7 +19,9 @@ and **never** a photo, biometric or device-fingerprint field (owner decision O6)
 and is **off for every tenant** until a person holding
 `hr_workforce.geolocation_evidence.configure` (granted to nobody by default, not
 even the tenant owner) enables it with a DPIA reference, a published notice and a
-geofence. A `self` clock-in/out may then carry one `positionSample`
+geofence. **Do not enable it in any tenant yet:** the executor for a granted erasure
+request is not linked (ADR-0138, amendment of 27 December 2026), and no code enforces
+this. A `self` clock-in/out may then carry one `positionSample`
 (`latitude`, `longitude`, `accuracyMeters`); the server evaluates it in the request
 against the office's geofences and **discards it**. Only a verdict (`inside`,
 `outside`, `not_provided`), a coarse distance band, a coarse accuracy band, the
@@ -349,9 +351,11 @@ computed live instead (`domain/hr-workforce-reporting.ts` explains the split).
 | `awcms_hr_workforce_settings`         | `NO_SUBJECT_DATA` (reason recorded)                                                       | A tenant configuration row; only an `updated_by` stamp.                                                                                                                                                                                                                                                                                                                                                                                 |
 
 Seven of the eight tables are registered with `data_lifecycle` as `delegated`, with no
-purge (the eighth, the derived aggregate cache, has a real 90-day purge): HR history is retained until 10 years after the end of the financial year in which the
-employment ended ([ADR-0201](../../../docs/adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md) section 3;
-decided, not built: the present descriptors allow fewer days, #1447).
+purge (the eighth, the derived aggregate cache, has a real 90-day purge). Attendance rows
+are retained until 10 years after the end of their own financial year, the other HR
+history until 10 years after the end of the financial year in which the employment ended
+([ADR-0201](../../../docs/adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md)
+section 3; decided, not built: the present descriptors allow fewer days, #1447).
 
 ## Layout
 

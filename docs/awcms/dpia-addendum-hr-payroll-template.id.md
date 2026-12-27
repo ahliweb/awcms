@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](dpia-addendum-hr-payroll-template.md)
 
-<!-- i18n-source-hash: sha256:90a81060d36cead298f7a389bb826ea636bc06aa64fd9d84675efc6fb31df58c -->
+<!-- i18n-source-hash: sha256:4f5d084223cf7ebb60c316b47b6c219104695f6da4dcb8ed3ab9b2bd43c4256c -->
 
 # Templat adendum DPIA — penggajian HR, satu per deployment (dokumen B)
 
@@ -22,6 +22,8 @@ operator yang boleh melihat apa, dan apa yang diberitahukan kepada karyawan. Ia
 menutup residu **R-11** (akses operator dan O5) dan **R-13** (pemrosesan lintas
 negara) dari dokumen A (#1449), dan sejajar dengan DPIA per tenant yang disyaratkan ADR-0138 sebelum bukti geolokasi.
 Pengendali mengadopsi **kedua dokumen**; bersama-sama keduanya adalah penilaiannya.
+Aturan PP 33/2026 yang disebut di sini mengikat mulai 16 Januari 2027; templat ini sudah
+mengikutinya.
 
 ## Cara memakainya
 
@@ -78,7 +80,8 @@ staf operator), yang didaftar adendum ini di [[daftar atau "tidak ada"]].
 
 - Tenant menjawab permintaan subjek data dan mengirim pemberitahuan kegagalan data.
   Setiap kegagalan yang terkonfirmasi wajib diberitahukan; hukum tidak punya ambang.
-  Operator memberi tahu tenant dalam 24 jam dan menyediakan buktinya.
+  Operator memberi tahu tenant seketika, paling lambat 24 jam setelah T0 (runbook,
+  bagian 5), dan menyediakan buktinya.
 - Perjanjian pemrosesan antara tiap tenant dan operator **wajib**
   (`payroll-processing-terms-template.id.md`, varian A).
 
@@ -144,9 +147,9 @@ pembukuan. **Mekanismenya belum dibangun (#1447).**
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
 | Riwayat kompensasi                         | 10 tahun setelah akhir TB saat hubungan kerja berakhir (ADR-0201; batas minimum KUP Pasal 28(11)) | [[pemusnahan dengan berita acara, atau "belum dibangun"]] |
 | Baris run, slip gaji, data pajak           | Sama                                                                                              | [[seperti di atas]]                                       |
-| Rekening pembayaran (setelah dipensiunkan) | Sama, karena pembayarannya harus tetap dapat dibuktikan                                           | [[seperti di atas]]                                       |
+| Rekening pembayaran (setelah dipensiunkan) | [[masa dan alasannya, ditetapkan pengendali; belum diputuskan di ADR-0201]]                       | [[seperti di atas]]                                       |
 | Akrual komisi                              | Sama                                                                                              | [[seperti di atas]]                                       |
-| Fakta kehadiran                            | Sama                                                                                              | [[seperti di atas]]                                       |
+| Baris kehadiran mentah                     | 10 tahun setelah akhir TB baris itu; jumlah yang dipakai sebuah run tetap ada di barisnya         | [[seperti di atas]]                                       |
 | Cadangan yang memuat hal di atas           | [[hari; bawaan 14]], lalu kedaluwarsa; penghapusan diputar ulang setelah pemulihan                | [[siapa memutar ulang daftarnya, dan bagaimana]]          |
 | Baris audit pembukaan atau ekspor gaji     | 5 tahun                                                                                           | [[seperti di atas]]                                       |
 | Baris audit lain                           | 730 hari                                                                                          | Pemusnahan yang sudah ada                                 |
@@ -176,13 +179,13 @@ sebelum dipakai** (UU PDP Pasal 51(5)) dan perjanjian tertulis.
 
 <!-- addendum-section: cross-border-transfers -->
 
-| Pertanyaan                                                                                                                           | Isian                                                                            |
-| ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| Apakah ada pihak di bagian 5 yang menyimpan atau mengakses data penggajian di luar Indonesia (termasuk cadangan dan akses dukungan)? | [[ya atau tidak, per pihak]]                                                     |
-| Apakah salinan lengkap catatan gaji dan pajak disimpan di Indonesia?                                                                 | [[ya, di mana; "tidak" tidak dibolehkan (KUP Pasal 28(11))]]                     |
-| Apakah tenant badan publik?                                                                                                          | [[ya atau tidak; bila ya, semuanya harus di Indonesia (PP 71/2019 Pasal 20(2))]] |
-| Bila ada transfer: perjanjian tertulis yang mengikat dan penilaian negaranya (UU PDP Pasal 56)                                       | [[tidak ada, atau rujukan per transfer]]                                         |
-| Bila jawabannya "belum ada pengamanan"                                                                                               | [[keputusan: simpan data di dalam negeri, atau jangan go-live]]                  |
+| Pertanyaan                                                                                                                           | Isian                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| Apakah ada pihak di bagian 5 yang menyimpan atau mengakses data penggajian di luar Indonesia (termasuk cadangan dan akses dukungan)? | [[ya atau tidak, per pihak]]                                                                                        |
+| Apakah salinan lengkap catatan gaji dan pajak disimpan di Indonesia?                                                                 | [[ya, di mana, dan cara perusahaan membukanya di tempat kedudukannya; "tidak" tidak dibolehkan (KUP Pasal 28(11))]] |
+| Apakah tenant badan publik?                                                                                                          | [[ya atau tidak; bila ya, semuanya harus di Indonesia (PP 71/2019 Pasal 20(2))]]                                    |
+| Bila ada transfer: perjanjian tertulis yang mengikat dan penilaian negaranya (UU PDP Pasal 56)                                       | [[tidak ada, atau rujukan per transfer]]                                                                            |
+| Bila jawabannya "belum ada pengamanan"                                                                                               | [[keputusan: simpan data di dalam negeri, atau jangan go-live]]                                                     |
 
 **Aturan (ADR-0201):** hosting, cadangan, dan akses dukungan tetap di Indonesia. Selain
 itu butuh perjanjian tertulis yang mengikat dan penilaian per negara. Persetujuan bukan
@@ -251,15 +254,15 @@ menunjuk satu petugas (ADR-0201). Petugasnya boleh dari dalam atau dari luar.
 
 <!-- addendum-section: employee-notice -->
 
-| Butir                                                                                                                                         | Isian                                                 |
-| --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Di mana dan bagaimana tiap karyawan diberi tahu, dalam bahasa Indonesia                                                                       | [[saluran, versi]]                                    |
-| Pemberitahuannya memuat: legalitas; tujuan; jenis data dan relevansinya; masa retensi; rincian yang dikumpulkan; jangka waktu pemrosesan; hak | [[ya, ketujuhnya]]                                    |
-| Tempat tetap untuk membaca ulang pemberitahuannya                                                                                             | [[tautan, misalnya di samping slip gaji]]             |
-| Tanggal pemberitahuan pertama diberikan, sebelum penggajian go-live                                                                           | [[tanggal]]                                           |
-| Bagaimana permintaan subjek data sampai ke pengendali                                                                                         | [[kontak]]                                            |
-| Siapa menjawabnya                                                                                                                             | [[peran]], dalam 72 jam (UU PDP Pasal 30, 32, 40, 41) |
-| Bagaimana pemrosesan dibatasi untuk satu orang atas permintaannya (belum ada saklarnya)                                                       | [[proses manual]]                                     |
+| Butir                                                                                                                                         | Isian                                                                                                                                                                      |
+| --------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Di mana dan bagaimana tiap karyawan diberi tahu, dalam bahasa Indonesia                                                                       | [[saluran, versi]]                                                                                                                                                         |
+| Pemberitahuannya memuat: legalitas; tujuan; jenis data dan relevansinya; masa retensi; rincian yang dikumpulkan; jangka waktu pemrosesan; hak | [[ya, ketujuhnya]]                                                                                                                                                         |
+| Tempat tetap untuk membaca ulang pemberitahuannya                                                                                             | [[tautan, misalnya di samping slip gaji]]                                                                                                                                  |
+| Tanggal pemberitahuan pertama diberikan, sebelum penggajian go-live                                                                           | [[tanggal]]                                                                                                                                                                |
+| Bagaimana permintaan subjek data sampai ke pengendali                                                                                         | [[kontak]]                                                                                                                                                                 |
+| Siapa menjawabnya                                                                                                                             | [[peran]]. Perbaikan, akses, penghentian, dan pembatasan **dilakukan** dalam 72 jam (UU PDP Pasal 30, 32, 40, 41); permintaan lain dijawab dalam waktu itu (aturan proyek) |
+| Bagaimana pemrosesan dibatasi untuk satu orang atas permintaannya (belum ada saklarnya)                                                       | [[proses manual]]                                                                                                                                                          |
 
 Isinya mengikuti PP 33/2026 Pasal 62(1). Tanda terima dari karyawan tidak wajib. Orang
 yang sudah bekerja di sana butuh pemberitahuan sebelum run pertama.

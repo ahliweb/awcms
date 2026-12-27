@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:70ee726ce0694d7422eca030fb8671e46ba30d4e2976456f79536ba9e7c290bc -->
+<!-- i18n-source-hash: sha256:cc35b530585feaf87c21dabbb2d8d551a879ba6f2edd00e38653611c60654d70 -->
 
 # `hr_workforce`
 
@@ -21,7 +21,9 @@ dan **tidak akan pernah** ada field foto, biometrik, atau sidik-jari perangkat
 kehadiran dan **mati untuk setiap tenant** sampai seseorang yang memegang
 `hr_workforce.geolocation_evidence.configure` (tidak diberikan ke siapa pun secara
 bawaan, termasuk owner tenant) mengaktifkannya dengan rujukan DPIA, pemberitahuan
-terbit, dan geofence. Clock-in/out `self` lalu boleh membawa satu `positionSample`
+terbit, dan geofence. **Jangan aktifkan di tenant mana pun dulu:** executor untuk permintaan
+penghapusan yang dikabulkan belum tersambung (ADR-0138, amandemen 27 Desember 2026), dan
+tidak ada kode yang menegakkan ini. Clock-in/out `self` lalu boleh membawa satu `positionSample`
 (`latitude`, `longitude`, `accuracyMeters`); server mengevaluasinya di dalam request
 terhadap geofence kantor dan **membuangnya**. Yang disimpan hanya putusan (`inside`,
 `outside`, `not_provided`), pita jarak kasar, pita akurasi kasar, geofence, versi
@@ -355,10 +357,12 @@ dihitung langsung (`domain/hr-workforce-reporting.ts` menjelaskan pemisahannya).
 | `awcms_hr_workforce_settings`         | `NO_SUBJECT_DATA` (alasan tercatat)                                                      | Baris konfigurasi tenant; hanya stempel `updated_by`.                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 Tujuh dari delapan tabel didaftarkan ke `data_lifecycle` sebagai `delegated`, tanpa purge
-(yang kedelapan, cache agregat turunan, punya purge nyata 90 hari):
-riwayat HR dipertahankan sampai 10 tahun setelah akhir tahun buku saat hubungan kerja
-berakhir ([ADR-0201](../../../docs/adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md) bagian 3;
-diputuskan, belum dibangun: descriptor sekarang membolehkan lebih sedikit hari, #1447).
+(yang kedelapan, cache agregat turunan, punya purge nyata 90 hari): baris kehadiran
+dipertahankan sampai 10 tahun setelah akhir tahun bukunya sendiri, riwayat HR lain sampai
+10 tahun setelah akhir tahun buku saat hubungan kerja berakhir
+([ADR-0201](../../../docs/adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md)
+bagian 3; diputuskan, belum dibangun: descriptor sekarang membolehkan lebih sedikit hari,
+#1447).
 
 ## Tata letak
 

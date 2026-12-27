@@ -100,8 +100,11 @@ The gated value is the descriptor of each table; it must not be below the minimu
 
 - **Financial record:** 10 years from the end of the financial year. A descriptor in days
   needs at least 4,018 days for that.
-- **Customer, order and complaint data:** at least 5 years when the deployment is an
-  electronic commerce operator (PP 80/2019 Pasal 25(1)).
+- **Customer, order and complaint data:** at least 5 years **from when the data was
+  obtained**, when the deployment is an electronic commerce operator (PP 80/2019 Pasal
+  25(1)(b)).
+- **Billing profile:** until the relationship ends, and 5 years more for such an operator.
+  That is longer than the minimum: a project choice, not law.
 - **Identity printed on an invoice** stays with the invoice. A profile field that was never
   printed can go when the relationship ends, unless the 5 years above apply.
 

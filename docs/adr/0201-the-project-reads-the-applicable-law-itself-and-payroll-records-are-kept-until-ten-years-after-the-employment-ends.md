@@ -64,24 +64,26 @@ points need a person: a name, a signature, a registration, a fact.
 
 A legal hold stops every purge. "FY" is the financial year of the company.
 
-| Data                                                         | Period                                                              | Basis                           | State                             |
-| ------------------------------------------------------------ | ------------------------------------------------------------------- | ------------------------------- | --------------------------------- |
-| Payroll runs, lines, payslips, tax data, paid commission     | 10 years after the end of the FY in which the employment ended      | Owner; legal minimum KUP 28(11) | Decided, not built (#1447)        |
-| Attendance and compensation facts                            | Same as payroll                                                     | Owner                           | Decided, not built (#1447)        |
-| Payroll rule versions                                        | As long as the longest-kept run that used them                      | Follows from the runs           | Decided, not built (#958)         |
-| Identity fields that payroll rows need                       | Until the payroll period ends; the rest of the profile goes at once | Owner; PMK 168/2023 20(1)(c)    | Decided, not built (#1447)        |
-| Audit rows of a payroll reveal or export                     | 5 years                                                             | Owner                           | Decided, not built (#1447)        |
-| Other audit rows                                             | 730 days                                                            | Existing                        | Built                             |
-| Attendance location verdicts                                 | 90 days (30 to 180); used against pay: on hold                      | Existing; owner for the hold    | Built; the hold is manual         |
-| Invoices, payments, stock and purchase records               | 10 years after the end of the FY                                    | KUP 28(11), UU 8/1997 11(1)     | Descriptors are too short (#1447) |
-| Customer, order and complaint data of an e-commerce operator | At least 5 years                                                    | PP 80/2019 25(1)(b)             | Open for `booking` (1,095 days)   |
-| Leads, visitor data, forms                                   | Unchanged short periods                                             | UU PDP 43(1)(a)                 | Built                             |
-| A tenant's own row                                           | 10 years after the end of the FY in which the service ended         | Owner                           | Decided, not built (#1698)        |
-| Government archives                                          | The agency's own retention schedule (JRA)                           | UU 43/2009 48 and 51            | Needs the agency                  |
-| Electronic medical records                                   | 25 years after the last visit                                       | Permenkes 24/2022 39(1)         | Out of scope of the file drive    |
-| Gate and incident records                                    | 24 months                                                           | ADR-0197                        | In force                          |
-| File of a personal-data breach                               | 5 years                                                             | Project advice                  | In force from this ADR            |
-| Backups                                                      | 14 days by default; erasures are replayed after a restore           | Owner                           | Replay not built (new issue)      |
+| Data                                                         | Period                                                              | Basis                                                     | State                             |
+| ------------------------------------------------------------ | ------------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------- |
+| Payroll runs, lines, payslips, tax data, paid commission     | 10 years after the end of the FY in which the employment ended      | Owner; legal minimum KUP 28(11)                           | Decided, not built (#1447)        |
+| Compensation facts and the quantities stored in run lines    | Same as payroll                                                     | Owner                                                     | Decided, not built (#1447)        |
+| Raw attendance rows, used for pay or not                     | 10 years after the end of the FY of the row                         | KUP 28(11); that they are basis documents is an inference | Decided, not built (#1447)        |
+| Payout accounts after retirement                             | **Not decided.** The controller sets it in the addendum             | None found                                                | Open                              |
+| Payroll rule versions                                        | As long as the longest-kept run that used them                      | Follows from the runs                                     | Decided, not built (#958)         |
+| Identity fields that payroll rows need                       | Until the payroll period ends; the rest of the profile goes at once | Owner; PMK 168/2023 20(1)(c)                              | Decided, not built (#1447)        |
+| Audit rows of a payroll reveal or export                     | 5 years                                                             | Owner                                                     | Decided, not built (#1447)        |
+| Other audit rows                                             | 730 days                                                            | Existing                                                  | Built                             |
+| Attendance location verdicts                                 | 90 days (30 to 180); a person relied on it about pay: on hold       | Existing; owner for the hold                              | Built; the hold is manual         |
+| Invoices, payments, stock and purchase records               | 10 years after the end of the FY                                    | KUP 28(11), UU 8/1997 11(1)                               | Descriptors are too short (#1447) |
+| Customer, order and complaint data of an e-commerce operator | At least 5 years from when the data was obtained                    | PP 80/2019 25(1)(b)                                       | Open for `booking` (1,095 days)   |
+| Leads, visitor data, forms                                   | Unchanged short periods                                             | UU PDP 43(1)(a)                                           | Built                             |
+| A tenant's own row                                           | 10 years after the end of the FY in which the service ended         | Owner                                                     | Decided, not built (#1698)        |
+| Government archives                                          | The agency's own retention schedule (JRA)                           | UU 43/2009 48 and 51                                      | Needs the agency                  |
+| Electronic medical records                                   | 25 years after the last visit                                       | Permenkes 24/2022 39(1)                                   | Out of scope of the file drive    |
+| Gate and incident records                                    | 24 months                                                           | ADR-0197                                                  | In force                          |
+| File of a personal-data breach                               | 5 years                                                             | Project advice                                            | In force from this ADR            |
+| Backups                                                      | 14 days by default; erasures are replayed after a restore           | Owner                                                     | Replay not built (new issue)      |
 
 Ten years from the end of a financial year can be 4,018 days after a row was
 written. The present maximum of 3,650 days in `hr_workforce`, `inventory` and
@@ -89,19 +91,19 @@ written. The present maximum of 3,650 days in `hr_workforce`, `inventory` and
 
 ### 4. What changes in earlier ADRs
 
-| ADR  | Change                                                                                                                                            |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0128 | The retention of purchase documents has a legal minimum of 10 years; decided, not built                                                           |
-| 0132 | Payroll code no longer waits for a counsel review; the go-live gate and the controller's signature stay                                           |
-| 0136 | The legal half of Amendment A1 is answered: deduction allowed, at most 50 percent of each payment. A1 stays Proposed until the maintainer accepts |
-| 0138 | Location is not "specific" data; the basis is a legitimate interest with a recorded balancing test; 90 days stays                                 |
-| 0142 | A person may receive their own commission; the reason of a correction is released after a check for other people                                  |
-| 0148 | Provider agreements and the StarSender text need the owner; a review by counsel is optional                                                       |
-| 0153 | O5 is decided: tenant = controller; an import states its basis, `not_stated` is refused there                                                     |
-| 0158 | Q4 needs the owner only; one line about personal data is added to the text                                                                        |
-| 0188 | People who can be reached get a notice before and after the erasure; decided, not built                                                           |
-| 0189 | The notice duty is confirmed, before and after; #2378 uses a window of 7 days                                                                     |
-| 0197 | Statutory deadlines and periods are no longer "needs legal counsel": they are answered in the reference document                                  |
+| ADR  | Change                                                                                                                                                                                                           |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0128 | The retention of purchase documents has a legal minimum of 10 years; decided, not built                                                                                                                          |
+| 0132 | Payroll code no longer waits for a counsel review; the go-live gate and the controller's signature stay                                                                                                          |
+| 0136 | The legal half of Amendment A1 is answered: deduction allowed, at most 50 percent of each payment. A1 stays Proposed until the maintainer accepts                                                                |
+| 0138 | Location is not "specific" data; the basis is a legitimate interest with a recorded balancing test; 90 days stays. Enabling stays blocked until the executor for a granted erasure request is linked (new issue) |
+| 0142 | A person may receive their own commission; the reason of a correction is released after a check for other people                                                                                                 |
+| 0148 | Provider agreements and the StarSender text need the owner; a review by counsel is optional                                                                                                                      |
+| 0153 | O5 is decided: tenant = controller; an import states its basis, `not_stated` is refused there                                                                                                                    |
+| 0158 | Q4 needs the owner only; one line about personal data is added to the text                                                                                                                                       |
+| 0188 | People who can be reached get a notice before and after the erasure; decided, not built                                                                                                                          |
+| 0189 | The notice duty is confirmed, before and after; #2378 uses a window of 7 days                                                                                                                                    |
+| 0197 | Statutory deadlines and periods are no longer "needs legal counsel": they are answered in the reference document                                                                                                 |
 
 ## Sources
 

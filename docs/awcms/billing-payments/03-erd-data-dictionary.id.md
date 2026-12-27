@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](03-erd-data-dictionary.md)
 
-<!-- i18n-source-hash: sha256:8adc7c56a2ec7a803082c08e947d2fb23df6346161a16dc6f4535a64dfd31770 -->
+<!-- i18n-source-hash: sha256:4138edd5b36f325359ab8f290ee37ca91f71ab2eeba0cb2341e087d29e68c61b -->
 
 # 03. ERD, kamus data, state machine dan matriks akses
 
@@ -101,8 +101,11 @@ Nilai yang bergerbang adalah deskriptor tiap tabel; ia tidak boleh di bawah mini
 
 - **Catatan keuangan:** 10 tahun sejak akhir tahun buku. Deskriptor dalam hari butuh
   sekurangnya 4.018 hari untuk itu.
-- **Data pelanggan, pesanan, dan keluhan:** sekurangnya 5 tahun bila penerapannya
-  penyelenggara perdagangan elektronik (PP 80/2019 Pasal 25(1)).
+- **Data pelanggan, pesanan, dan keluhan:** sekurangnya 5 tahun **sejak datanya
+  diperoleh**, bila penerapannya penyelenggara perdagangan elektronik (PP 80/2019 Pasal
+  25(1)(b)).
+- **Profil penagihan:** sampai hubungannya berakhir, dan 5 tahun lagi untuk penyelenggara
+  seperti itu. Itu lebih panjang dari minimumnya: pilihan proyek, bukan hukum.
 - **Identitas yang tercetak di invoice** tetap bersama invoice-nya. Field profil yang tidak
   pernah tercetak boleh hilang saat hubungannya berakhir, kecuali 5 tahun di atas berlaku.
 

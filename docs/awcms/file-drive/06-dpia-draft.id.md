@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](06-dpia-draft.md)
 
-<!-- i18n-source-hash: sha256:03d29d68fb44a67dfb27c0aef73716b69083724663c6a1bb9f1f42e8f53df9a8 -->
+<!-- i18n-source-hash: sha256:d6607195a915347ae51bab8f226d34056d1479b79b39fb14d9e3459f6ab54f4b -->
 
 # 06. Draf DPIA — file drive (`file_drive`), irisan pertama
 
@@ -210,7 +210,7 @@ Register [README](README.id.md) memuat jawaban OQ-32 sampai OQ-36 secara lengkap
 | Dasar hukum                         | Tugas publik atau kewajiban hukum (Pasal 20(2)(e), (c)); tanpa persetujuan orang di dalam berkas | Instansi menyebut kewajibannya                |
 | Peran (OQ-32)                       | Instansi = pengendali. Operator dan host = prosesor dengan perjanjian tertulis                   | Tanda tangan                                  |
 | Data kesehatan, arsip (OQ-33, OQ-3) | Data spesifik; bukan tempat rekam medis; JRA menentukan masanya                                  | Petugas arsip                                 |
-| Permintaan (OQ-34)                  | Instansi menjawab dalam 72 jam; JRA dan penahanan mendahului penghapusan                         | Petugas yang mencari                          |
+| Permintaan (OQ-34)                  | Instansi bertindak atau menjawab dalam 72 jam; JRA dan penahanan mendahului penghapusan          | Petugas yang mencari                          |
 | Petugas (OQ-35)                     | Wajib untuk pelayanan publik (Pasal 53(1)(a))                                                    | Namanya                                       |
 | Kegagalan data (OQ-35)              | 72 jam kepada orangnya dan otoritas; kepada masyarakat bila pelayanan publik terganggu           | Saluran ke otoritas                           |
 | Audit staf (OQ-36)                  | Wajib (PP 71/2019 Pasal 22); bukan untuk menilai kinerja                                         | Pemberitahuan staf                            |

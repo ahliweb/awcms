@@ -141,9 +141,10 @@ Treat a secret that was exposed in the repo, a log, an issue or an artifact as
 
 ## 8. Leaked personal data
 
-An incident that exposes personal data is at least SEV-2 and has a post-mortem. The
-lead reports it to the owner **and to the affected tenant** at once, at the latest 24 hours
-after detection.
+An incident that exposes personal data is at least SEV-2 and has a post-mortem. The lead
+reports it to the owner **and to the affected tenant** at once, at the latest 24 hours
+after T0, the first credible indication ([breach
+runbook](payroll-breach-notification-runbook.md), section 5).
 
 - **Who notifies:** the controller, usually the tenant. It gives written notice to the
   people concerned and to the authority **within 3 x 24 hours** (UU 27/2022 Pasal 46). The

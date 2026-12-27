@@ -82,11 +82,10 @@ notifies whom" column changes.
 | A platform operator staff member causes it          | The operator is the actor: it notifies the tenant at once and is the first-named party in the notice. Operator staff access to tenant payroll data is open risk R-11 (#1449).                                                                                         | Same, and the operator's own duty as controller is also triggered.                                                                                                                                    |
 | Sub-processor reports an incident to the operator   | Operator relays to the tenant; the operator's contract with the sub-processor sets its own clock to the operator.                                                                                                                                                     | Same.                                                                                                                                                                                                 |
 
-**To be written into the processing terms (#1449):**
-how fast the operator must tell the tenant (section 5: 24 hours), what
-evidence the operator hands over, who pays for notices, whether the operator may
-send notices on the tenant's instruction, and who is the named contact on each
-side (section 14).
+**To be written into the processing terms (#1449):** how fast the operator must tell the
+tenant (section 5: at once, at the latest 24 hours after T0), what evidence the operator
+hands over, who pays for notices, whether the operator may send notices on the tenant's
+instruction, and who is the named contact on each side (section 14).
 
 ## 3. Legal frame (UU 27/2022, Personal Data Protection Law)
 
@@ -102,8 +101,8 @@ changes.
 | Content                                        | The data disclosed; when and how; the handling and recovery. From 16 January 2027 also the contact of the officer or contact person                                     | UU PDP Pasal 46(2); PP Pasal 114(4) |
 | Which incidents                                | **Every confirmed failure.** No text names a risk threshold                                                                                                             | UU PDP Pasal 46                     |
 | Notice to the public                           | When a public service is disrupted or the public interest is seriously affected                                                                                         | UU PDP Pasal 46(3); PP Pasal 115    |
-| Duty of the processor                          | Tells the controller at the first opportunity (PP). Until then it is a duty by contract; this runbook sets 24 hours                                                     | PP Pasal 118                        |
-| Records                                        | Every failure is documented, notified or not                                                                                                                            | PP Pasal 116                        |
+| Duty of the processor                          | Tells the controller at the first opportunity (PP). Until then it is a duty by contract; this runbook sets: at once, at the latest 24 hours after T0                    | PP Pasal 118                        |
+| Records                                        | Every failure is documented, notified or not. The documentation is submitted to the authority                                                                           | PP Pasal 116(2)                     |
 | Written policy                                 | Roles, handling, documentation and a regular review. This runbook is that policy once adopted                                                                           | PP Pasal 117                        |
 | Security and confidentiality                   | Protect by risk; keep confidential; prevent unlawful access                                                                                                             | UU PDP Pasal 35, 36, 39             |
 | Consequences                                   | Warning, suspension, erasure, a fine up to 2 percent of yearly revenue; crimes have their own articles                                                                  | UU PDP Pasal 57, 65, 67, 70         |
@@ -114,7 +113,7 @@ changes.
 **Design consequence.** The controller has 72 hours for everything. The operator's
 knowledge may already start that clock; the text does not settle it, so this runbook
 assumes that it does (the cautious reading). That is why the operator tells the tenant
-at once, and at the latest 24 hours after the first indication.
+at once, at the latest 24 hours after T0 (section 5).
 
 ## 4. Roles and responsibilities
 
@@ -641,9 +640,8 @@ Inject cards, in order, with the questions each must answer:
 4. **Scope.** Q3 lists 640 record ids. How do they map to employees, and who does
    the mapping? Which of the limits in section 6.1 apply (is the owner's own payslip
    read covered)?
-5. **Roles.** Assumption A or B? Who tells whom, and how fast? Who decides whether
-   the text of the notices to employees and the authority, and who sends them?
-   (Sections 2, 11.)
+5. **Roles.** Assumption A or B? Who tells whom, and how fast? Who approves the text of
+   the notices to employees and the authority, and who sends them? (Sections 2, 11.)
 6. **Clocks.** Fill the section 5 table with the times from the exercise. Which
    clock is the tightest?
 7. **Third parties.** Does the exposed set include a connector credential

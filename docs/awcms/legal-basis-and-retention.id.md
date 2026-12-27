@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:71aace74ca5dd90ab998ebb2a687a0851e6a42d7199ba51823ffcb2f7f14b667 -->
+<!-- i18n-source-hash: sha256:7d06a48069bc5b5b7474975cf0c0c722b30089f428aba60912ee3b80b9f36ed3 -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -65,13 +65,13 @@ minggu setelah pembacaan ini.
 
 ## 3. Pertentangan antaraturan
 
-| Id  | Pertentangan                                                                                                                                           | Cara proyek membacanya (Inferensi)                                                                                                       |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| C1  | Pemberitahuan kegagalan dalam "3 x 24 (tiga kali dua puluh empat) jam" (UU PDP Pasal 46) atau "14 (empat belas) hari" (Permenkominfo 20/2016 Pasal 28) | 3 x 24 jam. UU PDP Pasal 75 mempertahankan aturan lama hanya "sepanjang tidak bertentangan"                                              |
-| C2  | Simpan paling singkat "5 (lima) tahun" (Permenkominfo 20/2016 Pasal 15(3)(b)) atau hapus bila "tidak lagi diperlukan" (UU PDP Pasal 43(1)(a))          | Aturan yang lebih baru dan lebih tinggi menang, jadi masa simpan pendek tetap. Ada risiko kecil selama aturan menteri itu masih tercatat |
-| C3  | Selalu persetujuan (PP 71/2019 Pasal 14(3)) atau salah satu dari enam dasar (UU PDP Pasal 20(2))                                                       | UU PDP menang. Penggajian tidak butuh persetujuan                                                                                        |
-| C4  | Tuntutan upah "tanpa batas waktu" (UU 27/2026 Pasal 152) atau mengakhiri pemrosesan setelah masa retensi (UU PDP Pasal 42 sampai 44)                   | Tidak ada teks yang menyelesaikannya. Pemilik memilih tanggal akhir (bagian 4, P5b)                                                      |
-| C5  | Penyelenggara privat boleh menyimpan data di luar negeri (PP 71/2019 Pasal 21(1)) atau catatan pajak harus "di Indonesia" (KUP Pasal 28(11))           | Keduanya berlaku. Salinan yang dipakai pajak dan pembukuan harus ada di Indonesia                                                        |
+| Id  | Pertentangan                                                                                                                                           | Cara proyek membacanya (Inferensi)                                                                                                                                                   |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| C1  | Pemberitahuan kegagalan dalam "3 x 24 (tiga kali dua puluh empat) jam" (UU PDP Pasal 46) atau "14 (empat belas) hari" (Permenkominfo 20/2016 Pasal 28) | 3 x 24 jam. UU PDP Pasal 75 mempertahankan aturan lama hanya "sepanjang tidak bertentangan"                                                                                          |
+| C2  | Simpan paling singkat "5 (lima) tahun" (Permenkominfo 20/2016 Pasal 15(3)(b)) atau hapus bila "tidak lagi diperlukan" (UU PDP Pasal 43(1)(a))          | Aturan yang lebih baru dan lebih tinggi menang, jadi masa simpan pendek tetap. Ada risiko kecil selama aturan menteri itu masih tercatat                                             |
+| C3  | Selalu persetujuan (PP 71/2019 Pasal 14(3)) atau salah satu dari enam dasar (UU PDP Pasal 20(2))                                                       | UU PDP menang. Penggajian tidak butuh persetujuan                                                                                                                                    |
+| C4  | Tuntutan upah "tanpa batas waktu" (UU 27/2026 Pasal 152) atau mengakhiri pemrosesan setelah masa retensi (UU PDP Pasal 42 sampai 44)                   | Tidak ada teks yang menyelesaikannya. UU 8/1997 Pasal 11(5) menjaga nilai bukti dokumen yang mungkin masih dibutuhkan sebuah tuntutan. Pemilik memilih tanggal akhir (bagian 4, P5b) |
+| C5  | Penyelenggara privat boleh menyimpan data di luar negeri (PP 71/2019 Pasal 21(1)) atau catatan pajak harus "di Indonesia" (KUP Pasal 28(11))           | Keduanya berlaku. Catatan yang dipakai pajak dan pembukuan harus ada di Indonesia. Tempat yang benar: P5a                                                                            |
 
 ## 4. Retensi: alasan di balik masa simpannya
 
@@ -82,15 +82,21 @@ pemusnahan.
 
 #### P5a. Batas minimum menurut undang-undang untuk catatan gaji, pajak, dan pembukuan
 
-- **Hukum:** KUP Pasal 28(11): catatan dan dokumen dasar, termasuk yang elektronik,
-  "wajib disimpan selama 10 (sepuluh) tahun di Indonesia". UU 8/1997 Pasal 11(1):
-  "10 (sepuluh) tahun terhitung sejak akhir tahun buku perusahaan yang
-  bersangkutan". PMK 168/2023 Pasal 20(1)(c) dan (d): kertas kerja per penerima,
-  disimpan menurut aturan yang berlaku.
+- **Hukum:** KUP Pasal 28(11): catatan dan dokumen dasar, termasuk yang elektronik, "wajib
+  disimpan selama 10 (sepuluh) tahun di Indonesia, yaitu di tempat kegiatan atau tempat
+  tinggal Wajib Pajak orang pribadi, atau di tempat kedudukan Wajib Pajak badan". UU
+  8/1997 Pasal 11(1): "10 (sepuluh) tahun terhitung sejak akhir tahun buku perusahaan yang
+  bersangkutan". PMK 168/2023 Pasal 20(1)(c) dan (d): kertas kerja per penerima, disimpan
+  menurut aturan yang berlaku.
 - **Jawaban:** 10 tahun sejak **akhir tahun buku**, bukan sejak tanggal baris.
   Mencakup run, baris, slip gaji, data pemotongan, dan komisi yang dibayar.
-  Kehadiran dan kompensasi yang dipakai sebuah run adalah dokumen dasar
-  (Inferensi).
+  Fakta kompensasi dan jumlah (jam, hari, lembur) yang tersimpan di baris run
+  mengikuti run-nya. Baris kehadiran mentah juga dokumen dasar (Inferensi): **10 tahun
+  sejak akhir tahun buku baris itu**, dipakai untuk gaji atau tidak.
+- **Tempat:** teksnya menyebut tempat kegiatan atau tempat kedudukan Wajib Pajak, bukan
+  hanya negaranya. Bahwa salinan di server hosting di Indonesia, yang dapat dibuka
+  perusahaan di tempat kedudukannya, sudah cukup adalah **Inferensi**. Perusahaan
+  memeriksanya ke kantor pajaknya.
 - **Status:** dijawab.
 - **Akibat pada kode:** baris 1 Januari butuh sampai 4.018 hari dengan tahun buku
   kalender. Descriptor `hr_workforce` mengizinkan 2.555 sampai 3.650 hari, dan itu
@@ -99,19 +105,27 @@ pemusnahan.
 
 #### P5b. Berapa lama setelah 10 tahun itu
 
-- **Hukum:** pertentangan C4.
+- **Hukum:** pertentangan C4. UU 8/1997 Pasal 11(5): kewajiban menyimpan "tidak
+  menghilangkan fungsi dokumen yang bersangkutan sebagai alat bukti", sesuai kebutuhan
+  menurut ketentuan daluwarsa tuntutan atau kepentingan hukum lain. Pasal 19(3)(b):
+  pimpinan bertanggung jawab bila dokumen dimusnahkan padahal ia tahu, atau patut
+  mengetahui, bahwa dokumen itu masih harus disimpan.
 - **Jawaban:** catatan penggajian disimpan sampai **10 tahun setelah akhir tahun buku
   saat hubungan kerja berakhir**, lalu dimusnahkan dengan berita acara.
 - **Yang tersisa:** tuntutan upah yang datang lebih lambat tidak lagi menemukan
-  catatan. Itu melemahkan pembelaan pemberi kerja, bukan hak pekerja.
+  catatan. Itu melemahkan pembelaan pemberi kerja, bukan hak pekerja. Tuntutan yang sudah
+  diketahui atau diperkirakan membuat catatannya ditahan (legal hold), jadi tidak
+  dimusnahkan.
 - **Status:** diputuskan pemilik. Belum dibangun (#1447).
 
-#### P5c. Kehadiran yang tidak dipakai untuk gaji, dan baris audit
+#### P5c. Baris kehadiran, dan baris audit
 
 - **Hukum:** UU 8/1997 Pasal 11(3) dan (4): dokumen lain disimpan "berdasarkan nilai
   guna", dalam jadwal yang ditetapkan pimpinan. PP 71/2019 Pasal 22(1): jejak audit
   wajib; tanpa angka masa simpan.
-- **Jawaban:** kehadiran mengikuti P5b, karena dapat membuktikan lembur. Baris audit
+- **Jawaban:** baris kehadiran mengikuti **P5a** (10 tahun sejak akhir tahun buku baris
+  itu), bukan masa yang lebih panjang untuk catatan penggajian, karena dapat membuktikan
+  lembur. Sesudah itu tuntutan lembur bertumpu pada jumlah di baris run. Baris audit
   umum tetap 730 hari. Baris audit pembukaan (reveal) atau ekspor gaji: 5 tahun.
 - **Status:** diputuskan pemilik. Belum dibangun (#1447).
 
@@ -174,8 +188,10 @@ pemusnahan.
   dan informasi diperoleh", termasuk pelanggan, pesanan, konfirmasi pembayaran, dan
   pengaduan.
 - **Jawaban:** baris keuangan 10 tahun sejak akhir tahun buku. Data pelanggan,
-  pesanan, dan pengaduan paling singkat 5 tahun bila deployment itu penyelenggara
-  perdagangan elektronik (PPMSE). Pesan penyedia yang membuktikan pembayaran dihitung
+  pesanan, dan pengaduan paling singkat 5 tahun, **dihitung sejak datanya diperoleh**,
+  bila deployment itu penyelenggara perdagangan elektronik (PPMSE). Menyimpan profil
+  penagihan sampai 5 tahun setelah hubungannya berakhir lebih panjang dari minimum itu:
+  pilihan proyek, bukan hukum. Pesan penyedia yang membuktikan pembayaran dihitung
   sebagai data pembayaran (Inferensi).
 - **Status:** dijawab. Bawaan `booking` 1.095 hari di bawah 5 tahun untuk deployment
   seperti itu; hari ini tidak ada pemusnahan yang berjalan di sana.
@@ -191,7 +207,8 @@ pemusnahan.
 #### RET-1. Catatan gerbang, insiden, dan kegagalan pelindungan data
 
 - **Hukum:** tidak ada teks yang dibaca menetapkan masanya. Mulai 16 Januari 2027,
-  PP 33/2026 Pasal 116 mewajibkan dokumentasi kegagalan.
+  PP 33/2026 Pasal 116 mewajibkan dokumentasi kegagalan, yang disampaikan kepada
+  otoritas (Pasal 116(2)).
 - **Jawaban:** 24 bulan untuk catatan gerbang dan insiden; 5 tahun untuk berkas
   kegagalan pelindungan data pribadi (saran proyek, bukan hukum).
 - **Status:** dijawab.
@@ -216,8 +233,9 @@ pemusnahan.
 - **Hukum:** UU PDP Pasal 34(1): "Pengendali Data Pribadi wajib melakukan penilaian
   dampak Pelindungan Data Pribadi dalam hal pemrosesan Data Pribadi memiliki
   potensi risiko tinggi". Mulai 16 Januari 2027, PP 33/2026 Pasal 121(4):
-  "mendokumentasikan"; Pasal 122(1): pengendali "dapat berkonsultasi kepada
-  Lembaga".
+  "mendokumentasikan"; Pasal 122(1): pengendali "dapat berkonsultasi kepada Lembaga"
+  bila pemrosesannya menimbulkan kerugian materiil atau imateriil pada orangnya, atau
+  bila langkah teknis operasional tidak tersedia.
 - **Jawaban:** pengendali. Penilaian wajib didokumentasikan; teksnya tidak meminta
   tanda tangan dan tidak meminta pengiriman. Prosesor boleh menyiapkannya, tetapi
   kewajibannya tetap pada pengendali. Proyek ini tetap meminta tanda tangan, sebagai
@@ -226,9 +244,10 @@ pemusnahan.
 
 #### G3. Kapan DPIA harus selesai?
 
-- **Hukum:** PP 33/2026 Pasal 121(1): "dilaksanakan sebelum dilakukan pemrosesan Data
-  Pribadi".
-- **Jawaban:** sebelum data pribadi diproses. Menulis skema atau kode yang tidak
+- **Hukum:** mulai 16 Januari 2027, PP 33/2026 Pasal 121(1): "dilaksanakan sebelum
+  dilakukan pemrosesan Data Pribadi".
+- **Jawaban:** sebelum data pribadi diproses. Proyek ini menerapkannya sejak sekarang.
+  Menulis skema atau kode yang tidak
   memuat data pribadi bukan pemrosesan (Inferensi dari daftar UU PDP Pasal 16(1)).
 - **Status:** dijawab.
 
@@ -243,9 +262,9 @@ pemusnahan.
 
 #### G5. Cukupkah satu DPIA platform ditambah adendum per deployment?
 
-- **Hukum:** PP 33/2026 Pasal 121(2) menetapkan empat bagian: deskripsi dan tujuan,
-  "termasuk kepentingan dari Pengendali Data Pribadi"; "kebutuhan dan
-  proporsionalitas"; "risiko terhadap hak Subjek Data Pribadi"; langkah
+- **Hukum:** mulai 16 Januari 2027, PP 33/2026 Pasal 121(2) menetapkan empat bagian:
+  deskripsi dan tujuan, "termasuk kepentingan dari Pengendali Data Pribadi"; "kebutuhan
+  dan proporsionalitas"; "risiko terhadap hak Subjek Data Pribadi"; langkah
   pelindungannya. Bentuknya tidak diatur.
 - **Jawaban:** cukup, bila keduanya bersama-sama memuat keempat bagian untuk
   pengendali itu **dan pengendali mengadopsi keduanya**. Tautan tanpa adopsi tidak
@@ -280,8 +299,9 @@ pemusnahan.
 
 #### P1b. Perjanjian pemrosesan
 
-- **Hukum:** PP 33/2026 Pasal 14 memuat butir a sampai k, antara lain "penyelesaian
-  Sengketa" dan narahubung yang ditunjuk bersama. UU PDP Pasal 51(5): prosesor butuh
+- **Hukum:** mulai 16 Januari 2027, PP 33/2026 Pasal 14 memuat butir a sampai k, antara
+  lain "penyelesaian Sengketa" dan narahubung yang ditunjuk bersama. Sudah berlaku, UU
+  PDP Pasal 51(5): prosesor butuh
   "persetujuan tertulis" **sebelum** memakai prosesor lain.
 - **Jawaban:** templatnya kini memuat semua butir. "Beri tahu tenant, yang boleh
   keberatan" tidak cukup dan diganti persetujuan tertulis lebih dulu.
@@ -295,8 +315,9 @@ pemusnahan.
 
 #### R5. Pengendali bersama
 
-- **Hukum:** PP 33/2026 Pasal 11(2) dan (3): perjanjian yang memuat dasar, keterkaitan
-  tujuan, cara pemrosesan, jenis data, pembagian tugas, dan narahubung bersama.
+- **Hukum:** mulai 16 Januari 2027, PP 33/2026 Pasal 11(2) dan (3): perjanjian yang memuat
+  dasar, keterkaitan tujuan, cara pemrosesan, jenis data, pembagian tugas, dan narahubung
+  bersama.
 - **Jawaban:** wajib untuk varian B. Kewajiban mengumumkan "intisarinya" tidak
   ditemukan; itu berasal dari hukum Eropa.
 - **Status:** dijawab.
@@ -387,10 +408,11 @@ pemusnahan.
 
 #### C2-slip. Slip gaji yang tidak berubah dan hak perbaikan
 
-- **Hukum:** PP 33/2026 Pasal 71(4): bila data tidak dapat diganti, perbaikan "dapat
-  dilakukan dengan membuat catatan tambahan". Jawabannya jatuh tempo 3 x 24 jam (UU
-  PDP Pasal 30).
-- **Jawaban:** slip gaji tetap, catatan tambahan dilampirkan, dan run koreksi menyusul.
+- **Hukum:** UU PDP Pasal 30: perbaikannya sendiri harus dilakukan, dan hasilnya
+  diberitahukan, dalam 3 x 24 jam. Mulai 16 Januari 2027, PP 33/2026 Pasal 71(4): bila
+  data tidak dapat diganti, perbaikan "dapat dilakukan dengan membuat catatan tambahan".
+- **Jawaban:** slip gaji tetap. Catatan tambahan itulah perbaikannya dan dilampirkan
+  dalam waktu tersebut; run koreksi menyusul.
 - **Status:** dijawab. Belum dibangun (#961).
 
 #### C3. Menarik kembali kelebihan bayar
@@ -409,8 +431,12 @@ pemusnahan.
 
 - **Hukum:** PP 36/2021 Pasal 63(3): sewa dan utang butuh kesepakatan tertulis. Pasal
   64(1) dan (2): pihak ketiga hanya dengan "surat kuasa", yang dapat dicabut kapan
-  saja. Pasal 61: keterlambatan dikenai 5 persen per hari dari hari keempat sampai
-  kedelapan, lalu 1 persen, paling banyak 50 persen dalam sebulan.
+  saja. Pasal 61(1), keterlambatan, bersifat menambah: (a) hari keempat sampai
+  kedelapan, 5 persen per hari; (b) sesudah hari kedelapan, denda (a) **ditambah** 1
+  persen per hari, dan bagian ini paling banyak 50 persen dalam satu bulan; (c) sesudah
+  sebulan, (a) dan (b) **ditambah** bunga setinggi suku bunga tertinggi bank pemerintah.
+  Jadi 50 persen bukan batas atas totalnya. Upahnya sendiri tetap wajib dibayar (Pasal
+  61(2)).
 - **Jawaban:** tiap jenis potongan membawa dasar hukumnya dan rujukan ke buktinya.
   Perhitungan keterlambatan belum ada di rancangan.
 - **Status:** dijawab. Belum dibangun (#957, #960). Bandingkan dengan UU 27/2026
@@ -440,15 +466,15 @@ pemusnahan.
 #### P3. Rekening pembayaran
 
 - **Jawaban:** diperlakukan sebagai data spesifik. Tingkat keamanan mengikuti "sifat dan
-  risiko" (UU PDP Pasal 35(b)); tidak ada algoritma yang ditentukan. ADR-0137 sesuai
-  dengan yang diminta teksnya.
+  risiko" (UU PDP Pasal 35(b)); teksnya tidak menetapkan standar teknis. Rancangan di
+  ADR-0137, yang belum dibangun, ditujukan untuk memenuhi Pasal 35.
 - **Status:** dijawab.
 
 #### P11. Pemberitahuan kepada pegawai
 
-- **Hukum:** PP 33/2026 Pasal 62(1): legalitas, tujuan, jenis dan relevansi, masa
-  retensi, rincian yang dikumpulkan, jangka waktu pemrosesan, dan hak. Pasal 62(2):
-  untuk **semua** dasar. Pasal 62(4): sebelum pemrosesan.
+- **Hukum:** mulai 16 Januari 2027, PP 33/2026 Pasal 62(1): legalitas, tujuan, jenis dan
+  relevansi, masa retensi, rincian yang dikumpulkan, jangka waktu pemrosesan, dan hak.
+  Pasal 62(2): untuk **semua** dasar. Pasal 62(4): sebelum pemrosesan.
 - **Jawaban:** pemberitahuan khusus wajib, berbahasa Indonesia, selalu mudah dijangkau,
   diberikan sebelum penggajian dimulai. Tanda terima tidak wajib.
 - **Status:** dijawab. Teks per pemberi kerja **butuh orang** (#1449).
@@ -456,7 +482,8 @@ pemusnahan.
 #### P10. Di mana data penggajian boleh berada
 
 - **Hukum:** pertentangan C5. Untuk badan publik PP 71/2019 Pasal 20(2): penyimpanan
-  "di wilayah Indonesia". UU PDP Pasal 56 dan PP 33/2026 Pasal 173(2): persetujuan
+  "di wilayah Indonesia". UU PDP Pasal 56 dan, mulai 16 Januari 2027, PP 33/2026
+  Pasal 173(2): persetujuan
   hanya untuk transfer yang "tidak berulang".
 - **Jawaban:** penggajian, cadangannya, dan akses dukungan tetap di Indonesia. Pilihan
   lain butuh perjanjian transfer tertulis yang mengikat dan penilaian per negara.
@@ -474,13 +501,14 @@ pemusnahan.
   wajar"; Pasal 118: prosesor melapor "pada kesempatan pertama".
 - **Jawaban:** 72 jam kalender. **Tidak ada ambang risiko di kedua teks, jadi setiap
   kegagalan yang terkonfirmasi wajib diberitahukan**, termasuk hilangnya keutuhan atau
-  ketersediaan. Operator memberi tahu tenant segera bila paparan masuk akal, paling
-  lambat 24 jam setelah deteksi. Apakah pengetahuan operator sudah memulai jam tenant
-  tidak tertulis; bacaan yang hati-hati: ya.
+  ketersediaan. Operator memberi tahu tenant seketika, paling lambat 24 jam setelah
+  **T0**, indikasi pertama yang kredibel
+  ([runbook](payroll-breach-notification-runbook.id.md), bagian 5). Apakah pengetahuan
+  operator sudah memulai jam tenant tidak tertulis; bacaan yang hati-hati: ya.
 - **Juga:** pemberitahuan kepada masyarakat bila pelayanan publik terganggu atau
-  kepentingan masyarakat terdampak serius (PP 33/2026 Pasal 115). Kegagalan sistem
-  serius akibat perbuatan pihak lain dilaporkan "dalam kesempatan pertama" kepada
-  penegak hukum dan kementerian (PP 71/2019 Pasal 24(3)).
+  kepentingan masyarakat terdampak serius (PP 33/2026 Pasal 115, mulai 16 Januari 2027).
+  Kegagalan sistem serius akibat perbuatan pihak lain dilaporkan "dalam kesempatan
+  pertama" kepada penegak hukum dan kementerian (PP 71/2019 Pasal 24(3)).
 - **Status:** dijawab.
 
 #### P9b. Pemberitahuan awal dengan tambahan belakangan
@@ -516,9 +544,17 @@ pemusnahan.
 
 #### P14. Batas waktu
 
-- **Hukum:** UU PDP Pasal 30, 32, 40, dan 41: perbaikan, akses, penarikan persetujuan,
-  dan pembatasan, masing-masing dalam 3 x 24 jam.
-- **Jawaban:** 72 jam kalender untuk jawaban, termasuk penolakan beserta alasannya.
+- **Hukum:** empat hak punya batas 3 x 24 jam sejak permintaan, dan itu batas untuk
+  **tindakannya**, bukan hanya jawabannya: memperbaiki dan memberitahukan hasilnya (UU PDP
+  Pasal 30), memberi akses (Pasal 32), berhenti setelah persetujuan ditarik (Pasal 40),
+  menunda atau membatasi (Pasal 41, dengan pengecualian). Mulai 16 Januari 2027 penolakan
+  untuk membatasi, dengan alasan dan konsekuensinya, punya batas yang sama (PP 33/2026
+  Pasal 100).
+- **Tidak ada di hukum:** untuk penghapusan, keberatan, dan portabilitas tidak ditemukan
+  batas seperti itu dalam teks yang dibaca.
+- **Jawaban:** 72 jam kalender untuk bertindak atas keempat hak itu. Proyek memakai batas
+  yang sama untuk jawaban atas setiap permintaan lain dan untuk setiap penolakan beserta
+  alasannya: **aturan proyek**, bukan hukum.
 - **Status:** dijawab. Belum ada saklar untuk membatasi penggajian bagi satu orang:
   diputuskan, belum dibangun (issue baru).
 
@@ -526,7 +562,7 @@ pemusnahan.
 
 - **Hukum:** UU PDP Pasal 7.
 - **Jawaban:** orang itu berhak mendapatkannya. Ekspor boleh menunjuk saluran yang benar,
-  bila saluran itu menjawab dalam 72 jam.
+  bila saluran itu memberikan datanya dalam 72 jam (akses, UU PDP Pasal 32).
 - **Status:** dijawab.
 
 #### ADR142-b. Alasan sebuah koreksi
@@ -538,11 +574,14 @@ pemusnahan.
 #### P15. Catatan pemrosesan dan pemusnahan
 
 - **Hukum:** UU PDP Pasal 31: "perekaman terhadap seluruh kegiatan pemrosesan Data
-  Pribadi". PP 33/2026 Pasal 74(2) mendaftar isinya; Pasal 86(2)(f) meminta "berita
-  acara" untuk tiap pemusnahan.
+  Pribadi". Mulai 16 Januari 2027, PP 33/2026 Pasal 74(2) mendaftar isinya; Pasal 86(2)(f)
+  meminta "berita acara" untuk tiap pemusnahan. Untuk dokumen perusahaan, UU 8/1997 Pasal
+  21 sudah memintanya: tempat dan tanggal, pelaksanaannya, tanda tangan dan nama, dengan
+  daftar dokumennya sebagai lampiran.
 - **Jawaban:** [templat register](templates/processing-register-template.id.md) memuat
   daftar lengkapnya. Satu berita acara per putaran pemusnahan: jumlah dan aturan yang
-  dipakai, tanpa data pribadi.
+  dipakai, tanpa data pribadi. Untuk catatan gaji, pajak, dan pembukuan seseorang
+  menandatanganinya, dan daftar terlampir menyebut kelas catatan dan masanya (Inferensi).
 - **Status:** dijawab. Berita acaranya diputuskan, belum dibangun (#1447).
 
 ### 5.5 File drive
@@ -577,8 +616,8 @@ pemusnahan.
 - **OQ-33:** data kesehatan spesifik. Permenkes 24/2022 Pasal 39(1): rekam medis
   elektronik "paling singkat 25 (dua puluh lima) tahun sejak tanggal kunjungan terakhir
   Pasien". File drive **bukan** sistem rekam medis.
-- **OQ-34:** instansi menerima dan menjawab permintaan, juga untuk data di dalam
-  dokumen, dalam 72 jam. Penghapusan mengalah pada JRA dan penahanan.
+- **OQ-34:** instansi menerima permintaan, juga untuk data di dalam dokumen, dan
+  melaksanakannya atau menjawabnya dalam 72 jam (P14). Penghapusan mengalah pada JRA dan penahanan.
 - **OQ-35:** DPIA wajib, dan petugas wajib bila drive melayani layanan publik.
 - **OQ-36:** audit siapa membuka berkas apa memang diwajibkan (PP 71/2019 Pasal 22(1)).
   Staf diberi tahu; audit tidak dipakai untuk penilaian tanpa penilaian dampak baru.
@@ -605,9 +644,9 @@ pemusnahan.
 
 #### CRM-1. Lead yang diimpor
 
-- **Hukum:** UU PDP Pasal 20(1): "wajib memiliki dasar pemrosesan Data Pribadi".
-  PP 33/2026 Pasal 64: data yang tidak diperoleh dari orangnya butuh pemberitahuan
-  "paling lambat 30 (tiga puluh) Hari", yaitu hari kerja.
+- **Hukum:** UU PDP Pasal 20(1): "wajib memiliki dasar pemrosesan Data Pribadi". Mulai 16
+  Januari 2027, PP 33/2026 Pasal 64: data yang tidak diperoleh dari orangnya butuh
+  pemberitahuan "paling lambat 30 (tiga puluh) Hari", yaitu hari kerja.
 - **Jawaban:** pengimpor menyebut persetujuan (tanggal, sumber, bukti) atau permintaan
   orangnya, per berkas. Tanpa itu barisnya tidak dapat dihubungi. `not_stated` tidak
   diterima untuk impor. Pemberitahuannya menjadi tugas.
@@ -641,8 +680,8 @@ pemusnahan.
 
 #### FORM-1. Formulir kontak tanpa kotak persetujuan
 
-- **Hukum:** PP 33/2026 Pasal 42(1)(b): permintaan menjadi dasar hanya bila kedua pihak
-  "akan mengikatkan diri dalam suatu perjanjian".
+- **Hukum:** mulai 16 Januari 2027, PP 33/2026 Pasal 42(1)(b): permintaan menjadi dasar
+  hanya bila kedua pihak "akan mengikatkan diri dalam suatu perjanjian".
 - **Jawaban:** pertanyaan pembelian memenuhinya, pertanyaan biasa tidak. Mode `notice`
   meminta situs menyebut dasarnya: permintaan sebelum perjanjian, kepentingan yang sah
   dengan rujukan ke analisisnya, atau tugas publik.
@@ -658,15 +697,22 @@ pemusnahan.
 #### ADR138. Lokasi
 
 - **Hukum:** UU PDP Pasal 34(2)(d): "evaluasi, penskoran, atau pemantauan yang
-  sistematis".
+  sistematis". Mulai 16 Januari 2027, PP 33/2026 Pasal 53: kepentingan yang sah butuh (a)
+  analisis keperluan, tujuan, dan keseimbangan, dan (b) penilaian bahwa pemrosesannya
+  "tidak berdampak hukum atau merugikan Subjek Data Pribadi", dengan langkah
+  penanggulangan bila ada dampak. Pasal 54: didokumentasikan.
 - **Jawaban:** lokasi bukan data spesifik, tetapi DPIA tetap wajib. Dasarnya
   **kepentingan yang sah dengan uji keseimbangan yang dicatat**; menolak tidak
-  merugikan. 90 hari dibolehkan; verdict yang dipakai menolak upah ditahan sebagai
-  bukti.
+  merugikan. Uji milik tenant mencakup kedua bagian Pasal 53. **Verdict saja tidak pernah
+  menolak upah** ([`hr-payroll.id.md`](hr-payroll.id.md) bagian 4.3): orang yang
+  memutuskan. 90 hari dibolehkan; verdict yang dijadikan sandaran seseorang dalam
+  keputusan upah adalah bukti dan ditahan.
 - **Penghapusan atas permintaan:** UU PDP Pasal 43(1)(c): "terdapat permintaan dari
   Subjek Data Pribadi". Kewajiban menyimpan verdict tidak ditemukan, jadi permintaan
-  yang dikabulkan menghapusnya seketika, kecuali sedang ditahan (Inferensi).
-- **Status:** dijawab; dasarnya diputuskan pemilik.
+  yang dikabulkan menghapusnya seketika, kecuali sedang ditahan (Inferensi). Kodenya belum
+  bisa melakukannya dari permintaan itu, jadi **fitur ini tetap diblokir di setiap tenant
+  sampai executor untuk permintaan penghapusan yang dikabulkan tersambung** (issue baru).
+- **Status:** dijawab; dasarnya diputuskan pemilik. Sambungannya belum dibangun.
 
 #### WF-1. Metrik untuk menilai orang
 

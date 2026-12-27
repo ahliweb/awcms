@@ -1,11 +1,12 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-subject-rights-runbook-template.md)
 
-<!-- i18n-source-hash: sha256:f29df80d58c14f78a2337878ed00805e9966b0d3e35721d772b8ff7f63302445 -->
+<!-- i18n-source-hash: sha256:e57fc28981619d7ea5a5ff1f7c7fc5a42268e04578d6050a4b7885d9ad75faad -->
 
 # Templat runbook hak subjek data (langkah 3 alur pengembangan)
 
-> **Struktur, dengan satu batas menurut hukum.** Setiap permintaan dijawab dalam 3 x 24 jam.
-> Ini pembacaan proyek atas hukum, bukan nasihat hukum:
+> **Struktur, dengan satu batas menurut hukum.** Perbaikan, akses, penghentian setelah
+> persetujuan ditarik, dan pembatasan **dilakukan** dalam 3 x 24 jam. Batas yang sama untuk
+> permintaan lain adalah aturan proyek. Ini pembacaan proyek atas hukum, bukan nasihat hukum:
 > [`../legal-basis-and-retention.id.md`](../legal-basis-and-retention.id.md), bagian 5.4.
 > Sistem mengekspor dan menghapus **per tenant user**
 > ([`../privacy-analysis.md`](../privacy-analysis.id.md) bagian 4). Permintaan yang tidak
@@ -18,20 +19,25 @@
 
 ## Kepala
 
-| Isian                    | Nilai                                                                                                                  |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| Aplikasi dan repo        | nama dan repositori                                                                                                    |
-| Pemilik prosedur (peran) | sebuah peran, bukan nama orang                                                                                         |
-| Saluran penerimaan       | ditetapkan operator                                                                                                    |
-| Tenggat respons          | 3 x 24 jam sejak diterima, jam kalender (UU 27/2022 Pasal 30, 32, 40, 41); operator boleh menetapkan yang lebih pendek |
-| Hak yang ditangani       | akses, koreksi, penghapusan, penarikan persetujuan, pembatasan, keberatan, portabilitas bila berlaku                   |
+| Isian                    | Nilai                                                                                                                                                                                                                                                 |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Aplikasi dan repo        | nama dan repositori                                                                                                                                                                                                                                   |
+| Pemilik prosedur (peran) | sebuah peran, bukan nama orang                                                                                                                                                                                                                        |
+| Saluran penerimaan       | ditetapkan operator                                                                                                                                                                                                                                   |
+| Tenggat respons          | 3 x 24 jam kalender sejak diterima. Untuk koreksi, akses, penarikan, dan pembatasan **tindakannya** selesai dalam waktu itu (UU 27/2022 Pasal 30, 32, 40, 41). Untuk yang lain jawabannya: aturan proyek. Operator boleh menetapkan yang lebih pendek |
+| Hak yang ditangani       | akses, koreksi, penghapusan, penarikan persetujuan, pembatasan, keberatan, portabilitas bila berlaku                                                                                                                                                  |
 
 ## Langkah, urutan ini
 
 1. **Terima.** Catat ID permintaan, jenis hak, dan tanggal terima (ISO), tanpa data pribadi di issue.
 2. **Verifikasi identitas.** Pastikan pemohon adalah subjek data atau kuasanya dengan cara yang tidak mengumpulkan data lebih dari perlu.
 3. **Cari.** Telusuri data pemohon lewat [register pemrosesan](processing-register-template.id.md) (row number) dan setiap lokasi simpan yang dicantumkannya, termasuk cadangan dan log. Pakai registri per-subjek-data yang dimiliki repo (`subject-data:coverage:check`, `subject-data:registry:check`) sebagai titik awal, bukan sebagai bukti kelengkapan.
-4. **Respon dalam 3 x 24 jam.** Penuhi, tolak sebagian, atau tolak dengan alasan tertulis, lewat saluran terverifikasi. Data yang wajib disimpan menurut hukum atau sedang ditahan tidak dihapus; sampaikan itu, beserta alasan dan sampai kapan. Setelah penghapusan, sampaikan bahwa cadangan terenkripsi masih menyimpan datanya sampai kedaluwarsa.
+4. **Bertindak dan menjawab dalam 3 x 24 jam.** Untuk koreksi, akses, penarikan, dan
+   pembatasan, jawaban saja tidak cukup: perubahan, akses, atau penghentiannya selesai
+   dalam waktu itu. Penuhi, tolak sebagian, atau tolak dengan alasan tertulis, lewat
+   saluran terverifikasi. Data yang wajib disimpan menurut hukum atau sedang ditahan tidak
+   dihapus; sampaikan itu, beserta alasan dan sampai kapan. Setelah penghapusan, sampaikan
+   bahwa cadangan terenkripsi masih menyimpan datanya sampai kedaluwarsa.
 5. **Catat.** Hasil, tanggal selesai, pelaksana (peran), dan temuan perbaikan sistem, tertaut ke issue lewat ID. Permintaan yang tidak dapat dilayani sistem sebaiknya dibuat issue dan dilaporkan ke pemilik, dan perubahan berikutnya yang menyentuh data itu sebaiknya mempertimbangkan menutup celahnya (praktik yang dianjurkan, bukan cacat blocking baru).
 
 ## Bukti yang disimpan

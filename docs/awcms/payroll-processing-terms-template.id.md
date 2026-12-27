@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](payroll-processing-terms-template.md)
 
-<!-- i18n-source-hash: sha256:3e944a2be41a1aa60cc3a4c0cfbc90d707fbc3eba2c0da8e60681237e1ef2518 -->
+<!-- i18n-source-hash: sha256:8cc07ac8b921a482990b142f972d85c0396822500bdd5504dd15e5a5be7be344 -->
 
 # Ketentuan pemrosesan penggajian — templat (pengendali dan operator)
 
@@ -133,7 +133,9 @@ tangan di bawah ketentuan ini menyetujui daftar di adendum, bagian 5.
 ## 6. Transfer
 
 Data penggajian, cadangannya, dan akses dukungannya tetap di **Indonesia**. Salinan lengkap
-catatan gaji dan pajak selalu disimpan di sana (KUP Pasal 28(11)). Bila Tenant badan
+catatan gaji dan pajak selalu disimpan di sana, dan Tenant dapat membukanya di tempat
+kedudukannya (KUP Pasal 28(11) menyebut tempat kegiatan atau tempat kedudukan Wajib Pajak;
+bahwa salinan di hosting memenuhinya adalah inferensi). Bila Tenant badan
 publik, semuanya tetap di sana (PP 71/2019 Pasal 20(2)).
 
 Negara lain butuh tiga hal sebelum transfer pertama: persetujuan tertulis Tenant,
@@ -143,12 +145,12 @@ klausul standar resmi begitu otoritas menerbitkannya.
 
 ## 7. Permintaan subjek data
 
-**Varian A.** Tenant menjawab permintaan. Tenant punya 72 jam untuk akses,
-perbaikan, penarikan, dan pembatasan (UU PDP Pasal 30, 32, 40, 41). Karena itu Operator
-meneruskan permintaan yang diterimanya dalam [[24 jam atau kurang]] tanpa menjawabnya, dan
-menyediakan data atau ekstrak audit yang dibutuhkan Tenant dalam [[24 jam atau kurang]]. Ekspor data subjek
-produk bersifat per tenant (ADR-0094) dan menjaga nominal penghasilan tetap di
-luar laporan tersimpan.
+**Varian A.** Tenant menjawab permintaan. Dalam 72 jam Tenant harus sudah memberi akses,
+melakukan perbaikan, berhenti setelah penarikan persetujuan, atau membatasi (UU PDP Pasal
+30, 32, 40, 41). Karena itu Operator meneruskan permintaan yang diterimanya dalam [[24 jam
+atau kurang]] tanpa menjawabnya, dan menyediakan data atau ekstrak audit yang dibutuhkan
+Tenant dalam [[24 jam atau kurang]]. Ekspor data subjek produk bersifat per tenant
+(ADR-0094) dan menjaga nominal penghasilan tetap di luar laporan tersimpan.
 
 **Varian B.** Permintaan dijawab sesuai pembagian di adendum, bagian 1; bagian
 milik Operator sendiri dijawab Operator.
