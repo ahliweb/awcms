@@ -70,7 +70,11 @@ const ring = resolveChannelSecretsRing({
 if (!ring.ok) throw new Error(ring.reason);
 
 const store = createKeyRingSecretStore(() => ring);
-const adapter = createChannelAppWebhookAdapter({ store, env: ENV });
+const webhookStore = createWebhookSecretStore(() => ring);
+const adapter = createChannelAppWebhookAdapter({
+  store: webhookStore,
+  env: ENV
+});
 
 type Tx = Bun.TransactionSQL;
 type Provider = "facebook" | "instagram" | "tiktok";
@@ -226,7 +230,7 @@ function deliver(token: string, options: Deliver) {
 
   return asApp(target.tenantId, (tx) =>
     createChannelAppWebhookAdapter({
-      store,
+      store: webhookStore,
       env: options.env ?? ENV
     }).verifyAppWebhook(tx, {
       ...target,
@@ -706,7 +710,7 @@ suite("#2332: app-level webhooks against PostgreSQL", () => {
       expect(
         await asApp(TENANT_A, (tx) =>
           createChannelWebhookVerifierAdapter({
-            store,
+            store: webhookStore,
             env: ENV
           }).verifyMetaWebhook(tx, {
             ...named(app.callbackToken),
