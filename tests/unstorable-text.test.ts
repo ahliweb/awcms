@@ -1,7 +1,9 @@
 /**
  * PostgreSQL has no text with the character U+0000 and answers it with an
- * error. A JSON body that holds one is refused where the body is read, with one
- * neutral 400, whichever route reads it and whichever field holds it.
+ * error. Half of a surrogate pair is an error in `jsonb`, and becomes another
+ * character in a text column. A JSON body that holds one of them is refused
+ * where the body is read, with one neutral 400, whichever route reads it and
+ * whichever field holds it.
  */
 import { describe, expect, test } from "bun:test";
 
@@ -17,6 +19,9 @@ import { defineTenantRoute } from "../src/modules/_shared/tenant-route";
 
 // The six characters of the escape as a body has them, not the character.
 const NUL = String.raw`\u0000`;
+// Halves of a pair, which JSON can write but UTF-8 cannot.
+const HIGH = String.raw`\ud83d`;
+const LOW = String.raw`\uDE00`;
 
 const post = (body: string) =>
   new Request("http://unit.test/", { method: "POST", body });
@@ -29,7 +34,14 @@ describe("readJsonBody", () => {
     ["a list in a list", `{"tags":["a",["b${NUL}"]]}`],
     ["a key of an object in a list", `[{"ok":true},{"deep":{"${NUL}":null}}]`],
     ["a value after an escaped backslash", `{"name":"\\\\${NUL}"}`],
-    ["a value beside the escape as text", `{"a":"\\${NUL}","b":"${NUL}"}`]
+    ["a value beside the escape as text", `{"a":"\\${NUL}","b":"${NUL}"}`],
+    ["a value, as a first half alone", `{"name":"a${HIGH}b"}`],
+    ["a value, as a second half alone", `{"name":"a${LOW}b"}`],
+    ["a value, as two halves in the wrong order", `{"name":"${LOW}${HIGH}"}`],
+    ["a value, as a pair and a half", `{"name":"${HIGH}${LOW}${HIGH}"}`],
+    ["a key, as a half", `{"${HIGH}":1}`],
+    ["a list in a list, as a half", `{"tags":["a",["b${LOW}"]]}`],
+    ["a pair that is split over two texts", `["${HIGH}","${LOW}"]`]
   ])("refuses the character in %s", async (_where, body) => {
     await expect(readJsonBody(post(body))).rejects.toBeInstanceOf(
       UnstorableTextError
@@ -39,7 +51,10 @@ describe("readJsonBody", () => {
   test.each([
     ["the escape written as text", `{"name":"\\${NUL}"}`],
     ["other escapes", `{"name":"\\u0001\\u000a\\u00e9"}`],
-    ["the letter and zeros", `{"name":"u0000"}`]
+    ["the letter and zeros", `{"name":"u0000"}`],
+    ["a pair, as escapes", `{"name":"${HIGH}${LOW}","${HIGH}${LOW}":1}`],
+    ["a pair, as the character", `{"name":"\u{1f600}"}`],
+    ["the escape of a half written as text", `{"name":"\\${HIGH}"}`]
   ])("takes %s", async (_what, body) => {
     expect(await readJsonBody(post(body))).toEqual({
       tooLarge: false,
@@ -70,6 +85,11 @@ describe("readJsonBody", () => {
         allowUnstorableText: true
       })
     ).toMatchObject({ malformed: false, value: { text: "\0" } });
+    expect(
+      await readJsonBody(post(`{"text":"${HIGH}"}`), "default", {
+        allowUnstorableText: true
+      })
+    ).toMatchObject({ malformed: false, value: { text: "\ud83d" } });
   });
 });
 
