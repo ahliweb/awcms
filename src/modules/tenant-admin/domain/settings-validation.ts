@@ -61,7 +61,9 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 export function validateUpdateTenantSettingsInput(
-  body: unknown
+  body: unknown,
+  /** A value equal to it is accepted: an unchanged setting never fails a PATCH. */
+  storedTimezone?: string
 ): Result<UpdateTenantSettingsInput> {
   const errors: ValidationError[] = [];
   const record = (body ?? {}) as Record<string, unknown>;
@@ -123,7 +125,9 @@ export function validateUpdateTenantSettingsInput(
   }
 
   if (record.timezone !== undefined) {
-    if (
+    if (record.timezone === storedTimezone) {
+      value.timezone = storedTimezone;
+    } else if (
       typeof record.timezone !== "string" ||
       record.timezone.trim().length === 0
     ) {

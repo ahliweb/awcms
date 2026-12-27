@@ -386,7 +386,7 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
                               "This person's data is under a legal hold. Nothing was erased and the request stays pending. Approve it again after the hold is released."
                             )}
                             data-msg-subject-not-due={t(
-                              "This account is no longer due for anonymization: it was reactivated, is the last administrator, is under a legal hold, or has not been inactive for 90 days. Nothing was erased. Reject this request."
+                              "This account is no longer due for anonymization. It was reactivated, is the last administrator, is under a legal hold, was already erased through another request, or has not been inactive for 90 days. This approval erased nothing. If a legal hold is the cause, leave this request pending and approve it after the hold is released. Otherwise, reject it."
                             )}
                           >
                             {t("Approve and erase")}
