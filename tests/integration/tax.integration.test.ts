@@ -1796,6 +1796,7 @@ async function insertSnapshot(
     net: string;
     tax: string;
     createdAt?: string;
+    taxDate?: string;
   }
 ): Promise<string> {
   const kind = fields.kind ?? "sale";
@@ -1810,7 +1811,7 @@ async function insertSnapshot(
     )
     VALUES (
       ${tenantId}, ${kind}, 'order', ${fields.documentId},
-      ${fields.original ?? null}, ${versionId}, 'retail', 1, '2026-06-15',
+      ${fields.original ?? null}, ${versionId}, 'retail', 1, ${fields.taxDate ?? "2026-06-15"}::date,
       'USD', 'exclusive', 'half_up', 2, 'line', ${definitionJson}::jsonb,
       '[]'::jsonb, '[]'::jsonb, '[]'::jsonb,
       ${fields.net}::numeric, ${fields.tax}::numeric, ${gross}::numeric,
@@ -1836,6 +1837,9 @@ function asOwner(
     statement(tx)
   );
 }
+
+const daysAgo = (days: number): string =>
+  new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
 
 const dbSuite = integrationEnabled ? describe : describe.skip;
 
@@ -2047,7 +2051,7 @@ dbSuite("tax — what the database itself enforces (ADR-0127)", () => {
       expect(del.message).toMatch(/append-only/);
     });
 
-    test("a snapshot past the 1826-day floor may be purged — and one a day short of it may not", async () => {
+    test("a snapshot past the 4018-day floor may be purged — and one a day short of it may not", async () => {
       const version = await insertVersion(T1, {
         versionNo: 1,
         from: "2026-01-01"
@@ -2056,13 +2060,23 @@ dbSuite("tax — what the database itself enforces (ADR-0127)", () => {
         documentId: "OLD",
         net: "10.00",
         tax: "1.00",
-        createdAt: new Date(Date.now() - 1827 * 86_400_000).toISOString()
+        createdAt: new Date(Date.now() - 4019 * 86_400_000).toISOString(),
+        taxDate: daysAgo(4019)
+      });
+      // Written long ago, but dated for a recent day: its period runs from there.
+      const datedAhead = await insertSnapshot(T1, version, {
+        documentId: "AHEAD",
+        net: "10.00",
+        tax: "1.00",
+        createdAt: new Date(Date.now() - 4019 * 86_400_000).toISOString(),
+        taxDate: daysAgo(4017)
       });
       const nearly = await insertSnapshot(T1, version, {
         documentId: "NEARLY",
         net: "10.00",
         tax: "1.00",
-        createdAt: new Date(Date.now() - 1825 * 86_400_000).toISOString()
+        createdAt: new Date(Date.now() - 4017 * 86_400_000).toISOString(),
+        taxDate: daysAgo(4019)
       });
       await asOwner(
         T1,
@@ -2074,6 +2088,33 @@ dbSuite("tax — what the database itself enforces (ADR-0127)", () => {
           (tx) => tx`DELETE FROM awcms_tax_snapshots WHERE id = ${nearly}`
         ),
         "deleting a row a day inside the floor"
+      );
+      await assertRejected(
+        asOwner(
+          T1,
+          (tx) => tx`DELETE FROM awcms_tax_snapshots WHERE id = ${datedAhead}`
+        ),
+        "deleting a row whose tax date is inside the floor"
+      );
+
+      // The edge: on day 4018 after the tax date the row is still kept. The day
+      // comes from the database, whose clock the trigger reads.
+      const [edge] = await getAdminSql()<{ day: string }[]>`
+        SELECT ((now() AT TIME ZONE INTERVAL '0')::date - 4018)::text AS day
+      `;
+      const onTheEdge = await insertSnapshot(T1, version, {
+        documentId: "EDGE",
+        net: "10.00",
+        tax: "1.00",
+        createdAt: new Date(Date.now() - 4019 * 86_400_000).toISOString(),
+        taxDate: edge!.day
+      });
+      await assertRejected(
+        asOwner(
+          T1,
+          (tx) => tx`DELETE FROM awcms_tax_snapshots WHERE id = ${onTheEdge}`
+        ),
+        "deleting a row on the last day of the floor by its tax date"
       );
     });
 

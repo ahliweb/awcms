@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:17a384d0b73a2c392851b51394c18eec2885018d895f2f3bdd2b73e8f4a73472 -->
+<!-- i18n-source-hash: sha256:c2cfb19494d265ace35e28f8f2f1fb91c0605f63219d66a8a273475a5bd87442 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -1156,7 +1156,7 @@ deployment.
   tidak ditulis ulang.
 - **Retensi.** Event kehadiran dan riwayat shift dibatasi deskriptor
   `data_lifecycle`; baris keuangan dipertahankan selama usia tenant sampai ada
-  desain arsip-lalu-purge (tindak lanjut tercatat, seperti ADR-0128 §7).
+  desain arsip-lalu-purge (tindak lanjut tercatat, seperti ADR-0128 §7). Deskriptor `financial_tax` membawa lantai 4018 hari (Issue #1447).
 - **Pengamanan.** Enkripsi in-transit; kontrol akses di atas; rekening pembayaran
   dienkripsi saat diam (desain di ADR-0137, diimplementasikan sebelum fase 3 dirilis); audit atas reveal; penanganan backup
   mengikuti runbook yang ada, dan restore membutuhkan rekonsiliasi di §14.

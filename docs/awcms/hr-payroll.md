@@ -1120,7 +1120,8 @@ assessment.
   name, while HR rows remain and resolve to the anonymised profile (the ADR-0128 §7
   posture), and a payslip is a snapshot that does not rewrite.
 - **Retention.** Attendance events and shift history are bounded by a `data_lifecycle`
-  descriptor; financial rows are retained for the life of the tenant until an
+  descriptor; the `financial_tax` descriptors carry a floor of 4018 days (Issue #1447) and
+  financial rows are retained for the life of the tenant until an
   archive-then-purge design exists (a recorded follow-up, as ADR-0128 §7).
 - **Security safeguards.** Encryption in transit; access control above; payout
   accounts encrypted at rest (design in ADR-0137, to be implemented before phase 3 ships); audit of reveals; backup handling

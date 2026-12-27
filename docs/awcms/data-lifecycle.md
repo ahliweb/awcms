@@ -119,6 +119,21 @@ obligations (see the note above), not simply copied from the base's inherited
 outside the safety bounds declared by the table's owner, and **legal hold
 still wins** over any override (see §Legal hold).
 
+### Financial records: 4018 days (Issue #1447)
+
+By the owner's decision of 27 December 2026 (the project's reading of the law,
+not legal advice) a financial record is kept 10 years counted from the end of the
+financial year of its row, which is up to 4018 days. The `financial_tax`
+descriptors of `hr_workforce`, `inventory` and `procurement` take that number as
+minimum, default and maximum; nothing purges them. `tax.snapshots`, which the
+generic purge does delete, takes it as minimum, with a default two days later
+(4020) and a maximum of 4383; `sql/1130` refuses a delete unless both
+`created_at` and `tax_date` are old enough. The registry refuses a
+`financial_tax` descriptor of any module with a lower minimum or default. A
+period that starts at another event, such as the end of an employment, is not
+expressed by these numbers: `hr_workforce.employments` and `.employment_terms`
+have no 4018-day ceiling, and a future purge has to compute their period.
+
 ### Legacy tables without a descriptor: review order (owner decision, 2026-11-20)
 
 The table-coverage gate (`bun run data-lifecycle:table-coverage:check`) keeps a **shrink-only ledger** of tables that predate the descriptor rule (102 on 2026-11-20 per the audit of that date; recount with the gate before quoting a number). The owner decided the order in which that debt is reviewed:

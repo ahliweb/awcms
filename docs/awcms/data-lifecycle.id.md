@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:80906b3fa081322882f4a1448fe981ec89c542519c9aa08f1c2345c9495808c6 -->
+<!-- i18n-source-hash: sha256:4d737660b20810912bbf4c5dc07294c6156d46c70fb09a1d11d6ed2160ab8cdf -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -118,6 +118,22 @@ disalin dari kelas `audit_security`/`analytics_telemetry` warisan base.
 retentionMaxDays]` descriptor — operator tidak bisa memaksa retensi di
 luar batas aman yang dideklarasikan pemilik tabel, dan **legal hold
 tetap menang** di atas override apa pun (lihat §Legal hold).
+
+### Catatan keuangan: 4018 hari (Issue #1447)
+
+Menurut keputusan pemilik 27 Desember 2026 (bacaan proyek atas undang-undang,
+bukan nasihat hukum), catatan keuangan disimpan 10 tahun dihitung dari akhir
+tahun buku barisnya, yaitu sampai 4018 hari. Deskriptor `financial_tax` milik
+`hr_workforce`, `inventory`, dan `procurement` memakai angka itu sebagai minimum,
+bawaan, dan maksimum; tidak ada yang menghapusnya. `tax.snapshots`, yang memang
+dihapus oleh purge generik, memakainya sebagai minimum, dengan bawaan dua hari
+lebih lambat (4020) dan maksimum 4383; `sql/1130` menolak penghapusan kecuali
+`created_at` dan `tax_date` keduanya cukup tua. Registry menolak deskriptor
+`financial_tax` modul mana pun yang minimum atau bawaannya lebih rendah. Periode
+yang dimulai dari peristiwa lain, seperti berakhirnya hubungan kerja, tidak
+dinyatakan oleh angka ini: `hr_workforce.employments` dan `.employment_terms`
+tidak punya batas atas 4018 hari, dan purge di kemudian hari harus menghitung
+periodenya sendiri.
 
 ### Tabel warisan tanpa descriptor: urutan peninjauan (keputusan pemilik, 2026-11-20)
 
