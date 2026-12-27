@@ -254,9 +254,8 @@ punya deskriptor `dataLifecycle` `delegated` (`sync_storage.sync_inbox`,
 | `awcms_sync_inbox`     | 90 hari setelah `received_at`, apa pun statusnya (sudah diproses atau belum)                        | `payload_json`                    |
 | `awcms_sync_conflicts` | 90 hari setelah `resolved_at`, dan hanya bila `status = 'resolved'`; yang open tidak pernah dihapus | `payload_json`, `resolution_note` |
 
-- **Delegated, bukan generic.** Eksekutor generik menghapus berdasarkan umur
-  tanpa predikat status, sehingga bila diarahkan ke tabel konflik ia menghapus
-  konflik OPEN. Fungsi purge menyebut `status = 'resolved'`.
+- **Delegated, bukan generic.** Penghapusan berdasarkan umur saja akan
+  menghapus konflik OPEN. Fungsi purge menyebut `status = 'resolved'`.
 - **Kolom "ditahan".** `payload_json` dan `resolution_note` berstatus PII
   tidak diketahui. Kebijakan baris di atas tetap berlaku untuknya; "ditahan"
   hanya berarti tidak ada klaim bebas-PII dan tidak ada anonimisasi per kolom.

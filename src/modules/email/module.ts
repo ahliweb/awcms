@@ -446,11 +446,11 @@ export const emailModule = defineModule({
    *
    * ## Both are `delegated`, and that is the whole safety argument
    *
-   * `HighVolumeTableDescriptor` carries a `cursorColumn` and NO status
-   * predicate, so the generic executor deletes purely by age. Pointed at a
-   * QUEUE that deletes mail that has not been sent yet — a message stuck behind
-   * a provider outage longer than the window would vanish, and the vanishing
-   * would look exactly like successful housekeeping.
+   * When this was written the generic purge deleted by age alone; it can test
+   * the state of a row since Issue #2434 (`purgeableRows`). Age alone would
+   * delete mail that has not been sent yet: a message stuck behind a provider
+   * outage longer than the window would vanish, and the vanishing would look
+   * exactly like successful housekeeping.
    * `application/email-queue-purge.ts` names the terminal statuses in the
    * statement itself.
    */
