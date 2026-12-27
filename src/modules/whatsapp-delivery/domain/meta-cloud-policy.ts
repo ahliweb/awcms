@@ -131,7 +131,8 @@ export type MetaSendDecision =
  *   recipient writing to THIS number. Outside it: `OUTSIDE_SERVICE_WINDOW`.
  *   Marketing is never sent as free text (`TEMPLATE_NOT_APPROVED`): an opt-in
  *   is necessary for marketing but the content still has to be an approved
- *   marketing template.
+ *   marketing template. Neither is a one-time code (Issue #2254): a missing
+ *   identity must not turn it into a chat message.
  */
 export function decideMetaSend(input: {
   purpose: WhatsappPurpose;
@@ -154,7 +155,7 @@ export function decideMetaSend(input: {
     return { ok: true, mode: "template" };
   }
 
-  if (input.purpose === "marketing") {
+  if (input.purpose === "marketing" || input.purpose === "security") {
     return { ok: false, reason: "TEMPLATE_NOT_APPROVED" };
   }
 

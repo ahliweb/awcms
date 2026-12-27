@@ -58,7 +58,7 @@ v2 is canonical in **awcms** (this base), and since ADR-0055 no other family rep
 carries a node implementation. The condition is therefore stated against REAL
 deployments: **every sync node that is actually running** must send exactly the
 same v2 material before its server is upgraded to a release that refuses v1.
-Per-node secrets are not implemented.
+Per-node secrets are not implemented; ADR-0200 (accepted) describes them.
 
 ## Node registration — default `inactive` + admin approval
 
