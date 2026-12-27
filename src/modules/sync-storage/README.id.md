@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:e69924a45c9e7d1ad93cebcbd516fecf335c07b478c5d760e325f0d8ffbd394f -->
+<!-- i18n-source-hash: sha256:23836724e42efff094ad2302d23cd13403d37bd02ddb8f620f42bc35f8f1d195 -->
 
 # Sync Storage
 

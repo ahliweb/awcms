@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 467   |
-| `awcms_*` tables                    | 308   |
-| Tables with `FORCE` RLS             | 286   |
+| Migrations                          | 469   |
+| `awcms_*` tables                    | 309   |
+| Tables with `FORCE` RLS             | 287   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1484  |
+| Test files                          | 1486  |
 | Route files                         | 762   |
 | ADR                                 | 406   |
 
@@ -530,9 +530,11 @@
 | 462 | `sql/1172_awcms_tenant_service_end_permission.sql`                     |
 | 463 | `sql/1180_awcms_executed_erasures.sql`                                 |
 | 464 | `sql/1181_awcms_executed_erasures_backfill.sql`                        |
-| 465 | `sql/1201_awcms_media_switch_worker_read.sql`                          |
-| 466 | `sql/1202_awcms_edge_cache_purges_worker_enqueue.sql`                  |
-| 467 | `sql/1210_awcms_age_purge_spares_live_rows.sql`                        |
+| 465 | `sql/1190_awcms_profile_erasure_notices.sql`                           |
+| 466 | `sql/1191_awcms_retained_profile_erasure_waits_for_the_notice.sql`     |
+| 467 | `sql/1201_awcms_media_switch_worker_read.sql`                          |
+| 468 | `sql/1202_awcms_edge_cache_purges_worker_enqueue.sql`                  |
+| 469 | `sql/1210_awcms_age_purge_spares_live_rows.sql`                        |
 
 ### Tables & Row-Level Security
 
@@ -628,6 +630,7 @@
 | `awcms_crm_pipelines`                          | `sql/342_awcms_crm_leads_schema.sql`                       | yes | yes   |
 | `awcms_data_lifecycle_archive_manifests`       | `sql/055_awcms_data_lifecycle_schema.sql`                  | yes | yes   |
 | `awcms_data_lifecycle_cursors`                 | `sql/055_awcms_data_lifecycle_schema.sql`                  | yes | yes   |
+| `awcms_data_lifecycle_erasure_notices`         | `sql/1190_awcms_profile_erasure_notices.sql`               | yes | yes   |
 | `awcms_data_lifecycle_legal_holds`             | `sql/055_awcms_data_lifecycle_schema.sql`                  | yes | yes   |
 | `awcms_data_lifecycle_runs`                    | `sql/055_awcms_data_lifecycle_schema.sql`                  | yes | yes   |
 | `awcms_delegated_access_grants`                | `sql/117_awcms_delegated_access.sql`                       | yes | yes   |
@@ -851,9 +854,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 996        |
+| `(root)`      | 997        |
 | `e2e`         | 56         |
-| `integration` | 430        |
+| `integration` | 431        |
 | `unit`        | 2          |
 
 ### Routes

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](email-recipient-hash-rotation-runbook.md)
 
-<!-- i18n-source-hash: sha256:d52f4e1ca5768c3b23f197bc3647e491e8769e7521492192fbb19d4414f9798e -->
+<!-- i18n-source-hash: sha256:34650b8f8848091a4fc414834f1b4a60eb6cfa53d91b37ce2e05f4e988b748f2 -->
 
 # Cincin hash penerima surel: runbook rotasi
 

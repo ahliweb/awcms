@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:e1f8a6d4f978b0d3096d2443deb070c557e105ac7f137db08666955ed01cc43d -->
+<!-- i18n-source-hash: sha256:049782f89276d66dfd05db327d1916aab570c1da91584068ef8ef25da8a0511f -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
