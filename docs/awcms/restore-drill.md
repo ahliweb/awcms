@@ -209,7 +209,10 @@ backup, encryption or role set-up). The drill never targets production itself.
    `--disable-triggers`, or an `INSERT ... SELECT` import of principals into
    another instance, rotates every handle and silently disables every
    registered passkey (the credentials stay, but no assertion maps back to its
-   principal). Check afterwards that the handles equal the source's.
+   principal). Check afterwards that the handles equal the source's. A data-only
+   restore of a dump older than `sql/1170` is refused for
+   `awcms_idempotency_keys` where it holds a subject export answer with rows, on
+   purpose (#2417): leave those rows out.
 4. **Migrate forward:** `bun run db:migrate` against the restored database to
    prove the current release applies on the restored data
    ([`production-preflight-runbook.md`](production-preflight-runbook.md)).

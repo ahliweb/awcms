@@ -6667,7 +6667,7 @@ paths:
         - Blog Content
       operationId: blogCreateTemplate
       summary: Create a presentation template
-      description: "Gated by blog_content.templates.configure. layoutJson is a whitelisted shape: { columns: 1|2|3, sidebarPosition: left|right|none }."
+      description: "Gated by blog_content.templates.configure. layoutJson is a whitelisted shape: { columns: 1|2|3, sidebarPosition: left|right|none }. A field with a wrong value is refused with 400 and named in the answer."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
       requestBody:
@@ -6688,6 +6688,7 @@ paths:
                   type: object
                 isActive:
                   type: boolean
+                  default: true
       responses:
         "200":
           description: Template created.
@@ -7159,10 +7160,16 @@ paths:
                   type: string
                 bodyText:
                   type: string
+                  default: ""
+                  description: A value that is not a string is refused with 400 and named.
                 isActive:
                   type: boolean
+                  default: true
+                  description: A value that is not a boolean is refused with 400 and named.
                 sortOrder:
                   type: integer
+                  default: 0
+                  description: A value that is not an integer is refused with 400 and named.
       responses:
         "200":
           description: Widget created.
@@ -11720,7 +11727,7 @@ paths:
       tags:
         - Channel Accounts
       summary: Record your own acknowledgement of an unofficial provider's current risk text.
-      description: "The CALLER acknowledges for themselves: the body names the provider and the text version shown, and has no field to name another person (`400` for any other field). A stale version is `409 RISK_TEXT_VERSION_STALE`; while the business owner has not approved the text it is `409 RISK_TEXT_NOT_APPROVED`. The record keeps the provider, the person, the time, the version and the SHA-256 of the exact words. A second acknowledgement of the same version by the same person answers the existing record with `200`. A signed-in person only (a machine credential is `403 INTERACTIVE_SESSION_REQUIRED`). A person who has an MFA factor must also present a fresh step-up (`403 STEP_UP_REQUIRED` otherwise; conditional, ADR-0141 section 4). Audited at `warning`. `Idempotency-Key` required. Requires `channel_accounts.risk_acknowledgements.create`."
+      description: "The CALLER acknowledges for themselves: the body names the provider and the text version shown, and has no field to name another person (`400` for any other field). A stale version is `409 RISK_TEXT_VERSION_STALE`; while the business owner has not approved the text it is `409 RISK_TEXT_NOT_APPROVED`. Unless the deployment sets `WHATSAPP_STARSENDER_ENABLED=true` it is `503 PROVIDER_ADAPTER_DISABLED` and nothing is recorded. The record keeps the provider, the person, the time, the version and the SHA-256 of the exact words. A second acknowledgement of the same version by the same person answers the existing record with `200`. A signed-in person only (a machine credential is `403 INTERACTIVE_SESSION_REQUIRED`). A person who has an MFA factor must also present a fresh step-up (`403 STEP_UP_REQUIRED` otherwise; conditional, ADR-0141 section 4). Audited at `warning`. `Idempotency-Key` required. Requires `channel_accounts.risk_acknowledgements.create`."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -11787,7 +11794,7 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
         "503":
-          description: "`CHANNEL_ACCOUNTS_DISABLED`."
+          description: "`CHANNEL_ACCOUNTS_DISABLED` or `PROVIDER_ADAPTER_DISABLED`."
           content:
             application/json:
               schema:
@@ -17838,7 +17845,7 @@ paths:
       tags:
         - Data Lifecycle
       summary: Export everything this tenant holds about a data subject
-      description: "ADR-0094. Gated by data_lifecycle.subject_request.export — its OWN permission, because export and erasure are not one authority. A table inside the payroll data boundary (today the commission accruals, a person's earnings) additionally needs its own read permission (hr_commission.accruals.read); without it the table is WITHHELD and named under `withheld`, and a read that does happen is recorded as a sensitive read. The stored Idempotency-Key record keeps no payroll rows, only their ids: a replay re-checks the permission, re-reads those rows and records the read again, so a replay may differ from the first answer by having payroll tables withheld. Audited as a DISCLOSURE (action subject_data.disclosed, severity critical) rather than as a read, and a durable row lands in awcms_subject_requests in the same transaction. Requires Idempotency-Key and a stated reason. The response carries `unanswered`: the tables this report deliberately does not reach (global, or matchable by no column) with the reason each owning module wrote — a subject-access report that is incomplete and does not say so is worse than none, because it is signed. Answered PER TENANT (ADR-0094 Decision 1): there is no cross-tenant export. A row that names the subject ONLY as an actor (the invitation they sent, the registration they reviewed, the supplier profile they created) is somebody else's and comes back as metadata in `actorStampedRows` (its id, the matched stamp, its timestamps and the descriptor's allow-listed kind columns), never whole in `rows` (Issue #1845, module contract 4.23.0)."
+      description: "ADR-0094. Gated by data_lifecycle.subject_request.export — its OWN permission, because export and erasure are not one authority. A table inside the payroll data boundary (today the commission accruals, a person's earnings) additionally needs its own read permission (hr_commission.accruals.read); without it the table is WITHHELD and named under `withheld`, and a read that does happen is recorded as a sensitive read. The stored Idempotency-Key record keeps no row of any table, only record ids (Issue #2417): a replay reads those rows again, so it answers with their CURRENT values. A value erased or changed since the first answer is not repeated, a deleted row is absent, and a table whose rows carry no id is not read again: it is named under `withheld` and a new request reads it. A replay is itself recorded as subject_data.disclosed on the same request, marked replay. Of two concurrent first requests with one Idempotency-Key, one is answered and the other gets 409 IDEMPOTENCY_CONFLICT; its retry is a replay. A replay also re-checks the second permission of a payroll table and records that read again, so it may have payroll tables withheld. Audited as a DISCLOSURE (action subject_data.disclosed, severity critical) rather than as a read, and a durable row lands in awcms_subject_requests in the same transaction. Requires Idempotency-Key and a stated reason. The response carries `unanswered`: the tables this report deliberately does not reach (global, or matchable by no column) with the reason each owning module wrote — a subject-access report that is incomplete and does not say so is worse than none, because it is signed. Answered PER TENANT (ADR-0094 Decision 1): there is no cross-tenant export. A row that names the subject ONLY as an actor (the invitation they sent, the registration they reviewed, the supplier profile they created) is somebody else's and comes back as metadata in `actorStampedRows` (its id, the matched stamp, its timestamps and the descriptor's allow-listed kind columns), never whole in `rows` (Issue #1845, module contract 4.23.0)."
       operationId: dataLifecycleSubjectExport
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -17851,7 +17858,7 @@ paths:
               $ref: "#/components/schemas/DataLifecycleSubjectRequestInput"
       responses:
         "200":
-          description: The subject's data, or replay of a prior identical request. On a replay the payroll-boundary tables are re-read under a fresh permission check and may come back under `withheld` instead.
+          description: The subject's data, or replay of a prior identical request. On a replay the rows are read again (their current values, see the operation), and the payroll-boundary tables are read under a fresh permission check and may come back under `withheld` instead.
           content:
             application/json:
               schema:
@@ -17902,7 +17909,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
+          description: IDEMPOTENCY_CONFLICT. The Idempotency-Key was reused with a different request, or a concurrent first request with the same key finished first; in the second case retry, and the retry is a replay.
           content:
             application/json:
               schema:
@@ -26922,7 +26929,7 @@ paths:
       tags:
         - News Portal Ad Placements
       summary: Create an ad placement (R2-only image, verified media object required)
-      description: Gated by news_portal.ad_placements.configure. `mediaObjectId` must reference a verified (`verified`/`attached`) R2 media object for this tenant.
+      description: Gated by news_portal.ad_placements.configure. `mediaObjectId` must reference a verified (`verified`/`attached`) R2 media object for this tenant. A field with a wrong value is refused with 400 and named in the answer.
       operationId: newsPortalAdPlacementsCreate
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -27158,7 +27165,7 @@ paths:
       tags:
         - News Portal Homepage Sections
       summary: Create a homepage section
-      description: Gated by news_portal.homepage_sections.configure. `config` is validated per `sectionType`; every referenced post/category/media object must already exist for this tenant (and gallery_block media must be a verified R2 media object).
+      description: Gated by news_portal.homepage_sections.configure. `config` is validated per `sectionType`; every referenced post/category/media object must already exist for this tenant (and gallery_block media must be a verified R2 media object). A field with a wrong value is refused with 400 and named in the answer.
       operationId: newsPortalHomepageSectionsCreate
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -39646,13 +39653,102 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /api/v1/tenants/{id}/end-service:
+    post:
+      operationId: endTenantService
+      tags:
+        - Tenant Admin
+      summary: End a tenant's service and record the date (PLATFORM-scoped).
+      description: "Issue #1698, ADR-0201 section 3. Gated by tenant_admin.tenant_lifecycle.retire (scope: platform). The tenant becomes inactive, so it is refused from its next request like a suspended one, and service_ended_at is set on the database clock: the retention period of the tenant's own row counts from it. Only this action sets the date (a suspension does not) and only restore removes it. Asking again keeps the first date and returns changed=false. Nothing is deleted or anonymized. Requires Idempotency-Key. The platform tenant returns 409."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - reason
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+                  description: Recorded in the tenant's status-transition log and audit trail.
+      responses:
+        "200":
+          description: The tenant's service has ended.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - tenantId
+                      - status
+                      - serviceEndedAt
+                      - changed
+                    properties:
+                      tenantId:
+                        type: string
+                        format: uuid
+                      status:
+                        type: string
+                        enum:
+                          - inactive
+                      serviceEndedAt:
+                        type: string
+                        format: date-time
+                      changed:
+                        type: boolean
+              example:
+                success: true
+                data:
+                  tenantId: 00000000-0000-4000-8000-000000000001
+                  status: inactive
+                  serviceEndedAt: 2026-12-31T00:00:00.000Z
+                  changed: true
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: PLATFORM_TENANT_PROTECTED, or IDEMPOTENCY_CONFLICT.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/tenants/{id}/restore:
     post:
       operationId: restoreTenant
       tags:
         - Tenant Admin
       summary: Lift a tenant suspension and resume service (PLATFORM-scoped).
-      description: "ADR-0073. Gated by tenant_admin.tenant_lifecycle.restore — a SEPARATE permission from disable, on purpose: during an incident you want someone who can bring a customer back without being able to cut one off, the same split machine_credentials already draws between create and revoke. Restoring an already-active tenant returns 200 with changed=false."
+      description: "ADR-0073. Gated by tenant_admin.tenant_lifecycle.restore — a SEPARATE permission from disable, on purpose: during an incident you want someone who can bring a customer back without being able to cut one off, the same split machine_credentials already draws between create and revoke. Restoring an already-active tenant returns 200 with changed=false. A tenant whose service has ended (Issue #1698) also needs tenant_admin.tenant_lifecycle.retire, because restoring it removes the end date: without it the answer is 403 SERVICE_END_AUTHORITY_REQUIRED. Every change is audited in the target tenant and in the platform tenant."
       parameters:
         - name: id
           in: path
@@ -39691,7 +39787,11 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: The caller lacks tenant_admin.tenant_lifecycle.restore, or the tenant's service has ended and the caller lacks retire (SERVICE_END_AUTHORITY_REQUIRED).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
@@ -39746,7 +39846,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The PLATFORM tenant cannot be suspended (PLATFORM_TENANT_PROTECTED) — it would be refused every action, including the one that lifts the suspension.
+          description: The PLATFORM tenant cannot be suspended (PLATFORM_TENANT_PROTECTED) — it would be refused every action, including the one that lifts the suspension. Or the tenant's service has ended (TENANT_SERVICE_ENDED).
           content:
             application/json:
               schema:
@@ -44054,6 +44154,7 @@ components:
       properties:
         blocks:
           type: array
+          description: On a write, a value that is not an array of objects is refused with 400 and named. So is a block type that is not a string, and in a gallery an items value that is not an array of objects or a mediaType or url that is not a string.
           items:
             $ref: "#/components/schemas/BlogContentBlock"
     BlogDeleteReceipt:
@@ -44327,6 +44428,7 @@ components:
           description: Required for `url`. An absolute http(s) URL, validated at write time by the same check `canonicalUrl` uses.
         sortOrder:
           type: integer
+          description: On a write that leaves it out, the position in the list. A value that is not an integer is refused with 400 and named.
     BlogPage:
       type: object
       required:
@@ -51228,6 +51330,7 @@ components:
           type: integer
         isEnabled:
           type: boolean
+          default: true
         startsAt:
           type: string
           format: date-time

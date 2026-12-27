@@ -267,6 +267,21 @@ suite("a request for a file somebody sent (#2359)", () => {
       } as unknown as NodeJS.ProcessEnv);
     });
 
+    test("a tenant that has switched WhatsApp off", async () => {
+      await getAdminSql()`
+        INSERT INTO awcms_modules (module_key, module_name)
+        VALUES ('whatsapp_delivery', 'WhatsApp')
+        ON CONFLICT DO NOTHING
+      `;
+      await getAdminSql()`
+        INSERT INTO awcms_tenant_modules (tenant_id, module_key, enabled)
+        VALUES (${TENANT_A}, 'whatsapp_delivery', false)
+      `;
+      await refusedWith("DISABLED");
+      await getAdminSql()`UPDATE awcms_tenant_modules SET enabled = true`;
+      expect(await request()).toMatchObject({ status: "requested" });
+    });
+
     test("a receiver nobody declared, and a request without the key ring", async () => {
       await refusedWith("RECEIVER_UNKNOWN", { receiver: "it_media.other" });
       await refusedWith("MISCONFIGURED", {}, {

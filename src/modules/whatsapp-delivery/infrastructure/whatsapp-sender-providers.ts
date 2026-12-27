@@ -40,6 +40,11 @@ import type {
 const PHONE_NUMBER_ID = /^\d{5,25}$/;
 const API_VERSION = /^v\d+\.\d+$/;
 
+/** Whether a sender's `external_id` can be Meta's id of a phone number. It goes into an address. */
+export function isMetaPhoneNumberId(externalId: string): boolean {
+  return PHONE_NUMBER_ID.test(externalId);
+}
+
 /** The Graph API version in force, or `null` when the operator's value is malformed. */
 export function resolveWhatsappMetaApiVersion(
   env: NodeJS.ProcessEnv
@@ -89,7 +94,7 @@ export function buildWhatsappSenderProvider(
         WHATSAPP_META_DEFAULT_API_VERSION;
 
       if (
-        !PHONE_NUMBER_ID.test(input.sender.externalId) ||
+        !isMetaPhoneNumberId(input.sender.externalId) ||
         !API_VERSION.test(apiVersion) ||
         input.credential.trim() === ""
       ) {

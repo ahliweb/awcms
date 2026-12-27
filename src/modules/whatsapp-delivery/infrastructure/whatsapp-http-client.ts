@@ -50,6 +50,22 @@ export type WhatsappMediaHttpClient = (
   }
 ) => Promise<WhatsappHttpResult>;
 
+/**
+ * Files people sent (Issue #2359): bytes come back, up to a limit the caller
+ * sets, and never through a redirect. `reason` is the guard's own word.
+ */
+export type WhatsappDownloadClient = (
+  url: string,
+  request: {
+    headers: Record<string, string>;
+    timeoutMs: number;
+    maxBytes: number;
+  }
+) => Promise<
+  | { ok: true; status: number; bytes: Uint8Array }
+  | { ok: false; reason: string }
+>;
+
 const MAX_RESPONSE_BYTES = 64 * 1024;
 
 /** A non-2xx is a RESPONSE (adapters map it); only a guard denial or network error is `ok: false`. */
@@ -96,6 +112,26 @@ export const defaultWhatsappMediaHttpClient: WhatsappMediaHttpClient = async (
         body: await result.response.text()
       }
     : { ok: false, reason: `outbound request refused: ${result.reason}` };
+};
+
+export const defaultWhatsappDownloadClient: WhatsappDownloadClient = async (
+  url,
+  { headers, timeoutMs, maxBytes }
+) => {
+  const result = await ssrfSafeFetch(url, {
+    headers,
+    timeoutMs,
+    maxResponseBytes: maxBytes,
+    maxRedirects: 0
+  });
+
+  return result.ok
+    ? {
+        ok: true,
+        status: result.response.status,
+        bytes: new Uint8Array(await result.response.arrayBuffer())
+      }
+    : { ok: false, reason: result.reason };
 };
 
 /** Why the guard refused or could not start the request: it never left this host. */

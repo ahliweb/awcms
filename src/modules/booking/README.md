@@ -66,7 +66,11 @@ occurrence), created and handed to the one WhatsApp queue through the
 on the reservation path changes; booking holds no contact, credential, queue or
 provider call. The customer is resolved to a recipient by a
 `BookingReminderRecipientPort` the deployment registers
-(`registerBookingReminderRecipients`); with none, the job is inert. See
+(`registerBookingReminderRecipients`); with none, the job is inert. The job runs
+as `awcms_worker`, which may not read `awcms_profile_identifiers` (needed when
+the port answers a profile instead of a phone number) or `awcms_offices` (needed
+for a marketing template with a sender bound to an office): a deployment that
+uses either grants it in a migration of its own. See
 [`booking.md` §7.5](../../../docs/awcms/booking.md).
 
 Admin screens (Issue #942, no migration, no API change; the module is `active`):

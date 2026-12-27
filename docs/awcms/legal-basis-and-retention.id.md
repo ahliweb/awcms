@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:46a75b3de92c2dd40dc2b2f591c88f4a09fe9956d6430cf03914266ed141724b -->
+<!-- i18n-source-hash: sha256:e1f8a6d4f978b0d3096d2443deb070c557e105ac7f137db08666955ed01cc43d -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -203,7 +203,9 @@ pemusnahan.
   (Inferensi).
 - **Jawaban:** baris disimpan sampai 10 tahun setelah akhir tahun buku saat layanan
   berakhir. Lalu nama hukum dan nama tenant diganti label netral; id dan kode tetap.
-- **Status:** diputuskan pemilik. Belum dibangun (#1698).
+- **Status:** diputuskan pemilik. Akhir layanan dicatat oleh aksi platform yang
+  eksplisit ([runbook](tenant-end-of-service-runbook.id.md)); penggantian nama
+  belum dibangun (#1698).
 
 #### RET-1. Catatan gerbang, insiden, dan kegagalan pelindungan data
 
@@ -755,9 +757,9 @@ Ini kontrak penyedia. Undang-undang tidak menjawabnya.
   sendiri; tidak ada yang disertakan; konektor mati secara bawaan. Diputuskan pemilik.
 - **LI-3:** data LinkedIn bukan catatan pembukuan, jadi masa pendek di kontraknya dapat
   diikuti (Inferensi).
-- **SS-1, teks StarSender:** satu baris ditambahkan tentang data pribadi yang lewat ke
-  gateway. Diputuskan pemilik, belum dibangun (#1142). **Persetujuan teks akhirnya
-  butuh pemilik.**
+- **SS-1, teks StarSender:** dua baris ditambahkan: data pribadi yang lewat ke gateway, dan pernyataan
+  ada dasar hukum, penerima sudah diberi tahu, dan gateway itu disetujui sebagai prosesor. Sudah dibangun: pemilik menyetujui teks dengan baris-baris itu pada 27 Desember 2026 (#1142,
+  ADR-0158).
 - **OM-2 dan LI-4:** menerima ketentuan tiap penyedia, jawaban Google tentang pemakaian
   oleh beberapa tenant, dan pengajuan LinkedIn **butuh orang**. Sampai saat itu bacaan
   ketat berlaku: hapus dalam 24 jam, cache paling lama 30 hari, tanpa balasan ulasan

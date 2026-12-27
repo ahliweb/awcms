@@ -189,3 +189,17 @@ Nothing else in this decision changes: the key still travels raw, the charset is
 still checked on both sides, and the shape of the expression is still pinned by
 `tests/edge-cache.test.ts`, because a failed row is found after a deployment and
 a test before one.
+
+## Addendum 2026-12-27 — the publish job queues a purge itself (Issue #2435)
+
+`sql/068` gave the worker role no INSERT on the queue, with the reason that
+enqueueing is the application's job, in the content transaction. That is not
+true for a scheduled article: `blog:publish:scheduled` runs as the worker role
+and its transaction is the content transaction. With the cache on and a separate
+worker login the insert was refused, so nothing was published or withdrawn on
+schedule.
+
+`sql/1202` gives the worker role INSERT on `tenant_id`, `surrogate_key` and
+`reason` only. A request still starts as `pending`, and row-level security
+refuses another tenant. The decision of this ADR does not change: the purge is
+queued in the transaction that changes the content.

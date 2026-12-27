@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](18_configuration_env_reference.md)
 
-<!-- i18n-source-hash: sha256:b0ab863e468d405b349c05e2665166207bc1b5722bff13d8b070495b836c1637 -->
+<!-- i18n-source-hash: sha256:f67bff899745a9038930cae2009711860a9ed3d0c6a450fc50b07ab54d760fcb -->
 
 # Bagian 18 — Configuration dan Environment Reference
 
@@ -572,7 +572,7 @@ Variabel `WHATSAPP_*` lainnya ada di `.env.example` dan README modul.
 | Var                                   | Wajib | Default | Sensitif | Fungsi                                                                                                                                                                                                                                    |
 | ------------------------------------- | ----- | ------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `WHATSAPP_USER_ID_RECIPIENTS_ENABLED` | –     | `false` | –        | Tepat `true` membolehkan modul mengirim ke orang yang disebut Meta hanya dengan business-scoped user id. Dibaca saat pesan diantrekan. Nyalakan setelah `sql/1065` dijalankan dan aplikasi web DAN job menjalankan versi yang mengenalnya |
-| `WHATSAPP_MEDIA_FETCH_ENABLED`        | –     | `false` | –        | Tepat `true` membolehkan modul meminta berkas yang dikirim orang. Dibaca proses web dan job. Biarkan mati sampai versi ini punya job yang mengambil berkas                                                                                |
+| `WHATSAPP_MEDIA_FETCH_ENABLED`        | –     | `false` | –        | Tepat `true` membolehkan modul meminta berkas yang dikirim orang. Dibaca proses web dan job. Nyalakan setelah `whatsapp:media:fetch` dijadwalkan dan `lookaside.fbsbx.com` bisa dijangkau                                                 |
 
 ### ERP & integrasi bisnis — placeholder
 

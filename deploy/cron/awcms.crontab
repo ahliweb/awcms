@@ -160,6 +160,10 @@ AWCMS_LOG=/var/log/awcms
 # Every few minutes
 # ===========================================================================
 
+# whatsapp_delivery — descriptor: "Every 2 minutes". No-op unless WHATSAPP_ENABLED
+# and WHATSAPP_MEDIA_FETCH_ENABLED are both true.
+*/2 * * * * flock -n /var/lock/awcms-whatsapp-media-fetch.lock $AWCMS_RUN whatsapp:media:fetch >> $AWCMS_LOG/whatsapp-media-fetch.log 2>&1
+
 # reporting — descriptor: "Every 2 minutes".
 */2 * * * * $AWCMS_RUN reporting:projections:refresh >> $AWCMS_LOG/reporting-projections-refresh.log 2>&1
 
