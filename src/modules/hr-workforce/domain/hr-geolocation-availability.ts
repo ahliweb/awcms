@@ -16,13 +16,16 @@ export function isGeolocationErasureLinked(): boolean {
 }
 
 /**
- * For tests of the behavior behind the flag. Returns the function that restores
- * the flag to `false`. A test refuses any caller under `src/` or `scripts/`.
+ * For tests of either state. Returns the function that puts the value back. A
+ * test refuses any caller under `src/` or `scripts/`.
  */
-export function linkGeolocationErasureForTesting(): () => void {
-  erasureLinked = true;
+export function setGeolocationErasureLinkedForTesting(
+  linked: boolean
+): () => void {
+  const previous = erasureLinked;
+  erasureLinked = linked;
 
   return () => {
-    erasureLinked = false;
+    erasureLinked = previous;
   };
 }
