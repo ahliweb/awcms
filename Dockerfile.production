@@ -11,15 +11,15 @@
 # against a privileged connection before this container's first start
 # (docs/awcms/deployment-profiles.md §Model dua-peran basis data).
 
-FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS base
+FROM oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8 AS base
 
 # The perl-base CVE workaround (#833) below is KEPT. Re-checked against the
-# 1.4.5 image (2026-11-29): `dpkg -s perl-base` inside oven/bun:1.4.5 reports
+# 1.5.0 image (2026-12-28): `dpkg -s perl-base` inside oven/bun:1.5.0 reports
 # 5.40.1-6+deb13u1 — i.e. the base image ALREADY carries the Debian fix, so
-# the three CVEs below are not present in it (oven/bun:1.4.5 index digest
-# sha256:3aa040e5445e..., the one pinned below, published 2026-11-19;
+# the three CVEs below are not present in it (oven/bun:1.5.0 index digest
+# sha256:01967713f116..., the one pinned below;
 # `bun --version` in the image
-# prints 1.4.5). The same check on 1.4.4 (2026-10-24, #1172) gave the same
+# prints 1.5.0). The same check on 1.4.4 (2026-10-24, #1172) and 1.4.5 (2026-11-29) gave the same
 # perl-base version. The step is
 # `apt-get upgrade`: a no-op when the base is already patched, and it closes
 # any future fixable Debian CVE on the next rebuild without waiting for
@@ -142,7 +142,7 @@ USER bun
 # DISTROLESS (Issue #1785, owner decision of 2026-12-07). The application image
 # starts from `oven/bun:<pin>-distroless`, pinned by the INDEX digest (the digest
 # of the multi-arch manifest list, what `docker buildx imagetools inspect
-# oven/bun:1.4.5-distroless` prints as `Digest:` and what Docker Hub reports for
+# oven/bun:1.5.0-distroless` prints as `Digest:` and what Docker Hub reports for
 # the tag; the tag stays in the reference so `deps:freshness` can still compare it
 # with the newest one). The figures in the proposal (#1785), measured downstream
 # on this stage with OSV-Scanner v2.7.1 and NOT re-measured in this repo:
@@ -181,7 +181,7 @@ USER bun
 # tag and the digest below together, and rehearse the deploy
 # (docs/awcms/deploy-coolify.md §"Deploy rehearsal"). A tag edited alone is
 # caught by `tests/runtime-image-distroless.test.ts` against `packageManager`.
-FROM oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c2337a9d25d530f798e80726a AS runtime
+FROM oven/bun:1.5.0-distroless@sha256:68cb4fac8a13b70a8f4921ef471fef7978959debf5b7381210665a873b354df2 AS runtime
 ENV APP_ENV=production
 ENV HOST=0.0.0.0
 ENV PORT=4321
