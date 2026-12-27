@@ -1,7 +1,8 @@
 /**
- * The two notices about an automatic erasure (Issue #2405): what the text says, that a
+ * The notices about an automatic erasure (Issue #2405): what the text says, that a
  * tenant cannot change it, the switch, and the inventory in the documentation. What the
- * database does is in `tests/integration/profile-erasure-notices.integration.test.ts`.
+ * database does is in `tests/integration/profile-erasure-notices.integration.test.ts`
+ * and `tests/integration/account-erasure-notices.integration.test.ts`.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -9,6 +10,8 @@ import { readFileSync } from "node:fs";
 import { listModules } from "../src/modules";
 import { resolveDataLifecycleConfig } from "../src/modules/data-lifecycle/domain/data-lifecycle-config";
 import {
+  ACCOUNT_ERASURE_NOTICE_AFTER_CATEGORY,
+  ACCOUNT_ERASURE_NOTICE_BEFORE_CATEGORY,
   ERASURE_NOTICE_AFTER_CATEGORY,
   ERASURE_NOTICE_BEFORE_CATEGORY,
   ERASURE_NOTICE_CATEGORIES,
@@ -85,6 +88,54 @@ describe("the text of the erasure notices", () => {
         "Pada 3 March 2027 (UTC)",
         "Kontak: Example Org, privacy@example.test"
       ]
+    ],
+    [
+      ACCOUNT_ERASURE_NOTICE_BEFORE_CATEGORY,
+      "en",
+      [
+        "Sample Person",
+        "then erase it",
+        "your sign-in name and your name, your contact details and identification numbers, your sign-in sessions, and your linked sign-in accounts",
+        "your account is inactive and the 90 days end",
+        "not before 3 March 2027 (UTC), and only after a person at Example Org confirms it",
+        "Contact: Example Org, privacy@example.test"
+      ]
+    ],
+    [
+      ACCOUNT_ERASURE_NOTICE_BEFORE_CATEGORY,
+      "id",
+      [
+        "Sample Person",
+        "menghapusnya secara permanen",
+        "nama masuk (login) dan nama Anda, data kontak dan nomor identitas Anda, sesi masuk Anda, serta akun masuk lain yang Anda tautkan",
+        "akun Anda tidak aktif dan masa 90 hari itu berakhir",
+        "tidak sebelum 3 March 2027 (UTC), dan hanya setelah seseorang di Example Org menyetujuinya",
+        "Kontak: Example Org, privacy@example.test"
+      ]
+    ],
+    [
+      ACCOUNT_ERASURE_NOTICE_AFTER_CATEGORY,
+      "en",
+      [
+        "1a2b3c4d",
+        "erased the personal data of your inactive account",
+        "the sign-in name and the name, the contact details and identification numbers, the sign-in sessions, and the linked sign-in accounts",
+        "the 90 days for which we keep the data ended",
+        "On 3 March 2027 (UTC)",
+        "Contact: Example Org, privacy@example.test"
+      ]
+    ],
+    [
+      ACCOUNT_ERASURE_NOTICE_AFTER_CATEGORY,
+      "id",
+      [
+        "1a2b3c4d",
+        "menghapus data pribadi di akun Anda yang tidak aktif",
+        "nama masuk (login) dan nama, data kontak dan nomor identitas, sesi masuk, serta akun masuk lain yang ditautkan",
+        "masa simpan 90 hari datanya berakhir",
+        "Pada 3 March 2027 (UTC)",
+        "Kontak: Example Org, privacy@example.test"
+      ]
     ]
   ])("%s in %s holds the six items", (category, locale, items) => {
     const { textBody, subject } = render(category, locale);
@@ -97,15 +148,20 @@ describe("the text of the erasure notices", () => {
   });
 
   test("the notice after does not name the person, even when a name is passed", () => {
-    for (const locale of ["en", "id"]) {
-      expect(
-        render(ERASURE_NOTICE_AFTER_CATEGORY, locale).textBody
-      ).not.toContain("Sample Person");
+    for (const category of [
+      ERASURE_NOTICE_AFTER_CATEGORY,
+      ACCOUNT_ERASURE_NOTICE_AFTER_CATEGORY
+    ]) {
+      for (const locale of ["en", "id"]) {
+        expect(render(category, locale).textBody).not.toContain(
+          "Sample Person"
+        );
+      }
     }
   });
 
   test("a tenant cannot write a template for it, and it is security mail", () => {
-    expect(ERASURE_NOTICE_CATEGORIES).toHaveLength(2);
+    expect(ERASURE_NOTICE_CATEGORIES).toHaveLength(4);
 
     for (const category of ERASURE_NOTICE_CATEGORIES) {
       expect(isKnownEmailTemplateCategory(category)).toBe(false);
