@@ -496,7 +496,7 @@ describe("artifact (deploy-time half)", () => {
 
     expect(
       sha256Hex(new TextEncoder().encode(DPIA)),
-      `${PAYROLL_DPIA_DOCUMENT} changed. Decide: an editorial change only updates this hash. A change of risk, purposes, data, recipients or measures also raises PAYROLL_DPIA_VERSION and PAYROLL_DPIA_VERSION_DATE (and the document's Version row), and every adopted deployment must adopt again.`
+      `${PAYROLL_DPIA_DOCUMENT} changed. Decide: an editorial change only updates this hash. A change of risk, purposes, data, recipients or measures also raises PAYROLL_DPIA_VERSION and PAYROLL_DPIA_VERSION_DATE (and the document's Version row), and every adopted deployment must adopt again. A planned measure that became built, with no score changed and nothing weakened, does not raise it. Write the decision in the pull request; an agent does not decide a rise alone.`
     ).toBe(pinned);
   });
 

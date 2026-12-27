@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:a305f31eb4f8baefce4539a6776b067ae617b0f47a097dc34b8fd2f5c3d7dcd2 -->
+<!-- i18n-source-hash: sha256:1a2d402bde27ca18748e92876a639ea076af4a68d3bf891ebfbc4c2274c15810 -->
 
 # Adendum DPIA penggajian yang disetujui (per deployment)
 
@@ -50,7 +50,7 @@ nasihat hukum
 
 Gerbang hanya menerima adopsi versi DPIA yang berlaku (`PAYROLL_DPIA_VERSION`, harus
 persis sama). Hanya perubahan yang mengubah risiko, tujuan, data, penerima, atau
-tindakan pengendalian yang menaikkan versi itu; perubahan redaksional tidak. Sebuah
+tindakan pengendalian yang menaikkan versi itu; perubahan redaksional tidak. Tindakan yang tadinya direncanakan lalu selesai dibangun juga tidak, selama tidak ada skor yang berubah dan tidak ada tindakan lain yang melemah. Keputusannya ditulis di pull request. Sebuah
 uji mengunci digest teks DPIA, sehingga setiap suntingan diputuskan termasuk yang mana.
 
 Kenaikan versi menutup penggajian pada deployment yang sedang berjalan saat upgrade

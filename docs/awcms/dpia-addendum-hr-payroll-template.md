@@ -59,13 +59,13 @@ does not want that keeps the copy in its own private fork.
 
 <!-- addendum-section: o5-outcome -->
 
-| Item                                       | Entry                                                                                                        |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| Deployment name and environment            | [[deployment name, production or other]]                                                                     |
-| Operator (legal entity)                    | [[legal name, address]]                                                                                      |
-| Tenant(s) that will use payroll            | [[tenant codes and the legal entity each represents]]                                                        |
-| Owner decision O5 outcome, this deployment | [[A (the default) or B: delete the assumption that does not apply]]                                          |
-| Document A adopted by the controller       | The controller adopts document A, version [[2.0 or later]], on [[YYYY-MM-DD]], as part of its own assessment |
+| Item                                       | Entry                                                                                                                             |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| Deployment name and environment            | [[deployment name, production or other]]                                                                                          |
+| Operator (legal entity)                    | [[legal name, address]]                                                                                                           |
+| Tenant(s) that will use payroll            | [[tenant codes and the legal entity each represents]]                                                                             |
+| Owner decision O5 outcome, this deployment | [[A (the default) or B: delete the assumption that does not apply]]                                                               |
+| Document A adopted by the controller       | The controller adopts document A, version [[the current version of document A]], on [[YYYY-MM-DD]], as part of its own assessment |
 
 **Assumption A (default): the tenant is controller, the operator is processor.** Each
 tenant decides why and how its employees' pay data is processed; the operator

@@ -31,7 +31,9 @@
  * this build ships with. A new version of the DPIA closes the gate until the
  * controller adopts it: an upgrade that raises it turns payroll off in a running
  * deployment. So only a change that alters risk, purposes, data, recipients or
- * measures raises the version; an editorial change does not. A test pins the
+ * measures raises the version; an editorial change does not. A planned measure
+ * that becomes built does not either, when no score changes and no other measure
+ * gets weaker. A test pins the
  * digest of the document, so every edit is decided one way or the other.
  *
  * Two layers, because the process that serves requests has no `docs/`

@@ -46,7 +46,7 @@ This repository gives the project's reading of the law, not legal advice
 
 The gate accepts an adoption of the current version of the DPIA only
 (`PAYROLL_DPIA_VERSION`, exact match). Only a change that alters risk, purposes,
-data, recipients or measures raises that version; an editorial change does not. A
+data, recipients or measures raises that version; an editorial change does not. A planned measure that becomes built does not either, when no score changes and no other measure gets weaker. The decision is written in the pull request. A
 test pins the digest of the DPIA text, so each edit is decided one way or the other.
 
 A version rise closes a running deployment's payroll at the upgrade that brings it,

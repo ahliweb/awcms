@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](dpia-addendum-hr-payroll-template.md)
 
-<!-- i18n-source-hash: sha256:ca97320936b6079b12b83ca14a82cb203957f8410785e4efafbfdd265d572230 -->
+<!-- i18n-source-hash: sha256:e5caa55f3055ec48662a2612fa142e9f0c9829044a25b44407b21853e5654832 -->
 
 # Templat adendum DPIA — penggajian HR, satu per deployment (dokumen B)
 
@@ -63,13 +63,13 @@ yang tidak menghendakinya menyimpan salinannya di fork privatnya sendiri.
 
 <!-- addendum-section: o5-outcome -->
 
-| Butir                                      | Isian                                                                                                                         |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| Nama deployment dan lingkungan             | [[nama deployment, produksi atau lainnya]]                                                                                    |
-| Operator (badan hukum)                     | [[nama hukum, alamat]]                                                                                                        |
-| Tenant yang akan memakai penggajian        | [[kode tenant dan badan hukum yang diwakili tiap tenant]]                                                                     |
-| Hasil keputusan pemilik O5, deployment ini | [[A (bawaan) atau B: hapus asumsi yang tidak berlaku]]                                                                        |
-| Dokumen A diadopsi pengendali              | Pengendali mengadopsi dokumen A, versi [[2.0 atau lebih baru]], pada [[YYYY-MM-DD]], sebagai bagian dari penilaiannya sendiri |
+| Butir                                      | Isian                                                                                                                                  |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Nama deployment dan lingkungan             | [[nama deployment, produksi atau lainnya]]                                                                                             |
+| Operator (badan hukum)                     | [[nama hukum, alamat]]                                                                                                                 |
+| Tenant yang akan memakai penggajian        | [[kode tenant dan badan hukum yang diwakili tiap tenant]]                                                                              |
+| Hasil keputusan pemilik O5, deployment ini | [[A (bawaan) atau B: hapus asumsi yang tidak berlaku]]                                                                                 |
+| Dokumen A diadopsi pengendali              | Pengendali mengadopsi dokumen A, versi [[versi dokumen A yang berlaku]], pada [[YYYY-MM-DD]], sebagai bagian dari penilaiannya sendiri |
 
 **Asumsi A (bawaan): tenant adalah pengendali, operator adalah prosesor.** Tiap tenant
 menentukan mengapa dan bagaimana data gaji karyawannya diproses; operator
