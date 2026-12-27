@@ -1376,7 +1376,7 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
       });
     });
 
-    test("a TikTok Business account can be given a conversation capability with contract evidence, a creator account cannot (#2334)", async () => {
+    test("a TikTok account is given no conversation capability while no scope list was reviewed (#2334, #2358)", async () => {
       if (!handlerReady) return;
 
       const [connection] = (await admin()`
@@ -1409,7 +1409,11 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
       expect((await put(business, "scope_list_hash")).body.error?.code).toBe(
         "PROVIDER_RESTRICTED"
       );
-      expect((await put(business, "contract_reference")).status).toBe(200);
+      // The matrix admits this cell with contract evidence. The connection does
+      // not carry it: it was authorized for publishing.
+      expect((await put(business, "contract_reference")).body.error?.code).toBe(
+        "SCOPE_NOT_GRANTED"
+      );
       expect((await put(creator, "contract_reference")).body.error?.code).toBe(
         "CAPABILITY_NOT_GRANTABLE"
       );
@@ -1420,9 +1424,7 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
         WHERE account_id IN (${business}, ${creator})
       `;
 
-      expect([...stored]).toEqual([
-        { account_id: business, capability: "dm", state: "granted" }
-      ]);
+      expect([...stored]).toEqual([]);
     });
 
     test("health is read-only and null until a connector reports", async () => {
