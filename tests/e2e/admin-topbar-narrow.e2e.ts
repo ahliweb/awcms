@@ -223,3 +223,85 @@ test.describe("the admin top bar fits a phone screen (Issue #2222)", () => {
     }
   });
 });
+
+/**
+ * From 768px up (Issue #2235). The account link could not shrink there while
+ * the buttons could, so a long role list took its width out of the theme
+ * button: the word left the button's box and covered the sync indicator.
+ */
+const WIDE_WIDTHS = [768, 1024, 1280];
+const LOCALES = ["en", "id"] as const;
+
+type ThemeButtonMeasure = {
+  width: number;
+  /** How far the button's content reaches past the button's own box. */
+  overflow: number;
+  /** Where the row's right padding begins. */
+  rowContentRight: number;
+};
+
+async function measureThemeButton(page: Page): Promise<ThemeButtonMeasure> {
+  return page.evaluate(() => {
+    const row = document.querySelector<HTMLElement>(".admin-topbar")!;
+    const button = document.querySelector<HTMLElement>("#theme-toggle")!;
+
+    return {
+      width: button.getBoundingClientRect().width,
+      overflow: button.scrollWidth - button.clientWidth,
+      rowContentRight:
+        row.getBoundingClientRect().right -
+        Number.parseFloat(getComputedStyle(row).paddingRight)
+    };
+  });
+}
+
+test.describe("the admin top bar fits a long role list from 768px (Issue #2235)", () => {
+  test.skip(
+    !seeded,
+    "requires a seeded tenant and a signed-in owner — CI e2e-smoke provides both"
+  );
+
+  for (const locale of LOCALES) {
+    for (const width of WIDE_WIDTHS) {
+      test(`the theme button keeps its width at ${width}px (${locale})`, async ({
+        page,
+        context,
+        baseURL
+      }) => {
+        await context.addCookies([
+          { name: "awcms_locale", value: locale, url: baseURL! }
+        ]);
+        await page.setViewportSize({ width, height: HEIGHT_PX });
+        await page.goto(SCREEN);
+        await expect(page.locator("html")).toHaveAttribute("lang", locale);
+
+        const short = await measureTopbar(page);
+        const withShortRole = await measureThemeButton(page);
+
+        expectRowToFit(short, width);
+        expect(short.roleCut, "the seeded owner's one role is cut").toBe(false);
+
+        const long = await measureTopbar(page, LONG_ROLE_LIST);
+        const withLongList = await measureThemeButton(page);
+
+        expectRowToFit(long, width);
+        expect(long.roleCut, "the long list ends in an ellipsis").toBe(true);
+        expect(
+          withLongList.width,
+          "the theme button narrowed for the role list"
+        ).toBeCloseTo(withShortRole.width, 0);
+        expect(
+          withLongList.overflow,
+          "the theme button's word leaves the button"
+        ).toBeLessThanOrEqual(SUBPIXEL_PX);
+        expect(
+          long.linkRight,
+          "the account link reaches into the row's right padding"
+        ).toBeLessThanOrEqual(withLongList.rowContentRight + SUBPIXEL_PX);
+        await expect(page.locator(".admin-account-link")).toHaveAccessibleName(
+          /\S: \S/
+        );
+      });
+    }
+  }
+});
