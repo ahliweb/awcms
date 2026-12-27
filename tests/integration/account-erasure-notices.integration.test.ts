@@ -57,6 +57,7 @@ import {
   createErasureRequest
 } from "../../src/modules/data-lifecycle/application/subject-request-service";
 import { dispatchEmailQueue } from "../../src/modules/email/application/email-dispatch";
+import { cancelEmailMessage } from "../../src/modules/email/application/email-message-directory";
 import { createErasureNoticeMailAdapter } from "../../src/modules/email/application/erasure-notice-mail-adapter";
 import {
   erasureNoticeTemplate,
@@ -87,7 +88,8 @@ const MAIL_ON: ErasureNoticeDependencies = {
 const MAIL_OFF: ErasureNoticeDependencies = {
   mail: createErasureNoticeMailAdapter(false)
 };
-const NOTICES_OFF: ErasureNoticeDependencies = { mail: null };
+/** The form of a keyed hash; the database cannot compute the real one. */
+const HASH = `k1:${"0".repeat(64)}`;
 
 type Account = { id: string; identityId: string; profileId: string };
 type Checker = Account & { tenant: string; token: string };
@@ -418,8 +420,7 @@ async function deliver(tenant: string): Promise<EmailMessage[]> {
 const SWITCHES = [
   "DATABASE_URL",
   "SETUP_DATABASE_URL",
-  "EMAIL_ENABLED",
-  "ERASURE_NOTICES_ENABLED"
+  "EMAIL_ENABLED"
 ] as const;
 const saved = Object.fromEntries(
   SWITCHES.map((name) => [name, process.env[name]])
@@ -450,7 +451,6 @@ suite("notices about the erasure of an account (#2405)", () => {
 
   beforeEach(async () => {
     process.env.EMAIL_ENABLED = "true";
-    delete process.env.ERASURE_NOTICES_ENABLED;
     checkers.clear();
     await resetDatabase();
     await getAdminSql()`
@@ -527,7 +527,7 @@ suite("notices about the erasure of an account (#2405)", () => {
       expect((await notify()).notices).toEqual({ queued: 1 });
     });
 
-    test("a block by an administrator, e-mail off, notices off and a suspended organization are recorded as such", async () => {
+    test("a block by an administrator, e-mail off and a suspended organization are recorded as such", async () => {
       const blocked = await account(T1, "blocked", 84 * DAY);
       await getAdminSql()`
         INSERT INTO awcms_email_suppression_list
@@ -544,8 +544,6 @@ suite("notices about the erasure of an account (#2405)", () => {
 
       await toldHoursAgo(blocked.id, 13);
       expect((await notify(MAIL_OFF)).notices).toEqual({ email_off: 1 });
-      await toldHoursAgo(blocked.id, 13);
-      expect((await notify(NOTICES_OFF)).notices).toEqual({ notices_off: 1 });
       await toldHoursAgo(blocked.id, 13);
       await getAdminSql()`
         UPDATE awcms_tenants SET status = 'suspended' WHERE id = ${T1}
@@ -702,25 +700,16 @@ suite("notices about the erasure of an account (#2405)", () => {
       expect(await isErased(later)).toBe(false);
     });
 
-    test("e-mail or the notices switched off do not stop the erasure, once the job recorded it", async () => {
+    test("e-mail that is off does not stop the erasure, once the job recorded it", async () => {
       const off = await account(T1, "mailoff", 91 * DAY);
-      const silent = await account(T1, "silent", 91 * DAY);
-      const first = await propose(T1, off.id);
-      const second = await propose(T1, silent.id);
+      const requestId = await propose(T1, off.id);
 
       process.env.EMAIL_ENABLED = "false";
-      expect((await answer(T1, first))[1]).toBe("ERASURE_NOTICE_PENDING");
+      expect((await answer(T1, requestId))[1]).toBe("ERASURE_NOTICE_PENDING");
       await notify(MAIL_OFF);
-      expect(await answer(T1, first)).toEqual([200]);
+      expect(await answer(T1, requestId)).toEqual([200]);
       expect(await notices(off.id)).toMatchObject([
         { before_outcome: "email_off", after_outcome: "email_off" }
-      ]);
-
-      process.env.EMAIL_ENABLED = "true";
-      process.env.ERASURE_NOTICES_ENABLED = "false";
-      expect(await answer(T1, second)).toEqual([200]);
-      expect(await notices(silent.id)).toMatchObject([
-        { before_outcome: "email_off", after_outcome: "notices_off" }
       ]);
       expect(await mails()).toEqual([]);
     });
@@ -1024,7 +1013,7 @@ suite("notices about the erasure of an account (#2405)", () => {
           T1,
           (tx) => tx`
             SELECT awcms_record_account_erasure_notice_after(
-              ${T1}, ${due.id}, 'notices_off', NULL, NULL)
+              ${T1}, ${due.id}, 'email_off', NULL, NULL)
           `
         )
       ).toBe("42501");
@@ -1034,7 +1023,7 @@ suite("notices about the erasure of an account (#2405)", () => {
           T1,
           (tx) => tx`
             SELECT awcms_record_account_erasure_notice_before(
-              ${T1}, ${due.id}, 'notices_off', NULL, NULL)
+              ${T1}, ${due.id}, 'email_off', NULL, NULL)
           `
         )
       ).toBe("42501");
@@ -1068,16 +1057,18 @@ suite("notices about the erasure of an account (#2405)", () => {
       return rows[0]!.outcome;
     }
 
-    test("a false 'no address', another address and a missing hash write nothing", async () => {
+    test("a false 'no address' and another address write nothing, and a hash of another form is refused", async () => {
       const due = await account(T1, "claimed", 91 * DAY);
 
       expect(await record("before", T1, due.id, "no_address")).toBeNull();
       expect(
-        await record("before", T1, due.id, "queued", "else@example.test", "h")
+        await record("before", T1, due.id, "queued", "else@example.test", HASH)
       ).toBeNull();
-      expect(
-        await record("before", T1, due.id, "queued", "claimed@example.test")
-      ).toBeNull();
+      for (const hash of [null, "claimed@example.test"]) {
+        await expect(
+          record("before", T1, due.id, "queued", "claimed@example.test", hash)
+        ).rejects.toMatchObject({ errno: "22023" });
+      }
       expect(await notices(due.id)).toEqual([]);
       expect(await mails()).toEqual([]);
     });
@@ -1089,17 +1080,17 @@ suite("notices about the erasure of an account (#2405)", () => {
       const due = await account(T1, "due", 91 * DAY);
 
       for (const person of [active, early]) {
-        expect(await record("before", T1, person.id, "notices_off")).toBeNull();
+        expect(await record("before", T1, person.id, "email_off")).toBeNull();
       }
-      expect(await record("after", T1, due.id, "notices_off")).toBeNull();
+      expect(await record("after", T1, due.id, "email_off")).toBeNull();
       await notify();
       // Told long enough ago, but the 90 days are not over.
       await toldHoursAgo(soon.id, 80);
-      expect(await record("after", T1, soon.id, "notices_off")).toBeNull();
+      expect(await record("after", T1, soon.id, "email_off")).toBeNull();
       await toldHoursAgo(due.id, 71);
-      expect(await record("after", T1, due.id, "notices_off")).toBeNull();
+      expect(await record("after", T1, due.id, "email_off")).toBeNull();
       // A queued notice is final: it cannot become "cannot be told".
-      expect(await record("before", T1, due.id, "notices_off")).toBeNull();
+      expect(await record("before", T1, due.id, "email_off")).toBeNull();
       expect(await notices(due.id)).toMatchObject([
         { before_outcome: "queued", after_outcome: null }
       ]);
@@ -1110,9 +1101,9 @@ suite("notices about the erasure of an account (#2405)", () => {
 
       for (const half of ["before", "after"] as const) {
         await expect(
-          record(half, T2, other.id, "notices_off")
+          record(half, T2, other.id, "email_off")
         ).rejects.toMatchObject({ errno: "42501" });
-        expect(await record(half, T1, other.id, "notices_off")).toBeNull();
+        expect(await record(half, T1, other.id, "email_off")).toBeNull();
       }
       expect(
         await outcomeOf(getWorkerRoleSql(), T1, (tx) =>
@@ -1168,6 +1159,83 @@ suite("notices about the erasure of an account (#2405)", () => {
       soon.id
     ]);
     expect([await isDue(due.id), await isDue(soon.id)]).toEqual([true, false]);
+  });
+
+  describe("the address of an erased person leaves the mail queue", () => {
+    async function addressOf(category: string): Promise<string> {
+      return (await mails(category))[0]!.to_address;
+    }
+
+    async function erased(label: string): Promise<Account> {
+      const due = await account(T1, label, 91 * DAY);
+      const requestId = await propose(T1, due.id);
+      await notify();
+      await toldHoursAgo(due.id, 80);
+      await deliver(T1);
+      expect((await notify()).mailsCleared).toBe(0);
+      expect(await answer(T1, requestId)).toEqual([200]);
+
+      return due;
+    }
+
+    test("on the next run after each mail was sent and the account is erased", async () => {
+      await erased("leaves");
+      expect((await notify()).mailsCleared).toBe(1);
+      expect((await mails(BEFORE))[0]).toMatchObject({
+        to_address: "[erased]",
+        to_address_masked: "[erased]",
+        variables: {}
+      });
+      expect(await addressOf(AFTER)).toBe("leaves@example.test");
+      expect(await deliver(T1)).toHaveLength(1);
+      expect((await notify()).mailsCleared).toBe(1);
+      expect(await addressOf(AFTER)).toBe("[erased]");
+    });
+
+    test("not while a legal hold reaches the mail", async () => {
+      const staff = await account(T1, "staff", null);
+      await erased("keptmail");
+      const holdId = await placeHold(T1, staff.id, "email.messages");
+
+      expect((await notify()).mailsCleared).toBe(0);
+      expect(await addressOf(BEFORE)).toBe("keptmail@example.test");
+      await endHold(T1, staff.id, holdId);
+      expect((await notify()).mailsCleared).toBe(1);
+    });
+  });
+
+  test("an administrator cannot cancel a queued notice", async () => {
+    await account(T1, "cancelled", 84 * DAY);
+    await notify();
+    const [mail] = await mails();
+
+    expect(
+      await withTenantOrThrow(getRuntimeSql(), T1, (tx) =>
+        cancelEmailMessage(tx, T1, mail!.id)
+      )
+    ).toEqual({ outcome: "erasure_notice" });
+  });
+
+  test("a notice after without its erasure does not block the approval, and is not sent twice", async () => {
+    const due = await account(T1, "halfdone", 91 * DAY);
+    const requestId = await propose(T1, due.id);
+    await notify();
+    await toldHoursAgo(due.id, 80);
+    // Recorded and committed by another caller, which erased nothing.
+    const rows = (await withTenantOrThrow(
+      getRuntimeSql(),
+      T1,
+      (tx) => tx`
+        SELECT awcms_record_account_erasure_notice_after(
+          ${T1}, ${due.id}, 'queued', 'halfdone@example.test', ${HASH}) AS outcome
+      `
+    )) as { outcome: string | null }[];
+    const [first] = await notices(due.id);
+
+    expect(rows[0]!.outcome).toBe("queued");
+    expect(await answer(T1, requestId)).toEqual([200]);
+    expect(await notices(due.id)).toEqual([first!]);
+    expect(await mails(AFTER)).toHaveLength(1);
   });
 
   describe("the text", () => {
@@ -1231,7 +1299,7 @@ suite("notices about the erasure of an account (#2405)", () => {
       expect(await dateOf("overdue@example.test")).toBe(dates!.overdue);
     });
 
-    test("the dispatcher sends both, and the notice after does not name the person", async () => {
+    test("the dispatcher sends both, and neither names the person", async () => {
       const due = await account(T1, "Delivered", 91 * DAY);
       const requestId = await propose(T1, due.id);
       await notify();
@@ -1240,7 +1308,7 @@ suite("notices about the erasure of an account (#2405)", () => {
       expect(before!.subject).toBe(
         "Example One: we will erase your account data"
       );
-      expect(before!.textBody).toContain("Dear Person Delivered,");
+      expect(JSON.stringify(before)).not.toContain("Person Delivered");
 
       await toldHoursAgo(due.id, 80);
       expect(await answer(T1, requestId)).toEqual([200]);
