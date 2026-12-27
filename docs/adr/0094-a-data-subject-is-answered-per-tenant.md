@@ -185,17 +185,23 @@ the erasure of the person it describes.
 The stored record is now a receipt without content for every table: record ids,
 the table's metadata and the id of the disclosure record. A replay with the same
 key reads the rows again. It therefore answers with their **current** values: an
-erased or changed value is not repeated, a deleted row is absent, and a table
-whose rows carry no `id` is read again as a whole, which may include a row
-written since. The disclosure is recorded once, as before.
+erased or changed value is not repeated and a deleted row is absent. A table
+whose rows carry no `id` is not read again: the replay names it under `withheld`,
+and a new request reads it.
+
+A replay is recorded as a disclosure too: the same action and the same request
+id, marked `replay: true`, with its row count and the withheld tables. There is
+still one request record. Of two concurrent first requests with one key, one is
+answered; the other gets a 409, and its retry is a replay.
+
+`sql/1170` deletes the export answers stored before this change (owner decision
+of 27 December 2026) and adds a CHECK that refuses rows in the stored record of
+this scope. An old request repeated afterwards is a new export. An instance that
+still runs the previous release has its export refused until it is replaced.
 
 Rejected: deleting the stored copies inside the erasure transaction. It needs the
 erasure to find every record that mentions the person, and a route that forgets
 it would leave a copy again.
-
-**Limit:** a record stored before this change keeps its content until its own
-retention removes it. A replay of it reads again and does not serve that
-content.
 
 ## Rejected
 

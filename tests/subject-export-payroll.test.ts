@@ -100,9 +100,22 @@ describe("what the idempotency store may keep of an export (audit M2, Issue #241
     expect(storedRowIds(stored!)).toBeNull();
   });
 
+  test("an id that is not a UUID is not stored", () => {
+    const [stored] = stripExportRows<ExportedTable>([
+      { key: "x.y", rows: [{ id: "person@example.com" }] }
+    ]);
+
+    expect(JSON.stringify(stored)).not.toContain("person@example.com");
+    expect(storedRowIds(stored!)).toBeNull();
+  });
+
   test("a record stored before #2417 is only read for its ids", () => {
-    expect(storedRowIds({ payrollRowIds: ["a"] })).toEqual(["a"]);
-    expect(storedRowIds({ rows: [{ id: "b", name: "x" }] })).toEqual(["b"]);
+    const a = "44444444-4444-4444-8444-444444444444";
+    const b = "55555555-5555-4555-8555-555555555555";
+
+    expect(storedRowIds({ payrollRowIds: [a] })).toEqual([a]);
+    expect(storedRowIds({ rows: [{ id: b, name: "x" }] })).toEqual([b]);
     expect(storedRowIds({ rows: [{ name: "x" }] })).toBeNull();
+    expect(storedRowIds({ rows: [{ id: "x" }] })).toBeNull();
   });
 });

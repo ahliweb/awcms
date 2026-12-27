@@ -184,8 +184,9 @@ The export of a data subject (`POST /api/v1/data-lifecycle/subject-requests/expo
 stores a receipt without content for its `Idempotency-Key`: record ids, never a
 row. A replay reads the rows again and shows their current values, so an erased
 value does not come back; see [ADR-0094](../adr/0094-a-data-subject-is-answered-per-tenant.md).
-A record stored before this change keeps its content until the retention of
-`awcms_idempotency_keys` removes it.
+A replay is recorded as a disclosure (`replay: true`), and a table whose rows
+carry no `id` is named under `withheld`. `sql/1170` deletes the answers stored
+before this change and refuses rows in this scope from then on.
 
 ## Legal hold
 

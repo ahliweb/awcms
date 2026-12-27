@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:610a3ef0a898c7e848a87481f3ea05328575435f5422c82b10702c28dbb11941 -->
+<!-- i18n-source-hash: sha256:9fd9c1409b669ccdb14ddce953cd81537dc345c95c27707548b8f60be1d7c2b6 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -184,8 +184,9 @@ Ekspor data subjek (`POST /api/v1/data-lifecycle/subject-requests/export`)
 menyimpan tanda terima tanpa isi untuk `Idempotency-Key`-nya: id baris, bukan
 barisnya. Pengulangan membaca baris itu lagi dan menampilkan nilai saat ini, jadi
 nilai yang sudah dihapus tidak muncul lagi; lihat [ADR-0094](../adr/0094-a-data-subject-is-answered-per-tenant.id.md).
-Catatan yang disimpan sebelum perubahan ini tetap memuat isinya sampai retensi
-`awcms_idempotency_keys` menghapusnya.
+Pengulangan dicatat sebagai pengungkapan (`replay: true`), dan tabel yang
+barisnya tidak punya `id` disebut di `withheld`. `sql/1170` menghapus jawaban
+yang disimpan sebelum perubahan ini dan sejak itu menolak baris di scope ini.
 
 ## Legal hold
 

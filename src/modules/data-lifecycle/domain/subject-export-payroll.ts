@@ -22,6 +22,13 @@ import {
   isPayrollTable
 } from "../../_shared/payroll-data-boundary";
 
+/** Only a UUID is stored as a row id: any other `id` value may be content. */
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const isRowId = (value: unknown): value is string =>
+  typeof value === "string" && UUID_PATTERN.test(value);
+
 /**
  * A table is payroll-boundary by its NAME or by its OWNER MODULE (L1). The name
  * rule misses a renamed table and every table of a payroll module that is not
@@ -46,7 +53,7 @@ export type ExportedTable = {
   /** Rows that only stamp the person (Issue #1845): metadata, but still a payroll table's rows. */
   actorStampedRows?: Record<string, unknown>[];
   rowIds?: string[];
-  /** A table whose rows carry no `id`: the replay reads it again as a whole. */
+  /** A table whose rows carry no `id`: a replay does not read it again. */
   rereadWhole?: true;
   rowsStripped?: true;
   /** A record stored before Issue #2417 named the payroll ids this way. */
@@ -57,8 +64,8 @@ export type ExportedTable = {
 
 /**
  * The tables as they may be STORED: each keeps its metadata and the ids of its
- * rows, never the rows. A table with a row that has no `id` is marked to be
- * read again as a whole.
+ * rows, never the rows. A table with a row that has no UUID `id` is marked
+ * (`rereadWhole`); a replay withholds it.
  */
 export function stripExportRows<T extends ExportedTable>(
   tables: readonly T[]
@@ -67,7 +74,7 @@ export function stripExportRows<T extends ExportedTable>(
     // One list for both classes: a row's class is decided again from the
     // database on replay, so the stored body need not remember it.
     const all = [...(table.rows ?? []), ...(table.actorStampedRows ?? [])];
-    const identified = all.every((row) => typeof row.id === "string");
+    const identified = all.every((row) => isRowId(row.id));
 
     return {
       ...table,
@@ -82,8 +89,8 @@ export function stripExportRows<T extends ExportedTable>(
 }
 
 /**
- * The record ids a stored table stands for, or `null` when it must be read
- * again as a whole. Also accepts a record stored before Issue #2417, whose
+ * The record ids a stored table stands for, or `null` when it has none. Also
+ * accepts a record stored before Issue #2417, whose
  * rows are only looked at for their ids.
  */
 export function storedRowIds(table: ExportedTable): string[] | null {
@@ -93,7 +100,7 @@ export function storedRowIds(table: ExportedTable): string[] | null {
 
   const all = [...(table.rows ?? []), ...(table.actorStampedRows ?? [])];
 
-  return all.every((row) => typeof row.id === "string")
+  return all.every((row) => isRowId(row.id))
     ? all.map((row) => String(row.id))
     : null;
 }

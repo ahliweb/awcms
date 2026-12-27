@@ -7,6 +7,7 @@ import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   computeRequestHash,
   findIdempotencyRecord,
+  IdempotencyRaceLostError,
   saveIdempotencyRecord,
   userIdempotencyActor
 } from "../../../../../modules/_shared/idempotency";
@@ -65,7 +66,8 @@ import {
  * The stored Idempotency-Key record is a receipt without content: no row of any
  * table, only ids. A replay reads those rows from the database, so it shows
  * what is there NOW. A value erased since the first answer does not come back,
- * a deleted row is absent, and a table without row ids is read as a whole.
+ * a deleted row is absent, and a table without row ids is named under
+ * `withheld` (a new request reads it). `sql/1170` refuses rows in the store.
  *
  * ## The response states its own coverage
  *
@@ -75,8 +77,10 @@ import {
  * not say so is worse than none, because it is signed.
  *
  * High-risk mutation in the audit sense even though it only reads: it requires
- * `Idempotency-Key`, so a retried disclosure replays rather than producing a
- * second `disclosed` row that reads like a second disclosure.
+ * `Idempotency-Key`, so a retry does not produce a second request record. A
+ * replay hands out current values, so it is recorded as a `disclosed` event of
+ * the SAME request, marked `replay: true`. Of two concurrent first requests one
+ * is answered; the other gets a 409 and its retry is a replay.
  */
 const IDEMPOTENCY_SCOPE = "data_lifecycle_subject_export";
 
@@ -314,25 +318,30 @@ export const POST = defineTenantRoute<Prepared>({
         }
 
         const ids = storedRowIds(table);
-        const replayed =
-          ids === null
-            ? (
-                await readSubjectExport(
-                  tx,
-                  tenantId,
-                  { ...replayPlan!, exportEntries: [entry] },
-                  replayColumnTypes
-                )
-              )[0]!
-            : await readSubjectRowsByIds(
-                tx,
-                tenantId,
-                entry,
-                replayColumnTypes,
-                ids
-              );
+        // Decided by the table's columns as well as by the record, so a table
+        // that was empty at first answers the same as one that was not.
+        const hasRowIds = replayColumnTypes
+          .get(entry.tableName)
+          ?.some((column) => column.column === "id");
+
+        if (!hasRowIds || ids === null) {
+          replayWithheld.push({
+            key,
+            reason: "rows carry no id; make a new request"
+          });
+          replayTruncated.delete(key);
+          continue;
+        }
+
+        const replayed = await readSubjectRowsByIds(
+          tx,
+          tenantId,
+          entry,
+          replayColumnTypes,
+          ids
+        );
         // The order of the first answer, which the database does not keep.
-        const position = new Map((ids ?? []).map((id, index) => [id, index]));
+        const position = new Map(ids.map((id, index) => [id, index]));
         const inOrder = (rows: readonly Record<string, unknown>[]) =>
           [...rows].sort(
             (left, right) =>
@@ -360,12 +369,39 @@ export const POST = defineTenantRoute<Prepared>({
         } = table;
         kept.push({
           ...rest,
+          redactedColumns: entry.redactedColumns,
           rows: inOrder(replayed.rows),
           actorStampedRows: inOrder(replayed.actorStampedRows)
         });
       }
 
       const requestId = stored.data.request?.id;
+      const withheldKeys = replayWithheld.map((entry) => entry.key);
+
+      // A replay hands out current values, so it is a disclosure of its own.
+      await recordAuditEvent(tx, {
+        tenantId,
+        actorTenantUserId: auth.context.tenantUserId,
+        moduleKey: "data_lifecycle",
+        action: "subject_data.disclosed",
+        resourceType: "subject_request",
+        resourceId: requestId,
+        severity: "critical",
+        message: `Subject-access export replayed for tenant user ${prepared.subjectTenantUserId}`,
+        attributes: {
+          subjectTenantUserId: prepared.subjectTenantUserId,
+          replay: true,
+          rowCount: kept.reduce(
+            (sum, table) =>
+              sum +
+              (table.rows?.length ?? 0) +
+              (table.actorStampedRows?.length ?? 0),
+            0
+          ),
+          tablesWithheld: withheldKeys
+        },
+        correlationId: locals.correlationId ?? undefined
+      });
 
       return jsonResponse(
         {
@@ -532,16 +568,36 @@ export const POST = defineTenantRoute<Prepared>({
       }
     };
 
-    await saveIdempotencyRecord(
-      tx,
-      tenantId,
-      IDEMPOTENCY_SCOPE,
-      prepared.idempotencyKey,
-      userIdempotencyActor(auth.context.tenantUserId),
-      prepared.requestHash,
-      200,
-      storedBody
-    );
+    try {
+      await saveIdempotencyRecord(
+        tx,
+        tenantId,
+        IDEMPOTENCY_SCOPE,
+        prepared.idempotencyKey,
+        userIdempotencyActor(auth.context.tenantUserId),
+        prepared.requestHash,
+        200,
+        storedBody
+      );
+    } catch (error) {
+      if (!(error instanceof IdempotencyRaceLostError) || !error.replay) {
+        throw error;
+      }
+      // The winner's stored body is a receipt, not an answer. Rolled back like
+      // any lost race; the retry reads it through the replay above.
+      throw new IdempotencyRaceLostError(
+        IDEMPOTENCY_SCOPE,
+        prepared.idempotencyKey,
+        {
+          responseStatus: 409,
+          responseBody: await fail(
+            409,
+            "IDEMPOTENCY_CONFLICT",
+            "Another request with this Idempotency-Key finished first. Retry to read its answer."
+          ).json()
+        }
+      );
+    }
 
     return successResponse;
   }

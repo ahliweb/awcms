@@ -485,11 +485,28 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
     expect(decided.status).toBe(200);
   }
 
+  const NO_ID_TABLES = [
+    "awcms_crm_lead_contact_reveal_budgets",
+    "awcms_sensitive_read_windows",
+    "awcms_tenant_auth_policies"
+  ];
+
+  async function disclosures(): Promise<
+    { resource_id: string; attributes: Record<string, unknown> }[]
+  > {
+    return (await admin()`
+      SELECT resource_id, attributes FROM awcms_audit_events
+      WHERE tenant_id = ${tenantId} AND action = 'subject_data.disclosed'
+      ORDER BY created_at, id
+    `) as { resource_id: string; attributes: Record<string, unknown> }[];
+  }
+
   test("#2417: the stored record of an export holds no row, and a replay reads the same rows again", async () => {
     if (!handlerReady) return;
     const caller = await seedCaller("receipt", [EXPORT]);
     const key = nextKey();
-    // A table with no `id` column: it is read again as a whole.
+    // A table with no `id` column, with a row in it (the other such tables of
+    // this subject are empty).
     await admin()`
       INSERT INTO awcms_sensitive_read_windows
         (tenant_id, actor_tenant_user_id, module_key, kind, window_start,
@@ -513,7 +530,129 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
 
     const replay = await exportAs(caller.token, key);
     expect(replay.status).toBe(200);
-    expect(replay.body).toEqual(first.body);
+
+    // A table without row ids is not read again, empty at first or not: it is
+    // named under `withheld`.
+    const noId = first.body.data!.tables.filter((table) =>
+      NO_ID_TABLES.includes(table.tableName)
+    );
+    expect(noId.length).toBeGreaterThan(1);
+    expect(replay.body.data!.tables).toEqual(
+      first.body.data!.tables.filter(
+        (table) => !NO_ID_TABLES.includes(table.tableName)
+      )
+    );
+    const withheld = replay.body.data!.withheld.filter(
+      (entry) => entry.reason === "rows carry no id; make a new request"
+    );
+    expect(withheld).toHaveLength(noId.length);
+    expect(JSON.stringify(replay.body)).not.toContain("sensitive_read.example");
+  });
+
+  test("#2417: a replay is recorded as a disclosure of the same request", async () => {
+    if (!handlerReady) return;
+    const caller = await seedCaller("recorded", [EXPORT]);
+    const key = nextKey();
+
+    const first = await exportAs(caller.token, key);
+    const replay = await exportAs(caller.token, key);
+    expect(replay.status).toBe(200);
+
+    const events = await disclosures();
+    expect(events).toHaveLength(2);
+    expect(events[1]!.resource_id).toBe(events[0]!.resource_id);
+    expect(events[0]!.attributes.replay).toBeUndefined();
+    expect(events[1]!.attributes.replay).toBe(true);
+    expect(events[1]!.attributes.rowCount).toBe(events[0]!.attributes.rowCount);
+    expect(events[1]!.attributes.tablesWithheld).toEqual(
+      (replay.body.data as ExportData).withheld.map((entry) => entry.key)
+    );
+    expect(first.status).toBe(200);
+  });
+
+  test("#2417: the loser of two concurrent first requests gets a 409, never the receipt", async () => {
+    if (!handlerReady) return;
+    const one = await seedCaller("concurrent", [EXPORT]);
+    // A second session of the same user, so the two do not queue on one session.
+    const token = generateSessionToken();
+    await admin()`
+      INSERT INTO awcms_sessions (tenant_id, identity_id, token_hash, expires_at)
+      SELECT tenant_id, identity_id, ${hashSessionToken(token)},
+             now() + interval '1 hour'
+      FROM awcms_sessions WHERE token_hash = ${hashSessionToken(one.token)}
+    `;
+    const key = nextKey();
+    const gate = await admin().reserve();
+    let both: Promise<Awaited<ReturnType<typeof exportAs>>[]>;
+
+    try {
+      // Holds both requests after they looked the key up and before they write.
+      await gate`BEGIN`;
+      await gate`LOCK TABLE awcms_subject_requests IN EXCLUSIVE MODE`;
+      both = Promise.all([exportAs(one.token, key), exportAs(token, key)]);
+
+      let waiting = 0;
+      for (let attempt = 0; attempt < 200 && waiting < 2; attempt += 1) {
+        await Bun.sleep(25);
+        const rows = (await admin()`
+          SELECT count(*)::int AS count FROM pg_locks
+          WHERE NOT granted
+            AND relation = 'awcms_subject_requests'::regclass
+        `) as { count: number }[];
+        waiting = rows[0]!.count;
+      }
+      expect(waiting).toBe(2);
+    } finally {
+      await gate`COMMIT`;
+      gate.release();
+    }
+
+    const results = await both;
+    expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
+    const loser = results.find((result) => result.status === 409)!;
+    expect(loser.body.error!.code).toBe("IDEMPOTENCY_CONFLICT");
+    expect(JSON.stringify(loser.body)).not.toContain("rowsStripped");
+    expect(await disclosures()).toHaveLength(1);
+
+    const retry = await exportAs(token, key);
+    expect(retry.status).toBe(200);
+    expect(JSON.stringify(retry.body)).not.toContain("rowsStripped");
+  });
+
+  test("#2417: a record stored before this change is never served from the store", async () => {
+    if (!handlerReady) return;
+    const caller = await seedCaller("legacy", [EXPORT]);
+    const key = nextKey();
+    const first = await exportAs(caller.token, key);
+    expect(first.status).toBe(200);
+
+    // The shape the previous release stored: rows kept, a payroll marker, and a
+    // redaction list of its day. `sql/1170` removes these and forbids them, so
+    // the constraint is lifted to plant one.
+    const legacy = structuredClone(first.body) as {
+      data: { tables: Record<string, unknown>[] };
+    };
+    for (const table of legacy.data.tables) {
+      table.redactedColumns = ["outdated_column"];
+      table.payrollRowsStripped = true;
+      table.rows = (table.rows as Record<string, unknown>[]).map((row) => ({
+        ...row,
+        stored_marker: "from-the-store"
+      }));
+    }
+    await admin()`
+      ALTER TABLE awcms_idempotency_keys
+      DROP CONSTRAINT IF EXISTS awcms_idempotency_keys_export_receipt_only
+    `;
+    await admin()`
+      UPDATE awcms_idempotency_keys SET response_body = ${legacy}
+      WHERE tenant_id = ${tenantId} AND idempotency_key = ${key}
+    `;
+
+    const replay = await exportAs(caller.token, key);
+    expect(replay.status).toBe(200);
+    expect(JSON.stringify(replay.body)).not.toContain("from-the-store");
+    expect(JSON.stringify(replay.body)).not.toContain("outdated_column");
   });
 
   test("#2417: after an erasure, neither the store nor a replay holds the erased values", async () => {

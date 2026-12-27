@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0094-a-data-subject-is-answered-per-tenant.md)
 
-<!-- i18n-source-hash: sha256:c4e27dab09957f2044a0a4041945cc1aad89f6f4a4f0b37d0a350b4975ac5b29 -->
+<!-- i18n-source-hash: sha256:89d7be708ad9ec47b36ef8df10271a5fe1b1d508e8cbea561ec783fad11c38dd -->
 
 # ADR-0094 — Seorang subjek data dijawab PER TENANT, dan tiap tabel menjawab sendiri
 
@@ -188,18 +188,25 @@ itu, jadi sebuah salinan bertahan sesudah data orangnya dihapus.
 Catatan yang disimpan kini tanda terima tanpa isi untuk semua tabel: id baris,
 metadata tabel, dan id catatan pengungkapan. Pengulangan dengan kunci yang sama
 membaca barisnya lagi. Karena itu jawabannya memakai nilai **saat ini**: nilai
-yang sudah dihapus atau diubah tidak diulang, baris yang sudah dihapus tidak ada,
-dan tabel yang barisnya tidak punya `id` dibaca ulang seluruhnya, yang bisa
-memuat baris yang ditulis sesudahnya. Pengungkapan dicatat sekali, seperti
-sebelumnya.
+yang sudah dihapus atau diubah tidak diulang, dan baris yang sudah dihapus tidak
+ada. Tabel yang barisnya tidak punya `id` tidak dibaca ulang: pengulangan
+menyebutnya di `withheld`, dan permintaan baru membacanya.
+
+Pengulangan juga dicatat sebagai pengungkapan: aksi yang sama dan id permintaan
+yang sama, bertanda `replay: true`, dengan jumlah baris dan tabel yang ditahan.
+Catatan permintaannya tetap satu. Dari dua permintaan pertama yang bersamaan
+dengan satu kunci, satu dijawab; yang lain mendapat 409, dan percobaan ulangnya
+adalah pengulangan.
+
+`sql/1170` menghapus jawaban ekspor yang disimpan sebelum perubahan ini
+(keputusan pemilik 27 Desember 2026) dan menambah CHECK yang menolak baris di
+catatan tersimpan untuk scope ini. Permintaan lama yang diulang sesudahnya adalah
+ekspor baru. Instance yang masih menjalankan rilis sebelumnya ditolak ekspornya
+sampai diganti.
 
 Ditolak: menghapus salinan di dalam transaksi penghapusan. Penghapusan harus
 menemukan setiap catatan yang menyebut orangnya, dan route yang melupakannya akan
 meninggalkan salinan lagi.
-
-**Batas:** catatan yang disimpan sebelum perubahan ini tetap memuat isinya sampai
-masa simpannya sendiri menghapusnya. Pengulangannya membaca ulang dan tidak
-menyajikan isi itu.
 
 ## Ditolak
 
