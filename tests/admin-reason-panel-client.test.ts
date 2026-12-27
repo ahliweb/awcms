@@ -8,6 +8,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  failureTextFor,
   isReasonValid,
   resolveOpenerConfig,
   type ReasonOpenerDataset,
@@ -162,5 +163,32 @@ describe("isReasonValid", () => {
 
   test("whitespace-only never satisfies a minLength of 1", () => {
     expect(isReasonValid("   ", 1)).toBe(false);
+  });
+});
+
+describe("failureTextFor", () => {
+  const opener: ReasonOpenerDataset = {
+    reasonTitle: "Revoke?",
+    reasonAction: "/api/v1/x",
+    reasonFailure: "Could not revoke it.",
+    reasonRefusalCode: "LAST_ONE",
+    reasonRefusal: "It is the last one."
+  };
+  const text = (dataset: ReasonOpenerDataset, code: string | null) =>
+    failureTextFor(resolveOpenerConfig(dataset, defaults)!, code);
+
+  test("the named code has its own text, every other failure the general one", () => {
+    expect(text(opener, "LAST_ONE")).toBe("It is the last one.");
+    expect(text(opener, "ALREADY_REVOKED")).toBe("Could not revoke it.");
+    expect(text(opener, null)).toBe("Could not revoke it.");
+  });
+
+  test("half a pair is ignored", () => {
+    expect(text({ ...opener, reasonRefusal: " " }, "LAST_ONE")).toBe(
+      "Could not revoke it."
+    );
+    expect(text({ ...opener, reasonRefusalCode: undefined }, null)).toBe(
+      "Could not revoke it."
+    );
   });
 });
