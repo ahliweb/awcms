@@ -47,7 +47,8 @@ import { CONTACT_POINT_AAD_PURPOSE } from "../../src/modules/crm-leads/domain/cr
 import {
   CRM_LEAD_ERASURE_NOTICE_FUNCTION,
   CRM_LEAD_NOTICE_READER_FLOOR_POLICIES,
-  checkCrmLeadNoticeReader
+  checkCrmLeadNoticeReader,
+  findNonUtcDefaults
 } from "../../scripts/lib/crm-lead-erasure-notice-readiness";
 import {
   pinDefinerFunction,
@@ -714,7 +715,7 @@ suite("leads nearing erasure (Issue #2378)", () => {
         .map((row) => `${row.action} ${row.lead_id}`)
         .sort();
 
-    test("over the ends of months, four settings and every kind of lead: answered now = due in 96 hours, and no date is too late", async () => {
+    test("over the ends of months, four settings and every kind of lead: whoever the sweep takes at any moment of the next 96 hours is answered now, and stays answered", async () => {
       await frozen(async (tx, at) => {
         const pick = random(2378);
         const ends = [
@@ -765,8 +766,10 @@ suite("leads nearing erasure (Issue #2378)", () => {
         }
 
         let compared = 0;
+        let flickers = 0;
         const kinds = new Set<string>();
         const dates = new Map<string, Date>();
+        const HOUR = 3_600_000;
 
         for (const values of [
           null,
@@ -785,70 +788,192 @@ suite("leads nearing erasure (Issue #2378)", () => {
           dates.clear();
 
           for (const end of ends) {
-            for (let hour = -168; hour <= 72; hour += 8) {
-              const now = new Date(Date.parse(end) + hour * 3_600_000);
+            // Every 7 hours: over a week the sample passes every hour of the
+            // day, so also those before and after the hour of a daily job.
+            const moments: { at: number; sweep: string[]; notice: string[] }[] =
+              [];
 
-              await at(now.toISOString());
+            for (let hour = -168; hour <= 168; hour += 7) {
+              const moment = Date.parse(end) + hour * HOUR;
+
+              await at(new Date(moment).toISOString());
 
               const notice = await all(tx);
-
-              await at(new Date(now.getTime() + 96 * 3_600_000).toISOString());
-
-              const expected = await sweepSays(tx);
-
-              expect({
-                now,
-                got: notice.map((r) => `${r.action} ${r.lead_id}`).sort()
-              }).toEqual({ now, got: expected });
-              compared += expected.length;
 
               for (const row of notice) {
                 kinds.add(row.action);
                 dates.set(row.lead_id, row.due_at);
+                // Nobody with more time than that.
+                expect(row.due_at.getTime()).toBeLessThanOrEqual(
+                  moment + 96 * HOUR
+                );
               }
+
+              moments.push({
+                at: moment,
+                sweep: await sweepSays(tx),
+                notice: notice.map((r) => `${r.action} ${r.lead_id}`)
+              });
+            }
+
+            for (const [index, { at: now, notice }] of moments.entries()) {
+              const answered = new Set(notice);
+              const missing = moments
+                .filter((m) => m.at >= now && m.at <= now + 96 * HOUR)
+                .flatMap((m) => m.sweep)
+                .filter((row) => !answered.has(row));
+              const lost = (moments[index - 1]?.notice ?? []).filter(
+                (row) => !answered.has(row)
+              );
+
+              expect({ now: new Date(now), missing, lost }).toEqual({
+                now: new Date(now),
+                missing: [],
+                lost: []
+              });
+              compared += notice.length;
+              // The sweep's own condition does turn false again.
+              flickers += (moments[index - 1]?.sweep ?? []).filter(
+                (row) => !moments[index]!.sweep.includes(row)
+              ).length;
             }
           }
 
-          // Never due before the date, and due at most one day after it.
+          // Never due before the date, and due within one day after it.
           for (const [id, date] of [...dates].slice(0, 60)) {
             await at(new Date(date.getTime() - 1000).toISOString());
             expect((await sweepSays(tx)).join()).not.toContain(id);
-            await at(new Date(date.getTime() + 24 * 3_600_000).toISOString());
+            await at(new Date(date.getTime() + 24 * HOUR).toISOString());
             expect((await sweepSays(tx)).join()).toContain(id);
           }
         }
 
         expect(compared).toBeGreaterThan(5000);
+        // Without this the sample would not hold the case it is here for.
+        expect(flickers).toBeGreaterThan(20);
         expect([...kinds].sort()).toEqual([
           "anonymize",
           "anonymize_merged",
           "erase_identity"
         ]);
       });
-    }, 60_000);
+    }, 90_000);
 
-    test("the caller's time zone does not move the limit", async () => {
+    test("at the end of a month a lead is answered for the whole 96 hours, whatever the hour of the job", async () => {
       await frozen(async (tx, at) => {
-        // 96 hours ahead it is 31 August 05:00 UTC, and 6 months before that is
-        // 28 February 05:00 UTC: the lead has seven hours too many. Where it is
-        // still 30 August, 6 months before is 28 February 17:00 LOCAL time, which
-        // is 1 March 05:00 UTC, and the lead would be due.
-        await at("2027-08-27 05:00:00+00");
-        await lead(
+        // Six months after 28 February 12:00 is 28 August 12:00. The sweep's own
+        // condition is true then, false again on the mornings of 29, 30 and 31
+        // August (six months before each is 28 February, but earlier in the
+        // day), and true for good from 1 September.
+        const id = await lead(
           { category: "lost", entered: "timestamptz '2027-02-28 12:00:00+00'" },
           tx
         );
-        await tx`SET LOCAL ROLE awcms_worker`;
+        const due = "2027-08-28T12:00:00.000Z";
 
-        for (const zone of ["UTC", "<-12>+12", "<-100>+100", "<+14>-14"]) {
-          await tx.unsafe(`SET LOCAL TimeZone TO '${zone}'`);
-          expect({ zone, rows: await call(tx, T1) }).toEqual({
-            zone,
-            rows: []
+        for (const [moment, expected] of [
+          ["2027-08-24 11:59:59+00", []],
+          ["2027-08-24 12:00:00+00", [id]],
+          ["2027-08-25 05:00:00+00", [id]],
+          ["2027-08-26 05:00:00+00", [id]],
+          ["2027-08-27 05:00:00+00", [id]],
+          ["2027-08-28 12:00:00+00", [id]],
+          ["2027-08-29 05:00:00+00", [id]],
+          ["2027-08-31 05:00:00+00", [id]],
+          ["2027-09-01 05:00:00+00", [id]]
+        ] as const) {
+          await at(moment);
+
+          const rows = await call(tx, T1);
+
+          expect({ moment, ids: rows.map((row) => row.lead_id) }).toEqual({
+            moment,
+            ids: [...expected]
           });
+          for (const row of rows) expect(row.due_at.toISOString()).toBe(due);
+
           await tx.unsafe(`SET LOCAL ROLE ${READER}`);
-          expect(await tx`SELECT id FROM awcms_crm_leads`).toHaveLength(0);
-          await tx`SET LOCAL ROLE awcms_worker`;
+          expect(await tx`SELECT id FROM awcms_crm_leads`).toHaveLength(
+            expected.length
+          );
+          await tx`RESET ROLE`;
+        }
+
+        await at("2027-08-28 12:00:00+00");
+        expect(await sweepSays(tx)).toEqual([`anonymize ${id}`]);
+        await at("2027-08-29 05:00:00+00");
+        expect(await sweepSays(tx)).toEqual([]);
+      });
+    });
+
+    test("the caller's time zone does not move the limit", async () => {
+      await frozen(async (tx, at) => {
+        // Behind UTC, 1 March 05:00 is still 28 February, and six months later
+        // is 28 August there: three days before the 1 September of UTC. Ahead of
+        // UTC, 28 August 20:00 is already the 29th, and six months later is the
+        // last of February there too, on what is still the 27th in UTC.
+        const zones = [
+          "UTC",
+          "Asia/Jakarta",
+          "Pacific/Kiritimati",
+          "Etc/GMT+12",
+          "<-12>+12",
+          "<-100>+100",
+          "<+14>-14",
+          // A zone that is CALLED UTC and is not. PostgreSQL 18 looks the name
+          // in AT TIME ZONE 'UTC' up in the session's own zone first.
+          "UTC+12",
+          "UTC-14"
+        ];
+
+        for (const [moment, entered] of [
+          ["2027-08-25 06:00:00+00", "2027-03-01 05:00:00+00"],
+          ["2027-02-24 10:00:00+00", "2026-08-28 20:00:00+00"]
+        ] as const) {
+          await tx`RESET ROLE`;
+          await tx`SET LOCAL TimeZone TO 'UTC'`;
+
+          const id = await lead(
+            { category: "lost", entered: `timestamptz '${entered}'` },
+            tx
+          );
+
+          for (const zone of zones) {
+            const see = async (ahead: string) => {
+              await tx`RESET ROLE`;
+              await tx`SET LOCAL TimeZone TO 'UTC'`;
+              await at(ahead);
+              await tx.unsafe(`SET LOCAL TimeZone TO '${zone}'`);
+              await tx`SET LOCAL ROLE awcms_worker`;
+
+              const rows = await call(tx, T1);
+
+              await tx.unsafe(`SET LOCAL ROLE ${READER}`);
+
+              const floor = (await tx`
+                SELECT id FROM awcms_crm_leads WHERE id = ${id}
+              `) as { id: string }[];
+
+              return [
+                rows.filter((row) => row.lead_id === id).length,
+                floor.length
+              ];
+            };
+
+            // Eight more hours or more: not yet, in any zone.
+            expect({ zone, moment, seen: await see(moment) }).toEqual({
+              zone,
+              moment,
+              seen: [0, 0]
+            });
+            // Four days later it is due everywhere.
+            expect({
+              zone,
+              seen: await see(
+                new Date(Date.parse(moment) + 96 * 3_600_000).toISOString()
+              )
+            }).toEqual({ zone, seen: [1, 1] });
+          }
         }
       });
     });
@@ -1105,17 +1230,81 @@ suite("leads nearing erasure (Issue #2378)", () => {
       });
     });
 
+    test("the caller's date style changes neither the dates nor the pages", async () => {
+      if (!workerReady()) return;
+
+      const ids: string[] = [];
+
+      for (const days of [1, 2, 3]) {
+        ids.push(await lead({ entered: endsIn(`${days} days`) }));
+      }
+
+      const adapter = createCrmLeadErasureNoticeAdapter();
+      const run = (style: string, zone: string) =>
+        asWorker(async (tx) => {
+          await tx.unsafe(`SET LOCAL DateStyle TO '${style}'`);
+          await tx.unsafe(`SET LOCAL TimeZone TO '${zone}'`);
+
+          const seen: [string, string][] = [];
+          const cursors: string[] = [];
+          let after: CrmLeadErasureCursor | null = null;
+
+          for (let page = 0; page < 5; page += 1) {
+            const answer = await adapter.listLeadsNearingErasure(tx, T1, {
+              after,
+              limit: 1
+            });
+
+            if (!answer.ok) throw new Error(`${style}: ${answer.reason}`);
+
+            for (const row of answer.leads) {
+              seen.push([row.leadId, row.dueAt.toISOString()]);
+            }
+
+            after = answer.next;
+            if (!after) break;
+            cursors.push(after.dueAt);
+          }
+
+          return { seen, cursors };
+        });
+      const iso = await run("ISO, MDY", "UTC");
+
+      expect(iso.seen.map(([id]) => id)).toEqual(ids);
+
+      for (const cursor of iso.cursors) {
+        expect(cursor).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/);
+      }
+
+      for (const [style, zone] of [
+        ["SQL, DMY", "Asia/Jakarta"],
+        ["German", "UTC"],
+        ["Postgres, MDY", "America/New_York"]
+      ] as const) {
+        expect(await run(style, zone)).toEqual(iso);
+      }
+    });
+
     test("a cursor that is not one is refused before anything is read", async () => {
       if (!workerReady()) return;
 
       await lead({ entered: endsIn("1 day") });
 
-      const at = "2027-01-01 00:00:00+00";
+      const at = "2027-01-01T00:00:00.000000Z";
       const id = crypto.randomUUID();
 
       for (const request of [
         { after: { dueAt: "yesterday", leadId: id }, limit: 5 },
         { after: { dueAt: "", leadId: id }, limit: 5 },
+        { after: { dueAt: "2027-01-01 00:00:00+00", leadId: id }, limit: 5 },
+        {
+          after: { dueAt: "2027-13-01T00:00:00.000000Z", leadId: id },
+          limit: 5
+        },
+        {
+          after: { dueAt: "2027-02-30T00:00:00.000000Z", leadId: id },
+          limit: 5
+        },
         { after: { dueAt: at, leadId: "x" }, limit: 5 },
         { after: null, limit: Number.NaN },
         { after: null, limit: 1.5 }
@@ -1286,6 +1475,46 @@ suite("leads nearing erasure (Issue #2378)", () => {
 
     test("the migrated database has no finding", async () => {
       expect((await findings(getAdminSql())).filter(Boolean)).toEqual([]);
+    });
+
+    test("a default time zone that is not UTC is named, for the database and for the background role", async () => {
+      const name = (
+        (await getAdminSql()`SELECT current_database() AS name`) as {
+          name: string;
+        }[]
+      )[0]!.name;
+      const after = async (...statements: string[]) => {
+        let found: string[] = [];
+
+        await rolledBack(async (tx) => {
+          for (const statement of statements) await tx.unsafe(statement);
+          found = await findNonUtcDefaults(tx);
+        });
+
+        return found;
+      };
+      const database = (zone: string) =>
+        `ALTER DATABASE "${name}" SET TimeZone TO '${zone}'`;
+      const role = (zone: string, where = "") =>
+        `ALTER ROLE awcms_worker ${where} SET TimeZone TO '${zone}'`;
+
+      expect(await after()).toEqual([]);
+      expect(await after(database("Etc/UTC"), role("GMT"))).toEqual([]);
+      // The database's own default is every other session's.
+      expect(await after(database("Asia/Jakarta"))).toHaveLength(2);
+      expect(await after(database("Asia/Jakarta"), role("UTC"))).toEqual([
+        expect.stringContaining("Asia/Jakarta")
+      ]);
+      expect(await after(role("America/New_York"))).toEqual([
+        expect.stringContaining("awcms_worker")
+      ]);
+      // The most specific setting wins, and a name that begins with UTC is not UTC.
+      expect(
+        await after(role("UTC"), role("UTC+12", `IN DATABASE "${name}"`))
+      ).toEqual([expect.stringContaining("UTC+12")]);
+      expect(
+        await after(role("UTC+12"), role("UTC", `IN DATABASE "${name}"`))
+      ).toEqual([]);
     });
 
     const POINTS = "awcms_crm_lead_contact_points";

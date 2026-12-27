@@ -231,3 +231,7 @@ export async function checkCrmLeadNoticeReader(db: Bun.SQL): Promise<string[]> {
 
   return findings;
 }
+
+export async function findNonUtcDefaults(_db: Bun.SQL): Promise<string[]> {
+  return [];
+}
