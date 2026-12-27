@@ -264,6 +264,8 @@ suite("a request for a file somebody sent (#2359)", () => {
 
     test("any value of another form, and any key that is not known", async () => {
       for (const overrides of [
+        // PostgreSQL would refuse it, and end the caller's transaction with it.
+        { tenantId: "not-a-uuid" },
         { receiver: 7 },
         { reference: "" },
         { reference: "a b" },
