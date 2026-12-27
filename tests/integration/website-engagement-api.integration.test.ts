@@ -869,6 +869,124 @@ suite("website_engagement HTTP surface (Issue #1153)", () => {
     ]);
   });
 
+  test("a legal hold wins over a person's withdrawal: refused, nothing erased, and it works again after the release (#2355)", async () => {
+    if (!handlerReady) return;
+
+    const source = (await create()).body.data!;
+    const submit = async (): Promise<string> => {
+      expect((await publicPost(source.token)).status).toBe(200);
+
+      const rows = (await admin()`
+        SELECT id FROM awcms_engagement_submissions
+        ORDER BY received_at DESC LIMIT 1
+      `) as { id: string }[];
+
+      return rows[0]!.id;
+    };
+    const rowOf = async (id: string) =>
+      (
+        (await admin()`
+          SELECT to_jsonb(s) AS row FROM awcms_engagement_submissions s
+          WHERE id = ${id}
+        `) as { row: unknown }[]
+      )[0]!.row;
+    const auditsOf = async (id: string) =>
+      (await admin()`
+        SELECT action, severity, attributes, to_jsonb(a)::text AS row
+        FROM awcms_audit_events a
+        WHERE resource_id = ${id} ORDER BY created_at
+      `) as {
+        action: string;
+        severity: string;
+        attributes: unknown;
+        row: string;
+      }[];
+    const withdrawnEvents = async () =>
+      (
+        (await admin()`
+          SELECT 1 FROM awcms_domain_events
+          WHERE event_type = 'awcms.website_engagement.submission.withdrawn'
+        `) as unknown[]
+      ).length;
+    const hold = (descriptorKey: string | null) => admin()`
+      INSERT INTO awcms_data_lifecycle_legal_holds
+        (tenant_id, descriptor_key, scope_description, reason,
+         authority_reference, requested_by)
+      SELECT ${env.tenantId}, ${descriptorKey}, 'scope', 'reason', 'ref', id
+      FROM awcms_tenant_users WHERE tenant_id = ${env.tenantId} LIMIT 1
+    `;
+    const release = () => admin()`
+      UPDATE awcms_data_lifecycle_legal_holds
+      SET status = 'released', released_by = requested_by,
+          released_at = now(), release_reason = 'done'
+      WHERE status = 'active'
+    `;
+    const withdraw = (id: string, key = nextKey()) =>
+      call(withdrawSubmission, {
+        method: "POST",
+        path: `${BASE}/submissions/${id}/withdraw`,
+        params: { id },
+        idempotencyKey: key,
+        body: { reason: "data_subject_request" }
+      });
+
+    for (const descriptorKey of [null, "website_engagement.submissions"]) {
+      const id = await submit();
+      const before = await rowOf(id);
+      const key = nextKey();
+      const events = await withdrawnEvents();
+
+      await hold(descriptorKey);
+
+      const refused = await withdraw(id, key);
+
+      expect(refused.status).toBe(409);
+      expect(refused.body.error?.code).toBe("LEGAL_HOLD_ACTIVE");
+      expect(await rowOf(id)).toEqual(before);
+      expect(await withdrawnEvents()).toBe(events);
+
+      const audits = await auditsOf(id);
+
+      expect(audits).toHaveLength(1);
+      expect(audits[0]!).toMatchObject({
+        action: "website_engagement.submission.withdraw_refused_legal_hold",
+        severity: "warning",
+        attributes: { reason: "data_subject_request" }
+      });
+      expect(audits[0]!.row).not.toContain("siti");
+
+      // An unknown id stays a plain not-found, and is not audited.
+      const unknown = crypto.randomUUID();
+
+      expect((await withdraw(unknown)).status).toBe(404);
+      expect(await auditsOf(unknown)).toHaveLength(0);
+
+      await release();
+
+      // The SAME key: a refusal is not stored, so the retry is a new decision.
+      const retried = await withdraw(id, key);
+
+      expect(retried.status).toBe(200);
+      expect(retried.body.data.status).toBe("withdrawn");
+      expect(await withdrawnEvents()).toBe(events + 1);
+
+      // Nothing is left to erase, so a later hold does not change the answer.
+      await hold(descriptorKey);
+
+      const again = await withdraw(id);
+
+      expect(again.status).toBe(200);
+      expect(again.body.data.status).toBe("withdrawn");
+      await release();
+    }
+
+    // A hold on other data does not stop this withdrawal.
+    const other = await submit();
+
+    await hold("logging.audit_events");
+    expect((await withdraw(other)).body.data?.status).toBe("withdrawn");
+  });
+
   test("a refused reveal is uniform and writes no audit row: an unknown id is the same not-found whoever asks (#1477)", async () => {
     if (!handlerReady) return;
 

@@ -561,7 +561,8 @@
   }
   .omes-cc .omes-mc-side {
     position: sticky;
-    top: var(--sp-4);
+    /* Below the sticky top bar, not behind it (Issue #2319). */
+    top: calc(var(--admin-topbar-h) + var(--sp-4));
   }
 }
 

@@ -13,14 +13,13 @@ Follow the standards in `docs/awcms/04_erd_data_dictionary.md` and `docs/awcms/1
 
 ```text
 sql/NNN_awcms_<area>_<description>.sql
-sql/NNNN_awcms_<area>_<description>.sql  # derived applications only, band ≥ 1000
+sql/NNNN_awcms_<area>_<description>.sql
 ```
 
-- `NNN` (three digits) is the upstream standard, sequential, zero-padded (e.g. `023`). The base reserves `001`–`899`.
-- `NNNN` (four digits, band ≥ 1000) is used by derived applications when their three-digit namespace runs out (ADR-0130, Issue #911).
+- Take a number above the highest one in `sql/` (`ls sql | sort -n | tail -3`). Three digits are zero-padded (e.g. `023`); from `1000` on there are four.
+- No band is reserved for the base or for derived applications; the `<area>` says who owns a file (ADR-0130, amended 2026-12-27).
 - Files are applied in numeric order by prefix, with full name as tie-break; existing three-digit order is unchanged.
 - **Do not** rename a migration that has already shipped; a correction = a new migration.
-- Check the last number in `sql/` before adding one.
 
 ## Mandatory rules
 
