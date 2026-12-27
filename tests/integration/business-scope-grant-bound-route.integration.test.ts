@@ -407,7 +407,11 @@ suite("the assignment route under the granter bound (Issue #2176)", () => {
       refused: before.refused! + 1
     });
 
-    // Another confinement stays, so the first one may go.
+    expect(refused.body.error?.message).toBe(
+      "Ending this scope assignment would leave the person without a scope limit, now or later. Only an owner, or someone who is not confined to a scope, can revoke it."
+    );
+
+    // Another confinement stays that ends no earlier, so this one may go.
     const second = await confine(person, officeA);
 
     expect((await postRevoke(second, "bound-revoke-second")).status).toBe(200);

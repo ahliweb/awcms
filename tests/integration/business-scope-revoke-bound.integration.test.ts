@@ -1,8 +1,9 @@
 /**
  * The bound on ending a business-scope assignment (ADR-0191 amendment 5, Issue
  * #2176), against a real PostgreSQL, behind `IDENTITY_ACCESS_GRANTER_BOUND_MODE`:
- * a person who is confined to some scopes may not end the LAST live confinement
- * of anybody, themselves included, because that lifts the confinement.
+ * a person who is confined to some scopes may not end a live confinement of
+ * anybody, themselves included, unless another one stays that ends no earlier,
+ * because that lifts the confinement, now or later.
  *
  * `off` and `report` must never refuse or change the result; `enforce` refuses
  * and leaves nothing behind but its audit row.
@@ -344,13 +345,78 @@ suite("the bound on ending a business-scope assignment (Issue #2176)", () => {
       expect(await boundAudits()).toHaveLength(2);
     });
 
-    test("two assignments at one scope are two confinements", async () => {
+    test("one that ends earlier is not left in place of one that ends later", async () => {
+      for (const person of [REVOKER, TARGET]) {
+        const permanent = await confine(person, A);
+        const dated = await confine(person, B, { to: ahead(5) });
+
+        // A temporary cover beside a permanent one can be taken back.
+        expect(await outcome(REVOKER, permanent)).toBe("last_confinement");
+        expect(await outcome(REVOKER, dated)).toBe("ok");
+        expect(await outcome(REVOKER, permanent)).toBe("last_confinement");
+      }
+    });
+
+    test("of two with an end date, the one that ends later stays", async () => {
       await confine(REVOKER);
 
-      const first = await confine(TARGET, A);
+      const later = await confine(TARGET, A, { to: ahead(6) });
+      const sooner = await confine(TARGET, B, { to: ahead(5) });
 
-      await confine(TARGET, A, { to: ahead(5) });
+      expect(await outcome(REVOKER, later)).toBe("last_confinement");
+      expect(await outcome(REVOKER, sooner)).toBe("ok");
+    });
+
+    test("one that ends at the same time is enough, also at the same scope", async () => {
+      await confine(REVOKER);
+
+      for (const to of [null, ahead(5)]) {
+        const first = await confine(TARGET, A, { to });
+
+        await confine(TARGET, A, { to });
+        expect(await outcome(REVOKER, first)).toBe("ok");
+        await getAdminSql()`
+          DELETE FROM awcms_business_scope_assignments
+          WHERE tenant_user_id = ${TARGET} AND status = 'active'
+        `;
+      }
+    });
+
+    test("a microsecond is a difference", async () => {
+      await confine(REVOKER);
+
+      const first = await confine(TARGET, A, { to: ahead(5) });
+      const second = await confine(TARGET, B, { to: ahead(5) });
+      const move = (assignmentId: string, by: string) => getAdminSql()`
+        UPDATE awcms_business_scope_assignments
+        SET effective_to = (
+          SELECT effective_to FROM awcms_business_scope_assignments
+          WHERE id = ${first}
+        ) + ${by}::interval
+        WHERE id = ${assignmentId}
+      `;
+
+      await move(second, "-1 microsecond");
+      expect(await outcome(REVOKER, first)).toBe("last_confinement");
+      await move(second, "1 microsecond");
+      expect(await outcome(REVOKER, second)).toBe("last_confinement");
       expect(await outcome(REVOKER, first)).toBe("ok");
+    });
+
+    test("the clock of the database decides what has ended", async () => {
+      await confine(REVOKER);
+
+      const only = await confine(TARGET, A, { to: ahead(1) });
+      const ended = await confine(TARGET, B, { to: ago(1) });
+      const judged = async (assignmentId: string, now: Date) => {
+        const result = await revoke(REVOKER, assignmentId, "done", now);
+
+        return result.ok ? "ok" : result.reason;
+      };
+
+      expect(await judged(only, ahead(2))).toBe("last_confinement");
+      expect(await judged(only, ago(2))).toBe("last_confinement");
+      expect(await judged(ended, ago(2))).toBe("ok");
     });
 
     test("a holder of the tenant-wide owner role is free, for their own and for another person's", async () => {
@@ -483,23 +549,71 @@ suite("the bound on ending a business-scope assignment (Issue #2176)", () => {
     expect(await outcome(REVOKER, last)).toBe("last_confinement");
   });
 
-  test("two revocations at the same moment cannot take the last two", async () => {
+  test.each([
+    ["permanent", null],
+    ["with the same end date", ahead(5)]
+  ])(
+    "two revocations at the same moment cannot take the last two (%s)",
+    async (_, to) => {
+      await confine(REVOKER);
+
+      const first = await confine(TARGET, A, { to });
+      const second = await confine(TARGET, B, { to });
+      const one = await revokeAndHold(REVOKER, first);
+      const two = revoke(REVOKER, second, "two");
+      const early = await Promise.race([
+        two.then(() => "answered"),
+        Bun.sleep(400).then(() => "waiting")
+      ]);
+
+      one.release();
+
+      expect((await one.done).ok).toBe(true);
+      expect(await two).toEqual({ ok: false, reason: "last_confinement" });
+      expect(early).toBe("waiting");
+    }
+  );
+
+  test("a confinement that ends while the revocation waits confines nobody", async () => {
     await confine(REVOKER);
 
-    const first = await confine(TARGET, A);
-    const second = await confine(TARGET, B);
-    const one = await revokeAndHold(REVOKER, first);
-    const two = revoke(REVOKER, second, "two");
-    const early = await Promise.race([
-      two.then(() => "answered"),
-      Bun.sleep(400).then(() => "waiting")
-    ]);
+    const last = await confine(TARGET);
+    const admin = getAdminSql();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const reached = new Promise<void>((resolve) => (locked = resolve));
 
-    one.release();
+    await admin`
+      UPDATE awcms_business_scope_assignments
+      SET effective_to = clock_timestamp() + interval '3 seconds'
+      WHERE id = ${last}
+    `;
 
-    expect((await one.done).ok).toBe(true);
-    expect(await two).toEqual({ ok: false, reason: "last_confinement" });
-    expect(early).toBe("waiting");
+    const blocker = admin.begin(async (tx) => {
+      await tx`SELECT 1 FROM awcms_business_scope_assignments WHERE id = ${last} FOR UPDATE`;
+      locked();
+      await held;
+    });
+
+    await reached;
+
+    const waiting = outcome(REVOKER, last);
+
+    await untilBlocked(1);
+    for (;;) {
+      const rows = (await admin`
+        SELECT effective_to <= clock_timestamp() AS ended
+        FROM awcms_business_scope_assignments WHERE id = ${last}
+      `) as { ended: boolean }[];
+
+      if (rows[0]!.ended) break;
+      await Bun.sleep(50);
+    }
+    release();
+    await blocker;
+    expect(await waiting).toBe("ok");
+    expect(await boundAudits()).toEqual([]);
   });
 
   test("a revocation by somebody who is free at the same moment is seen", async () => {
@@ -540,15 +654,19 @@ suite("the bound on ending a business-scope assignment (Issue #2176)", () => {
 
     await untilBlocked(1);
 
-    // Judged at a time when the second one had not ended yet.
+    // The clock of the host says that the second one has not ended yet.
     const revocation = revoke(REVOKER, open, "done", ago(2));
+    const early = await Promise.race([
+      revocation.then(() => "answered"),
+      Bun.sleep(5_000).then(() => "waiting")
+    ]);
 
-    await untilBlocked(2);
     release();
     await blocker;
 
     expect((await job).assignmentsExpired).toBe(1);
     expect(await revocation).toEqual({ ok: false, reason: "last_confinement" });
+    expect(early).toBe("answered");
     expect(await statusOf(open)).toBe("active");
     expect(await statusOf(ending)).toBe("expired");
   });

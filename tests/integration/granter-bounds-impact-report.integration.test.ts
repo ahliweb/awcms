@@ -462,8 +462,8 @@ suite("the granter-bounds impact report (ADR-0191 step 4)", () => {
     expect(capped.verdict.ready).toBe(true);
   });
 
-  test("counts the people with a live confinement and the people who can end the last one", async () => {
-    const empty = { people: 0, withOne: 0, canEndLast: 0 };
+  test("counts the people with a live confinement those the rule protects, and the people who can end such a one", async () => {
+    const empty = { people: 0, withSoleLongest: 0, canEndLast: 0 };
     const counted = async () => (await report(TENANT)).liveConfinements;
 
     expect(await counted()).toEqual(empty);
@@ -508,13 +508,32 @@ suite("the granter-bounds impact report (ADR-0191 step 4)", () => {
     await confine(HOLDER, "expired", "-2 days", "-1 day");
     expect(await counted()).toEqual({ ...empty, canEndLast: 2 });
     await confine(HOLDER, "active", "1 day");
-    expect(await counted()).toEqual({ people: 1, withOne: 1, canEndLast: 1 });
+    expect(await counted()).toEqual({
+      people: 1,
+      withSoleLongest: 1,
+      canEndLast: 1
+    });
+    // One that ends earlier changes nothing; one that ends no earlier does.
+    await confine(HOLDER, "active", "-2 days", "5 days");
+    expect(await counted()).toEqual({
+      people: 1,
+      withSoleLongest: 1,
+      canEndLast: 1
+    });
     await confine(HOLDER);
-    expect(await counted()).toEqual({ people: 1, withOne: 0, canEndLast: 1 });
+    expect(await counted()).toEqual({
+      people: 1,
+      withSoleLongest: 0,
+      canEndLast: 1
+    });
 
     // The owner may, confined or not.
     await confine(OWNER);
-    expect(await counted()).toEqual({ people: 2, withOne: 1, canEndLast: 1 });
+    expect(await counted()).toEqual({
+      people: 2,
+      withSoleLongest: 1,
+      canEndLast: 1
+    });
 
     // A person who cannot sign in cannot end one either.
     for (const status of ["inactive", "locked"]) {
@@ -522,13 +541,21 @@ suite("the granter-bounds impact report (ADR-0191 step 4)", () => {
         UPDATE awcms_identities SET status = ${status}
         WHERE id = (SELECT identity_id FROM awcms_tenant_users WHERE id = ${OWNER})
       `;
-      expect(await counted()).toEqual({ people: 2, withOne: 1, canEndLast: 0 });
+      expect(await counted()).toEqual({
+        people: 2,
+        withSoleLongest: 1,
+        canEndLast: 0
+      });
     }
     await admin`
       UPDATE awcms_identities SET status = 'active'
       WHERE id = (SELECT identity_id FROM awcms_tenant_users WHERE id = ${OWNER})
     `;
-    expect(await counted()).toEqual({ people: 2, withOne: 1, canEndLast: 1 });
+    expect(await counted()).toEqual({
+      people: 2,
+      withSoleLongest: 1,
+      canEndLast: 1
+    });
     await admin`
       UPDATE awcms_tenant_users SET status = 'inactive' WHERE id = ${OWNER}
     `;
@@ -537,7 +564,7 @@ suite("the granter-bounds impact report (ADR-0191 step 4)", () => {
 
     expect(result.liveConfinements).toEqual({
       people: 2,
-      withOne: 1,
+      withSoleLongest: 1,
       canEndLast: 0
     });
     expect(result.verdict).toEqual({ ready: true, reasons: [] });

@@ -2,7 +2,7 @@
 /**
  * What `/admin/business-scope` says when the endpoint refuses an assignment
  * because the person assigning does not hold the role or the scope themselves,
- * and when it refuses to end the last assignment that limits a person
+ * and when it refuses to end an assignment without which a person has no limit
  * (Issue #2176, ADR-0191 amendments 4 and 5).
  *
  * The sentences are translated on the server and shown by the page's own
@@ -60,7 +60,7 @@ const REFUSALS = [
 ] as const;
 
 const LAST_ASSIGNMENT =
-  "This is the last scope assignment that limits this person. Only an owner, or someone who is not limited to a scope, can end it.";
+  "Ending this scope assignment would leave this person without a scope limit, now or later. Only an owner, or someone who is not limited to a scope, can end it.";
 
 async function openScreen(
   page: Page,

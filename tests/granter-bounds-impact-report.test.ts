@@ -215,21 +215,23 @@ describe("granter-bounds impact report: formatting and arguments", () => {
         }
       ]
     },
-    liveConfinements: { people: 3, withOne: 2, canEndLast: 0 },
+    liveConfinements: { people: 3, withSoleLongest: 2, canEndLast: 0 },
     verdict: { ready: false, reasons: ["x"] }
   };
 
-  test("prints who has a single confinement and how many people can end it", () => {
+  test("prints how many confinements the rule protects and how many people can end one", () => {
     const line = (canEndLast: number) =>
       formatReport({
         ...report,
-        liveConfinements: { people: 3, withOne: 2, canEndLast }
+        liveConfinements: { people: 3, withSoleLongest: 2, canEndLast }
       }).find((entry) => entry.includes("liveConfinements"));
 
     expect(line(1)).toBe(
-      "  liveConfinements: people=3 withOne=2 canEndLast=1 (informational: under enforce only an owner, or somebody who is not confined, ends a last one)"
+      "  liveConfinements: people=3 withSoleLongest=2 canEndLast=1 (informational: under enforce only an owner, or somebody who is not confined, ends one that no other outlasts)"
     );
-    expect(line(0)).toContain("NOBODY can end a last one under enforce");
+    expect(line(0)).toContain(
+      "NOBODY can end one that no other outlasts under enforce"
+    );
     expect(line(1)).not.toContain("NOBODY");
   });
 
