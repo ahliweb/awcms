@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:0442195048846845f39ac7c5a0cd70d0bb9a5f84432e773499804dcaf943b361 -->
+<!-- i18n-source-hash: sha256:22baf443fdb97b169975caab5beef83a2c50f144308bed67b892bd78cb8367a9 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -268,7 +268,9 @@ itu (#2402); sesudah itu butuh DPIA milik tenant itu sendiri (ADR-0138, amandeme
 - **Mati untuk setiap tenant**; mengaktifkan butuh
   `hr_workforce.geolocation_evidence.configure` (tidak di-seed ke peran bawaan),
   rujukan DPIA tercatat, versi pemberitahuan terbit, dan geofence; diaudit pada
-  `critical`. Mematikan selalu boleh.
+  `critical`. Mematikan selalu boleh. **Fitur ini belum bisa diaktifkan:** kodenya
+  menolak sampai permintaan penghapusan yang dikabulkan menjangkau buktinya
+  (#2401, #2402).
 - **Pengakuan pemberitahuan** per karyawan adalah bukti pemberitahuan, bukan
   persetujuan sebagai dasar hukum; menolak mencatat `not_provided` dan tidak
   pernah memblokir clock.
@@ -1193,9 +1195,9 @@ deployment mencatat apa yang berbeda di sana.
 - **Retensi.** Catatan payroll, pajak, dan komisi disimpan sampai 10 tahun setelah akhir
   tahun buku saat hubungan kerja berakhir, lalu dimusnahkan dengan berita acara
   (ADR-0201). Jumlah yang dipakai sebuah run tersimpan di barisnya dan mengikutinya. Baris
-  kehadiran mentah disimpan 10 tahun setelah akhir tahun bukunya sendiri. **Diputuskan,
-  belum dibangun (#1447):** deskriptor fase 1 membolehkan paling lama 3.650 hari, lebih
-  pendek dari yang diminta hukum; belum ada pemusnahan. Masa tertulisnya harus ada sebelum
+  kehadiran mentah disimpan 10 tahun setelah akhir tahun bukunya sendiri. Deskriptor `financial_tax` membawa lantai 4.018 hari (#1447). **Diputuskan, belum
+  dibangun:** masa yang dihitung dari akhir hubungan kerja, pemusnahannya, dan berita
+  acaranya. Masa tertulisnya harus ada sebelum
   run nyata pertama; pemusnahannya boleh menyusul, karena belum ada baris yang jatuh tempo
   selama sekitar sepuluh tahun.
 - **Pengamanan.** Enkripsi in-transit; kontrol akses di atas; rekening pembayaran

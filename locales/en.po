@@ -8858,6 +8858,9 @@ msgstr ""
 msgid "The rules every booking follows. A blank field uses the built-in default shown beside it, which is not the same as unlimited."
 msgstr ""
 
+msgid "The session could not be checked. Try again in a moment."
+msgstr ""
+
 msgid "The server could not be reached. Please try again."
 msgstr ""
 

@@ -1078,7 +1078,7 @@ paths:
       operationId: createWhatsappSuppression
       tags:
         - WhatsApp Delivery
-      summary: Suppress a number.
+      summary: Suppress a number or a user id.
       description: >-
         Records a `manual` or `stop_reply` suppression; waiting transactional and
         marketing messages to the number are cancelled in the same transaction (a
@@ -1618,8 +1618,13 @@ components:
       type: object
       additionalProperties: false
       required:
-        - phone
         - reason
+      description: Exactly one of `phone` and `userId`, and the reason.
+      minProperties: 2
+      maxProperties: 2
+      example:
+        phone: "+12025550123"
+        reason: manual
       properties:
         phone:
           type: string
@@ -1627,6 +1632,14 @@ components:
             E.164 (`+62...`) or `00`-prefixed; a national number with a leading 0
             is accepted only when the deployment configures a default country
             code. Never echoed back.
+        userId:
+          type: string
+          pattern: "^[A-Z]{2}\\.[A-Za-z0-9]{1,128}$"
+          description: >-
+            Meta's business-scoped user id of somebody whose number it keeps back
+            (Issue #2347), such as `US.13491208655302741918`; not a parent id.
+            Never echoed back. A ban on an id does not cover the same person's
+            number, nor the other way around.
         reason:
           type: string
           enum:

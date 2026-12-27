@@ -358,6 +358,11 @@ Adapted from awcms-micro Issue #496. Two public endpoints + two pages:
   expired, already-used, an identity deactivated after the token was issued, and
   password login being disabled after the token was issued. This endpoint is
   therefore not a token-status oracle.
+- **Same answer for an unknown tenant.** A tenant id that does not exist gets,
+  on the invitation, password recovery and registration routes, the status and
+  body a known tenant gets for an unknown token or address. There is no tenant to audit
+  it under, so the event goes to the log as `…unknown_tenant`
+  (`application/public-auth-audit.ts`).
 - **Single-use in the DATABASE, not in JS** — reading the token uses
   `FOR UPDATE`. Without the row lock, two redemptions of the same link both read
   `used_at IS NULL` and **both** succeed in resetting the password (proven red
@@ -432,7 +437,8 @@ Adapted from awcms-micro. `POST /api/v1/auth/register` (public) +
   pending request, an inactive tenant, and a brand-new request all reply with an identical 200.
   "This address is already registered" is the most useful sentence an attacker
   could obtain here — which is exactly why it is never spoken. The audit records which one
-  happened (WITHOUT the address, for failed submits).
+  happened (WITHOUT the address, for failed submits). The answer leaves at the
+  same 500 ms step as `/password/forgot`.
 - **`approve` and `reject` are SEPARATE permissions** (`registration_requests.*`,
   a new activity — `access_control` is the RBAC catalogue, not the authority to admit
   people; `/api/v1/users` in this repo is read-only, so approval is the FIRST

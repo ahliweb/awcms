@@ -170,6 +170,13 @@ was charged. `original_snapshot_id` is deliberately not a foreign key — retent
 may remove an aged original while a younger reversal survives, and the reversal
 row is self-contained.
 
+> **Amendment, 27 December 2026 (Issue #1447, owner decision).** The floor is
+> now 4018 days, counted from both `created_at` and `tax_date`, and the default
+> 4020: 10 years counted from the end of the financial
+> year of the row (`sql/1130`; the project's reading of the law, not legal
+> advice). The text below and the 1826 days of section 5 are the decision as
+> first taken.
+
 Retention: `retentionClass: financial_tax`, floor 1826 days (five years and a leap
 day), enforced by the trigger as well as the descriptor so the database stays the
 last word. The floor is a **platform minimum, not a statement of any

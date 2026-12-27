@@ -49,8 +49,10 @@ import {
   buildRecipientHashes,
   buildUserIdHashes,
   hashListParam,
+  recipientHashes,
   type RecipientHashes,
-  type RecipientKeyRing
+  type RecipientKeyRing,
+  type RecipientValue
 } from "../domain/whatsapp-recipient";
 import { emitWhatsappMessageEvent } from "./whatsapp-event-emit";
 
@@ -533,6 +535,7 @@ export async function recordWebhookReceipt(
 type StatusTarget = {
   id: string;
   template_key: string;
+  recipient_kind: RecipientValue["kind"];
   recipient_hash: string;
   provider_status: MetaDeliveryStatus | null;
   correlation_id: string | null;
@@ -570,8 +573,8 @@ async function lockRowByOwnId(
   providerMessageId: string
 ): Promise<StatusTarget | undefined> {
   const rows = (await tx`
-    SELECT id, template_key, recipient_hash, provider_status, correlation_id,
-           status, purpose, recipient_masked, provider_message_id, failure_code
+    SELECT id, template_key, recipient_kind, recipient_hash, provider_status,
+           correlation_id, status, purpose, recipient_masked, provider_message_id, failure_code
     FROM awcms_whatsapp_messages
     WHERE tenant_id = ${tenantId} AND id = ${messageId}
       AND sender_account_id = ${senderAccountId}
@@ -769,8 +772,8 @@ export async function applyMetaWebhookActions(
         // status naming another sender's message (even of the same tenant)
         // matches nothing.
         const rows = (await tx`
-          SELECT id, template_key, recipient_hash, provider_status,
-                 correlation_id
+          SELECT id, template_key, recipient_kind, recipient_hash,
+                 provider_status, correlation_id
           FROM awcms_whatsapp_messages
           WHERE tenant_id = ${tenantId}
             AND sender_account_id = ${binding.accountId}
@@ -795,25 +798,28 @@ export async function applyMetaWebhookActions(
           break;
         }
 
-        // A row found by its own id needs Meta to name the recipient too.
-        if (target.unsettled && action.recipientDigits === null) {
+        // Of the two names Meta may give, only the kind the message was sent to
+        // is compared (Issue #2347); the other one is not written anywhere.
+        const named: RecipientValue | null =
+          target.recipient_kind === "user_id"
+            ? action.recipientUserId === null
+              ? null
+              : { kind: "user_id", value: action.recipientUserId }
+            : action.recipientDigits === null
+              ? null
+              : { kind: "phone", value: `+${action.recipientDigits}` };
+
+        // A row found by its own id needs Meta to name the recipient too. A
+        // recipient that is named must be the row's own (under any ring key).
+        if (
+          named === null
+            ? target.unsettled
+            : !recipientHashes(tenantId, named, ring).all.includes(
+                target.recipient_hash
+              )
+        ) {
           result.statusesUnmatched += 1;
           break;
-        }
-
-        // When Meta names the recipient, it must be the row's own (under any
-        // ring key): a mismatch is not this message.
-        if (action.recipientDigits !== null) {
-          const hashes = buildRecipientHashes(
-            tenantId,
-            `+${action.recipientDigits}`,
-            ring
-          );
-
-          if (!hashes.all.includes(target.recipient_hash)) {
-            result.statusesUnmatched += 1;
-            break;
-          }
         }
 
         if (target.unsettled) {

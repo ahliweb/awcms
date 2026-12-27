@@ -1,5 +1,6 @@
 import type { APIRoute } from "astro";
 
+import { applyAfterCommit } from "../../../../../lib/auth/after-commit";
 import { fail, ok } from "../../../../../modules/_shared/api-response";
 import { getDatabaseClient } from "../../../../../lib/database/client";
 import { withPublicAuthTenant } from "../../../../../modules/identity-access/application/public-auth-tenant";
@@ -168,6 +169,8 @@ export const POST: APIRoute = async ({
   }
 
   // Step 2, in the TARGET tenant's context.
+  const afterCommit: Array<() => void> = [];
+
   return withPublicAuthTenant(
     sql,
     targetTenantId,
@@ -271,8 +274,10 @@ export const POST: APIRoute = async ({
         secure: process.env.AUTH_COOKIE_SECURE === "true"
       };
 
-      cookies.set(SESSION_COOKIE_NAME, created.token, cookieOptions);
-      cookies.set(TENANT_COOKIE_NAME, targetTenantId, cookieOptions);
+      afterCommit.push(() => {
+        cookies.set(SESSION_COOKIE_NAME, created.token, cookieOptions);
+        cookies.set(TENANT_COOKIE_NAME, targetTenantId, cookieOptions);
+      });
 
       return ok({
         token: created.token,
@@ -281,6 +286,8 @@ export const POST: APIRoute = async ({
       });
     }
   ).then(async (response) => {
+    applyAfterCommit(response, afterCommit);
+
     // The source session is revoked only once the target session EXISTS, and
     // only on success. Revoking first would strand a person in no tenant at all
     // whenever the target refuses them — the failure mode of a switch must be

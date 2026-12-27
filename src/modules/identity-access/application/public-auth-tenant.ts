@@ -52,7 +52,9 @@ export type PublicAuthTenantOptions = {
  * Opens a tenant-scoped transaction for a public auth route and runs `handler`.
  *
  * Returns whatever `handler` returns — EXCEPT when the database circuit breaker
- * is open or a work-class slot cannot be acquired, in which case it returns
+ * is open, a work-class slot cannot be acquired or the database rolls the
+ * transaction back (statement timeout, deadlock and the like), in which case it
+ * returns
  * `withTenant`'s own `503 DATABASE_BUSY` `Response` (see its header). A handler
  * that returns something other than a `Response` (the read phase of a password
  * reset, Issue #1962) therefore narrows with `instanceof Response` and

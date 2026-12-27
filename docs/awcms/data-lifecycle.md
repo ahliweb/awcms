@@ -120,6 +120,21 @@ classes carry the legal minimum of the note above and are not copied from the ba
 outside the safety bounds declared by the table's owner, and **legal hold
 still wins** over any override (see §Legal hold).
 
+### Financial records: 4018 days (Issue #1447)
+
+By the owner's decision of 27 December 2026 (the project's reading of the law,
+not legal advice) a financial record is kept 10 years counted from the end of the
+financial year of its row, which is up to 4018 days. The `financial_tax`
+descriptors of `hr_workforce`, `inventory` and `procurement` take that number as
+minimum, default and maximum; nothing purges them. `tax.snapshots`, which the
+generic purge does delete, takes it as minimum, with a default two days later
+(4020) and a maximum of 4383; `sql/1130` refuses a delete unless both
+`created_at` and `tax_date` are old enough. The registry refuses a
+`financial_tax` descriptor of any module with a lower minimum or default. A
+period that starts at another event, such as the end of an employment, is not
+expressed by these numbers: `hr_workforce.employments` and `.employment_terms`
+have no 4018-day ceiling, and a future purge has to compute their period.
+
 ### Legacy tables without a descriptor: review order (owner decision, 2026-11-20)
 
 The table-coverage gate (`bun run data-lifecycle:table-coverage:check`) keeps a **shrink-only ledger** of tables that predate the descriptor rule (102 on 2026-11-20 per the audit of that date; recount with the gate before quoting a number). The owner decided the order in which that debt is reviewed:
@@ -443,14 +458,14 @@ instead of one uniform strategy.
 
 ### ISO/IEC 27005:2023 (risk management)
 
-| Risk                                                            | Mitigation (target)                                                                                                                                                                                                                           |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| An unbounded purge locking an old table                         | A mandatory `batchLimit` per descriptor (validated by the registry gate, absolute maximum 50,000), bounded statements, never a `DELETE` without a `LIMIT`                                                                                     |
-| Legal hold silently bypassed                                    | Precedence is checked unconditionally before any purge branch; `legalHold.applicable` is not a technical gate (see §Legal hold)                                                                                                               |
-| Accidental cross-tenant purge                                   | RLS FORCE + an explicit `tenant_id` filter in every query; the job iterates tenants ONE BY ONE via separate tenant-scoped transactions, never one cross-tenant query                                                                          |
-| A corrupt/unrecoverable archive artifact                        | A mandatory SHA-256 checksum per manifest, `verify()` before use, tested end-to-end                                                                                                                                                           |
-| Credentials leaking through logs/archives                       | `artifactLocation` is always a path/URI, never a credential; no new mechanism writes a raw secret to a log                                                                                                                                    |
-| An early purge of finance/payroll data breaking legal retention | `finance.*`/`hr_payroll.*` descriptors need a `retentionMinDays` of at least 4,018 (see the note at the start of this document); the present `hr_workforce` descriptors allow less (#1447) — a risk with no counterpart in a generic CMS base |
+| Risk                                                            | Mitigation (target)                                                                                                                                                                                                   |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| An unbounded purge locking an old table                         | A mandatory `batchLimit` per descriptor (validated by the registry gate, absolute maximum 50,000), bounded statements, never a `DELETE` without a `LIMIT`                                                             |
+| Legal hold silently bypassed                                    | Precedence is checked unconditionally before any purge branch; `legalHold.applicable` is not a technical gate (see §Legal hold)                                                                                       |
+| Accidental cross-tenant purge                                   | RLS FORCE + an explicit `tenant_id` filter in every query; the job iterates tenants ONE BY ONE via separate tenant-scoped transactions, never one cross-tenant query                                                  |
+| A corrupt/unrecoverable archive artifact                        | A mandatory SHA-256 checksum per manifest, `verify()` before use, tested end-to-end                                                                                                                                   |
+| Credentials leaking through logs/archives                       | `artifactLocation` is always a path/URI, never a credential; no new mechanism writes a raw secret to a log                                                                                                            |
+| An early purge of finance/payroll data breaking legal retention | `finance.*`/`hr_payroll.*` descriptors need a `retentionMinDays` of at least 4,018 (see the note at the start of this document); the registry refuses less (#1447) — a risk with no counterpart in a generic CMS base |
 
 ### ISO/IEC 27701:2025 (privacy extension to ISO 27001, PIMS)
 

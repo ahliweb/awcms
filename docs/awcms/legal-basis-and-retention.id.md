@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:a97aca149cac5234b0249b6070b900aab74614d811a840d75bf6c499eda3addc -->
+<!-- i18n-source-hash: sha256:46a75b3de92c2dd40dc2b2f591c88f4a09fe9956d6430cf03914266ed141724b -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -99,9 +99,8 @@ pemusnahan.
   memeriksanya ke kantor pajaknya.
 - **Status:** dijawab.
 - **Akibat pada kode:** baris 1 Januari butuh sampai 4.018 hari dengan tahun buku
-  kalender. Descriptor `hr_workforce` mengizinkan 2.555 sampai 3.650 hari, dan itu
-  kurang; `inventory` dan `procurement` memakai angka yang sama. Diputuskan, belum
-  dibangun (#1447).
+  kalender. Descriptor keuangan `hr_workforce`, `inventory`, `procurement`, dan `tax`
+  membawa lantai itu (#1447).
 
 #### P5b. Berapa lama setelah 10 tahun itu
 
@@ -127,7 +126,8 @@ pemusnahan.
   itu), bukan masa yang lebih panjang untuk catatan penggajian, karena dapat membuktikan
   lembur. Sesudah itu tuntutan lembur bertumpu pada jumlah di baris run. Baris audit
   umum tetap 730 hari. Baris audit pembukaan (reveal) atau ekspor gaji: 5 tahun.
-- **Status:** diputuskan pemilik. Belum dibangun (#1447).
+- **Status:** diputuskan pemilik. Lantai untuk baris kehadiran sudah dibangun (#1447);
+  5 tahun untuk baris audit gaji belum.
 
 #### P6. "Selama umur tenant" bukan masa simpan
 
@@ -673,11 +673,18 @@ pemusnahan.
   (c) jenis datanya, (d) alasannya, (e) tanggal efektifnya, (f) informasi kontak
   pengendali.
 - **Jawaban:** base menjawab lead mana yang akan dihapus dalam **7 hari** (#2378), dan mana
-  yang sudah dihapus (`listErasedLeadIds`). Modul yang mengirim wajib mengirim **kedua**
-  pemberitahuan. Teks lead yang sudah dikonversi tidak masuk pemberitahuan.
+  yang sudah dihapus: `listErasedLeadIds` untuk lead yang dianonimkan,
+  `listIdentityErasedLeadIds` untuk bekas pelanggan yang nama dan titik kontaknya sudah
+  dihapus. Modul yang mengirim wajib mengirim **kedua** pemberitahuan. Teks lead yang
+  sudah dikonversi tidak masuk pemberitahuan.
 - **Yang tersisa:** teks itu dapat memuat data pribadi (Inferensi), jadi melewatkannya
-  adalah risiko kecil.
-- **Status:** diputuskan pemilik. Jawaban 7 hari itu sudah dibangun (#2378, `sql/1080`).
+  adalah risiko kecil. Selain itu, bekas pelanggan yang hubungannya dilaporkan aktif, atau
+  yang konversinya dibatalkan, di antara penghapusan dan pertanyaan job berikutnya tidak
+  lagi disebut, jadi tidak ada yang mengirimi orang itu pemberitahuan sesudah. Cara
+  menutupnya belum diputuskan.
+- **Status:** diputuskan pemilik. Kedua jawaban sudah dibangun (#2378): sebelum
+  penghapusan `sql/1080`, sesudahnya `sql/1081`. Belum ada modul yang mengirim
+  pemberitahuannya.
 
 #### CRM-4. Kewajiban yang sama untuk penghapusan otomatis lain
 
@@ -730,7 +737,7 @@ pemusnahan.
   yang dikabulkan menghapusnya seketika, kecuali sedang ditahan (Inferensi). Kodenya belum
   bisa melakukannya dari permintaan itu, jadi **fitur ini tetap diblokir di setiap tenant
   sampai executor untuk permintaan penghapusan yang dikabulkan tersambung** (#2402).
-  Saklarnya sendiri belum memeriksa itu (#2401).
+  Kodenya menolak menyalakan saklar, dan saklar yang sudah menyala tidak mencatat apa pun (#2401).
 - **Status:** dijawab; dasarnya diputuskan pemilik. Sambungannya belum dibangun.
 
 #### WF-1. Metrik untuk menilai orang

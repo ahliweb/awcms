@@ -3,7 +3,8 @@
  * ADR-0153 and ADR-0189 addenda of 27 December 2026): the function
  * `awcms_crm_lead_erasure_notice_due`, its owner role
  * `awcms_crm_lead_notice_reader`, that role's column privileges and its two
- * RESTRICTIVE floors.
+ * RESTRICTIVE floors. At the end, the same for `awcms_crm_lead_identity_erased`
+ * (sql/1081), the answer for the notice after the erasure.
  *
  * What is at stake: the function hands ciphertext of contact values to the
  * background role, and one job of a product holds the key. The floors are what
@@ -99,21 +100,31 @@ export const CRM_LEAD_NOTICE_READER_COLUMN_GRANTS: Readonly<
 };
 
 /**
- * The role and what reaches it. Returns the findings:
+ * An owner role and what reaches it. Returns the findings:
  *
  *   - it cannot log in, is no superuser, does not bypass RLS, creates no role or
  *     database, has no member and belongs to no role;
- *   - it holds EXACTLY `CRM_LEAD_NOTICE_READER_COLUMN_GRANTS` and nothing on a
- *     whole table;
+ *   - it holds EXACTLY its reviewed column grants and nothing on a whole table;
  *   - it owns the one reviewed function and no relation;
- *   - the only policies that name it are the two reviewed floors, and every
- *     PERMISSIVE policy that reaches it on a table it reads is that table's
- *     tenant isolation, exactly. The floors only narrow, so another PERMISSIVE
- *     policy would widen it;
+ *   - the policies that name it, and those for everybody on a table it reads, are
+ *     EXACTLY its reviewed floors and the tenant isolation of each table. One
+ *     more PERMISSIVE policy would widen it. One more RESTRICTIVE policy, or no
+ *     isolation, would hide rows, and that is no safe side: the function of
+ *     sql/1081 says "erased" when it sees no contact point;
  *   - row security is forced on those tables.
  */
-export async function checkCrmLeadNoticeReader(db: Bun.SQL): Promise<string[]> {
-  const role = CRM_LEAD_NOTICE_READER_ROLE;
+async function checkReader(
+  db: Bun.SQL,
+  reader: {
+    role: string;
+    grants: Readonly<
+      Record<string, Readonly<Record<"SELECT", readonly string[]>>>
+    >;
+    floors: readonly PinnedPolicy[];
+    signature: string;
+  }
+): Promise<string[]> {
+  const { role } = reader;
   const findings: string[] = [];
   const attributes = (await db`
     SELECT r.rolcanlogin, r.rolsuper, r.rolbypassrls, r.rolcreaterole,
@@ -147,9 +158,8 @@ export async function checkCrmLeadNoticeReader(db: Bun.SQL): Promise<string[]> {
   `) as { held: string }[];
   const actual = new Set(columns.map((row) => row.held));
   const expected = new Set(
-    Object.entries(CRM_LEAD_NOTICE_READER_COLUMN_GRANTS).flatMap(
-      ([table, grants]) =>
-        grants.SELECT.map((column) => `SELECT ${table}.${column}`)
+    Object.entries(reader.grants).flatMap(([table, grants]) =>
+      grants.SELECT.map((column) => `SELECT ${table}.${column}`)
     )
   );
 
@@ -170,7 +180,7 @@ export async function checkCrmLeadNoticeReader(db: Bun.SQL): Promise<string[]> {
     FROM pg_proc p
     WHERE p.proowner = to_regrole(${role})::oid
       AND p.oid IS DISTINCT FROM
-          to_regprocedure(${CRM_LEAD_ERASURE_NOTICE_FUNCTION.signature})::oid
+          to_regprocedure(${reader.signature})::oid
     UNION ALL
     SELECT 'relation ' || c.oid::regclass::text
     FROM pg_class c WHERE c.relowner = to_regrole(${role})::oid
@@ -180,7 +190,7 @@ export async function checkCrmLeadNoticeReader(db: Bun.SQL): Promise<string[]> {
     findings.push(`${role} owns ${what}, which is not reviewed`);
   }
 
-  const tables = Object.keys(CRM_LEAD_NOTICE_READER_COLUMN_GRANTS);
+  const tables = Object.keys(reader.grants);
   const policies = (await db`
     SELECT c.relname AS table_name, p.polname AS policy,
            p.polpermissive AS permissive, p.polcmd::text AS command,
@@ -188,7 +198,7 @@ export async function checkCrmLeadNoticeReader(db: Bun.SQL): Promise<string[]> {
            to_regrole(${role})::oid = ANY (p.polroles) AS named
     FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
     WHERE to_regrole(${role})::oid = ANY (p.polroles)
-       OR (0::oid = ANY (p.polroles) AND p.polpermissive
+       OR (0::oid = ANY (p.polroles)
            AND c.relname = ANY (${db.array(tables, "text")}))
   `) as {
     table_name: string;
@@ -199,8 +209,9 @@ export async function checkCrmLeadNoticeReader(db: Bun.SQL): Promise<string[]> {
     named: boolean;
   }[];
   const floors = new Set(
-    CRM_LEAD_NOTICE_READER_FLOOR_POLICIES.map((pin) => pin.policy)
+    reader.floors.map((pin) => `${pin.table}.${pin.policy}`)
   );
+  const isolated = new Set<string>();
 
   for (const row of policies) {
     const isolation =
@@ -211,9 +222,22 @@ export async function checkCrmLeadNoticeReader(db: Bun.SQL): Promise<string[]> {
       row.expression?.replace(/\s+/g, " ").trim() ===
         "(tenant_id = (current_setting('app.current_tenant_id'::text))::uuid)";
 
-    if (!isolation && (row.permissive || !floors.has(row.policy))) {
+    if (isolation) {
+      isolated.add(row.table_name);
+    } else if (
+      row.permissive ||
+      !floors.has(`${row.table_name}.${row.policy}`)
+    ) {
       findings.push(
         `${row.table_name} policy ${row.policy} reaches ${role} and is neither a reviewed floor nor the table's tenant isolation exactly`
+      );
+    }
+  }
+
+  for (const table of tables) {
+    if (!isolated.has(table)) {
+      findings.push(
+        `${table} has no tenant isolation policy that reaches ${role}, so the role sees no row of it`
       );
     }
   }
@@ -231,6 +255,76 @@ export async function checkCrmLeadNoticeReader(db: Bun.SQL): Promise<string[]> {
 
   return findings;
 }
+
+export const checkCrmLeadNoticeReader = (db: Bun.SQL): Promise<string[]> =>
+  checkReader(db, {
+    role: CRM_LEAD_NOTICE_READER_ROLE,
+    grants: CRM_LEAD_NOTICE_READER_COLUMN_GRANTS,
+    floors: CRM_LEAD_NOTICE_READER_FLOOR_POLICIES,
+    signature: CRM_LEAD_ERASURE_NOTICE_FUNCTION.signature
+  });
+
+/**
+ * sql/1081: whether the sweep erased the identity of ONE former customer, yes or
+ * no, for the notice after the erasure, and no while a name or a contact is there
+ * again. The floors show its owner role only nameless leads where the erasure
+ * happened, and that an unerased contact point of theirs exists.
+ */
+export const CRM_LEAD_IDENTITY_ERASED_READER_ROLE =
+  "awcms_crm_lead_identity_erased_reader";
+
+export const CRM_LEAD_IDENTITY_ERASED_FUNCTION: PinnedDefinerFunction = {
+  signature: "awcms_crm_lead_identity_erased(uuid,uuid)",
+  owner: CRM_LEAD_IDENTITY_ERASED_READER_ROLE,
+  executors: ["awcms_worker"],
+  returns: "boolean",
+  body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN -- Only the transaction's own tenant: a wrong argument is an error, not a \"no\" -- that reads as \"nothing was erased\". IF v_context IS NULL OR p_tenant_id IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'an erased identity is read only for the transaction tenant' USING ERRCODE = '42501'; END IF; RETURN EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.id = p_lead_id AND l.identity_erased_at IS NOT NULL AND l.display_name IS NULL AND NOT EXISTS ( SELECT 1 FROM awcms_crm_lead_contact_points c WHERE c.tenant_id = l.tenant_id AND c.lead_id = l.id AND c.erased_at IS NULL ) ); END;"
+};
+
+export const CRM_LEAD_IDENTITY_ERASED_FLOOR_POLICIES: readonly PinnedPolicy[] =
+  [
+    {
+      table: "awcms_crm_leads",
+      policy: "awcms_crm_leads_identity_erased_reader_floor",
+      role: CRM_LEAD_IDENTITY_ERASED_READER_ROLE,
+      command: "r",
+      expression:
+        "((identity_erased_at IS NOT NULL) AND (display_name IS NULL))"
+    },
+    {
+      table: "awcms_crm_lead_contact_points",
+      policy: "awcms_crm_lead_contact_points_identity_erased_reader_floor",
+      role: CRM_LEAD_IDENTITY_ERASED_READER_ROLE,
+      command: "r",
+      expression:
+        "((erased_at IS NULL) AND (EXISTS ( SELECT 1\n   FROM awcms_crm_leads l\n  WHERE ((l.tenant_id = awcms_crm_lead_contact_points.tenant_id) AND (l.id = awcms_crm_lead_contact_points.lead_id)))))"
+    }
+  ];
+
+/**
+ * EVERY privilege that role holds: reads only. `display_name` is only tested for
+ * NULL, and the floor hides every lead that has one. No value of a contact point.
+ */
+export const CRM_LEAD_IDENTITY_ERASED_READER_COLUMN_GRANTS: Readonly<
+  Record<string, Readonly<Record<"SELECT", readonly string[]>>>
+> = {
+  awcms_crm_leads: {
+    SELECT: ["display_name", "id", "identity_erased_at", "tenant_id"]
+  },
+  awcms_crm_lead_contact_points: {
+    SELECT: ["erased_at", "lead_id", "tenant_id"]
+  }
+};
+
+export const checkCrmLeadIdentityErasedReader = (
+  db: Bun.SQL
+): Promise<string[]> =>
+  checkReader(db, {
+    role: CRM_LEAD_IDENTITY_ERASED_READER_ROLE,
+    grants: CRM_LEAD_IDENTITY_ERASED_READER_COLUMN_GRANTS,
+    floors: CRM_LEAD_IDENTITY_ERASED_FLOOR_POLICIES,
+    signature: CRM_LEAD_IDENTITY_ERASED_FUNCTION.signature
+  });
 
 /** The names of UTC. "UTC+12" is not one: it is twelve hours behind. */
 const UTC_NAMES = /^(Etc\/)?(UTC|UCT|GMT|Zulu|Universal|Greenwich)$/i;
