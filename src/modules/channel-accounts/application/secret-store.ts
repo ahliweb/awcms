@@ -261,8 +261,12 @@ async function readWebhookCiphertext(
   tenantId: string,
   secretId: string
 ): Promise<string | null> {
+  // The tenant setting lasts for one transaction, so a handle that can read a
+  // secret at all is one.
+  const trx = tx as Bun.TransactionSQL;
+
   try {
-    const rows = (await (tx as Bun.TransactionSQL).savepoint(
+    const rows = (await trx.savepoint(
       (sp) => sp`
         SELECT awcms_channel_webhook_secret_ciphertext(
           ${tenantId}::uuid, ${secretId}::uuid) AS ciphertext
