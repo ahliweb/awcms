@@ -1,0 +1,1119 @@
+/**
+ * The notice before and after the automatic erasure of a profile that no account owns
+ * (Issue #2405, `sql/1190` and `sql/1191`), against a real PostgreSQL, with the jobs on
+ * the role they run as in production (`awcms_worker`).
+ *
+ * MUTATION PROOFS: every safeguard named here was taken out once and a test of this
+ * file failed; the list is in the pull request.
+ *
+ * Gated on `DATABASE_URL` (harness §Gating).
+ */
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test
+} from "bun:test";
+
+import {
+  getAdminSql,
+  getRuntimeSql,
+  getWorkerRoleSql,
+  integrationEnabled,
+  resetDatabase,
+  setupIntegrationDatabase,
+  teardownIntegrationDatabase,
+  workerRoleActivated
+} from "./harness";
+import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import {
+  listProfileErasureNoticeCandidates,
+  type ErasureNoticeDependencies
+} from "../../src/modules/data-lifecycle/application/erasure-notices";
+import { runProfileErasureNotices } from "../../src/modules/data-lifecycle/application/profile-erasure-notices-job";
+import { anonymizeRetainedProfiles } from "../../src/modules/data-lifecycle/application/retained-profile-anonymization";
+import { runRetainedProfileAnonymization } from "../../src/modules/data-lifecycle/application/retained-profile-anonymization-job";
+import { dispatchEmailQueue } from "../../src/modules/email/application/email-dispatch";
+import { createErasureNoticeMailAdapter } from "../../src/modules/email/application/erasure-notice-mail-adapter";
+import {
+  erasureNoticeTemplate,
+  erasureNoticeVariables
+} from "../../src/modules/email/domain/email-erasure-notice";
+import type {
+  EmailMessage,
+  EmailProvider
+} from "../../src/modules/email/domain/email-provider-contract";
+import {
+  buildEmailRecipientHashes,
+  requireEmailRecipientRing
+} from "../../src/modules/email/domain/email-recipient-hash";
+import { renderEmailTemplate } from "../../src/modules/email/domain/email-template-render";
+import {
+  ERASURE_NOTICE_FUNCTIONS,
+  readErasureNoticeState
+} from "../../scripts/lib/erasure-notice-readiness";
+import { findProfileErasureNoticeFindings } from "../../scripts/security-readiness";
+
+const T1 = "e1e1e1e1-e1e1-4e1e-8e1e-e1e1e1e1e1e1";
+const T2 = "e2e2e2e2-e2e2-4e2e-8e2e-e2e2e2e2e2e2";
+const DAY = 24;
+const BEFORE = "system.erasure_notice_before";
+const AFTER = "system.erasure_notice_after";
+
+const MAIL_ON: ErasureNoticeDependencies = {
+  mail: createErasureNoticeMailAdapter(true)
+};
+const MAIL_OFF: ErasureNoticeDependencies = {
+  mail: createErasureNoticeMailAdapter(false)
+};
+const NOTICES_OFF: ErasureNoticeDependencies = { mail: null };
+
+const DISPATCH_ENV = {
+  EMAIL_ENABLED: "true",
+  EMAIL_PROVIDER: "log",
+  EMAIL_FROM_ADDRESS: "noreply@example.test"
+} as unknown as NodeJS.ProcessEnv;
+
+let counter = 0;
+
+const context = (dryRun = false) => ({
+  runId: crypto.randomUUID(),
+  correlationId: "erasure-notices-test",
+  signal: new AbortController().signal,
+  dryRun
+});
+
+function workerReady(): boolean {
+  if (workerRoleActivated) return true;
+
+  if (process.env.CI) {
+    throw new Error("awcms_worker is not activated, so nothing was tested.");
+  }
+
+  return false;
+}
+
+/** The SQLSTATE of the refusal, or "accepted". */
+async function outcomeOf(
+  sql: Bun.SQL,
+  tenant: string,
+  work: (tx: Bun.SQL) => Promise<unknown>
+): Promise<string> {
+  try {
+    await withTenantOrThrow(sql, tenant, work, { workClass: "maintenance" });
+  } catch (error) {
+    return String((error as { errno?: string }).errno);
+  }
+
+  return "accepted";
+}
+
+async function profile(
+  tenant: string,
+  label: string,
+  deletedHours: number
+): Promise<string> {
+  counter += 1;
+  const rows = (await getAdminSql()`
+    INSERT INTO awcms_profiles
+      (tenant_id, profile_type, display_name, legal_name, deleted_at)
+    VALUES (${tenant}, 'person', ${`Person ${label}`}, ${`Legal ${label}`},
+            now() - make_interval(hours => ${deletedHours}::int))
+    RETURNING id
+  `) as { id: string }[];
+
+  return rows[0]!.id;
+}
+
+async function address(
+  tenant: string,
+  profileId: string,
+  value: string,
+  options: { primary?: boolean; deleted?: boolean } = {}
+): Promise<string> {
+  counter += 1;
+  const rows = (await getAdminSql()`
+    INSERT INTO awcms_profile_identifiers
+      (tenant_id, profile_id, identifier_type, normalized_value, value_hash,
+       masked_value, is_primary, deleted_at)
+    VALUES (${tenant}, ${profileId}, 'email', ${value}, ${`hash-${counter}`},
+            ${`${value[0]}***@e***`}, ${options.primary === true},
+            ${options.deleted === true ? getAdminSql()`now()` : null})
+    RETURNING id
+  `) as { id: string }[];
+
+  return rows[0]!.id;
+}
+
+const notify = (
+  dependencies = MAIL_ON,
+  options: { dryRun?: boolean; batchLimit?: number; maxPasses?: number } = {}
+) =>
+  runProfileErasureNotices(
+    getWorkerRoleSql(),
+    context(options.dryRun),
+    dependencies,
+    options
+  );
+
+const sweep = (
+  dependencies = MAIL_ON,
+  options: { dryRun?: boolean; batchLimit?: number; maxPasses?: number } = {}
+) =>
+  runRetainedProfileAnonymization(
+    getWorkerRoleSql(),
+    context(options.dryRun),
+    dependencies,
+    options
+  );
+
+type Notice = {
+  before_outcome: string;
+  after_outcome: string | null;
+  before_message_id: string | null;
+  after_message_id: string | null;
+};
+
+async function notices(profileId: string): Promise<Notice[]> {
+  const rows = (await getAdminSql()`
+    SELECT before_outcome, after_outcome, before_message_id, after_message_id
+    FROM awcms_data_lifecycle_erasure_notices
+    WHERE profile_id = ${profileId} ORDER BY episode_started_at
+  `) as Notice[];
+
+  return [...rows];
+}
+
+type Mail = {
+  id: string;
+  category: string;
+  template_key: string;
+  to_address: string;
+  to_address_hash: string;
+  subject: string;
+  variables: Record<string, string>;
+  purpose: string;
+  locale: string;
+  status: string;
+};
+
+async function mails(category?: string): Promise<Mail[]> {
+  const rows = (await getAdminSql()`
+    SELECT id, category, template_key, to_address, to_address_hash, subject,
+           variables, purpose, locale, status
+    FROM awcms_email_messages ORDER BY created_at, id
+  `) as Mail[];
+
+  return category ? rows.filter((row) => row.category === category) : rows;
+}
+
+/** Moves the notice before back in time, as if it had been queued `hours` ago. */
+async function toldHoursAgo(profileId: string, hours: number): Promise<void> {
+  await getAdminSql()`
+    UPDATE awcms_data_lifecycle_erasure_notices
+    SET before_recorded_at = now() - make_interval(hours => ${hours}::int)
+    WHERE profile_id = ${profileId}
+  `;
+}
+
+async function isErased(profileId: string): Promise<boolean> {
+  const rows = (await getAdminSql()`
+    SELECT display_name FROM awcms_profiles WHERE id = ${profileId}
+  `) as { display_name: string }[];
+
+  return rows[0]!.display_name === "[erased]";
+}
+
+async function hold(tenant: string): Promise<string> {
+  const staff = (await getAdminSql()`
+    INSERT INTO awcms_profiles (tenant_id, profile_type, display_name)
+    VALUES (${tenant}, 'person', 'Staff') RETURNING id
+  `) as { id: string }[];
+  counter += 1;
+  const identity = (await getAdminSql()`
+    INSERT INTO awcms_identities (tenant_id, profile_id, login_identifier, password_hash)
+    VALUES (${tenant}, ${staff[0]!.id}, ${`staff-${counter}@example.test`}, 'x')
+    RETURNING id
+  `) as { id: string }[];
+  const user = (await getAdminSql()`
+    INSERT INTO awcms_tenant_users (tenant_id, identity_id)
+    VALUES (${tenant}, ${identity[0]!.id}) RETURNING id
+  `) as { id: string }[];
+  const rows = (await getAdminSql()`
+    INSERT INTO awcms_data_lifecycle_legal_holds
+      (tenant_id, scope_description, reason, authority_reference, requested_by)
+    VALUES (${tenant}, 'scope', 'reason long enough', 'ref-1', ${user[0]!.id})
+    RETURNING id
+  `) as { id: string }[];
+
+  return rows[0]!.id;
+}
+
+async function siteProfile(
+  tenant: string,
+  email: string | null,
+  phone: string | null
+): Promise<void> {
+  await getAdminSql()`
+    INSERT INTO awcms_site_profile (tenant_id, contact_email, contact_phone)
+    VALUES (${tenant}, ${email}, ${phone})
+  `;
+}
+
+async function deliver(tenant: string): Promise<EmailMessage[]> {
+  const received: EmailMessage[] = [];
+  const provider: EmailProvider = {
+    async send(message) {
+      received.push(message);
+      return { ok: true };
+    },
+    async healthCheck() {
+      return { ok: true };
+    }
+  };
+
+  await dispatchEmailQueue(getWorkerRoleSql(), tenant, {
+    env: DISPATCH_ENV,
+    now: new Date(Date.now() + 1000),
+    resolveProvider: () => provider
+  });
+
+  return received;
+}
+
+const suite = integrationEnabled ? describe : describe.skip;
+
+suite("notices about the automatic erasure of a profile (#2405)", () => {
+  beforeAll(async () => {
+    await setupIntegrationDatabase();
+  });
+
+  afterAll(async () => {
+    await teardownIntegrationDatabase();
+  });
+
+  beforeEach(async () => {
+    await resetDatabase();
+    await getAdminSql()`
+      INSERT INTO awcms_tenants (id, tenant_code, tenant_name, status, default_locale)
+      VALUES (${T1}, 'en-one', 'Example One', 'active', 'en'),
+             (${T2}, 'en-two', 'Contoh  Dua', 'active', 'id')
+    `;
+  });
+
+  describe("the notice before", () => {
+    test("goes out from 7 days before the erasure, once, to the address of the profile", async () => {
+      if (!workerReady()) return;
+
+      const early = await profile(T1, "early", 83 * DAY - 2);
+      const due = await profile(T1, "due", 83 * DAY + 2);
+      await address(T1, early, "early@example.test");
+      await address(T1, due, "due@example.test");
+
+      const first = await notify();
+
+      expect(first.notices).toEqual({ queued: 1 });
+      expect(await notices(early)).toEqual([]);
+      expect(await notices(due)).toMatchObject([
+        { before_outcome: "queued", after_outcome: null }
+      ]);
+
+      const queued = await mails();
+
+      expect(queued).toHaveLength(1);
+      expect(queued[0]).toMatchObject({
+        id: (await notices(due))[0]!.before_message_id,
+        category: BEFORE,
+        template_key: BEFORE,
+        to_address: "due@example.test",
+        to_address_hash: buildEmailRecipientHashes(
+          T1,
+          "due@example.test",
+          requireEmailRecipientRing()
+        ).primary,
+        purpose: "security",
+        status: "queued"
+      });
+
+      expect((await notify()).notices).toEqual({});
+      expect(await mails()).toHaveLength(1);
+      expect(await isErased(due)).toBe(false);
+    });
+
+    test("two runs at the same moment queue one mail", async () => {
+      if (!workerReady()) return;
+
+      const due = await profile(T1, "parallel", 84 * DAY);
+      await address(T1, due, "parallel@example.test");
+
+      const runs = await Promise.all([notify(), notify(), notify()]);
+
+      expect(runs.flatMap((run) => run.failedTenants)).toEqual([]);
+      expect(await notices(due)).toHaveLength(1);
+      expect(await mails()).toHaveLength(1);
+    });
+
+    test("uses the primary address, and none that was deleted or cannot receive mail", async () => {
+      if (!workerReady()) return;
+
+      const due = await profile(T1, "many", 84 * DAY);
+      await address(T1, due, "primary@example.test", { primary: true });
+      await address(T1, due, "newer@example.test");
+      const only = await profile(T1, "unusable", 84 * DAY);
+      await address(T1, only, "gone@example.test", { deleted: true });
+      await address(T1, only, "not-an-address");
+
+      expect((await notify()).notices).toEqual({ queued: 1, no_address: 1 });
+      expect((await mails()).map((mail) => mail.to_address)).toEqual([
+        "primary@example.test"
+      ]);
+      expect(await notices(only)).toMatchObject([
+        { before_outcome: "no_address" }
+      ]);
+    });
+
+    test("a person without an address gets the notice when one is added", async () => {
+      if (!workerReady()) return;
+
+      const due = await profile(T1, "late", 84 * DAY);
+
+      expect((await notify()).notices).toEqual({ no_address: 1 });
+
+      await address(T1, due, "late@example.test");
+      // Asked again once a day, not on every pass.
+      expect((await notify()).notices).toEqual({});
+      await toldHoursAgo(due, 13);
+      expect((await notify()).notices).toEqual({ queued: 1 });
+      expect(await notices(due)).toMatchObject([{ before_outcome: "queued" }]);
+    });
+
+    test("an address blocked by an administrator is not used; an unsubscribe does not hold it back", async () => {
+      if (!workerReady()) return;
+
+      const blocked = await profile(T1, "blocked", 84 * DAY);
+      const left = await profile(T1, "left", 84 * DAY);
+      await address(T1, blocked, "blocked@example.test");
+      await address(T1, left, "left@example.test");
+
+      for (const [value, reason] of [
+        ["blocked@example.test", "manual"],
+        ["left@example.test", "unsubscribed"]
+      ] as const) {
+        await getAdminSql()`
+          INSERT INTO awcms_email_suppression_list
+            (tenant_id, recipient_hash, recipient_masked, reason)
+          VALUES (${T1}, ${
+            buildEmailRecipientHashes(T1, value, requireEmailRecipientRing())
+              .primary
+          }, 'x***', ${reason})
+        `;
+      }
+
+      expect((await notify()).notices).toEqual({ queued: 1, suppressed: 1 });
+      expect((await mails()).map((mail) => mail.to_address)).toEqual([
+        "left@example.test"
+      ]);
+    });
+
+    test("e-mail off, notices off and a suspended organization are recorded as such", async () => {
+      if (!workerReady()) return;
+
+      const one = await profile(T1, "one", 84 * DAY);
+      await address(T1, one, "one@example.test");
+
+      expect((await notify(MAIL_OFF)).notices).toEqual({ email_off: 1 });
+      await toldHoursAgo(one, 13);
+      expect((await notify(NOTICES_OFF)).notices).toEqual({ notices_off: 1 });
+      await toldHoursAgo(one, 13);
+      await getAdminSql()`
+        UPDATE awcms_tenants SET status = 'suspended' WHERE id = ${T1}
+      `;
+      expect((await notify()).notices).toEqual({ tenant_inactive: 1 });
+      expect(await mails()).toEqual([]);
+    });
+
+    test("a legal hold stops it, and it comes when the hold ends", async () => {
+      if (!workerReady()) return;
+
+      const due = await profile(T1, "held", 84 * DAY);
+      await address(T1, due, "held@example.test");
+      const holdId = await hold(T1);
+
+      expect((await notify()).notices).toEqual({});
+
+      await getAdminSql()`
+        UPDATE awcms_data_lifecycle_legal_holds
+        SET status = 'released', released_at = now(), release_reason = 'over',
+            released_by = requested_by
+        WHERE id = ${holdId}
+      `;
+      expect((await notify()).notices).toEqual({ queued: 1 });
+    });
+
+    test("a dry run counts and writes nothing", async () => {
+      if (!workerReady()) return;
+
+      const due = await profile(T1, "dry", 84 * DAY);
+      await address(T1, due, "dry@example.test");
+      await profile(T1, "dry without", 84 * DAY);
+
+      const run = await notify(MAIL_ON, { dryRun: true });
+
+      expect(run).toMatchObject({ due: 2, withoutAddress: 1, notices: {} });
+      expect(await notices(due)).toEqual([]);
+      expect(await mails()).toEqual([]);
+    });
+  });
+
+  describe("the erasure waits", () => {
+    test("71 hours after the notice nothing is erased, 73 hours after it is, with one notice after", async () => {
+      if (!workerReady()) return;
+
+      const due = await profile(T1, "wait", 91 * DAY);
+      await address(T1, due, "wait@example.test");
+      await notify();
+
+      await toldHoursAgo(due, 71);
+      expect(await sweep()).toMatchObject({
+        profilesAnonymized: 0,
+        noticesAfter: {}
+      });
+      expect(await isErased(due)).toBe(false);
+
+      await toldHoursAgo(due, 73);
+      expect(await sweep()).toMatchObject({
+        profilesAnonymized: 1,
+        identifiersAnonymized: 1,
+        noticesBefore: {},
+        noticesAfter: { queued: 1 },
+        failedTenants: []
+      });
+      expect(await isErased(due)).toBe(true);
+      expect(await notices(due)).toMatchObject([
+        { before_outcome: "queued", after_outcome: "queued" }
+      ]);
+
+      const after = await mails(AFTER);
+
+      expect(after).toHaveLength(1);
+      expect(after[0]).toMatchObject({
+        id: (await notices(due))[0]!.after_message_id,
+        to_address: "wait@example.test"
+      });
+
+      await sweep();
+      await notify();
+      expect(await mails()).toHaveLength(2);
+    });
+
+    test("the sweep alone tells people first and erases nothing on that run", async () => {
+      if (!workerReady()) return;
+
+      const due = await profile(T1, "backlog", 200 * DAY);
+      await address(T1, due, "backlog@example.test");
+
+      expect(await sweep(MAIL_ON, { dryRun: true })).toMatchObject({
+        profilesAnonymized: 0,
+        profilesNotTold: 1
+      });
+      expect(await sweep()).toMatchObject({
+        profilesAnonymized: 0,
+        noticesBefore: { queued: 1 },
+        noticesAfter: {}
+      });
+      expect(await isErased(due)).toBe(false);
+      expect((await mails()).map((mail) => mail.category)).toEqual([BEFORE]);
+    });
+
+    test("somebody who cannot be told is erased on time, and counted", async () => {
+      if (!workerReady()) return;
+
+      const early = await profile(T1, "no mail early", 89 * DAY);
+      const due = await profile(T1, "no mail", 91 * DAY);
+
+      expect(await sweep()).toMatchObject({
+        profilesAnonymized: 1,
+        noticesBefore: { no_address: 1 },
+        noticesAfter: { no_address: 1 }
+      });
+      expect(await isErased(due)).toBe(true);
+      expect(await isErased(early)).toBe(false);
+      expect(await notices(due)).toMatchObject([
+        { before_outcome: "no_address", after_outcome: "no_address" }
+      ]);
+    });
+
+    test("an old 'cannot be told' is asked again before the erasure, not trusted", async () => {
+      if (!workerReady()) return;
+
+      const due = await profile(T1, "asked again", 91 * DAY);
+      await notify();
+      await address(T1, due, "again@example.test");
+      await toldHoursAgo(due, 100);
+
+      expect(await sweep()).toMatchObject({
+        profilesAnonymized: 0,
+        noticesBefore: { queued: 1 }
+      });
+      expect(await isErased(due)).toBe(false);
+    });
+
+    test("a suspended organization does not delay the erasure", async () => {
+      if (!workerReady()) return;
+
+      const due = await profile(T1, "suspended", 91 * DAY);
+      await address(T1, due, "suspended@example.test");
+      await getAdminSql()`
+        UPDATE awcms_tenants SET status = 'suspended' WHERE id = ${T1}
+      `;
+
+      expect(await sweep()).toMatchObject({
+        profilesAnonymized: 1,
+        noticesAfter: { tenant_inactive: 1 }
+      });
+      expect(await mails()).toEqual([]);
+    });
+
+    test("a legal hold that starts after the notice stops the erasure", async () => {
+      if (!workerReady()) return;
+
+      const due = await profile(T1, "held later", 91 * DAY);
+      await address(T1, due, "heldlater@example.test");
+      await notify();
+      await toldHoursAgo(due, 100);
+      await hold(T1);
+
+      expect(await sweep()).toMatchObject({
+        profilesAnonymized: 0,
+        noticesAfter: {}
+      });
+      expect(await isErased(due)).toBe(false);
+      expect(await mails(AFTER)).toEqual([]);
+    });
+
+    test("restored and deleted again starts over", async () => {
+      if (!workerReady()) return;
+
+      const due = await profile(T1, "twice", 91 * DAY);
+      await address(T1, due, "twice@example.test");
+      await notify();
+      await toldHoursAgo(due, 100);
+
+      await getAdminSql()`
+        UPDATE awcms_profiles SET deleted_at = NULL WHERE id = ${due}
+      `;
+      expect(await sweep()).toMatchObject({ profilesAnonymized: 0 });
+
+      await getAdminSql()`
+        UPDATE awcms_profiles SET deleted_at = now() - interval '90 days 1 hour'
+        WHERE id = ${due}
+      `;
+      expect(await sweep()).toMatchObject({
+        profilesAnonymized: 0,
+        noticesBefore: { queued: 1 }
+      });
+      expect(await notices(due)).toHaveLength(2);
+      expect(await isErased(due)).toBe(false);
+    });
+
+    test("told and not told people in one backlog, in pages smaller than the backlog", async () => {
+      if (!workerReady()) return;
+
+      const told: string[] = [];
+      const fresh: string[] = [];
+
+      for (let i = 0; i < 6; i += 1) {
+        const id = await profile(T1, `mix${i}`, (100 + i) * DAY);
+        await address(T1, id, `mix${i}@example.test`);
+        (i % 2 === 0 ? told : fresh).push(id);
+      }
+      await notify();
+      for (const id of told) await toldHoursAgo(id, 80);
+      await getAdminSql()`
+        DELETE FROM awcms_data_lifecycle_erasure_notices
+        WHERE profile_id = ANY (${getAdminSql().array(fresh, "uuid")})
+      `;
+
+      expect(await sweep(MAIL_ON, { batchLimit: 2 })).toMatchObject({
+        profilesAnonymized: 3,
+        identifiersAnonymized: 3,
+        noticesBefore: { queued: 3 },
+        noticesAfter: { queued: 3 },
+        failedTenants: []
+      });
+      for (const id of told) expect(await isErased(id)).toBe(true);
+      for (const id of fresh) expect(await isErased(id)).toBe(false);
+    });
+
+    test("a profile with more addresses than one page loses all of them", async () => {
+      if (!workerReady()) return;
+
+      const due = await profile(T1, "full", 91 * DAY);
+      for (let i = 0; i < 5; i += 1) {
+        await address(T1, due, `full${i}@example.test`);
+      }
+      await notify();
+      await toldHoursAgo(due, 80);
+
+      expect(await sweep(MAIL_ON, { batchLimit: 2 })).toMatchObject({
+        profilesAnonymized: 1,
+        identifiersAnonymized: 5,
+        noticesAfter: { queued: 1 }
+      });
+    });
+
+    test("two sweeps at the same moment send one notice after", async () => {
+      if (!workerReady()) return;
+
+      const due = await profile(T1, "race", 91 * DAY);
+      await address(T1, due, "race@example.test");
+      await notify();
+      await toldHoursAgo(due, 80);
+      await Promise.all([sweep(), sweep()]);
+      await sweep();
+
+      expect(await isErased(due)).toBe(true);
+      expect(await mails(AFTER)).toHaveLength(1);
+    });
+  });
+
+  describe("both or neither", () => {
+    test.each([
+      [
+        "the erasure fails",
+        "awcms_profiles",
+        "UPDATE",
+        "RAISE EXCEPTION 'boom'"
+      ],
+      ["the erasure does nothing", "awcms_profiles", "UPDATE", "RETURN NULL"],
+      [
+        "the mail fails",
+        "awcms_email_messages",
+        "INSERT",
+        "RAISE EXCEPTION 'boom'"
+      ]
+    ])("when %s nothing stays behind", async (_what, table, event, action) => {
+      if (!workerReady()) return;
+
+      const due = await profile(T1, "atomic", 91 * DAY);
+      await address(T1, due, "atomic@example.test");
+      await notify();
+      await toldHoursAgo(due, 80);
+      const mailsBefore = (await mails()).length;
+
+      await getAdminSql().unsafe(`
+        CREATE FUNCTION awcms_test_boom() RETURNS trigger LANGUAGE plpgsql AS
+          $$ BEGIN ${action}; END $$;
+        CREATE TRIGGER awcms_test_boom BEFORE ${event} ON ${table}
+          FOR EACH ROW EXECUTE FUNCTION awcms_test_boom();
+      `);
+
+      try {
+        const run = await sweep();
+
+        expect(run.failedTenants.map((failure) => failure.tenantId)).toEqual([
+          T1
+        ]);
+        expect(run).toMatchObject({ profilesAnonymized: 0, noticesAfter: {} });
+      } finally {
+        await getAdminSql().unsafe("DROP FUNCTION awcms_test_boom() CASCADE");
+      }
+
+      expect(await isErased(due)).toBe(false);
+      expect((await notices(due))[0]!.after_outcome).toBeNull();
+      expect(await mails()).toHaveLength(mailsBefore);
+
+      expect(await sweep()).toMatchObject({ profilesAnonymized: 1 });
+    });
+  });
+
+  describe("the database refuses what skips the notice", () => {
+    test("the erasure of an older release erases nothing", async () => {
+      if (!workerReady()) return;
+
+      const due = await profile(T1, "old release", 91 * DAY);
+      await address(T1, due, "old@example.test");
+      const erase = () =>
+        withTenantOrThrow(
+          getWorkerRoleSql(),
+          T1,
+          (tx) => anonymizeRetainedProfiles(tx, T1, 100),
+          { workClass: "maintenance" }
+        );
+
+      expect(await erase()).toEqual({ profiles: 0, identifiers: 0 });
+      await notify();
+      await toldHoursAgo(due, 100);
+      // Told long enough ago, but without the notice after in the same transaction.
+      expect(await erase()).toEqual({ profiles: 0, identifiers: 0 });
+      expect(await isErased(due)).toBe(false);
+    });
+
+    test.each([
+      ["awcms_worker", () => getWorkerRoleSql()],
+      ["awcms_app", () => getRuntimeSql()]
+    ])(
+      "%s cannot write a notice or a mail of its categories",
+      async (role, sql) => {
+        if (role === "awcms_worker" && !workerReady()) return;
+
+        const due = await profile(T1, "forged", 91 * DAY);
+        await address(T1, due, "forged@example.test");
+        await notify();
+        const mail = (await mails())[0]!;
+        const as = async (work: (tx: Bun.SQL) => Promise<unknown>) => {
+          expect(await outcomeOf(sql(), T1, work)).toBe("42501");
+        };
+
+        await as(
+          (tx) => tx`
+          UPDATE awcms_data_lifecycle_erasure_notices
+          SET before_recorded_at = now() - interval '80 hours'
+        `
+        );
+        await as(
+          (tx) => tx`
+          INSERT INTO awcms_data_lifecycle_erasure_notices
+            (tenant_id, profile_id, episode_started_at, before_outcome, before_recorded_at)
+          VALUES (${T1}, ${crypto.randomUUID()}, now(), 'no_address', now())
+        `
+        );
+
+        for (const category of [BEFORE, AFTER]) {
+          await as(
+            (tx) => tx`
+            INSERT INTO awcms_email_messages
+              (tenant_id, category, template_key, to_address, to_address_hash,
+               to_address_masked, subject, variables, purpose)
+            VALUES (${T1}, ${category}, ${category}, 'x@example.test', 'h', 'x***',
+                    'Anything', '{}'::jsonb, 'security')
+          `
+          );
+          // The template decides the text, so the key alone is refused as well.
+          await as(
+            (tx) => tx`
+            INSERT INTO awcms_email_messages
+              (tenant_id, category, template_key, to_address, to_address_hash,
+               to_address_masked, subject, variables, purpose)
+            VALUES (${T1}, 'auth.password_reset', ${category}, 'x@example.test', 'h',
+                    'x***', 'Anything', '{}'::jsonb, 'security')
+          `
+          );
+        }
+        await as(
+          (tx) => tx`
+          UPDATE awcms_email_messages SET to_address = 'else@example.test'
+          WHERE id = ${mail.id}
+        `
+        );
+        expect((await mails())[0]!.to_address).toBe("forged@example.test");
+      }
+    );
+
+    test("the runtime role cannot turn a queued mail into a notice", async () => {
+      await getAdminSql()`
+        INSERT INTO awcms_email_messages
+          (tenant_id, category, template_key, to_address, to_address_hash,
+           to_address_masked, subject, variables, purpose)
+        VALUES (${T1}, 'auth.password_reset', 'auth.password_reset', 'a@example.test',
+                'h', 'a***', 'Reset', '{}'::jsonb, 'security')
+      `;
+      expect(
+        await outcomeOf(
+          getRuntimeSql(),
+          T1,
+          (tx) => tx`
+            UPDATE awcms_email_messages SET category = ${BEFORE}, template_key = ${BEFORE}
+          `
+        )
+      ).toBe("42501");
+    });
+
+    test("another organization's list and notices are refused", async () => {
+      if (!workerReady()) return;
+
+      const other = await profile(T2, "other", 91 * DAY);
+      const call = (work: (tx: Bun.SQL) => Promise<unknown>) =>
+        outcomeOf(getWorkerRoleSql(), T1, work);
+
+      expect(
+        await call((tx) =>
+          listProfileErasureNoticeCandidates(tx, T2, "before", 10)
+        )
+      ).toBe("42501");
+      expect(
+        await call(
+          (tx) => tx`
+            SELECT awcms_record_profile_erasure_notice(
+              ${T2}, ${other}, 'before', 'notices_off', NULL, NULL)
+          `
+        )
+      ).toBe("42501");
+      // The right tenant with a foreign profile: nothing is written.
+      const rows = (await withTenantOrThrow(
+        getWorkerRoleSql(),
+        T1,
+        (tx) => tx`
+          SELECT awcms_record_profile_erasure_notice(
+            ${T1}, ${other}, 'before', 'notices_off', NULL, NULL) AS outcome
+        `,
+        { workClass: "maintenance" }
+      )) as { outcome: string | null }[];
+
+      expect(rows[0]!.outcome).toBeNull();
+      expect(await notices(other)).toEqual([]);
+    });
+
+    test("the worker cannot claim 'no address' for a person who has one", async () => {
+      if (!workerReady()) return;
+
+      const due = await profile(T1, "claimed", 91 * DAY);
+      await address(T1, due, "claimed@example.test");
+
+      const rows = (await withTenantOrThrow(
+        getWorkerRoleSql(),
+        T1,
+        (tx) => tx`
+          SELECT awcms_record_profile_erasure_notice(
+            ${T1}, ${due}, 'before', 'no_address', NULL, NULL) AS outcome
+        `,
+        { workClass: "maintenance" }
+      )) as { outcome: string | null }[];
+
+      expect(rows[0]!.outcome).toBeNull();
+      expect(await notices(due)).toEqual([]);
+    });
+
+    test("the worker cannot replace a queued notice, nor record the notice after within 72 hours", async () => {
+      if (!workerReady()) return;
+
+      const due = await profile(T1, "shortened", 91 * DAY);
+      await address(T1, due, "shortened@example.test");
+      await notify();
+      await toldHoursAgo(due, 71);
+      const before = await notices(due);
+      const record = async (phase: string) => {
+        const rows = (await withTenantOrThrow(
+          getWorkerRoleSql(),
+          T1,
+          (tx) => tx`
+            SELECT awcms_record_profile_erasure_notice(
+              ${T1}, ${due}, ${phase}, 'notices_off', NULL, NULL) AS outcome
+          `,
+          { workClass: "maintenance" }
+        )) as { outcome: string | null }[];
+
+        return rows[0]!.outcome;
+      };
+
+      expect(await record("before")).toBeNull();
+      expect(await record("after")).toBeNull();
+      expect(await notices(due)).toEqual(before);
+    });
+
+    test("security:readiness notices a changed floor, function, trigger or grant", async () => {
+      const admin = getAdminSql();
+
+      expect(await findProfileErasureNoticeFindings(admin)).toEqual([]);
+
+      for (const [damage, repair] of [
+        [
+          "ALTER POLICY awcms_profiles_erasure_notifier_floor ON awcms_profiles USING (true)",
+          null
+        ],
+        [
+          "ALTER POLICY awcms_email_messages_erasure_notifier_floor ON awcms_email_messages WITH CHECK (true)",
+          null
+        ],
+        [
+          "ALTER TABLE awcms_email_messages DISABLE TRIGGER awcms_email_messages_erasure_notice_guard",
+          "ALTER TABLE awcms_email_messages ENABLE TRIGGER awcms_email_messages_erasure_notice_guard"
+        ],
+        [
+          "GRANT SELECT (value_encrypted) ON awcms_profile_identifiers TO awcms_erasure_notifier",
+          "REVOKE SELECT (value_encrypted) ON awcms_profile_identifiers FROM awcms_erasure_notifier"
+        ],
+        [
+          `GRANT EXECUTE ON FUNCTION ${ERASURE_NOTICE_FUNCTIONS[1]!.signature} TO awcms_app`,
+          `REVOKE EXECUTE ON FUNCTION ${ERASURE_NOTICE_FUNCTIONS[1]!.signature} FROM awcms_app`
+        ]
+      ] as const) {
+        const policy = /ALTER POLICY (\S+) ON (\S+)/.exec(damage);
+        const saved = policy
+          ? (
+              (await admin`
+              SELECT pg_get_expr(polqual, polrelid) AS using_expr,
+                     pg_get_expr(polwithcheck, polrelid) AS check_expr
+              FROM pg_policy WHERE polname = ${policy[1]!}
+            `) as { using_expr: string | null; check_expr: string | null }[]
+            )[0]!
+          : null;
+
+        await admin.unsafe(damage);
+
+        try {
+          expect([
+            damage,
+            (await findProfileErasureNoticeFindings(admin)).length > 0
+          ]).toEqual([damage, true]);
+        } finally {
+          await admin.unsafe(
+            repair ??
+              `ALTER POLICY ${policy![1]} ON ${policy![2]} ${
+                saved!.using_expr
+                  ? `USING (${saved!.using_expr})`
+                  : `WITH CHECK (${saved!.check_expr})`
+              }`
+          );
+        }
+      }
+
+      // Both pins of a body: the text and the hash.
+      for (const { signature } of ERASURE_NOTICE_FUNCTIONS) {
+        const [{ source }] = (await admin`
+          SELECT pg_get_functiondef(${signature}::regprocedure) AS source
+        `) as [{ source: string }];
+
+        await admin.unsafe(source.replaceAll("72 hours", "71 hours"));
+
+        try {
+          expect(await findProfileErasureNoticeFindings(admin)).toEqual([
+            expect.stringContaining("its body is no longer the reviewed one")
+          ]);
+        } finally {
+          await admin.unsafe(source);
+        }
+      }
+
+      expect(await findProfileErasureNoticeFindings(admin)).toEqual([]);
+    });
+  });
+
+  describe("the text", () => {
+    test("the queued subject and variables are those of the template, in both languages", async () => {
+      if (!workerReady()) return;
+
+      await siteProfile(T1, "privacy@example.test", "+62 21 555 0100");
+
+      for (const tenant of [T1, T2]) {
+        const due = await profile(tenant, "Text", 91 * DAY);
+        await address(tenant, due, `text-${tenant[1]}@example.test`);
+        await notify();
+        await toldHoursAgo(due, 80);
+        await sweep();
+
+        for (const category of [BEFORE, AFTER]) {
+          const mail = (await mails(category)).find(
+            (row) => row.to_address === `text-${tenant[1]}@example.test`
+          )!;
+          const rendered = renderEmailTemplate(
+            erasureNoticeTemplate(category)!,
+            mail.variables,
+            category,
+            mail.locale
+          );
+
+          expect(mail.locale).toBe(tenant === T1 ? "en" : "id");
+          expect(mail.subject).toBe(rendered.subject);
+          expect(rendered.textBody).not.toContain("{{");
+          expect(Object.keys(mail.variables).sort()).toEqual(
+            [...erasureNoticeVariables(category)!].sort()
+          );
+          expect(mail.variables.reference).toBe(due.slice(0, 8));
+          expect(mail.variables.contact).toBe(
+            tenant === T1
+              ? "Example One, privacy@example.test, +62 21 555 0100"
+              : "Contoh Dua"
+          );
+        }
+      }
+    });
+
+    test("the date is the first day on which the erasure can happen", async () => {
+      if (!workerReady()) return;
+
+      const normal = await profile(T1, "normal", 84 * DAY);
+      const overdue = await profile(T2, "overdue", 300 * DAY);
+      await address(T1, normal, "normal@example.test");
+      await address(T2, overdue, "overdue@example.test");
+      await notify();
+
+      const [dates] = (await getAdminSql()`
+        SELECT to_char((SELECT deleted_at FROM awcms_profiles WHERE id = ${normal})
+                         AT TIME ZONE 'UTC' + interval '90 days', 'FMDD FMMonth YYYY') AS normal,
+               to_char(now() AT TIME ZONE 'UTC' + interval '72 hours', 'FMDD') AS overdue_day
+      `) as { normal: string; overdue_day: string }[];
+      const queued = await mails(BEFORE);
+      const dateOf = (value: string) =>
+        queued.find((mail) => mail.to_address === value)!.variables.date!;
+
+      expect(dateOf("normal@example.test")).toBe(dates!.normal);
+      expect(dateOf("overdue@example.test")).toMatch(
+        new RegExp(
+          `^${dates!.overdue_day} (Januari|Februari|Maret|April|Mei|Juni|Juli|Agustus|September|Oktober|November|Desember) \\d{4}$`
+        )
+      );
+    });
+
+    test("the dispatcher sends both, and the notice after does not name the person", async () => {
+      if (!workerReady()) return;
+
+      const due = await profile(T1, "Delivered", 91 * DAY);
+      await address(T1, due, "delivered@example.test");
+      await notify();
+      const [before] = await deliver(T1);
+
+      expect(before!.subject).toBe("Example One: we will erase your data");
+      expect(before!.textBody).toContain("Dear Person Delivered,");
+      expect(before!.textBody).toContain("Contact: Example One");
+
+      await toldHoursAgo(due, 80);
+      await sweep();
+      const [after] = await deliver(T1);
+
+      expect(after!.subject).toBe("Example One: we erased your data");
+      expect(after!.to).toEqual(before!.to);
+      expect(JSON.stringify(after)).not.toContain("Person Delivered");
+      expect(after!.textBody).not.toContain("{{");
+    });
+
+    test("no name and no address in the audit events or the notice table", async () => {
+      if (!workerReady()) return;
+
+      const due = await profile(T1, "Secretname", 91 * DAY);
+      await address(T1, due, "secretaddress@example.test");
+      await notify();
+      await toldHoursAgo(due, 80);
+      await sweep();
+
+      const audit = (await getAdminSql()`
+        SELECT attributes, message, resource_id FROM awcms_audit_events
+        WHERE action = 'profile_erasure_notice.recorded' ORDER BY created_at
+      `) as { attributes: unknown }[];
+      const stored = (await getAdminSql()`
+        SELECT * FROM awcms_data_lifecycle_erasure_notices
+      `) as unknown[];
+
+      expect(audit.map((row) => row.attributes)).toEqual([
+        { before: { queued: 1 }, after: {} },
+        { before: {}, after: { queued: 1 } }
+      ]);
+      expect(JSON.stringify([audit, stored])).not.toMatch(
+        /secretname|secretaddress/i
+      );
+    });
+  });
+
+  test("the readiness warning counts overdue profiles and organizations without a contact", async () => {
+    await siteProfile(T2, null, "+62 21 555 0100");
+    await profile(T1, "overdue", 95 * DAY);
+    await profile(T2, "fresh", 10 * DAY);
+
+    expect(await readErasureNoticeState(getAdminSql())).toEqual({
+      overdue: 1,
+      tenantsWithoutContact: 1
+    });
+  });
+});

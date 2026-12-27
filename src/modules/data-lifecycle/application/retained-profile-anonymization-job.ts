@@ -9,6 +9,10 @@
  * line. Unlike that job it WRITES (through `awcms_anonymize_retained_profiles`,
  * the owner's decision of 7 December 2026), so the audit row records the counts
  * of what was overwritten. It never records a name, address or identifier.
+ *
+ * Issue #2405: a pass is one transaction that asks again everybody who was not told
+ * yet, records the notice after, and then erases. A person who gets the notice before
+ * only now waits for their 72 hours. `sql/1191` refuses an erasure that skips this.
  */
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
@@ -19,6 +23,15 @@ import {
   type TenantBatchFailure
 } from "../../../lib/jobs/batching";
 import type { JobContext } from "../../../lib/jobs/job-runner";
+import {
+  addNoticeCount,
+  auditNoticeCounts,
+  listProfileErasureNoticeCandidates,
+  mergeNoticeCounts,
+  recordProfileErasureNotice,
+  type ErasureNoticeCounts,
+  type ErasureNoticeDependencies
+} from "./erasure-notices";
 import {
   anonymizeRetainedProfiles,
   countDueRetainedProfiles
@@ -36,6 +49,11 @@ export type RetainedProfileAnonymizationResult = {
   tenantsChecked: number;
   profilesAnonymized: number;
   identifiersAnonymized: number;
+  /** Dry run only: profiles whose 90 days are over and that were not told yet. A real run tells them first. */
+  profilesNotTold: number;
+  /** Notices recorded by this run, before and after the erasure, by outcome. */
+  noticesBefore: ErasureNoticeCounts;
+  noticesAfter: ErasureNoticeCounts;
   tenantsHitPassLimit: string[];
   failedTenants: TenantBatchFailure[];
   aborted: boolean;
@@ -46,14 +64,66 @@ export type RetainedProfileAnonymizationResult = {
 async function anonymizationPass(
   sql: Bun.SQL,
   tenantId: string,
-  totals: { profiles: number; identifiers: number },
+  notices: ErasureNoticeDependencies,
+  totals: {
+    profiles: number;
+    identifiers: number;
+    before: ErasureNoticeCounts;
+    after: ErasureNoticeCounts;
+  },
   batchLimit: number
 ): Promise<BatchPassResult> {
   return withTenantOrThrow(
     sql,
     tenantId,
     async (tx) => {
+      const before: ErasureNoticeCounts = {};
+      const after: ErasureNoticeCounts = {};
+      let told = 0;
+
+      for (const candidate of await listProfileErasureNoticeCandidates(
+        tx,
+        tenantId,
+        "after",
+        batchLimit
+      )) {
+        if (!candidate.told) {
+          const outcome = await recordProfileErasureNotice(
+            tx,
+            tenantId,
+            "before",
+            candidate,
+            notices
+          );
+
+          if (outcome === null) continue;
+          addNoticeCount(before, outcome);
+          if (outcome === "queued") continue;
+        }
+
+        const outcome = await recordProfileErasureNotice(
+          tx,
+          tenantId,
+          "after",
+          candidate,
+          notices
+        );
+
+        if (outcome === null) continue;
+        addNoticeCount(after, outcome);
+        told += 1;
+      }
+
       const done = await anonymizeRetainedProfiles(tx, tenantId, batchLimit);
+
+      // The notice after and the erasure are true together or not at all.
+      if (done.profiles !== told) {
+        throw new Error(
+          `Recorded ${told} notice(s) after an erasure but erased ${done.profiles} profile(s).`
+        );
+      }
+
+      await auditNoticeCounts(tx, tenantId, before, after);
 
       if (done.profiles + done.identifiers > 0) {
         await recordAuditEvent(tx, {
@@ -70,13 +140,21 @@ async function anonymizationPass(
         });
       }
 
-      return { count: done.profiles + done.identifiers, ...done };
+      return {
+        // A notice queued here is progress too: the next pass sees other people.
+        count: done.profiles + done.identifiers + (before.queued ?? 0),
+        before,
+        after,
+        ...done
+      };
     },
     { workClass: "maintenance" }
   ).then((result) => {
     // Totals are summed only after the tenant transaction COMMITTED.
     totals.profiles += result.profiles;
     totals.identifiers += result.identifiers;
+    mergeNoticeCounts(totals.before, result.before);
+    mergeNoticeCounts(totals.after, result.after);
 
     return { count: result.count };
   });
@@ -92,12 +170,14 @@ export type RetainedProfileAnonymizationOptions = {
 export async function runRetainedProfileAnonymization(
   sql: Bun.SQL,
   ctx: JobContext,
+  notices: ErasureNoticeDependencies,
   options: RetainedProfileAnonymizationOptions = {}
 ): Promise<RetainedProfileAnonymizationResult> {
   if (ctx.dryRun) {
     const tenants = await fetchRetentionTenants(sql);
     let profilesAnonymized = 0;
     let identifiersAnonymized = 0;
+    let profilesNotTold = 0;
     let aborted = false;
     const tenantsCountCapped: string[] = [];
 
@@ -110,14 +190,25 @@ export async function runRetainedProfileAnonymization(
       const due = await withTenantOrThrow(
         sql,
         tenant.id,
-        (tx) => countDueRetainedProfiles(tx, tenant.id, DRY_RUN_LIMIT),
+        async (tx) => ({
+          ...(await countDueRetainedProfiles(tx, tenant.id, DRY_RUN_LIMIT)),
+          over: (
+            await listProfileErasureNoticeCandidates(
+              tx,
+              tenant.id,
+              "after",
+              DRY_RUN_LIMIT
+            )
+          ).length
+        }),
         { workClass: "maintenance" }
       );
 
       profilesAnonymized += due.profiles;
       identifiersAnonymized += due.identifiers;
+      profilesNotTold += due.over - due.profiles;
 
-      if (due.profiles >= DRY_RUN_LIMIT || due.identifiers >= DRY_RUN_LIMIT) {
+      if (due.over >= DRY_RUN_LIMIT || due.identifiers >= DRY_RUN_LIMIT) {
         tenantsCountCapped.push(tenant.id);
       }
     }
@@ -126,6 +217,9 @@ export async function runRetainedProfileAnonymization(
       tenantsChecked: tenants.length,
       profilesAnonymized,
       identifiersAnonymized,
+      profilesNotTold,
+      noticesBefore: {},
+      noticesAfter: {},
       tenantsHitPassLimit: [],
       failedTenants: [],
       aborted,
@@ -133,13 +227,14 @@ export async function runRetainedProfileAnonymization(
     };
   }
 
-  const totals = { profiles: 0, identifiers: 0 };
+  const totals = { profiles: 0, identifiers: 0, before: {}, after: {} };
   const outcome = await iterateTenantsInBatches(
     sql,
     (tenantId) =>
       anonymizationPass(
         sql,
         tenantId,
+        notices,
         totals,
         options.batchLimit ?? ANONYMIZATION_BATCH_LIMIT
       ),
@@ -154,6 +249,9 @@ export async function runRetainedProfileAnonymization(
     tenantsChecked: outcome.tenants.length,
     profilesAnonymized: totals.profiles,
     identifiersAnonymized: totals.identifiers,
+    profilesNotTold: 0,
+    noticesBefore: totals.before,
+    noticesAfter: totals.after,
     tenantsHitPassLimit: [...outcome.perTenant.entries()]
       .filter(([, value]) => value.hitPassLimit)
       .map(([tenantId]) => tenantId),

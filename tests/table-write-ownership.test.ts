@@ -332,7 +332,9 @@ describe("scripts/** is scanned (Issue #1268)", () => {
       "awcms_workflow_purge_tombstones",
       // Issue #2404: the same. Database triggers and one function write it; the
       // readiness check holds their pinned bodies.
-      "awcms_executed_erasures"
+      "awcms_executed_erasures",
+      // Issue #2405: the same, one function of sql/1190.
+      "awcms_data_lifecycle_erasure_notices"
     ]);
 
     for (const table of TOOLING_OWNED) {

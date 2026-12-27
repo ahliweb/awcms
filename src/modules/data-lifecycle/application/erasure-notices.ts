@@ -1,0 +1,137 @@
+/**
+ * The notice before and after the automatic erasure of a profile that no account
+ * owns (Issue #2405, ADR-0188).
+ *
+ * Who is told, when, and with which text is decided by `sql/1190`; that an erasure
+ * waits for it is enforced by `sql/1191`. This file walks the list and carries the one
+ * thing the database does not have: the keyed hash of the address.
+ */
+import type { ErasureNoticeMailPort } from "../../_shared/ports/erasure-notice-mail-port";
+import { lockTenantRetentionShared } from "../../../lib/database/tenant-retention-lock";
+import { recordAuditEvent } from "../../logging/application/audit-log";
+
+export type ErasureNoticePhase = "before" | "after";
+
+export type ErasureNoticeOutcome =
+  | "queued"
+  | "no_address"
+  | "suppressed"
+  | "email_off"
+  | "tenant_inactive"
+  | "notices_off";
+
+/** `mail: null`: the operator switched the notices off (`ERASURE_NOTICES_ENABLED=false`). */
+export type ErasureNoticeDependencies = { mail: ErasureNoticeMailPort | null };
+
+export type ErasureNoticeCandidate = {
+  profileId: string;
+  identifierId: string | null;
+  address: string | null;
+  /** The notice before was queued, and in the `after` list its 72 hours are over. */
+  told: boolean;
+};
+
+export async function listProfileErasureNoticeCandidates(
+  tx: Bun.SQL,
+  tenantId: string,
+  phase: ErasureNoticePhase,
+  limit: number
+): Promise<ErasureNoticeCandidate[]> {
+  // Before the list is read: a legal hold that starts now waits for this transaction,
+  // so nobody is told about an erasure that the hold then stops.
+  await lockTenantRetentionShared(tx, tenantId);
+
+  const rows = (await tx`
+    SELECT profile_id, identifier_id, address, told
+    FROM awcms_profile_erasure_notice_candidates(${tenantId}, ${phase}, ${limit})
+  `) as {
+    profile_id: string;
+    identifier_id: string | null;
+    address: string | null;
+    told: boolean;
+  }[];
+
+  return rows.map((row) => ({
+    profileId: row.profile_id,
+    identifierId: row.identifier_id,
+    address: row.address,
+    told: row.told
+  }));
+}
+
+/** What was stored, or `null` when the database wrote nothing (not due any more, or changed meanwhile). */
+export async function recordProfileErasureNotice(
+  tx: Bun.SQL,
+  tenantId: string,
+  phase: ErasureNoticePhase,
+  candidate: ErasureNoticeCandidate,
+  { mail }: ErasureNoticeDependencies
+): Promise<ErasureNoticeOutcome | null> {
+  let outcome: ErasureNoticeOutcome;
+  let addressHash: string | null = null;
+
+  if (mail === null) {
+    outcome = "notices_off";
+  } else if (candidate.address === null) {
+    outcome = "no_address";
+  } else {
+    const answer = await mail.checkAddress(tx, tenantId, candidate.address);
+    outcome = answer.outcome;
+    if (answer.outcome === "queued") addressHash = answer.addressHash;
+  }
+
+  const rows = (await tx`
+    SELECT awcms_record_profile_erasure_notice(
+      ${tenantId}, ${candidate.profileId}, ${phase}, ${outcome},
+      ${candidate.identifierId}, ${addressHash}
+    ) AS outcome
+  `) as { outcome: ErasureNoticeOutcome | null }[];
+
+  return rows[0]?.outcome ?? null;
+}
+
+/** How many people got a notice and how many could not be told, by reason. Counts only. */
+export type ErasureNoticeCounts = Partial<Record<ErasureNoticeOutcome, number>>;
+
+export function addNoticeCount(
+  counts: ErasureNoticeCounts,
+  outcome: ErasureNoticeOutcome
+): void {
+  counts[outcome] = (counts[outcome] ?? 0) + 1;
+}
+
+export function mergeNoticeCounts(
+  into: ErasureNoticeCounts,
+  from: ErasureNoticeCounts
+): void {
+  for (const [outcome, count] of Object.entries(from)) {
+    const key = outcome as ErasureNoticeOutcome;
+    into[key] = (into[key] ?? 0) + count;
+  }
+}
+
+/** One audit row for what a pass recorded: counts, never a name or an address. */
+export async function auditNoticeCounts(
+  tx: Bun.SQL,
+  tenantId: string,
+  before: ErasureNoticeCounts,
+  after: ErasureNoticeCounts
+): Promise<void> {
+  const total = totalNoticeCount(before) + totalNoticeCount(after);
+
+  if (total === 0) return;
+
+  await recordAuditEvent(tx, {
+    tenantId,
+    moduleKey: "data_lifecycle",
+    action: "profile_erasure_notice.recorded",
+    resourceType: "profile",
+    severity: "info",
+    message: `${total} notice(s) about the automatic erasure of a profile were recorded.`,
+    attributes: { before, after }
+  });
+}
+
+export function totalNoticeCount(counts: ErasureNoticeCounts): number {
+  return Object.values(counts).reduce((sum, count) => sum + count, 0);
+}

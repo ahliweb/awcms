@@ -70,9 +70,9 @@
 #      /etc/awcms/email-ring.env — ONLY `EMAIL_RECIPIENT_HASH_KEYS=k1:<base64>`
 #                               (ADR-0179). Read by `$AWCMS_RUN_EMAIL_RING`
 #                               below and by nothing else: keep it OUT of
-#                               worker.env, so the ring reaches the one
-#                               dispatcher that enqueues e-mail
-#                               (`domain-events:dispatch-email`) and not every
+#                               worker.env, so the ring reaches the jobs that
+#                               enqueue e-mail (`domain-events:dispatch-email`
+#                               and the two profile erasure jobs) and not every
 #                               job (Issue #1869). Needed only when
 #                               EMAIL_ENABLED=true.
 #    Host must be `127.0.0.1` in the database ones, because of the shared network namespace.
@@ -271,6 +271,13 @@ AWCMS_LOG=/var/log/awcms
 
 # data_lifecycle — descriptor: "Daily".
 20 4 * * * $AWCMS_RUN data-lifecycle:archive-purge >> $AWCMS_LOG/data-lifecycle-archive-purge.log 2>&1
+
+# data_lifecycle — erases deleted profiles after 90 days and tells the people by
+# e-mail, before and after (ADR-0188, Issue #2405). Read `--dry-run` of both
+# first, then enable the two lines together. Both e-mail the people, so both
+# need the ring.
+# 15 3 * * * $AWCMS_RUN_EMAIL_RING data-lifecycle:erasure-notices:queue >> $AWCMS_LOG/data-lifecycle-erasure-notices-queue.log 2>&1
+# 50 3 * * * $AWCMS_RUN_EMAIL_RING data-lifecycle:retained-profile-anonymization:run >> $AWCMS_LOG/data-lifecycle-retained-profile-anonymization-run.log 2>&1
 
 # media_library — descriptor: "Daily". No-op unless NEWS_MEDIA_R2_ENABLED=true;
 # when on it needs real network egress to the Cloudflare R2 API.

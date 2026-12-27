@@ -124,6 +124,10 @@ export const dataLifecycleModule = defineModule({
         "Approve and execute a pending erasure request (checker half)"
     }
   ],
+  environment: {
+    // Issue #2405. Read by domain/data-lifecycle-config.ts.
+    rules: [{ name: "ERASURE_NOTICES_ENABLED", type: "bool" }]
+  },
   jobs: [
     {
       command: "bun run data-lifecycle:archive-purge",
@@ -155,20 +159,37 @@ export const dataLifecycleModule = defineModule({
       safeInOfflineLan: true
     },
     {
+      command: "bun run data-lifecycle:erasure-notices:queue",
+      schedule: {
+        mode: "cron",
+        expression: "15 3 * * *",
+        backlog: "review-before-first-run",
+        backlogNote:
+          "The first run writes to everybody whose deleted profile is older than 83 days, at once. Read `--dry-run` first, and enable this line together with data-lifecycle:retained-profile-anonymization:run (or up to 7 days before it): a notice about an erasure that never runs is wrong."
+      },
+      purpose:
+        "Tells people by e-mail, from 7 days before the date, that the profile an organization deleted will be erased (Issue #2405). Records who cannot be told. Erases nothing.",
+      recommendedSchedule:
+        "Daily via cron/systemd timer, before data-lifecycle:retained-profile-anonymization:run.",
+      environmentNotes:
+        "Database-only operation; email:dispatch sends the mail. With EMAIL_ENABLED=true it needs EMAIL_RECIPIENT_HASH_KEYS and stops without it. Two SECURITY DEFINER functions of sql/1190 (owner awcms_erasure_notifier, NOLOGIN) list the people and queue the mail: awcms_worker has EXECUTE and cannot write a notice or such a mail itself. ERASURE_NOTICES_ENABLED=false switches the notices off.",
+      safeInOfflineLan: true
+    },
+    {
       command: "bun run data-lifecycle:retained-profile-anonymization:run",
       schedule: {
         mode: "cron",
         expression: "50 3 * * *",
         backlog: "review-before-first-run",
         backlogNote:
-          "The clock is deleted_at, a fact a person set long ago, so a profile or identifier soft-deleted more than 90 days before the release is due on the first pass and is overwritten at once and irreversibly. Owner decision of 2026-12-08 (ADR-0188): the operator reviews `--dry-run` per production tenant first, then enables the crontab line."
+          "The clock is deleted_at, a fact a person set long ago, so a profile or identifier soft-deleted more than 90 days before the release is due on the first pass and is overwritten irreversibly. Owner decision of 2026-12-08 (ADR-0188): the operator reviews `--dry-run` per production tenant first, then enables the crontab line. Since Issue #2405 somebody with an address is told on that first pass and erased 72 hours later; somebody without one is still erased at once."
       },
       purpose:
-        "Anonymises, 90 days after a soft delete, the names of a profile and the five value columns of an identifier that no account owns (class 'Identitas & akun', Issue #1843, epic #1397). AUTONOMOUS by the owner's decision of 7 December 2026: the permissioned, audited soft delete is the human act and there is no checker. A profile an account refers to is never touched (the account's approved erasure of ADR-0184 covers it), and a legal hold reaching the profile_identity class pauses the whole run.",
+        "Anonymises, 90 days after a soft delete, the names of a profile and the five value columns of an identifier that no account owns (class 'Identitas & akun', Issue #1843, epic #1397). AUTONOMOUS by the owner's decision of 7 December 2026: the permissioned, audited soft delete is the human act and there is no checker. A profile an account refers to is never touched (the account's approved erasure of ADR-0184 covers it), and a legal hold reaching the profile_identity class pauses the whole run. Each person with an address is told at least 72 hours before and once after (Issue #2405); the database refuses an erasure without it.",
       recommendedSchedule:
         "Daily via cron/systemd timer, after the account-proposal pass. Run with --dry-run first to see how many rows are due per tenant.",
       environmentNotes:
-        "Database-only operation, no external network dependency. The work happens inside awcms_anonymize_retained_profiles (sql/940), a narrow SECURITY DEFINER function owned by the NOLOGIN role awcms_profile_anonymizer: awcms_worker holds EXECUTE on it and no table privilege, and the owner role is floored by RESTRICTIVE policies (rows soft-deleted for 90 days only, the erasure sentinel as the only value it can write, no UPDATE on deleted_at). Safe to run alongside request traffic (bounded per-tenant passes, maintenance work class).",
+        "Database-only operation, no external network dependency; the notices go into the e-mail queue. With EMAIL_ENABLED=true it needs EMAIL_RECIPIENT_HASH_KEYS and stops without it. The work happens inside awcms_anonymize_retained_profiles (sql/940), a narrow SECURITY DEFINER function owned by the NOLOGIN role awcms_profile_anonymizer: awcms_worker holds EXECUTE on it and no table privilege, and the owner role is floored by RESTRICTIVE policies (rows soft-deleted for 90 days only, the erasure sentinel as the only value it can write, no UPDATE on deleted_at). Safe to run alongside request traffic (bounded per-tenant passes, maintenance work class).",
       safeInOfflineLan: true
     }
   ],
@@ -266,6 +287,17 @@ export const dataLifecycleModule = defineModule({
         "What was erased and when: a record id and kind, the tenant user a data subject request was about, and for a WhatsApp recipient the keyed hashes of the number (not reachable through this column). It is what an operator repeats after restoring a backup, so erasing it would let erased data come back."
     },
     {
+      key: "data_lifecycle.erasure_notices",
+      tableName: "awcms_data_lifecycle_erasure_notices",
+      ownerModuleKey: "data_lifecycle",
+      unreachableBySubject: true,
+      subjectColumns: [],
+      exportable: false,
+      erasure: "retain_under_obligation",
+      rationale:
+        "Whether the person of a deleted profile was told before and after its erasure (Issue #2405): a profile id, outcomes and times. Such a profile belongs to no account, so no subject request reaches it. The row proves the notice, so it outlives the erasure."
+    },
+    {
       key: "data_lifecycle.cursors",
       tableName: "awcms_data_lifecycle_cursors",
       ownerModuleKey: "data_lifecycle",
@@ -328,6 +360,45 @@ export const dataLifecycleModule = defineModule({
       batchLimit: 1000,
       backupRestoreNotes:
         "A restore takes this table back to the time of the backup. The list to repeat is the one exported beside the backups, or from the live database before it is overwritten.",
+      executionMode: "generic"
+    },
+    // Issue #2405: the proof that people were told.
+    {
+      key: "data_lifecycle.erasure_notices",
+      tableName: "awcms_data_lifecycle_erasure_notices",
+      ownerModuleKey: "data_lifecycle",
+      scope: "tenant",
+      cursorColumn: "created_at",
+      // As long as the request ledger: both show that an erasure was done properly.
+      retentionClass: "audit_security",
+      retentionMinDays: 730,
+      retentionMaxDays: 3650,
+      defaultRetentionDays: 2555,
+      partition: {
+        eligible: false,
+        rationale: "One short row per deleted profile."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "The audit event of each run keeps the counts. A row names a profile id only, and that profile is erased by then."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "Ids, outcomes and times. After the retention the notice has nothing left to prove."
+      },
+      legalHold: { applicable: true, precedence: "overrides_retention" },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "created_at"],
+          purpose:
+            "awcms_data_lifecycle_erasure_notices_created_idx (sql/1190) - the purge cursor path."
+        }
+      ],
+      batchLimit: 1000,
+      backupRestoreNotes:
+        "A restore takes the notices back together with the profiles. Somebody told after the backup is told again, and the erasure waits its 72 hours again.",
       executionMode: "generic"
     },
     {

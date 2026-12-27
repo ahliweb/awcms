@@ -71,4 +71,15 @@ None. (Recommendation recorded and implemented: the 90-day rule applies to an id
 - This is the project's own reading of the law, not legal advice: [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.md).
 
 - From 16 January 2027, PP 33/2026 Pasal 87(3) and (5) ask for a notice before **and** after an erasure at the end of a retention period. The sweep of this ADR sends none.
-- A profile here belongs to no account. When it has a usable address, the person gets a notice before and after; when it has none, the permanent privacy notice names the 90 days. The second half is an inference. **Decided, not built** (#2405, follow-up of #1397). The 90 days do not change.
+- A profile here belongs to no account. When it has a usable address, the person gets a notice before and after; when it has none, the permanent privacy notice names the 90 days. The second half is an inference. **Built** (#2405), see the next amendment. The 90 days do not change.
+
+## Amendment 2026-12-27 — how the notices are built (#2405)
+
+- **Decision maker:** the owner, in the choice dialogue of 2026-12-27: somebody who cannot be told is erased on time ("Hapus tepat waktu"), and all other automatic erasures are named in the privacy policy only ("Cukup kebijakan privasi"). The rest is the design of the build.
+
+1. **The erasure waits for the notice, in the database.** `sql/1191` creates `awcms_retained_profile_eligible` again and adds two RESTRICTIVE UPDATE policies (six in total). A profile is erased only when the notice before was queued at least 72 hours ago, or when the transaction itself found that the person cannot be told; in both cases the notice after is recorded in the same transaction. The identifiers of a profile go with or after it, because the notice after needs the address.
+2. **What this changes in Decisions 5 and 6.** The first run after the release no longer erases somebody who has an e-mail address: it tells that person, and a run 72 hours later erases. The worker still has no privilege on the profile tables.
+3. **One record per deletion.** `awcms_data_lifecycle_erasure_notices` (`sql/1190`) holds the profile id, the outcome before and after, and times of the database clock; no name and no address. A profile that is restored and deleted again gets a new record and a new notice.
+4. **One function queues the mail.** `awcms_record_profile_erasure_notice` (SECURITY DEFINER, owner `awcms_erasure_notifier`, NOLOGIN) reads the address, the language and the contact itself, writes the record and puts the mail into the queue. A trigger on `awcms_email_messages` keeps the two mail categories for that owner. So `data_lifecycle` writes one row into a table of `email`, through this one function and not in code; the text belongs to `email` and a tenant cannot change it.
+5. **A cost.** While the job of the notices does not run, the sweep itself tells people and waits, so an erasure comes later than 90 days. `security:readiness` warns when a profile is past 91 days.
+6. **Off switch.** `ERASURE_NOTICES_ENABLED=false` erases on time and tells nobody. `security:readiness` warns.

@@ -127,6 +127,8 @@ export const TABLE_OWNERSHIP_REGISTRY: Readonly<
   data_lifecycle: [
     "awcms_data_lifecycle_archive_manifests",
     "awcms_data_lifecycle_cursors",
+    // written only by the SECURITY DEFINER function of sql/1190, called by the two erasure jobs
+    "awcms_data_lifecycle_erasure_notices",
     "awcms_data_lifecycle_legal_holds",
     "awcms_data_lifecycle_runs",
     "awcms_executed_erasures",

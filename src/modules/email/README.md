@@ -198,6 +198,21 @@ rewrite a queued row's recipient, subject, variables, template or category
   `warning` — reaching an audience larger than the cap needs an async enqueue
   job, which does not exist yet.
 
+## Notices about an automatic erasure (Issue #2405)
+
+`domain/email-erasure-notice.ts` holds two fixed texts, in English and Indonesian, for the
+categories `system.erasure_notice_before` and `system.erasure_notice_after`. Like the test
+message they are not template categories: a tenant cannot change them. They go out from the
+deployment's own sender as `security` mail, so an unsubscribe does not stop them; a block
+by an administrator, a complaint or a hard bounce does.
+
+No code inserts such a message. The function `awcms_record_profile_erasure_notice`
+(`sql/1190`, called by `data_lifecycle`) does, and a trigger refuses the two categories
+from anybody else, also as a change of a queued message. The adapter
+`application/erasure-notice-mail-adapter.ts` only answers whether an address may be used,
+with its keyed hash. The second message does not name the person, because the name is
+erased by then.
+
 ## Observability & ops
 
 - **Queue diagnostics** — `GET /api/v1/email/messages?status=...`
@@ -265,8 +280,10 @@ no unkeyed fallback: with no usable ring the enqueue paths, the suppression writ
 and the provider callback refuse or queue nothing (details below).
 `config:validate` also refuses a malformed ring or one that shares a key with ANY
 other secret rule (the list is derived from the rules marked `secret: true`). It is
-held by the request role and by the three jobs that enqueue mail
-(`crm-follow-up:dispatch`, `omnichannel-inbox:sla`, `domain-events:dispatch-email`),
+held by the request role and by the five jobs that enqueue mail
+(`crm-follow-up:dispatch`, `omnichannel-inbox:sla`, `domain-events:dispatch-email`,
+`data-lifecycle:erasure-notices:queue`,
+`data-lifecycle:retained-profile-anonymization:run`),
 never by `email:dispatch` and never by `domain-events:dispatch` (the consumers that
 enqueue mail are declared `requiresEmailRing` and run in the `-email` job, Issue
 #1869) (`jobScoped` on this module's descriptor,

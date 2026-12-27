@@ -439,18 +439,31 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 #   line.
 # 20 4 * * * AWCMS_JOB_INTERVAL_SECONDS=86400 /usr/bin/flock -n -E 111 $AWCMS_LOCK/crm-leads-retention-sweep.lock $AWCMS_RUN_JOB crm-leads:retention:sweep >> $AWCMS_JOB_LOG/crm-leads-retention-sweep.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED crm-leads:retention:sweep: the previous run still holds the lock" >> $AWCMS_JOB_LOG/crm-leads-retention-sweep.log; else exit $s; fi; }
 
+# data_lifecycle — Tells people by e-mail, from 7 days before the date, that
+# the profile an organization deleted will be erased (Issue #2405). Records
+# who cannot be told. Erases nothing.
+#   FIRST RUN: The first run writes to everybody whose deleted profile is older
+#   than 83 days, at once. Read `--dry-run` first, and enable this line together
+#   with data-lifecycle:retained-profile-anonymization:run (or up to 7 days
+#   before it): a notice about an erasure that never runs is wrong.
+# 15 3 * * * AWCMS_JOB_INTERVAL_SECONDS=86400 /usr/bin/flock -n -E 111 $AWCMS_LOCK/data-lifecycle-erasure-notices-queue.lock $AWCMS_RUN_JOB data-lifecycle:erasure-notices:queue >> $AWCMS_JOB_LOG/data-lifecycle-erasure-notices-queue.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED data-lifecycle:erasure-notices:queue: the previous run still holds the lock" >> $AWCMS_JOB_LOG/data-lifecycle-erasure-notices-queue.log; else exit $s; fi; }
+
 # data_lifecycle — Anonymises, 90 days after a soft delete, the names of a
 # profile and the five value columns of an identifier that no account owns
 # (class 'Identitas & akun', Issue #1843, epic #1397). AUTONOMOUS by the
 # owner's decision of 7 December 2026: the permissioned, audited soft delete
 # is the human act and there is no checker. A profile an account refers to is
 # never touched (the account's approved erasure of ADR-0184 covers it), and a
-# legal hold reaching the profile_identity class pauses the whole run.
+# legal hold reaching the profile_identity class pauses the whole run. Each
+# person with an address is told at least 72 hours before and once after
+# (Issue #2405); the database refuses an erasure without it.
 #   FIRST RUN: The clock is deleted_at, a fact a person set long ago, so a
 #   profile or identifier soft-deleted more than 90 days before the release is
-#   due on the first pass and is overwritten at once and irreversibly. Owner
-#   decision of 2026-12-08 (ADR-0188): the operator reviews `--dry-run` per
-#   production tenant first, then enables the crontab line.
+#   due on the first pass and is overwritten irreversibly. Owner decision of
+#   2026-12-08 (ADR-0188): the operator reviews `--dry-run` per production
+#   tenant first, then enables the crontab line. Since Issue #2405 somebody with
+#   an address is told on that first pass and erased 72 hours later; somebody
+#   without one is still erased at once.
 # 50 3 * * * AWCMS_JOB_INTERVAL_SECONDS=86400 /usr/bin/flock -n -E 111 $AWCMS_LOCK/data-lifecycle-retained-profile-anonymization-run.lock $AWCMS_RUN_JOB data-lifecycle:retained-profile-anonymization:run >> $AWCMS_JOB_LOG/data-lifecycle-retained-profile-anonymization-run.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED data-lifecycle:retained-profile-anonymization:run: the previous run still holds the lock" >> $AWCMS_JOB_LOG/data-lifecycle-retained-profile-anonymization-run.log; else exit $s; fi; }
 
 # sync_storage — Deletes sync inbox rows 90 days after received_at (whatever

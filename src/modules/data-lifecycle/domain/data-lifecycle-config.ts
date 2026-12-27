@@ -11,12 +11,16 @@
  * code (or, for delegated adopters, by their OWNING module's own existing env
  * var — e.g. `AUDIT_LOG_RETENTION_DAYS` — never re-declared here). Only the
  * archive artifact's filesystem root is genuinely deployment-specific
- * infrastructure configuration.
+ * infrastructure configuration. Since Issue #2405 there is a second one,
+ * `ERASURE_NOTICES_ENABLED`: only the operator can decide to erase without telling
+ * people, so it is on unless it says `false`.
  */
 export const DEFAULT_ARCHIVE_ROOT_PATH = "./var/data-lifecycle-archive";
 
 export type DataLifecycleConfig = {
   archiveRootPath: string;
+  /** `false`: nobody is told, and the erasures run on time (`notices_off`). */
+  erasureNoticesEnabled: boolean;
 };
 
 export function resolveDataLifecycleConfig(): DataLifecycleConfig {
@@ -26,6 +30,8 @@ export function resolveDataLifecycleConfig(): DataLifecycleConfig {
     archiveRootPath:
       envValue && envValue.trim().length > 0
         ? envValue
-        : DEFAULT_ARCHIVE_ROOT_PATH
+        : DEFAULT_ARCHIVE_ROOT_PATH,
+    erasureNoticesEnabled:
+      process.env.ERASURE_NOTICES_ENABLED?.trim().toLowerCase() !== "false"
   };
 }

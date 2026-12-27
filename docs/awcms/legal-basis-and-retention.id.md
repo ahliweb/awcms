@@ -702,8 +702,13 @@ pemusnahan.
   karyawan akan terus-menerus mendapat pemberitahuan; alamat yang tidak dikonfirmasi bisa
   milik orang yang tidak pernah memintanya.
 - **Risiko yang diketahui:** teksnya tidak memberi pengecualian untuk keduanya.
-- **Status:** diputuskan pemilik. Belum dibangun (#2405, lanjutan
-  #1397).
+- **Diputuskan pemilik, 27 Desember 2026, jawaban kedua:** orang yang sama sekali tidak dapat
+  dikirimi email dihapus tepat waktu. Semua penghapusan otomatis lain (kiriman formulir,
+  komentar, percakapan, undangan, dan sejenisnya) hanya disebut di pemberitahuan privasi.
+  Daftarnya ada di
+  [`data-lifecycle.id.md`](data-lifecycle.id.md#penghapusan-otomatis-dan-siapa-yang-diberi-tahu).
+- **Status:** sudah dibangun untuk profil tanpa akun: email sebelum dan sesudah (#2405,
+  `sql/1190`, `sql/1191`). Belum dibangun untuk akun.
 
 #### FORM-1. Formulir kontak tanpa kotak persetujuan
 

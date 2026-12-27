@@ -52,6 +52,10 @@ import {
   anonymizeRetainedProfiles,
   countDueRetainedProfiles
 } from "../../src/modules/data-lifecycle/application/retained-profile-anonymization";
+import {
+  listProfileErasureNoticeCandidates,
+  recordProfileErasureNotice
+} from "../../src/modules/data-lifecycle/application/erasure-notices";
 import { runRetainedProfileAnonymization } from "../../src/modules/data-lifecycle/application/retained-profile-anonymization-job";
 import {
   PROFILE_REFERRERS,
@@ -203,9 +207,49 @@ async function runAsWorker(
   return withTenantOrThrow(
     getWorkerRoleSql(),
     tenant,
-    (tx) => anonymizeRetainedProfiles(tx, tenant, limit),
+    async (tx) => {
+      await recordCannotBeTold(tx, tenant, limit);
+
+      return anonymizeRetainedProfiles(tx, tenant, limit);
+    },
     { workClass: "maintenance" }
   );
+}
+
+/**
+ * Since #2405 an erasure needs its notices (`sql/1191`). These tests are about the
+ * other conditions, so they run with the notices switched off, which is recorded per
+ * profile. The notices have their own file, `profile-erasure-notices.integration.test.ts`.
+ */
+async function recordCannotBeTold(
+  tx: Bun.SQL,
+  tenant: string,
+  limit: number
+): Promise<void> {
+  for (const candidate of await listProfileErasureNoticeCandidates(
+    tx,
+    tenant,
+    "after",
+    limit
+  )) {
+    for (const phase of ["before", "after"] as const) {
+      await recordProfileErasureNotice(tx, tenant, phase, candidate, {
+        mail: null
+      });
+    }
+  }
+}
+
+/** The notice before, queued long enough ago. */
+async function told(profileId: string): Promise<void> {
+  await getAdminSql()`
+    INSERT INTO awcms_data_lifecycle_erasure_notices
+      (tenant_id, profile_id, episode_started_at, before_outcome,
+       before_recorded_at, before_message_id)
+    SELECT tenant_id, id, deleted_at, 'queued', now() - interval '80 hours',
+           gen_random_uuid()
+    FROM awcms_profiles WHERE id = ${profileId}
+  `;
 }
 
 async function legalHold(
@@ -246,6 +290,15 @@ async function asOwnerRole(
   try {
     await getAdminSql().begin(async (tx) => {
       await tx`SELECT set_config('app.current_tenant_id', ${tenant}, true)`;
+      // The floor of `sql/1191`, met here so that the other floors are what refuses.
+      await tx`
+        INSERT INTO awcms_data_lifecycle_erasure_notices
+          (tenant_id, profile_id, episode_started_at, before_outcome,
+           before_recorded_at, after_outcome, after_recorded_at)
+        SELECT tenant_id, id, deleted_at, 'notices_off', now(), 'notices_off', now()
+        FROM awcms_profiles
+        WHERE tenant_id = ${tenant} AND deleted_at IS NOT NULL
+      `;
       await tx.unsafe("SET LOCAL ROLE awcms_profile_anonymizer");
       await work(tx);
       throw sentinel;
@@ -613,6 +666,7 @@ suite("autonomous anonymisation of profiles without an account (#1843)", () => {
 
       const due = await profile(T1, "dry", { deletedHours: 100 * HOURS });
       await identifier(T1, due, "drymail");
+      await told(due);
 
       const counted = await withTenantOrThrow(
         getWorkerRoleSql(),
@@ -866,10 +920,12 @@ suite("autonomous anonymisation of profiles without an account (#1843)", () => {
 
       const due = await profile(T1, "jobdue", { deletedHours: 100 * HOURS });
       await identifier(T1, due, "jobmail");
+      await told(due);
 
       const dry = await runRetainedProfileAnonymization(
         getWorkerRoleSql(),
-        ctx(true)
+        ctx(true),
+        { mail: null }
       );
 
       expect(dry.profilesAnonymized).toBe(1);
@@ -883,7 +939,8 @@ suite("autonomous anonymisation of profiles without an account (#1843)", () => {
 
       const real = await runRetainedProfileAnonymization(
         getWorkerRoleSql(),
-        ctx(false)
+        ctx(false),
+        { mail: null }
       );
 
       expect(real.profilesAnonymized).toBe(1);
@@ -914,6 +971,7 @@ suite("autonomous anonymisation of profiles without an account (#1843)", () => {
       const bounded = await runRetainedProfileAnonymization(
         getWorkerRoleSql(),
         ctx(false),
+        { mail: null },
         { batchLimit: 1, maxPasses: 2 }
       );
 
@@ -936,7 +994,8 @@ suite("autonomous anonymisation of profiles without an account (#1843)", () => {
 
         const result = await runRetainedProfileAnonymization(
           getWorkerRoleSql(),
-          ctx(false)
+          ctx(false),
+          { mail: null }
         );
 
         expect(result.failedTenants.map((row) => row.tenantId)).toEqual([T2]);
@@ -1105,6 +1164,12 @@ suite("autonomous anonymisation of profiles without an account (#1843)", () => {
           ),
           "the owner role writing an updated_at other than now()"
         );
+        // An identifier follows its profile (`sql/1191`), so that goes first.
+        await tx`
+          UPDATE awcms_profiles
+          SET display_name = '[erased]', legal_name = '[erased]', updated_at = now()
+          WHERE id = ${due}
+        `;
         await assertRejected(
           tx.savepoint(
             (sp) =>

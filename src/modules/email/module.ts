@@ -326,6 +326,16 @@ export const emailModule = defineModule({
               "enqueues follow-up reminder email through the workflow notification port, which writes the keyed hash and checks the suppression list under every form"
           },
           {
+            target: "data-lifecycle:erasure-notices:queue",
+            reason:
+              "queues the notice before the automatic erasure of a profile (Issue #2405) and checks the suppression list under every form; the queue row stores the keyed hash"
+          },
+          {
+            target: "data-lifecycle:retained-profile-anonymization:run",
+            reason:
+              "queues the notice after the erasure in the same transaction, and the notice before for somebody not told yet (Issue #2405)"
+          },
+          {
             target: "omnichannel-inbox:sla",
             reason:
               "enqueues SLA breach notices and the daily summary through the workflow notification port (keyed hash, suppression checked under every form)"
