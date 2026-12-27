@@ -59,7 +59,8 @@ export type SubmitCommentInput = {
   authorDisplayName: string | null;
   /** Raw author email (optional) — normalized, hashed, masked here; never stored raw. */
   authorEmail: string | null;
-  honeypot: string | null;
+  /** As it was sent: a value of any type counts. */
+  honeypot: unknown;
   elapsedMs: number | null;
   ipHash: string | null;
   userAgentHash: string | null;

@@ -20,6 +20,8 @@
  * grammar + validation half.
  */
 
+import { isKeysetCursorId } from "../../_shared/keyset-pagination";
+
 /** Current DSL grammar version. A stored policy with a higher `dslVersion`
  * than this is rejected (a future grammar this build does not understand);
  * with a lower version is accepted only while every lower version remains a
@@ -724,6 +726,18 @@ export type AbacSimulationValidation =
   | { valid: true; value: AbacSimulationValidated }
   | { valid: false; errors: string[] };
 
+/** Missing and null are both "nothing said"; anything else must be an object. */
+function optionalObject(
+  value: unknown,
+  field: string,
+  errors: string[]
+): Record<string, unknown> {
+  if (value === undefined || value === null) return {};
+  if (isPlainObject(value)) return value;
+  errors.push(`${field} must be an object.`);
+  return {};
+}
+
 export function validateAbacSimulationInput(
   raw: unknown
 ): AbacSimulationValidation {
@@ -762,7 +776,16 @@ export function validateAbacSimulationInput(
     }
   }
 
-  const subject = isPlainObject(raw.subject) ? raw.subject : {};
+  let resourceType: string | null = null;
+  if (request?.resourceType !== undefined && request.resourceType !== null) {
+    if (typeof request.resourceType !== "string") {
+      errors.push("request.resourceType must be a string or null.");
+    } else {
+      resourceType = request.resourceType;
+    }
+  }
+
+  const subject = optionalObject(raw.subject, "subject", errors);
   let roles: string[] = [];
   if (subject.roles !== undefined) {
     if (
@@ -775,12 +798,20 @@ export function validateAbacSimulationInput(
     }
   }
 
-  const tenantUserId =
-    typeof subject.tenantUserId === "string" && subject.tenantUserId.length > 0
-      ? subject.tenantUserId
-      : null;
+  let tenantUserId: string | null = null;
+  if (subject.tenantUserId !== undefined && subject.tenantUserId !== null) {
+    // The canonical form, because PostgreSQL answers anything else with an error.
+    if (
+      typeof subject.tenantUserId !== "string" ||
+      !isKeysetCursorId(subject.tenantUserId)
+    ) {
+      errors.push("subject.tenantUserId must be a UUID or null.");
+    } else {
+      tenantUserId = subject.tenantUserId;
+    }
+  }
 
-  const environment = isPlainObject(raw.environment) ? raw.environment : {};
+  const environment = optionalObject(raw.environment, "environment", errors);
   let ipTrusted = false;
   if (environment.ipTrusted !== undefined) {
     if (typeof environment.ipTrusted !== "boolean") {
@@ -790,14 +821,27 @@ export function validateAbacSimulationInput(
     }
   }
   let now: string | null = null;
-  if (environment.now !== undefined) {
+  if (environment.now !== undefined && environment.now !== null) {
     if (
       typeof environment.now !== "string" ||
       !isIsoDateString(environment.now)
     ) {
-      errors.push("environment.now must be an ISO 8601 date string.");
+      errors.push("environment.now must be an ISO 8601 date string or null.");
     } else {
       now = environment.now;
+    }
+  }
+
+  // PostgreSQL has no text with U+0000: it answers the audit entry with an error.
+  for (const [field, text] of Object.entries({
+    "request.moduleKey": moduleKey,
+    "request.activityCode": activityCode,
+    "request.action": action,
+    "request.resourceType": resourceType ?? "",
+    "subject.roles": roles.join()
+  })) {
+    if (text.includes("\u0000")) {
+      errors.push(`${field} must not contain U+0000.`);
     }
   }
 
@@ -813,10 +857,7 @@ export function validateAbacSimulationInput(
         moduleKey,
         activityCode,
         action,
-        resourceType:
-          request && typeof request.resourceType === "string"
-            ? request.resourceType
-            : null,
+        resourceType,
         resourceAttributes
       },
       environment: { ipTrusted, now }
