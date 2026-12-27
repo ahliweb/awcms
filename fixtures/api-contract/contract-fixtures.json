@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "dd97fd36b3b07549eaeade843454f7772c853fdece543ea54be1f8197eaea9d0",
-  "contentSha256": "044d5144ff29cd59abac61c727cadfed901c0347d26901e23031c4e8ca4ca646",
+  "contractSha256": "5fa06026398e57e1de96cd58f4527cc44f7d1f4273209dc7fdf8ac681c58ca5d",
+  "contentSha256": "61178fde622bdf53b5a60522b430c6a518e84ea156764c92e602d2aabf155df1",
   "summary": {
     "operations": 795,
     "fixtures": 1979,
-    "declared": 87,
-    "generated": 1892,
+    "declared": 88,
+    "generated": 1891,
     "skipped": 8
   },
   "sharedResponses": {
@@ -27270,16 +27270,12 @@
         },
         "409": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": false,
             "error": {
-              "code": "example",
-              "message": "example"
-            },
-            "meta": {
-              "correlationId": "example",
-              "requestId": "example"
+              "code": "LAST_SCOPE_ASSIGNMENT",
+              "message": "Ending this scope assignment would leave the person without a scope limit, now or later. Only an owner, or someone who is not confined to a scope, can revoke it."
             }
           }
         },

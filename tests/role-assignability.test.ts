@@ -41,7 +41,7 @@ function fakeTx(rows: {
         )
       );
     }
-    if (sql.includes("r.role_code = 'owner'")) {
+    if (sql.includes(") owners")) {
       return Promise.resolve(rows.isOwner ? [{}] : []);
     }
     if (sql.includes("SELECT DISTINCT p.module_key")) {
@@ -174,7 +174,7 @@ describe("the shared memo", () => {
     const tx = ((strings: TemplateStringsArray) => {
       const sql = strings.join("?");
       queries.push(sql);
-      if (sql.includes("r.role_code = 'owner'")) {
+      if (sql.includes(") owners")) {
         return Promise.resolve(owner ? [{}] : []);
       }
       if (sql.includes("FROM awcms_tenants")) {
