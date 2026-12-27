@@ -324,6 +324,8 @@ describe("who may consult the legal hold guard", () => {
     "src/modules/crm-follow-up/application/crm-follow-up-retention-purge.ts",
     // Empties titles, in the transaction that asked (#2337).
     "src/modules/crm-follow-up/application/staff-title-erasure.ts",
+    // Not a sweep: an erasure by hand asks, and erases in the same transaction.
+    "src/modules/crm-leads/application/lead-legal-hold.ts",
     "src/modules/domain-event-runtime/application/delivery-retention-purge.ts",
     "src/modules/domain-event-runtime/application/event-retention-purge.ts",
     "src/modules/email/application/email-queue-purge.ts",

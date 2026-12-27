@@ -17,6 +17,7 @@ import {
 } from "../scripts/data-lifecycle-worker-grants-check";
 import { loadMigrations } from "../scripts/lib/migrations";
 import { listModules } from "../src/modules";
+import { isPayrollTable } from "../src/modules/_shared/payroll-data-boundary";
 import { planLifecycleDryRun } from "../src/modules/data-lifecycle/application/dry-run-planner";
 
 const migrationSql = loadMigrations()
@@ -37,7 +38,11 @@ function fixtureModules(
 
 describe("the delegated-snapshot baseline", () => {
   test("equals the live set: no new and no stale entry", () => {
-    const live = findUnreadableDelegatedTables(listModules(), migrationSql);
+    // Payroll tables have their own list (tests/hr-payroll-gate-lists.test.ts).
+    const live = findUnreadableDelegatedTables(
+      listModules(),
+      migrationSql
+    ).filter((table) => !isPayrollTable(table));
 
     expect(
       compareDelegatedBaseline(live, KNOWN_UNREADABLE_DELEGATED_TABLES)
@@ -140,11 +145,13 @@ ${overrides.extra ?? ""}`;
   const covered = (sql: string, cursor = "created_at") =>
     hasWorkerCountFunction(sql, TABLE, cursor);
 
-  test("the baseline ships empty: every delegated table is covered", () => {
+  test("the baseline ships empty: every delegated table outside payroll is covered", () => {
     expect(KNOWN_UNREADABLE_DELEGATED_TABLES).toEqual([]);
-    expect(findUnreadableDelegatedTables(listModules(), migrationSql)).toEqual(
-      []
-    );
+    expect(
+      findUnreadableDelegatedTables(listModules(), migrationSql).filter(
+        (table) => !isPayrollTable(table)
+      )
+    ).toEqual([]);
   });
 
   test("a complete definition covers the table", () => {
