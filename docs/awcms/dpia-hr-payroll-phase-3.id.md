@@ -1,102 +1,120 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](dpia-hr-payroll-phase-3.md)
 
-<!-- i18n-source-hash: sha256:d17f89a5dce69ecb5aeed3737a43c91370cadb5d440717a04c1483dcd0956c03 -->
+<!-- i18n-source-hash: sha256:250e395666900b600f2a9285ec0ee3d4957d484d7ae59c4466144e5034337212 -->
 
 # DPIA (DRAF) — payroll HR fase 3 (`hr_payroll`)
 
-> **STATUS: DRAF — belum disetujui; menunggu tanda tangan pengendali data dan
-> tinjauan penasihat hukum.** Ini bukan DPIA yang selesai atau disetujui. Ini
-> draf yang disusun agen (keputusan pemilik K13, 22 November 2026): akuntabilitas
-> menurut UU PDP (UU No. 27 Tahun 2022) tidak dapat didelegasikan ke agen,
-> sehingga dokumen ini tidak punya kekuatan hukum sampai pengendali melengkapi
-> bagian 7. Ini bukan nasihat hukum. **Issue #976 tetap terbuka dan #957 tetap
-> terblokir** sampai dokumen ini ditandatangani.
+> **STATUS: DRAF. Dokumen ini menunggu satu hal: pengendali yang membacanya,
+> mengadopsinya, dan melengkapi bagian 7.** Dokumen ini disiapkan agent AI
+> (keputusan pemilik K13). Kewajibannya tetap pada pengendali dan tidak dapat
+> didelegasikan ke agent, jadi dokumen ini belum berlaku sebelum itu. Belum ada
+> ahli hukum yang meninjaunya; tinjauan ahli hukum opsional.
+>
+> **Ini pembacaan proyek atas hukum, bukan nasihat hukum.** Pasal dan kutipannya ada
+> di [`legal-basis-and-retention.id.md`](legal-basis-and-retention.id.md); keputusan
+> 27 Desember 2026 ada di
+> [ADR-0201](../adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md).
+>
+> **Membangun boleh, memproses belum.** Issue #957 sampai #961 dapat dibangun dengan
+> modul mati dan tanpa data nyata. Data gaji nyata tidak boleh diproses sebelum
+> pengendali mengadopsi DPIA ini dan adendumnya. Issue #976 tetap terbuka sampai saat
+> itu.
 
-| Bidang           | Isian                                                                                                                                                                              |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Dokumen          | DPIA tingkat platform, **dokumen (A)**, atas desain fase 3 (komentar dukungan keputusan pada #976, bagian 1)                                                                       |
-| Disusun          | 22 November 2026, oleh agen AI atas kondisi repositori `main` pada commit `16c8ebcd`                                                                                               |
-| Metode           | Struktur ISO/IEC 29134, dipetakan ke kewajiban penilaian dampak UU PDP. Nomor pasal hanya dikutip bila penulis yakin; rujukan lain bertuliskan "verifikasi dengan penasihat hukum" |
-| Dokumen (B)      | Adendum per-deployment **tidak ditulis di sini**; templat dan gerbang go-live-nya dilacak di #1449                                                                                 |
-| Cakupan          | Kompensasi, rekening pembayaran, slip gaji, data pemotongan dan iuran, jalur baca, postur retensi                                                                                  |
-| Yang ada di kode | **`hr_payroll` belum punya tabel, route, atau migrasi.** Kontrol di bawah ditandai _di kode_ hanya bila ada di `main` hari ini; sisanya _didesain_ atau _direncanakan_             |
+| Bidang           | Isi                                                                                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Dokumen          | DPIA tingkat platform, **dokumen A**, atas rancangan fase 3 (Issue #976)                                                                         |
+| Versi            | **2.0**, 27 Desember 2026 (1.0 adalah draf 22 November 2026)                                                                                     |
+| Metode           | UU PDP Pasal 34; mulai 16 Januari 2027 juga PP 33/2026 Pasal 121. Struktur mengikuti ISO/IEC 29134                                               |
+| Dokumen B        | [Adendum per deployment](dpia-addendum-hr-payroll-template.id.md). Keduanya bersama-sama membentuk penilaian; pengendali mengadopsi **keduanya** |
+| Cakupan          | Kompensasi, rekening pembayaran, slip gaji, data pemotongan dan iuran, jalur baca, retensi                                                       |
+| Yang ada di kode | **`hr_payroll` belum punya tabel, route, atau migrasi.** Kontrol ditandai _di kode_ hanya bila sudah ada di `main`                               |
 
-**Aturan membaca.** "Di kode" berarti berkas, tes, atau gerbang di repositori ini
-yang dapat dijalankan pembaca. "Didesain" berarti diputuskan di ADR atau di
-[`hr-payroll.id.md`](hr-payroll.id.md) tetapi belum dibangun. Kontrol yang
-didesain bukan bukti perlindungan.
+**Empat bagian yang diminta hukum** (PP 33/2026 Pasal 121(2)). Setiap aturan PP 33/2026
+di dokumen ini mengikat mulai 16 Januari 2027; rancangannya sudah mengikutinya.
+
+| Bagian                                                   | Di mana        |
+| -------------------------------------------------------- | -------------- |
+| (a) Deskripsi, tujuan, dan kepentingan pengendali        | Bagian 1       |
+| (b) Kebutuhan dan proporsionalitas                       | Bagian 2       |
+| (c) Risiko terhadap hak subjek data                      | Bagian 3       |
+| (d) Langkah yang melindungi mereka, dan apa yang tersisa | Bagian 4 dan 5 |
+
+**Aturan baca.** "Di kode" berarti berkas, uji, atau gerbang di repositori ini yang
+dapat dijalankan pembaca. "Didesain" dan "diputuskan, belum dibangun" berarti
+perlindungannya belum ada.
 
 ## 1. Deskripsi pemrosesan
 
-### 1.1 Tujuan dan dasar pemrosesan
+### 1.1 Tujuan, kepentingan, dan dasar hukum
 
-| Butir          | Pernyataan draf                                                                                                                                                                                                                                                                                                |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tujuan         | Membayar pegawai dan pekerja dengan benar dan tepat waktu; menghitung dan mencatat pemotongan serta iuran yang menjadi kewajiban pemberi kerja; memberi tiap orang slip gajinya sendiri; menjaga catatan yang dapat diaudit dan dikoreksi (`hr-payroll.md` 2.3, 7).                                            |
-| Dasar kandidat | Hubungan kerja dan kewajiban hukum pemberi kerja (ketenagakerjaan, pajak, jaminan sosial). **Persetujuan bukan dasar yang diusulkan**: pegawai tidak bebas menolak (ADR-0138 bernalar sama). Dasar UU PDP mana yang berlaku, dan apakah suatu kategori butuh dasar lain, adalah urusan penasihat hukum (L-P2). |
-| Bukan tujuan   | Penilaian kinerja, profiling, pemasaran, pelatihan AI, penjualan atau pembagian ke pihak ketiga. Tidak ada konteks AI atau Hermes yang menerima data payroll (AI hanya-baca dan tanpa konteks payroll).                                                                                                        |
+| Butir                  | Pernyataan                                                                                                                                                                 |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tujuan                 | Membayar pekerja dengan benar dan tepat waktu; menghitung dan mencatat pajak dan iuran; memberi tiap orang slip gaji; menyimpan catatan yang dapat diperiksa dan dikoreksi |
+| Kepentingan pengendali | Memenuhi kewajibannya sebagai pemberi kerja dan wajib pajak, membayar jumlah yang benar, dan membela diri terhadap tuntutan dan pemeriksaan                                |
+| Dasar: kewajiban hukum | Upah, slip gaji, pemotongan pajak, iuran BPJS (UU PDP Pasal 20(2)(c))                                                                                                      |
+| Dasar: perjanjian      | Rekening pembayaran dan tunjangan yang disepakati (Pasal 20(2)(b)). Mulai 16 Januari 2027 perjanjiannya harus memuat butir PP 33/2026 Pasal 43(1); adendum memeriksanya    |
+| Persetujuan            | **Tidak dipakai.** Pegawai tidak bebas menolak, dan hukum tidak membutuhkannya di sini                                                                                     |
+| Bukan tujuan           | Penskoran, pemrofilan, pemasaran, pelatihan AI, penjualan atau berbagi dengan pihak ketiga. Tidak ada konteks AI yang menerima data gaji                                   |
 
 ### 1.2 Subjek dan kategori data
 
-Subjek: pegawai dan pekerja sebuah tenant (tenant user yang tertaut ke sebuah
-employment, ADR-0094 keputusan 1). Sumber: staf HR tenant, data fase 1
-(`hr_workforce`) dan fase 2 (`hr_commission`).
+Subjek: pegawai dan pekerja sebuah tenant (pengguna yang tertaut ke employment,
+ADR-0094 keputusan 1). Sumber: staf HR tenant, data fase 1 (`hr_workforce`) dan fase 2
+(`hr_commission`). "Spesifik" dijelaskan di 1.3.
 
-| Kategori                                               | Contoh                                                | Tempat tinggal                                               | Klasifikasi (draf)                                                                                       |
-| ------------------------------------------------------ | ----------------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
-| Referensi identitas                                    | `profile_id` buram                                    | `awcms_hr_employments` (FK komposit)                         | Umum. **Tidak ada nama, NIK, NPWP, kontak, atau alamat di tabel HR mana pun** (ADR-0132 bagian 2)        |
-| Kepegawaian dan kehadiran                              | nomor pegawai, terms, menit kehadiran                 | tabel `hr_workforce` (sudah mendarat)                        | Umum                                                                                                     |
-| Kompensasi                                             | basis gaji, jumlah dasar, tanggal berlaku             | `awcms_hr_compensation` (didesain)                           | **Data keuangan pribadi; kemungkinan data pribadi spesifik** (lihat 1.3)                                 |
-| Rekening pembayaran                                    | referensi bank atau dompet                            | `awcms_hr_payout_accounts` (didesain, ADR-0137)              | **Data keuangan pribadi; kemungkinan data pribadi spesifik**; ciphertext + hash berkunci + mask          |
-| Baris run, slip gaji                                   | pendapatan, potongan, pemotongan, iuran pemberi kerja | `awcms_hr_payroll_run_lines`, `awcms_hr_payslips` (didesain) | Data keuangan pribadi                                                                                    |
-| Identitas pajak yang dipakai sebuah run                | NIK, NPWP                                             | hanya `profile_identity`; di-resolve sisi server saat perlu  | Identifier pribadi; tidak pernah disalin (`hr-payroll.md` 3, 11.2)                                       |
-| Akrual komisi (fase 2, sudah mendarat)                 | jumlah akrual, versi aturan, referensi sumber         | `awcms_hr_commission_accruals`                               | Data keuangan pribadi; penanda `payroll-boundary` (`sql/311`)                                            |
-| Baris audit dan audit baca                             | aktor, permission, id record, hitungan                | audit log, `awcms_sensitive_read_windows` (`sql/224`)        | Hanya id dan hitungan, secara konstruksi                                                                 |
-| Bukti kesehatan, biometrik, geolokasi, foto, perangkat | tidak dikumpulkan payroll                             | bukan fase 3                                                 | Di luar cakupan; bukti kehadiran geolokasi adalah ADR-0138 (DPIA per tenant sendiri, jangan diduplikasi) |
+| Kategori                           | Contoh                                   | Tempatnya                                                    | Kelas                                                                         |
+| ---------------------------------- | ---------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| Rujukan identitas                  | `profile_id` opak                        | `awcms_hr_employments`                                       | Umum. **Tidak ada nama, NIK, NPWP, kontak, atau alamat di tabel HR mana pun** |
+| Kepegawaian dan kehadiran          | nomor pegawai, syarat kerja, menit       | tabel `hr_workforce` (di kode)                               | Umum                                                                          |
+| Kompensasi                         | dasar upah, jumlah, tanggal berlaku      | `awcms_hr_compensation` (didesain)                           | **Spesifik** (data keuangan pribadi)                                          |
+| Rekening pembayaran                | rujukan bank atau dompet                 | `awcms_hr_payout_accounts` (didesain, ADR-0137)              | **Spesifik**; ciphertext, hash berkunci, dan mask                             |
+| Baris run, slip gaji               | penghasilan, potongan, pemotongan, iuran | `awcms_hr_payroll_run_lines`, `awcms_hr_payslips` (didesain) | **Spesifik**                                                                  |
+| Pengenal pajak                     | NIK, NPWP                                | hanya `profile_identity`, diambil di server                  | Umum menurut daftar undang-undang; ditangani dengan kehati-hatian yang sama   |
+| Akrual komisi                      | jumlah, versi aturan, sumber             | `awcms_hr_commission_accruals` (di kode)                     | **Spesifik**; penanda `payroll-boundary` (`sql/311`)                          |
+| Baris audit                        | aktor, permission, id, hitungan          | log audit, `awcms_sensitive_read_windows` (`sql/224`)        | Umum. Hanya id dan hitungan                                                   |
+| Kesehatan, biometrik, foto, lokasi | tidak ada                                | tidak di fase 3                                              | Di luar cakupan. Lokasi kehadiran punya DPIA sendiri per tenant (ADR-0138)    |
 
 ### 1.3 Data pribadi spesifik
 
-UU PDP membedakan data pribadi umum dari **spesifik** dan mencantumkan **data
-keuangan pribadi** di antara kategori spesifik (Pasal 4; **verifikasi dengan
-penasihat hukum**, sebagaimana diminta komentar dukungan keputusan pada #976).
-`hr-payroll.md` 13.2 hanya menyebut kesehatan, biometrik, dan geolokasi sebagai
-data spesifik dan tidak menyebut data keuangan: **bila penasihat hukum
-mengonfirmasi, bagian 13.2 harus dikoreksi** (koreksi itu bagian dari daftar
-periksa di bagian 7, butir 9). Sebelum dikonfirmasi, draf ini memperlakukan
-gaji, rekening pembayaran, dan data pemotongan sebagai data pribadi spesifik,
-pembacaan yang berhati-hati. Memproses data pribadi spesifik adalah salah satu
-indikator risiko tinggi yang mewajibkan penilaian dampak (Pasal 34; verifikasi).
+UU PDP Pasal 4(2) mencantumkan "data keuangan pribadi" di antara data spesifik.
+Penjelasannya menyebut simpanan bank dan kartu kredit sebagai contoh, bukan sebagai
+daftar lengkap. Gaji tidak disebut. Proyek ini membaca gaji, slip gaji, dan rekening
+pembayaran sebagai data keuangan pribadi (**inferensi**; bacaan yang hati-hati).
+Lokasi, NIK, dan NPWP tidak ada dalam daftar.
 
-### 1.4 Pemeriksaan indikator risiko tinggi Pasal 34 (untuk dikonfirmasi DPO)
+### 1.4 Apakah penilaian ini wajib?
 
-| Indikator                                     | Fase 3             | Catatan                                                              |
-| --------------------------------------------- | ------------------ | -------------------------------------------------------------------- |
-| Keputusan otomatis berdampak hukum signifikan | Kemungkinan tidak  | Perhitungan deterministik dan disetujui manusia (SoD, ADR-0132/0136) |
-| Data pribadi spesifik                         | **Kemungkinan ya** | Data keuangan pribadi (1.3)                                          |
-| Skala besar                                   | Tergantung tenant  | Adendum per-deployment (#1449)                                       |
-| Evaluasi atau pemantauan sistematis           | Mungkin            | Menit kehadiran masuk ke gaji; tanpa skor (`workforce-metrics.md`)   |
-| Mencocokkan atau menggabungkan dataset        | Mungkin            | HR + komisi + payroll terhubung lewat id employment secara desain    |
-| Teknologi baru                                | Tidak              | Komponen standar                                                     |
-| Pembatasan hak subjek data                    | Mungkin            | Penghapusan dibatasi retensi (2.4)                                   |
+| Indikator (UU PDP Pasal 34(2))             | Fase 3            | Catatan                                                            |
+| ------------------------------------------ | ----------------- | ------------------------------------------------------------------ |
+| (a) Keputusan otomatis dengan akibat berat | Tidak             | Perhitungannya mengikuti aturan tetap dan disetujui seseorang      |
+| (b) Data pribadi spesifik                  | **Ya**            | Lihat 1.3                                                          |
+| (c) Skala besar                            | Tergantung tenant | Adendum bagian 3; "skala besar" belum didefinisikan                |
+| (d) Evaluasi atau pemantauan sistematis    | Sebagian          | Menit kehadiran masuk ke gaji; tanpa skor (`workforce-metrics.md`) |
+| (e) Pencocokan atau penggabungan data      | **Ya**            | HR, komisi, dan penggajian terhubung lewat employment              |
+| (f) Teknologi baru                         | Tidak             | Komponen standar                                                   |
+| (g) Membatasi hak subjek data              | Sebagian          | Penghapusan dibatasi kewajiban simpan (2.4)                        |
 
-Kesimpulan draf: **DPIA diperlukan**, bukan opsional.
+**DPIA wajib.** Satu indikator saja sudah cukup.
 
-### 1.5 Peran: pengendali dan prosesor (O5 tetap terbuka)
+### 1.5 Peran
 
-Keputusan pemilik O5 (apakah operator platform pengendali, prosesor, atau
-keduanya, **per deployment**) **masih terbuka** (`hr-payroll.md` 16). Asumsi
-draf, hanya untuk dibahas: tiap **tenant** adalah pengendali data pegawainya
-(penalaran ADR-0094 keputusan 1 dan ADR-0138); **operator** adalah prosesor
-untuk data payroll tenant dan dapat menjadi pengendali untuk data akun,
-keamanan, dan auditnya sendiri. Konsekuensi yang menunggu O5: siapa menjawab
-permintaan subjek, siapa menandatangani ketentuan pemrosesan, siapa memberi
-notifikasi pelanggaran, siapa memegang adendum per-deployment. Dilacak di
-#1449. Draf ini tidak memutuskan O5.
+Bawaan: **tenant adalah pengendali, operator adalah prosesor** (varian A, diputuskan
+27 Desember 2026). Untuk akun, log keamanan, dan penagihan platform miliknya sendiri,
+operator adalah pengendali. Varian B, pengendali bersama, hanya berlaku bila operator
+menetapkan tujuannya sendiri. Satu badan hukum yang menjalankan sistem untuk stafnya
+sendiri adalah pengendali tanpa prosesor. Adendum mencatat hasilnya per deployment
+(keputusan pemilik O5, Issue #1449).
 
-Pihak lain: penyedia hosting dan backup (sub-prosesor; posisi lintas negara,
-bagian 3.4); tidak ada payment provider, berkas bank, atau transfer keluar
-nomor rekening yang ada atau diputuskan (ADR-0137 bagian 7: issue lanjutan,
-lewat outbox, tidak pernah di dalam transaksi).
+| Pertanyaan                          | Varian A                                                                                           |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Siapa menjawab permintaan seseorang | Tenant, dalam 72 jam (2.4); operator membantu                                                      |
+| Siapa memberitahukan kegagalan data | Tenant; operator memberi tahu tenant seketika, paling lambat 24 jam setelah T0 (runbook, bagian 5) |
+| Siapa menandatangani                | Keduanya menandatangani ketentuan pemrosesan; tenant menandatangani adendum                        |
+| Siapa menyetujui subprosesor        | Tenant, tertulis dan sebelum dipakai (UU PDP Pasal 51(5))                                          |
+
+Pihak lain: penyedia hosting dan cadangan adalah subprosesor (adendum bagian 5 dan 6).
+Belum ada dan belum diputuskan penyedia pembayaran, berkas bank, atau pengiriman nomor
+rekening ke luar (ADR-0137 bagian 7).
 
 ### 1.6 Aliran data (diagram teks)
 
@@ -120,232 +138,271 @@ bagian 4); tidak ada berkas bank atau panggilan provider.
 
 ## 2. Kebutuhan dan proporsionalitas
 
-### 2.1 Minimisasi (di kode atau didesain)
+### 2.1 Apakah tiap bagian dibutuhkan, dan adakah cara yang lebih ringan?
 
-- Tidak ada field identitas di tabel HR mana pun; NIK dan NPWP tetap di
-  `profile_identity` (didesain, ADR-0132 bagian 2; tabel fase 1 di kode
-  mengikutinya).
-- Tidak ada alasan kesehatan (jenis time-off kasar), tidak ada bukti foto,
-  biometrik, atau perangkat selamanya (O6); geolokasi hanya-verdict, mati secara
-  default (ADR-0138, diimplementasikan #970, `sql/306`).
-- Event, baris audit, dan notifikasi slip gaji membawa id, jenis, dan hitungan,
-  tidak pernah jumlah (`hr-payroll.md` 10, 11.3).
-- Batas payroll mencegah salinan kedua yang lebih lebar: tidak ada proyeksi,
-  indeks pencarian, komentar, entri cache, atau ekspor atas tabel payroll
-  (`payroll-data-boundary.ts`, bagian 4).
+| Pemrosesan                           | Mengapa dibutuhkan                               | Cara lebih ringan yang dipertimbangkan                                              | Hasil                                                |
+| ------------------------------------ | ------------------------------------------------ | ----------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| Dasar upah dan jumlah per orang      | Tanpanya upah tidak dapat dihitung               | Hanya total: tidak mungkin, slip gaji harus memuat rincian                          | Dipertahankan, di balik izinnya sendiri              |
+| Menit kehadiran dan lembur           | Lembur dan potongan bergantung pada jam          | Upah tetap tanpa jam: mungkin bagi sebagian tenant, lalu menit tidak dibaca         | Dibaca sebagai potret untuk periodenya               |
+| NIK dan NPWP                         | Laporan pajak dan BPJS menyebut orangnya         | Salinan di penggajian: ditolak                                                      | Diambil dari profil hanya saat run membutuhkannya    |
+| Rekening pembayaran                  | Upah dibayarkan ke sana                          | Tunai atau daftar di luar sistem: tenant boleh memilihnya                           | Terenkripsi; tampil ber-mask; tiap pembukaan diaudit |
+| Baris dan slip gaji selama 10 tahun  | Hukum pajak dan perusahaan mewajibkan catatannya | Lebih pendek: tidak boleh. Lebih panjang: diputuskan untuk orang yang masih bekerja | Lihat 2.3                                            |
+| Audit pembacaan                      | Menunjukkan siapa yang melihat gaji              | Tanpa audit: ditolak, hukum mewajibkan jejak audit                                  | Hanya id dan hitungan                                |
+| Nama, alasan kesehatan, foto, lokasi | Tidak dibutuhkan untuk gaji                      | Tidak diambil                                                                       | **Tidak dikumpulkan**                                |
 
-### 2.2 Akurasi
+Akibatnya bagi seseorang kuat, karena gaji menunjukkan keadaan keuangannya. Empat
+aturan menjaganya tetap proporsional: hanya data yang dibutuhkan slip gaji atau formulir
+pajak, sedikit pembaca, tanpa salinan kedua (laporan, pencarian, ekspor, AI), dan ada
+tanggal akhirnya.
 
-Versi kompensasi berlaku-efektif dan append-only; versi aturan tidak dapat
-diubah setelah terbit; run final tidak dapat diubah dan dikoreksi dengan
-pembalikan (`hr-payroll.md` 7.1 sampai 7.4, didesain). Membaca kehadiran dan
-komisi sebagai snapshot pada baris berarti koreksi belakangan mengalir ke
-periode berikutnya. Risiko salah transkripsi aturan tetap ada (R-15).
+### 2.2 Minimisasi dan akurasi
+
+- Tidak ada bidang identitas di tabel HR mana pun (ADR-0132 bagian 2; fase 1 di kode).
+- Ketidakhadiran dicatat kasar dan tanpa alasan kesehatan. Tanpa foto, biometrik, atau
+  bukti perangkat.
+- Event, baris audit, dan pemberitahuan slip gaji membawa id, jenis, dan hitungan, tidak
+  pernah jumlah uang.
+- Batas penggajian mencegah salinan kedua: tidak ada proyeksi, indeks pencarian,
+  komentar, entri cache, atau ekspor tabel penggajian (`payroll-data-boundary.ts`, di
+  kode).
+- Versi kompensasi bertanggal dan hanya-tambah. Aturan yang terbit dan run yang final
+  tidak berubah; kesalahan dikoreksi dengan pembalikan (didesain). Aturan yang salah
+  tetap menjadi risiko (R-15).
 
 ### 2.3 Retensi
 
-**Tidak ada periode wajib menurut undang-undang yang ditegaskan di mana pun di
-repositori.** Postur hari ini: riwayat kehadiran dan shift fase 1 dibatasi
-descriptor `data_lifecycle`; baris keuangan (akrual, dan baris fase 3 yang
-direncanakan) disimpan selama umur tenant, dan `hr_commission` sengaja tidak
-mendeklarasikan descriptor retensi untuknya karena tidak ada yang akan benar
-(`src/modules/hr-commission/module.ts`; entri `BOUNDED_BY_DESIGN` beralasan untuk
-`awcms_hr_commission_accruals` dan `_transitions` di
-`scripts/data-lifecycle-table-coverage-check.ts`). Penasihat hukum harus
-menetapkan periode per kelas record dan memutuskan apakah rute purge harus ada
-sebelum run pertama (L-P5, L-P6). Risiko residual R-07, #1447.
+| Catatan                                                             | Masa simpan                                                                                       |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Kompensasi, run, baris, slip gaji, data pajak dan komisi            | **10 tahun setelah akhir tahun buku saat hubungan kerja berakhir**                                |
+| Baris kehadiran mentah, dipakai untuk gaji atau tidak               | 10 tahun setelah akhir tahun buku baris itu. Jumlah yang dipakai sebuah run tetap ada di barisnya |
+| Rekening pembayaran setelah dipensiunkan                            | Belum diputuskan; pengendali menetapkannya di adendum, bagian 4                                   |
+| Bidang identitas yang dibutuhkan baris (nama, NIK atau NPWP, nomor) | Sampai masa gaji berakhir; sisa profil langsung dihapus                                           |
+| Versi aturan                                                        | Selama run terlama yang memakainya                                                                |
+| Baris audit pembukaan atau ekspor gaji                              | 5 tahun                                                                                           |
+| Cadangan                                                            | Kedaluwarsa sendiri; penghapusan diputar ulang setelah pemulihan                                  |
+
+Lalu barisnya dimusnahkan dengan **berita acara**. Penahanan hukum menghentikan
+pemusnahan. Alasannya: batas minimum menurut undang-undang adalah 10 tahun sejak akhir
+tahun buku (KUP Pasal 28(11), UU 8/1997 Pasal 11(1)). Selebihnya keputusan pemilik, karena
+tuntutan upah tidak punya batas waktu (UU 27/2026 Pasal 152) sedangkan data pribadi butuh
+akhir. Tuntutan lembur yang lebih tua dari baris kehadirannya bertumpu pada jumlah di
+baris run.
+
+**Diputuskan, belum dibangun (#1447).** Hari ini baris fase 1 dibatasi descriptor paling
+lama 3.650 hari, lebih pendek dari yang diminta hukum. Baris komisi tidak punya
+descriptor. Rute pemusnahan belum ada. Baris gaji pertama baru jatuh tempo sekitar
+sepuluh tahun setelah run pertama, jadi rutenya tidak menahan run itu, tetapi kebijakan
+tertulisnya menahan (PP 33/2026 Pasal 75).
 
 ### 2.4 Hak subjek data
 
-| Hak                     | Cara fase 3 menjawabnya                                                                                                                                                                                                                                                                   | Status                                                |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Akses, portabilitas     | Ekspor `subject-data`, dijawab **per tenant** (ADR-0094 keputusan 1) dengan nilai bermask; tabel batas payroll diekspor di balik gerbangnya sendiri dan laporan tersimpan ekspor hanya menyimpan id dan penanda, tidak pernah penghasilan (#1018, `tests/subject-export-payroll.test.ts`) | Di kode untuk kerangkanya; descriptor fase 3 didesain |
-| Rektifikasi             | Menambah versi berlaku-efektif baru atau membalik run; riwayat tidak diedit sehingga jejak audit tetap sah; slip gaji yang imutabel tidak ditulis ulang (L-C2)                                                                                                                            | Didesain; penasihat hukum mengonfirmasi L-C2          |
-| Penghapusan             | Dibatasi retensi hukum: profil di-**anonimkan**, baris HR dan payroll tetap dan di-resolve ke profil teranonim (ADR-0094 keputusan 2, `retain_under_obligation`); penghapusan maker/checker dan diaudit `critical` (ADR-0094 keputusan 3). Backup kedaluwarsa dengan sendirinya (L-P8)    | Kerangka di kode; postur untuk penasihat hukum (L-P7) |
-| Keberatan, pembatasan   | Proses ditetapkan pengendali; tidak ada saklar teknis untuk payroll                                                                                                                                                                                                                       | Terbuka: adendum (B), #1449                           |
-| Pemberitahuan ke subjek | Pemberitahuan pegawai tentang tujuan, kategori, retensi, hak: kecukupan untuk penasihat hukum (L-P11)                                                                                                                                                                                     | Terbuka: #1449                                        |
+| Hak                     | Cara fase 3 memenuhinya                                                                                                                                                      | Keadaan                                                                                       |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Akses dan salinan       | Ekspor `subject-data` per tenant. Akses **diberikan** dalam 72 jam (UU PDP Pasal 32). Tabel penggajian punya gerbang sendiri; laporan tersimpan hanya memuat id              | Kerangka di kode (`tests/subject-export-payroll.test.ts`); descriptor fase 3 didesain         |
+| Perbaikan               | Versi bertanggal baru atau pembalikan. Slip gaji tetap dan mendapat **catatan tambahan** (PP 33/2026 Pasal 71(4)). Perbaikannya **dilakukan** dalam 72 jam (UU PDP Pasal 30) | Didesain; catatannya diputuskan, belum dibangun (#961)                                        |
+| Penghapusan             | Ditolak untuk baris yang wajib disimpan, dengan alasannya (UU PDP Pasal 16(2)(g)). Sisa profil dihapus                                                                       | Hari ini **seluruh** profil dianonimkan; mempertahankan bidang yang dibutuhkan belum dibangun |
+| Pembatasan              | **Dilakukan** dalam 72 jam (UU PDP Pasal 41), atau ditolak dengan alasannya dalam 72 jam sejak permintaan terverifikasi, hanya untuk pengecualian PP 33/2026 Pasal 99(2)     | **Belum ada saklar untuk penggajian** (#2403); proses manual di adendum                       |
+| Keberatan, portabilitas | Pengendali menjawab dalam 72 jam: aturan proyek, batas seperti itu tidak ditemukan di hukum                                                                                  | Proses manual                                                                                 |
+| Pemberitahuan           | Sebelum run pertama, berbahasa Indonesia, selalu mudah dijangkau, dengan isi PP 33/2026 Pasal 62(1)                                                                          | Templat di adendum; halamannya belum dibangun (#1449)                                         |
+| Keputusan oleh manusia  | Seseorang menyetujui tiap run                                                                                                                                                | Didesain (ADR-0136)                                                                           |
 
-## 3. Penilaian risiko
+## 3. Risiko terhadap subjek data
 
 ### 3.1 Skala
 
-Kemungkinan L dan dampak I masing-masing 1 (jarang / kecil) sampai 5 (hampir
-pasti / bahaya berat bagi seseorang: penipuan, diskriminasi, kehilangan
-penghidupan, terbukanya posisi keuangan). **Skor = L x I.** 1-5 rendah, 6-11
-sedang, 12-19 tinggi, 20-25 kritis. Skala dan setiap skor adalah **usulan draf**
-penulis; DPO menetapkan skala dan dapat mengubah skor mana pun. "Inheren"
-mengasumsikan desain fase 3 persis seperti tertulis tetapi **tanpa kontrol
-dibangun**; "residual" mengasumsikan kontrol bertanda _di kode_ ditambah kontrol
-_didesain_ yang diimplementasikan sebagaimana tertulis.
+Kemungkinan L dan dampak I masing-masing dari 1 (jarang, ringan) sampai 5 (hampir pasti,
+kerugian berat: penipuan, diskriminasi, kehilangan nafkah, terbukanya keadaan keuangan).
+**Skor = L x I.** 1 sampai 5 rendah, 6 sampai 11 sedang, 12 sampai 19 tinggi, 20 sampai
+25 kritis. Skornya **usulan penulis**; pengendali atau petugas pelindungan datanya boleh
+mengubah tiap skor. "Inheren" berarti rancangan tanpa kontrol apa pun. "Residual"
+berarti kontrol di kode **ditambah** kontrol yang didesain, dibangun seperti tertulis.
 
 ### 3.2 Register risiko
 
-| Id   | Risiko                                                                                                                                                           | Inheren L x I | Residual L x I | Perlakuan                                                            |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | -------------- | -------------------------------------------------------------------- |
-| R-01 | Pembacaan kompensasi atau baris tanpa wewenang oleh pemegang permission baca yang lebar (PS-06, PS-18)                                                           | 4 x 5 = 20    | 2 x 5 = 10     | Mitigasi (4.1, 4.2); pemisahan PS-06 belum didesain                  |
-| R-02 | Akses lintas tenant ke data gaji                                                                                                                                 | 2 x 5 = 10    | 1 x 5 = 5      | Mitigasi (RLS, 4.1)                                                  |
-| R-03 | Kecurangan orang dalam: penerima gaji menyetujui gajinya sendiri, menghitung dan membayar sendirian, menukar rekening sebelum bayar (PS-01, PS-02, PS-03, PS-12) | 3 x 5 = 15    | 2 x 5 = 10     | Mitigasi (SoD didesain; belum dibangun)                              |
-| R-04 | Jejak audit tidak lengkap atau dapat dirusak; pemanenan massal lewat reveal atau pembacaan berhalaman                                                            | 3 x 4 = 12    | 2 x 4 = 8      | Mitigasi (4.2)                                                       |
-| R-05 | Job tanpa pengawasan atau role worker menjangkau data payroll                                                                                                    | 3 x 5 = 15    | 1 x 5 = 5      | Mitigasi (4.1)                                                       |
-| R-06 | Gaji tersalin ke permukaan turunan: proyeksi, pencarian, komentar, cache, ekspor, injeksi formula CSV                                                            | 3 x 5 = 15    | 2 x 5 = 10     | Mitigasi (4.1); residual #1095                                       |
-| R-07 | Retensi lebih lama dari yang sah, atau tidak ada rute purge (PS-17)                                                                                              | 4 x 3 = 12    | 4 x 3 = 12     | **Terbuka: #1447**                                                   |
-| R-08 | Body respons penuh tersimpan di `awcms_idempotency_keys` selama jendela retensi memuat penghasilan                                                               | 3 x 4 = 12    | 3 x 4 = 12     | **Terbuka: #1450** (komisi dimask, PR #1439 dalam tinjauan)          |
-| R-09 | Uang, nomor rekening, atau identifier di log, pesan error, baris audit, event                                                                                    | 3 x 4 = 12    | 3 x 4 = 12     | **Terbuka: #1450** (tes canary fase 3)                               |
-| R-10 | Respons mutasi mengembalikan penghasilan ke pemanggil yang hanya butuh pengakuan                                                                                 | 3 x 4 = 12    | 3 x 4 = 12     | **Terbuka: #1450** (komisi: PR #1439)                                |
-| R-11 | Staf operator (platform atau hosting) mengakses data payroll tenant tanpa ketentuan yang jelas; O5 belum diputuskan                                              | 3 x 5 = 15    | 3 x 5 = 15     | **Terbuka: #1449**                                                   |
-| R-12 | Pelanggaran data payroll tidak terdeteksi atau tidak diberitahukan dalam periode yang diwajibkan                                                                 | 3 x 5 = 15    | 3 x 5 = 15     | **Terbuka: #1448**                                                   |
-| R-13 | Pemrosesan lintas negara oleh penyedia hosting atau backup tanpa posisi transfer yang sah (L-P10)                                                                | 3 x 4 = 12    | 3 x 4 = 12     | **Terbuka: #1449** (adendum B)                                       |
-| R-14 | Kehilangan atau pencurian backup berisi rekening; restore tanpa kunci; hilangnya key ring membuat rekening tak terbaca                                           | 3 x 5 = 15    | 2 x 5 = 10     | Mitigasi (4.1, ADR-0137 bagian 6); drill #968                        |
-| R-15 | Perhitungan keliru merugikan pegawai (kesalahan data aturan, pembulatan, mata uang tak cocok; PS-07 sampai PS-09)                                                | 3 x 4 = 12    | 2 x 4 = 8      | Mitigasi (didesain); penasihat hukum L-A, L-D                        |
-| R-16 | Permintaan subjek tertangani keliru (penghapusan vs retensi; dijawab per tenant; slip gaji tidak ditulis ulang)                                                  | 3 x 3 = 9     | 2 x 3 = 6      | Mitigasi (2.4); L-P7                                                 |
-| R-17 | Celah residual batas payroll, residual #1095 nomor 1 sampai 7 ("dipersempit, belum ditutup")                                                                     | 2 x 5 = 10    | 2 x 5 = 10     | **Diterima dengan tinjauan**, dilacak di #1095 dan #1436 (lihat 5.2) |
+| Id   | Risiko bagi orangnya                                                                                        | Inheren    | Residual   | Penanganan dan keadaan nyata pada 27 Desember 2026                                                                         |
+| ---- | ----------------------------------------------------------------------------------------------------------- | ---------- | ---------- | -------------------------------------------------------------------------------------------------------------------------- |
+| R-01 | Pemegang izin baca yang luas melihat gaji yang tidak ia butuhkan (PS-06, PS-18)                             | 4 x 5 = 20 | 2 x 5 = 10 | Kurangi. Audit baca di kode; pemisahan izin baca (PS-06) belum didesain (#957, #961)                                       |
+| R-02 | Tenant lain melihat data gaji                                                                               | 2 x 5 = 10 | 1 x 5 = 5  | Kurangi. RLS di kode untuk fase 1 dan 2; tabel fase 3 harus menyusul                                                       |
+| R-03 | Kecurangan: menyetujui gaji sendiri, membayar sendirian, atau menukar rekening (PS-01, PS-02, PS-03, PS-12) | 3 x 5 = 15 | 2 x 5 = 10 | Kurangi. Pemisahan tugas didesain, belum dibangun (#957, #960); ADR-0136 A1 menunggu pemelihara                            |
+| R-04 | Jejak audit tidak lengkap, atau gaji dipanen halaman demi halaman                                           | 3 x 4 = 12 | 2 x 4 = 8  | Kurangi. Kerangka di kode; route fase 3 harus memakainya                                                                   |
+| R-05 | Job latar menjangkau data gaji                                                                              | 3 x 5 = 15 | 1 x 5 = 5  | Kurangi. Di kode: hanya role request yang boleh diberi hak                                                                 |
+| R-06 | Gaji tersalin ke laporan, indeks pencarian, komentar, cache, atau CSV                                       | 3 x 5 = 15 | 2 x 5 = 10 | Kurangi. Di kode, dengan batas di 5.2                                                                                      |
+| R-07 | Data gaji disimpan terlalu lama, atau dimusnahkan terlalu cepat                                             | 4 x 3 = 12 | 4 x 3 = 12 | **Terbuka.** Masanya diputuskan; descriptor, pemusnahan, dan berita acara belum dibangun (#1447)                           |
+| R-08 | Respons tersimpan di `awcms_idempotency_keys` memuat penghasilan                                            | 3 x 4 = 12 | 3 x 4 = 12 | **Terbuka** untuk penggajian (#1450). Komisi sudah ber-mask di kode (PR #1439, digabung 24 November 2026)                  |
+| R-09 | Jumlah uang atau nomor rekening muncul di log, galat, baris audit, atau event                               | 3 x 4 = 12 | 3 x 4 = 12 | **Terbuka** (#1450): uji canary untuk fase 3                                                                               |
+| R-10 | Mutasi mengembalikan penghasilan kepada orang yang hanya butuh tanda terima                                 | 3 x 4 = 12 | 3 x 4 = 12 | **Terbuka** untuk penggajian (#1450). Komisi mengembalikan tanda terima di kode                                            |
+| R-11 | Staf operator atau hosting melihat data gaji tanpa ketentuan yang disepakati                                | 3 x 5 = 15 | 3 x 5 = 15 | **Terbuka** per deployment (#1449). Gerbang go-live dan templat ketentuan sudah ada; tanda tangannya belum                 |
+| R-12 | Kegagalan data tidak terdeteksi, atau orangnya tidak diberi tahu dalam 72 jam                               | 3 x 5 = 15 | 3 x 5 = 15 | **Terbuka** (#1635). Runbook berupa draf (#1448); belum diadopsi dan belum dilatihkan; saluran ke otoritas belum diketahui |
+| R-13 | Data dikirim ke luar negeri tanpa dasar hukum                                                               | 3 x 4 = 12 | 3 x 4 = 12 | **Terbuka** per deployment (#1449). Aturan: hosting, cadangan, dan dukungan di Indonesia                                   |
+| R-14 | Cadangan berisi rekening hilang atau dicuri; kunci hilang; orang yang dihapus muncul lagi setelah pemulihan | 3 x 5 = 15 | 2 x 5 = 10 | Kurangi. Drill generik di kode; bagian penggajian #1633, drill produksi #1635; putar ulang penghapusan belum dibangun      |
+| R-15 | Perhitungan salah merugikan seseorang (aturan, pembulatan, mata uang; PS-07 sampai PS-09)                   | 3 x 4 = 12 | 2 x 4 = 8  | Kurangi. Dua orang per aturan, pembalikan, batas 50 persen untuk pemulihan: didesain (#957, #958, #960)                    |
+| R-16 | Permintaan dijawab terlambat atau salah (penghapusan lawan retensi, slip gaji tetap)                        | 3 x 3 = 9  | 2 x 3 = 6  | Kurangi. Aturan di 2.4; catatan, saklar pembatasan, dan bidang identitas yang disimpan belum dibangun                      |
+| R-17 | Perubahan basis data lolos dari batas penggajian                                                            | 2 x 5 = 10 | 2 x 5 = 10 | **Terima dengan tinjauan** (5.2)                                                                                           |
 
-Skor residual yang bertumpu pada kontrol _didesain_ bersifat bersyarat: bila
-kontrol tidak dibangun sebagaimana tertulis, residual sama dengan skor inheren.
-R-07, R-08, R-09, R-10, R-11, R-12, dan R-13 **belum punya pengurangan residual**
-dan adalah risiko yang harus punya perlakuan yang diterima pengendali sebelum
-go-live.
+Skor residual yang bertumpu pada kontrol _didesain_ bersifat bersyarat: sampai kontrolnya
+dibangun, skor inheren yang berlaku. R-07 sampai R-13 **belum turun sama sekali**.
+Pengendali menerima atau menanganinya sebelum go-live.
 
 ## 4. Kontrol
 
-### 4.1 Kontrol di kode hari ini (diverifikasi di `main`, 22 November 2026)
+### 4.1 Kontrol di kode hari ini (diverifikasi di `main`, 27 Desember 2026)
 
-| Kontrol                                                              | Bukti                                                                                                                                                                                                                                                              | Risiko           |
-| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------- |
-| Permukaan turunan terlarang untuk tabel dan event payroll            | `src/modules/_shared/payroll-data-boundary.ts` (satu daftar; ditegakkan registry reporting, site-search, comments, edge-cache dan ekspor laporan); `tests/payroll-data-boundary.test.ts`                                                                           | R-06, R-01       |
-| Hanya role request yang boleh menyentuh tabel keluarga payroll       | `PAYROLL_ALLOWED_GRANTEES = ["awcms_app"]` di `payroll-data-boundary.ts`; dicek `bun run payroll:sql-boundary:check` (migrasi) dan `bun run payroll:catalog-boundary:check` (katalog); penanda batas `sql/311`                                                     | R-05, R-17       |
-| Tabel payroll dipaksa masuk batas menurut nama dan penanda           | `scripts/lib/payroll-catalog-boundary.ts`; `tests/payroll-catalog-boundary.test.ts`, `tests/payroll-catalog-boundary-1077.test.ts`, `tests/payroll-name-exceptions-1276.test.ts`                                                                                   | R-17             |
-| Audit baca sensitif, fail-closed, sadar-laju, hanya id dan hitungan  | `src/modules/logging/application/sensitive-read-audit.ts`, penghitung jendela `sql/224`, `tests/integration/sensitive-read-audit.integration.test.ts`; fixture route fail-closed `tests/fixtures/sensitive-read-fail-closed.ts` (`expectAuditFailureYieldsNoData`) | R-01, R-04       |
-| Gerbang bahwa guard pada permission sensitif memanggil audit         | `bun run sensitive-reads:check` (`src/modules/_shared/sensitive-reads.ts`, default-deny atas setiap aksi non-tulis modul sensitif, dengan alasan `NOT_SENSITIVE_READS`)                                                                                            | R-01, R-04       |
-| Ekspor subjek tidak pernah menyimpan penghasilan di cache replay     | `tests/subject-export-payroll.test.ts` (Issue #1018)                                                                                                                                                                                                               | R-08, R-16       |
-| Idempotency key dipurge terjadwal                                    | descriptor `domain_event_runtime.idempotency_keys` di `src/modules/domain-event-runtime/module.ts` (default 30 hari, batas bawah 7, atas 90), grant di `sql/276`                                                                                                   | R-08 (membatasi) |
-| Netralisasi formula CSV untuk setiap penulis CSV                     | `src/lib/security/csv-formula.ts`, pemindaian struktural `tests/csv-formula-neutralisation.test.ts`                                                                                                                                                                | R-06             |
-| Primitif enkripsi field untuk rekening pembayaran                    | `src/lib/security/field-encryption.ts` (AES-256-GCM, key ring, AAD berawalan panjang atas purpose, tenant, dan id baris; ring hash berkunci terpisah; catatan implementasi ADR-0137). **Tabel rekening yang memakainya belum ada.**                                | R-14 (sebagian)  |
-| Isolasi tenant: FORCE RLS, FK komposit, pemisahan role               | policy RLS di `sql/` dan `bun run security:readiness` (readiness mem-pin policy dan role menurut ekspresi kanonik); `tests/security-readiness-rls.test.ts`. Berlaku untuk tabel fase 1 dan 2 di kode                                                               | R-02             |
-| Cakupan subject-data dan lifecycle per tabel, digerbangi             | descriptor `subjectData` dan `dataLifecycle` (misalnya `src/modules/hr-commission/module.ts`), gerbang cakupan `bun run data-lifecycle:table-coverage:check` (ADR-0094; PS-17 mewajibkan satu per tabel fase 3 di migrasinya)                                      | R-16, R-07       |
-| Bukti geolokasi mati default, hanya-verdict, DPIA per tenant sendiri | ADR-0138, `sql/306` (tidak diduplikasi di sini)                                                                                                                                                                                                                    | cakupan          |
-| Step-up bila faktor MFA terdaftar                                    | `requireStepUp` (`mfa-session-assurance.ts`), diterapkan pada aksi sensitif oleh ADR-0141 bagian 4. Tidak tanpa syarat: pemegang tanpa faktor terdaftar tidak dihentikan (PS-13)                                                                                   | R-03, R-04       |
+| Kontrol                                                                                                 | Bukti                                                                                                                                                                                                                                                              | Risiko           |
+| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------- |
+| Permukaan turunan terlarang untuk tabel dan event payroll                                               | `src/modules/_shared/payroll-data-boundary.ts` (satu daftar; ditegakkan registry reporting, site-search, comments, edge-cache dan ekspor laporan); `tests/payroll-data-boundary.test.ts`                                                                           | R-06, R-01       |
+| Hanya role request yang boleh menyentuh tabel keluarga payroll                                          | `PAYROLL_ALLOWED_GRANTEES = ["awcms_app"]` di `payroll-data-boundary.ts`; dicek `bun run payroll:sql-boundary:check` (migrasi) dan `bun run payroll:catalog-boundary:check` (katalog); penanda batas `sql/311`                                                     | R-05, R-17       |
+| Tabel payroll dipaksa masuk batas menurut nama dan penanda                                              | `scripts/lib/payroll-catalog-boundary.ts`; `tests/payroll-catalog-boundary.test.ts`, `tests/payroll-catalog-boundary-1077.test.ts`, `tests/payroll-name-exceptions-1276.test.ts`                                                                                   | R-17             |
+| Audit baca sensitif, fail-closed, sadar-laju, hanya id dan hitungan                                     | `src/modules/logging/application/sensitive-read-audit.ts`, penghitung jendela `sql/224`, `tests/integration/sensitive-read-audit.integration.test.ts`; fixture route fail-closed `tests/fixtures/sensitive-read-fail-closed.ts` (`expectAuditFailureYieldsNoData`) | R-01, R-04       |
+| Gerbang bahwa guard pada permission sensitif memanggil audit                                            | `bun run sensitive-reads:check` (`src/modules/_shared/sensitive-reads.ts`, default-deny atas setiap aksi non-tulis modul sensitif, dengan alasan `NOT_SENSITIVE_READS`)                                                                                            | R-01, R-04       |
+| Ekspor subjek tidak pernah menyimpan penghasilan di cache replay                                        | `tests/subject-export-payroll.test.ts` (Issue #1018)                                                                                                                                                                                                               | R-08, R-16       |
+| Mutasi komisi mengembalikan tanda terima tanpa penghasilan, dan cache replay menyimpan tanda terima itu | `src/modules/hr-commission/application/hr-commission-accrual-receipt.ts` (PR #1439). **Hanya komisi**                                                                                                                                                              | R-08, R-10       |
+| Gerbang go-live: penggajian tidak dapat diaktifkan tanpa adendum yang disetujui                         | `src/modules/_shared/payroll-dpia-addendum-gate.ts`, `tests/payroll-dpia-addendum-gate.test.ts`. Gerbang ini juga mewajibkan catatan adopsi versi DPIA ini yang berlaku                                                                                            | R-11, R-13       |
+| Pemeriksaan harian katalog basis data terhadap batas penggajian                                         | `bun run payroll:catalog-boundary:job` (`sql/420`). Berjalan hanya bila operator mengaktifkan role-nya; bila tidak, ia melaporkan SKIPPED                                                                                                                          | R-05, R-17       |
+| Idempotency key dipurge terjadwal                                                                       | descriptor `domain_event_runtime.idempotency_keys` di `src/modules/domain-event-runtime/module.ts` (default 30 hari, batas bawah 7, atas 90), grant di `sql/276`                                                                                                   | R-08 (membatasi) |
+| Netralisasi formula CSV untuk setiap penulis CSV                                                        | `src/lib/security/csv-formula.ts`, pemindaian struktural `tests/csv-formula-neutralisation.test.ts`                                                                                                                                                                | R-06             |
+| Primitif enkripsi field untuk rekening pembayaran                                                       | `src/lib/security/field-encryption.ts` (AES-256-GCM, key ring, AAD berawalan panjang atas purpose, tenant, dan id baris; ring hash berkunci terpisah; catatan implementasi ADR-0137). **Tabel rekening yang memakainya belum ada.**                                | R-14 (sebagian)  |
+| Isolasi tenant: FORCE RLS, FK komposit, pemisahan role                                                  | policy RLS di `sql/` dan `bun run security:readiness` (readiness mem-pin policy dan role menurut ekspresi kanonik); `tests/security-readiness-rls.test.ts`. Berlaku untuk tabel fase 1 dan 2 di kode                                                               | R-02             |
+| Cakupan subject-data dan lifecycle per tabel, digerbangi                                                | descriptor `subjectData` dan `dataLifecycle` (misalnya `src/modules/hr-commission/module.ts`), gerbang cakupan `bun run data-lifecycle:table-coverage:check` (ADR-0094; PS-17 mewajibkan satu per tabel fase 3 di migrasinya)                                      | R-16, R-07       |
+| Bukti geolokasi mati default, hanya-verdict, DPIA per tenant sendiri                                    | ADR-0138, `sql/306` (tidak diduplikasi di sini)                                                                                                                                                                                                                    | cakupan          |
+| Step-up bila faktor MFA terdaftar                                                                       | `requireStepUp` (`mfa-session-assurance.ts`), diterapkan pada aksi sensitif oleh ADR-0141 bagian 4. Tidak tanpa syarat: pemegang tanpa faktor terdaftar tidak dihentikan (PS-13)                                                                                   | R-03, R-04       |
 
 ### 4.2 Kontrol didesain, belum dibangun (belum dihitung sebagai perlindungan)
 
-| Kontrol                                                                                                                                                          | Diputuskan di                                                 | Dibutuhkan untuk | Risiko       |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ---------------- | ------------ |
-| Rekening: ciphertext, HMAC berkunci, mask, reveal diaudit (`warning`), step-up bersyarat                                                                         | ADR-0137, ADR-0141; #959                                      | #959             | R-01, R-14   |
-| SoD hitung / setujui / bayar di database, dapat dikonfigurasi per tenant; penerima gaji tidak pernah aktor (PS-01)                                               | ADR-0132, ADR-0136; `hr-payroll.md` 7.5                       | #957, #960       | R-03         |
-| Persetujuan terikat pada perhitungan yang ditinjau (`calculation_revision`, `totals_digest`, PS-03)                                                              | `hr-payroll.md` 7.5, 9                                        | #957, #960       | R-03         |
-| Pembalikan run yang sudah dibayar dan pemulihan tanpa pembayaran ganda (PS-02)                                                                                   | ADR-0136 Amandemen A1 (**Proposed**) dan penasihat hukum L-C3 | #957             | R-03, R-15   |
-| Permission baca terpisah: total tanpa baris per pegawai (PS-06). **Baru temuan: 11.1 masih mencantumkan satu `runs.read`; pemisahannya belum ditulis ke desain** | `hr-payroll.md` 17.2 (PS-06)                                  | #957, #961       | R-01         |
-| Run final imutabel, kunci periode, koreksi hanya lewat pembalikan                                                                                                | `hr-payroll.md` 7.2, 7.4                                      | #957, #960       | R-03, R-15   |
-| Versi aturan imutabel, maker/checker, sitasi wajib (PS-07 sampai PS-09)                                                                                          | `hr-payroll.md` 7.3                                           | #958             | R-15         |
-| Tautan pemilik slip gaji dijaga (self-link ditolak, re-link diaudit; PS-14)                                                                                      | `hr-payroll.md` 7.5, 9                                        | #957, #961       | R-01         |
-| Batas run besar, paginasi (PS-16)                                                                                                                                | `hr-payroll.md` 14                                            | #960             | ketersediaan |
-| Drill backup dan restore termasuk restore tanpa key ring                                                                                                         | #968; ADR-0137 bagian 6; ADR-0123                             | #968             | R-14         |
+| Kontrol                                                                                                                                                          | Diputuskan di                                                                        | Dibutuhkan untuk | Risiko           |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ---------------- | ---------------- |
+| Rekening: ciphertext, HMAC berkunci, mask, reveal diaudit (`warning`), step-up bersyarat                                                                         | ADR-0137, ADR-0141; #959                                                             | #959             | R-01, R-14       |
+| SoD hitung / setujui / bayar di database, dapat dikonfigurasi per tenant; penerima gaji tidak pernah aktor (PS-01)                                               | ADR-0132, ADR-0136; `hr-payroll.md` 7.5                                              | #957, #960       | R-03             |
+| Persetujuan terikat pada perhitungan yang ditinjau (`calculation_revision`, `totals_digest`, PS-03)                                                              | `hr-payroll.md` 7.5, 9                                                               | #957, #960       | R-03             |
+| Pembalikan run yang sudah dibayar dan pemulihan tanpa pembayaran ganda (PS-02)                                                                                   | ADR-0136 Amandemen A1 (**Diusulkan**; batas 50 persen per pembayaran, L-C3 terjawab) | #957             | R-03, R-15       |
+| Permission baca terpisah: total tanpa baris per pegawai (PS-06). **Baru temuan: 11.1 masih mencantumkan satu `runs.read`; pemisahannya belum ditulis ke desain** | `hr-payroll.md` 17.2 (PS-06)                                                         | #957, #961       | R-01             |
+| Run final imutabel, kunci periode, koreksi hanya lewat pembalikan                                                                                                | `hr-payroll.md` 7.2, 7.4                                                             | #957, #960       | R-03, R-15       |
+| Versi aturan imutabel, maker/checker, sitasi wajib (PS-07 sampai PS-09)                                                                                          | `hr-payroll.md` 7.3                                                                  | #958             | R-15             |
+| Tautan pemilik slip gaji dijaga (self-link ditolak, re-link diaudit; PS-14)                                                                                      | `hr-payroll.md` 7.5, 9                                                               | #957, #961       | R-01             |
+| Batas run besar, paginasi (PS-16)                                                                                                                                | `hr-payroll.md` 14                                                                   | #960             | ketersediaan     |
+| Drill cadangan dan pemulihan termasuk pemulihan tanpa key ring                                                                                                   | #1633 (bagian penggajian), #1635 (produksi); ADR-0137 bagian 6; ADR-0123             | #957, #959       | R-14             |
+| Descriptor retensi, pemusnahan setelah masanya, berita acara                                                                                                     | ADR-0201 bagian 3; 2.3                                                               | #1447            | R-07             |
+| Bidang identitas disimpan karena kewajiban simpan, sisanya dihapus                                                                                               | ADR-0201 bagian 3                                                                    | #1447            | R-07, R-16       |
+| Putar ulang penghapusan setelah pemulihan                                                                                                                        | ADR-0201 bagian 3                                                                    | #2404            | R-14             |
+| Tanda terima ber-mask, cache replay bersih, dan uji canary untuk penggajian                                                                                      | #1450                                                                                | #957 sampai #961 | R-08, R-09, R-10 |
+| Penanda pembatasan per orang                                                                                                                                     | 2.4                                                                                  | #2403            | R-16             |
 
-### 4.3 Direncanakan dalam tinjauan
+## 5. Yang tersisa
 
-PR #1439 (terbuka, **belum di `main`**, sehingga tidak dihitung di 4.1)
-memask hasil mutasi akrual komisi dengan tanda terima allow-list, menyimpan body
-bermask di baris idempotency, dan menambah job batas-katalog harian di bawah role
-khusus tanpa hak istimewa. Setelah digabung, ia menurunkan R-08 dan R-10
-**hanya untuk `hr_commission`** dan memperkuat R-17. `hr_payroll` masih butuh
-pola yang sama (#1450).
+### 5.1 Penanganan yang terbuka dan siapa yang bertindak
 
-## 5. Risiko residual
+| Risiko                             | Yang belum ada                                                                            | Siapa                   | Issue                |
+| ---------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------- | -------------------- |
+| R-07 retensi                       | Descriptor, rute pemusnahan, berita acara, kebijakan tertulis                             | Pengembang; pengendali  | #1447                |
+| R-08, R-09, R-10 kebocoran         | Tanda terima ber-mask, cache replay bersih, uji canary, sebelum route apa pun digabung    | Pengembang              | #1450                |
+| R-11 akses operator, R-13 transfer | Ketentuan yang ditandatangani, adendum yang lengkap, lokasi sebenarnya                    | Pengendali dan operator | #1449, #1635         |
+| R-12 kegagalan data                | Adopsi runbook, latihan meja, saluran ke otoritas                                         | Pengendali dan operator | #1635                |
+| R-14 cadangan                      | Drill penggajian, drill produksi, putar ulang penghapusan                                 | Pengembang; operator    | #1633, #1635, baru   |
+| R-01, R-03 akses dan kecurangan    | Pemisahan izin baca, pemisahan tugas, penerimaan ADR-0136 A1                              | Pengembang; pemelihara  | #957, #959 s.d. #961 |
+| R-15 perhitungan                   | Dasar per jenis aturan, titik pembulatan, daftar run terdampak, dua pengguna milik tenant | Pengembang; pengendali  | #958                 |
+| R-16 permintaan                    | Catatan tambahan, saklar pembatasan, bidang identitas yang disimpan                       | Pengembang              | #961, #1447, baru    |
+| R-17 batas penggajian              | Tidak ada yang direncanakan; tiap migrasi penggajian ditinjau                             | Pemelihara              | lihat 5.2            |
 
-### 5.1 Risiko residual beserta issue-nya
+Pengendali **boleh** berkonsultasi ke otoritas bila pemrosesannya menimbulkan kerugian
+materiil atau imateriil pada seseorang, atau bila langkah teknis operasional tidak
+tersedia (PP 33/2026 Pasal 122(1)). Ini pilihan, bukan kewajiban.
 
-| Risiko                                                                 | Issue                                                                                       |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| R-07 retensi dan rute purge                                            | **#1447** (baru)                                                                            |
-| R-12 notifikasi pelanggaran                                            | **#1448** (baru)                                                                            |
-| R-11 akses operator dan O5; R-13 transfer; adendum (B) dan gerbangnya  | **#1449** (baru)                                                                            |
-| R-08, R-09, R-10 body tersimpan, log, tanda terima mutasi `hr_payroll` | **#1450** (baru)                                                                            |
-| R-14 backup, restore, penyimpanan kunci                                | #968 (sudah ada)                                                                            |
-| R-03 kecurangan orang dalam (PS-01 sampai PS-03, PS-12), R-01 (PS-06)  | #957, #959, #960 (sudah ada, terblokir DPIA ini); ADR-0136 Amandemen A1 menunggu maintainer |
-| R-15 kesalahan data aturan                                             | #958; daftar periksa penasihat hukum 17.3 A dan D                                           |
-| R-16 permintaan subjek                                                 | penasihat hukum L-P7, L-C2; jawaban per tenant sudah di kode (ADR-0094)                     |
-| R-17 residual batas payroll                                            | #1095 dan #1436 (lihat 5.2)                                                                 |
+### 5.2 Batas dari batas penggajian, sebagai risiko privasi
 
-### 5.2 Residual #1095 nomor 1 sampai 7, dinyatakan ulang sebagai risiko privasi
+Pemeriksaan batas (teks migrasi dan katalog basis data) menangkap kebocoran yang tidak
+disengaja dan yang kasatmata. **Tinjauan tiap perubahan `sql/` yang menyentuh penggajian
+adalah kontrol utamanya.** Sejak ADR-0175 pemeriksaannya memakai allow-list dan sidik
+jari yang disematkan; Issue #1095 dan #1436 sudah ditutup. Batas berikut tersisa dan
+**diterima dengan tinjauan**:
 
-Batas (pemindaian migrasi statis plus pemeriksaan katalog) adalah **pertahanan
-berlapis terhadap kebocoran yang tidak disengaja atau kasatmata**; tinjauan
-migrasi (CODEOWNERS plus tinjauan keamanan untuk `sql/` yang menyentuh payroll)
-adalah kontrol utama. Residual itu "dipersempit, belum ditutup" dan untuk draf
-ini **diterima dengan tinjauan**, bukan diterima sebagai tertutup:
+1. Migrasi yang sudah ditinjau masih dapat membangun ulang tabel penggajian dalam bentuk
+   yang tidak dimodelkan. Pemeriksaan katalog menemukan sisanya; ia tidak mencegahnya.
+2. Fungsi di luar keluarga yang menjalankan teks yang dirakit di tempat lain hanya ditahan
+   lewat pemiliknya: ia harus disematkan, atau dimiliki role tanpa hak penggajian.
+3. Salinan yang kurang lebih dari dua tipe kolom ledger, atau salinan log transisi yang
+   diganti nama tanpa foreign key-nya, hanya ditemukan lewat heuristik.
+4. RLS yang dimatikan pada tabel penggajian ditemukan gerbang lain, bukan pemeriksaan ini.
+5. Slot replikasi logis dan objek extension tidak dibaca, kecuali fungsi definer.
+6. Superuser dan pemilik basis data dipercaya menurut definisi.
+7. Panggilan audit baca di cabang yang tidak pernah berjalan tidak dikenali sebagai hilang.
 
-1. Migrasi yang sudah ditinjau masih dapat membangun ulang tabel payroll di balik
-   konstruksi yang tidak dimodelkan; lapisan katalog mendeteksi sisanya tetapi
-   tidak mencegahnya.
-2. Daftar helper terbatas: fungsi tak terdaftar yang menjalankan teks query
-   adalah lubang sampai didaftarkan.
-3. Tabel non-keluarga dengan RLS mati dan grant ke `awcms_worker` atau `PUBLIC`
-   hanya ditandai bila menyerupai tabel payroll (kemiripan kolom 70%, minimal 5
-   kolom).
-4. Pembangunan ulang yang mengubah lebih dari 30% kolom ledger lolos dari
-   pemeriksaan menyerupai.
-5. Di luar cakupan secara desain: slot replikasi logis tidak dibaca; superuser
-   dipercaya menurut definisi.
-6. Anggota extension tidak dibaca; hanya `ALTER EXTENSION ... ADD` yang ditolak.
-7. Batas dead-branch pada pemeriksaan pemanggilan audit tidak berubah.
-
-Pelacakan: #1095 tetap terbuka untuk ini; arah dari pemindaian deny-list ke
-allow-list adalah #1436. PR #1439 menambah pemeriksaan katalog terjadwal dan
-merupakan keputusan pemilik K3 atas dua keputusan terbuka #1095. Peninjau DPIA
-perlu mencatat bahwa residual 5 dan 6 melekat (mempercayai pemilik database dan
-superuser) dan masuk ke risiko akses operator R-11, yang tidak dapat ditutup
-pemindai mana pun.
+Butir 5 dan 6 tidak dapat ditutup sebuah pemeriksaan. Keduanya termasuk akses operator di
+R-11.
 
 ## 6. Konsultasi
 
-| Siapa                                          | Tujuan                                                                                                                                                                                                                   | Status                                               |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
-| Pejabat pelindungan data (atau orang ditunjuk) | Menetapkan skala, mengonfirmasi skor, menjawab pemeriksaan risiko tinggi (1.4), mengonfirmasi kewajiban DPO                                                                                                              | **Belum dikonsultasikan** (L-P10)                    |
-| Penasihat hukum                                | Daftar periksa hukum `hr-payroll.md` 17.3 (A sampai E), data keuangan sebagai data spesifik (L-P3), retensi (L-P5, L-P6), penghapusan (L-P7), backup (L-P8), pelanggaran (L-P9), transfer (L-P10), pemberitahuan (L-P11) | **Belum dikonsultasikan**; blok sign-off 17.4 kosong |
-| Pegawai atau perwakilannya                     | Bila pengendali memutuskan patut (ISO/IEC 29134)                                                                                                                                                                         | Keputusan pengendali                                 |
-| Keamanan                                       | Tinjauan independen register ini terhadap kode                                                                                                                                                                           | Disarankan sebelum tanda tangan                      |
+| Siapa                                   | Tujuan                                                                       | Keadaan                                        |
+| --------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------- |
+| Petugas pelindungan data, bila ditunjuk | Memastikan skala, skor, dan 1.4. Sarannya wajib dicatat                      | **Belum dimintai pendapat.** Namanya belum ada |
+| Pegawai atau wakilnya                   | Bila pengendali menilai perlu                                                | Keputusan pengendali                           |
+| Keamanan                                | Pemeriksaan independen register terhadap kode                                | Disarankan sebelum adopsi                      |
+| Ahli hukum (opsional)                   | Hanya bila pengendali menghendaki; tidak ada hukum yang dibaca mewajibkannya | Belum dimintai pendapat                        |
 
-Lokasi bukti: repositori ini (`docs/awcms/`) kecuali penasihat hukum memilih
-lokasi privat; bila privat, catat hash dan rujukannya di `hr-payroll.md` 17.4.
+## 7. Keputusan dan adopsi (sengaja dikosongkan)
 
-## 7. Keputusan dan tanda tangan (sengaja dikosongkan)
+**Belum dilengkapi, belum diadopsi.** Hanya wakil pengendali yang mengisinya. Hukum meminta
+penilaian yang didokumentasikan pengendali, bukan tanda tangan; proyek ini memintanya
+sebagai bukti adopsi. Salinan yang diadopsi menyebut nama orang, jadi simpan di tempat yang
+dipilih pengendali dan catat rujukannya di adendum. Repositori ini publik.
 
-**Belum selesai, belum disetujui.** Pengendali dapat menyetujui, menyetujui
-dengan syarat, atau tidak menyetujui. Siklus tinjau yang diusulkan: pada setiap
-perubahan kategori data, prosesor baru, profil yurisdiksi baru, pelanggaran, atau
-minimal setahun sekali.
+**Sebelum Anda menandatangani.** Ketahui apa yang dicakup tanda tangannya:
 
-| Bidang                                                              | Isian |
-| ------------------------------------------------------------------- | ----- |
-| Nama perwakilan pengendali data                                     |       |
-| Jabatan                                                             |       |
-| Tanggal                                                             |       |
-| Keputusan (disetujui / disetujui dengan syarat / tidak disetujui)   |       |
-| Syarat atau perubahan yang diperlukan (masing-masing menjadi issue) |       |
-| Risiko residual yang diterima (daftar id)                           |       |
-| Nama dan jabatan DPO atau penasihat yang dikonsultasikan            |       |
-| Nama penasihat hukum yang meninjau                                  |       |
-| Tanda tangan                                                        |       |
+- Yang diadopsi adalah sebuah **rancangan**. Belum ada tabel atau route fase 3 yang
+  dibangun. Saat sebuah versi dipasang, nilai lagi terhadap versi itu; perubahan risiko
+  mewajibkan peninjauan ulang (PP 33/2026 Pasal 121(5)).
+- Belum ada ahli hukum yang membaca dokumen ini. PP 33/2026 dibaca dari pindaian tidak
+  resmi.
+- Masa simpan di 2.3 belum mengikat siapa pun sebelum ada di **kebijakan retensi tertulis
+  milik Anda sendiri**.
+- Dasar perjanjian untuk rekening pembayaran butuh perjanjian kerja atau lampiran yang
+  memuat sembilan butir PP 33/2026 Pasal 43(1), mulai 16 Januari 2027.
+- Hari ini penghapusan menganonimkan **seluruh** profil. Itu dapat menghilangkan identitas
+  yang masih dibutuhkan catatan pajak Anda (#1447).
+- Gerbang go-live memeriksa adendum dan catatan adopsi versi ini. Gerbang tidak dapat
+  memeriksa siapa yang menandatangani, atau apakah penilaiannya memadai.
+- Skor di bagian 3 adalah **usulan**. Skor R-07 sampai R-13 belum turun: kontrol yang
+  akan menurunkannya belum dibangun atau belum ditandatangani.
+- Laporan dan pembayaran ke kantor pajak, BPJS, dan bank berada **di luar** DPIA ini. Anda
+  menilainya sendiri.
 
-Daftar periksa (dari komentar dukungan keputusan pada #976), tidak ada yang dijawab draf ini:
+Tinjauan ulang: bila kategori data, prosesor, negara, atau profil aturan berubah, setelah
+kegagalan data, saat PP 33/2026 berlaku (16 Januari 2027), dan paling sedikit setahun
+sekali.
 
-- [ ] O5 diputuskan untuk deployment acuan (#1449).
-- [ ] Dasar hukum per kategori (L-P2); klasifikasi data keuangan (L-P3).
-- [ ] Retensi dalam tahun per kelas record (L-P5); archive-then-purge diterima atau rute purge diwajibkan (L-P6) (#1447).
-- [ ] Postur penghapusan (L-P7) dan backup (L-P8) diterima.
-- [ ] Kewajiban, periode, dan pemberi notifikasi pelanggaran (L-P9) (#1448).
-- [ ] Lokasi hosting, posisi lintas negara, kewajiban DPO (L-P10).
-- [ ] Pemberitahuan pegawai memadai (L-P11).
-- [ ] DPIA ini ditandatangani; risiko residual di atas diterima atau ditangani.
-- [ ] Lokasi bukti dicatat di `hr-payroll.md` 17.4.
-- [ ] Templat adendum per-deployment diterbitkan dan dijadikan gerbang go-live (#1449).
-- [ ] `hr-payroll.md` 13.2 dikoreksi bila penasihat hukum mengonfirmasi data keuangan adalah data spesifik.
-- [ ] Penasihat hukum mengonfirmasi bahwa memperlakukan DPIA sebagai dokumen (A) plus adendum per-deployment (B) memenuhi maksud undang-undang; bila tidak, gerbang di #957 tetap seperti tertulis.
+| Bidang                                                         | Isi |
+| -------------------------------------------------------------- | --- |
+| Pengendali (organisasi)                                        |     |
+| Nama wakilnya                                                  |     |
+| Jabatan                                                        |     |
+| Versi dokumen ini yang diadopsi                                |     |
+| Tanggal                                                        |     |
+| Keputusan (diadopsi / diadopsi dengan syarat / tidak diadopsi) |     |
+| Syarat atau perubahan yang diminta (masing-masing jadi issue)  |     |
+| Risiko residual yang diterima (sebutkan id-nya)                |     |
+| Petugas pelindungan data atau narahubung, dan sarannya         |     |
+| Tanda tangan                                                   |     |
+| Ahli hukum yang meninjau (opsional)                            |     |
+
+**Dijawab pada 27 Desember 2026** (pengendali tetap memeriksa kecocokannya):
+
+- [x] Peran operator: varian A secara bawaan (1.5).
+- [x] Dasar hukum per tujuan (1.1); data keuangan adalah data spesifik (1.3).
+- [x] Masa retensi per catatan (2.3).
+- [x] Penghapusan, cadangan, dan perbaikan (2.3, 2.4).
+- [x] Kegagalan data: 72 jam, oleh pengendali (1.5, R-12).
+- [x] DPIA platform ditambah adendum cukup bila pengendali mengadopsi keduanya.
+
+**Masih harus dikerjakan pengendali:**
+
+- [ ] Baca bagian 3.2 dan terima atau tangani tiap risiko terbuka di 5.1.
+- [ ] Pastikan tujuan di 1.1 memang tujuannya, dan tambahkan kepentingannya sendiri bila berbeda.
+- [ ] Lengkapi [adendum](dpia-addendum-hr-payroll-template.id.md): jumlah orang, lokasi, petugas, pemberitahuan.
+- [ ] Tanda tangani [ketentuan pemrosesan](payroll-processing-terms-template.id.md) dengan operator.
+- [ ] Adopsi [runbook kegagalan data](payroll-breach-notification-runbook.id.md) dan ikut latihannya.
+- [ ] Isi tabel di atas.
 
 ## 8. Sumber
 
-[`hr-payroll.id.md`](hr-payroll.id.md) (2.3, 7, 10, 11, 13.2, 13.3, 16 O5, 17 PS-04 dan
-daftar periksa 17.3); ADR-0132, ADR-0136, ADR-0137, ADR-0138 (DPIA geolokasi per
-tenant, tidak diduplikasi), ADR-0141, ADR-0094, ADR-0123; Issue #976 dan komentar
-dukungan keputusannya; PR #1439 dan Issue #1095. Nomor pasal UU PDP: verifikasi
-terhadap teks resmi di JDIH bersama penasihat hukum.
+[`legal-basis-and-retention.id.md`](legal-basis-and-retention.id.md) (hukum, pasal, apa yang
+tidak dibaca); [`hr-payroll.id.md`](hr-payroll.id.md) (2.3, 7, 10, 11, 13.2, 13.3, 17);
+ADR-0094, ADR-0123, ADR-0132, ADR-0136, ADR-0137, ADR-0138, ADR-0141, ADR-0175, ADR-0201;
+Issue #976, #1095, #1436, dan #1447 sampai #1450; PR #1439.

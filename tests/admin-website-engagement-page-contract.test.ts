@@ -256,6 +256,47 @@ describe("the actions", () => {
     expect(script).toContain("confirmAction(");
   });
 
+  test("the source form can say that a website shows a notice, and both screens tell the two apart (#2379)", () => {
+    const script = sources.slice(sources.indexOf("<script>"));
+
+    expect(sources).toContain('name="consentMode"');
+    expect(sources).toContain("data-consent-mode={source.consentMode}");
+    expect(script).toContain('"website-engagement-source-consent-mode"');
+    expect(detail).toContain("consentModeLabel(t, submission.consent.mode)");
+    expect(detail).toContain('t("None: the website showed a notice")');
+    expect(list).toContain('t("Notice")');
+    // A mode change without a new text version has its own sentence.
+    expect(sources).toContain("data-text-version-unchanged={t(");
+    expect(script).toContain('case "CONSENT_COPY_VERSION_UNCHANGED":');
+    // A notice has no consent text, so no shared label calls it one.
+    for (const page of [list, detail, sources]) {
+      expect(page).not.toContain('t("Consent copy version")');
+      expect(page).not.toContain('t("Consent")');
+    }
+  });
+
+  test("a notice asks for its lawful basis on the form, and both screens show it (#2379)", () => {
+    const script = sources.slice(sources.indexOf("<script>"));
+
+    expect(sources).toContain('name="noticeLawfulBasis"');
+    expect(sources).toContain('name="noticeLawfulBasisReference"');
+    // No default: the first choice is empty.
+    expect(sources).toContain('<option value="">{t("Choose a legal basis")}');
+    expect(sources).toContain("noticeLawfulBasisLabel(t,");
+    expect(detail).toContain(
+      "data-notice-basis={submission.consent.noticeLawfulBasis}"
+    );
+    expect(detail).toContain("submission.consent.noticeLawfulBasisReference");
+
+    for (const code of [
+      "NOTICE_LAWFUL_BASIS_REQUIRED",
+      "NOTICE_LAWFUL_BASIS_REFERENCE_REQUIRED",
+      "NOTICE_LAWFUL_BASIS_NOT_APPLICABLE"
+    ]) {
+      expect(script).toContain(`case "${code}":`);
+    }
+  });
+
   test("create, edit, pause and rotate drive the existing endpoints, behind sources.manage (#1477)", () => {
     const script = sources.slice(sources.indexOf("<script>"));
     const base = "src/pages/api/v1/website-engagement/sources";

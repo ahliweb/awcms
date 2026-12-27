@@ -78,6 +78,8 @@ import { fetchAccountRecord } from "./account-directory";
 import {
   defaultSecretStore,
   SecretStoreError,
+  webhookSecretStore,
+  type SecretResolver,
   type SecretStorePort
 } from "./secret-store";
 import {
@@ -890,9 +892,9 @@ async function resolveMetaWebhookToken(
 }
 
 export function createChannelWebhookVerifierAdapter(
-  options: { store?: SecretStorePort; env?: NodeJS.ProcessEnv } = {}
+  options: { store?: SecretResolver; env?: NodeJS.ProcessEnv } = {}
 ): ChannelWebhookVerifierPort & ChannelWebhookTokenPort {
-  const store = options.store ?? defaultSecretStore;
+  const store = options.store ?? webhookSecretStore;
   const envOf = () => options.env ?? process.env;
 
   return {

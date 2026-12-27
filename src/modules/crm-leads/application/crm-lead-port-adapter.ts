@@ -207,6 +207,12 @@ export function createCrmLeadPortAdapter(ring?: KeyRing): CrmLeadPort {
       }
     },
 
+    // Never here: this file is imported by jobs that hold no key. The job that
+    // does builds `crm-lead-erasure-notice-adapter.ts` (Issue #2378).
+    async listLeadsNearingErasure() {
+      return { ok: false, reason: "keys_unavailable" };
+    },
+
     async confirmConversion(
       tx,
       tenantId,

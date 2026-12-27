@@ -52,6 +52,7 @@ const facts = {
   originVia: "origin" as const,
   challenge: "turnstile_verified" as const,
   consent: {
+    mode: "consent" as const,
     purposes: ["respond_to_inquiry" as const],
     copyVersion: "v1",
     pagePath: "/contact",
@@ -84,7 +85,11 @@ const event = (
 const planFor = (
   ev: WebsiteSubmissionEvent,
   r: WebsiteFormRule | null,
-  context: { tenantId?: string; now?: Date } = {}
+  context: {
+    tenantId?: string;
+    now?: Date;
+    consentMode?: string | null;
+  } = {}
 ) => planWebsiteFormLead(ev, r, { tenantId: TENANT, now: NOW, ...context });
 
 const rule = (patch: Partial<WebsiteFormRule> = {}): WebsiteFormRule => ({
@@ -226,6 +231,25 @@ describe("planWebsiteFormLead: the key, the basis and what is never copied", () 
     expect(plan.outcome === "create" && plan.touch.legalBasis).toBe(
       "contract_steps"
     );
+  });
+
+  test("a rule that states consent makes no lead from a submission that saw a notice; another basis does (#2379)", () => {
+    const basis = (legalBasis: WebsiteFormRule["legalBasis"]) =>
+      planFor(event(), rule({ legalBasis }), { consentMode: "notice" });
+
+    expect(basis("consent")).toEqual({
+      outcome: "skip",
+      reason: "notice_is_not_consent"
+    });
+    expect(basis("contract_steps").outcome).toBe("create");
+
+    // A row from before the setting has no mode; it was a consent.
+    for (const consentMode of ["consent", null, undefined]) {
+      expect(
+        planFor(event(), rule({ legalBasis: "consent" }), { consentMode })
+          .outcome
+      ).toBe("create");
+    }
   });
 
   test("an identifier smuggled into the payload never reaches the plan", () => {
