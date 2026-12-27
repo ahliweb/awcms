@@ -74,6 +74,14 @@ if (!ssr) {
   );
 }
 
+/** The known placements read as words; a descriptor's own stays as it is. */
+function navPlacementLabel(placement: string): string {
+  if (placement === "top") return t("Top");
+  if (placement === "side") return t("Side");
+
+  return placement;
+}
+
 // Build-time, reviewed source — no I/O, so it is resolved before (and outside)
 // the tenant transaction.
 const themes = listThemeDescriptors();
@@ -469,7 +477,7 @@ const showLifecycleActions = canPublish || canRetire || canPreview;
                 value={placement}
                 selected={placement === navPlacementValue}
               >
-                {placement}
+                {navPlacementLabel(placement)}
               </option>
             ))}
           </select>

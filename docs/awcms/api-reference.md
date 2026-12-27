@@ -2159,7 +2159,7 @@ Lists business-scope assignments for the caller's tenant, optionally filtered by
 - **operationId**: `createBusinessScopeAssignment`
 - **Security**: bearerAuth + tenantHeader
 
-Grants a subject a role/permission context restricted to one business scope. The `(scopeType, scopeId)` reference is validated server-side through the `BusinessScopeHierarchyPort` capability (never trusted from the request alone); an unresolved scope is denied `SCOPE_UNRESOLVED`. Self-grant is denied. Gated on `identity_access.business_scope_assignments.create`. Requires `Idempotency-Key`.
+Grants a subject a role/permission context restricted to one business scope. The `(scopeType, scopeId)` reference is validated server-side through the `BusinessScopeHierarchyPort` capability (never trusted from the request alone); an unresolved scope is denied `SCOPE_UNRESOLVED`. Self-grant is denied, and the assignment is bounded by what the granter holds (ADR-0191 amendment 4, see 409). Gated on `identity_access.business_scope_assignments.create`. Requires `Idempotency-Key`.
 
 **Parameters**
 
@@ -2171,15 +2171,27 @@ Grants a subject a role/permission context restricted to one business scope. The
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The created business-scope assignment.                                                                         | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | The Idempotency-Key was already used with a different request.                                                 | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+- **200**
+  - Description: The created business-scope assignment.
+  - Schema: object
+- **400**
+  - Description: Validation error.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **401**
+  - Description: Missing or invalid session.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **403**
+  - Description: Access denied by RBAC/ABAC.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **404**
+  - Description: Resource not found.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **409**
+  - Description: The Idempotency-Key was already used with a different request (`IDEMPOTENCY_CONFLICT`), the assignment is a segregation-of-duties conflict (`SOD_CONFLICT`), or, only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce`, it gives more than the granter holds (`ROLE_NOT_WITHIN_HOLDINGS`, `SCOPE_NOT_WITHIN_HOLDINGS`). A refusal stores no idempotency record, so the same key can be used again.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **429**
+  - Description: RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.
+  - Schema: [`ApiError`](#standard-error-envelope)
 
 ### `POST /api/v1/identity/business-scope/assignments/{id}/revoke` — Revoke a business-scope assignment (high-risk, audited, idempotent).
 
@@ -23866,7 +23878,7 @@ There is deliberately no consent field. PRD §30 forbids a pre-ticked consent, a
 | Field             | Type   | Required | Nullable | Description                                                                                                                                                                                                                                                                     |
 | ----------------- | ------ | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `email`           | string | yes      | no       | Shape-checked only — something, an `@`, something with a dot, no spaces. A stricter regex would reject valid addresses and buy nothing, because the actual proof that an address exists and belongs to the person who typed it is the confirmation link nobody else can follow. |
-| `locale`          | string | no       | yes      | Language for the confirmation mail. Falls back to `en`.                                                                                                                                                                                                                         |
+| `locale`          | string | no       | yes      | Language for the title and the body of the confirmation mail. Default is the tenant's default language.                                                                                                                                                                         |
 | `challengeId`     | string | no       | no       | Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default); absent and ignored otherwise. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract.                  |
 | `challengeAnswer` | string | no       | no       | Public-form challenge field (Issue #1353); see `challengeId`.                                                                                                                                                                                                                   |
 | `challengeToken`  | string | no       | no       | Public-form challenge field (Issue #1353); see `challengeId`. Cloudflare Turnstile reads this field, and still accepts the older `turnstileToken`.                                                                                                                              |

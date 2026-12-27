@@ -312,7 +312,7 @@ paths:
               examples:
                 roleNotWithinHoldings:
                   summary: ROLE_NOT_WITHIN_HOLDINGS (ADR-0191 section 1)
-                  description: Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce` (the default `report` records the audit event `grant_bound_would_refuse` and grants as before). `enforce` covers every ADR-0191 section 1 path plus role restore since step 3b (business-scope assignment is not yet bounded, ADR-0191 Q5); read the impact report (step 4, not yet available) before enabling it. The granter holds less, tenant-wide, than the grant confers. The response names no permission key.
+                  description: Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce` (the default `report` records the audit event `grant_bound_would_refuse` and grants as before). `enforce` covers every ADR-0191 section 1 path plus role restore since step 3b, and business-scope assignment since amendment 4; read the impact report before enabling it. The granter holds less, tenant-wide, than the grant confers. The response names no permission key.
                   value:
                     success: false
                     error:
@@ -18420,6 +18420,7 @@ paths:
                   type: object
                 locale:
                   type: string
+                  description: Language of the title and the body, for example `id`. Default is the tenant's default language. `ID`, `id_ID` and `id-ID` are read as `id`. A value that is no language tag gives English, and so does a language that the template does not have in the subject and in every body it has.
                 senderAccountId:
                   type: string
                   format: uuid
@@ -18506,6 +18507,7 @@ paths:
                   type: object
                 locale:
                   type: string
+                  description: Language of the sample. Same default as the announcement, so the sample is in the language of the mail.
       responses:
         "200":
           description: Preview (count + sample render).
@@ -19516,6 +19518,7 @@ paths:
               properties:
                 locale:
                   type: string
+                  description: Language to show. Default `en`. Read like the `locale` of an announcement. The answer names the language that is shown, which is `en` when the template does not have the requested one in every field.
                 variables:
                   type: object
       responses:
@@ -23721,7 +23724,7 @@ paths:
       tags:
         - Identity & Access
       summary: Create a business-scope assignment (high-risk, audited, idempotent).
-      description: Grants a subject a role/permission context restricted to one business scope. The `(scopeType, scopeId)` reference is validated server-side through the `BusinessScopeHierarchyPort` capability (never trusted from the request alone); an unresolved scope is denied `SCOPE_UNRESOLVED`. Self-grant is denied. Gated on `identity_access.business_scope_assignments.create`. Requires `Idempotency-Key`.
+      description: Grants a subject a role/permission context restricted to one business scope. The `(scopeType, scopeId)` reference is validated server-side through the `BusinessScopeHierarchyPort` capability (never trusted from the request alone); an unresolved scope is denied `SCOPE_UNRESOLVED`. Self-grant is denied, and the assignment is bounded by what the granter holds (ADR-0191 amendment 4, see 409). Gated on `identity_access.business_scope_assignments.create`. Requires `Idempotency-Key`.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -23789,11 +23792,28 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The Idempotency-Key was already used with a different request.
+          description: The Idempotency-Key was already used with a different request (`IDEMPOTENCY_CONFLICT`), the assignment is a segregation-of-duties conflict (`SOD_CONFLICT`), or, only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce`, it gives more than the granter holds (`ROLE_NOT_WITHIN_HOLDINGS`, `SCOPE_NOT_WITHIN_HOLDINGS`). A refusal stores no idempotency record, so the same key can be used again.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+              examples:
+                roleNotWithinHoldings:
+                  summary: ROLE_NOT_WITHIN_HOLDINGS (ADR-0191 amendment 4)
+                  description: Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce` (the default `report` records the audit event `grant_bound_would_refuse` and assigns as before). The role confers more than the granter holds tenant-wide, or through a scoped grant at this scope or above it. The response names no permission key.
+                  value:
+                    success: false
+                    error:
+                      code: ROLE_NOT_WITHIN_HOLDINGS
+                      message: The role confers more than you hold.
+                scopeNotWithinHoldings:
+                  summary: SCOPE_NOT_WITHIN_HOLDINGS (ADR-0191 amendment 4)
+                  description: Same switch. The granter is confined to some business scopes and the requested scope is neither one of them nor under one of them. A granter who holds the create permission tenant-wide and has no scope assignment of their own is not confined; neither they nor a holder of the `owner` system role are limited.
+                  value:
+                    success: false
+                    error:
+                      code: SCOPE_NOT_WITHIN_HOLDINGS
+                      message: You can only assign a scope you hold, or one under it.
         "429":
           $ref: "#/components/responses/RateLimited"
   /api/v1/identity/business-scope/assignments/{id}/revoke:
@@ -33908,7 +33928,7 @@ paths:
               examples:
                 roleNotWithinHoldings:
                   summary: ROLE_NOT_WITHIN_HOLDINGS (ADR-0191 section 1)
-                  description: Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce` (the default `report` records the audit event `grant_bound_would_refuse` and grants as before). `enforce` covers every ADR-0191 section 1 path plus role restore since step 3b (business-scope assignment is not yet bounded, ADR-0191 Q5); read the impact report (step 4, not yet available) before enabling it. The granter does not hold the permission being added tenant-wide. The response names no permission key.
+                  description: Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce` (the default `report` records the audit event `grant_bound_would_refuse` and grants as before). `enforce` covers every ADR-0191 section 1 path plus role restore since step 3b, and business-scope assignment since amendment 4; read the impact report before enabling it. The granter does not hold the permission being added tenant-wide. The response names no permission key.
                   value:
                     success: false
                     error:
@@ -54004,7 +54024,7 @@ components:
           type: string
           nullable: true
           pattern: ^[a-z]{2}(-[A-Z]{2})?$
-          description: Language for the confirmation mail. Falls back to `en`.
+          description: Language for the title and the body of the confirmation mail. Default is the tenant's default language.
         challengeId:
           type: string
           maxLength: 4096
