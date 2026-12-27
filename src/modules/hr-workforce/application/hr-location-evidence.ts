@@ -1077,13 +1077,12 @@ export async function auditEvidenceRead(
 }
 
 /**
- * Immediate erasure of ONE employment's verdicts (ADR-0138 section 7), for the day
- * counsel decides an erasure request must not wait for the retention bound.
+ * Immediate erasure of ONE employment's verdicts (ADR-0138 section 7), run by an
+ * operator. A granted erasure request does not come here: it deletes the verdicts
+ * of every employment of the person (`hr-location-evidence-erasure.ts`, #2402).
  *
- * NOT reachable from any route and NOT called by the subject-request executor
- * (ADR-0142 allows only `retain_under_obligation` for an indirect subject path):
- * an operator runs it on a `awcms_worker` connection inside the tenant's
- * transaction. The SQL function is owned by a role holding DELETE on this table
+ * NOT reachable from any route: an operator runs it on a `awcms_worker`
+ * connection inside the tenant's transaction. The SQL function is owned by a role holding DELETE on this table
  * and a two-column SELECT, and returns the count, which is audited at `critical`
  * (the employment id and the count, never a verdict).
  */

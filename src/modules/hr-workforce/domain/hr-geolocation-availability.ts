@@ -1,28 +1,32 @@
 /**
  * Whether location evidence may run at all (Issue #2401).
  *
- * ADR-0138: enabling it in any tenant is blocked until a granted erasure request
- * reaches `awcms_hr_erase_location_evidence` (Issue #2402). The flag is code on
- * purpose: no environment variable and no tenant setting can open it, only a
- * reviewed change. #2402 sets it to `true`.
+ * ADR-0138: no tenant may record a verdict unless a granted erasure request
+ * deletes it. Issue #2402 linked that (the eraser of
+ * `hr_workforce.attendance_location_evidence`), so the flag is `true`. It is code
+ * on purpose: no environment variable and no tenant setting can change it, only a
+ * reviewed change. To block the feature again, set it to `false`.
  *
- * A switch that a tenant already turned on stays stored, so that it can be read
- * and turned off, but it has no effect while the flag is `false`.
+ * While it is `false`, a switch that a tenant already turned on stays stored, so
+ * that it can be read and turned off, but it has no effect.
  */
-let erasureLinked = false;
+let erasureLinked = true;
 
 export function isGeolocationErasureLinked(): boolean {
   return erasureLinked;
 }
 
 /**
- * For tests of the behavior behind the flag. Returns the function that restores
- * the flag to `false`. A test refuses any caller under `src/` or `scripts/`.
+ * For tests of either state. Returns the function that puts the value back. A
+ * test refuses any caller under `src/` or `scripts/`.
  */
-export function linkGeolocationErasureForTesting(): () => void {
-  erasureLinked = true;
+export function setGeolocationErasureLinkedForTesting(
+  linked: boolean
+): () => void {
+  const previous = erasureLinked;
+  erasureLinked = linked;
 
   return () => {
-    erasureLinked = false;
+    erasureLinked = previous;
   };
 }

@@ -327,11 +327,12 @@ export function buildSubjectPlan(
 export function erasureTargets(plan: SubjectPlan): readonly SubjectPlanEntry[] {
   return plan.entries.filter(
     (entry) =>
-      // ADR-0142: erasure does not follow a join. The registry gate refuses a
-      // `subjectVia` descriptor that answers anything but retention; this is
-      // the second line, so a planted one writes nothing rather than erasing a
-      // parent-matched row.
-      !entry.via &&
+      // ADR-0142: the generic erasure does not follow a join. The one answer
+      // besides retention is `hard_delete` by the module's own eraser (#2402).
+      // The registry gate refuses every other; this is the second line, so a
+      // planted one writes nothing rather than erasing a parent-matched row.
+      (!entry.via ||
+        (entry.erasure === "hard_delete" && entry.eraser !== undefined)) &&
       entry.erasure !== "retain_under_obligation" &&
       entry.erasure !== "severed_with_subject_row"
   );
