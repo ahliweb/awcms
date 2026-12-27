@@ -2247,6 +2247,9 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   awcms_blog_posts: ["SELECT", "UPDATE"],
   awcms_blog_post_terms: ["SELECT"],
   awcms_blog_settings: ["SELECT"],
+  // media_library — the same checklist asks whether the tenant uses managed
+  // media (sql/1201). SELECT-only: a job never turns that switch.
+  awcms_media_library_tenant_state: ["SELECT"],
   // blog_content — the same sweep records a revision per post it publishes
   // (sql/397): INSERT the append-only snapshot, SELECT the post's latest
   // revision number. No UPDATE/DELETE: history is never rewritten.
@@ -2409,8 +2412,8 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // ADR-0042 — edge-cache:purge (sql/068): SELECT claimable rows, UPDATE to
   // take the lease and record the outcome, DELETE to prune rows that completed
   // outside the retention window (the job really does prune — this is not a
-  // speculative grant). No INSERT: enqueueing happens in the application's
-  // content transaction, never in the worker.
+  // speculative grant). INSERT is column-only (sql/1202): see
+  // WORKER_COLUMN_GRANTS.
   awcms_edge_cache_purges: ["SELECT", "UPDATE", "DELETE"],
   // tenant-domain:dns:sync (sql/069): SELECT the desired subdomain state only.
   // The job's side effect is in Cloudflare, not here — it writes nothing back,
@@ -2734,6 +2737,12 @@ export const WORKER_COLUMN_GRANTS: Record<
   // (free text) or the actor stamps.
   awcms_tenant_modules: {
     SELECT: ["tenant_id", "module_key", "enabled"]
+  },
+  // sql/1202 (Issue #2435): blog:publish:scheduled publishes and withdraws, and
+  // queues the purge in that transaction. A request starts as `pending`: the
+  // outcome columns are not writable on insert.
+  awcms_edge_cache_purges: {
+    INSERT: ["tenant_id", "surrogate_key", "reason"]
   },
   awcms_hr_attendance_corrections: {
     SELECT: [
