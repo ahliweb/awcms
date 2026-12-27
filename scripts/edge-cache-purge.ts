@@ -12,12 +12,12 @@
  *
  * ## Exit behaviour
  *
- * A request that Varnish REJECTS (a 4xx other than 401 and 403) parks its row and
- * the pass continues: one bad row must not strand the rest of the batch. The job
- * only reports failure for a fault that prevents it running at all and for a
- * credential that Varnish or the CDN refuses. That means a green exit does NOT
- * imply every invalidation landed — the `failed` count in the summary line is
- * what says that.
+ * A key that Varnish REJECTS (400) parks its row and the pass continues: one bad
+ * row must not strand the rest of the batch. The job only reports failure for a
+ * fault that prevents it running at all, for a credential that Varnish or the CDN
+ * refuses and for an endpoint that answers as Varnish would not. That means a
+ * green exit does NOT imply every invalidation landed — the `failed` count in the
+ * summary line is what says that.
  *
  * ## An outage spends one attempt per run (Issue #2236)
  *
@@ -40,6 +40,14 @@
  * as it does for an outage, but every claimed row goes back uncounted, the one
  * that was sent included, and the job exits 1. The queue waits until the
  * configuration is repaired; nothing sends a `failed` row again.
+ *
+ * ## So does an unexpected answer (Issue #2270)
+ *
+ * The bundled VCL answers a purge with 200, 400, 403 or 500. A 404, or another
+ * status outside that list and below 500, means the request reached something
+ * else: a wrong `EDGE_CACHE_PURGE_ENDPOINT`, or a VCL without the purge path.
+ * It is treated as a refused token is: every claimed row goes back uncounted and
+ * the job exits 1. Before, one run parked the whole queue in `failed`.
  *
  * ## Retention (ADR-0076)
  *
@@ -92,6 +100,11 @@ const MAX_PASSES_PER_TENANT = 50;
 
 type TenantRow = { id: string };
 
+/** A fault only an operator can repair: no row loses an attempt, exit code 1. */
+function isConfigurationFault(kind: string | null): boolean {
+  return kind === "auth" || kind === "unexpected";
+}
+
 async function main(): Promise<void> {
   const correlationId = crypto.randomUUID();
   const config = loadEdgeCacheConfig();
@@ -131,7 +144,7 @@ async function main(): Promise<void> {
   let sent = 0;
   let failed = 0;
   let varnishReleased = 0;
-  let varnishHalt: "auth" | "unavailable" | null = null;
+  let varnishHalt: "auth" | "unavailable" | "unexpected" | null = null;
   let prunedCompleted = 0;
   let prunedFailed = 0;
   let heldTenants = 0;
@@ -197,7 +210,7 @@ async function main(): Promise<void> {
                 return;
               }
 
-              if (outcome.kind === "auth") {
+              if (isConfigurationFault(outcome.kind)) {
                 await releaseEdgeCachePurge(tx, row.id, outcome.detail, stamp);
               } else {
                 await markEdgeCachePurgeFailed(
@@ -226,7 +239,7 @@ async function main(): Promise<void> {
             continue;
           }
 
-          if (outcome.kind === "auth") varnishReleased += 1;
+          if (isConfigurationFault(outcome.kind)) varnishReleased += 1;
           else failed += 1;
 
           if (outcome.kind !== "rejected") {
@@ -333,7 +346,7 @@ async function main(): Promise<void> {
       }
     }
 
-    if (varnishHalt === "auth" || cdnHalt === "auth") {
+    if (isConfigurationFault(varnishHalt) || cdnHalt === "auth") {
       process.exitCode = 1;
     }
   } catch (error) {

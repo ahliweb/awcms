@@ -161,25 +161,31 @@ Content modules call `enqueueEdgeCachePurge(tx, tenantId, scopes, reason)`
 **inside the same content transaction** (the ADR-0006 outbox pattern). Delivery is
 done by a worker with a lease + retry.
 
-A send can fail in three ways, and the worker treats them differently:
+A send can fail in four ways, and the worker treats them differently:
 
 - **401 or 403**: Varnish refuses the token, or the address the job calls from
   (`purge_clients` in the VCL). That is configuration, so it holds for every row.
   The run stops sending, for every tenant, and every claimed row goes back to
   `pending` with no attempt counted (Issue #2248).
-- **Any other 4xx**: the request itself is wrong, for instance the key. The row
-  parks in `failed` at once and the run goes on with the next row.
+- **400**: the key is wrong. It is the only answer the bundled VCL gives about a
+  key. The row parks in `failed` at once and the run goes on with the next row.
+- **Any other status below 500, such as 404**: the bundled VCL never answers a
+  purge with it, so the request reached something else: a wrong
+  `EDGE_CACHE_PURGE_ENDPOINT`, or a VCL without the purge path. It is handled
+  like a refused token: the queue is held, no attempt is counted and the job
+  exits 1 (Issue #2270).
 - **5xx, timeout or refused connection**: Varnish is unavailable, for this row and
   for the next. The run stops sending, for every tenant. The row it tried goes
   back to `pending` with one attempt counted; the claimed rows behind it go back
   with none (Issue #2236).
 
 An outage therefore costs one attempt per run, and a row parks in `failed` only
-after five runs have failed on it. A refused token costs none, however long it
-lasts. The summary line reports the stop as `varnishHalt=unavailable` or
-`varnishHalt=auth`, with the number of rows handed back in `varnishReleased`. The
-job exits 1 for a refused token and 0 for the other two, so watch that line and
-the `failed` rows as well as the exit code.
+after five runs have failed on it. A refused token or an unexpected answer costs
+none, however long it lasts. The summary line reports the stop as
+`varnishHalt=unavailable`, `varnishHalt=auth` or `varnishHalt=unexpected`, with
+the number of rows handed back in `varnishReleased`. The job exits 1 for the last
+two and 0 for an outage or a rejected key, so watch that line and the `failed`
+rows as well as the exit code.
 
 The wire protocol: **`POST /__edge-cache-purge`** with the headers
 `X-Edge-Purge-Token` + `X-Edge-Purge-Key`. The VCL also still accepts the real
