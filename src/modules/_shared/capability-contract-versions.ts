@@ -149,7 +149,10 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // limit used to be cut without a word. No signature changed.
     // `1.5.0` (Issue #2341) ADDS the method `eraseRecipient`. No signature changed.
     // `1.6.0` (Issue #2342) ADDS the optional input `attachment` and the
-    // refusals `ATTACHMENT_INVALID` and `ATTACHMENT_NOT_SUPPORTED`.
+    // refusals `ATTACHMENT_INVALID` and `ATTACHMENT_NOT_SUPPORTED`. Issue #2254
+    // keeps `1.6.0`: `TEMPLATE_NOT_APPROVED` and `TEXT_TOO_LONG` now also answer a
+    // one-time code through Meta, and a message can end with the failure code
+    // `authentication_code_invalid`. No type changed.
     whatsapp_delivery: "1.6.0",
     // channel_account is provided by the base `channel_accounts` module (Issue
     // #1141, ADR-0148 capability C1) and consumed, optionally, by

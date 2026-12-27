@@ -70,7 +70,10 @@ import {
   type RecipientHashes
 } from "../domain/whatsapp-recipient";
 import {
+  META_AUTHENTICATION_CODE_MAX_LENGTH,
+  authenticationCodeVariable,
   getWhatsappTemplate,
+  metaTemplateIdentity,
   renderWhatsappTemplate
 } from "../domain/whatsapp-templates";
 import type { BusinessScopeHierarchyPort } from "../../_shared/ports/business-scope-hierarchy-port";
@@ -380,13 +383,25 @@ export async function enqueueWhatsappMessage(
       senderAccountId: sender.senderAccountId,
       wabaId: sender.resolved.containerExternalId!,
       purpose: template.purpose,
-      providerTemplate: template.providerTemplate,
+      providerTemplate: metaTemplateIdentity(template, template.purpose),
       hashes,
       now
     });
 
     if (!meta.ok) {
       return { status: "refused", reason: meta.reason };
+    }
+
+    // Issue #2254: refused here, where the caller still learns of it.
+    const codeVariable = authenticationCodeVariable(template);
+
+    if (
+      template.purpose === "security" &&
+      codeVariable !== null &&
+      (rendered.variables[codeVariable] ?? "").length >
+        META_AUTHENTICATION_CODE_MAX_LENGTH
+    ) {
+      return { status: "refused", reason: "TEXT_TOO_LONG" };
     }
   }
 
