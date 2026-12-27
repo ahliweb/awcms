@@ -49,6 +49,15 @@ export function validateAddIdentifierInput(
     });
   }
 
+  const isPrimary = record.isPrimary === undefined ? false : record.isPrimary;
+
+  if (typeof isPrimary !== "boolean") {
+    errors.push({
+      field: "isPrimary",
+      message: "isPrimary must be a boolean."
+    });
+  }
+
   if (errors.length > 0) {
     return { valid: false, errors };
   }
@@ -58,7 +67,7 @@ export function validateAddIdentifierInput(
     value: {
       identifierType: record.identifierType as IdentifierType,
       value: (record.value as string).trim(),
-      isPrimary: record.isPrimary === true
+      isPrimary: isPrimary as boolean
     }
   };
 }

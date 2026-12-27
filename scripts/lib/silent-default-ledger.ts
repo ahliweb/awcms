@@ -18,48 +18,11 @@
  * `items[].name` is a field of every element, and `*` is a key of any name.
  */
 export const SILENT_DEFAULTS: Readonly<Record<string, readonly string[]>> = {
-  "POST /api/v1/access/evaluate": ["resourceType"],
   "POST /api/v1/analytics/collect": ["referrer"],
-  "POST /api/v1/auth/invitations/{token}/accept": [
-    "*",
-    "challengeAnswer",
-    "challengeId",
-    "challengeToken"
-  ],
-  "POST /api/v1/auth/login": [
-    "*",
-    "challengeAnswer",
-    "challengeId",
-    "challengeToken"
-  ],
-  "POST /api/v1/auth/mfa/step-up": ["code", "recoveryCode"],
-  "POST /api/v1/auth/mfa/totp/verify": ["code", "recoveryCode"],
-  "POST /api/v1/auth/password/forgot": [
-    "*",
-    "challengeAnswer",
-    "challengeId",
-    "challengeToken"
-  ],
-  "POST /api/v1/auth/password/reset": [
-    "*",
-    "challengeAnswer",
-    "challengeId",
-    "challengeToken"
-  ],
-  "POST /api/v1/auth/register": [
-    "*",
-    "challengeAnswer",
-    "challengeId",
-    "challengeToken"
-  ],
   "POST /api/v1/comments": [
-    "*",
     "authorDisplayName",
     "authorEmail",
     "body",
-    "challengeAnswer",
-    "challengeId",
-    "challengeToken",
     "locale",
     "parentId",
     "resourceType",
@@ -81,21 +44,8 @@ export const SILENT_DEFAULTS: Readonly<Record<string, readonly string[]>> = {
   "POST /api/v1/data-lifecycle/dry-run": ["retentionDaysOverride"],
   "POST /api/v1/email/templates/{id}/preview": ["locale", "variables"],
   "DELETE /api/v1/form-drafts/{id}": ["reason"],
-  "POST /api/v1/identity/business-scope/exceptions/{id}/approve": [
-    "decisionReason"
-  ],
-  "POST /api/v1/identity/business-scope/exceptions/{id}/reject": [
-    "decisionReason"
-  ],
   "POST /api/v1/media/objects/{id}/download-url": ["ttlSeconds"],
-  "POST /api/v1/newsletter/subscribe": [
-    "*",
-    "challengeAnswer",
-    "challengeId",
-    "challengeToken"
-  ],
   "PUT /api/v1/omes/repository-progress/config": ["useToken"],
-  "POST /api/v1/profiles/{id}/identifiers": ["isPrimary"],
   "POST /api/v1/push/subscriptions": ["keys", "keys.auth", "keys.p256dh"],
   "POST /api/v1/reports/exports": ["filter"],
   "PUT /api/v1/seo/config": [
@@ -133,23 +83,7 @@ export const SILENT_DEFAULTS: Readonly<Record<string, readonly string[]>> = {
     "preserveQuery",
     "reason"
   ],
-  "POST /api/v1/setup/initialize": [
-    "*",
-    "challengeAnswer",
-    "challengeId",
-    "challengeToken"
-  ],
   "POST /api/v1/sync/pull": ["limit"],
-  "PUT /api/v1/tenant/navigation/sidebar": [
-    "items[].entryKey",
-    "items[].hidden",
-    "items[].labelOverride",
-    "items[].position",
-    "items[].typeKey",
-    "types[].hidden",
-    "types[].labelOverride",
-    "types[].position"
-  ],
   "POST /api/v1/theming/preview": ["ttlMinutes"],
   "POST /api/v1/workflows/definitions": ["factsSchema[].description"],
   "DELETE /api/v1/workflows/definitions/{id}": ["reason"],

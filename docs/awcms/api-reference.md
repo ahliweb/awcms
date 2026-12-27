@@ -24328,14 +24328,36 @@ At least one field. `null` clears; an omitted field is left alone.
 
 There is deliberately no consent field. PRD §30 forbids a pre-ticked consent, and having no field at all is stronger than defaulting one to false — consent is recorded when the confirmation link is followed, so it cannot be defaulted, pre-ticked, or inferred from a submission.
 
-| Field             | Type   | Required | Nullable | Description                                                                                                                                                                                                                                                                     |
-| ----------------- | ------ | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `email`           | string | yes      | no       | Shape-checked only — something, an `@`, something with a dot, no spaces. A stricter regex would reject valid addresses and buy nothing, because the actual proof that an address exists and belongs to the person who typed it is the confirmation link nobody else can follow. |
-| `locale`          | string | no       | yes      | Language for the title and the body of the confirmation mail. Default is the tenant's default language.                                                                                                                                                                         |
-| `challengeId`     | string | no       | no       | Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default); absent and ignored otherwise. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract.                  |
-| `challengeAnswer` | string | no       | no       | Public-form challenge field (Issue #1353); see `challengeId`.                                                                                                                                                                                                                   |
-| `challengeToken`  | string | no       | no       | Public-form challenge field (Issue #1353); see `challengeId`. Cloudflare Turnstile reads this field, and still accepts the older `turnstileToken`.                                                                                                                              |
-| `turnstileToken`  | string | no       | no       | Legacy spelling of `challengeToken` for the Cloudflare Turnstile provider (Issue #186). Ignored when no provider is switched on.                                                                                                                                                |
+- **`email`**
+  - Type: string
+  - Required: yes
+  - Nullable: no
+  - Description: Shape-checked only — something, an `@`, something with a dot, no spaces. A stricter regex would reject valid addresses and buy nothing, because the actual proof that an address exists and belongs to the person who typed it is the confirmation link nobody else can follow.
+- **`locale`**
+  - Type: string
+  - Required: no
+  - Nullable: yes
+  - Description: Language for the title and the body of the confirmation mail. Default is the tenant's default language.
+- **`challengeId`**
+  - Type: unknown
+  - Required: no
+  - Nullable: no
+  - Description: Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default). Null counts as not sent. A value of any other type is refused with 400 `VALIDATION_ERROR`, also when no provider is on. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract.
+- **`challengeAnswer`**
+  - Type: unknown
+  - Required: no
+  - Nullable: no
+  - Description: Public-form challenge field (Issue #1353); see `challengeId`.
+- **`challengeToken`**
+  - Type: unknown
+  - Required: no
+  - Nullable: no
+  - Description: Public-form challenge field (Issue #1353); see `challengeId`. Cloudflare Turnstile reads this field, and still accepts the older `turnstileToken`.
+- **`turnstileToken`**
+  - Type: unknown
+  - Required: no
+  - Nullable: no
+  - Description: Legacy spelling of `challengeToken` for the Cloudflare Turnstile provider (Issue #186). Leave it out, or send null or a text; a value of any other type is refused with 400, also when Turnstile is off.
 
 **Example**
 
@@ -27077,7 +27099,7 @@ Contract v1, a CLOSED field set: an unknown key is a `400`, never stored and nev
 | `interaction`    | object                                 | no       | no       |                                                                                                                                              |
 | `consent`        | object                                 | no       | no       |                                                                                                                                              |
 | `attribution`    | object                                 | no       | no       |                                                                                                                                              |
-| `challengeToken` | string                                 | no       | no       | The Turnstile response, where the deployment runs the challenge. Never logged.                                                               |
+| `challengeToken` | unknown                                | no       | no       | The Turnstile response, where the deployment runs the challenge. Never logged.                                                               |
 | `honeypot`       | string                                 | no       | no       | Honeypot, named so a browser will not autofill it. Leave empty; a non-empty value is answered like a success and stored as nothing.          |
 | `fillMs`         | integer                                | no       | no       | Client-reported time to fill the form. A very short time is treated like the honeypot. A cheap signal, never proof.                          |
 

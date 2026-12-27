@@ -478,26 +478,28 @@ paths:
                     (also with a Unicode lookalike of `@`) is rejected with `400 VALIDATION_ERROR` (one
                     fixed message, the value is never echoed). An `@` elsewhere is accepted.
                 turnstileToken:
-                  type: string
+                  type: [string, "null"]
                   description: >-
-                    Cloudflare Turnstile response token (Issue #186). Required
-                    only on a full-online deployment where Turnstile is enabled;
-                    absent and ignored on every LAN/offline deployment. Verified
-                    server-side before the tenant/owner bootstrap.
+                    Cloudflare Turnstile response token (Issue #186). Required only on a
+                    full-online deployment where Turnstile is enabled. Verified server-side
+                    before the tenant/owner bootstrap. Leave it out, or send null or a text;
+                    a value of any other type is refused with 400, also when Turnstile is
+                    off.
                 challengeId:
-                  type: string
+                  type: [string, "null"]
                   maxLength: 4096
                   description: >-
                     Public-form challenge field (Issue #1353). Sent only when a challenge
-                    provider is switched on (off by default); absent and ignored otherwise.
-                    Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider
-                    reads is that provider's own contract.
+                    provider is switched on (off by default). Null counts as not sent. A
+                    value of any other type is refused with 400 `VALIDATION_ERROR`, also
+                    when no provider is on. Which of `challengeId`, `challengeAnswer` and
+                    `challengeToken` a provider reads is that provider's own contract.
                 challengeAnswer:
-                  type: string
+                  type: [string, "null"]
                   maxLength: 4096
                   description: "Public-form challenge field (Issue #1353); see `challengeId`."
                 challengeToken:
-                  type: string
+                  type: [string, "null"]
                   maxLength: 4096
                   description: >-
                     Public-form challenge field (Issue #1353); see `challengeId`. Cloudflare
