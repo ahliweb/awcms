@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](18_configuration_env_reference.md)
 
-<!-- i18n-source-hash: sha256:5325a948f8c57c5835b5b77b155cae0bb7af6ec70cd453b3fc4db44874033806 -->
+<!-- i18n-source-hash: sha256:b0ab863e468d405b349c05e2665166207bc1b5722bff13d8b070495b836c1637 -->
 
 # Bagian 18 — Configuration dan Environment Reference
 
@@ -565,13 +565,14 @@ Rotasi key ring kanal (Issue #2352, ADR-0148 bagian 5):
 | ------------------------------------ | ----- | ------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `CHANNEL_SECRETS_REKEY_DATABASE_URL` | –     | kosong | Ya (secret) | Login `channel-accounts:secrets:rekey` sebagai role `awcms_channel_secret_rekey` (`sql/1086`, dikirim `NOLOGIN`); TANPA fallback dan tanpa login bersama di sampingnya; dari berkas secret milik job itu, tidak pernah dari environment web |
 
-### WhatsApp: pesan ke user id (ADR-0133, Issue #2347)
+### WhatsApp: saklar opsional (ADR-0133, Issue #2347, #2359)
 
 Variabel `WHATSAPP_*` lainnya ada di `.env.example` dan README modul.
 
 | Var                                   | Wajib | Default | Sensitif | Fungsi                                                                                                                                                                                                                                    |
 | ------------------------------------- | ----- | ------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `WHATSAPP_USER_ID_RECIPIENTS_ENABLED` | –     | `false` | –        | Tepat `true` membolehkan modul mengirim ke orang yang disebut Meta hanya dengan business-scoped user id. Dibaca saat pesan diantrekan. Nyalakan setelah `sql/1065` dijalankan dan aplikasi web DAN job menjalankan versi yang mengenalnya |
+| `WHATSAPP_MEDIA_FETCH_ENABLED`        | –     | `false` | –        | Tepat `true` membolehkan modul meminta berkas yang dikirim orang. Dibaca proses web dan job. Biarkan mati sampai versi ini punya job yang mengambil berkas                                                                                |
 
 ### ERP & integrasi bisnis — placeholder
 

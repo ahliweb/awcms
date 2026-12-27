@@ -90,10 +90,10 @@ let sequence = 0;
 
 /** The real delivery port adapter, with the environment under the test's control. */
 const whatsapp: WhatsappDeliveryPort = {
+  ...whatsappDeliveryPortAdapter,
   enqueue: (tx, input) => enqueueWhatsappMessage(tx, input, { env }),
   getStatusByCorrelation: getWhatsappStatusByCorrelation,
-  cancelByCorrelation: cancelWhatsappByCorrelation,
-  eraseRecipient: whatsappDeliveryPortAdapter.eraseRecipient
+  cancelByCorrelation: cancelWhatsappByCorrelation
 };
 
 /** Resolves every customer ref to the same phone, and records what it was asked. */

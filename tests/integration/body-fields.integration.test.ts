@@ -25,7 +25,10 @@ import {
 } from "../../src/lib/auth/session-token";
 import { PUT as replacePolicy } from "../../src/pages/api/v1/access/policies/[id]";
 import { POST as createPolicy } from "../../src/pages/api/v1/access/policies/index";
+import { POST as simulatePolicy } from "../../src/pages/api/v1/access/policies/simulate";
 import { POST as authLogin } from "../../src/pages/api/v1/auth/login";
+import { PATCH as changeProvider } from "../../src/pages/api/v1/auth/sso-providers/[id]";
+import { POST as createProvider } from "../../src/pages/api/v1/auth/sso-providers/index";
 import { POST as createHold } from "../../src/pages/api/v1/data-lifecycle/legal-holds";
 import { POST as createAssignment } from "../../src/pages/api/v1/identity/business-scope/assignments/index";
 import { POST as createException } from "../../src/pages/api/v1/identity/business-scope/exceptions/index";
@@ -110,6 +113,34 @@ suite("the fields of a body", () => {
       body,
       locals: { correlationId: crypto.randomUUID() }
     });
+
+  /** `request` holds what differs from a request that is complete. */
+  const simulate = (
+    { request, ...rest }: Record<string, unknown>,
+    caller = owner
+  ) => {
+    const path = "/api/v1/access/policies/simulate";
+    const complete = {
+      moduleKey: "sales",
+      activityCode: "invoice",
+      action: "update"
+    };
+
+    return invoke(simulatePolicy as APIRoute, {
+      method: "POST",
+      path,
+      routePattern: path,
+      headers: caller,
+      body: {
+        request:
+          typeof request === "string"
+            ? request
+            : { ...complete, ...(request as object | undefined) },
+        ...rest
+      },
+      locals: { correlationId: crypto.randomUUID() }
+    });
+  };
 
   const policyRow = async (id: string) => {
     const [row] = await getHandlerAdminSql()`
@@ -309,6 +340,208 @@ suite("the fields of a body", () => {
     expect(response.status).toBe(400);
     expect(JSON.stringify(response.body)).toContain(message);
     expect(await policyRow(id)).toEqual(before);
+  });
+
+  // Issue #2396: every field of the access policy routes, one wrong value each.
+  test.each<[object, string]>([
+    [{ policyCode: 7 }, "policyCode must be"],
+    [{ effect: 7 }, "effect must be"],
+    [{ description: 7 }, "description must be a string or null."],
+    [{ moduleKey: 7 }, "moduleKey must be a string or null."],
+    [{ activityCode: 7 }, "activityCode must be a string or null."],
+    [{ action: 7 }, "action must be a string or null."],
+    [{ resourceType: 7 }, "resourceType must be a string or null."],
+    [{ dslVersion: "1" }, "dslVersion must be a positive integer."],
+    [{ priority: "100" }, "priority must be an integer"],
+    [{ conditions: "all" }, "conditions: node must be a JSON object."],
+    [{ conditions: { allOf: "all" } }, "conditions.allOf"],
+    [{ isActive: "true" }, "isActive must be a boolean."]
+  ])(
+    "a policy is neither created nor replaced with %j",
+    async (fields, text) => {
+      const policy = valid.policy!();
+      const { id } = created((await post("policy", policy)).body) as {
+        id: string;
+      };
+      const row = await policyRow(id);
+      const rows = await stored("policy");
+
+      for (const response of [
+        await post("policy", fields),
+        await replace(id, { ...policy, ...fields })
+      ]) {
+        expect(response.status).toBe(400);
+        expect(JSON.stringify(response.body)).toContain(text);
+      }
+      expect(await stored("policy")).toBe(rows);
+      expect(await policyRow(id)).toEqual(row);
+    }
+  );
+
+  test.each<[Record<string, unknown>, string]>([
+    [{ request: "read" }, "request is required."],
+    [{ request: { moduleKey: 7 } }, "request.moduleKey is required."],
+    [{ request: { activityCode: 7 } }, "request.activityCode is required."],
+    [{ request: { action: 7 } }, "request.action is required."],
+    [{ request: { resourceType: 7 } }, "request.resourceType must be"],
+    [{ request: { resourceAttributes: 7 } }, "request.resourceAttributes must"],
+    [{ subject: "owner" }, "subject must be an object."],
+    [{ subject: { roles: "owner" } }, "subject.roles must be an array"],
+    [{ subject: { tenantUserId: 7 } }, "subject.tenantUserId must be a UUID"],
+    [
+      { subject: { tenantUserId: "me" } },
+      "subject.tenantUserId must be a UUID"
+    ],
+    [{ environment: 7 }, "environment must be an object."],
+    [{ environment: { ipTrusted: "yes" } }, "environment.ipTrusted must be"],
+    [{ environment: { now: 7 } }, "environment.now must be"]
+  ])("a simulation refuses %j", async (fields, text) => {
+    const response = await simulate(fields);
+
+    expect(response.status).toBe(400);
+    expect(JSON.stringify(response.body)).toContain(text);
+  });
+
+  test.each<[object, string]>([
+    [{ request: { moduleKey: "a\0b" } }, "request.moduleKey"],
+    [{ request: { activityCode: "a\0b" } }, "request.activityCode"],
+    [{ request: { action: "a\0b" } }, "request.action"],
+    [{ request: { resourceType: "a\0b" } }, "request.resourceType"],
+    [{ subject: { roles: ["editor", "a\0b"] } }, "subject.roles"]
+  ])("a simulation refuses the character U+0000: %j", async (fields, field) => {
+    const response = await simulate(fields as Record<string, unknown>);
+
+    expect(response.status).toBe(400);
+    expect(JSON.stringify(response.body)).toContain(
+      `${field} must not contain U+0000.`
+    );
+  });
+
+  test("a simulation does not tell a caller without the permission which field is wrong", async () => {
+    const response = await simulate({ subject: "owner" }, colleague);
+
+    expect(response.status).toBe(403);
+    expect(JSON.stringify(response.body)).not.toContain("subject");
+  });
+
+  test("a simulation reads null as not sent", async () => {
+    const response = await simulate({
+      request: { resourceType: null },
+      subject: { tenantUserId: null },
+      environment: { now: null }
+    });
+
+    expect(response.status).toBe(200);
+  });
+
+  test("replacing a policy leaves isActive as it is", async () => {
+    const policy = { ...valid.policy!(), isActive: true };
+    const { id } = created((await post("policy", policy)).body) as {
+      id: string;
+    };
+    const response = await replace(id, { ...policy, isActive: false });
+
+    expect(response.status).toBe(200);
+    expect(created(response.body as Reply)).toMatchObject({ isActive: true });
+    expect(await policyRow(id)).toMatchObject({ is_active: true });
+  });
+
+  const providers = "/api/v1/auth/sso-providers";
+  const newProvider = () => ({
+    providerKey: `okta-${crypto.randomUUID()}`,
+    displayName: "Okta",
+    issuerUrl: "https://okta.example.com",
+    clientId: "abc",
+    clientSecretEnvVar: "AUTH_SSO_CLIENT_SECRET_OKTA"
+  });
+  const addProvider = (body: object, caller = owner) =>
+    invoke<{ data: { id: string } }>(createProvider as APIRoute, {
+      method: "POST",
+      path: providers,
+      routePattern: providers,
+      headers: caller,
+      body,
+      locals: { correlationId: crypto.randomUUID() }
+    });
+  const editProvider = (id: string, body: object, caller = owner) =>
+    invoke(changeProvider as APIRoute, {
+      method: "PATCH",
+      path: `${providers}/${id}`,
+      routePattern: `${providers}/[id]`,
+      params: { id },
+      headers: caller,
+      body,
+      locals: { correlationId: crypto.randomUUID() }
+    });
+  const providerRows = async () =>
+    (await getHandlerAdminSql()`
+      SELECT to_jsonb(p) AS provider FROM awcms_auth_providers p
+    `) as { provider: object }[];
+
+  test("an SSO provider is neither created nor changed with a wrong secret", async () => {
+    const { id } = (await addProvider(newProvider())).body.data;
+    const before = await providerRows();
+
+    for (const field of ["clientSecret", "clientSecretEnvVar"]) {
+      const wrong = { [field]: ["not-to-be-echoed"] };
+
+      for (const response of [
+        await addProvider({ ...newProvider(), ...wrong }),
+        await editProvider(id, wrong)
+      ]) {
+        const answer = JSON.stringify(response.body);
+
+        expect(response.status).toBe(400);
+        expect(answer).toContain(`${field} must be a string or null.`);
+        expect(answer).not.toContain("not-to-be-echoed");
+      }
+    }
+    expect(await providerRows()).toEqual(before);
+  });
+
+  test.each([
+    ["scopes", 7, "scopes must be a string or null."],
+    ["enabled", "yes", "enabled must be a boolean."]
+  ])(
+    "an SSO provider is not created with a wrong %s",
+    async (field, value, text) => {
+      const before = await providerRows();
+      const response = await addProvider({ ...newProvider(), [field]: value });
+
+      expect(response.status).toBe(400);
+      expect(JSON.stringify(response.body)).toContain(text);
+      expect(await providerRows()).toEqual(before);
+    }
+  );
+
+  test("an SSO provider takes null for scopes and enabled", async () => {
+    const sent = newProvider();
+    const response = await addProvider({
+      ...sent,
+      scopes: null,
+      enabled: null
+    });
+
+    expect(response.status).toBe(200);
+    expect(await providerRows()).toContainEqual({
+      provider: expect.objectContaining({
+        provider_key: sent.providerKey,
+        scopes: "openid email profile",
+        enabled: false
+      })
+    });
+  });
+
+  test("the SSO routes do not tell a caller without the permission which field is wrong", async () => {
+    const { id } = (await addProvider(newProvider())).body.data;
+
+    for (const response of [
+      await addProvider({ ...newProvider(), clientSecret: 7 }, colleague),
+      await editProvider(id, { clientSecret: 7 }, colleague)
+    ]) {
+      expect(response.status).toBe(403);
+      expect(JSON.stringify(response.body)).not.toContain("clientSecret");
+    }
   });
 
   test("a policy cannot be sent back as the API returned it", async () => {

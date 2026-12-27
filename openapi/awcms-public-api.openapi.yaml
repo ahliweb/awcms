@@ -992,7 +992,7 @@ paths:
       tags:
         - Identity & Access
       summary: Replace a dynamic ABAC (DSL) policy (high-risk; audit-logged; only valid DSL is stored).
-      description: Validates the condition DSL fail-closed before any write. A policy from GET cannot be sent back as it is, because its `id`, `isDslManaged`, `createdAt` and `updatedAt` are refused. Gated on `identity_access.abac_policies.configure`. 404 when the policy does not exist; 409 on a policyCode collision.
+      description: Validates the condition DSL fail-closed before any write. A policy from GET cannot be sent back as it is, because its `id`, `isDslManaged`, `createdAt` and `updatedAt` are refused. `isActive` is not changed here, whatever is sent; use `/enable` and `/disable`, and read the state in the answer. Gated on `identity_access.abac_policies.configure`. 404 when the policy does not exist; 409 on a policyCode collision.
       requestBody:
         required: true
         content:
@@ -1120,7 +1120,7 @@ paths:
       tags:
         - Identity & Access
       summary: "Read-only ABAC decision simulation/preview (Issue #179; audited, never mutates)."
-      description: Returns what `evaluateAccess` would decide for a hypothetical subject/request/environment against the tenant's active policies, plus a per-policy structural trace (no attribute VALUES, no PII). Writes no decision log. Gated on `identity_access.abac_policies.analyze`; simulating a DIFFERENT existing tenant user additionally requires `identity_access.access_control.read`.
+      description: Returns what `evaluateAccess` would decide for a hypothetical subject/request/environment against the tenant's active policies, plus a per-policy structural trace (no attribute VALUES, no PII). Writes no decision log. A field with a wrong value is refused with 400 and named in the answer; a field that is missing keeps its default. Gated on `identity_access.abac_policies.analyze`; simulating a DIFFERENT existing tenant user additionally requires `identity_access.access_control.read`.
       requestBody:
         required: true
         content:
@@ -3846,6 +3846,7 @@ paths:
       tags:
         - Identity & Access
       summary: Add a tenant OIDC SSO provider (high-risk; audit-logged). Exactly one of clientSecret / clientSecretEnvVar.
+      description: A field with a wrong value is refused with 400 and named in the answer. A field that is missing keeps its default.
       requestBody:
         required: true
         content:
@@ -3878,12 +3879,16 @@ paths:
                   description: Name of an env var holding the secret (resolved at token-exchange time; never persisted).
                 scopes:
                   type: string
+                  nullable: true
+                  description: Defaults to `openid email profile`.
                 allowedEmailDomains:
                   type: array
                   items:
                     type: string
                 enabled:
                   type: boolean
+                  nullable: true
+                  description: Defaults to false.
       responses:
         "200":
           description: The created provider.
@@ -3958,6 +3963,7 @@ paths:
       tags:
         - Identity & Access
       summary: Update a tenant OIDC SSO provider (partial; high-risk; audit-logged).
+      description: A field with a wrong value is refused with 400 and named in the answer. A field that is missing stays as it is.
       parameters:
         - name: id
           in: path
@@ -3981,9 +3987,11 @@ paths:
                 clientSecret:
                   type: string
                   nullable: true
+                  description: Replaces the stored secret. Missing, null or empty leaves it as it is.
                 clientSecretEnvVar:
                   type: string
                   nullable: true
+                  description: Replaces the stored secret by the name of an env var. Missing, null or empty leaves it as it is.
                 scopes:
                   type: string
                 allowedEmailDomains:
@@ -43397,7 +43405,7 @@ components:
         isActive:
           type: boolean
           nullable: true
-          description: On create only — author enabled immediately. Defaults to false (author, then enable).
+          description: On create only — author enabled immediately. Defaults to false (author, then enable). Replacing a policy leaves it as it is.
     AbacPolicy:
       type: object
       properties:
@@ -43423,6 +43431,8 @@ components:
       properties:
         subject:
           type: object
+          nullable: true
+          description: The subject to simulate. Missing or null simulates a caller without roles.
           properties:
             tenantUserId:
               type: string
@@ -43450,15 +43460,19 @@ components:
             resourceType:
               type: string
               nullable: true
+              description: Missing or null simulates a request without a resource type.
             resourceAttributes:
               type: object
               additionalProperties: true
-              description: Hypothetical resource attributes (treated as server-verified).
+              description: Hypothetical resource attributes (treated as server-verified). An attribute whose value has the wrong type counts as absent.
         environment:
           type: object
+          nullable: true
+          description: Missing or null simulates an untrusted address at the present time.
           properties:
             ipTrusted:
               type: boolean
+              description: Defaults to false. Null is refused.
             now:
               type: string
               format: date-time

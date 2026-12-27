@@ -3782,11 +3782,13 @@ suite("whatsapp_delivery sender routing against PostgreSQL", () => {
 
       // Issue #1143 added four tables and none of them is a queue: template
       // approvals, WABA signals, 24-hour windows and webhook receipts. Issue
-      // #2254 added the names of templates at Meta. Nothing is ever SENT from
-      // them; the dispatcher still claims only `messages`.
+      // #2254 added the names of templates at Meta. Issue #2359
+      // added the files a module asked for. Nothing is ever SENT from them; the
+      // dispatcher still claims only `messages`.
       expect(tables.map((t) => t.table_name)).toEqual([
         "awcms_whatsapp_consents",
         "awcms_whatsapp_delivery_attempts",
+        "awcms_whatsapp_media_requests",
         "awcms_whatsapp_messages",
         "awcms_whatsapp_meta_sender_signals",
         "awcms_whatsapp_meta_template_identities",

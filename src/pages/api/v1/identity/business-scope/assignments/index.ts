@@ -23,6 +23,7 @@ import {
 } from "../../../../../../lib/security/request-body-limit";
 import { bodyFieldProblem } from "../../../../../../modules/_shared/body-fields";
 import { parseRealInstant } from "../../../../../../modules/_shared/calendar-date";
+import { malformedIdProblem } from "../../../../../../modules/identity-access/domain/business-scope-id";
 
 const IDEMPOTENCY_SCOPE = "identity_access_business_scope_assignment_create";
 
@@ -78,6 +79,12 @@ export const GET = defineTenantRoute<ListPrepared>({
         "VALIDATION_ERROR",
         'status must be "active", "expired", or "revoked".'
       );
+    }
+
+    const idProblem = malformedIdProblem({ tenantUserId: tenantUserIdParam });
+
+    if (idProblem) {
+      return fail(400, "VALIDATION_ERROR", idProblem);
     }
 
     return {
@@ -156,7 +163,13 @@ export const POST = defineTenantRoute<CreatePrepared>({
     return {
       idempotencyKey,
       malformed: Boolean(bodyRead.malformed),
-      fieldProblem: bodyFieldProblem(body, CREATE_FIELDS),
+      fieldProblem:
+        bodyFieldProblem(body, CREATE_FIELDS) ??
+        malformedIdProblem({
+          tenantUserId: body.tenantUserId as string | undefined,
+          roleId: body.roleId as string | undefined,
+          scopeId: body.scopeId as string | undefined
+        }),
       tenantUserId:
         typeof body.tenantUserId === "string" ? body.tenantUserId : "",
       roleId: typeof body.roleId === "string" ? body.roleId : null,

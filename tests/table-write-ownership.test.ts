@@ -148,6 +148,8 @@ describe("findSharedTableWrites", () => {
       "awcms_email_provider_events",
       "awcms_whatsapp_service_windows",
       "awcms_whatsapp_webhook_receipts",
+      // Issue #2359 (sql/1070): the rolled-back purge probe seeds one request.
+      "awcms_whatsapp_media_requests",
       // #1298 LOW-1: the same probe seeds queue rows for the DELETE floor.
       "awcms_whatsapp_messages",
       // #1146: the social dispatch write-boundary probe.

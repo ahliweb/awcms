@@ -103,15 +103,15 @@ The gated value is the descriptor of each table; it must not be below the minimu
 - **Customer, order and complaint data:** at least 5 years **from when the data was
   obtained**, when the deployment is an electronic commerce operator (PP 80/2019 Pasal
   25(1)(b)).
-- **Billing profile:** until the relationship ends, and 5 years more for such an operator.
-  Those 5 years are longer than the minimum: a **proposal, the owner decides**, not law.
+- **Billing profile:** until 5 years after the relationship ends, in every deployment
+  (decided by the owner, 27 December 2026). Longer than the minimum: not law.
 - **Identity printed on an invoice** stays with the invoice. A profile field that was never
-  printed can go when the relationship ends, unless the 5 years above apply.
+  printed follows the profile.
 
 | Data                                      | Classification   | Retention class                                                                 | Reveal / masking                              |
 | ----------------------------------------- | ---------------- | ------------------------------------------------------------------------------- | --------------------------------------------- |
 | Catalog, price versions                   | internal         | business record                                                                 | none                                          |
-| Billing profile name, address, contact    | personal         | while relationship; then 5 years or nothing, see above                          | masked in lists; subject-data registry entry  |
+| Billing profile name, address, contact    | personal         | while relationship; then 5 years, see above                                     | masked in lists; subject-data registry entry  |
 | **Tax id**                                | **sensitive**    | as profile                                                                      | encrypted, keyed hash, masked, reveal audited |
 | Invoices, lines, credit notes             | financial record | **financial record, 10 years**                                                  | none; immutable                               |
 | Attempts, allocations, settlements        | financial record | financial record, 10 years                                                      | provider references only                      |

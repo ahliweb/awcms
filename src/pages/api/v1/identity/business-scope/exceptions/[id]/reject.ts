@@ -15,6 +15,7 @@ import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../../../../lib/security/request-body-limit";
+import { malformedIdProblem } from "../../../../../../../modules/identity-access/domain/business-scope-id";
 
 const IDEMPOTENCY_SCOPE = "identity_access_sod_conflict_exception_reject";
 
@@ -90,6 +91,12 @@ export const POST = defineTenantRoute<RejectPrepared>({
 
     if (prepared.malformed) {
       return fail(400, "VALIDATION_ERROR", "Request body must be valid JSON.");
+    }
+
+    const idProblem = malformedIdProblem({ id: exceptionId });
+
+    if (idProblem) {
+      return fail(400, "VALIDATION_ERROR", idProblem);
     }
 
     const existingIdempotency = await findIdempotencyRecord(

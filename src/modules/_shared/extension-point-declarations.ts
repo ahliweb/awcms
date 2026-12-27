@@ -311,11 +311,26 @@ export function validateWhatsappAttachmentSourceDeclarations(
   );
 }
 
+/** Issue #2359. */
+export function validateWhatsappMediaReceiverDeclarations(
+  modules: readonly ModuleDescriptor[]
+): ExtensionPointIssue[] {
+  return validateWhatsappFunctionDeclarations(
+    modules,
+    "whatsappMediaReceivers",
+    "WhatsApp media receiver",
+    "receive"
+  );
+}
+
 function validateWhatsappFunctionDeclarations(
   modules: readonly ModuleDescriptor[],
-  field: "whatsappInboundHandlers" | "whatsappAttachmentSources",
+  field:
+    | "whatsappInboundHandlers"
+    | "whatsappAttachmentSources"
+    | "whatsappMediaReceivers",
   what: string,
-  method: "handle" | "fetch"
+  method: "handle" | "fetch" | "receive"
 ): ExtensionPointIssue[] {
   const issues: ExtensionPointIssue[] = [];
   const seen = new Set<string>();
@@ -326,6 +341,7 @@ function validateWhatsappFunctionDeclarations(
       description: string;
       handle?: unknown;
       fetch?: unknown;
+      receive?: unknown;
     }[] = module[field] ?? [];
     const report = (message: string) =>
       issues.push({ moduleKey: module.key, message });
