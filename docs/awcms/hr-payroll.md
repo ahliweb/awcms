@@ -588,7 +588,8 @@ period may be locked only when its last day is today or earlier and every earlie
 that is not voided is locked. A lock closes every date before the end of the period, so a
 lock on a mistyped far period would close them all. A period may be voided only while no
 run refers to it, in any state, a cancelled run included: a run must not lose the month it
-was made for. The database refuses it from the slice that adds the runs (#957).
+was made for. The database refuses it, and also a lock while a run of the period is still
+open.
 **There is no unlock**; a
 mistake in a locked period is corrected by reversal, with the correction flowing as
 adjustment lines into the next open period. `awcms_hr_payroll_runs`: `period_id`,
@@ -604,6 +605,31 @@ minutes, unit counts) — never a salary copy beyond the amount itself.
 `acknowledged_at`. A payslip's detail is read from the lines. A regular payslip is
 unique per `(tenant, period, employment)` while not reversed: an employee is paid
 once per period per regular run.
+
+**Built (#957, second slice, `sql/1153`): runs, lines, deduction types and the event log.**
+The tables hold the rules of §7.4, §7.5 and §8 as triggers and constraints. **No route
+writes a run yet**; the calculation is #958 and the lifecycle #960. The ids of rule versions
+arrive with #958 and `kind = reversal` with the third slice.
+
+- A run is born an empty draft of an open period. A line is added or removed while the run
+  is draft or calculated and is never edited. An update that leaves a calculated run
+  `calculated` is a new calculation: it raises the revision.
+- **A removed line stays in the table** with who removed it and when (`removed_at`,
+  `removed_by`). It counts in no total and no check, except that its author and whoever
+  removed it prepared the run. Nothing deletes a line. Removing a line and writing the same
+  one again blocks the approval until the run is calculated again.
+- The database adds up the lines. Nobody can be paid less than nothing, and an employee is
+  in one regular run per period.
+- **A deduction names a published deduction type** (`awcms_hr_payroll_deduction_types`,
+  L-C4). The tenant writes the legal ground and says whether one document covers every use
+  or each line names its own. A second person publishes it. The product ships no type.
+- Every step of a run writes one row in `awcms_hr_payroll_run_events` from a trigger,
+  without an amount. The database refuses an event that does not repeat the run it belongs
+  to, wherever it comes from.
+- **The application may only read runs, lines and events for now.** #960 grants what its
+  routes write.
+- **No purge can pass these triggers yet.** The ten-year removal needs its own way through
+  them (#1447).
 
 **Calculation reads attendance and commission as snapshots**: attendance summary
 (worked and overtime minutes) and payable commission accruals are read **through
@@ -711,8 +737,9 @@ ADR-0136: separation of duties is configurable per tenant.** The strict column
 is the **default**: calculate ≠ approve ≠ pay. A tenant may **relax** it to
 **prepare ≠ approve**, and **the relaxation is audited**. Built so far (#957, first
 slice): the setting, where no row means `strict` in the database as well as in the
-handlers, the permission S, and every role-level rule below. The checks on a run arrive
-with the run tables.
+handlers, the permission S, and every role-level rule below. The second slice adds the
+checks on a run in the database. They compare persons, not only logins, and count whoever
+wrote or removed a line of the run as a preparer too. The routes that use them are #958 and #960.
 
 - **Modes.** A per-tenant setting `payroll_sod_mode` ∈ {`strict` (default),
   `relaxed`} in the module's settings. In `relaxed` mode the _preparer_ duties —
@@ -899,6 +926,7 @@ awcms_tenant_users <--(0..1)-- awcms_hr_employments 1--n awcms_hr_employment_ter
                                        | 1--n  awcms_hr_commission_accruals --> _commission_rules, _transitions
                                        | 1--n  awcms_hr_compensation, _payout_accounts
 awcms_hr_payroll_periods 1--n awcms_hr_payroll_runs 1--n _run_lines, _payslips, _run_events
+awcms_hr_payroll_deduction_types 1--n _run_lines
 awcms_hr_pay_rule_sets 1--n awcms_hr_pay_rule_versions   (runs snapshot the version ids)
 ```
 
@@ -926,18 +954,19 @@ awcms_hr_pay_rule_sets 1--n awcms_hr_pay_rule_versions   (runs snapshot the vers
 
 ### Phase 3 (`hr_payroll`)
 
-| Table                         | Holds                                          | `awcms_app` privileges                                              | Classification |
-| ----------------------------- | ---------------------------------------------- | ------------------------------------------------------------------- | -------------- |
-| `awcms_hr_compensation`       | effective-dated salary versions                | SELECT, INSERT, UPDATE (status only)                                | **sensitive**  |
-| `awcms_hr_payout_accounts`    | bank or wallet reference, mask, hash           | SELECT, INSERT, DELETE (audited)                                    | **sensitive**  |
-| `awcms_hr_payroll_settings`   | segregation mode of the tenant                 | SELECT, INSERT, UPDATE                                              | internal       |
-| `awcms_hr_payroll_periods`    | period and lock                                | SELECT, INSERT, UPDATE (lock or void)                               | confidential   |
-| `awcms_hr_payroll_runs`       | run header, snapshot ids, totals, actor stamps | SELECT, INSERT, UPDATE (trigger-limited)                            | **sensitive**  |
-| `awcms_hr_payroll_run_lines`  | per employee per element amounts               | SELECT, INSERT, UPDATE/DELETE while draft/calculated only (trigger) | **sensitive**  |
-| `awcms_hr_payslips`           | derived immutable payslip                      | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)           | **sensitive**  |
-| `awcms_hr_payroll_run_events` | append-only run event log                      | SELECT, INSERT                                                      | confidential   |
-| `awcms_hr_pay_rule_sets`      | rule set identity                              | SELECT, INSERT, UPDATE                                              | internal       |
-| `awcms_hr_pay_rule_versions`  | immutable effective-dated rules + citation     | SELECT, INSERT, UPDATE (draft only)                                 | internal       |
+| Table                              | Holds                                          | `awcms_app` privileges                                                                           | Classification |
+| ---------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------ | -------------- |
+| `awcms_hr_compensation`            | effective-dated salary versions                | SELECT, INSERT, UPDATE (status only)                                                             | **sensitive**  |
+| `awcms_hr_payout_accounts`         | bank or wallet reference, mask, hash           | SELECT, INSERT, DELETE (audited)                                                                 | **sensitive**  |
+| `awcms_hr_payroll_settings`        | segregation mode of the tenant                 | SELECT, INSERT, UPDATE                                                                           | internal       |
+| `awcms_hr_payroll_periods`         | period and lock                                | SELECT, INSERT, UPDATE (lock or void)                                                            | confidential   |
+| `awcms_hr_payroll_runs`            | run header, snapshot ids, totals, actor stamps | SELECT; #960 adds INSERT, UPDATE (trigger-limited)                                               | **sensitive**  |
+| `awcms_hr_payroll_run_lines`       | per employee per element amounts               | SELECT; #960 adds INSERT and UPDATE (`removed_at` only, while draft or calculated); never DELETE | **sensitive**  |
+| `awcms_hr_payroll_deduction_types` | kinds of deduction with their legal ground     | SELECT, INSERT, UPDATE (publish or withdraw)                                                     | internal       |
+| `awcms_hr_payslips`                | derived immutable payslip                      | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)                                        | **sensitive**  |
+| `awcms_hr_payroll_run_events`      | append-only run event log                      | SELECT; #960 adds INSERT                                                                         | confidential   |
+| `awcms_hr_pay_rule_sets`           | rule set identity                              | SELECT, INSERT, UPDATE                                                                           | internal       |
+| `awcms_hr_pay_rule_versions`       | immutable effective-dated rules + citation     | SELECT, INSERT, UPDATE (draft only)                                                              | internal       |
 
 Money and quantity are `numeric`, decimal **strings** on the wire, never floats.
 Every cross-table reference, including to `awcms_profiles`, `awcms_offices`,
@@ -1002,23 +1031,25 @@ migration, granted to **no** role, and delivered to existing tenants by
 "**own**" = also reachable through an `ownershipGrant` on the persisted
 `tenant_user_id` (§12). "scope" = the `office` business scope may bound it.
 
-| Module · activity            | Actions (risk)                                                                                                                                               | Notes                                                |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
-| `hr_workforce` · employments | read (scope), create, update, delete, restore, **assign** (link account, high)                                                                               | `assign` is the self-service basis                   |
-| · attendance                 | read (**own**, scope), create (**own** = clock; others for supervisor/kiosk)                                                                                 | replay-safe by `client_event_key`                    |
-| · corrections                | read (**own**, scope), create (**own**), cancel (withdraw); decision via `workflow.*` permissions                                                            | approval required, fail-closed                       |
-| · shifts                     | read (**own**, scope), create, update, **publish** (high), cancel                                                                                            | `shifts.*` never implies `compensation.*`            |
-| · templates                  | read, create, update, delete                                                                                                                                 |                                                      |
-| · settings                   | read, **configure** (high)                                                                                                                                   |                                                      |
-| `hr_commission` · rules      | read, create, update, **publish** (high), **retire** (high)                                                                                                  |                                                      |
-| · accruals                   | read (**own**, scope), create (port/adapter), **approve** (high), **cancel**=void (high), **release** (high), **pay** (high, new action), **reverse** (high) | beneficiary cannot approve own (self-approval guard) |
-| `hr_payroll` · compensation  | read, create, **approve** (high)                                                                                                                             | salary; no list shows amounts without `read`         |
-| · payout_accounts            | read (masked), update, **reveal** (high)                                                                                                                     | `no-store`, audited, step-up per phase 3 decision    |
-| · periods                    | read, create (also voids), **lock** (high)                                                                                                                   | no unlock                                            |
-| · runs                       | read (scope), create, **calculate** (high, new), **approve** (high), **finalise** (high), **pay** (high, new), **reverse** (high), cancel (high)             | §7.5                                                 |
-| · payslips                   | read (**own**), **release** (high)                                                                                                                           | employee sees own after release only                 |
-| · rules                      | read, create, **publish** (high), **retire** (high)                                                                                                          |                                                      |
-| · sod_policy                 | read, **configure** (high, new resource; never held with C, A, F or P)                                                                                       | §7.5, ADR-0136                                       |
+| Module · activity            | Actions (risk)                                                                                                                                                      | Notes                                                |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `hr_workforce` · employments | read (scope), create, update, delete, restore, **assign** (link account, high)                                                                                      | `assign` is the self-service basis                   |
+| · attendance                 | read (**own**, scope), create (**own** = clock; others for supervisor/kiosk)                                                                                        | replay-safe by `client_event_key`                    |
+| · corrections                | read (**own**, scope), create (**own**), cancel (withdraw); decision via `workflow.*` permissions                                                                   | approval required, fail-closed                       |
+| · shifts                     | read (**own**, scope), create, update, **publish** (high), cancel                                                                                                   | `shifts.*` never implies `compensation.*`            |
+| · templates                  | read, create, update, delete                                                                                                                                        |                                                      |
+| · settings                   | read, **configure** (high)                                                                                                                                          |                                                      |
+| `hr_commission` · rules      | read, create, update, **publish** (high), **retire** (high)                                                                                                         |                                                      |
+| · accruals                   | read (**own**, scope), create (port/adapter), **approve** (high), **cancel**=void (high), **release** (high), **pay** (high, new action), **reverse** (high)        | beneficiary cannot approve own (self-approval guard) |
+| `hr_payroll` · compensation  | read, create, **approve** (high)                                                                                                                                    | salary; no list shows amounts without `read`         |
+| · payout_accounts            | read (masked), update, **reveal** (high)                                                                                                                            | `no-store`, audited, step-up per phase 3 decision    |
+| · periods                    | read, create (also voids), **lock** (high)                                                                                                                          | no unlock                                            |
+| · runs                       | read (tenant-wide holders only), create, **calculate** (high, new), **approve** (high), **finalise** (high), **pay** (high, new), **reverse** (high), cancel (high) | §7.5; header and totals, no person                   |
+| · run_lines                  | read (tenant-wide holders only)                                                                                                                                     | the pay of each employee; its own permission (PS-06) |
+| · deduction_types            | read, create, **publish** (high, also withdraws)                                                                                                                    | legal ground; two persons                            |
+| · payslips                   | read (**own**), **release** (high)                                                                                                                                  | employee sees own after release only                 |
+| · rules                      | read, create, **publish** (high), **retire** (high)                                                                                                                 |                                                      |
+| · sod_policy                 | read, **configure** (high, new resource; never held with C, A, F or P)                                                                                              | §7.5, ADR-0136                                       |
 
 Tables: every one has `tenant_id`, RLS `ENABLE` + `FORCE`, a policy with `USING`
 and `WITH CHECK`, tested as the runtime role (`awcms_app`) including that it
@@ -1036,7 +1067,7 @@ why the availability adapter's SQL is tested not to name a payroll table.
 | NIK, NPWP                            | `profile_identity` identifiers | masked; resolved server-side by a run when needed, never copied to a payslip as plaintext | HR tables, logs, audit, events, exports    |
 | Salary / base amount                 | `awcms_hr_compensation`        | only to `compensation.read`; absent from list views                                       | logs, audit, events, other responses       |
 | Bank/wallet account                  | `awcms_hr_payout_accounts`     | mask only; clear via one audited `reveal`                                                 | logs, audit, events, exports               |
-| Payslip amounts                      | run lines, payslips            | owner (after release) and `payslips.read` / `runs.read`                                   | notifications (a notice carries no amount) |
+| Payslip amounts                      | run lines, payslips            | owner (after release) and `payslips.read` / `run_lines.read`                              | notifications (a notice carries no amount) |
 | Attendance reason, correction reason | corrections                    | requester, approver, `corrections.read`                                                   | audit rows, events                         |
 | Time-off kind                        | assignments                    | coarse kind only; no reason ever                                                          | —                                          |
 
@@ -1068,6 +1099,7 @@ absent.
 | run **pay**                               | yes                      | warning                                                                          | state check; unique payment per run                              |
 | run **reverse**                           | yes                      | critical                                                                         | once per run (partial unique index)                              |
 | rule publish / retire                     | yes                      | warning                                                                          | state check                                                      |
+| deduction type draft / publish / withdraw | yes                      | info / warning / warning                                                         | state check                                                      |
 
 No audit row carries an amount, a name, an identifier, a note or a reason text; the
 correlation id joins the audit row, the outbox event and any ledger row. Replays
@@ -1259,7 +1291,8 @@ fails, the read's transaction aborts.
 | Permission                                            | Kind (audit action)              | Opening severity | Window                 |
 | ----------------------------------------------------- | -------------------------------- | ---------------- | ---------------------- |
 | `hr_payroll.compensation.read`                        | `sensitive_read.compensation`    | info             | 300 s                  |
-| `hr_payroll.runs.read` (header and line reads alike)  | `sensitive_read.run_lines`       | info             | 300 s                  |
+| `hr_payroll.runs.read` (header and totals)            | `sensitive_read.payroll_run`     | info             | 300 s                  |
+| `hr_payroll.run_lines.read`                           | `sensitive_read.run_lines`       | info             | 300 s                  |
 | `hr_payroll.payslips.read` (not the owner's own read) | `sensitive_read.payslip`         | info             | 300 s                  |
 | `hr_payroll.<any>.export`                             | `sensitive_read.export`          | warning          | none: every call a row |
 | `hr_payroll.<any>.download` (a stored export file)    | `sensitive_read.export_download` | warning          | none: every call a row |
@@ -1283,10 +1316,10 @@ that permission; (2) `hr_payroll` declares a `read`, `list`, `export` or `downlo
 permission with neither a policy nor an entry (with a reason) in
 `NOT_SENSITIVE_READS`: default-deny, so a NEW read permission cannot be unaudited by
 omission; (3) a policy or exemption names a permission the module does not declare.
-The module arrives in slices, so `PENDING_PAYROLL_READS` names the five reads that a later
+The module arrives in slices, so `PENDING_PAYROLL_READS` names the four reads that a later
 issue declares. It delays finding (3) only, for those keys only. An entry is refused when
 it is not an `hr_payroll` permission, names no issue, or is no longer needed.
-Today the exemptions are `periods.read`, `rules.read`, `sod_policy.read`, the
+Today the exemptions are `periods.read`, `rules.read`, `deduction_types.read`, `sod_policy.read`, the
 masked `payout_accounts.read` and `payout_accounts.reveal` (its own warning row). The check is syntactic (the call is in the file that
 guards the permission, not proven on every path); the helper itself is proven by
 `tests/integration/sensitive-read-audit.integration.test.ts`.
@@ -1679,7 +1712,7 @@ TRIGGER ... RENAME` on a payroll table and a direct write to `pg_class` /
 **Acceptance wording added to the implementing issues.**
 
 - **#957:** every `hr_payroll` read-shaped permission is classified in
-  `_shared/sensitive-reads.ts`; `compensation.read` and `runs.read` routes call
+  `_shared/sensitive-reads.ts`; `compensation.read`, `runs.read` and `run_lines.read` routes call
   `recordSensitiveRead` on the read transaction; tests prove a read leaves one audit
   row with ids and counts and no amount, that a salary amount never appears in a log
   line or an error body (the canary extended from account numbers to salary), and
@@ -1976,36 +2009,36 @@ advice**; no lawyer reviewed it. Articles and quotes are in
 "Decided, not built" means that the code does not do it yet. The engine still ships no
 rate and no ceiling (O4).
 
-| #     | Question                                           | Answer                                                                                                                                                                                                                | Status               | Apply in                                          |
-| ----- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ------------------------------------------------- |
-| L-A1  | Which date selects the rule version?               | Not one date for every kind: the due date for tax, the work period for wage and overtime, the contribution month for BPJS. Stored as `selection_basis` per rule kind                                                  | Decided, not built   | #958                                              |
-| L-A2  | Is `effective_from` enough?                        | No. A nullable `effective_to` and a `transition_note` are added; a gap makes the run fail closed                                                                                                                      | Decided, not built   | #958                                              |
-| L-A3  | Correct a retroactive rule by reversal?            | Yes. The employer corrects the tax return itself                                                                                                                                                                      | Answered             | §7.4                                              |
-| L-A4  | Publish a version dated inside a finalized period? | Yes, but publishing lists the affected finalized runs and requires a recorded decision for each: correct, or not affected                                                                                             | Decided, not built   | #958                                              |
-| L-A5  | Is rounding on the version enough?                 | Yes, when the point can also be an intermediate base: tax income is rounded down to full thousands. Point "base" and unit 1,000 are added                                                                             | Decided, not built   | #958, PS-08                                       |
-| L-B1  | Citation, or a copy of the source?                 | The citation with the effective date is enough. A digest of the source is an optional extra                                                                                                                           | Answered             | §7.3                                              |
-| L-B2  | Must the reviewer have a qualification?            | No text read demands one; a named user of the tenant is enough. An outside person paid for tax work may fall under tax-consultant rules, which we did not read                                                        | Answered             | §7.3                                              |
-| L-B3  | How long is a rule version kept?                   | As long as the longest-kept run that used it                                                                                                                                                                          | Answered             | #1447                                             |
-| L-B4  | Rule and citation on the payslip?                  | The breakdown of the wage is mandatory at payment time; the citation is optional                                                                                                                                      | Decided, not built   | #961                                              |
-| L-C1  | Is "never edit a published version" enough?        | Yes. Keep the wrong version, publish a new one, correct the runs                                                                                                                                                      | Answered             | §7.3                                              |
-| L-C2  | Unchangeable payslip and the right to correction?  | Consistent. The correction is made within 72 hours; an additional note on the payslip is that correction                                                                                                              | Decided, not built   | #961                                              |
-| L-C3  | May an overpayment be netted against later pay?    | Yes, without consent, but all such deductions together take at most 50 percent of each payment; the rest is carried forward                                                                                           | Decided, not built   | #957, #960                                        |
-| L-C4  | Other deductions and late payment?                 | Each deduction needs a legal ground and evidence. A calculation for late payment is missing                                                                                                                           | Decided, not built   | #957, #960                                        |
-| L-D1  | Is two-person publication enough?                  | Yes, as an internal control                                                                                                                                                                                           | Answered             | §7.3                                              |
-| L-D2  | May the operator publish a rule for a tenant?      | Only users of the tenant publish. The operator may prepare a draft                                                                                                                                                    | Decided by the owner | #958                                              |
-| L-D3  | Is a disclaimer needed?                            | A plain statement in the product and the terms: no rates are shipped; the employer checks, publishes and stays responsible                                                                                            | Decided, not built   | #958                                              |
-| L-D4  | Who answers for a wrong calculation?               | The employer. The operator answers to the tenant under their contract                                                                                                                                                 | Answered             | terms §11                                         |
-| L-P1  | Role of the operator (O5)?                         | Processor by default; each addendum records it                                                                                                                                                                        | Decided by the owner | #1449                                             |
-| L-P2  | Lawful basis?                                      | Legal duty for wage, payslip, tax and BPJS; contract for the payout account. No consent. From 16 January 2027 the contract needs nine listed items                                                                    | Answered             | §13.2                                             |
-| L-P3  | Is the payout account specific data?               | Read as yes (inference). The design of ADR-0137, not built yet, aims at UU PDP Pasal 35; the text sets no technical standard                                                                                          | Answered             | §11.2                                             |
-| L-P4  | Is a DPIA required?                                | Yes, by the controller, before personal data is processed. Building with the module off may start                                                                                                                     | Decided by the owner | #976                                              |
-| L-P5  | Retention periods?                                 | Payroll: 10 years after the end of the financial year in which the employment ended. Raw attendance rows: 10 years after their own financial year. Audit of a reveal or export: 5 years. The full list is in ADR-0201 | Decided, not built   | #1447                                             |
-| L-P6  | "For the life of the tenant"?                      | Not a period, so not allowed as a rule. A written period must exist before the first run; the purge can follow later                                                                                                  | Decided, not built   | #1447                                             |
-| L-P7  | Rows after an erasure request?                     | They stay, and the person is told why. The identity fields that they need stay too; the rest of the profile is erased                                                                                                 | Decided, not built   | #1447                                             |
-| L-P8  | Backups?                                           | They age out; erasures are replayed after a restore                                                                                                                                                                   | Decided, not built   | #2404                                             |
-| L-P9  | Breach duty?                                       | The controller, within 72 hours, for every confirmed failure. The operator tells it at once, at the latest 24 hours after T0                                                                                          | Answered             | [runbook](payroll-breach-notification-runbook.md) |
-| L-P10 | Hosting abroad? Officer?                           | Stay in Indonesia. A public body must. The addendum has the three questions about the officer                                                                                                                         | Decided by the owner | #1449                                             |
-| L-P11 | Is a notice to employees required?                 | Yes, before the first run and always easy to reach. An acknowledgment is not required                                                                                                                                 | Decided, not built   | #1449                                             |
+| #     | Question                                           | Answer                                                                                                                                                                                                                | Status                                                            | Apply in                                          |
+| ----- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------- |
+| L-A1  | Which date selects the rule version?               | Not one date for every kind: the due date for tax, the work period for wage and overtime, the contribution month for BPJS. Stored as `selection_basis` per rule kind                                                  | Decided, not built                                                | #958                                              |
+| L-A2  | Is `effective_from` enough?                        | No. A nullable `effective_to` and a `transition_note` are added; a gap makes the run fail closed                                                                                                                      | Decided, not built                                                | #958                                              |
+| L-A3  | Correct a retroactive rule by reversal?            | Yes. The employer corrects the tax return itself                                                                                                                                                                      | Answered                                                          | §7.4                                              |
+| L-A4  | Publish a version dated inside a finalized period? | Yes, but publishing lists the affected finalized runs and requires a recorded decision for each: correct, or not affected                                                                                             | Decided, not built                                                | #958                                              |
+| L-A5  | Is rounding on the version enough?                 | Yes, when the point can also be an intermediate base: tax income is rounded down to full thousands. Point "base" and unit 1,000 are added                                                                             | Decided, not built                                                | #958, PS-08                                       |
+| L-B1  | Citation, or a copy of the source?                 | The citation with the effective date is enough. A digest of the source is an optional extra                                                                                                                           | Answered                                                          | §7.3                                              |
+| L-B2  | Must the reviewer have a qualification?            | No text read demands one; a named user of the tenant is enough. An outside person paid for tax work may fall under tax-consultant rules, which we did not read                                                        | Answered                                                          | §7.3                                              |
+| L-B3  | How long is a rule version kept?                   | As long as the longest-kept run that used it                                                                                                                                                                          | Answered                                                          | #1447                                             |
+| L-B4  | Rule and citation on the payslip?                  | The breakdown of the wage is mandatory at payment time; the citation is optional                                                                                                                                      | Decided, not built                                                | #961                                              |
+| L-C1  | Is "never edit a published version" enough?        | Yes. Keep the wrong version, publish a new one, correct the runs                                                                                                                                                      | Answered                                                          | §7.3                                              |
+| L-C2  | Unchangeable payslip and the right to correction?  | Consistent. The correction is made within 72 hours; an additional note on the payslip is that correction                                                                                                              | Decided, not built                                                | #961                                              |
+| L-C3  | May an overpayment be netted against later pay?    | Yes, without consent, but all such deductions together take at most 50 percent of each payment; the rest is carried forward                                                                                           | Decided, not built                                                | #957, #960                                        |
+| L-C4  | Other deductions and late payment?                 | Each deduction needs a legal ground and evidence. A calculation for late payment is missing                                                                                                                           | Ground and evidence built (#957); late payment decided, not built | #957, #960                                        |
+| L-D1  | Is two-person publication enough?                  | Yes, as an internal control                                                                                                                                                                                           | Answered                                                          | §7.3                                              |
+| L-D2  | May the operator publish a rule for a tenant?      | Only users of the tenant publish. The operator may prepare a draft                                                                                                                                                    | Decided by the owner                                              | #958                                              |
+| L-D3  | Is a disclaimer needed?                            | A plain statement in the product and the terms: no rates are shipped; the employer checks, publishes and stays responsible                                                                                            | Decided, not built                                                | #958                                              |
+| L-D4  | Who answers for a wrong calculation?               | The employer. The operator answers to the tenant under their contract                                                                                                                                                 | Answered                                                          | terms §11                                         |
+| L-P1  | Role of the operator (O5)?                         | Processor by default; each addendum records it                                                                                                                                                                        | Decided by the owner                                              | #1449                                             |
+| L-P2  | Lawful basis?                                      | Legal duty for wage, payslip, tax and BPJS; contract for the payout account. No consent. From 16 January 2027 the contract needs nine listed items                                                                    | Answered                                                          | §13.2                                             |
+| L-P3  | Is the payout account specific data?               | Read as yes (inference). The design of ADR-0137, not built yet, aims at UU PDP Pasal 35; the text sets no technical standard                                                                                          | Answered                                                          | §11.2                                             |
+| L-P4  | Is a DPIA required?                                | Yes, by the controller, before personal data is processed. Building with the module off may start                                                                                                                     | Decided by the owner                                              | #976                                              |
+| L-P5  | Retention periods?                                 | Payroll: 10 years after the end of the financial year in which the employment ended. Raw attendance rows: 10 years after their own financial year. Audit of a reveal or export: 5 years. The full list is in ADR-0201 | Decided, not built                                                | #1447                                             |
+| L-P6  | "For the life of the tenant"?                      | Not a period, so not allowed as a rule. A written period must exist before the first run; the purge can follow later                                                                                                  | Decided, not built                                                | #1447                                             |
+| L-P7  | Rows after an erasure request?                     | They stay, and the person is told why. The identity fields that they need stay too; the rest of the profile is erased                                                                                                 | Decided, not built                                                | #1447                                             |
+| L-P8  | Backups?                                           | They age out; erasures are replayed after a restore                                                                                                                                                                   | Decided, not built                                                | #2404                                             |
+| L-P9  | Breach duty?                                       | The controller, within 72 hours, for every confirmed failure. The operator tells it at once, at the latest 24 hours after T0                                                                                          | Answered                                                          | [runbook](payroll-breach-notification-runbook.md) |
+| L-P10 | Hosting abroad? Officer?                           | Stay in Indonesia. A public body must. The addendum has the three questions about the officer                                                                                                                         | Decided by the owner                                              | #1449                                             |
+| L-P11 | Is a notice to employees required?                 | Yes, before the first run and always easy to reach. An acknowledgment is not required                                                                                                                                 | Decided, not built                                                | #1449                                             |
 
 ### 17.4 What still needs a person
 
@@ -2026,9 +2059,9 @@ It records where each blocking finding is now stated **as design** (Issue #956, 
 
 | Finding | Written into the design                                                                                             | Still open                                                                                                                                                                        |
 | ------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PS-01   | §7.5 ("The payee is never the actor"), §9 (trigger row), §12 S10a, SOD23 and SOD24                                  | Implementation and tests in #957 and #960                                                                                                                                         |
+| PS-01   | §7.5 ("The payee is never the actor"), §9 (trigger row), §12 S10a, SOD23 and SOD24                                  | Database half built in #957; routes and their tests in #960                                                                                                                       |
 | PS-02   | §7.4 (paid-run reversal), §7.5 (R × C, R × A, reversal chain), §9 (columns, `recovery`), §12 S10b, SOD25 to SOD27   | Implementation and tests in #957 and #960. ADR-0136 Amendment A1 is accepted (27 December 2026); L-C3 is answered (§17.3): netting is allowed, at most 50 percent of each payment |
-| PS-03   | §7.5 ("Approval is bound to the calculation"), §9 (`calculation_revision`, `totals_digest`), §12 S10c, SOD28, SOD29 | Implementation and tests in #957 and #960                                                                                                                                         |
+| PS-03   | §7.5 ("Approval is bound to the calculation"), §9 (`calculation_revision`, `totals_digest`), §12 S10c, SOD28, SOD29 | Database half built in #957; routes and their tests in #960                                                                                                                       |
 | PS-04   | [DPIA draft 2.1](dpia-hr-payroll-phase-3.md)                                                                        | Adoption by the controller (#976), before a tenant enables payroll                                                                                                                |
 
 Amendment A1 is accepted, so #957 may fix its reversal columns. What remains before go-live: §17.4.

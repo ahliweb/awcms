@@ -9,6 +9,8 @@
  * Consent evidence is append-only (`sql/350` revokes UPDATE): `recordConsent`
  * inserts a row and appends `consent.changed` in the same transaction.
  */
+import type { LegalHoldGuardPort } from "../../_shared/ports/legal-hold-guard-port";
+import { isContactErasureHeld } from "./contact-legal-hold";
 import type { KeyRing } from "../../../lib/security/field-encryption";
 import { appendDomainEvent } from "../../domain-event-runtime/application/append-domain-event";
 import {
@@ -372,6 +374,7 @@ export async function contactDetail(
 
 export type EndContactOutcome =
   | { outcome: "ended"; withdrawn: Purpose[]; cancelled: number }
+  | { outcome: "held"; withdrawn: Purpose[]; cancelled: number }
   | { outcome: "already_ended" }
   | { outcome: "not_found" };
 
@@ -381,6 +384,9 @@ export type EndContactOutcome =
  * ciphertext and the masked label and replaces the keyed hash with a random
  * value, so the row can no longer be found from the person's Telegram id. The
  * consent evidence stays for its proof window (ADR-0152 section 6.4).
+ *
+ * A legal hold stops only the erasure (`held`): the purposes are still
+ * withdrawn and queued messages cancelled, and the contact stays as it is.
  */
 export async function endContact(
   tx: Bun.SQL,
@@ -388,6 +394,7 @@ export async function endContact(
   contactId: string,
   actor: string | null,
   correlationId: string | null,
+  guard: LegalHoldGuardPort,
   now: Date = new Date()
 ): Promise<EndContactOutcome> {
   const contact = await fetchContact(tx, tenantId, contactId, { lock: true });
@@ -395,6 +402,9 @@ export async function endContact(
   if (!contact) return { outcome: "not_found" };
 
   if (contact.state === "ended") return { outcome: "already_ended" };
+
+  // Asked before the first write, in the transaction that erases.
+  const held = await isContactErasureHeld(tx, tenantId, guard);
 
   const result = await withdrawAllPurposes(tx, tenantId, {
     accountId: contact.account_id,
@@ -405,6 +415,8 @@ export async function endContact(
     recordedBy: actor,
     correlationId
   });
+
+  if (held) return { outcome: "held", ...result };
 
   await tx`
     UPDATE awcms_telegram_engagement_contacts

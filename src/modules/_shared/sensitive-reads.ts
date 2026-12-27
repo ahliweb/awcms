@@ -125,12 +125,21 @@ export const SENSITIVE_READ_POLICIES: readonly SensitiveReadPolicy[] = [
   },
   {
     permission: "hr_payroll.runs.read",
+    kind: "sensitive_read.payroll_run",
+    resourceType: "payroll_run",
+    coalesceWindowSeconds: 300,
+    severity: "info",
+    rationale:
+      "The header of a run: state, counts and totals, no person. The total of a run with one employee is that person's pay, so it is recorded too."
+  },
+  {
+    permission: "hr_payroll.run_lines.read",
     kind: "sensitive_read.run_lines",
     resourceType: "payroll_run_line",
     coalesceWindowSeconds: 300,
     severity: "info",
     rationale:
-      "Per-employee earnings, deductions and withholding on run lines. A run header read (totals only) is part of the same permission and is audited too: the permission cannot tell the two apart, and over-recording a header is cheaper than missing a line."
+      "Per-employee earnings, deductions and withholding on run lines. Its own permission since Issue #957 (finding PS-06), so that following a run does not open everybody's pay."
   },
   {
     permission: "hr_payroll.payslips.read",
@@ -255,6 +264,8 @@ export const NOT_SENSITIVE_READS: Readonly<Record<string, string>> = {
     "dates and lock state of a pay period; no person, no amount",
   "hr_payroll.rules.read":
     "published pay-rule versions (formulas, rates, citations); the same for every employee",
+  "hr_payroll.deduction_types.read":
+    "deduction types with the legal ground the tenant wrote; no person, no amount",
   "hr_payroll.sod_policy.read":
     "tenant segregation-of-duties configuration; no person, no amount",
   "hr_payroll.payout_accounts.read":
@@ -280,10 +291,6 @@ export type PendingPayrollRead = {
 export const PENDING_PAYROLL_READS: Readonly<
   Record<string, PendingPayrollRead>
 > = {
-  "hr_payroll.runs.read": {
-    issue: "#957",
-    reason: "the run and line tables are the next pull request of this issue"
-  },
   "hr_payroll.rules.read": {
     issue: "#958",
     reason: "payroll rules come with the calculation"
@@ -360,7 +367,11 @@ export const PAYROLL_TABLE_SOURCE_EXEMPTIONS: Readonly<Record<string, string>> =
     "src/modules/hr-payroll/application/hr-payroll-compensation-store.ts":
       "the data-access layer of compensation (Issue #957). Its two reads and its two writes are guarded by PAYROLL_READ_FUNCTION_IMPORTS: the GET routes record the read, the mutation routes return the masked receipt, and a new caller is refused",
     "src/modules/hr-payroll/application/hr-payroll-period-store.ts":
-      "reads and writes the payroll calendar: dates and a status, no person and no amount (hr_payroll.periods.read is in NOT_SENSITIVE_READS)",
+      "reads and writes the payroll calendar: dates and a status, no person and no amount (hr_payroll.periods.read is in NOT_SENSITIVE_READS). It asks the run table one yes-or-no question: does any run refer to this period",
+    "src/modules/hr-payroll/application/hr-payroll-run-store.ts":
+      "the data-access layer of runs and lines (Issue #957), read only. Its three functions are guarded by PAYROLL_READ_FUNCTION_IMPORTS: only the three GET routes import them, and each records the read under its own permission",
+    "src/modules/hr-payroll/application/hr-payroll-deduction-type-store.ts":
+      "reads and writes deduction types: a code, a legal ground and a state, no person and no amount (hr_payroll.deduction_types.read is in NOT_SENSITIVE_READS)",
     "src/modules/hr-payroll/application/hr-payroll-sod-policy-store.ts":
       "reads and writes the segregation mode: one value per tenant, no person and no amount (hr_payroll.sod_policy.read is in NOT_SENSITIVE_READS)",
     "src/modules/hr-payroll/application/hr-payroll-actor.ts":
@@ -412,6 +423,11 @@ export const PAYROLL_TABLE_READ_PERMISSIONS: readonly PayrollTableReadMapping[] 
       table: /compensations?|salary|salaries|wages?/,
       module: "hr_payroll",
       permissions: ["hr_payroll.compensation.read"]
+    },
+    {
+      table: /payroll_run_lines?/,
+      module: "hr_payroll",
+      permissions: ["hr_payroll.run_lines.read"]
     },
     {
       table: /payrolls?/,
@@ -636,6 +652,21 @@ export const PAYROLL_READ_FUNCTION_IMPORTS: readonly PayrollReadFunctionImport[]
             "a mutation with its own audit event; it returns the masked receipt, without the amount and the employee"
         }
       }
+    },
+    {
+      source: "src/modules/hr-payroll/application/hr-payroll-run-store.ts",
+      functions: ["listRuns", "getRun"],
+      permission: "hr_payroll.runs.read",
+      allowedImporters: [
+        "src/pages/api/v1/hr-payroll/runs/index.ts",
+        "src/pages/api/v1/hr-payroll/runs/[id].ts"
+      ]
+    },
+    {
+      source: "src/modules/hr-payroll/application/hr-payroll-run-store.ts",
+      functions: ["listRunLines"],
+      permission: "hr_payroll.run_lines.read",
+      allowedImporters: ["src/pages/api/v1/hr-payroll/runs/[id]/lines.ts"]
     }
   ];
 

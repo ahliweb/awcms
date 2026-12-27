@@ -1287,12 +1287,42 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/hr-payroll/deduction-types/[id]/publish.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/deduction-types/[id]/retire.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/deduction-types/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/hr-payroll/periods.ts",
       "workClass": "interactive",
       "source": "factory"
     },
     {
       "path": "src/pages/api/v1/hr-payroll/periods/[id]/void.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/runs/[id].ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/runs/[id]/lines.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/runs/index.ts",
       "workClass": "interactive",
       "source": "factory"
     },

@@ -165,7 +165,11 @@ export const TABLE_OWNERSHIP_REGISTRY: Readonly<
   ],
   hr_payroll: [
     "awcms_hr_compensation",
+    "awcms_hr_payroll_deduction_types",
     "awcms_hr_payroll_periods",
+    "awcms_hr_payroll_run_events",
+    "awcms_hr_payroll_run_lines",
+    "awcms_hr_payroll_runs",
     "awcms_hr_payroll_settings"
   ],
   hr_workforce: [
