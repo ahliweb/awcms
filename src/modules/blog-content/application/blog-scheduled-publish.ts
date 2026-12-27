@@ -178,6 +178,7 @@ export async function publishDueScheduledPosts(
           excerpt: post.excerpt,
           metaDescription: post.meta_description,
           contentText: post.content_text,
+          bodyPortableText: post.body_portable_text,
           contentJson: post.content_json,
           featuredMediaId: post.featured_media_id,
           seoImageMediaId: post.seo_image_media_id

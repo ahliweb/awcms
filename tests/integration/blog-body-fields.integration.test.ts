@@ -330,6 +330,41 @@ suite("the optional fields of the blog routes", () => {
       expect(await rows(name)).toEqual(before);
     });
 
+    test.each([7, null, true, [[MEDIA_ID]], { id: MEDIA_ID }])(
+      "are refused in both formats when the thumbnail of a video is %j",
+      async (thumbnailMediaObjectId) => {
+        const { id } = (await create(name)).body.data;
+        const before = await rows(name);
+        const video = {
+          provider: "youtube",
+          videoId: "dQw4w9WgXcQ",
+          thumbnailMediaObjectId
+        };
+
+        for (const [field, body] of [
+          [
+            "contentJson.blocks[0]",
+            { contentJson: { blocks: [{ type: "video_news", ...video }] } }
+          ],
+          [
+            "bodyPortableText[0]",
+            { bodyPortableText: [{ _type: "videoNews", _key: "v", ...video }] }
+          ]
+        ] as const) {
+          for (const response of [
+            await create(name, body),
+            await change(name, id, body)
+          ]) {
+            expect(response.status).toBe(400);
+            expect(JSON.stringify(response.body)).toContain(
+              `"field":"${field}.thumbnailMediaObjectId","message":"thumbnailMediaObjectId must be a string."`
+            );
+          }
+        }
+        expect(await rows(name)).toEqual(before);
+      }
+    );
+
     test.each<[object]>([
       [{}],
       [{ blocks: [] }],

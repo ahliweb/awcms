@@ -8,11 +8,17 @@
  * answers "how do I safely turn already-write-time-validated content into
  * HTML." Neither depends on the other.
  *
- * `collectGalleryImageReferences` only ever looked at `mediaType: "image"`
- * gallery items — `"video"` gallery items were, and remain, untouched by
- * it (that was never this file's job; a video news block is a distinct
- * block TYPE, not a gallery item). Issue #639 adds a second, independent
- * extraction function below (`collectVideoNewsThumbnailReferences`) for
+ * `collectBodyMediaReferences` at the end of this file reads both stored
+ * formats of a body with these two extractions. The save gates and the
+ * checklist before publishing all start there, so that one rule covers the
+ * canonical body and the blocks of `contentJson`.
+ *
+ * `collectGalleryImageReferences` takes every gallery item that is not a
+ * `"video"` for an image, because that is what a site that reads
+ * `contentJson.blocks` shows it as. `"video"` gallery items were, and remain,
+ * untouched by it: the media library holds images only, and a video news block
+ * is a distinct block TYPE, not a gallery item. Issue #639 adds a second,
+ * independent extraction function below (`collectVideoNewsThumbnailReferences`) for
  * the new `video_news` block type's OPTIONAL `thumbnailMediaObjectId`
  * field — additive, does not modify `collectGalleryImageReferences` at
  * all.
@@ -24,8 +30,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isRecordArray(value: unknown): value is Record<string, unknown>[] {
-  return Array.isArray(value) && value.every(isRecord);
+/**
+ * The entries that are objects, each with its place in the list. The renderers
+ * skip an entry that is not an object and show the others, so this does too.
+ */
+function recordEntries(
+  value: unknown
+): [index: number, record: Record<string, unknown>][] {
+  return Array.isArray(value)
+    ? [...value.entries()].filter(
+        (entry): entry is [number, Record<string, unknown>] =>
+          isRecord(entry[1])
+      )
+    : [];
 }
 
 export type GalleryImageReferenceViolation = {
@@ -50,7 +67,7 @@ export type GalleryImageReferences = {
 };
 
 /**
- * Scans every `gallery` block's `items` for `mediaType: "image"` entries.
+ * Scans every `gallery` block's `items` for entries that are not a video.
  * Deliberately tolerant of malformed/unknown shapes elsewhere in
  * `contentJson` (mirrors `content-block-rendering.ts`'s own "skip, don't
  * throw" convention) — this function's job is only to enumerate what a
@@ -63,19 +80,14 @@ export function collectGalleryImageReferences(
   const mediaObjectIds = new Set<string>();
   const violations: GalleryImageReferenceViolation[] = [];
 
-  const blocks = contentJson.blocks;
-  if (!isRecordArray(blocks)) {
-    return { mediaObjectIds: [], violations: [] };
-  }
-
-  for (const block of blocks) {
-    if (block.type !== "gallery" || !isRecordArray(block.items)) {
+  for (const [, block] of recordEntries(contentJson.blocks)) {
+    if (block.type !== "gallery") {
       continue;
     }
 
-    block.items.forEach((item, itemIndex) => {
-      if (item.mediaType !== "image") {
-        return;
+    for (const [itemIndex, item] of recordEntries(block.items)) {
+      if (item.mediaType === "video") {
+        continue;
       }
 
       if (typeof item.url === "string" && item.url.trim().length > 0) {
@@ -84,7 +96,7 @@ export function collectGalleryImageReferences(
           reason: "raw_url_not_allowed",
           rawUrl: item.url
         });
-        return;
+        continue;
       }
 
       if (
@@ -95,11 +107,11 @@ export function collectGalleryImageReferences(
           itemIndex,
           reason: "media_object_id_missing_or_malformed"
         });
-        return;
+        continue;
       }
 
       mediaObjectIds.add(item.mediaObjectId);
-    });
+    }
   }
 
   return { mediaObjectIds: [...mediaObjectIds], violations };
@@ -135,18 +147,13 @@ export function collectVideoNewsThumbnailReferences(
   const mediaObjectIds = new Set<string>();
   const violations: VideoNewsThumbnailReferenceViolation[] = [];
 
-  const blocks = contentJson.blocks;
-  if (!isRecordArray(blocks)) {
-    return { mediaObjectIds: [], violations: [] };
-  }
-
-  blocks.forEach((block, blockIndex) => {
+  for (const [blockIndex, block] of recordEntries(contentJson.blocks)) {
     if (
       block.type !== "video_news" ||
       block.thumbnailMediaObjectId === undefined ||
       block.thumbnailMediaObjectId === null
     ) {
-      return;
+      continue;
     }
 
     if (
@@ -154,11 +161,91 @@ export function collectVideoNewsThumbnailReferences(
       !UUID_PATTERN.test(block.thumbnailMediaObjectId)
     ) {
       violations.push({ blockIndex, reason: "media_object_id_malformed" });
-      return;
+      continue;
     }
 
     mediaObjectIds.add(block.thumbnailMediaObjectId);
-  });
+  }
 
   return { mediaObjectIds: [...mediaObjectIds], violations };
+}
+
+/**
+ * Projects a Portable Text document into the `{ blocks: [...] }` shape the two
+ * collectors above read.
+ *
+ * Deliberately a shape adapter rather than a second extractor: "which gallery
+ * item references a media object" is a rule with a write-time half and a
+ * render-time half. Re-implementing the UUID check, the image-only filter and
+ * the missing-vs-malformed distinction here would give the two halves two
+ * chances to drift.
+ *
+ * Only the two media-bearing node types keep their content; every other node
+ * leaves an empty block, so that the place of a block stays the place of its
+ * node. `portableTextToContentBlocks` cannot be reused for this because it
+ * assumes a well-formed document and this input comes straight from jsonb.
+ */
+export function portableTextMediaProjection(
+  document: unknown
+): Record<string, unknown> {
+  if (!Array.isArray(document)) {
+    return {};
+  }
+
+  return {
+    blocks: document.map((node: unknown) => {
+      if (isRecord(node) && node._type === "gallery") {
+        return { type: "gallery", items: node.items };
+      }
+
+      if (isRecord(node) && node._type === "videoNews") {
+        return {
+          type: "video_news",
+          thumbnailMediaObjectId: node.thumbnailMediaObjectId
+        };
+      }
+
+      return {};
+    })
+  };
+}
+
+/** Both formats of a body, as a request or a stored row holds them. */
+export type BodyFormats = {
+  /** The canonical body (ADR-0100). `undefined` when a request leaves it out. */
+  bodyPortableText: unknown;
+  /** The envelope, whose `blocks` other sites read. `undefined` when a request leaves it out. */
+  contentJson: Record<string, unknown> | undefined;
+};
+
+export type BodyMediaReferences = {
+  /** The field that holds these references, to name it in an answer. */
+  field: keyof BodyFormats;
+  images: GalleryImageReferences;
+  thumbnails: VideoNewsThumbnailReferences;
+};
+
+/**
+ * The media references of a body, for each of its formats: the canonical body
+ * first, because readers here see that one, then the blocks of `contentJson`.
+ */
+export function collectBodyMediaReferences(
+  body: BodyFormats
+): BodyMediaReferences[] {
+  const collect = (
+    field: keyof BodyFormats,
+    blocks: Record<string, unknown>
+  ) => ({
+    field,
+    images: collectGalleryImageReferences(blocks),
+    thumbnails: collectVideoNewsThumbnailReferences(blocks)
+  });
+
+  return [
+    collect(
+      "bodyPortableText",
+      portableTextMediaProjection(body.bodyPortableText)
+    ),
+    collect("contentJson", body.contentJson ?? {})
+  ];
 }
