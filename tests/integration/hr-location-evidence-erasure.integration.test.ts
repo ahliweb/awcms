@@ -705,7 +705,7 @@ suite("a granted erasure request deletes location verdicts (#2402)", () => {
       `GRANT ${role} TO awcms_worker`,
       `GRANT EXECUTE ON FUNCTION ${fn} TO awcms_worker`,
       `GRANT EXECUTE ON FUNCTION ${old} TO awcms_app`,
-      `ALTER FUNCTION ${fn} OWNER TO postgres`,
+      `ALTER FUNCTION ${fn} OWNER TO CURRENT_USER`,
       `CREATE OR REPLACE FUNCTION awcms_hr_erase_subject_location_evidence(
          p_tenant_id uuid, p_tenant_user_id uuid) RETURNS integer
          LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
