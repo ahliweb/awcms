@@ -7,6 +7,7 @@ import {
 } from "../../../../../modules/website-engagement/application/source-directory";
 import {
   auditWebsiteEngagement,
+  noticeBasisRefused,
   personOnlyRefusal,
   readIdempotencyKey,
   readValidatedBody,
@@ -105,6 +106,10 @@ export const POST = defineTenantRoute<Prepared>({
           );
         }
 
+        if (result.outcome === "notice_basis_refused") {
+          return noticeBasisRefused(result);
+        }
+
         await auditWebsiteEngagement(context, {
           action: "website_engagement.source.create",
           resourceType: "website_engagement_source",
@@ -115,7 +120,9 @@ export const POST = defineTenantRoute<Prepared>({
             code: result.source.code,
             domainCount: result.source.domains.length,
             challengeMode: result.source.challengeMode,
-            consentMode: result.source.consentMode
+            consentMode: result.source.consentMode,
+            noticeLawfulBasis: result.source.noticeLawfulBasis,
+            noticeLawfulBasisReference: result.source.noticeLawfulBasisReference
           }
         });
 

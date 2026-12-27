@@ -11367,6 +11367,33 @@ msgstr "Meminta persetujuan"
 msgid "Shows a notice only"
 msgstr "Hanya menampilkan pemberitahuan"
 
+msgid "Request before a contract"
+msgstr "Permintaan sebelum perjanjian"
+
+msgid "Public task"
+msgstr "Tugas publik"
+
+msgid "Legal basis"
+msgstr "Dasar hukum"
+
+msgid "Choose a legal basis"
+msgstr "Pilih dasar hukum"
+
+msgid "Reference to your analysis"
+msgstr "Rujukan ke analisis Anda"
+
+msgid "Choose a legal basis for the notice. Nothing was saved."
+msgstr "Pilih dasar hukum untuk pemberitahuan. Tidak ada yang disimpan."
+
+msgid "Enter the reference to your analysis of the legitimate interest. Nothing was saved."
+msgstr "Isi rujukan ke analisis kepentingan sah Anda. Tidak ada yang disimpan."
+
+msgid "The basis on which you process what visitors send. It is stored with every submission. A request before a contract fits only when an agreement is in view, such as a question about a price or an order; a general question needs another basis."
+msgstr "Dasar Anda memproses apa yang dikirim pengunjung. Dasar ini disimpan bersama setiap kiriman. Permintaan sebelum perjanjian hanya cocok bila ada perjanjian yang dituju, misalnya pertanyaan tentang harga atau pesanan; pertanyaan umum butuh dasar lain."
+
+msgid "The number or title of the document in which you weighed your interest against the visitor's. Do not enter personal data."
+msgstr "Nomor atau judul dokumen tempat Anda menimbang kepentingan Anda terhadap kepentingan pengunjung. Jangan memasukkan data pribadi."
+
 msgid "Turnstile challenge"
 msgstr "Tantangan Turnstile"
 

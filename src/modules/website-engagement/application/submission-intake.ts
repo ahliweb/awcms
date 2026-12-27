@@ -75,6 +75,7 @@ import {
   type ChallengeMode,
   type ChallengeOutcome,
   type ConsentMode,
+  type NoticeLawfulBasis,
   type SubmissionKind
 } from "../domain/website-engagement-constants";
 
@@ -90,6 +91,8 @@ export type VerifiedSource = {
   acceptedKinds: SubmissionKind[];
   consentCopyVersion: string;
   consentMode: ConsentMode;
+  noticeLawfulBasis: NoticeLawfulBasis | null;
+  noticeLawfulBasisReference: string | null;
   challengeMode: ChallengeMode;
   origin: SubmissionOrigin;
 };
@@ -102,6 +105,8 @@ type SourceRow = {
   accepted_kinds: SubmissionKind[];
   consent_copy_version: string;
   consent_mode: ConsentMode;
+  notice_lawful_basis: NoticeLawfulBasis | null;
+  notice_lawful_basis_reference: string | null;
   challenge_mode: ChallengeMode;
 };
 
@@ -131,7 +136,8 @@ export async function verifyIntake(
     );
     const sourceRows = (await tx`
       SELECT id, code, status, token_hash, accepted_kinds,
-             consent_copy_version, consent_mode, challenge_mode
+             consent_copy_version, consent_mode, notice_lawful_basis,
+             notice_lawful_basis_reference, challenge_mode
       FROM awcms_engagement_sources
       WHERE tenant_id = ${token.tenantId}
         AND id = ${token.sourceId}
@@ -204,6 +210,8 @@ export async function verifyIntake(
       acceptedKinds: source.accepted_kinds,
       consentCopyVersion: source.consent_copy_version,
       consentMode: source.consent_mode,
+      noticeLawfulBasis: source.notice_lawful_basis,
+      noticeLawfulBasisReference: source.notice_lawful_basis_reference,
       challengeMode: source.challenge_mode,
       origin
     };
@@ -425,7 +433,8 @@ export async function recordSubmission(
         (id, tenant_id, source_id, event_id, kind, interaction_type, topic, locale,
          privacy_class, occurred_at, received_at,
          contact_encrypted, email_hash, phone_hash, email_masked, phone_masked,
-         consent_mode, consent_purposes, consent_copy_version, consent_page_path,
+         consent_mode, notice_lawful_basis, notice_lawful_basis_reference,
+         consent_purposes, consent_copy_version, consent_page_path,
          consent_at,
          landing_path, referrer_host, utm_source, utm_medium, utm_campaign,
          utm_term, utm_content,
@@ -435,7 +444,9 @@ export async function recordSubmission(
          ${request.kind}, ${request.interactionType}, ${request.topic}, ${request.locale},
          ${isInteraction ? "anonymous" : "personal"}, ${occurredAt}, ${now},
          ${encrypted}, ${emailHash}, ${phoneHash}, ${emailMasked}, ${phoneMasked},
-         ${consentMode}, ${tx.array(purposes, "text")},
+         ${consentMode}, ${isInteraction ? null : source.noticeLawfulBasis},
+         ${isInteraction ? null : source.noticeLawfulBasisReference},
+         ${tx.array(purposes, "text")},
          ${isInteraction ? null : request.consent.copyVersion},
          ${isInteraction ? null : request.consent.pagePath}, ${consentAt},
          ${a.landingPath}, ${a.referrerHost}, ${a.utmSource}, ${a.utmMedium},

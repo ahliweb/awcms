@@ -5,12 +5,15 @@
 import {
   CHALLENGE_MODES,
   CONSENT_MODES,
+  MAX_NOTICE_BASIS_REFERENCE_LENGTH,
   MAX_SOURCE_DOMAINS,
+  NOTICE_LAWFUL_BASES,
   SOURCE_STATUSES,
   SUBMISSION_KINDS,
   WITHDRAWAL_REASONS,
   type ChallengeMode,
   type ConsentMode,
+  type NoticeLawfulBasis,
   type SourceStatus,
   type SubmissionKind,
   type SubmissionStatus,
@@ -40,6 +43,8 @@ export type CreateSourceInput = {
   consentCopyVersion: string;
   /** Left out: `consent`, as before Issue #2379. */
   consentMode?: ConsentMode;
+  noticeLawfulBasis?: NoticeLawfulBasis;
+  noticeLawfulBasisReference?: string;
   challengeMode: ChallengeMode;
   acceptedKinds: SubmissionKind[];
   domainIds: string[];
@@ -49,6 +54,8 @@ export type UpdateSourceInput = {
   name?: string;
   consentCopyVersion?: string;
   consentMode?: ConsentMode;
+  noticeLawfulBasis?: NoticeLawfulBasis;
+  noticeLawfulBasisReference?: string;
   challengeMode?: ChallengeMode;
   acceptedKinds?: SubmissionKind[];
   status?: Exclude<SourceStatus, "revoked">;
@@ -60,6 +67,8 @@ const CREATE_KEYS = new Set([
   "name",
   "consentCopyVersion",
   "consentMode",
+  "noticeLawfulBasis",
+  "noticeLawfulBasisReference",
   "challengeMode",
   "acceptedKinds",
   "domainIds"
@@ -68,6 +77,8 @@ const UPDATE_KEYS = new Set([
   "name",
   "consentCopyVersion",
   "consentMode",
+  "noticeLawfulBasis",
+  "noticeLawfulBasisReference",
   "challengeMode",
   "acceptedKinds",
   "status",
@@ -208,6 +219,145 @@ function readConsentMode(
   return raw as ConsentMode;
 }
 
+function readNoticeLawfulBasis(
+  raw: unknown,
+  errors: FieldError[]
+): NoticeLawfulBasis | undefined {
+  if (raw === undefined) return undefined;
+
+  if (
+    typeof raw !== "string" ||
+    !(NOTICE_LAWFUL_BASES as readonly string[]).includes(raw)
+  ) {
+    errors.push({
+      field: "noticeLawfulBasis",
+      message: "noticeLawfulBasis is not recognised."
+    });
+    return undefined;
+  }
+
+  return raw as NoticeLawfulBasis;
+}
+
+/** One line of visible text: no control, format or line-separator character. */
+const INVISIBLE_CHARACTER = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u;
+
+function readNoticeBasisReference(
+  raw: unknown,
+  errors: FieldError[]
+): string | undefined {
+  if (raw === undefined) return undefined;
+
+  const text = typeof raw === "string" ? raw.normalize("NFC").trim() : "";
+
+  if (
+    text.length === 0 ||
+    text.length > MAX_NOTICE_BASIS_REFERENCE_LENGTH ||
+    INVISIBLE_CHARACTER.test(text)
+  ) {
+    errors.push({
+      field: "noticeLawfulBasisReference",
+      message: `noticeLawfulBasisReference must be one line of 1 to ${MAX_NOTICE_BASIS_REFERENCE_LENGTH} characters.`
+    });
+    return undefined;
+  }
+
+  return text;
+}
+
+export type NoticeBasis = {
+  noticeLawfulBasis: NoticeLawfulBasis | null;
+  noticeLawfulBasisReference: string | null;
+};
+
+export type NoticeBasisRefusal = {
+  code:
+    | "NOTICE_LAWFUL_BASIS_REQUIRED"
+    | "NOTICE_LAWFUL_BASIS_REFERENCE_REQUIRED"
+    | "NOTICE_LAWFUL_BASIS_NOT_APPLICABLE";
+  field: "noticeLawfulBasis" | "noticeLawfulBasisReference";
+};
+
+/**
+ * The basis a source has after a create or a change (Issue #2379). `mode` is
+ * the mode it will have. A notice must state its basis; a source that asks for
+ * consent has none. A reference belongs to one basis, so it is not carried over
+ * when the basis changes.
+ */
+export function checkNoticeBasis(
+  mode: ConsentMode,
+  current: NoticeBasis,
+  patch: {
+    noticeLawfulBasis?: NoticeLawfulBasis;
+    noticeLawfulBasisReference?: string;
+  }
+): { ok: true; value: NoticeBasis } | ({ ok: false } & NoticeBasisRefusal) {
+  if (mode !== "notice") {
+    if (patch.noticeLawfulBasis !== undefined) {
+      return {
+        ok: false,
+        code: "NOTICE_LAWFUL_BASIS_NOT_APPLICABLE",
+        field: "noticeLawfulBasis"
+      };
+    }
+
+    if (patch.noticeLawfulBasisReference !== undefined) {
+      return {
+        ok: false,
+        code: "NOTICE_LAWFUL_BASIS_NOT_APPLICABLE",
+        field: "noticeLawfulBasisReference"
+      };
+    }
+
+    return {
+      ok: true,
+      value: { noticeLawfulBasis: null, noticeLawfulBasisReference: null }
+    };
+  }
+
+  const basis = patch.noticeLawfulBasis ?? current.noticeLawfulBasis;
+
+  if (basis === null) {
+    return {
+      ok: false,
+      code: "NOTICE_LAWFUL_BASIS_REQUIRED",
+      field: "noticeLawfulBasis"
+    };
+  }
+
+  if (basis !== "legitimate_interest") {
+    return patch.noticeLawfulBasisReference === undefined
+      ? {
+          ok: true,
+          value: { noticeLawfulBasis: basis, noticeLawfulBasisReference: null }
+        }
+      : {
+          ok: false,
+          code: "NOTICE_LAWFUL_BASIS_NOT_APPLICABLE",
+          field: "noticeLawfulBasisReference"
+        };
+  }
+
+  // Only a stored legitimate interest has a reference, so this never takes one
+  // from another basis.
+  const reference =
+    patch.noticeLawfulBasisReference ?? current.noticeLawfulBasisReference;
+
+  return reference === null
+    ? {
+        ok: false,
+        code: "NOTICE_LAWFUL_BASIS_REFERENCE_REQUIRED",
+        field: "noticeLawfulBasisReference"
+      }
+    : {
+        ok: true,
+        value: {
+          noticeLawfulBasis: basis,
+          noticeLawfulBasisReference: reference
+        }
+      };
+}
+
 export function validateCreateSource(
   raw: unknown
 ): Validated<CreateSourceInput> {
@@ -235,6 +385,14 @@ export function validateCreateSource(
     true
   );
   const consentMode = readConsentMode(raw.consentMode, errors);
+  const noticeLawfulBasis = readNoticeLawfulBasis(
+    raw.noticeLawfulBasis,
+    errors
+  );
+  const noticeLawfulBasisReference = readNoticeBasisReference(
+    raw.noticeLawfulBasisReference,
+    errors
+  );
   const challengeMode = readChallengeMode(raw.challengeMode, errors);
   const acceptedKinds = readKinds(raw.acceptedKinds, errors);
   const domainIds = readDomainIds(raw.domainIds, errors);
@@ -248,6 +406,10 @@ export function validateCreateSource(
       name: name as string,
       consentCopyVersion: consentCopyVersion as string,
       consentMode: consentMode ?? "consent",
+      ...(noticeLawfulBasis !== undefined ? { noticeLawfulBasis } : {}),
+      ...(noticeLawfulBasisReference !== undefined
+        ? { noticeLawfulBasisReference }
+        : {}),
       challengeMode: challengeMode ?? "turnstile",
       acceptedKinds: acceptedKinds ?? [...SUBMISSION_KINDS],
       domainIds: domainIds ?? []
@@ -281,8 +443,22 @@ export function validateUpdateSource(
   }
 
   const consentMode = readConsentMode(raw.consentMode, errors);
+  const noticeLawfulBasis = readNoticeLawfulBasis(
+    raw.noticeLawfulBasis,
+    errors
+  );
+  const noticeLawfulBasisReference = readNoticeBasisReference(
+    raw.noticeLawfulBasisReference,
+    errors
+  );
   const challengeMode = readChallengeMode(raw.challengeMode, errors);
   if (consentMode !== undefined) value.consentMode = consentMode;
+  if (noticeLawfulBasis !== undefined) {
+    value.noticeLawfulBasis = noticeLawfulBasis;
+  }
+  if (noticeLawfulBasisReference !== undefined) {
+    value.noticeLawfulBasisReference = noticeLawfulBasisReference;
+  }
   if (challengeMode !== undefined) value.challengeMode = challengeMode;
 
   const acceptedKinds = readKinds(raw.acceptedKinds, errors);

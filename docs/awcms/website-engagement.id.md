@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](website-engagement.md)
 
-<!-- i18n-source-hash: sha256:1a00c51c8ee3c6d230eb3d8a26b0df460e17c5a13fdc3bc0c0d7a688deafbfea -->
+<!-- i18n-source-hash: sha256:b1cc7bffc69af214ff52408a5c177558b0b9b21a71458bcc43acd459190a9535 -->
 
 # Website engagement — intake lead dan kontak (Issue #1153, ADR-0155)
 
@@ -85,7 +85,11 @@ Token yang tak bisa di-parse, tenant atau source tak dikenal, secret salah, sour
 - **Perbarui konsumen lebih dulu.** Event contact atau lead dari source `notice` bisa membawa `purposes: []` dan `consentAt: null`. Konsumen `submission.received` yang dibuat sebelum `consent.mode` harus diperbarui sebelum tenant-nya mengubah sebuah source ke `notice`.
 - Kiriman menyimpan salinan modenya sendiri. Perubahan source diaudit pada tingkat warning dan tidak menyentuh catatan lama.
 - Aturan intake lead di `crm_leads` yang dasar hukumnya `consent` tidak membuat lead dari kiriman `notice`. Peringatannya dicatat di log dan di log audit. Beri aturan itu dasar yang berlaku sebelum mengubah source yang memasoknya: membetulkan aturannya kemudian tidak mengembalikan kiriman itu sebagai lead.
-- Mode tidak menyatakan dasar hukum. Itu keputusan pengendali.
+- **Source `notice` wajib menyatakan dasar hukumnya** di `noticeLawfulBasis`. Tidak ada nilai bawaan: tanpa dasar, perubahannya ditolak (`422 NOTICE_LAWFUL_BASIS_REQUIRED`).
+  - `pre_contract_request`: pengunjung bertanya tentang sesuatu yang bisa Anda sepakati, misalnya harga atau pesanan. Pasal 42 PP 33/2026, yang berlaku mulai 16 Januari 2027, mencakup permintaan hanya bila ada perjanjian yang dituju, jadi pertanyaan umum butuh dasar lain.
+  - `legitimate_interest`: juga butuh `noticeLawfulBasisReference`, nomor atau judul analisis Anda sendiri (paling panjang 200 karakter, tanpa data pribadi).
+  - `public_task`: untuk badan publik yang menjawab sebagai bagian dari tugasnya.
+- Setiap kiriman menyimpan dasar dan rujukan pada saatnya. Perubahan salah satunya diaudit dengan nilai lama dan baru. Ubah juga pemberitahuan di situs webnya, supaya keduanya menyebut dasar yang sama.
 
 ## Sambungan keluar: event CRM
 

@@ -37,6 +37,7 @@ import { getTranslatorFor } from "../../../lib/i18n";
 import {
   challengeOutcomeLabel,
   consentModeLabel,
+  noticeLawfulBasisLabel,
   consentPurposeLabel,
   interactionTypeLabel,
   originViaLabel,
@@ -290,6 +291,23 @@ const text = (value: string | null) => (value === null ? dash : value);
               ? dash
               : consentModeLabel(t, submission.consent.mode)}
           </dd>
+          {submission.consent.noticeLawfulBasis && (
+            <>
+              <dt>{t("Legal basis")}</dt>
+              <dd data-notice-basis={submission.consent.noticeLawfulBasis}>
+                {noticeLawfulBasisLabel(
+                  t,
+                  submission.consent.noticeLawfulBasis
+                )}
+              </dd>
+            </>
+          )}
+          {submission.consent.noticeLawfulBasisReference && (
+            <>
+              <dt>{t("Reference to your analysis")}</dt>
+              <dd>{submission.consent.noticeLawfulBasisReference}</dd>
+            </>
+          )}
           <dt>{t("Purposes")}</dt>
           <dd>
             {submission.consent.purposes.length === 0

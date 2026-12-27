@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0155-website-engagement-is-an-intake-only-system-module-with-token-and-origin-provenance.md)
 
-<!-- i18n-source-hash: sha256:df0b34f6354a26f3b5f6bc24a3ef54b40c3623336d6aca374a0a501b97e0af9b -->
+<!-- i18n-source-hash: sha256:50bc69bb10577b8264b0cf9f62fb792456863ea2ef87fc4b247c1745a276539d -->
 
 # ADR-0155 — Penangkapan lead dan kontak situs web adalah modul sistem khusus intake, `website_engagement`, dengan provenance token sumber dan Origin
 
@@ -162,7 +162,7 @@ Hold ditegakkan di kode, dengan kunci retensi tenant (Issue #1938), bukan oleh b
 
 Bagian 5 menjadikan `respond_to_inquiry` kotak yang wajib ada di setiap contact dan lead. Situs web yang hanya menjawab pertanyaan, dan memberi tahu pengunjungnya tanpa kotak, tetap harus mengirimnya. Catatannya lalu menyebut persetujuan yang tidak pernah diminta.
 
-1. **Sumber punya `consentMode`: `consent` atau `notice`.** `consent` adalah bawaan dan nilai setiap sumber yang sudah ada; aturannya tidak berubah. `notice` menyatakan apa yang ditampilkan situs web. Nilai itu tidak menyatakan dasar hukum pengendali: itu tetap keputusan pengendali.
+1. **Sumber punya `consentMode`: `consent` atau `notice`.** `consent` adalah bawaan dan nilai setiap sumber yang sudah ada; aturannya tidak berubah. `notice` menyatakan apa yang ditampilkan situs web.
 2. **Kiriman `notice` butuh versi pemberitahuan dan tidak butuh tujuan.** Versi yang tidak ada atau usang ditolak seperti sebelumnya (`409 CONSENT_COPY_MISMATCH`).
 3. **`respond_to_inquiry` tidak pernah disimpan untuk kiriman `notice`.** Formulir yang masih mengirimnya diterima, dan tujuan itu tidak masuk ke catatan maupun event. Database juga menolak baris seperti itu.
 4. **`marketing_follow_up` butuh kotaknya sendiri di kedua mode.** `consent_at` diisi hanya bila ada kotak yang dicentang.
@@ -171,6 +171,9 @@ Bagian 5 menjadikan `respond_to_inquiry` kotak yang wajib ada di setiap contact 
 7. **Lead tidak pernah menyebut pemberitahuan sebagai persetujuan.** `crm_leads` mencatat lead dengan dasar hukum dari aturan intake tenant. Bila dasar itu `consent` dan kirimannya hanya melihat pemberitahuan, penulisnya menjawab `notice_is_not_consent`, tidak membuat lead, mencatat peringatan di log, dan menulis satu baris audit (`crm_leads.website_intake.notice_is_not_consent`: id dan jenisnya, tanpa nilai dari pengunjung). Aturan dengan dasar lain tetap membuat lead. Lewatan itu final: membetulkan aturannya kemudian tidak mengembalikan kiriman itu sebagai lead. Kirimannya tetap ada di daftar kiriman.
 8. **Perubahan mode butuh `consentCopyVersion` baru**, di kedua arah (`422 CONSENT_COPY_VERSION_UNCHANGED`). Halaman yang sudah terbuka sebelum perubahan masih mengirim versi lama dan mendapat 409 dari butir 2. Tanpa aturan ini, formulir yang menampilkan pemberitahuan dan masih mengirim `respond_to_inquiry` akan tersimpan sebagai persetujuan setelah sumbernya kembali ke `consent`. Versi sumber yang terdahulu tidak disimpan, jadi server tidak bisa melihat label yang dipakai untuk kedua kali. Jangan memakai ulang label.
 9. **Perubahan mode diaudit** pada tingkat warning dengan nilai lama dan baru.
+10. **Sumber `notice` menyatakan dasar hukumnya** (keputusan pemilik, 27 Desember 2026). `noticeLawfulBasis` bernilai `pre_contract_request`, `legitimate_interest`, atau `public_task`. Pengendali yang memilihnya, dan tidak ada nilai bawaan: pembuatan atau perubahan ke `notice` tanpa dasar ditolak (`422 NOTICE_LAWFUL_BASIS_REQUIRED`), juga oleh database. Kepentingan sah juga butuh `noticeLawfulBasisReference`, satu baris yang menyebut analisis pengendali sendiri. Sumber yang meminta persetujuan tidak punya kedua field itu. Perubahan dasar di kemudian hari tidak butuh versi teks baru, tetapi pemberitahuan di situs web harus menyebut dasar yang sama.
+11. **`pre_contract_request` itu sempit.** Pasal 42 PP 33/2026, yang berlaku mulai 16 Januari 2027, mencakup permintaan seseorang hanya bila ada perjanjian yang dituju, misalnya pertanyaan tentang harga atau pesanan. Pertanyaan umum butuh dasar lain.
+12. **Setiap kiriman menyimpan dasar dan rujukan pada saatnya.** Penjaga bukti membuat keduanya tidak dapat diubah. Keduanya ada di API admin, di layar detail, dan di baris audit sumbernya, dan tidak ada di `submission.received`. Dasar sebuah lead tetap berasal dari aturan intake tenant (butir 7); tidak ada yang membandingkan keduanya.
 
 Ditolak: tujuan ketiga seperti `informed`. Tujuan adalah apa yang dicentang pengunjung, dan pembaca yang hanya memeriksa adanya tujuan akan menganggapnya persetujuan.
 

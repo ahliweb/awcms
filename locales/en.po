@@ -11414,6 +11414,33 @@ msgstr ""
 msgid "Shows a notice only"
 msgstr ""
 
+msgid "Request before a contract"
+msgstr ""
+
+msgid "Public task"
+msgstr ""
+
+msgid "Legal basis"
+msgstr ""
+
+msgid "Choose a legal basis"
+msgstr ""
+
+msgid "Reference to your analysis"
+msgstr ""
+
+msgid "Choose a legal basis for the notice. Nothing was saved."
+msgstr ""
+
+msgid "Enter the reference to your analysis of the legitimate interest. Nothing was saved."
+msgstr ""
+
+msgid "The basis on which you process what visitors send. It is stored with every submission. A request before a contract fits only when an agreement is in view, such as a question about a price or an order; a general question needs another basis."
+msgstr ""
+
+msgid "The number or title of the document in which you weighed your interest against the visitor's. Do not enter personal data."
+msgstr ""
+
 msgid "Turnstile challenge"
 msgstr ""
 

@@ -21,14 +21,17 @@ import {
   generateSourceSecret,
   sourceTokenPrefix
 } from "../domain/source-token";
-import type {
-  CreateSourceInput,
-  UpdateSourceInput
+import {
+  checkNoticeBasis,
+  type CreateSourceInput,
+  type NoticeBasisRefusal,
+  type UpdateSourceInput
 } from "../domain/source-validation";
 import {
   SOURCE_TOKEN_HASH_PURPOSE,
   type ChallengeMode,
   type ConsentMode,
+  type NoticeLawfulBasis,
   type SourceStatus,
   type SubmissionKind
 } from "../domain/website-engagement-constants";
@@ -50,6 +53,8 @@ export type SourceView = {
   acceptedKinds: SubmissionKind[];
   consentCopyVersion: string;
   consentMode: ConsentMode;
+  noticeLawfulBasis: NoticeLawfulBasis | null;
+  noticeLawfulBasisReference: string | null;
   challengeMode: ChallengeMode;
   tokenPrefix: string;
   tokenRotatedAt: string;
@@ -68,6 +73,8 @@ type SourceRow = {
   accepted_kinds: SubmissionKind[];
   consent_copy_version: string;
   consent_mode: ConsentMode;
+  notice_lawful_basis: NoticeLawfulBasis | null;
+  notice_lawful_basis_reference: string | null;
   challenge_mode: ChallengeMode;
   token_prefix: string;
   token_rotated_at: Date;
@@ -86,6 +93,8 @@ function toView(row: SourceRow, domains: SourceDomainView[]): SourceView {
     acceptedKinds: row.accepted_kinds,
     consentCopyVersion: row.consent_copy_version,
     consentMode: row.consent_mode,
+    noticeLawfulBasis: row.notice_lawful_basis,
+    noticeLawfulBasisReference: row.notice_lawful_basis_reference,
     challengeMode: row.challenge_mode,
     tokenPrefix: row.token_prefix,
     tokenRotatedAt: row.token_rotated_at.toISOString(),
@@ -129,7 +138,8 @@ export async function listSources(
 ): Promise<SourceView[]> {
   const rows = (await tx`
     SELECT id, code, name, status, contract_version, accepted_kinds,
-           consent_copy_version, consent_mode, challenge_mode, token_prefix,
+           consent_copy_version, consent_mode, notice_lawful_basis,
+           notice_lawful_basis_reference, challenge_mode, token_prefix,
            token_rotated_at, revoked_at, created_at, updated_at
     FROM awcms_engagement_sources
     WHERE tenant_id = ${tenantId} AND deleted_at IS NULL
@@ -152,7 +162,8 @@ export async function fetchSource(
 ): Promise<SourceView | null> {
   const rows = (await tx`
     SELECT id, code, name, status, contract_version, accepted_kinds,
-           consent_copy_version, consent_mode, challenge_mode, token_prefix,
+           consent_copy_version, consent_mode, notice_lawful_basis,
+           notice_lawful_basis_reference, challenge_mode, token_prefix,
            token_rotated_at, revoked_at, created_at, updated_at
     FROM awcms_engagement_sources
     WHERE tenant_id = ${tenantId} AND id = ${sourceId} AND deleted_at IS NULL
@@ -232,7 +243,8 @@ async function replaceDomains(
 export type CreateSourceResult =
   | { outcome: "created"; source: SourceView; token: string }
   | { outcome: "code_taken" }
-  | { outcome: "domain_not_found" };
+  | { outcome: "domain_not_found" }
+  | ({ outcome: "notice_basis_refused" } & NoticeBasisRefusal);
 
 export async function createSource(
   tx: Sql,
@@ -241,6 +253,20 @@ export async function createSource(
   input: CreateSourceInput,
   ring: KeyRing
 ): Promise<CreateSourceResult> {
+  const basis = checkNoticeBasis(
+    input.consentMode ?? "consent",
+    { noticeLawfulBasis: null, noticeLawfulBasisReference: null },
+    input
+  );
+
+  if (!basis.ok) {
+    return {
+      outcome: "notice_basis_refused",
+      code: basis.code,
+      field: basis.field
+    };
+  }
+
   if (!(await domainsAreLive(tx, tenantId, input.domainIds))) {
     return { outcome: "domain_not_found" };
   }
@@ -256,10 +282,11 @@ export async function createSource(
   const inserted = (await tx`
     INSERT INTO awcms_engagement_sources
       (id, tenant_id, code, name, consent_copy_version, consent_mode,
-       challenge_mode, accepted_kinds, token_hash, token_prefix, created_by, updated_by)
+       notice_lawful_basis, notice_lawful_basis_reference, challenge_mode, accepted_kinds, token_hash, token_prefix, created_by, updated_by)
     VALUES
       (${sourceId}, ${tenantId}, ${input.code}, ${input.name},
        ${input.consentCopyVersion}, ${input.consentMode ?? "consent"},
+       ${basis.value.noticeLawfulBasis}, ${basis.value.noticeLawfulBasisReference},
        ${input.challengeMode},
        ${tx.array(input.acceptedKinds, "text")}, ${tokenHash}, ${sourceTokenPrefix(secret)},
        ${actor}, ${actor})
@@ -285,7 +312,8 @@ export type UpdateSourceResult =
   | { outcome: "not_found" }
   | { outcome: "revoked" }
   | { outcome: "domain_not_found" }
-  | { outcome: "copy_version_unchanged" };
+  | { outcome: "copy_version_unchanged" }
+  | ({ outcome: "notice_basis_refused" } & NoticeBasisRefusal);
 
 /**
  * A change between `consent` and `notice` needs a new copy version (Issue
@@ -324,6 +352,20 @@ export async function updateSource(
     return { outcome: "copy_version_unchanged" };
   }
 
+  const basis = checkNoticeBasis(
+    patch.consentMode ?? current.consentMode,
+    current,
+    patch
+  );
+
+  if (!basis.ok) {
+    return {
+      outcome: "notice_basis_refused",
+      code: basis.code,
+      field: basis.field
+    };
+  }
+
   if (patch.domainIds !== undefined) {
     if (!(await domainsAreLive(tx, tenantId, patch.domainIds))) {
       return { outcome: "domain_not_found" };
@@ -337,6 +379,8 @@ export async function updateSource(
     SET name = ${patch.name ?? current.name},
         consent_copy_version = ${patch.consentCopyVersion ?? current.consentCopyVersion},
         consent_mode = ${patch.consentMode ?? current.consentMode},
+        notice_lawful_basis = ${basis.value.noticeLawfulBasis},
+        notice_lawful_basis_reference = ${basis.value.noticeLawfulBasisReference},
         challenge_mode = ${patch.challengeMode ?? current.challengeMode},
         accepted_kinds = ${tx.array(patch.acceptedKinds ?? current.acceptedKinds, "text")},
         status = ${patch.status ?? current.status},

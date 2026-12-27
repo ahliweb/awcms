@@ -9,6 +9,7 @@ import {
   asUuid,
   auditWebsiteEngagement,
   badId,
+  noticeBasisRefused,
   notFound,
   personOnlyRefusal,
   readIdempotencyKey,
@@ -55,7 +56,8 @@ const PATCH_SCOPE = "website_engagement_source_downgrade_challenge";
  * without it), and any change of the mode writes a warning audit row naming the
  * old and the new mode. No secret is involved. A change of `consentMode` (Issue
  * #2379) is audited the same way and needs no key, but it needs a new
- * `consentCopyVersion` (`422 CONSENT_COPY_VERSION_UNCHANGED`).
+ * `consentCopyVersion` (`422 CONSENT_COPY_VERSION_UNCHANGED`), and `notice` needs
+ * a stated lawful basis (`422 NOTICE_LAWFUL_BASIS_REQUIRED`).
  */
 export const PATCH = defineTenantRoute<PatchPrepared>({
   workClass: "interactive",
@@ -132,6 +134,12 @@ export const PATCH = defineTenantRoute<PatchPrepared>({
         );
       }
 
+      if (result.outcome === "notice_basis_refused") {
+        return noticeBasisRefused(result);
+      }
+
+      const { source } = result;
+
       await auditWebsiteEngagement(context, {
         action: "website_engagement.source.update",
         resourceType: "website_engagement_source",
@@ -139,8 +147,9 @@ export const PATCH = defineTenantRoute<PatchPrepared>({
         severity: "warning",
         message: "Website source changed.",
         attributes: {
-          // Which fields changed, never their values (the modes of the
-          // challenge and of the consent are fixed codes, not secrets).
+          // Which fields changed, never their values. The exceptions are the
+          // two modes, which are fixed codes, and the stated lawful basis with
+          // its reference, which the controller must be able to account for.
           fields: Object.keys(prepared.input).sort(),
           ...(prepared.input.challengeMode !== undefined && before
             ? {
@@ -153,13 +162,25 @@ export const PATCH = defineTenantRoute<PatchPrepared>({
                 consentModeFrom: before.consentMode,
                 consentModeTo: prepared.input.consentMode
               }
+            : {}),
+          ...(before &&
+          (before.noticeLawfulBasis !== source.noticeLawfulBasis ||
+            before.noticeLawfulBasisReference !==
+              source.noticeLawfulBasisReference)
+            ? {
+                noticeLawfulBasisFrom: before.noticeLawfulBasis,
+                noticeLawfulBasisTo: source.noticeLawfulBasis,
+                noticeLawfulBasisReferenceFrom:
+                  before.noticeLawfulBasisReference,
+                noticeLawfulBasisReferenceTo: source.noticeLawfulBasisReference
+              }
             : {})
         }
       });
 
       return {
         status: 200,
-        body: { ...withEffectiveChallenge(result.source) }
+        body: { ...withEffectiveChallenge(source) }
       };
     };
 

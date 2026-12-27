@@ -83,7 +83,11 @@ An unparseable token, an unknown tenant or source, a wrong secret, a paused or r
 - **Update your consumers first.** A contact or lead event of a `notice` source can carry `purposes: []` and `consentAt: null`. A consumer of `submission.received` that predates `consent.mode` must be updated before its tenant switches a source to `notice`.
 - The submission keeps its own copy of the mode. A change of the source is audited at warning and does not touch older records.
 - A lead intake rule of `crm_leads` whose legal basis is `consent` makes no lead from a `notice` submission. It writes a warning to the log and to the audit log. Give that rule the basis that applies before you switch a source that feeds it: correcting the rule later does not bring those submissions back as leads.
-- The mode does not state a legal basis. That is the controller's decision.
+- **A `notice` source must state its lawful basis** in `noticeLawfulBasis`. There is no default: without one the change is refused (`422 NOTICE_LAWFUL_BASIS_REQUIRED`).
+  - `pre_contract_request`: the visitor asks about something you may agree on, such as a price or an order. Article 42 of Government Regulation (PP) 33/2026, in force from 16 January 2027, covers a request only when an agreement is in view, so a general question needs another basis.
+  - `legitimate_interest`: also needs `noticeLawfulBasisReference`, the number or title of your own analysis (at most 200 characters, no personal data).
+  - `public_task`: for a public body that answers as part of its task.
+- Each submission keeps the basis and the reference of its time. A change of either is audited with the old and the new value. Change the notice on the website too, so that both name the same basis.
 
 ## The outward seam: the CRM event
 

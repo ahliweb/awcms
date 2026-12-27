@@ -80,11 +80,25 @@ export type ConsentPurpose = (typeof CONSENT_PURPOSES)[number];
  * How a source tells the visitor about the processing (Issue #2379). `consent`:
  * the website asks for a tick, and `respond_to_inquiry` is required. `notice`:
  * the website only shows a notice, so a submission never holds that purpose.
- * Marketing follow-up needs its own tick in both modes. This says nothing about
- * the legal basis, which the controller decides.
+ * Marketing follow-up needs its own tick in both modes.
  */
 export const CONSENT_MODES = ["consent", "notice"] as const;
 export type ConsentMode = (typeof CONSENT_MODES)[number];
+
+/**
+ * The lawful basis that the controller states for a `notice` source (Issue
+ * #2379, owner decision of 27 December 2026). There is no default, because a
+ * guess would be recorded as the controller's own statement.
+ * `legitimate_interest` also needs a short reference to the controller's
+ * analysis.
+ */
+export const NOTICE_LAWFUL_BASES = [
+  "pre_contract_request",
+  "legitimate_interest",
+  "public_task"
+] as const;
+export type NoticeLawfulBasis = (typeof NOTICE_LAWFUL_BASES)[number];
+export const MAX_NOTICE_BASIS_REFERENCE_LENGTH = 200;
 
 export const SOURCE_STATUSES = ["active", "paused", "revoked"] as const;
 export type SourceStatus = (typeof SOURCE_STATUSES)[number];

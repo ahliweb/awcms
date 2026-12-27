@@ -39,6 +39,7 @@ import { getTranslatorFor } from "../../../lib/i18n";
 import {
   challengeModeLabel,
   consentModeLabel,
+  noticeLawfulBasisLabel,
   sourceStatusLabel,
   sourceStatusTone,
   submissionKindLabel
@@ -95,6 +96,11 @@ const domains = data?.domains ?? [];
 const kinds = ["contact", "lead", "interaction"] as const;
 const modes = ["turnstile", "none"] as const;
 const consentModes = ["consent", "notice"] as const;
+const noticeBases = [
+  "pre_contract_request",
+  "legitimate_interest",
+  "public_task"
+] as const;
 ---
 
 <AdminLayout
@@ -230,6 +236,12 @@ const consentModes = ["consent", "notice"] as const;
             data-text-version-unchanged={t(
               "Enter a new text version when you change between consent and notice. Nothing was saved."
             )}
+            data-basis-required={t(
+              "Choose a legal basis for the notice. Nothing was saved."
+            )}
+            data-basis-reference-required={t(
+              "Enter the reference to your analysis of the legitimate interest. Nothing was saved."
+            )}
             data-code-taken={t("That source code is already in use.")}
             data-domain-missing={t(
               "One of the chosen hosts is no longer a domain of this tenant. Reload the page."
@@ -303,6 +315,60 @@ const consentModes = ["consent", "notice"] as const;
               >
                 {t(
                   "Choose the notice when the website only tells visitors how their data is used and has no required box. Its submissions then record no consent to be answered, and a lead rule whose legal basis is consent makes no lead from them. Marketing follow-up needs its own box in both cases."
+                )}
+              </p>
+            </div>
+            <div
+              class="admin-field"
+              id="website-engagement-source-basis-field"
+              hidden
+            >
+              <label for="website-engagement-source-basis">
+                {t("Legal basis")}
+              </label>
+              <select
+                id="website-engagement-source-basis"
+                name="noticeLawfulBasis"
+                aria-describedby="website-engagement-source-basis-hint"
+              >
+                <option value="">{t("Choose a legal basis")}</option>
+                {noticeBases.map((basis) => (
+                  <option value={basis}>
+                    {noticeLawfulBasisLabel(t, basis)}
+                  </option>
+                ))}
+              </select>
+              <p
+                class="admin-field-hint"
+                id="website-engagement-source-basis-hint"
+              >
+                {t(
+                  "The basis on which you process what visitors send. It is stored with every submission. A request before a contract fits only when an agreement is in view, such as a question about a price or an order; a general question needs another basis."
+                )}
+              </p>
+            </div>
+            <div
+              class="admin-field"
+              id="website-engagement-source-basis-reference-field"
+              hidden
+            >
+              <label for="website-engagement-source-basis-reference">
+                {t("Reference to your analysis")}
+              </label>
+              <input
+                id="website-engagement-source-basis-reference"
+                name="noticeLawfulBasisReference"
+                type="text"
+                maxlength="200"
+                autocomplete="off"
+                aria-describedby="website-engagement-source-basis-reference-hint"
+              />
+              <p
+                class="admin-field-hint"
+                id="website-engagement-source-basis-reference-hint"
+              >
+                {t(
+                  "The number or title of the document in which you weighed your interest against the visitor's. Do not enter personal data."
                 )}
               </p>
             </div>
@@ -494,6 +560,18 @@ const consentModes = ["consent", "notice"] as const;
                       {" "}
                       {consentModeLabel(t, source.consentMode)}
                     </span>
+                    {source.noticeLawfulBasis && (
+                      <span
+                        class="cell-muted"
+                        data-notice-basis={source.noticeLawfulBasis}
+                      >
+                        {" "}
+                        {t("Legal basis")}:{" "}
+                        {noticeLawfulBasisLabel(t, source.noticeLawfulBasis)}
+                        {source.noticeLawfulBasisReference &&
+                          ` (${source.noticeLawfulBasisReference})`}
+                      </span>
+                    )}
                   </td>
                   <td
                     data-label={t("Anti-abuse challenge")}
@@ -540,6 +618,9 @@ const consentModes = ["consent", "notice"] as const;
                                 status: source.status,
                                 consentCopyVersion: source.consentCopyVersion,
                                 consentMode: source.consentMode,
+                                noticeLawfulBasis: source.noticeLawfulBasis,
+                                noticeLawfulBasisReference:
+                                  source.noticeLawfulBasisReference,
                                 challengeMode: source.challengeMode,
                                 acceptedKinds: source.acceptedKinds,
                                 domainIds: source.domains.map(
@@ -683,6 +764,10 @@ const consentModes = ["consent", "notice"] as const;
         return say("codeTaken");
       case "CONSENT_COPY_VERSION_UNCHANGED":
         return say("textVersionUnchanged");
+      case "NOTICE_LAWFUL_BASIS_REQUIRED":
+        return say("basisRequired");
+      case "NOTICE_LAWFUL_BASIS_REFERENCE_REQUIRED":
+        return say("basisReferenceRequired");
       case "DOMAIN_NOT_FOUND":
         return say("domainMissing");
       case "VALIDATION_ERROR":
@@ -711,6 +796,8 @@ const consentModes = ["consent", "notice"] as const;
     name: string;
     consentCopyVersion: string;
     consentMode: "consent" | "notice";
+    noticeLawfulBasis: SourceEditSnapshot["noticeLawfulBasis"];
+    noticeLawfulBasisReference: string | null;
     challengeMode: "turnstile" | "none";
     acceptedKinds: ("contact" | "lead" | "interaction")[];
     domainIds: string[];
@@ -736,6 +823,10 @@ const consentModes = ["consent", "notice"] as const;
         value("website-engagement-source-consent-mode") === "notice"
           ? "notice"
           : "consent",
+      noticeLawfulBasis: (value("website-engagement-source-basis") ||
+        null) as SourceEditSnapshot["noticeLawfulBasis"],
+      noticeLawfulBasisReference:
+        value("website-engagement-source-basis-reference") || null,
       challengeMode:
         value("website-engagement-source-challenge") === "none"
           ? "none"
@@ -746,6 +837,37 @@ const consentModes = ["consent", "notice"] as const;
       domainIds: checked("domainIds")
     };
   }
+
+  /** Shows, and requires, the basis for a notice and its reference for a legitimate interest. */
+  function syncBasisFields(): void {
+    const values = readForm();
+    const notice = values.consentMode === "notice";
+
+    for (const [id, applies] of [
+      ["website-engagement-source-basis", notice],
+      [
+        "website-engagement-source-basis-reference",
+        notice && values.noticeLawfulBasis === "legitimate_interest"
+      ]
+    ] as const) {
+      const input = document.getElementById(id) as
+        HTMLInputElement | HTMLSelectElement | null;
+      const field = document.getElementById(`${id}-field`);
+
+      if (input) input.required = applies;
+      if (field) field.hidden = !applies;
+    }
+  }
+
+  for (const id of [
+    "website-engagement-source-consent-mode",
+    "website-engagement-source-basis"
+  ]) {
+    document.getElementById(id)?.addEventListener("change", syncBasisFields);
+  }
+
+  // `pageshow` comes after the browser puts back the choices it remembered.
+  window.addEventListener("pageshow", syncBasisFields);
 
   let editing: SourceEditSnapshot | null = null;
 
@@ -771,6 +893,12 @@ const consentModes = ["consent", "notice"] as const;
       "website-engagement-source-consent-mode",
       snapshot?.consentMode ?? "consent"
     );
+    set("website-engagement-source-basis", snapshot?.noticeLawfulBasis ?? "");
+    set(
+      "website-engagement-source-basis-reference",
+      snapshot?.noticeLawfulBasisReference ?? ""
+    );
+    syncBasisFields();
     set(
       "website-engagement-source-challenge",
       snapshot?.challengeMode ?? "turnstile"

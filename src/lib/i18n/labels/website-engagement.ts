@@ -110,6 +110,19 @@ export function consentModeLabel(t: T, mode: string): string {
   }
 }
 
+export function noticeLawfulBasisLabel(t: T, basis: string): string {
+  switch (basis) {
+    case "pre_contract_request":
+      return t("Request before a contract");
+    case "legitimate_interest":
+      return t("Legitimate interest");
+    case "public_task":
+      return t("Public task");
+    default:
+      return basis;
+  }
+}
+
 export function challengeOutcomeLabel(t: T, outcome: string): string {
   switch (outcome) {
     case "turnstile_verified":

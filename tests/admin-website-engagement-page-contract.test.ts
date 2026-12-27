@@ -283,7 +283,9 @@ describe("the actions", () => {
     // No default: the first choice is empty.
     expect(sources).toContain('<option value="">{t("Choose a legal basis")}');
     expect(sources).toContain("noticeLawfulBasisLabel(t,");
-    expect(detail).toContain("noticeLawfulBasisLabel(t,");
+    expect(detail).toContain(
+      "data-notice-basis={submission.consent.noticeLawfulBasis}"
+    );
     expect(detail).toContain("submission.consent.noticeLawfulBasisReference");
 
     for (const code of [

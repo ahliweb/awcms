@@ -11,15 +11,20 @@
 -- ## 1. The setting of a source
 --
 -- `consent` (the default, and every source that exists) keeps today's rule.
--- `notice` says that the website shows a notice. This migration does not say
--- which legal basis a website has.
+-- `notice` says that the website shows a notice.
+--
+-- A `notice` source states its lawful basis: `pre_contract_request`,
+-- `legitimate_interest` with a short reference to the controller's analysis, or
+-- `public_task`. There is no default, and the CHECK refuses a notice without one.
+-- A source that asks for consent has neither column.
 --
 -- ## 2. What a submission keeps
 --
--- `consent_mode` is a copy of the source's setting when the submission came in,
--- so a later change of the setting does not change what an older row means. It is
--- NULL for an interaction (it has no consent at all) and for a row written before
--- this migration, which the rule of that time makes a `consent` row.
+-- `consent_mode` and the two basis columns are copies of the source's setting when
+-- the submission came in, so a later change of the setting does not change what an
+-- older row means. They are NULL for an interaction (it has no consent at all) and
+-- for a row written before this migration, which the rule of that time makes a
+-- `consent` row.
 --
 -- ## 3. The shape of a row
 --
@@ -31,11 +36,11 @@
 --
 -- ## 4. The evidence guard of `sql/1025`, re-created
 --
--- The same function with one more column that never changes.
+-- The same function with three more columns that never change.
 --
 -- ## 5. Locks
 --
--- The two CHECKs on the submissions are added NOT VALID, so this file does not
+-- The three CHECKs on the submissions are added NOT VALID, so this file does not
 -- scan the table under its ACCESS EXCLUSIVE lock. They check every new and changed
 -- row at once. `sql/1052` validates the rows that exist, under a lock that lets
 -- reads and writes go on.
@@ -54,12 +59,45 @@ ALTER TABLE awcms_engagement_sources
   ADD CONSTRAINT awcms_engagement_sources_consent_mode_check
     CHECK (consent_mode IN ('consent', 'notice'));
 
+ALTER TABLE awcms_engagement_sources
+  ADD COLUMN IF NOT EXISTS notice_lawful_basis text,
+  ADD COLUMN IF NOT EXISTS notice_lawful_basis_reference text;
+
+ALTER TABLE awcms_engagement_sources
+  ADD CONSTRAINT awcms_engagement_sources_notice_basis_check
+    CHECK (
+      (consent_mode = 'notice') = (notice_lawful_basis IS NOT NULL)
+      AND (notice_lawful_basis IS NULL
+           OR notice_lawful_basis IN ('pre_contract_request', 'legitimate_interest', 'public_task'))
+      AND (notice_lawful_basis IS NOT DISTINCT FROM 'legitimate_interest')
+          = (notice_lawful_basis_reference IS NOT NULL)
+      AND (notice_lawful_basis_reference IS NULL
+           OR char_length(btrim(notice_lawful_basis_reference)) BETWEEN 1 AND 200)
+    );
+
 ALTER TABLE awcms_engagement_submissions
   ADD COLUMN IF NOT EXISTS consent_mode text;
 
 ALTER TABLE awcms_engagement_submissions
   ADD CONSTRAINT awcms_engagement_submissions_consent_mode_check
     CHECK (consent_mode IS NULL OR consent_mode IN ('consent', 'notice'))
+    NOT VALID;
+
+ALTER TABLE awcms_engagement_submissions
+  ADD COLUMN IF NOT EXISTS notice_lawful_basis text,
+  ADD COLUMN IF NOT EXISTS notice_lawful_basis_reference text;
+
+ALTER TABLE awcms_engagement_submissions
+  ADD CONSTRAINT awcms_engagement_submissions_notice_basis_check
+    CHECK (
+      (consent_mode IS NOT DISTINCT FROM 'notice') = (notice_lawful_basis IS NOT NULL)
+      AND (notice_lawful_basis IS NULL
+           OR notice_lawful_basis IN ('pre_contract_request', 'legitimate_interest', 'public_task'))
+      AND (notice_lawful_basis IS NOT DISTINCT FROM 'legitimate_interest')
+          = (notice_lawful_basis_reference IS NOT NULL)
+      AND (notice_lawful_basis_reference IS NULL
+           OR char_length(btrim(notice_lawful_basis_reference)) BETWEEN 1 AND 200)
+    )
     NOT VALID;
 
 ALTER TABLE awcms_engagement_submissions
@@ -134,6 +172,8 @@ BEGIN
      OR NEW.occurred_at IS DISTINCT FROM OLD.occurred_at
      OR NEW.received_at IS DISTINCT FROM OLD.received_at
      OR NEW.consent_mode IS DISTINCT FROM OLD.consent_mode
+     OR NEW.notice_lawful_basis IS DISTINCT FROM OLD.notice_lawful_basis
+     OR NEW.notice_lawful_basis_reference IS DISTINCT FROM OLD.notice_lawful_basis_reference
      OR NEW.consent_purposes IS DISTINCT FROM OLD.consent_purposes
      OR NEW.consent_copy_version IS DISTINCT FROM OLD.consent_copy_version
      OR NEW.consent_page_path IS DISTINCT FROM OLD.consent_page_path
@@ -180,10 +220,22 @@ END;
 $function$;
 
 COMMENT ON COLUMN awcms_engagement_sources.consent_mode IS
-  'Issue #2379 / ADR-0155 -- `consent`: the website asks for a tick before it sends the form (respond_to_inquiry is required). `notice`: the website only shows a notice, and a submission carries no consent to be answered. Not a statement of the legal basis.';
+  'Issue #2379 / ADR-0155 -- `consent`: the website asks for a tick before it sends the form (respond_to_inquiry is required). `notice`: the website only shows a notice, and a submission carries no consent to be answered.';
+
+COMMENT ON COLUMN awcms_engagement_sources.notice_lawful_basis IS
+  'Issue #2379 / ADR-0155 -- the lawful basis that the controller states for a `notice` source. NULL for a source that asks for consent.';
+
+COMMENT ON COLUMN awcms_engagement_sources.notice_lawful_basis_reference IS
+  'Issue #2379 / ADR-0155 -- a short reference to the controller''s own analysis of a legitimate interest. NULL for every other basis. No personal data.';
 
 COMMENT ON COLUMN awcms_engagement_submissions.consent_mode IS
   'Issue #2379 / ADR-0155 -- the consent_mode of the source when the submission came in. NULL for an interaction, and for a contact or lead written before sql/1050, which was always a consent.';
+
+COMMENT ON COLUMN awcms_engagement_submissions.notice_lawful_basis IS
+  'Issue #2379 / ADR-0155 -- the lawful basis that the source stated when the submission came in. NULL without a notice.';
+
+COMMENT ON COLUMN awcms_engagement_submissions.notice_lawful_basis_reference IS
+  'Issue #2379 / ADR-0155 -- the reference that the source had when the submission came in.';
 
 COMMENT ON COLUMN awcms_engagement_submissions.consent_purposes IS
   'ADR-0155 section 5 / ADR-0148 I8 -- the purposes the visitor explicitly ticked. respond_to_inquiry and marketing_follow_up are separate; the second is never implied by the first. A contact/lead without the first is refused by the shape CHECK, except in the mode `notice` (Issue #2379), where the first can never be stored.';
