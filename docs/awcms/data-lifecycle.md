@@ -279,6 +279,8 @@ tenant-wide or `identity_access.*` hold is active (ADR-0184), and the
 unowned-profile job does nothing under a tenant-wide hold (ADR-0188). Both also
 honour `profile_identity.*`, which no hold can name today.
 
+**A limit: the chat id of an ended Telegram staff binding.** A binding that ends, hold or not, keeps the row, `chat_hash`, `chat_masked`, its times and its reason. The encrypted chat id is removed at that moment: the schema lets an ended binding hold none (`sql/216`, [ADR-0140](../adr/0140-telegram-delivery-adapter-ops-staff-alerts-only.md)).
+
 ### A hold and a retention sweep are serialized per tenant (Issue #1938)
 
 Before this, a sweep asked the legal hold guard and then ran its `DELETE` or `UPDATE` as a separate statement under READ COMMITTED, so a hold that **committed in between** was missed for that batch, and a deletion or an anonymisation cannot be undone (audit finding L4 of PR #1936). The window was milliseconds wide; the hold exists to stop exactly that act, so it is closed rather than argued about.

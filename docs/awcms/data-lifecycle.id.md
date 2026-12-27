@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:d6da9d3f7d2afbcd288ecda30b0a27b003459b09038b5b3e17c20208d7ed8019 -->
+<!-- i18n-source-hash: sha256:58ced2ac8c8339ab0d6dc42e7ebaee77767ecc17be86af142764a86829cb1ec6 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -284,6 +284,8 @@ penahanan seluruh tenant atau `identity_access.*` (ADR-0184), dan pekerjaan
 profil tanpa pemilik tidak melakukan apa pun di bawah penahanan seluruh tenant
 (ADR-0188). Keduanya juga menghormati `profile_identity.*`, yang saat ini tidak
 dapat disebut penahanan mana pun.
+
+**Satu batas: chat id binding staf Telegram yang sudah berakhir.** Binding yang berakhir, ada penahanan atau tidak, tetap menyimpan barisnya, `chat_hash`, `chat_masked`, waktu, dan sebabnya. Chat id terenkripsi dihapus saat itu juga: skema tidak mengizinkan binding berakhir menyimpannya (`sql/216`, [ADR-0140](../adr/0140-telegram-delivery-adapter-ops-staff-alerts-only.id.md)).
 
 ### Legal hold dan sapuan retensi terserialisasi per tenant (Issue #1938)
 
