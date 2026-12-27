@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 460   |
+| Migrations                          | 462   |
 | `awcms_*` tables                    | 304   |
 | Tables with `FORCE` RLS             | 282   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1463  |
-| Route files                         | 754   |
+| Test files                          | 1471  |
+| Route files                         | 755   |
 | ADR                                 | 404   |
 
 ### Modules
@@ -523,8 +523,10 @@
 | 456 | `sql/1130_awcms_tax_snapshots_retention_floor.sql`                     |
 | 457 | `sql/1140_awcms_end_webhook_subscriptions_of_revoked_accounts.sql`     |
 | 458 | `sql/1170_awcms_subject_export_stored_answers_removed.sql`             |
-| 459 | `sql/1201_awcms_media_switch_worker_read.sql`                          |
-| 460 | `sql/1202_awcms_edge_cache_purges_worker_enqueue.sql`                  |
+| 459 | `sql/1171_awcms_tenant_service_end.sql`                                |
+| 460 | `sql/1172_awcms_tenant_service_end_permission.sql`                     |
+| 461 | `sql/1201_awcms_media_switch_worker_read.sql`                          |
+| 462 | `sql/1202_awcms_edge_cache_purges_worker_enqueue.sql`                  |
 
 ### Tables & Row-Level Security
 
@@ -839,16 +841,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 989        |
-| `e2e`         | 54         |
-| `integration` | 418        |
+| `(root)`      | 991        |
+| `e2e`         | 56         |
+| `integration` | 422        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 611   |
+| `/api/v1/**`    | 612   |
 | `/admin/**`     | 111   |
 | publik / anonim | 32    |
 

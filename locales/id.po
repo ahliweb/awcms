@@ -3575,9 +3575,6 @@ msgstr "Jejak audit tidak dapat dimuat saat ini. Silakan coba lagi nanti."
 msgid "the blog console"
 msgstr "konsol blog"
 
-msgid "The body of this page holds blocks this plain-text editor cannot represent — an image gallery or a video embed. Structure and excerpt are still editable; the body is left untouched, because saving it from here would drop those blocks."
-msgstr "Isi halaman ini memuat blok yang tidak bisa diwakili editor teks polos ini — galeri gambar atau sematan video. Struktur dan kutipan tetap bisa diedit; isinya dibiarkan utuh, karena menyimpannya dari sini akan membuang blok-blok itu."
-
 msgid "The body of this post holds blocks this plain-text editor cannot represent — an image gallery or a video embed. Title, slug, visibility and excerpt are still editable; the body is left untouched, because saving it from here would drop those blocks."
 msgstr "Isi post ini memuat blok yang tidak bisa diwakili editor teks polos ini — galeri gambar atau sematan video. Judul, slug, visibilitas, dan kutipan tetap bisa diedit; isinya dibiarkan utuh, karena menyimpannya dari sini akan membuang blok-blok itu."
 
@@ -4196,6 +4193,31 @@ msgstr "Dipertahankan apa adanya — sunting di pustaka media."
 
 msgid "This article's body is stored in an older format that cannot be converted, so it cannot be edited here. Saving the other fields leaves it unchanged. Ask an administrator to repair it."
 msgstr "Isi artikel ini tersimpan dalam format lama yang tidak bisa dikonversi, jadi tidak bisa disunting di sini. Menyimpan kolom lain tidak mengubah isinya. Minta administrator memperbaikinya."
+
+msgid "Bold"
+msgstr "Tebal"
+
+msgid "Italic"
+msgstr "Miring"
+
+msgid "Text block"
+msgstr "Blok teks"
+
+msgid "Link URL (https://, mailto:, tel: or /path)"
+msgstr "URL tautan (https://, mailto:, tel:, atau /path)"
+
+msgid "Video — {name}"
+msgstr "Video — {name}"
+
+msgid "This page's body is stored in an older format that cannot be converted, so it cannot be edited here. Saving the other fields leaves it unchanged. Ask an administrator to repair it."
+msgstr "Isi halaman ini tersimpan dalam format lama yang tidak bisa dikonversi, jadi tidak bisa disunting di sini. Menyimpan kolom lain tidak mengubah isinya. Minta administrator memperbaikinya."
+
+msgid "Creates a draft. Separate paragraphs with a blank line. Formatting can be added when the page is opened for editing."
+msgstr "Membuat draf. Pisahkan paragraf dengan baris kosong. Pemformatan bisa ditambahkan saat halaman dibuka untuk diedit."
+
+msgid "Image gallery — {count} item"
+msgid_plural "Image gallery — {count} items"
+msgstr[0] "Galeri gambar — {count} butir"
 
 msgid "Unlink"
 msgstr "Lepas tautan"
