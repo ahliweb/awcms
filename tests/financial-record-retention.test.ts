@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 
 import { listModules } from "../src/modules";
 import { planLifecycleDryRun } from "../src/modules/data-lifecycle/application/dry-run-planner";
+import { validateLifecycleDescriptorShape } from "../src/modules/data-lifecycle/domain/lifecycle-registry";
 import { FINANCIAL_RECORD_RETENTION_DAYS } from "../src/modules/_shared/financial-record-retention";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -43,10 +44,36 @@ describe("retention floor of financial records", () => {
     expect(FINANCIAL_RECORD_RETENTION_DAYS).toBe(longest);
   });
 
+  // Their period starts when the employment ends, which may be decades after the
+  // row was written, so a ceiling counted from the row would be too low.
+  const COUNTED_FROM_END_OF_EMPLOYMENT = [
+    "hr_workforce.employments",
+    "hr_workforce.employment_terms"
+  ];
+
+  test("an employment record has the floor but no 4018-day ceiling", () => {
+    const records = financial.filter((descriptor) =>
+      COUNTED_FROM_END_OF_EMPLOYMENT.includes(descriptor.key)
+    );
+
+    expect(records).toHaveLength(2);
+
+    for (const descriptor of records) {
+      expect(descriptor.retentionMinDays).toBe(FINANCIAL_RECORD_RETENTION_DAYS);
+      expect(descriptor.defaultRetentionDays).toBe(
+        FINANCIAL_RECORD_RETENTION_DAYS
+      );
+      expect(descriptor.retentionMaxDays).toBeGreaterThanOrEqual(36500);
+      expect(descriptor.partition.rationale).toContain("end of the employment");
+    }
+  });
+
   test("applies to the minimum, the default and the maximum", () => {
     expect(financial.length).toBeGreaterThan(0);
 
-    for (const descriptor of financial) {
+    for (const descriptor of financial.filter(
+      (each) => !COUNTED_FROM_END_OF_EMPLOYMENT.includes(each.key)
+    )) {
       expect([
         descriptor.key,
         descriptor.retentionMinDays,
@@ -126,13 +153,15 @@ describe("tax snapshots: the one financial record the engine really purges", () 
   const migration = () =>
     readFileSync("sql/1130_awcms_tax_snapshots_retention_floor.sql", "utf8");
 
-  test("the minimum and the default are the floor, and a longer window stays possible", () => {
+  test("the minimum is the floor, the default two days later, a longer window possible", () => {
     // The generic purge takes its cutoff from the default, with or without
     // sql/1130 applied.
     expect(snapshots.executionMode).toBe("generic");
     expect(snapshots.retentionMinDays).toBe(FINANCIAL_RECORD_RETENTION_DAYS);
+    // The job takes its cutoff from the application clock and the trigger reads
+    // the database clock. One refused row rolls its whole batch back.
     expect(snapshots.defaultRetentionDays).toBe(
-      FINANCIAL_RECORD_RETENTION_DAYS
+      FINANCIAL_RECORD_RETENTION_DAYS + 2
     );
     expect(snapshots.retentionMaxDays).toBeGreaterThan(
       FINANCIAL_RECORD_RETENTION_DAYS
@@ -168,9 +197,66 @@ describe("tax snapshots: the one financial record the engine really purges", () 
     expect(intervals).toEqual([FINANCIAL_RECORD_RETENTION_DAYS]);
   });
 
+  test("the database also counts from the tax date", () => {
+    expect(migration()).toContain(
+      `OLD.tax_date + ${FINANCIAL_RECORD_RETENTION_DAYS} <`
+    );
+  });
+
   test("the replaced function keeps its pinned search_path", () => {
     expect(migration()).toContain(
       "SET search_path = pg_catalog, public, pg_temp"
     );
+  });
+});
+
+describe("the floor holds for every module", () => {
+  const all = listModules().flatMap((module) => module.dataLifecycle ?? []);
+  const fake = all.find((descriptor) => descriptor.key === "tax.snapshots")!;
+  const messages = (bounds: Partial<typeof fake>): string =>
+    validateLifecycleDescriptorShape(
+      bounds.ownerModuleKey ?? fake.ownerModuleKey,
+      {
+        ...fake,
+        ...bounds
+      }
+    )
+      .map((issue) => issue.message)
+      .join(" ");
+
+  test("every registered financial_tax descriptor starts at the floor or later", () => {
+    for (const descriptor of all) {
+      if (descriptor.retentionClass !== "financial_tax") continue;
+      expect([descriptor.key, messages(descriptor)]).toEqual([
+        descriptor.key,
+        ""
+      ]);
+      expect(descriptor.retentionMinDays).toBeGreaterThanOrEqual(
+        FINANCIAL_RECORD_RETENTION_DAYS
+      );
+    }
+  });
+
+  test.each([
+    ["a shorter minimum", { retentionMinDays: 3650 }],
+    [
+      "a shorter default",
+      { retentionMinDays: 4018, defaultRetentionDays: 3650 }
+    ]
+  ])(
+    "the registry refuses a financial_tax descriptor with %s",
+    (_label, bounds) => {
+      expect(messages(bounds)).toContain("financial_tax");
+    }
+  );
+
+  test("another class is not held to it", () => {
+    expect(
+      messages({
+        retentionClass: "system_event",
+        retentionMinDays: 30,
+        defaultRetentionDays: 30
+      })
+    ).not.toContain("financial_tax");
   });
 });
