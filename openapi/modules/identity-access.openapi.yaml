@@ -221,9 +221,8 @@ paths:
                     `enforce` (the default `report` records the audit event
                     `grant_bound_would_refuse` and grants as before). `enforce`
                     covers every ADR-0191 section 1 path plus role restore
-                    since step 3b (business-scope assignment is not yet
-                    bounded, ADR-0191 Q5); read the impact report (step 4, not
-                    yet available) before enabling it. The granter holds less, tenant-wide, than the grant confers.
+                    since step 3b, and business-scope assignment since
+                    amendment 4; read the impact report before enabling it. The granter holds less, tenant-wide, than the grant confers.
                     The response names no permission key.
                   value:
                     success: false
@@ -2271,7 +2270,8 @@ paths:
         scope. The `(scopeType, scopeId)` reference is validated server-side
         through the `BusinessScopeHierarchyPort` capability (never trusted from
         the request alone); an unresolved scope is denied `SCOPE_UNRESOLVED`.
-        Self-grant is denied. Gated on
+        Self-grant is denied, and the assignment is bounded by what the granter
+        holds (ADR-0191 amendment 4, see 409). Gated on
         `identity_access.business_scope_assignments.create`. Requires
         `Idempotency-Key`.
       parameters:
@@ -2341,11 +2341,44 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The Idempotency-Key was already used with a different request.
+          description: >-
+            The Idempotency-Key was already used with a different request
+            (`IDEMPOTENCY_CONFLICT`), the assignment is a segregation-of-duties
+            conflict (`SOD_CONFLICT`), or, only when
+            `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce`, it gives more
+            than the granter holds (`ROLE_NOT_WITHIN_HOLDINGS`,
+            `SCOPE_NOT_WITHIN_HOLDINGS`).
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+              examples:
+                roleNotWithinHoldings:
+                  summary: ROLE_NOT_WITHIN_HOLDINGS (ADR-0191 amendment 4)
+                  description: >-
+                    Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is
+                    `enforce` (the default `report` records the audit event
+                    `grant_bound_would_refuse` and assigns as before). The role
+                    confers more than the granter holds tenant-wide, or through
+                    a scoped grant at this scope or above it. The response names
+                    no permission key.
+                  value:
+                    success: false
+                    error:
+                      code: ROLE_NOT_WITHIN_HOLDINGS
+                      message: The role confers more than you hold.
+                scopeNotWithinHoldings:
+                  summary: SCOPE_NOT_WITHIN_HOLDINGS (ADR-0191 amendment 4)
+                  description: >-
+                    Same switch. The granter is confined to some business scopes
+                    and the requested scope is neither one of them nor under one
+                    of them. A granter who is not confined, and a holder of the
+                    `owner` system role, are not limited.
+                  value:
+                    success: false
+                    error:
+                      code: SCOPE_NOT_WITHIN_HOLDINGS
+                      message: You can only assign a scope you hold, or one under it.
         "429":
           $ref: "#/components/responses/RateLimited"
   /api/v1/identity/business-scope/assignments/{id}/revoke:
@@ -3196,9 +3229,8 @@ paths:
                     `enforce` (the default `report` records the audit event
                     `grant_bound_would_refuse` and grants as before). `enforce`
                     covers every ADR-0191 section 1 path plus role restore
-                    since step 3b (business-scope assignment is not yet
-                    bounded, ADR-0191 Q5); read the impact report (step 4, not
-                    yet available) before enabling it. The granter does not hold the permission being added tenant-wide.
+                    since step 3b, and business-scope assignment since
+                    amendment 4; read the impact report before enabling it. The granter does not hold the permission being added tenant-wide.
                     The response names no permission key.
                   value:
                     success: false

@@ -553,6 +553,13 @@ suite("the bound on a business-scope assignment (Issue #2176)", () => {
       expect(await outcome(HOLDER, B)).toBe("scope_not_within_holdings");
     });
 
+    test("a revoked assignment, or one another person holds, is not a scope the granter holds", async () => {
+      await confine(HOLDER, A);
+      await confine(HOLDER, B, { revoked: true });
+      await confine(OWNER, B);
+      expect(await outcome(HOLDER, B)).toBe("scope_not_within_holdings");
+    });
+
     test("a scoped role grant does not make a scope one the granter may give away", async () => {
       // A scope assignment covers every action at its scope; a scoped grant only
       // the actions of its role. So the second does not justify giving the first.

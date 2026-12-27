@@ -18,8 +18,8 @@
  * wired file is therefore NOT caught here. `tests/granter-bounds-writers-gate.test.ts`
  * closes that for the writers that exist today by pinning each bounded function
  * BY NAME (assignRole, assignRoleToGroup, grantPermissionToRole,
- * addUserGroupMember, createInvitation, approveRegistrationRequest, restoreRole
- * and the delegated-grants POST). A new function in a wired file is a review
+ * addUserGroupMember, createInvitation, approveRegistrationRequest, restoreRole,
+ * createBusinessScopeAssignment and the delegated-grants POST). A new function in a wired file is a review
  * item, and its name belongs in that list.
  *
  * ## What counts as a writer
@@ -112,14 +112,9 @@ export const WRITER_CLASSIFICATION: Readonly<
       "Redeems a delegated grant whose role was bounded against the approver at approval (the delegated-grants route); redemption has no acting administrator." +
       " Owner decision B (2026-12-17): an invitation or delegated grant created before `enforce` is NOT re-checked when it is redeemed; the step-4 impact report must list still-pending invitations and unredeemed delegated grants that exceed their creator's holdings, and the enforce runbook says to revoke and reissue them."
   },
-  "src/modules/identity-access/application/business-scope-assignment-service.ts":
-    {
-      reason:
-        "ADR-0191 Q5 follow-up, not yet bounded: business-scope assignment roles are outside this work (ADR-0030 already refuses the self-granted assignment and scopes it). A new writer of this table still appears here on purpose, so the follow-up has a visible list to close."
-    },
   "src/modules/identity-access/application/business-scope-expiry-job.ts": {
     reason:
-      "A job that ends business-scope assignments that have elapsed (it only narrows access). Same ADR-0191 Q5 follow-up scope as the assignment service: not yet bounded."
+      "A job that only ends business-scope assignments that have elapsed: it never adds or extends one, and it has no acting administrator. The assignment itself is bounded where it is created (ADR-0191 amendment 4)."
   },
   "src/modules/identity-access/application/owner-permission-backfill-job.ts": {
     reason:

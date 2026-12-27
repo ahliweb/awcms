@@ -9,7 +9,9 @@
  *
  * CREATE validates the scope through `BusinessScopeHierarchyPort` (never
  * trusts `scopeType`/`scopeId` from the request alone — issue #180 security
- * model), denies self-grant (grantor === subject), and — since #181 — runs
+ * model), denies self-grant (grantor === subject), bounds the assignment by what
+ * the granter holds (ADR-0191 amendment 4, behind
+ * `IDENTITY_ACCESS_GRANTER_BOUND_MODE`), and — since #181 — runs
  * ASSIGNMENT-TIME SoD conflict evaluation: it checks whether the requested
  * role's permission keys, at the requested scope (and its resolved
  * ancestors/descendants), conflict with the subject's OTHER active
@@ -41,6 +43,12 @@ import {
   resolveRolePermissionKeys,
   resolveSoDAssignmentFacts
 } from "./business-scope-facts";
+import {
+  assertRolesWithinGranterBounds,
+  assertScopeWithinGranterBounds,
+  RoleNotWithinHoldingsError,
+  ScopeNotWithinHoldingsError
+} from "./granter-bounds";
 import { recordSoDConflictEvaluation } from "./sod-conflict-evaluation-log";
 import { findValidSoDConflictExceptionsByRuleKeys } from "./sod-exception-service";
 
@@ -129,6 +137,8 @@ export type CreateBusinessScopeAssignmentResult =
   | { ok: false; reason: "role_not_found" }
   | { ok: false; reason: "scope_unresolved" }
   | { ok: false; reason: "self_grant_denied" }
+  | { ok: false; reason: "role_not_within_holdings" }
+  | { ok: false; reason: "scope_not_within_holdings" }
   | { ok: false; reason: "sod_conflict"; conflicts: SoDConflictSummary[] };
 
 export async function createBusinessScopeAssignment(
@@ -215,6 +225,45 @@ export async function createBusinessScopeAssignment(
     // signal.
     recordCounter("business_scope_cross_tenant_denied_total");
     return { ok: false, reason: "scope_unresolved" };
+  }
+
+  // ADR-0191 amendment 4: what the granter gives is bounded by what they hold.
+  // After the scope is resolved, so an unresolved one never reaches the bound,
+  // and before the SoD evaluation below, which writes rows. A blank role names
+  // no key to compare, but it still gives the scope. A refusal is returned as
+  // an outcome from inside the transaction so its audit row COMMITs.
+  const bounded = {
+    tenantId,
+    granterTenantUserId: actorTenantUserId,
+    scope: {
+      scopeType: input.scopeType,
+      scopeId: input.scopeId,
+      ancestorScopes: resolution.ancestorScopes
+    },
+    path: "assign_business_scope" as const,
+    resourceType: "tenant_user",
+    resourceId: input.tenantUserId,
+    ...(correlationId === undefined ? {} : { correlationId })
+  };
+
+  try {
+    if (input.roleId) {
+      await assertRolesWithinGranterBounds(tx, {
+        ...bounded,
+        roleIds: [input.roleId]
+      });
+    }
+    await assertScopeWithinGranterBounds(tx, { ...bounded, now });
+  } catch (error) {
+    // tx-swallow-ok: raised by application code before any write but the audit
+    // row; no database error is caught here, so the transaction is healthy.
+    if (error instanceof RoleNotWithinHoldingsError) {
+      return { ok: false, reason: "role_not_within_holdings" };
+    }
+    if (error instanceof ScopeNotWithinHoldingsError) {
+      return { ok: false, reason: "scope_not_within_holdings" };
+    }
+    throw error;
   }
 
   // SoD conflict evaluation (#181), re-inserted at exactly the seam #180 left.
