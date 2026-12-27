@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:bd08dfb3823482668d040ea8f067774ee1d1d98600381795dd473f37266b500a -->
+<!-- i18n-source-hash: sha256:8a09f30cd0172044747eaee953069660c6dab7f45f1d865230c123c363117722 -->
 
 # `hr_workforce`
 
@@ -21,9 +21,10 @@ dan **tidak akan pernah** ada field foto, biometrik, atau sidik-jari perangkat
 kehadiran dan **mati untuk setiap tenant** sampai seseorang yang memegang
 `hr_workforce.geolocation_evidence.configure` (tidak diberikan ke siapa pun secara
 bawaan, termasuk owner tenant) mengaktifkannya dengan rujukan DPIA, pemberitahuan
-terbit, dan geofence. **Jangan aktifkan di tenant mana pun dulu:** executor untuk permintaan
-penghapusan yang dikabulkan belum tersambung (ADR-0138, amandemen 27 Desember 2026), dan
-tidak ada kode yang menegakkan ini. Clock-in/out `self` lalu boleh membawa satu `positionSample`
+terbit, dan geofence. **Fitur ini belum bisa diaktifkan:** executor untuk permintaan
+penghapusan yang dikabulkan belum tersambung (ADR-0138, amandemen 27 Desember 2026),
+jadi saklarnya menjawab `409 GEOLOCATION_ERASURE_NOT_LINKED` dan saklar yang sudah
+tersimpan menyala tidak mencatat apa pun (#2401; #2402 membukanya). Clock-in/out `self` lalu boleh membawa satu `positionSample`
 (`latitude`, `longitude`, `accuracyMeters`); server mengevaluasinya di dalam request
 terhadap geofence kantor dan **membuangnya**. Yang disimpan hanya putusan (`inside`,
 `outside`, `not_provided`), pita jarak kasar, pita akurasi kasar, geofence, versi

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:cceabf887218d47c4940c92009d97c995a88bf865b2257972b47c302d047c413 -->
+<!-- i18n-source-hash: sha256:42b8591a2b42140f52bb8bc2c1458c32659a5d353afff7562da0ce54f6efbc4b -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -733,7 +733,7 @@ pemusnahan.
   yang dikabulkan menghapusnya seketika, kecuali sedang ditahan (Inferensi). Kodenya belum
   bisa melakukannya dari permintaan itu, jadi **fitur ini tetap diblokir di setiap tenant
   sampai executor untuk permintaan penghapusan yang dikabulkan tersambung** (#2402).
-  Saklarnya sendiri belum memeriksa itu (#2401).
+  Kodenya menolak menyalakan saklar, dan saklar yang sudah menyala tidak mencatat apa pun (#2401).
 - **Status:** dijawab; dasarnya diputuskan pemilik. Sambungannya belum dibangun.
 
 #### WF-1. Metrik untuk menilai orang
