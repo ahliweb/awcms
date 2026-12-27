@@ -17,6 +17,7 @@ import { describe, expect, test } from "bun:test";
 import { JOB_SCOPED } from "../scripts/jobs-env-allowlist";
 import {
   CRM_LEAD_ERASURE_NOTICE_FUNCTION,
+  CRM_LEAD_IDENTITY_ERASED_FUNCTION,
   CRM_LEAD_NOTICE_READER_FLOOR_POLICIES
 } from "../scripts/lib/crm-lead-erasure-notice-readiness";
 import { stripComments } from "../scripts/lib/source-text";
@@ -201,20 +202,26 @@ describe("the sweep's own condition, 7 days ahead", () => {
   });
 });
 
-test("the migration holds the pinned function, and grants it to the background role alone", () => {
-  const migration = readFileSync(
+for (const [file, pin] of [
+  [
     "sql/1080_awcms_crm_leads_erasure_notice_due.sql",
-    "utf8"
-  );
-  const flat = (text: string) => text.replace(/\s+/g, " ").trim();
-  const executors = [
-    ...migration.matchAll(/GRANT EXECUTE ON FUNCTION[^;]*TO ([^;]+);/g)
-  ].map((match) => match[1]!.trim());
+    CRM_LEAD_ERASURE_NOTICE_FUNCTION
+  ],
+  [
+    "sql/1081_awcms_crm_leads_identity_erased.sql",
+    CRM_LEAD_IDENTITY_ERASED_FUNCTION
+  ]
+] as const) {
+  test(`${file} holds the pinned function, and grants it to the background role alone`, () => {
+    const migration = readFileSync(file, "utf8");
+    const flat = (text: string) => text.replace(/\s+/g, " ").trim();
+    const executors = [
+      ...migration.matchAll(/GRANT EXECUTE ON FUNCTION[^;]*TO ([^;]+);/g)
+    ].map((match) => match[1]!.trim());
 
-  expect(flat(migration)).toContain(
-    flat(CRM_LEAD_ERASURE_NOTICE_FUNCTION.body)
-  );
-  expect(executors).toEqual(["awcms_worker"]);
-  // The owner role reads. No other verb is granted anywhere in the file.
-  expect(migration.match(/^GRANT (?!SELECT|USAGE|EXECUTE)/gm)).toBeNull();
-});
+    expect(flat(migration)).toContain(flat(pin.body));
+    expect(executors).toEqual(["awcms_worker"]);
+    // The owner role reads. No other verb is granted anywhere in the file.
+    expect(migration.match(/^GRANT (?!SELECT|USAGE|EXECUTE)/gm)).toBeNull();
+  });
+}

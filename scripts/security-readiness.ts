@@ -96,9 +96,12 @@ import { pinTelegramConsentStateReader } from "./lib/telegram-consent-state-read
 import { pinConsentLedgers } from "./lib/crm-follow-up-consent-ledger-guards";
 import {
   CRM_LEAD_ERASURE_NOTICE_FUNCTION,
+  CRM_LEAD_IDENTITY_ERASED_FLOOR_POLICIES,
+  CRM_LEAD_IDENTITY_ERASED_FUNCTION,
+  CRM_LEAD_IDENTITY_ERASED_READER_COLUMN_GRANTS,
   CRM_LEAD_NOTICE_READER_COLUMN_GRANTS,
   CRM_LEAD_NOTICE_READER_FLOOR_POLICIES,
-  CRM_LEAD_NOTICE_READER_ROLE,
+  checkCrmLeadIdentityErasedReader,
   checkCrmLeadNoticeReader,
   findNonUtcDefaults
 } from "./lib/crm-lead-erasure-notice-readiness";
@@ -1614,6 +1617,7 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     SESSION_CONTAINMENT_COLUMN_GRANTS,
     CRM_LEAD_RETAINER_COLUMN_GRANTS,
     CRM_LEAD_NOTICE_READER_COLUMN_GRANTS,
+    CRM_LEAD_IDENTITY_ERASED_READER_COLUMN_GRANTS,
     CRM_LEAD_REKEY_COLUMN_GRANTS,
     WORKFLOW_PURGE_OWNER_COLUMN_GRANTS,
     WORKFLOW_PURGE_JOB_COLUMN_GRANTS,
@@ -13242,6 +13246,11 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // within 7 days; column SELECT on four tables, bounded by two RESTRICTIVE
   // policies to those leads, nothing else.
   "awcms_crm_lead_notice_reader",
+  // sql/1081 (Issue #2378): owns the yes or no on whether the sweep erased the
+  // identity of one former customer and nothing was entered again; column SELECT
+  // of four lead columns and three contact-point columns (no value), bounded by
+  // two RESTRICTIVE policies, nothing else.
+  "awcms_crm_lead_identity_erased_reader",
   // sql/720 (Issue #1674, option A): owns the website-form intake function, the
   // ONLY way the event dispatcher makes a lead; column SELECT on what it reads,
   // column INSERT of the lead, its first touch and its `created` transition,
@@ -17392,11 +17401,12 @@ export async function checkCrmLeadRetentionSweep(): Promise<SecurityCheckResult>
 /**
  * sql/1080 (Issue #2378): the one way the background role gets a contact value,
  * as ciphertext, of a lead whose data is erased within 7 days. Its function,
- * its owner role and the two floors that bound that role, pinned exactly.
+ * its owner role and the two floors that bound that role, pinned exactly. With
+ * it sql/1081: whether the identity of a former customer was erased, yes or no.
  */
 export async function checkCrmLeadErasureNotice(): Promise<SecurityCheckResult> {
   const name =
-    "Lead erasure notice: function, owner role, column privileges and 7-day floors pinned";
+    "Lead erasure notice: functions, owner roles, column privileges and floors pinned (7 days before; erased or not after)";
   const severity: CheckSeverity = "critical";
 
   try {
@@ -17406,27 +17416,34 @@ export async function checkCrmLeadErasureNotice(): Promise<SecurityCheckResult> 
 
     const sql = getDatabaseClient();
     const findings: string[] = [];
-    const pinned = await pinDefinerFunction(
-      sql,
-      CRM_LEAD_ERASURE_NOTICE_FUNCTION
-    );
 
-    if (pinned) findings.push(pinned);
+    for (const pin of [
+      CRM_LEAD_ERASURE_NOTICE_FUNCTION,
+      CRM_LEAD_IDENTITY_ERASED_FUNCTION
+    ]) {
+      const finding = await pinDefinerFunction(sql, pin);
 
-    for (const pin of CRM_LEAD_NOTICE_READER_FLOOR_POLICIES) {
+      if (finding) findings.push(finding);
+    }
+
+    for (const pin of [
+      ...CRM_LEAD_NOTICE_READER_FLOOR_POLICIES,
+      ...CRM_LEAD_IDENTITY_ERASED_FLOOR_POLICIES
+    ]) {
       const finding = await pinPolicyExpression(sql, pin);
 
       if (finding) findings.push(finding);
     }
 
     findings.push(...(await checkCrmLeadNoticeReader(sql)));
+    findings.push(...(await checkCrmLeadIdentityErasedReader(sql)));
 
     return findings.length === 0
       ? {
           name,
           severity,
           status: "pass",
-          evidence: `The function matches its pin and is executable by ${WORKER_ROLE} alone; ${CRM_LEAD_NOTICE_READER_ROLE} holds exactly its reviewed column reads and is bounded by its two RESTRICTIVE floors (sql/1080).`
+          evidence: `Both functions match their pins and are executable by ${WORKER_ROLE} alone; each owner role holds exactly its reviewed column reads and is bounded by its RESTRICTIVE floors (sql/1080, sql/1081).`
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {
