@@ -9189,7 +9189,7 @@ Tenant-scoped exact-path redirect rules, keyset-paginated newest first (limit 10
 - **operationId**: `seoRedirectsCreate`
 - **Security**: bearerAuth + tenantHeader
 
-High-risk: requires an Idempotency-Key, audited. The target is validated through the frozen open-redirect guard and the rule is rejected if it conflicts with an existing source/scope, self-redirects, or would create a loop / over-long chain. Gated by seo_distribution.redirect.create. Tenant-scoped (withTenant + RLS FORCE).
+High-risk: requires an Idempotency-Key, audited. A field of the wrong type is refused with 400 and named. The target is validated through the frozen open-redirect guard and the rule is rejected if it conflicts with an existing source/scope, self-redirects, or would create a loop / over-long chain. Gated by seo_distribution.redirect.create. Tenant-scoped (withTenant + RLS FORCE).
 
 **Parameters**
 
@@ -9237,7 +9237,7 @@ High-risk: requires an Idempotency-Key, audited. The target is validated through
 - **operationId**: `seoRedirectsUpdate`
 - **Security**: bearerAuth + tenantHeader
 
-Replace the mutable fields (source path is immutable). Re-validates the target through the frozen open-redirect guard + the conflict/loop/chain safety gate. Audited. Gated by seo_distribution.redirect.update.
+Replace the mutable fields (source path is immutable). Re-validates the target through the frozen open-redirect guard + the conflict/loop/chain safety gate. A field of the wrong type is refused with 400 and named. Audited. Gated by seo_distribution.redirect.update.
 
 **Parameters**
 
@@ -9318,7 +9318,7 @@ activate | deactivate | archive | restore | purge. Idempotency-keyed, audited. p
 - **operationId**: `seoRedirectsCaptureUrlChange`
 - **Security**: bearerAuth + tenantHeader
 
-Turn an old→new public path change into an audited redirect PROPOSAL (inactive) or active rule per the tenant's url_change_auto_policy (overridable). Idempotency-keyed. Gated by seo_distribution.redirect.create.
+Turn an old→new public path change into an audited redirect PROPOSAL (inactive) or active rule per the tenant's url_change_auto_policy (overridable). An optional field of the wrong type, and a policy that is not in the list, are refused with 400 and named. Idempotency-keyed. Gated by seo_distribution.redirect.create.
 
 **Parameters**
 
@@ -25636,7 +25636,7 @@ Enum values: `web_push`, `fcm`.
 
 ### Schema: SeoConfigUpdateRequest
 
-PUT body for seoConfigUpdate — a full replace of the mutable SEO-defaults fields. Every field is optional in the request; an omitted string field is treated as null, and omitted booleans/limit fall back to their defaults (noindex=false, sitemap/feeds enabled=true, feedItemLimit=50). Unknown keys are ignored.
+PUT body for seoConfigUpdate — a full replace of the mutable SEO-defaults fields. Every field is optional in the request; an omitted or empty string field is treated as null, a value of another type is refused with 400 and named, and omitted booleans/limit fall back to their defaults (noindex=false, sitemap/feeds enabled=true, feedItemLimit=50). Unknown keys are ignored.
 
 | Field                     | Type            | Required | Nullable | Description |
 | ------------------------- | --------------- | -------- | -------- | ----------- |
