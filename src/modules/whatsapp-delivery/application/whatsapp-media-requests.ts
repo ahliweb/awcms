@@ -20,11 +20,13 @@ import {
   WHATSAPP_MEDIA_MAX_WAITING,
   readWhatsappMediaRequest
 } from "../domain/whatsapp-media";
+import { WHATSAPP_MODULE_KEY } from "../domain/whatsapp-events";
 import { isWhatsappRecordId } from "../domain/whatsapp-record-id";
 import {
   parseRecipientHashKeys,
   recipientHashes
 } from "../domain/whatsapp-recipient";
+import { hasSwitchedOff } from "./whatsapp-extension-call";
 import {
   declaredWhatsappMediaReceivers,
   type DeclaredWhatsappMediaReceiver
@@ -67,6 +69,11 @@ export async function requestInboundMedia(
   }
 
   const { tenantId } = input;
+
+  if (await hasSwitchedOff(tx, tenantId, [WHATSAPP_MODULE_KEY])) {
+    return refused("DISABLED");
+  }
+
   const findDuplicate = async () => {
     const [found] = (await tx`
       SELECT id FROM awcms_whatsapp_media_requests

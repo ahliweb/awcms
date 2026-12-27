@@ -74,11 +74,13 @@ export type ModuleWhatsappMediaReceiver = {
   /**
    * Called by the job that fetches the file, outside any transaction, once a
    * request has ended with a file or without one. Only for a tenant that has
-   * switched off neither the module nor `whatsapp_delivery`.
+   * switched off neither the module nor `whatsapp_delivery`. A cancelled request
+   * is not reported here: only `getInboundMediaStatus` tells.
    *
    * - Record the file in `runInTenant`, after the bytes are stored. When that
    *   throws `WhatsappMediaWithdrawnError`, remove the bytes and stop: the person
-   *   was erased while you stored them, or another run has the file. Bytes
+   *   was erased while you stored them, or another run has the file. When it
+   *   fails for ANY other reason, remove them too, then throw. Bytes
    *   without a record are left behind when a run stops in between. This module
    *   does not know where you store them, so your own cleanup job must remove
    *   them: keep the bytes under the request id, and delete those older than a
@@ -105,15 +107,22 @@ export type ModuleWhatsappMediaReceiver = {
    *   that is being recorded, and only then do you see that record.
    *
    * An approved data-subject request does not keep that order. All erasers run
-   * before the generic erasure, sorted by descriptor key: that of `helpdesk.files`
-   * comes BEFORE this module's. And this module cancels a request only by a number
-   * known for the person and for nobody else, never by a user id. What holds in
-   * every order: record the file by UPDATING your own row that `reference` names,
-   * in `runInTenant`. When that row is gone or erased, do as for a withdrawal:
-   * remove the bytes. The lock on that row then decides which of the two comes
-   * first. In a rare deadlock PostgreSQL ends one of them; nothing of it is kept
-   * and it can be run again. Do not call `eraseRecipient` for a number two people
-   * share: it erases everything about the number.
+   * before the generic erasure, sorted by descriptor key, and yours may sort
+   * before this module's (a module named `helpdesk` would). And this module
+   * cancels a request only by a number known for the person and for nobody else,
+   * never by a user id. What holds in every order:
+   *
+   * - Record the file with one UPDATE of your own row that `reference` names, in
+   *   `runInTenant`, whose WHERE leaves an erased row out. ITS row count decides,
+   *   never a read before it. No row: remove the bytes, as for a withdrawal.
+   * - Your eraser takes the key of the stored file from the row it locks
+   *   (`DELETE ... RETURNING`), never from an earlier read.
+   * - When the two overlap, expect a deadlock: PostgreSQL ends one of them. If
+   *   it is yours, `receive` may never be called again for this file, so the
+   *   bytes must go now. If it is the erasure, it has to be started again.
+   *
+   * Do not call `eraseRecipient` for a number two people share: it erases
+   * everything about the number.
    *
    * `runInTenant` is the agreed way to the database, not a sandbox. A module
    * that declares a receiver needs a security review, and the review checks

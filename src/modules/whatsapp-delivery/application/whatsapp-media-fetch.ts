@@ -4,8 +4,9 @@
  * addendum of 27 December 2026).
  *
  * One file at a time, claimed with a lease. A request never ends without its
- * module being told, except when nobody is left to tell: the module is gone, it
- * or WhatsApp is switched off for the tenant, or the person was erased. So the end is written AFTER the module
+ * module being told, unless it is cancelled: the module is gone, the tenant
+ * switched it or WhatsApp off, or the person was erased. A module learns of that
+ * only from `getInboundMediaStatus`. So the end is written AFTER the module
  * took the answer, a failure too: an ended row cannot be opened again, and a job
  * that stops in between tells the module twice rather than never.
  *
@@ -319,6 +320,25 @@ function createFetcher(
       othersMinutes: NEXT_RUN_MINUTES
     });
 
+  /** Not when the tenant switched off the module, or WhatsApp: a module that only consumes the capability stays on without it. */
+  async function isWanted(
+    tenantId: string,
+    moduleKey: string
+  ): Promise<boolean | "unknown"> {
+    try {
+      return !(await isModuleSwitchedOff(
+        sql,
+        tenantId,
+        moduleKey,
+        WHATSAPP_MODULE_KEY
+      ));
+    } catch {
+      // tx-swallow-ok: a transaction of its own, which ended with the error. The
+      // file waits, and that is logged with its cause.
+      return "unknown";
+    }
+  }
+
   /** The number's own id at Meta and its token, or why there is none. */
   async function openAccount(tenantId: string, accountId: string) {
     try {
@@ -438,18 +458,20 @@ function createFetcher(
       ({ receiver }) => receiver.key === request.receiver_key
     );
 
-    if (
-      !declared ||
-      (await isModuleSwitchedOff(sql, tenantId, declared.moduleKey)) ||
-      // A module that only consumes the capability stays on without this one.
-      (await isModuleSwitchedOff(sql, tenantId, WHATSAPP_MODULE_KEY))
-    ) {
+    const wanted = declared
+      ? await isWanted(tenantId, declared.moduleKey)
+      : false;
+
+    if (!declared || wanted === false) {
       await end(tenantId, request, "cancelled", "receiver_unavailable");
 
       return "cancelled";
     }
 
-    const result = await fetchFile(tenantId, request);
+    const result: Fetched =
+      wanted === "unknown"
+        ? { kind: "hold", cause: "MODULE_SWITCH_UNREADABLE" }
+        : await fetchFile(tenantId, request);
 
     if (result.kind === "hold") {
       report("warning", "held", { cause: result.cause });

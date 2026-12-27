@@ -25,25 +25,32 @@ function tenantRunner(sql: Bun.SQL, tenantId: string): RunInTenant {
     );
 }
 
-/** No row means the module was never switched off. */
-export async function isModuleSwitchedOff(
-  sql: Bun.SQL,
+/** Whether the tenant switched one of these modules off. No row means never. */
+export async function hasSwitchedOff(
+  tx: Bun.SQL,
   tenantId: string,
-  moduleKey: string
+  moduleKeys: readonly string[]
 ): Promise<boolean> {
-  const off = await tenantRunner(
-    sql,
-    tenantId
-  )(
-    async (tx) =>
-      (await tx`
-        SELECT 1 FROM awcms_tenant_modules
-        WHERE tenant_id = ${tenantId} AND module_key = ${moduleKey}
-          AND NOT enabled
-      `) as unknown[]
-  );
+  const off = (await tx`
+    SELECT 1 FROM awcms_tenant_modules
+    WHERE tenant_id = ${tenantId} AND NOT enabled
+      AND module_key = ANY(string_to_array(${moduleKeys.join(",")}, ','))
+    LIMIT 1
+  `) as unknown[];
 
   return off.length > 0;
+}
+
+/** The same in a transaction of its own. */
+export function isModuleSwitchedOff(
+  sql: Bun.SQL,
+  tenantId: string,
+  ...moduleKeys: string[]
+): Promise<boolean> {
+  return tenantRunner(
+    sql,
+    tenantId
+  )((tx) => hasSwitchedOff(tx, tenantId, moduleKeys));
 }
 
 export type ExtensionCallResult<T> =

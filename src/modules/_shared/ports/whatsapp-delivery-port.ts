@@ -373,6 +373,7 @@ export type RequestWhatsappInboundMediaResult =
   | {
       status: "refused";
       reason:
+        /** For this deployment, or `whatsapp_delivery` for this tenant. */
         | "DISABLED"
         /** The recipient-hash key ring is missing: an erasure would not find the request. */
         | "MISCONFIGURED"
@@ -389,7 +390,11 @@ export type RequestWhatsappInboundMediaResult =
 export type WhatsappInboundMediaStatus =
   | { status: "waiting" | "delivered"; reason: null }
   | { status: "failed"; reason: WhatsappMediaFailureReason }
-  /** The receiver is gone or its module is switched off, or the sender was erased. */
+  /**
+   * The receiver is gone, the tenant switched its module or `whatsapp_delivery`
+   * off, or the sender was erased. The receiver is not called: only this answer
+   * tells.
+   */
   | {
       status: "cancelled";
       reason: "receiver_unavailable" | "sender_erased";
