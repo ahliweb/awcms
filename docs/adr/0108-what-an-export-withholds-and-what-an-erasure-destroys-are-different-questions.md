@@ -89,3 +89,13 @@ The executor overwrites declared columns of rows that carry one of the person's 
 ADR-0018 and ADR-0040 chose descriptors without functions, for data a generic engine can process. This is the other case: what to do depends on the state of the row and on a keyed hash only the owning module can compute. A descriptor with a function has precedents in `domainEventConsumers` and `whatsappInboundHandlers`; like those, it loads its implementation when it is called.
 
 Rejected: calling `whatsapp_delivery` from `data_lifecycle` (the engine would learn one module after another); a declarative language for conditions (one user, and it would still need the hash); letting the eraser replace the generic write (a column added later would be erased by nobody).
+
+## Addendum 2026-12-27: an eraser that is the deletion itself (Issue #2402)
+
+Accepted by the owner in the choice dialogue of 2026-12-27.
+
+Point 1 above allows an `eraser` only beside `anonymize`, where the generic write still runs. One more shape is allowed: `erasure: "hard_delete"` on a table that reaches the person through a parent row (`subjectVia`, ADR-0142). The generic erasure does not follow a join, so there the eraser is the whole deletion (module contract 4.29.0).
+
+Points 2 to 5 apply unchanged. The reason for rejecting an eraser that replaces the generic write was a column added later that nobody erases. It does not apply here, because the whole row is deleted.
+
+The first user is the table of location verdicts of `hr_workforce`. The application role has no DELETE there. It executes one database function, which checks the approved request and the legal hold itself (`sql/1160`, ADR-0138).

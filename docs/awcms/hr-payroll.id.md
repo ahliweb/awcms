@@ -250,11 +250,27 @@ Posisi yang dilaporkan klien dapat dipalsukan: putusan adalah indikator
 pendukung untuk ditinjau manusia, bukan bukti, dan tidak memutuskan apa pun
 sendiri. `attendance_evidence.read` berlaku seluruh tenant dan khusus HR (belum
 ada scope atasan). Putusan dimusnahkan setelah masa retensinya. Permintaan penghapusan
-yang dikabulkan menghapusnya lebih awal, kecuali ada penahanan hukum; hari ini operator
-menjalankan fungsinya dengan tangan. **Mengaktifkan fitur ini tetap diblokir di setiap
-tenant** sampai executor untuk permintaan penghapusan yang dikabulkan tersambung ke fungsi
-itu (#2402); sesudah itu butuh DPIA milik tenant itu sendiri (ADR-0138, amandemen
-27 Desember 2026). Keputusannya:
+yang dikabulkan menghapus putusan orang itu lebih awal, di transaksi yang menyetujuinya,
+kecuali ada penahanan hukum (#2402, `sql/1160`). Penahanan mencakup tabelnya atau seluruh
+tenant, tidak pernah satu orang: satu sengketa menghentikan penghapusan setiap orang yang
+punya putusan, dan pemusnahan untuk semua orang, sampai penahanannya dilepas. Untuk
+mengaktifkan fitur ini sebuah tenant butuh DPIA miliknya sendiri (ADR-0138, amandemen
+27 Desember 2026).
+
+`sql/1161` mematikan setiap saklar tersimpan satu kali. Migrasinya tidak menulis baris
+audit. Operator dengan koneksi yang tidak dibatasi row security menemukan tenant itu
+dengan kueri ini, sampai ada yang mengubah setelannya lagi:
+
+```sql
+SELECT s.tenant_id
+FROM awcms_hr_geolocation_settings s
+JOIN awcms_schema_migrations m
+  ON m.migration_name = '1161_awcms_hr_geolocation_switch_off_once.sql'
+ AND m.executed_at = s.updated_at
+WHERE NOT s.enabled AND s.updated_by IS NULL;
+```
+
+Keputusannya:
 
 - **Bukti hanya-putusan.** Hanya pada `clock_in`/`clock_out`, server
   mengevaluasi satu sampel posisi terhadap geofence tenant dan menyimpan putusan
@@ -268,9 +284,7 @@ itu (#2402); sesudah itu butuh DPIA milik tenant itu sendiri (ADR-0138, amandeme
 - **Mati untuk setiap tenant**; mengaktifkan butuh
   `hr_workforce.geolocation_evidence.configure` (tidak di-seed ke peran bawaan),
   rujukan DPIA tercatat, versi pemberitahuan terbit, dan geofence; diaudit pada
-  `critical`. Mematikan selalu boleh. **Fitur ini belum bisa diaktifkan:** kodenya
-  menolak sampai permintaan penghapusan yang dikabulkan menjangkau buktinya
-  (#2401, #2402).
+  `critical`. Mematikan selalu boleh.
 - **Pengakuan pemberitahuan** per karyawan adalah bukti pemberitahuan, bukan
   persetujuan sebagai dasar hukum; menolak mencatat `not_provided` dan tidak
   pernah memblokir clock.

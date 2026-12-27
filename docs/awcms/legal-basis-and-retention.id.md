@@ -723,11 +723,11 @@ pemusnahan.
   keputusan upah adalah bukti dan ditahan.
 - **Penghapusan atas permintaan:** UU PDP Pasal 43(1)(c): "terdapat permintaan dari
   Subjek Data Pribadi". Kewajiban menyimpan verdict tidak ditemukan, jadi permintaan
-  yang dikabulkan menghapusnya seketika, kecuali sedang ditahan (Inferensi). Kodenya belum
-  bisa melakukannya dari permintaan itu, jadi **fitur ini tetap diblokir di setiap tenant
-  sampai executor untuk permintaan penghapusan yang dikabulkan tersambung** (#2402).
-  Kodenya menolak menyalakan saklar, dan saklar yang sudah menyala tidak mencatat apa pun (#2401).
-- **Status:** dijawab; dasarnya diputuskan pemilik. Sambungannya belum dibangun.
+  yang dikabulkan menghapusnya seketika, kecuali sedang ditahan (Inferensi). Menyetujui
+  permintaannya mengerjakan ini di transaksi yang sama (#2402). Penahanan mencakup
+  tabelnya, bukan satu orang. Salinan di respons ekspor yang tersimpan tetap ada selama
+  30 hari, atau 7 sampai 90 hari sesuai setelan tenant (#2417).
+- **Status:** dijawab; dasarnya diputuskan pemilik. Sudah dibangun, kecuali salinan di #2417.
 
 #### WF-1. Metrik untuk menilai orang
 

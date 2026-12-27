@@ -21,10 +21,10 @@ dan **tidak akan pernah** ada field foto, biometrik, atau sidik-jari perangkat
 kehadiran dan **mati untuk setiap tenant** sampai seseorang yang memegang
 `hr_workforce.geolocation_evidence.configure` (tidak diberikan ke siapa pun secara
 bawaan, termasuk owner tenant) mengaktifkannya dengan rujukan DPIA, pemberitahuan
-terbit, dan geofence. **Fitur ini belum bisa diaktifkan:** executor untuk permintaan
-penghapusan yang dikabulkan belum tersambung (ADR-0138, amandemen 27 Desember 2026),
-jadi saklarnya menjawab `409 GEOLOCATION_ERASURE_NOT_LINKED` dan saklar yang sudah
-tersimpan menyala tidak mencatat apa pun (#2401; #2402 membukanya). Clock-in/out `self` lalu boleh membawa satu `positionSample`
+terbit, dan geofence. Sebuah konstanta di kode dapat memblokirnya di mana pun
+(`409 GEOLOCATION_ERASURE_NOT_LINKED`, #2401); blokirnya terbuka sejak permintaan
+penghapusan yang dikabulkan menghapus putusannya (#2402), dan `sql/1161` mematikan
+setiap saklar tersimpan satu kali. Clock-in/out `self` lalu boleh membawa satu `positionSample`
 (`latitude`, `longitude`, `accuracyMeters`); server mengevaluasinya di dalam request
 terhadap geofence kantor dan **membuangnya**. Yang disimpan hanya putusan (`inside`,
 `outside`, `not_provided`), pita jarak kasar, pita akurasi kasar, geofence, versi
@@ -45,9 +45,11 @@ putusan semua pegawai). Geofence adalah lingkaran 50 m-5 km atau poligon sederha
 (minimal 2.500 m2, maksimal 10 km), paling banyak 10 hidup per kantor, dan yang
 hidup terakhir tidak bisa dihapus selama saklar menyala. Sebelum sebuah tenant
 mengaktifkannya, tenant itu butuh DPIA-nya sendiri dan uji keseimbangan tercatat (ADR-0138,
-diamandemen ADR-0201). Penghapusan mengikuti retensi (ADR-0094 + ADR-0142); permintaan
-penghapusan putusan lokasi yang dikabulkan dijalankan operator dengan
-`awcms_hr_erase_location_evidence`, kecuali putusannya sedang ditahan. Jawaban hukumnya
+diamandemen ADR-0201). Menyetujui permintaan penghapusan
+menghapus setiap putusan orang itu di transaksi yang sama
+(`application/hr-location-evidence-erasure.ts`, `sql/1160`); penahanan hukum atas
+tabel itu atau tenant menghentikan persetujuannya (`409 ERASURE_BLOCKED`). Respons
+absen yang tersimpan tidak memuat putusan: replay membacanya dari tabel bukti. Jawaban hukumnya
 adalah pembacaan proyek atas hukum, bukan nasihat hukum:
 [`legal-basis-and-retention.id.md`](../../../docs/awcms/legal-basis-and-retention.id.md).
 

@@ -237,11 +237,27 @@ dedicated permission enables it with a DPIA reference, a notice and a geofence.*
 A position reported by the client is forgeable: the verdict is a supporting
 indicator for human review, never proof, and decides nothing by itself.
 `attendance_evidence.read` is tenant-wide and HR-only (no supervisor scope
-yet). A verdict is purged after its retention period. A granted erasure request removes
-it earlier, unless a legal hold applies; the operator runs the function by hand today.
-**Enabling the feature stays blocked in every tenant** until the executor for a granted
-erasure request is linked to that function (#2402); after that it needs the tenant's
-own DPIA (ADR-0138, amendment of 27 December 2026). The decision:
+yet). A verdict is purged after its retention period. A granted erasure request deletes
+the person's verdicts earlier, in the transaction that approves it, unless a legal hold
+applies (#2402, `sql/1160`). A hold covers the table or the tenant, never one person: one
+dispute stops the erasure of everybody who has verdicts, and the purge for all, until it
+is released. To enable the feature a tenant needs its own DPIA (ADR-0138, amendments of
+27 December 2026).
+
+`sql/1161` turned every stored switch off once. The migration writes no audit row. An
+operator with a connection that is not bound by row security finds those tenants with this
+query, until somebody changes the settings again:
+
+```sql
+SELECT s.tenant_id
+FROM awcms_hr_geolocation_settings s
+JOIN awcms_schema_migrations m
+  ON m.migration_name = '1161_awcms_hr_geolocation_switch_off_once.sql'
+ AND m.executed_at = s.updated_at
+WHERE NOT s.enabled AND s.updated_by IS NULL;
+```
+
+The decision:
 
 - **Verdict-only evidence.** At `clock_in`/`clock_out` only, the server evaluates
   one position sample against a tenant geofence and persists a verdict
@@ -254,7 +270,7 @@ own DPIA (ADR-0138, amendment of 27 December 2026). The decision:
   payroll-relevant event.
 - **Off for every tenant**; enabling needs `hr_workforce.geolocation_evidence.configure`
   (not seeded to default roles), a recorded DPIA reference, a published notice
-  version and a geofence; audited at `critical`. Disabling is always allowed. **It cannot be enabled yet:** the code refuses until a granted erasure request reaches the evidence (#2401, #2402).
+  version and a geofence; audited at `critical`. Disabling is always allowed.
 - **Notice acknowledgement** per employee is evidence of notice, not consent as
   the lawful basis; declining records `not_provided` and never blocks clocking.
 - **Purpose-limited:** presence at an authorised site only; a non-`inside`
