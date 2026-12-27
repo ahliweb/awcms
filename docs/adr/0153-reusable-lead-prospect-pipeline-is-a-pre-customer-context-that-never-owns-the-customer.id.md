@@ -9,6 +9,7 @@
 - **Pengambil keputusan:** ahliweb (pemilik, "Setuju" (2026-11-02, menjawab ringkasan keputusan yang tertunda); persetujuan maintainer yang disyaratkan ADR ini, diterima 2026-11-02)
 - **Menyelesaikan:** Issue #1163 (admisi pipeline lead/prospek generik)
 - **Memperluas:** [ADR-0148](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.id.md) (invarian I1 sampai I13 mengikat; C4 dan C5 menentukan di mana percakapan dan pelanggan berada), [ADR-0094](0094-a-data-subject-is-answered-per-tenant.id.md) (subjek data dijawab per tenant), [ADR-0137](0137-payout-account-encryption-at-rest-and-keyed-hashing.id.md) (ciphertext ditambah hash berkunci untuk nilai pribadi), [ADR-0134](0134-descriptor-declared-domain-event-consumers.id.md), [ADR-0011](0011-capability-ports-for-cross-module-collaboration.id.md), [ADR-0055](0055-development-confined-to-awcms-and-awcms-astro.id.md) (upstream lebih dulu), [ADR-0063](0063-ownership-grants-run-through-the-authorization-chokepoint.id.md), [ADR-0139](0139-cross-channel-notification-orchestration-not-admitted.id.md) (tanpa facade, tanpa fallback)
+- **Diamandemen:** 2026-12-27 oleh [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md), lihat amandemen di akhir.
 - **Terkait:** Issue #1139, #1140 (akun kanal), #1144 (batas inbound), #1153 (sumber lead situs web), [ADR-0155](0155-website-engagement-is-an-intake-only-system-module-with-token-and-origin-provenance.id.md) (modul intake `website_engagement`, Diusulkan), #1164 (proyeksi percakapan dan SLA), #1165 (kadens tindak lanjut), #1166 (implementasi), ADR-0152 (Proposed, Issue #1155) (kontak Telegram); downstream `ahliweb/awcms-one` #462 (standar kebutuhan CRM), #463 (pemetaan pelanggan), #464 (proyeksi laporan) dan AW Business PRD-nya; modul `profile_identity` dan `external_customer_ref` opak milik modul `booking` ([ADR-0131](0131-generic-booking-module-admission.id.md))
 
 **Hanya dokumen dan tata kelola.** ADR ini tidak menambah modul, tabel, migrasi, rute, path OpenAPI, kanal AsyncAPI, atau dependensi. Nama tabel, rute, event, dan izin di bawah adalah **nama kerja ilustratif** agar invarian dapat dinyatakan; #1166 menetapkan nama sebenarnya. Ia tidak memuat kutipan pemangku kepentingan: sumber kebutuhan (SRS pemangku kepentingan LPP ENTER lima halaman, dijangkau lewat `awcms-one` #462) **tidak dapat dibaca dari sesi repositori ini** saat ADR ditulis, dan issue sendiri mencatat bahwa bagian 4 dan 5-nya tidak ada, jadi pipeline di bawah adalah **admisi platform hasil turunan analis**, bukan butir sumber verbatim. Merekonsiliasinya dengan #462 dan PRD adalah butir penerimaan bagi maintainer (O12).
@@ -232,7 +233,7 @@ erDiagram
 - **O2.** Apakah objek **opportunity** diadmisi sekarang? Rekomendasi: tidak di v1; produk yang membutuhkan nilai transaksi mendapat ADR sendiri, agar lead tidak tumbuh field uang.
 - **O3.** Satu pipeline per business scope, atau beberapa (misalnya satu per penawaran)? Rekomendasi: beberapa, masing-masing dengan revisinya, lead milik tepat satu.
 - **O4.** Jendela retensi untuk lead tak terkonversi, `lost`, dan `disqualified`, dan jendela pembatalan merge. Titik awal yang direkomendasikan: periode yang ditetapkan tenant dalam batas platform, jendela lebih pendek untuk `lost`, jendela pembatalan merge singkat berhari-hari.
-- **O5.** Peran pengendali atau prosesor deployment dan opsi **dasar hukum** yang ditawarkan konfigurasi intake (consent, langkah kontrak, kepentingan yang sah bila hukum mengizinkan). Membutuhkan pengendali atau penasihat hukum.
+- **O5.** Peran pengendali atau prosesor deployment dan opsi **dasar hukum** yang ditawarkan konfigurasi intake (consent, langkah kontrak, kepentingan yang sah bila hukum mengizinkan). **Diputuskan pada 2026-12-27**, lihat amandemen di akhir.
 - **O6.** Apakah tautan `profile_id` opsional diadmisi di v1? Rekomendasi: ya, sebagai langkah terverifikasi manusia pembawa bukti lewat port `profile_identity`, tidak pernah otomatis.
 - **O7.** Apakah SLA tingkat lead (respons pertama, terlambat) dimiliki #1164 (direkomendasikan) atau modul ini?
 - **O8.** Bolehkah tenant mengaktifkan "buat lead dari pesan inbound" sama sekali, dan untuk provider mana? Rekomendasi: nonaktif secara default, diaktifkan per sumber dengan dasar hukum yang dinyatakan.
@@ -296,6 +297,17 @@ N2 meminta manusia yang memverifikasi profil dan tidak menyebut metodenya, jadi 
 - **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-26.
 
 Port menolak setiap penulisan selama modulnya dimatikan di deployment atau oleh tenant. `recordRelationshipEnd` dengan `endedAt: null` ("hubungannya aktif lagi") adalah satu-satunya pengecualian: laporan itu hanya bisa menghentikan penghapusan, dan sapuan retensi tetap berjalan saat modul mati. Laporan AKHIR tetap ditolak. Alasannya dan sisa aturan masa simpan ada di [ADR-0189](0189-leads-past-their-retention-window-are-anonymised-autonomously-by-a-definer-function-floored-in-the-database-and-a-converted-lead-only-loses-its-free-text.id.md), amandemen bertanggal sama.
+
+## Amandemen 2026-12-27 — O5 diputuskan (ADR-0201)
+
+- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-27 (ADR-0201).
+- Ini pembacaan proyek sendiri atas hukum, bukan nasihat hukum: [`legal-basis-and-retention.id.md`](../awcms/legal-basis-and-retention.id.md).
+
+- **Peran:** tenant adalah pengendali lead-nya, operator adalah prosesor.
+- **Dasar yang dapat dinyatakan intake atau impor:** `consent`, `pre_contract_request`, `contract`, `legal_obligation`, dan `legitimate_interest`. Permintaan sebelum perjanjian hanya sah bila kedua pihak bermaksud membuat perjanjian (PP 33/2026 Pasal 42(1), berlaku mulai 16 Januari 2027).
+- **Impor (#1675):** tiap berkas menyatakan persetujuan (tanggal, sumber, bukti) atau permintaan orangnya. Berkas tanpa itu ditolak, begitu juga `not_stated`. Sebuah tugas mengingatkan tenant untuk memberi tahu orang yang datanya datang dari pihak lain, dalam 30 hari kerja (PP 33/2026 Pasal 64, berlaku mulai 16 Januari 2027).
+- Diputuskan, belum dibangun: `crm_leads` masih menerima `not_stated` sebagai bawaan intake.
+- **Dasar sebuah daftar nyata** adalah fakta yang hanya diketahui tenant.
 
 ## Adendum 2026-12-27 — satu job boleh mengetahui nomor sesaat sebelum nomor itu dihapus (Issue #2378)
 

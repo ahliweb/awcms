@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0128-generic-procurement-supplier-receiving-transfer-module-admission.md)
 
-<!-- i18n-source-hash: sha256:0f76b717f3bc0b6c6f825fc362d75f434a9e4be4ed94db6ffa27be1d2d127789 -->
+<!-- i18n-source-hash: sha256:ccf5565e8146eb9c890d734b6fc5c87aba39348f3ae2fd8aef7f460f20cb1b3b -->
 
 # ADR-0128 — Penerimaan modul procurement generik (`procurement`: pemasok, penerimaan, transfer)
 
@@ -9,6 +9,7 @@
 - **Pengambil keputusan:** ahliweb
 - **Men-extend:** [ADR-0011](0011-capability-ports-for-cross-module-collaboration.id.md) (konsumen bergantung pada port netral), [ADR-0034](0034-awcms-family-direct-use-templates-and-derived-pathway-removal.id.md) (modul domain ERP dibangun langsung di `src/modules/`), [ADR-0063](0063-ownership-grants-run-through-the-authorization-chokepoint.id.md) (setiap handler mengotorisasi lewat chokepoint), [ADR-0094](0094-a-data-subject-is-answered-per-tenant.id.md) (setiap tabel menjawab pertanyaan subjek data), [ADR-0126](0126-generic-multi-location-stock-ledger-module-admission.id.md) (buku besar yang diposting modul ini)
 - **Terkait:** Issue #888 (modul ini); hilir `ahliweb/awcms-one#283`; [`docs/awcms/procurement.md`](../awcms/procurement.id.md) (PRD-lite, state machine, ERD, matriks izin/RLS, kontrak ledger, rekonsiliasi, rollback); `sql/174_awcms_procurement_schema.sql`; `sql/175_awcms_procurement_permissions.sql`; `src/modules/procurement/`
+- **Diamandemen:** 2026-12-27 oleh [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md), lihat amandemen di akhir.
 
 ## Konteks
 
@@ -107,3 +108,11 @@ Enam belas berkas route, tanpa layar admin dan **tanpa entri `navigation`** (reg
 - **Posting baris per baris lalu mengompensasi kegagalan parsial:** handler yang mengembalikan 4xx meng-commit apa yang ditulisnya.
 - **Idempotensi hanya lewat header:** retry dengan key baru akan memposting dua kali.
 - **Dependensi keras pada `workflow_approval`:** memaksa setiap tenant mengaktifkan modul yang kebanyakan tak butuh; integrasi lunak fail-closed memberi keamanan sama.
+
+## Amandemen 2026-12-27 — retensi dokumen pembelian punya minimum menurut hukum (ADR-0201)
+
+- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-27 (ADR-0201).
+- Ini pembacaan proyek sendiri atas hukum, bukan nasihat hukum: [`legal-basis-and-retention.id.md`](../awcms/legal-basis-and-retention.id.md).
+
+- Bagian 7 berbunyi "retained for the life of the tenant". Frasa itu tidak menyebut masa. Dokumen pembelian adalah catatan pembukuan: sekurangnya **10 tahun sejak akhir tahun buku** (UU 8/1997 Pasal 11(1); 4.018 hari bila dinyatakan dalam hari). Masanya ada di ADR-0201 bagian 3.
+- **Diputuskan, belum dibangun.** Descriptor sekarang membolehkan paling banyak 3.650 hari, dan hari ini tidak ada yang mem-purge tabel ini.

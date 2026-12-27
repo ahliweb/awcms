@@ -9,6 +9,7 @@
 - **Pengambil keputusan:** pemilik. Jendela retensi (pertanyaan terbuka O4 ADR-0153) diputuskan 2026-12-06 (dialog pilihan, "terima semua rekomendasi kebijakan crm_leads") dan dipertegas 2026-12-08 05:25 WIB: lead tak terkonversi tanpa perubahan tahap selama **12 bulan** dan lead `lost` atau `disqualified` **6 bulan** setelah ditutup dianonimkan oleh sapuan (catatan, referensi bukti, dan nilai ekstensi ikut terhapus); lead terkonversi menyimpan fakta corong tetapi **kehilangan teks bebasnya 90 hari setelah konversi**; tenant boleh memperpendek jendela dan TIDAK boleh memperpanjang batas platform. Tercatat di Isu #1682 dan #1830.
 - **Dibangun di atas:** [ADR-0153](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.md) (bagian 7 dan O4), [ADR-0188](0188-profiles-and-identifiers-no-account-owns-are-anonymised-autonomously-90-days-after-a-soft-delete-by-a-definer-function-floored-in-the-database.id.md) (pola yang dipakai ulang: fungsi definer milik role NOLOGIN, kebijakan RESTRICTIVE pada umur dan pada nilai yang boleh ditulis, registry perujuk, legal hold yang menjeda kelas, baris crontab yang menunggu tinjauan run pertama), [ADR-0184](0184-the-ninety-day-account-anonymization-sweep-proposes-and-a-human-checker-decides.md), [ADR-0094](0094-a-data-subject-is-answered-per-tenant.md) dan penghapusan oleh subjek data sendiri (`anonymizeLead`), yang efeknya direproduksi persis oleh sapuan ini.
 - **Diamandemen:** 2026-12-26 (Isu #2338): nama dan titik kontak lead terkonversi boleh hilang setelah masa simpan yang ditetapkan tenant. Lihat amandemen di akhir; ia menggantikan kalimat terakhir Konteks 4, bagian terkonversi pada Keputusan 4 dan 5, dan keputusan terbuka 1.
+- **Diamandemen:** 2026-12-27 oleh [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md), lihat amandemen di akhir.
 - **Terkait:** Isu [#1682](https://github.com/ahliweb/awcms/issues/1682), [#1830](https://github.com/ahliweb/awcms/issues/1830), [#1843](https://github.com/ahliweb/awcms/issues/1843).
 
 ## Konteks
@@ -104,6 +105,18 @@ Empat fakta membentuk pembangunannya:
 - satu langkah harian `crm-follow-up:retention:purge` bertanya ke `CrmLeadPort.listErasedLeadIds` (`crm_lead` 1.4.0) lead mana dari tugas staf hidupnya yang sudah dianonimkan atau tidak ada lagi, lalu mengosongkan judul-judul itu. Anonimisasi tidak menerbitkan event, siapa pun pelakunya, jadi judul seperti itu bisa bertahan sampai run harian berikutnya. Legal hold pada catatan tindak lanjut menjeda langkah ini.
 
 Lead yang terkonversi, dan karena itu tidak pernah dianonimkan, mempertahankan judul tugas staf yang hidup sampai seseorang menutup tugasnya. Konversinya sendiri mencatat penghentian yang membatalkan tugas itu.
+
+## Amandemen 2026-12-27 — kewajiban memberi tahu orangnya dikonfirmasi (ADR-0201)
+
+- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-27 (ADR-0201).
+- Ini pembacaan proyek sendiri atas hukum, bukan nasihat hukum: [`legal-basis-and-retention.id.md`](../awcms/legal-basis-and-retention.id.md).
+
+- UU PDP Pasal 45 sudah meminta pengendali memberi tahu orangnya tentang penghapusan. Mulai 16 Januari 2027, PP 33/2026 Pasal 87(3) dan (5) meminta dua pemberitahuan bila data dihapus pada akhir masa retensi. Yang **sebelum** dikirim paling lambat 72 jam sebelum penghapusan (lebih awal boleh). Yang **sesudah** dikirim paling lambat 72 jam setelahnya.
+- Pasal 87(2) menyebut isi minimum pemberitahuan: (a) Subjek Data Pribadi, (b) informasi penghapusan, (c) jenis datanya, (d) alasannya, (e) tanggal efektifnya, dan (f) informasi kontak pengendali.
+- **#2378 memakai jendela 7 hari** (pemilik, 27 Desember 2026, sekitar 11.20 WIB; menggantikan 96 jam): base menjawab lead mana yang akan dihapus dalam 7 hari. Sudah dibangun di `sql/1080`; adendum di bawah menjelaskannya.
+- **Siapa yang mengirim:** base menjawab "segera dihapus" (#2378) dan "sudah dihapus" (`listErasedLeadIds`, sudah ada di port). Modul aplikasi yang mengirim wajib mengirim **kedua** pemberitahuan.
+- Teks lead terkonversi tidak masuk pemberitahuan. Teks itu dapat memuat data pribadi, jadi melewatkannya adalah risiko kecil yang diketahui.
+- Masa retensi di ADR ini tidak berubah.
 
 ## Adendum 2026-12-27: siapa yang dihapus dalam 7 hari bisa ditanyakan, dan sapuan tidak menunggu (Issue #2378)
 

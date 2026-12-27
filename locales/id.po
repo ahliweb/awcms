@@ -11108,8 +11108,8 @@ msgstr "Kiriman tidak dapat dimuat saat ini. Silakan coba lagi nanti."
 msgid "Submissions"
 msgstr "Kiriman"
 
-msgid "Newest first. Contact details are masked here: reading them in full is a separate, audited permission that this screen does not offer. A submission is evidence of what a visitor consented to, so it cannot be edited."
-msgstr "Terbaru lebih dulu. Detail kontak disamarkan di sini: membacanya utuh adalah izin terpisah yang diaudit dan tidak ditawarkan layar ini. Kiriman adalah bukti atas apa yang disetujui pengunjung, sehingga tidak dapat diubah."
+msgid "Newest first. Contact details are masked here: reading them in full is a separate, audited permission that this screen does not offer. A submission is evidence of what a visitor agreed to or was told, so it cannot be edited."
+msgstr "Terbaru lebih dulu. Detail kontak disamarkan di sini: membacanya utuh adalah izin terpisah yang diaudit dan tidak ditawarkan layar ini. Kiriman adalah bukti atas apa yang disetujui pengunjung atau diberitahukan kepadanya, sehingga tidak dapat diubah."
 
 msgid "Websites and their access tokens"
 msgstr "Situs web dan token aksesnya"
@@ -11138,8 +11138,8 @@ msgstr "Kiriman muncul di sini ketika situs web terdaftar mengirim permintaan ko
 msgid "Website submission"
 msgstr "Kiriman situs web"
 
-msgid "One submission with its consent record and provenance. Contact details are masked."
-msgstr "Satu kiriman beserta catatan persetujuan dan asal-usulnya. Detail kontak disamarkan."
+msgid "One submission with its consent or notice and its provenance. Contact details are masked."
+msgstr "Satu kiriman beserta persetujuan atau pemberitahuannya dan asal-usulnya. Detail kontak disamarkan."
 
 msgid "Back to submissions"
 msgstr "Kembali ke kiriman"
@@ -11168,8 +11168,17 @@ msgstr "Detail kontak disamarkan di sini. Membacanya secara lengkap memerlukan i
 msgid "Purposes"
 msgstr "Tujuan"
 
-msgid "Consent copy version"
-msgstr "Versi teks persetujuan"
+msgid "Consent or notice"
+msgstr "Persetujuan atau pemberitahuan"
+
+msgid "None: the website showed a notice"
+msgstr "Tidak ada: situs web menampilkan pemberitahuan"
+
+msgid "What the form does"
+msgstr "Yang dilakukan formulir"
+
+msgid "Text version"
+msgstr "Versi teks"
 
 msgid "Shown on page"
 msgstr "Ditampilkan di halaman"
@@ -11210,8 +11219,8 @@ msgstr "Konten kampanye"
 msgid "Withdraw this submission"
 msgstr "Tarik kiriman ini"
 
-msgid "Withdrawing is permanent. The contact details are erased and downstream consumers are told to stop using this submission. The consent record and attribution are kept."
-msgstr "Penarikan bersifat permanen. Detail kontak dihapus dan konsumen hilir diberi tahu untuk berhenti menggunakan kiriman ini. Catatan persetujuan dan atribusi tetap disimpan."
+msgid "Withdrawing is permanent. The contact details are erased and downstream consumers are told to stop using this submission. The record of the consent or notice and the attribution are kept."
+msgstr "Penarikan bersifat permanen. Detail kontak dihapus dan konsumen hilir diberi tahu untuk berhenti menggunakan kiriman ini. Catatan persetujuan atau pemberitahuan dan atribusi tetap disimpan."
 
 msgid "Withdraw this submission? The contact details are erased and this cannot be undone."
 msgstr "Tarik kiriman ini? Detail kontak dihapus dan ini tidak dapat dibatalkan."
@@ -11357,6 +11366,42 @@ msgstr "Tautan peta diklik"
 
 msgid "Download clicked"
 msgstr "Unduhan diklik"
+
+msgid "Asks for consent"
+msgstr "Meminta persetujuan"
+
+msgid "Shows a notice only"
+msgstr "Hanya menampilkan pemberitahuan"
+
+msgid "Request before a contract"
+msgstr "Permintaan sebelum perjanjian"
+
+msgid "Public task"
+msgstr "Tugas publik"
+
+msgid "Legal basis"
+msgstr "Dasar hukum"
+
+msgid "Choose a legal basis"
+msgstr "Pilih dasar hukum"
+
+msgid "Reference to your analysis"
+msgstr "Rujukan ke analisis Anda"
+
+msgid "Choose a legal basis for the notice. Nothing was saved."
+msgstr "Pilih dasar hukum untuk pemberitahuan. Tidak ada yang disimpan."
+
+msgid "Enter the reference to your analysis of the legitimate interest. Nothing was saved."
+msgstr "Isi rujukan ke analisis kepentingan sah Anda. Tidak ada yang disimpan."
+
+msgid "The legal basis or its reference does not fit the setting this source has now. Reload the page and try again. Nothing was saved."
+msgstr "Dasar hukum atau rujukannya tidak cocok dengan pengaturan sumber ini saat ini. Muat ulang halaman, lalu coba lagi. Tidak ada yang disimpan."
+
+msgid "The basis on which you process what visitors send. It is stored with every submission. A request before a contract fits only when an agreement is in view, such as a question about a price or an order; a general question needs another basis."
+msgstr "Dasar Anda memproses apa yang dikirim pengunjung. Dasar ini disimpan bersama setiap kiriman. Permintaan sebelum perjanjian hanya cocok bila ada perjanjian yang dituju, misalnya pertanyaan tentang harga atau pesanan; pertanyaan umum butuh dasar lain."
+
+msgid "The number or title of the document in which you weighed your interest against the visitor's. Do not enter personal data."
+msgstr "Nomor atau judul dokumen tempat Anda menimbang kepentingan Anda terhadap kepentingan pengunjung. Jangan memasukkan data pribadi."
 
 msgid "Turnstile challenge"
 msgstr "Tantangan Turnstile"
@@ -12339,8 +12384,8 @@ msgstr "Sumber yang sudah dicabut tidak dapat diubah."
 msgid "Cancel editing"
 msgstr "Batal mengubah"
 
-msgid "Check the form: a code of 2 to 40 lower-case letters, digits, dashes or underscores starting with a letter, a name, a consent copy version, and at least one accepted kind."
-msgstr "Periksa formulir: kode 2 sampai 40 huruf kecil, angka, tanda hubung atau garis bawah yang diawali huruf, sebuah nama, versi teks persetujuan, dan sedikitnya satu jenis yang diterima."
+msgid "Check the form: a code of 2 to 40 lower-case letters, digits, dashes or underscores starting with a letter, a name, a text version, and at least one accepted kind."
+msgstr "Periksa formulir: kode 2 sampai 40 huruf kecil, angka, tanda hubung atau garis bawah yang diawali huruf, sebuah nama, versi teks, dan sedikitnya satu jenis yang diterima."
 
 msgid "Copied."
 msgstr "Tersalin."
@@ -12390,6 +12435,9 @@ msgstr "Simpan sumber"
 msgid "Saving needs a signed-in person; a machine credential cannot do it."
 msgstr "Penyimpanan memerlukan orang yang masuk; kredensial mesin tidak dapat melakukannya."
 
+msgid "Enter a new text version when you change between consent and notice or choose another legal basis. Nothing was saved."
+msgstr "Isi versi teks yang baru saat berganti antara persetujuan dan pemberitahuan atau memilih dasar hukum lain. Tidak ada yang disimpan."
+
 msgid "That source code is already in use."
 msgstr "Kode sumber itu sudah dipakai."
 
@@ -12399,8 +12447,11 @@ msgstr "Tindakan gagal. Silakan coba lagi."
 msgid "The key configuration for website engagement is not valid on this deployment, so a token cannot be issued."
 msgstr "Konfigurasi kunci untuk interaksi situs web tidak valid pada deployment ini, sehingga token tidak dapat diterbitkan."
 
-msgid "The version label of the consent text this website shows next to its form. It is stored with every submission."
-msgstr "Label versi teks persetujuan yang ditampilkan situs web ini di samping formulirnya. Disimpan bersama setiap kiriman."
+msgid "Choose the notice when the website only tells visitors how their data is used and has no required box. Its submissions then record no consent to be answered, and a lead rule whose legal basis is consent makes no lead from them. Marketing follow-up needs its own box in both cases."
+msgstr "Pilih pemberitahuan bila situs web hanya memberi tahu pengunjung bagaimana datanya dipakai dan tidak punya kotak wajib. Kirimannya lalu tidak mencatat persetujuan untuk dijawab, dan aturan lead yang dasar hukumnya persetujuan tidak membuat lead dari kiriman itu. Tindak lanjut pemasaran tetap butuh kotaknya sendiri dalam kedua hal."
+
+msgid "The version label of the consent or notice text this website shows next to its form. It is stored with every submission. Give it a new label whenever the text changes, you change between consent and notice, or you choose another legal basis. Put the new label on the website too."
+msgstr "Label versi teks persetujuan atau pemberitahuan yang ditampilkan situs web ini di samping formulirnya. Disimpan bersama setiap kiriman. Beri label baru setiap kali teksnya berubah, Anda berganti antara persetujuan dan pemberitahuan, atau Anda memilih dasar hukum lain. Pasang juga label baru itu di situs web."
 
 msgid "This is the only time the token is shown. It cannot be read back later: if it is lost, rotate the source to get a new one."
 msgstr "Token hanya ditampilkan sekali ini. Tidak dapat dibaca kembali nanti: bila hilang, putar sumber untuk mendapatkan yang baru."
