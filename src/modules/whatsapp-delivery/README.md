@@ -476,8 +476,10 @@ What a receiver must and must not do is written at the type, [`whatsapp-media-co
 | `MISCONFIGURED`         | `WHATSAPP_RECIPIENT_HASH_KEYS` is missing: an erasure would not find the request |
 
 - **Do not ask from an inbound handler**: it may write only its own tables, and this would fetch everything strangers send.
+- **Pass `sender` and `accountId` exactly as received.** Nothing ties the file to them: with another sender an erasure misses the request, or cancels somebody else's.
+- **Check that the member of staff may see the message before you ask.** This module does not know who opened it.
 - **What is kept** is in `sql/1070`: ids, the announced hash, your reference and a keyed hash of the sender. Never the file, its name or its address.
-- **Run `bun run db:migrate` (`sql/1070`) before the new web app and jobs.** Without the table messages go on, but the erasure of a recipient and the queue purge fail: neither may skip a table without a word.
+- **Run `bun run db:migrate` (`sql/1070`) before the new web app and jobs.** Without the table messages go on, but the erasure of a recipient fails, and so does the whole queue purge of a tenant, old messages included: neither may skip a table without a word.
 - **The job that fetches the file is not part of this version.** Leave `WHATSAPP_MEDIA_FETCH_ENABLED` off: a request would wait until it is deleted.
 
 ### Not done here (human steps and follow-ups)

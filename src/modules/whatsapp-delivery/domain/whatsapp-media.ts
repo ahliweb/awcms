@@ -29,9 +29,15 @@ const KEYS = new Set([
   "maxBytes"
 ]);
 const REFERENCE = /^[A-Za-z0-9._:-]{1,200}$/;
+/**
+ * Meta states no form for either value. Every example on its pages is a number
+ * and a base64 hash (read on 27 December 2026):
+ * https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/image
+ * and `/audio` and `/document` beside it. An id of another form is refused.
+ */
 const MEDIA_ID = /^\d{1,40}$/;
 
-/** 64 lower-case hex characters, from that or from the base64 form Meta's webhooks show. */
+/** 64 lower-case hex characters, from that or from the base64 form of the webhook. */
 function readSha256(value: unknown): string | null {
   if (typeof value !== "string") return null;
   if (/^[0-9a-f]{64}$/.test(value)) return value;
@@ -79,7 +85,7 @@ export function readWhatsappMediaRequest(
   input: RequestWhatsappInboundMediaInput,
   now: Date
 ): WhatsappMediaRequest | null {
-  const { receiver, reference, accountId, mediaId, sentAt } =
+  const { tenantId, receiver, reference, accountId, mediaId, sentAt } =
     input as unknown as Record<string, unknown>;
   const sha256 = readSha256(input.sha256);
   const sender = readSender(input.sender);
@@ -87,6 +93,7 @@ export function readWhatsappMediaRequest(
 
   if (
     Object.keys(input).some((key) => !KEYS.has(key)) ||
+    !isWhatsappRecordId(tenantId) ||
     typeof receiver !== "string" ||
     typeof reference !== "string" ||
     !REFERENCE.test(reference) ||
