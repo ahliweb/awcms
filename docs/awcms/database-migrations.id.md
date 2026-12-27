@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](database-migrations.md)
 
-<!-- i18n-source-hash: sha256:6b4caedfab5dba86944995fd471fcd1bb8bde416f1dbfc26c103af6e80c53464 -->
+<!-- i18n-source-hash: sha256:92a4010781657b8e1f9c5331f11e12ff489387b0ad5d7648a069ccdf818fae58 -->
 
 # Database Migration Runner
 
@@ -71,7 +71,7 @@ DATABASE_URL=postgres://awcms:awcms_password@localhost:5432/awcms bun run db:mig
 - Runtime memakai Bun melalui `bun scripts/db-migrate.ts`.
 - Driver memakai `Bun.SQL`, bukan `pg` atau adapter Node.js.
 - File migrasi dibaca dari `sql/` dan diurutkan berdasarkan nilai numerik awalan mereka, dengan nama file lengkap sebagai tie-break (lihat ADR-0130, Issue #911).
-- Nama file wajib mengikuti `NNN_awcms_<area>_<description>.sql` (norma upstream) atau `NNNN_awcms_<area>_<description>.sql` (aplikasi turunan dengan band terjaga ≥ 1000). Tepat tiga atau empat digit; awalan lima-digit dan dua-digit ditolak, begitu pula satu nomor yang ditulis dalam dua lebar (`0100_` di samping `100_`).
+- Nama file wajib mengikuti `NNN_awcms_<area>_<description>.sql` atau `NNNN_awcms_<area>_<description>.sql`. Berkas baru memakai nomor di atas nomor tertinggi di `sql/`; tidak ada pita yang dicadangkan, dan area pada namanya menunjukkan pemilik berkas (ADR-0130, diamendemen 2026-12-27). Tepat tiga atau empat digit; awalan lima-digit dan dua-digit ditolak, begitu pula satu nomor yang ditulis dalam dua lebar (`0100_` di samping `100_`).
 - Runner memastikan tabel `awcms_schema_migrations` tersedia.
 - Migration yang sudah tercatat akan di-skip.
 - Checksum SHA-256 disimpan untuk setiap migration yang applied.
