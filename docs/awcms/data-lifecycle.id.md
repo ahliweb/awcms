@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:3b847d0a260dd9566d617f04d1b627c049b32252ebf4ffdb2ebb2ce615993d10 -->
+<!-- i18n-source-hash: sha256:3903422f9dcccc5a3fbefd5fa858244af59eebbc7cf761fab9fa8e7fd59e1c56 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -219,7 +219,8 @@ pemberitahuannya.
   dimatikan setelah email itu masuk antrean, atau bila penyedia menolaknya berulang kali.
   Penghapusannya tetap tepat waktu, tetapi orangnya tidak diberi tahu sebelumnya. Email
   kedua dibatalkan bila masih menunggu 7 hari setelah penghapusan. Email yang sedang
-  dikirim pada saat itu ditinggalkan untuk run berikutnya. Setiap run menghitung keduanya,
+  dikirim pada saat itu ditinggalkan untuk run berikutnya. Bila percobaan itu gagal, email
+  itu masih dapat terkirim sebelum run tersebut. Setiap run menghitung keduanya,
   dan `security:readiness` menghitung yang masih menunggu setelah 7 hari.
 - **Alamatnya keluar dari antrean email.** Setelah profil dihapus dan sebuah email sudah
   terkirim, dibatalkan, atau gagal permanen, alamat dan variabelnya ditimpa dengan

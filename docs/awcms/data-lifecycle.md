@@ -215,7 +215,8 @@ days. No code deletes one like that today, so there is no notice for it.
   switched off after the e-mail was queued, or when the provider refused it again and
   again. The erasure is then on time, but the person was not told before it. The second
   e-mail is cancelled when it still waits 7 days after the erasure. An e-mail that is
-  being sent at that moment is left to the next run. The runs count both, and
+  being sent at that moment is left to the next run. If that attempt fails, the e-mail can
+  still go out before that run. The runs count both, and
   `security:readiness` counts what still waits after 7 days.
 - **The address leaves the mail queue.** Once a profile is erased and an e-mail was sent,
   was cancelled or has failed for good, address and variables are overwritten with
