@@ -979,7 +979,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "422":
-          description: One or more image/video-thumbnail references in the restored content are not valid R2 media objects in full-online R2-only mode.
+          description: >-
+            The revision cannot be restored, and the post is not changed.
+            `NEWS_MEDIA_REFERENCE_INVALID`: an image or video-thumbnail reference
+            is not a valid R2 media object in full-online R2-only mode, or a
+            `video_news` block is invalid. `REVISION_BODY_NOT_RESTORABLE`: the
+            revision predates the Portable Text body and its blocks cannot be
+            converted to a body a save would accept.
           content:
             application/json:
               schema:
