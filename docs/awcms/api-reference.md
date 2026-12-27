@@ -1059,7 +1059,7 @@ Gated on `identity_access.abac_policies.read`. 404 when the policy does not exis
 - **operationId**: `accessUpdateAbacPolicy`
 - **Security**: bearerAuth + tenantHeader
 
-Validates the condition DSL fail-closed before any write. A policy from GET cannot be sent back as it is, because its `id`, `isDslManaged`, `createdAt` and `updatedAt` are refused. Gated on `identity_access.abac_policies.configure`. 404 when the policy does not exist; 409 on a policyCode collision.
+Validates the condition DSL fail-closed before any write. A policy from GET cannot be sent back as it is, because its `id`, `isDslManaged`, `createdAt` and `updatedAt` are refused. `isActive` is not changed here, whatever is sent; use `/enable` and `/disable`, and read the state in the answer. Gated on `identity_access.abac_policies.configure`. 404 when the policy does not exist; 409 on a policyCode collision.
 
 **Request body** (required): [`AbacDslPolicyWriteRequest`](#schema-abacdslpolicywriterequest)
 
@@ -1116,7 +1116,7 @@ Marks the policy active so the evaluator applies it. Gated on `identity_access.a
 - **operationId**: `accessSimulateAbacPolicy`
 - **Security**: bearerAuth + tenantHeader
 
-Returns what `evaluateAccess` would decide for a hypothetical subject/request/environment against the tenant's active policies, plus a per-policy structural trace (no attribute VALUES, no PII). Writes no decision log. Gated on `identity_access.abac_policies.analyze`; simulating a DIFFERENT existing tenant user additionally requires `identity_access.access_control.read`.
+Returns what `evaluateAccess` would decide for a hypothetical subject/request/environment against the tenant's active policies, plus a per-policy structural trace (no attribute VALUES, no PII). Writes no decision log. A field with a wrong value is refused with 400 and named in the answer; a field that is missing keeps its default. Gated on `identity_access.abac_policies.analyze`; simulating a DIFFERENT existing tenant user additionally requires `identity_access.access_control.read`.
 
 **Request body** (required): [`AbacSimulationRequest`](#schema-abacsimulationrequest)
 
@@ -1952,6 +1952,8 @@ Audited (#1643): every call writes one `identity_access` / `own_sessions.revoked
 - **operationId**: `createSsoProvider`
 - **Security**: bearerAuth + tenantHeader
 
+A field with a wrong value is refused with 400 and named in the answer. A field that is missing keeps its default.
+
 **Request body** (required): object
 
 **Responses**
@@ -1991,6 +1993,8 @@ Audited (#1643): every call writes one `identity_access` / `own_sessions.revoked
 
 - **operationId**: `updateSsoProvider`
 - **Security**: bearerAuth + tenantHeader
+
+A field with a wrong value is refused with 400 and named in the answer. A field that is missing stays as it is.
 
 **Parameters**
 
@@ -7716,7 +7720,7 @@ Gated by blog_content.templates.read.
 - **operationId**: `blogCreateTemplate`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by blog_content.templates.configure. layoutJson is a whitelisted shape: { columns: 1|2|3, sidebarPosition: left|right|none }.
+Gated by blog_content.templates.configure. layoutJson is a whitelisted shape: { columns: 1|2|3, sidebarPosition: left|right|none }. A field with a wrong value is refused with 400 and named in the answer.
 
 **Parameters**
 
@@ -8061,7 +8065,7 @@ Gated by news_portal.homepage_sections.read.
 - **operationId**: `newsPortalHomepageSectionsCreate`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by news_portal.homepage_sections.configure. `config` is validated per `sectionType`; every referenced post/category/media object must already exist for this tenant (and gallery_block media must be a verified R2 media object).
+Gated by news_portal.homepage_sections.configure. `config` is validated per `sectionType`; every referenced post/category/media object must already exist for this tenant (and gallery_block media must be a verified R2 media object). A field with a wrong value is refused with 400 and named in the answer.
 
 **Parameters**
 
@@ -8190,7 +8194,7 @@ Gated by news_portal.ad_placements.read.
 - **operationId**: `newsPortalAdPlacementsCreate`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by news_portal.ad_placements.configure. `mediaObjectId` must reference a verified (`verified`/`attached`) R2 media object for this tenant.
+Gated by news_portal.ad_placements.configure. `mediaObjectId` must reference a verified (`verified`/`attached`) R2 media object for this tenant. A field with a wrong value is refused with 400 and named in the answer.
 
 **Parameters**
 
@@ -8961,7 +8965,7 @@ ADR-0094 Decision 3. Gated by data_lifecycle.subject_erasure.create and it ERASE
 - **operationId**: `dataLifecycleSubjectExport`
 - **Security**: bearerAuth + tenantHeader
 
-ADR-0094. Gated by data_lifecycle.subject_request.export — its OWN permission, because export and erasure are not one authority. A table inside the payroll data boundary (today the commission accruals, a person's earnings) additionally needs its own read permission (hr_commission.accruals.read); without it the table is WITHHELD and named under `withheld`, and a read that does happen is recorded as a sensitive read. The stored Idempotency-Key record keeps no payroll rows, only their ids: a replay re-checks the permission, re-reads those rows and records the read again, so a replay may differ from the first answer by having payroll tables withheld. Audited as a DISCLOSURE (action subject_data.disclosed, severity critical) rather than as a read, and a durable row lands in awcms_subject_requests in the same transaction. Requires Idempotency-Key and a stated reason. The response carries `unanswered`: the tables this report deliberately does not reach (global, or matchable by no column) with the reason each owning module wrote — a subject-access report that is incomplete and does not say so is worse than none, because it is signed. Answered PER TENANT (ADR-0094 Decision 1): there is no cross-tenant export. A row that names the subject ONLY as an actor (the invitation they sent, the registration they reviewed, the supplier profile they created) is somebody else's and comes back as metadata in `actorStampedRows` (its id, the matched stamp, its timestamps and the descriptor's allow-listed kind columns), never whole in `rows` (Issue #1845, module contract 4.23.0).
+ADR-0094. Gated by data_lifecycle.subject_request.export — its OWN permission, because export and erasure are not one authority. A table inside the payroll data boundary (today the commission accruals, a person's earnings) additionally needs its own read permission (hr_commission.accruals.read); without it the table is WITHHELD and named under `withheld`, and a read that does happen is recorded as a sensitive read. The stored Idempotency-Key record keeps no row of any table, only record ids (Issue #2417): a replay reads those rows again, so it answers with their CURRENT values. A value erased or changed since the first answer is not repeated, a deleted row is absent, and a table whose rows carry no id is not read again: it is named under `withheld` and a new request reads it. A replay is itself recorded as subject_data.disclosed on the same request, marked replay. Of two concurrent first requests with one Idempotency-Key, one is answered and the other gets 409 IDEMPOTENCY_CONFLICT; its retry is a replay. A replay also re-checks the second permission of a payroll table and records that read again, so it may have payroll tables withheld. Audited as a DISCLOSURE (action subject_data.disclosed, severity critical) rather than as a read, and a durable row lands in awcms_subject_requests in the same transaction. Requires Idempotency-Key and a stated reason. The response carries `unanswered`: the tables this report deliberately does not reach (global, or matchable by no column) with the reason each owning module wrote — a subject-access report that is incomplete and does not say so is worse than none, because it is signed. Answered PER TENANT (ADR-0094 Decision 1): there is no cross-tenant export. A row that names the subject ONLY as an actor (the invitation they sent, the registration they reviewed, the supplier profile they created) is somebody else's and comes back as metadata in `actorStampedRows` (its id, the matched stamp, its timestamps and the descriptor's allow-listed kind columns), never whole in `rows` (Issue #1845, module contract 4.23.0).
 
 **Parameters**
 
@@ -8974,16 +8978,16 @@ ADR-0094. Gated by data_lifecycle.subject_request.export — its OWN permission,
 
 **Responses**
 
-| Status | Description                                                                                                                                                                                                                                     | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The subject's data, or replay of a prior identical request. On a replay the payroll-boundary tables are re-read under a fresh permission check and may come back under `withheld` instead.                                                      | object                                 |
-| 400    | Validation error.                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
-| 409    | The Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).                                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                                  | [`ApiError`](#standard-error-envelope) |
-| 503    | RATE_LIMIT_UNAVAILABLE. The shared rate limiter could not be reached and this operation fails closed (an operation that sends to or spends at an external provider does not run unmetered); retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The subject's data, or replay of a prior identical request. On a replay the rows are read again (their current values, see the operation), and the payroll-boundary tables are read under a fresh permission check and may come back under `withheld` instead. | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT. The Idempotency-Key was reused with a different request, or a concurrent first request with the same key finished first; in the second case retry, and the retry is a replay.                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 503    | RATE_LIMIT_UNAVAILABLE. The shared rate limiter could not be reached and this operation fails closed (an operation that sends to or spends at an external provider does not run unmetered); retry after the number of seconds in `Retry-After`.                | [`ApiError`](#standard-error-envelope) |
 
 ## SEO & Distribution
 
@@ -20481,19 +20485,19 @@ A bounded, deterministic condition AST (Issue #179). A node is either a composit
 
 ### Schema: AbacDslPolicyWriteRequest
 
-| Field          | Type                                                         | Required | Nullable | Description                                                                           |
-| -------------- | ------------------------------------------------------------ | -------- | -------- | ------------------------------------------------------------------------------------- |
-| `policyCode`   | string                                                       | yes      | no       | 3-100 chars, alphanumerics plus . _ - (not at the edges).                             |
-| `effect`       | enum(`allow`, `deny`)                                        | yes      | no       |                                                                                       |
-| `description`  | string                                                       | no       | yes      |                                                                                       |
-| `moduleKey`    | string                                                       | no       | yes      | Applicability filter — null is a wildcard.                                            |
-| `activityCode` | string                                                       | no       | yes      |                                                                                       |
-| `action`       | string                                                       | no       | yes      |                                                                                       |
-| `resourceType` | string                                                       | no       | yes      |                                                                                       |
-| `dslVersion`   | integer                                                      | no       | no       | Defaults to the current DSL version (1). A value newer than supported is rejected.    |
-| `priority`     | integer                                                      | no       | no       | Lower evaluates first (deterministic). Defaults to 100.                               |
-| `conditions`   | [`AbacDslPolicyConditions`](#schema-abacdslpolicyconditions) | yes      | no       |                                                                                       |
-| `isActive`     | boolean                                                      | no       | yes      | On create only — author enabled immediately. Defaults to false (author, then enable). |
+| Field          | Type                                                         | Required | Nullable | Description                                                                                                                  |
+| -------------- | ------------------------------------------------------------ | -------- | -------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `policyCode`   | string                                                       | yes      | no       | 3-100 chars, alphanumerics plus . _ - (not at the edges).                                                                    |
+| `effect`       | enum(`allow`, `deny`)                                        | yes      | no       |                                                                                                                              |
+| `description`  | string                                                       | no       | yes      |                                                                                                                              |
+| `moduleKey`    | string                                                       | no       | yes      | Applicability filter — null is a wildcard.                                                                                   |
+| `activityCode` | string                                                       | no       | yes      |                                                                                                                              |
+| `action`       | string                                                       | no       | yes      |                                                                                                                              |
+| `resourceType` | string                                                       | no       | yes      |                                                                                                                              |
+| `dslVersion`   | integer                                                      | no       | no       | Defaults to the current DSL version (1). A value newer than supported is rejected.                                           |
+| `priority`     | integer                                                      | no       | no       | Lower evaluates first (deterministic). Defaults to 100.                                                                      |
+| `conditions`   | [`AbacDslPolicyConditions`](#schema-abacdslpolicyconditions) | yes      | no       |                                                                                                                              |
+| `isActive`     | boolean                                                      | no       | yes      | On create only — author enabled immediately. Defaults to false (author, then enable). Replacing a policy leaves it as it is. |
 
 **Example**
 
@@ -20515,11 +20519,11 @@ A bounded, deterministic condition AST (Issue #179). A node is either a composit
 
 ### Schema: AbacSimulationRequest
 
-| Field         | Type   | Required | Nullable | Description |
-| ------------- | ------ | -------- | -------- | ----------- |
-| `subject`     | object | no       | no       |             |
-| `request`     | object | yes      | no       |             |
-| `environment` | object | no       | no       |             |
+| Field         | Type   | Required | Nullable | Description                                                                |
+| ------------- | ------ | -------- | -------- | -------------------------------------------------------------------------- |
+| `subject`     | object | no       | yes      | The subject to simulate. Missing or null simulates a caller without roles. |
+| `request`     | object | yes      | no       |                                                                            |
+| `environment` | object | no       | yes      | Missing or null simulates an untrusted address at the present time.        |
 
 **Example**
 
@@ -20694,9 +20698,9 @@ Note two shapes that are easy to guess wrong:
 
 Structured post/page body. `{ blocks: BlogContentBlock[] }` — never raw HTML, by construction: there is no block variant that carries markup.
 
-| Field    | Type                                                    | Required | Nullable | Description |
-| -------- | ------------------------------------------------------- | -------- | -------- | ----------- |
-| `blocks` | array of [`BlogContentBlock`](#schema-blogcontentblock) | no       | no       |             |
+| Field    | Type                                                    | Required | Nullable | Description                                                                                                                                                                                                                             |
+| -------- | ------------------------------------------------------- | -------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `blocks` | array of [`BlogContentBlock`](#schema-blogcontentblock) | no       | no       | On a write, a value that is not an array of objects is refused with 400 and named. So is a block type that is not a string, and in a gallery an items value that is not an array of objects or a mediaType or url that is not a string. |
 
 **Example**
 

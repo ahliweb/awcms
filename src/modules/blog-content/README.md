@@ -63,7 +63,7 @@ Migration 052 (Issue #641, epic `news_portal`) adds 3 more permissions: `interna
 
 ## Domain validation (`domain/`)
 
-- `content-validation.ts` — `validateBlogContentCore`: the core fields shared by post & page (`title`, `slug`, `excerpt`, `contentJson`, `contentText`, `locale`), plus individual field-level validators (`validateTitleField`, etc.) reused by the partial update of page/post, and `validateDeleteReasonInput` (`{ reason: string }`) reused by the soft-delete of post/page/term.
+- `content-validation.ts` — `validateBlogContentCore`: the core fields shared by post & page (`title`, `slug`, `excerpt`, `contentJson`, `contentText`, `locale`; a value of a wrong type in `contentJson.blocks` is refused and named, #2396), plus individual field-level validators (`validateTitleField`, etc.) reused by the partial update of page/post, and `validateDeleteReasonInput` (`{ reason: string }`) reused by the soft-delete of post/page/term.
 - `post-status.ts` — the status/visibility enums + `isValidStatusTransition` (one source of truth reused by the Issue #538 lifecycle endpoints and Issue #541 scheduled-publishing), plus `canRestorePost`/`canPurgePost`.
 - `page-type.ts` (Issue #539) — the `PageType` enum (`standard | landing | legal | system`) + `isPageType`.
 - `slug-policy.ts` — `isValidSlug` (format) + `slugify` (derived from the title; the caller must still check uniqueness itself).

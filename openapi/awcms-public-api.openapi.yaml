@@ -992,7 +992,7 @@ paths:
       tags:
         - Identity & Access
       summary: Replace a dynamic ABAC (DSL) policy (high-risk; audit-logged; only valid DSL is stored).
-      description: Validates the condition DSL fail-closed before any write. A policy from GET cannot be sent back as it is, because its `id`, `isDslManaged`, `createdAt` and `updatedAt` are refused. Gated on `identity_access.abac_policies.configure`. 404 when the policy does not exist; 409 on a policyCode collision.
+      description: Validates the condition DSL fail-closed before any write. A policy from GET cannot be sent back as it is, because its `id`, `isDslManaged`, `createdAt` and `updatedAt` are refused. `isActive` is not changed here, whatever is sent; use `/enable` and `/disable`, and read the state in the answer. Gated on `identity_access.abac_policies.configure`. 404 when the policy does not exist; 409 on a policyCode collision.
       requestBody:
         required: true
         content:
@@ -1120,7 +1120,7 @@ paths:
       tags:
         - Identity & Access
       summary: "Read-only ABAC decision simulation/preview (Issue #179; audited, never mutates)."
-      description: Returns what `evaluateAccess` would decide for a hypothetical subject/request/environment against the tenant's active policies, plus a per-policy structural trace (no attribute VALUES, no PII). Writes no decision log. Gated on `identity_access.abac_policies.analyze`; simulating a DIFFERENT existing tenant user additionally requires `identity_access.access_control.read`.
+      description: Returns what `evaluateAccess` would decide for a hypothetical subject/request/environment against the tenant's active policies, plus a per-policy structural trace (no attribute VALUES, no PII). Writes no decision log. A field with a wrong value is refused with 400 and named in the answer; a field that is missing keeps its default. Gated on `identity_access.abac_policies.analyze`; simulating a DIFFERENT existing tenant user additionally requires `identity_access.access_control.read`.
       requestBody:
         required: true
         content:
@@ -3846,6 +3846,7 @@ paths:
       tags:
         - Identity & Access
       summary: Add a tenant OIDC SSO provider (high-risk; audit-logged). Exactly one of clientSecret / clientSecretEnvVar.
+      description: A field with a wrong value is refused with 400 and named in the answer. A field that is missing keeps its default.
       requestBody:
         required: true
         content:
@@ -3878,12 +3879,16 @@ paths:
                   description: Name of an env var holding the secret (resolved at token-exchange time; never persisted).
                 scopes:
                   type: string
+                  nullable: true
+                  description: Defaults to `openid email profile`.
                 allowedEmailDomains:
                   type: array
                   items:
                     type: string
                 enabled:
                   type: boolean
+                  nullable: true
+                  description: Defaults to false.
       responses:
         "200":
           description: The created provider.
@@ -3958,6 +3963,7 @@ paths:
       tags:
         - Identity & Access
       summary: Update a tenant OIDC SSO provider (partial; high-risk; audit-logged).
+      description: A field with a wrong value is refused with 400 and named in the answer. A field that is missing stays as it is.
       parameters:
         - name: id
           in: path
@@ -3981,9 +3987,11 @@ paths:
                 clientSecret:
                   type: string
                   nullable: true
+                  description: Replaces the stored secret. Missing, null or empty leaves it as it is.
                 clientSecretEnvVar:
                   type: string
                   nullable: true
+                  description: Replaces the stored secret by the name of an env var. Missing, null or empty leaves it as it is.
                 scopes:
                   type: string
                 allowedEmailDomains:
@@ -6659,7 +6667,7 @@ paths:
         - Blog Content
       operationId: blogCreateTemplate
       summary: Create a presentation template
-      description: "Gated by blog_content.templates.configure. layoutJson is a whitelisted shape: { columns: 1|2|3, sidebarPosition: left|right|none }."
+      description: "Gated by blog_content.templates.configure. layoutJson is a whitelisted shape: { columns: 1|2|3, sidebarPosition: left|right|none }. A field with a wrong value is refused with 400 and named in the answer."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
       requestBody:
@@ -6680,6 +6688,7 @@ paths:
                   type: object
                 isActive:
                   type: boolean
+                  default: true
       responses:
         "200":
           description: Template created.
@@ -7151,10 +7160,16 @@ paths:
                   type: string
                 bodyText:
                   type: string
+                  default: ""
+                  description: A value that is not a string is refused with 400 and named.
                 isActive:
                   type: boolean
+                  default: true
+                  description: A value that is not a boolean is refused with 400 and named.
                 sortOrder:
                   type: integer
+                  default: 0
+                  description: A value that is not an integer is refused with 400 and named.
       responses:
         "200":
           description: Widget created.
@@ -17830,7 +17845,7 @@ paths:
       tags:
         - Data Lifecycle
       summary: Export everything this tenant holds about a data subject
-      description: "ADR-0094. Gated by data_lifecycle.subject_request.export — its OWN permission, because export and erasure are not one authority. A table inside the payroll data boundary (today the commission accruals, a person's earnings) additionally needs its own read permission (hr_commission.accruals.read); without it the table is WITHHELD and named under `withheld`, and a read that does happen is recorded as a sensitive read. The stored Idempotency-Key record keeps no payroll rows, only their ids: a replay re-checks the permission, re-reads those rows and records the read again, so a replay may differ from the first answer by having payroll tables withheld. Audited as a DISCLOSURE (action subject_data.disclosed, severity critical) rather than as a read, and a durable row lands in awcms_subject_requests in the same transaction. Requires Idempotency-Key and a stated reason. The response carries `unanswered`: the tables this report deliberately does not reach (global, or matchable by no column) with the reason each owning module wrote — a subject-access report that is incomplete and does not say so is worse than none, because it is signed. Answered PER TENANT (ADR-0094 Decision 1): there is no cross-tenant export. A row that names the subject ONLY as an actor (the invitation they sent, the registration they reviewed, the supplier profile they created) is somebody else's and comes back as metadata in `actorStampedRows` (its id, the matched stamp, its timestamps and the descriptor's allow-listed kind columns), never whole in `rows` (Issue #1845, module contract 4.23.0)."
+      description: "ADR-0094. Gated by data_lifecycle.subject_request.export — its OWN permission, because export and erasure are not one authority. A table inside the payroll data boundary (today the commission accruals, a person's earnings) additionally needs its own read permission (hr_commission.accruals.read); without it the table is WITHHELD and named under `withheld`, and a read that does happen is recorded as a sensitive read. The stored Idempotency-Key record keeps no row of any table, only record ids (Issue #2417): a replay reads those rows again, so it answers with their CURRENT values. A value erased or changed since the first answer is not repeated, a deleted row is absent, and a table whose rows carry no id is not read again: it is named under `withheld` and a new request reads it. A replay is itself recorded as subject_data.disclosed on the same request, marked replay. Of two concurrent first requests with one Idempotency-Key, one is answered and the other gets 409 IDEMPOTENCY_CONFLICT; its retry is a replay. A replay also re-checks the second permission of a payroll table and records that read again, so it may have payroll tables withheld. Audited as a DISCLOSURE (action subject_data.disclosed, severity critical) rather than as a read, and a durable row lands in awcms_subject_requests in the same transaction. Requires Idempotency-Key and a stated reason. The response carries `unanswered`: the tables this report deliberately does not reach (global, or matchable by no column) with the reason each owning module wrote — a subject-access report that is incomplete and does not say so is worse than none, because it is signed. Answered PER TENANT (ADR-0094 Decision 1): there is no cross-tenant export. A row that names the subject ONLY as an actor (the invitation they sent, the registration they reviewed, the supplier profile they created) is somebody else's and comes back as metadata in `actorStampedRows` (its id, the matched stamp, its timestamps and the descriptor's allow-listed kind columns), never whole in `rows` (Issue #1845, module contract 4.23.0)."
       operationId: dataLifecycleSubjectExport
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -17843,7 +17858,7 @@ paths:
               $ref: "#/components/schemas/DataLifecycleSubjectRequestInput"
       responses:
         "200":
-          description: The subject's data, or replay of a prior identical request. On a replay the payroll-boundary tables are re-read under a fresh permission check and may come back under `withheld` instead.
+          description: The subject's data, or replay of a prior identical request. On a replay the rows are read again (their current values, see the operation), and the payroll-boundary tables are read under a fresh permission check and may come back under `withheld` instead.
           content:
             application/json:
               schema:
@@ -17894,7 +17909,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
+          description: IDEMPOTENCY_CONFLICT. The Idempotency-Key was reused with a different request, or a concurrent first request with the same key finished first; in the second case retry, and the retry is a replay.
           content:
             application/json:
               schema:
@@ -26914,7 +26929,7 @@ paths:
       tags:
         - News Portal Ad Placements
       summary: Create an ad placement (R2-only image, verified media object required)
-      description: Gated by news_portal.ad_placements.configure. `mediaObjectId` must reference a verified (`verified`/`attached`) R2 media object for this tenant.
+      description: Gated by news_portal.ad_placements.configure. `mediaObjectId` must reference a verified (`verified`/`attached`) R2 media object for this tenant. A field with a wrong value is refused with 400 and named in the answer.
       operationId: newsPortalAdPlacementsCreate
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -27150,7 +27165,7 @@ paths:
       tags:
         - News Portal Homepage Sections
       summary: Create a homepage section
-      description: Gated by news_portal.homepage_sections.configure. `config` is validated per `sectionType`; every referenced post/category/media object must already exist for this tenant (and gallery_block media must be a verified R2 media object).
+      description: Gated by news_portal.homepage_sections.configure. `config` is validated per `sectionType`; every referenced post/category/media object must already exist for this tenant (and gallery_block media must be a verified R2 media object). A field with a wrong value is refused with 400 and named in the answer.
       operationId: newsPortalHomepageSectionsCreate
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
@@ -43397,7 +43412,7 @@ components:
         isActive:
           type: boolean
           nullable: true
-          description: On create only — author enabled immediately. Defaults to false (author, then enable).
+          description: On create only — author enabled immediately. Defaults to false (author, then enable). Replacing a policy leaves it as it is.
     AbacPolicy:
       type: object
       properties:
@@ -43423,6 +43438,8 @@ components:
       properties:
         subject:
           type: object
+          nullable: true
+          description: The subject to simulate. Missing or null simulates a caller without roles.
           properties:
             tenantUserId:
               type: string
@@ -43450,15 +43467,19 @@ components:
             resourceType:
               type: string
               nullable: true
+              description: Missing or null simulates a request without a resource type.
             resourceAttributes:
               type: object
               additionalProperties: true
-              description: Hypothetical resource attributes (treated as server-verified).
+              description: Hypothetical resource attributes (treated as server-verified). An attribute whose value has the wrong type counts as absent.
         environment:
           type: object
+          nullable: true
+          description: Missing or null simulates an untrusted address at the present time.
           properties:
             ipTrusted:
               type: boolean
+              description: Defaults to false. Null is refused.
             now:
               type: string
               format: date-time
@@ -44040,6 +44061,7 @@ components:
       properties:
         blocks:
           type: array
+          description: On a write, a value that is not an array of objects is refused with 400 and named. So is a block type that is not a string, and in a gallery an items value that is not an array of objects or a mediaType or url that is not a string.
           items:
             $ref: "#/components/schemas/BlogContentBlock"
     BlogDeleteReceipt:
@@ -44313,6 +44335,7 @@ components:
           description: Required for `url`. An absolute http(s) URL, validated at write time by the same check `canonicalUrl` uses.
         sortOrder:
           type: integer
+          description: On a write that leaves it out, the position in the list. A value that is not an integer is refused with 400 and named.
     BlogPage:
       type: object
       required:
@@ -51214,6 +51237,7 @@ components:
           type: integer
         isEnabled:
           type: boolean
+          default: true
         startsAt:
           type: string
           format: date-time

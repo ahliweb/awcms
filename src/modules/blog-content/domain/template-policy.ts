@@ -92,6 +92,15 @@ export function validateCreateTemplateInput(
     });
   }
 
+  const { isActive = true } = record;
+
+  if (typeof isActive !== "boolean") {
+    errors.push({
+      field: "isActive",
+      message: "isActive must be a boolean."
+    });
+  }
+
   if (errors.length > 0) {
     return { valid: false, errors };
   }
@@ -103,7 +112,7 @@ export function validateCreateTemplateInput(
       name: (record.name as string).trim(),
       layoutJson: (layoutResult as { valid: true; value: TemplateLayout })
         .value,
-      isActive: record.isActive !== false
+      isActive: isActive as boolean
     }
   };
 }
