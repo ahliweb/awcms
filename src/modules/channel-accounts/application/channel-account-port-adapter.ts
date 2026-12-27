@@ -332,12 +332,17 @@ export async function evaluateAccountForCapability(
   if (connectionId) {
     // Only the social providers have a purpose, and only the roles of their jobs
     // may read it (sql/1110): a WhatsApp worker's statement is unchanged.
-    const social = isSocialTokenProvider(account.provider);
-    const connection = (await tx`
-      SELECT grant_state${social ? tx`, purpose` : tx``}
-      FROM awcms_channel_provider_connections
-      WHERE tenant_id = ${input.tenantId} AND id = ${connectionId}
-    `) as { grant_state: string; purpose?: ConnectionPurpose }[];
+    const connection = (
+      isSocialTokenProvider(account.provider)
+        ? await tx`
+            SELECT grant_state, purpose FROM awcms_channel_provider_connections
+            WHERE tenant_id = ${input.tenantId} AND id = ${connectionId}
+          `
+        : await tx`
+            SELECT grant_state FROM awcms_channel_provider_connections
+            WHERE tenant_id = ${input.tenantId} AND id = ${connectionId}
+          `
+    ) as { grant_state: string; purpose?: ConnectionPurpose }[];
 
     connectionPurpose = connection[0]?.purpose ?? null;
 

@@ -178,8 +178,10 @@ export async function setAccountConnection(
   // (ADR-0170). When another tenant holds it, nothing was written yet: the old
   // connection keeps its grant and its token. The account also has to leave the
   // old connection BEFORE that one is ended, or ending it would revoke it too.
+  const trx = tx as Bun.TransactionSQL;
+
   try {
-    await (tx as Bun.TransactionSQL).savepoint(async (sp) => {
+    await trx.savepoint(async (sp) => {
       await sp`
         UPDATE awcms_channel_accounts
         SET connection_id = ${connectionId}, status = 'connected',
