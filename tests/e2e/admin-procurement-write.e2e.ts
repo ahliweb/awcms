@@ -14,6 +14,8 @@
  */
 import { test, expect } from "@playwright/test";
 
+import { actAndAwaitReload } from "./support/e2e-reload";
+
 const seeded = Boolean(
   process.env.E2E_TENANT_ID &&
   process.env.E2E_LOGIN_IDENTIFIER &&
@@ -28,34 +30,6 @@ const item = `pitem-${run}`;
 const secret = `TAX-${run}-123456789`;
 
 test.describe.configure({ mode: "serial" });
-
-/**
- * Run `act` (which submits a form the page saves with `mutateAndReload`) and
- * return only once the page's OWN follow-up reload has produced a fresh document.
- *
- * `waitForResponse` is not enough, and neither is `waitForLoadState("load")`
- * straight after it: the client calls `window.location.reload()` AFTER the
- * response lands, so at that instant the document is still the old, already
- * loaded one. `"load"` resolves at once, and the next `goto` (or an assertion
- * made on the stale DOM, or a `fill` the reload then wipes) races the reload.
- * Playwright reports "Navigation … is interrupted by another navigation" (#1052).
- *
- * The marker lives on `window`, so it exists exactly until the reload replaces
- * the document: its absence is the proof that the reload happened.
- */
-async function actAndAwaitReload(
-  page: import("@playwright/test").Page,
-  act: () => Promise<void>
-): Promise<void> {
-  await page.evaluate(() => {
-    (window as unknown as { __preReload?: boolean }).__preReload = true;
-  });
-  await act();
-  await page.waitForFunction(
-    () => !(window as unknown as { __preReload?: boolean }).__preReload
-  );
-  await page.waitForLoadState("load");
-}
 
 async function fillLine(
   page: import("@playwright/test").Page,

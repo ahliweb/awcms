@@ -457,6 +457,8 @@ Routes for **posts** only — the issue #541 doc §Routes lists only the three r
 
 `POST .../revisions/{revisionId}/restore`: (1) fetch the target revision's content, (2) write it back into the live post row through the ordinary `updateBlogPost`, (3) `createBlogRevision` again to record the restored state itself (`changeNote: "Restored from revision {n}."`). Step 3 means a restore **adds** a new row to `awcms_blog_revisions` and never `UPDATE`s/`DELETE`s any existing row — the full history, including the "in between" revisions, stays intact and can be read again later.
 
+A revision written before the Portable Text body (ADR-0100) has an empty body and its text in `contentJson.blocks`, which the route converts with `convertLegacyBody`. When the result is one no save would accept, when a block has a type the converter does not know, or when a block is broken, the route answers `422 REVISION_BODY_NOT_RESTORABLE` with the path of the fault and changes nothing (#2219).
+
 The `blog_content.revisions.restore` permission is **explicitly required** — there is no ownership override like `PATCH /api/v1/blog/posts/{id}` has (an author who owns the post is not automatically allowed to restore its revisions without that permission; see §ABAC under §Admin API — Blog Posts for the contrast in pattern). An `Idempotency-Key` is required (scope `blog_revision_restore`) — replaying the same key returns the stored response without adding a second revision.
 
 Audit: `blog.post.revision_restored` (severity `warning`, `attributes: { revisionId, revisionNumber }`).

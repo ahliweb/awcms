@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0130-migration-prefixes-three-or-four-digits-numeric-order.md)
 
-<!-- i18n-source-hash: sha256:755d276b5fed9227ada181ba99700aa66e56c078e131cfd97c9defae07eba1d8 -->
+<!-- i18n-source-hash: sha256:5245af6895201ada504b8d77985b7d1bc4932791c20932a8a8d1acb6c7d9ffc8 -->
 
 # ADR-0130 — Prefiks migrasi tiga atau empat digit, diurutkan secara numerik
 
@@ -19,7 +19,7 @@ Loader yang dipakai gate untuk melipat migrasi (`listMigrationNames`, dipakai mi
 
 1. **Prefiks tiga atau empat digit**: `^\d{3,4}_awcms_[a-z0-9_]+\.sql$`. Prefiks dua digit dan lima digit tetap ditolak dengan galat `Invalid migration file name` yang sudah ada.
 2. **Satu urutan, `compareMigrationNames`** di `scripts/lib/migrations.ts`: nilai numerik prefiks di depan, lalu nama lengkap sebagai pemutus seri. `scripts/db-migrate.ts` menerapkan dengannya, dan setiap pembaca `sql/` yang bergantung pada urutan melipat dengannya: `listMigrationNames` (dan karenanya `deriveTableRlsStates` serta inventori project-state), `db:fk-index:check`, dan tes migrasi kumulatif. Pembaca yang hanya mengambil prefiks (rujukan migrasi `check:docs`, `tests/doc-inventory-counts.test.ts`, rentang inventori) membaca tiga atau empat digit, bukan tiga karakter pertama.
-3. **Upstream tetap memakai `001`–`899`.** `1000` ke atas untuk pita cadangan aplikasi turunan. Base tidak menambah berkas empat digit berdasarkan keputusan ini.
+3. ~~**Upstream tetap memakai `001`–`899`.** `1000` ke atas untuk pita cadangan aplikasi turunan. Base tidak menambah berkas empat digit berdasarkan keputusan ini.~~ Diganti amendemen 2026-12-27 di bawah.
 4. **Tidak ada yang diganti nama.** Ledger `awcms_schema_migrations` dikunci oleh nama lengkap dan checksum, dan tidak disentuh.
 5. **Satu nomor, satu lebar.** `assertValidMigrationNames` (dipakai bersama oleh runner dan `listMigrationNames`) menolak dua berkas yang prefiksnya bernilai numerik sama pada lebar berbeda (`0100_…` dan `100_…`): urutan keduanya hanya akan bergantung pada pemutus seri nama.
 6. **Sebuah tes mengikatnya.** `tests/db-migrate-ordering.test.ts` mencakup pola yang diperlebar, penolakan prefiks dua dan lima digit serta duplikat lintas lebar, urutan numerik lintas lebar, dan kesamaan urutan runner/loader; `tests/docs-checks.test.mjs` mencakup rujukan empat digit.
@@ -36,3 +36,19 @@ Loader yang dipakai gate untuk melipat migrasi (`listMigrationNames`, dipakai mi
 - **Mengisi nol semua nama menjadi empat digit** — ditolak: penggantian nama mengubah kunci ledger dan merusak setiap database yang sudah diterapkan.
 - **Natural sort lewat `localeCompare(…, undefined, { numeric: true })`** — ditolak: bergantung pada locale, membandingkan rangkaian digit di mana pun dalam nama, dan kurang eksplisit dibanding membandingkan prefiks.
 - **Menomori ulang di hilir** — ditolak: masalah kunci ledger yang sama, di setiap database turunan.
+
+## Amendemen 2026-12-27: satu ruang nomor (Issue #2231)
+
+Keputusan 3 tidak lagi sesuai dengan isi repo. Sejak 8 Desember 2026 base menambah migrasi bernomor `900` ke atas, termasuk yang empat digit. Migrasi yang sudah diterapkan tidak boleh diubah ([ADR-0005](0005-soft-delete-and-immutability.id.md)), jadi nomor berkas itu tetap dan keputusan 3 diganti:
+
+1. **Tidak ada pita yang dicadangkan.** Base dan aplikasi yang menyematkannya memakai ruang nomor tiga dan empat digit yang sama.
+2. **Migrasi baru memakai nomor di atas nomor tertinggi di `sql/`** saat ditulis. Di aplikasi turunan, itu nomor tertinggi sesudah sinkronisasi terakhirnya, dari sisi mana pun berkasnya.
+3. **Nomor tidak menunjukkan pemilik berkas.** Alat atau uji yang harus membedakan berkas base dari berkas turunan memakai bagian `<area>` pada namanya, bukan rentang nomor.
+4. **Nomor yang sama di kedua sisi boleh**, asalkan nama lengkapnya berbeda. Runner mengurutkan menurut nomor, lalu nama lengkap. Keputusan 5 tetap menolak satu nomor yang ditulis dalam dua lebar.
+
+Artinya bagi aplikasi turunan:
+
+- Di database yang sudah ada tidak ada yang berubah: berkas yang sudah diterapkan tetap diterapkan, dan setiap berkas baru berjalan pada migrasi berikutnya.
+- Di database baru, berkas base kini bisa berjalan di antara dua berkas aplikasi turunan. Itu aman selama berkas base tidak pernah bergantung pada tabel turunan, dan berkas turunan hanya bergantung pada berkas bernomor lebih rendah. Aturan 2 menghasilkan urutan itu untuk setiap berkas base yang sudah ada saat berkas turunannya ditulis.
+
+Dua alternatif ditolak. Menomori ulang berkasnya akan mengubah kunci ledger migrasi. Menyebut batas atas baru untuk base akan mengulang janji yang baru saja dilanggar, dan sebuah aplikasi turunan sudah memakai nomor di atas nomor tertinggi base.
