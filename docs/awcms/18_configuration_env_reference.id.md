@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](18_configuration_env_reference.md)
 
-<!-- i18n-source-hash: sha256:f9c25e2ca4d80e9c6d47628c88977ce9a0fc3034ccaae46301d887572e3181f6 -->
+<!-- i18n-source-hash: sha256:1fbde50f80a1235a947ec5e228cf45af068fac22068c0910b1b564477a4c97ae -->
 
 # Bagian 18 — Configuration dan Environment Reference
 
@@ -548,11 +548,11 @@ tinggi dan punya kewajiban retensi/audit jangka panjang.
 
 ### Titik kontak crm_leads (ADR-0153, Issue #1166, #1683)
 
-| Var                            | Wajib | Default | Sensitif    | Tujuan                                                                                                                                                                                                  |
-| ------------------------------ | ----- | ------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CRM_LEADS_ENCRYPTION_KEYS`    | –     | kosong  | Ya (secret) | Ring `keyId:base64` yang mengenkripsi setiap titik kontak lead (AES-256-GCM); kunci pertama menulis, semua membaca; tidak berbagi kunci dengan ring hash; khusus job `crm-leads:contacts:rekey` dan web |
-| `CRM_LEADS_HASH_KEYS`          | –     | kosong  | Ya (secret) | Ring `keyId:base64` yang mengunci hash titik kontak per tenant; aturan sama; khusus job `crm-leads:contacts:rekey` dan web                                                                              |
-| `CRM_LEADS_REKEY_DATABASE_URL` | –     | kosong  | Ya (secret) | Login `crm-leads:contacts:rekey` sebagai role `awcms_crm_lead_rekey` (`sql/954`, dikirim `NOLOGIN`); TANPA fallback dan tanpa login bersama di sampingnya; khusus job (Issue #1683)                     |
+| Var                            | Wajib | Default | Sensitif    | Tujuan                                                                                                                                                                                                                                                                                                         |
+| ------------------------------ | ----- | ------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CRM_LEADS_ENCRYPTION_KEYS`    | –     | kosong  | Ya (secret) | Ring `keyId:base64` yang mengenkripsi setiap titik kontak lead (AES-256-GCM); kunci pertama menulis, semua membaca; tidak berbagi kunci dengan ring hash; khusus job `crm-leads:contacts:rekey` dan web; sebuah produk boleh menambah satu job pemberitahuan penghapusannya (#2378), yang hanya butuh ring ini |
+| `CRM_LEADS_HASH_KEYS`          | –     | kosong  | Ya (secret) | Ring `keyId:base64` yang mengunci hash titik kontak per tenant; aturan sama; khusus job `crm-leads:contacts:rekey` dan web                                                                                                                                                                                     |
+| `CRM_LEADS_REKEY_DATABASE_URL` | –     | kosong  | Ya (secret) | Login `crm-leads:contacts:rekey` sebagai role `awcms_crm_lead_rekey` (`sql/954`, dikirim `NOLOGIN`); TANPA fallback dan tanpa login bersama di sampingnya; khusus job (Issue #1683)                                                                                                                            |
 
 Rotasi key ring kanal (Issue #2352, ADR-0148 bagian 5):
 

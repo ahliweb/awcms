@@ -95,6 +95,14 @@ import {
 import { pinTelegramConsentStateReader } from "./lib/telegram-consent-state-reader-guards";
 import { pinConsentLedgers } from "./lib/crm-follow-up-consent-ledger-guards";
 import {
+  CRM_LEAD_ERASURE_NOTICE_FUNCTION,
+  CRM_LEAD_NOTICE_READER_COLUMN_GRANTS,
+  CRM_LEAD_NOTICE_READER_FLOOR_POLICIES,
+  CRM_LEAD_NOTICE_READER_ROLE,
+  checkCrmLeadNoticeReader,
+  findNonUtcDefaults
+} from "./lib/crm-lead-erasure-notice-readiness";
+import {
   CRM_LEAD_REKEY_COLUMN_GRANTS,
   CRM_LEAD_REKEY_FLOOR_POLICIES,
   CRM_LEAD_REKEY_ROLE,
@@ -1605,6 +1613,7 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     EMAIL_SENDERS_VERIFY_COLUMN_GRANTS,
     SESSION_CONTAINMENT_COLUMN_GRANTS,
     CRM_LEAD_RETAINER_COLUMN_GRANTS,
+    CRM_LEAD_NOTICE_READER_COLUMN_GRANTS,
     CRM_LEAD_REKEY_COLUMN_GRANTS,
     WORKFLOW_PURGE_OWNER_COLUMN_GRANTS,
     WORKFLOW_PURGE_JOB_COLUMN_GRANTS,
@@ -3744,7 +3753,8 @@ export const EMAIL_PROVIDER_EVENT_TRIGGERS: readonly PinnedTrigger[] = [
 ];
 
 /**
- * sql/1025 (Issue #2340): the evidence guard of website submissions. Its first
+ * sql/1025 (Issue #2340), re-created in sql/1050 with the consent columns (Issue
+ * #2379): the evidence guard of website submissions. Its first
  * branch refuses a job with one message before anything is compared with the
  * stored row. Without it, the error of an UPDATE tells a job whether a guess at a
  * contact value is right.
@@ -3755,7 +3765,7 @@ export const ENGAGEMENT_SUBMISSION_TRIGGERS: readonly PinnedTrigger[] = [
     trigger: "awcms_engagement_submissions_evidence_guard",
     fn: "awcms_engagement_submissions_evidence_guard",
     events: "update",
-    body: "BEGIN IF pg_has_role(current_user, 'awcms_worker', 'USAGE') AND NOT EXISTS ( SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper ) AND (NEW.status IS DISTINCT FROM 'withdrawn' OR NEW.contact_encrypted IS NOT NULL OR NEW.email_hash IS NOT NULL OR NEW.phone_hash IS NOT NULL OR NEW.email_masked IS NOT NULL OR NEW.phone_masked IS NOT NULL) THEN RAISE EXCEPTION 'a job may only withdraw a website submission and empty its contact' USING ERRCODE = '42501'; END IF; IF NEW.id IS DISTINCT FROM OLD.id OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id OR NEW.source_id IS DISTINCT FROM OLD.source_id OR NEW.event_id IS DISTINCT FROM OLD.event_id OR NEW.kind IS DISTINCT FROM OLD.kind OR NEW.interaction_type IS DISTINCT FROM OLD.interaction_type OR NEW.topic IS DISTINCT FROM OLD.topic OR NEW.locale IS DISTINCT FROM OLD.locale OR NEW.privacy_class IS DISTINCT FROM OLD.privacy_class OR NEW.occurred_at IS DISTINCT FROM OLD.occurred_at OR NEW.received_at IS DISTINCT FROM OLD.received_at OR NEW.consent_purposes IS DISTINCT FROM OLD.consent_purposes OR NEW.consent_copy_version IS DISTINCT FROM OLD.consent_copy_version OR NEW.consent_page_path IS DISTINCT FROM OLD.consent_page_path OR NEW.consent_at IS DISTINCT FROM OLD.consent_at OR NEW.landing_path IS DISTINCT FROM OLD.landing_path OR NEW.referrer_host IS DISTINCT FROM OLD.referrer_host OR NEW.utm_source IS DISTINCT FROM OLD.utm_source OR NEW.utm_medium IS DISTINCT FROM OLD.utm_medium OR NEW.utm_campaign IS DISTINCT FROM OLD.utm_campaign OR NEW.utm_term IS DISTINCT FROM OLD.utm_term OR NEW.utm_content IS DISTINCT FROM OLD.utm_content OR NEW.origin_host IS DISTINCT FROM OLD.origin_host OR NEW.origin_via IS DISTINCT FROM OLD.origin_via OR NEW.challenge_outcome IS DISTINCT FROM OLD.challenge_outcome OR NEW.contract_version IS DISTINCT FROM OLD.contract_version THEN RAISE EXCEPTION 'a website submission is evidence; only its withdrawal may change' USING ERRCODE = '23514'; END IF; -- The identifiers (blob, hashes, masked values) change only BY a withdrawal, -- which erases them; until then, and after it, they are immutable. The shape -- CHECK additionally forces them to NULL on a withdrawn row. IF (NEW.contact_encrypted IS DISTINCT FROM OLD.contact_encrypted OR NEW.email_hash IS DISTINCT FROM OLD.email_hash OR NEW.phone_hash IS DISTINCT FROM OLD.phone_hash OR NEW.email_masked IS DISTINCT FROM OLD.email_masked OR NEW.phone_masked IS DISTINCT FROM OLD.phone_masked) AND NOT (OLD.status = 'received' AND NEW.status = 'withdrawn') THEN RAISE EXCEPTION 'a website submission is evidence; only its withdrawal may change' USING ERRCODE = '23514'; END IF; IF OLD.status = 'withdrawn' AND (NEW.status IS DISTINCT FROM OLD.status OR NEW.withdrawn_at IS DISTINCT FROM OLD.withdrawn_at OR NEW.withdrawal_reason IS DISTINCT FROM OLD.withdrawal_reason OR NEW.withdrawn_by IS DISTINCT FROM OLD.withdrawn_by) THEN RAISE EXCEPTION 'a withdrawal is one-way' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+    body: "BEGIN IF pg_has_role(current_user, 'awcms_worker', 'USAGE') AND NOT EXISTS ( SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper ) AND (NEW.status IS DISTINCT FROM 'withdrawn' OR NEW.contact_encrypted IS NOT NULL OR NEW.email_hash IS NOT NULL OR NEW.phone_hash IS NOT NULL OR NEW.email_masked IS NOT NULL OR NEW.phone_masked IS NOT NULL) THEN RAISE EXCEPTION 'a job may only withdraw a website submission and empty its contact' USING ERRCODE = '42501'; END IF; IF NEW.id IS DISTINCT FROM OLD.id OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id OR NEW.source_id IS DISTINCT FROM OLD.source_id OR NEW.event_id IS DISTINCT FROM OLD.event_id OR NEW.kind IS DISTINCT FROM OLD.kind OR NEW.interaction_type IS DISTINCT FROM OLD.interaction_type OR NEW.topic IS DISTINCT FROM OLD.topic OR NEW.locale IS DISTINCT FROM OLD.locale OR NEW.privacy_class IS DISTINCT FROM OLD.privacy_class OR NEW.occurred_at IS DISTINCT FROM OLD.occurred_at OR NEW.received_at IS DISTINCT FROM OLD.received_at OR NEW.consent_mode IS DISTINCT FROM OLD.consent_mode OR NEW.notice_lawful_basis IS DISTINCT FROM OLD.notice_lawful_basis OR NEW.notice_lawful_basis_reference IS DISTINCT FROM OLD.notice_lawful_basis_reference OR NEW.consent_purposes IS DISTINCT FROM OLD.consent_purposes OR NEW.consent_copy_version IS DISTINCT FROM OLD.consent_copy_version OR NEW.consent_page_path IS DISTINCT FROM OLD.consent_page_path OR NEW.consent_at IS DISTINCT FROM OLD.consent_at OR NEW.landing_path IS DISTINCT FROM OLD.landing_path OR NEW.referrer_host IS DISTINCT FROM OLD.referrer_host OR NEW.utm_source IS DISTINCT FROM OLD.utm_source OR NEW.utm_medium IS DISTINCT FROM OLD.utm_medium OR NEW.utm_campaign IS DISTINCT FROM OLD.utm_campaign OR NEW.utm_term IS DISTINCT FROM OLD.utm_term OR NEW.utm_content IS DISTINCT FROM OLD.utm_content OR NEW.origin_host IS DISTINCT FROM OLD.origin_host OR NEW.origin_via IS DISTINCT FROM OLD.origin_via OR NEW.challenge_outcome IS DISTINCT FROM OLD.challenge_outcome OR NEW.contract_version IS DISTINCT FROM OLD.contract_version THEN RAISE EXCEPTION 'a website submission is evidence; only its withdrawal may change' USING ERRCODE = '23514'; END IF; -- The identifiers (blob, hashes, masked values) change only BY a withdrawal, -- which erases them; until then, and after it, they are immutable. The shape -- CHECK additionally forces them to NULL on a withdrawn row. IF (NEW.contact_encrypted IS DISTINCT FROM OLD.contact_encrypted OR NEW.email_hash IS DISTINCT FROM OLD.email_hash OR NEW.phone_hash IS DISTINCT FROM OLD.phone_hash OR NEW.email_masked IS DISTINCT FROM OLD.email_masked OR NEW.phone_masked IS DISTINCT FROM OLD.phone_masked) AND NOT (OLD.status = 'received' AND NEW.status = 'withdrawn') THEN RAISE EXCEPTION 'a website submission is evidence; only its withdrawal may change' USING ERRCODE = '23514'; END IF; IF OLD.status = 'withdrawn' AND (NEW.status IS DISTINCT FROM OLD.status OR NEW.withdrawn_at IS DISTINCT FROM OLD.withdrawn_at OR NEW.withdrawal_reason IS DISTINCT FROM OLD.withdrawal_reason OR NEW.withdrawn_by IS DISTINCT FROM OLD.withdrawn_by) THEN RAISE EXCEPTION 'a withdrawal is one-way' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
   }
 ];
 
@@ -13225,6 +13235,10 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // SELECT on the lead tables and the windows, column UPDATE of the erasure
   // columns, bounded by eighteen RESTRICTIVE policies, nothing else.
   "awcms_crm_lead_retainer",
+  // sql/1080 (Issue #2378): owns the read of the leads the sweep above erases
+  // within 7 days; column SELECT on four tables, bounded by two RESTRICTIVE
+  // policies to those leads, nothing else.
+  "awcms_crm_lead_notice_reader",
   // sql/720 (Issue #1674, option A): owns the website-form intake function, the
   // ONLY way the event dispatcher makes a lead; column SELECT on what it reads,
   // column INSERT of the lead, its first touch and its `created` transition,
@@ -17373,6 +17387,96 @@ export async function checkCrmLeadRetentionSweep(): Promise<SecurityCheckResult>
 }
 
 /**
+ * sql/1080 (Issue #2378): the one way the background role gets a contact value,
+ * as ciphertext, of a lead whose data is erased within 7 days. Its function,
+ * its owner role and the two floors that bound that role, pinned exactly.
+ */
+export async function checkCrmLeadErasureNotice(): Promise<SecurityCheckResult> {
+  const name =
+    "Lead erasure notice: function, owner role, column privileges and 7-day floors pinned";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = getDatabaseClient();
+    const findings: string[] = [];
+    const pinned = await pinDefinerFunction(
+      sql,
+      CRM_LEAD_ERASURE_NOTICE_FUNCTION
+    );
+
+    if (pinned) findings.push(pinned);
+
+    for (const pin of CRM_LEAD_NOTICE_READER_FLOOR_POLICIES) {
+      const finding = await pinPolicyExpression(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    findings.push(...(await checkCrmLeadNoticeReader(sql)));
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `The function matches its pin and is executable by ${WORKER_ROLE} alone; ${CRM_LEAD_NOTICE_READER_ROLE} holds exactly its reviewed column reads and is bounded by its two RESTRICTIVE floors (sql/1080).`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the lead erasure notice: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
+ * sql/1080 (Issue #2378): the notice counts months in UTC, the retention sweep in
+ * the zone of its session. A warning, because a tenant that announces nothing
+ * loses nothing by it.
+ */
+export async function checkCrmLeadSweepTimeZone(): Promise<SecurityCheckResult> {
+  const name =
+    "Lead erasure notice: the retention sweep counts months in UTC too";
+  const severity: CheckSeverity = "warning";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const findings = await findNonUtcDefaults(getDatabaseClient());
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `The default TimeZone of the database and of ${WORKER_ROLE} is UTC.`
+        }
+      : {
+          name,
+          severity,
+          status: "fail",
+          evidence: `${findings.join("; ")}. At the end of a month the retention sweep can erase a lead up to three days before the date a person was told. Set it to UTC (ALTER ROLE ${WORKER_ROLE} SET TimeZone TO 'UTC'), or send no erasure notices.`
+        };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not read the default time zones: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
  * sql/954 (Issue #1683, ADR-0182 section 9): the dedicated login role of the
  * crm_leads contact-point rekey job, its exact column privileges, the two
  * RESTRICTIVE floors that bound it to a live row, and the pinned body of the
@@ -18784,6 +18888,8 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkSessionContainmentFunction(),
     await checkRetainedProfileAnonymization(),
     await checkCrmLeadRetentionSweep(),
+    await checkCrmLeadErasureNotice(),
+    await checkCrmLeadSweepTimeZone(),
     await checkCrmLeadContactRekeyRole(),
     await checkChannelSecretCiphertextAccess(),
     await checkCrmLeadFunnelBoundary(),

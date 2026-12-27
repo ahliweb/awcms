@@ -129,6 +129,7 @@ describe("website_engagement event contract", () => {
     originVia: "origin" as const,
     challenge: "turnstile_verified" as const,
     consent: {
+      mode: "consent" as const,
       purposes: ["respond_to_inquiry" as const],
       copyVersion: "v1",
       pagePath: "/kontak",
@@ -599,7 +600,8 @@ describe("website_engagement source rules and challenge (after proof)", () => {
     acceptedKinds: ["contact", "lead"] as (
       "contact" | "lead" | "interaction"
     )[],
-    consentCopyVersion: "v2"
+    consentCopyVersion: "v2",
+    consentMode: "consent" as "consent" | "notice"
   };
 
   function request(overrides: Record<string, unknown>) {
@@ -655,10 +657,26 @@ describe("website_engagement source rules and challenge (after proof)", () => {
     ).toEqual({ ok: false, status: 409, code: "CONSENT_COPY_MISMATCH" });
   });
 
+  test("a source that shows a notice asks for no purpose, but still for the version it shows (#2379)", () => {
+    const notice = { ...source, consentMode: "notice" as const };
+
+    expect(
+      checkSourceRules(notice, request({ consent: { copyVersion: "v2" } }))
+    ).toEqual({ ok: true });
+
+    for (const consent of [undefined, {}, { copyVersion: "v1" }]) {
+      expect(checkSourceRules(notice, request({ consent }))).toEqual({
+        ok: false,
+        status: 409,
+        code: "CONSENT_COPY_MISMATCH"
+      });
+    }
+  });
+
   test("an opt-out source accepts an interaction with no consent at all", () => {
     expect(
       checkSourceRules(
-        { acceptedKinds: ["interaction"], consentCopyVersion: "v2" },
+        { ...source, acceptedKinds: ["interaction"] },
         request({
           kind: "interaction",
           contact: undefined,
