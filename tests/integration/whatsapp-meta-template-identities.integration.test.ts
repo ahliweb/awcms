@@ -268,7 +268,10 @@ suite("the Meta name of a template per WABA (#2254)", () => {
   test("the preflight names the template the dispatcher will use", async () => {
     await approve(TENANT_A, world.a1, "first_code");
     await setName(TENANT_A, world.a1, "first_code");
+    await approve(TENANT_A, world.a2, "second_code");
+    await setName(TENANT_A, world.a2, "second_code");
     messageId(await enqueueCode(TENANT_A, world.a1));
+    messageId(await enqueueCode(TENANT_A, world.a2));
 
     const preflight = () =>
       withTenantOrThrow(getWorkerRoleSql(), TENANT_A, (tx) =>
@@ -277,20 +280,28 @@ suite("the Meta name of a template per WABA (#2254)", () => {
 
     expect((await preflight()).findings).toEqual([]);
 
+    // Each name is approved on the OTHER account of the tenant only.
     await setName(TENANT_A, world.a1, "second_code");
-    // On the other WABA of the tenant: not this row's.
-    await approve(TENANT_A, world.a2, "second_code");
     await setName(TENANT_A, world.a2, "first_code");
 
-    expect((await preflight()).findings).toEqual([
-      expect.objectContaining({
-        kind: "pending_blocked",
-        accountId: world.a1.id,
-        templateKey: "itnames.code",
-        reason: "TEMPLATE_NOT_APPROVED",
-        providerTemplate: { name: "second_code", language: "id" }
-      })
-    ]);
+    const { findings } = await preflight();
+
+    expect(findings).toHaveLength(2);
+
+    for (const [number, name] of [
+      [world.a1, "second_code"],
+      [world.a2, "first_code"]
+    ] as const) {
+      expect(findings).toContainEqual(
+        expect.objectContaining({
+          kind: "pending_blocked",
+          accountId: number.id,
+          templateKey: "itnames.code",
+          reason: "TEMPLATE_NOT_APPROVED",
+          providerTemplate: { name, language: "id" }
+        })
+      );
+    }
   });
 
   test("a template Meta could not carry gets no name, and one stored for it is ignored", async () => {
