@@ -363,7 +363,7 @@ export const hrPayrollModule = defineModule({
       personal: true,
       why: "Several rows per employee and month: the largest payroll table, still small enough to stay in one piece.",
       deletionWhy:
-        "What a person was paid. Replaced only while its run is open; from the approval on it is frozen, and its period starts when the employment ends.",
+        "What a person was paid. Added or marked as removed only while its run is open; from the approval on it is frozen, and its period starts when the employment ends.",
       indexColumns: ["tenant_id", "run_id", "created_at", "id"]
     }),
     retained({
@@ -444,7 +444,7 @@ export const hrPayrollModule = defineModule({
       exportable: true,
       erasure: "retain_under_obligation",
       rationale:
-        "What a person was paid, line by line. The export hands it out only to a caller who also holds `hr_payroll.run_lines.read`, withholds it and says so otherwise, and records the read as a sensitive read. The person is reached through the employment (`profile_id` only). `payee_tenant_user_id` is the login the line recorded so that nobody approves their own pay later; `created_by` names whoever wrote the line. Neither is a subject column. No name, identifier, contact or free text is stored. Frozen from the approval of the run and kept under the employer's labour and tax obligations, so an erasure does not rewrite it."
+        "What a person was paid, line by line. The export hands it out only to a caller who also holds `hr_payroll.run_lines.read`, withholds it and says so otherwise, and records the read as a sensitive read. The person is reached through the employment (`profile_id` only). `payee_tenant_user_id` is the login the line recorded so that nobody approves their own pay later; `created_by` and `removed_by` name whoever wrote or removed the line. None is a subject column. No name, identifier, contact or free text is stored. Frozen from the approval of the run and kept under the employer's labour and tax obligations, so an erasure does not rewrite it."
     },
     {
       key: "hr_payroll.runs",

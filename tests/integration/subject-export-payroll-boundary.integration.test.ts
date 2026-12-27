@@ -65,6 +65,8 @@ const PAY_READ = "hr_payroll.compensation.read";
 const PAY_KIND = "sensitive_read.compensation";
 const SUPPORT_REASON =
   "payroll_boundary: a support session has no access to payroll or commission";
+const CONFINED_REASON =
+  "payroll_boundary: the caller is confined to a business scope";
 const LINES_READ = "hr_payroll.run_lines.read";
 const LINES_KIND = "sensitive_read.run_lines";
 const PAY_SWITCHED_OFF = [
@@ -890,6 +892,84 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
       expect(JSON.stringify(result.body)).not.toContain("43210");
       expect(await payAudits()).toHaveLength(0);
     });
+
+    for (const [how, confine] of [
+      [
+        "is assigned to an office",
+        async (userId: string) => {
+          await admin()`
+            INSERT INTO awcms_business_scope_assignments
+              (tenant_id, tenant_user_id, scope_type, scope_id,
+               granted_by_tenant_user_id, effective_from)
+            SELECT ${tenantId}, ${userId}, 'office', o.id, ${userId},
+                   now() - interval '1 minute'
+            FROM awcms_offices o WHERE o.tenant_id = ${tenantId} LIMIT 1`;
+        }
+      ],
+      [
+        "holds the read permissions for one office only",
+        async (userId: string, roleId: string) => {
+          // The export permission stays tenant-wide; the two reads do not.
+          await admin().begin(async (tx) => {
+            const role = (await tx`
+              INSERT INTO awcms_roles (tenant_id, role_code, role_name)
+              VALUES (${tenantId}, 'office-pay-reader', 'Office pay reader')
+              RETURNING id`) as { id: string }[];
+            const moved = (await tx`
+              UPDATE awcms_role_permissions rp SET role_id = ${role[0]!.id}
+              FROM awcms_permissions p
+              WHERE p.id = rp.permission_id AND rp.role_id = ${roleId}
+                AND p.module_key = 'hr_payroll'
+              RETURNING rp.role_id`) as unknown[];
+            expect(moved).toHaveLength(2);
+            await tx`
+              INSERT INTO awcms_access_policies
+                (tenant_id, subject_type, tenant_user_id, role_id, scope_type, scope_id)
+              SELECT ${tenantId}, 'tenant_user', ${userId}, ${role[0]!.id}, 'office', o.id
+              FROM awcms_offices o WHERE o.tenant_id = ${tenantId} LIMIT 1`;
+          });
+        }
+      ]
+    ] as const) {
+      test(`is withheld from a caller who ${how}, also on a replay`, async () => {
+        if (!handlerReady) return;
+        await seedLines();
+        const caller = await seedCaller("confined", [
+          EXPORT,
+          PAY_READ,
+          LINES_READ
+        ]);
+        const key = nextKey();
+        const before = await exportAs(caller.token, key);
+
+        expect(payTable(before)).toBeDefined();
+        expect(lineTable(before)).toBeDefined();
+        const recorded = [await payAudits(), await lineAudits()].map(
+          (rows) => rows.length
+        );
+        await confine(caller.tenantUserId, caller.roleId);
+
+        for (const result of [
+          await exportAs(caller.token, key),
+          await exportAs(caller.token)
+        ]) {
+          expect(result.status).toBe(200);
+          expect(payTable(result)).toBeUndefined();
+          expect(lineTable(result)).toBeUndefined();
+          for (const table of ["compensation", "run_lines"]) {
+            expect(result.body.data!.withheld).toContainEqual({
+              key: `hr_payroll.${table}`,
+              reason: CONFINED_REASON
+            });
+          }
+          expect(JSON.stringify(result.body)).not.toContain("43210");
+          expect(JSON.stringify(result.body)).not.toContain("54321");
+        }
+        expect(
+          [await payAudits(), await lineAudits()].map((rows) => rows.length)
+        ).toEqual(recorded);
+      });
+    }
 
     test("is withheld from everybody while payroll is switched off, also on a replay", async () => {
       if (!handlerReady) return;

@@ -6,7 +6,7 @@
 -- ## What the database enforces, so a bug or a maintenance session cannot
 --
 --   * WHO MAY DO WHAT TO A RUN (ADR-0136). In both modes the approver neither
---     calculated the run, nor wrote a line of it, nor pays it. In strict mode the
+--     calculated the run, nor wrote or removed a line of it, nor pays it. In strict mode the
 --     person who finalizes or pays did neither of the first two, and the payer did
 --     not finalize it. The trigger compares PERSONS (`awcms_hr_payroll_same_person`),
 --     the CHECK constraints compare logins and stay when a trigger is switched off.
@@ -19,11 +19,13 @@
 --     from the lines. Approving and finalizing name the revision; approving,
 --     finalizing and paying compute the figures again and refuse any difference.
 --   * FROZEN FROM THE APPROVAL. A line is added or removed only while the run is
---     draft or calculated, and is never edited. The line guard locks the run row, so
---     a line and an approval cannot pass each other.
+--     draft or calculated, and is never edited. A removed line stays in the table with
+--     who removed it, and counts nowhere. The line guard locks the run row, so a line
+--     and an approval cannot pass each other.
 --   * A DEDUCTION HAS A LEGAL GROUND. It names a published deduction type, whose text
 --     the tenant wrote and a second person published. No ground is shipped.
---   * EVERY STEP IS LOGGED by a trigger, without an amount. The log is append-only.
+--   * EVERY STEP IS LOGGED by a trigger, without an amount. The log is append-only, and
+--     an event that does not repeat the run it belongs to is refused.
 --
 -- ## One rule that is easy to miss
 --
@@ -269,6 +271,9 @@ CREATE TABLE IF NOT EXISTS awcms_hr_payroll_run_lines (
   compensation_id uuid,
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by uuid NOT NULL,
+  -- A removed line stays, counts nowhere, and says who took it out.
+  removed_at timestamptz,
+  removed_by uuid,
   CONSTRAINT awcms_hr_payroll_run_lines_tenant_id_key UNIQUE (tenant_id, id),
   CONSTRAINT awcms_hr_payroll_run_lines_element_kind_check
     CHECK (element_kind IN ('earning', 'deduction', 'withholding',
@@ -288,6 +293,8 @@ CREATE TABLE IF NOT EXISTS awcms_hr_payroll_run_lines (
     CHECK (evidence_ref IS NULL
            OR (element_kind = 'deduction'
                AND evidence_ref ~ '^[A-Za-z0-9][A-Za-z0-9:._/-]{0,119}$')),
+  CONSTRAINT awcms_hr_payroll_run_lines_removal_check
+    CHECK (num_nonnulls(removed_at, removed_by) IN (0, 2)),
   CONSTRAINT awcms_hr_payroll_run_lines_run_fkey
     FOREIGN KEY (tenant_id, run_id)
     REFERENCES awcms_hr_payroll_runs (tenant_id, id),
@@ -305,6 +312,9 @@ CREATE TABLE IF NOT EXISTS awcms_hr_payroll_run_lines (
     REFERENCES awcms_hr_compensation (tenant_id, id),
   CONSTRAINT awcms_hr_payroll_run_lines_created_by_fkey
     FOREIGN KEY (tenant_id, created_by)
+    REFERENCES awcms_tenant_users (tenant_id, id),
+  CONSTRAINT awcms_hr_payroll_run_lines_removed_by_fkey
+    FOREIGN KEY (tenant_id, removed_by)
     REFERENCES awcms_tenant_users (tenant_id, id)
 );
 
@@ -323,6 +333,8 @@ CREATE INDEX IF NOT EXISTS awcms_hr_payroll_run_lines_compensation_idx
   WHERE compensation_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS awcms_hr_payroll_run_lines_created_by_idx
   ON awcms_hr_payroll_run_lines (tenant_id, created_by);
+CREATE INDEX IF NOT EXISTS awcms_hr_payroll_run_lines_removed_by_idx
+  ON awcms_hr_payroll_run_lines (tenant_id, removed_by) WHERE removed_by IS NOT NULL;
 
 -- 4. The event log of a run ----------------------------------------------------
 CREATE TABLE IF NOT EXISTS awcms_hr_payroll_run_events (
@@ -339,6 +351,20 @@ CREATE TABLE IF NOT EXISTS awcms_hr_payroll_run_events (
   occurred_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT awcms_hr_payroll_run_events_tenant_id_key UNIQUE (tenant_id, id),
   CONSTRAINT awcms_hr_payroll_run_events_seq_key UNIQUE (tenant_id, run_id, seq),
+  -- A run reaches a state once per calculation, so a step has one event.
+  CONSTRAINT awcms_hr_payroll_run_events_step_key
+    UNIQUE (tenant_id, run_id, to_status, calculation_revision),
+  CONSTRAINT awcms_hr_payroll_run_events_numbers_check
+    CHECK (seq > 0 AND calculation_revision >= 0),
+  CONSTRAINT awcms_hr_payroll_run_events_status_check
+    CHECK (to_status IN ('draft', 'calculated', 'approved', 'finalized', 'paid',
+                         'cancelled')
+           AND (from_status IS NULL
+                OR from_status IN ('draft', 'calculated', 'approved', 'finalized'))),
+  CONSTRAINT awcms_hr_payroll_run_events_sod_mode_check
+    CHECK (sod_mode IS NULL OR sod_mode IN ('strict', 'relaxed')),
+  CONSTRAINT awcms_hr_payroll_run_events_reason_check
+    CHECK (reason_code IS NULL OR reason_code ~ '^[a-z][a-z0-9_.-]{0,39}$'),
   CONSTRAINT awcms_hr_payroll_run_events_run_fkey
     FOREIGN KEY (tenant_id, run_id)
     REFERENCES awcms_hr_payroll_runs (tenant_id, id),
@@ -380,10 +406,12 @@ CREATE POLICY awcms_hr_payroll_run_events_tenant_isolation
   WITH CHECK (tenant_id = current_setting('app.current_tenant_id')::uuid);
 
 REVOKE DELETE, TRUNCATE ON awcms_hr_payroll_deduction_types FROM awcms_app;
-REVOKE DELETE, TRUNCATE ON awcms_hr_payroll_runs FROM awcms_app;
--- A line is replaced: deleted and inserted. The guard allows it on an open run only.
-REVOKE UPDATE, TRUNCATE ON awcms_hr_payroll_run_lines FROM awcms_app;
-REVOKE UPDATE, DELETE, TRUNCATE ON awcms_hr_payroll_run_events FROM awcms_app;
+-- Nothing writes a run, a line or an event yet, so the application only reads them.
+-- Issue #960 grants what its routes need: INSERT and UPDATE on runs, INSERT and UPDATE
+-- (removed_at) on lines, INSERT on events. Never DELETE.
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON awcms_hr_payroll_runs FROM awcms_app;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON awcms_hr_payroll_run_lines FROM awcms_app;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON awcms_hr_payroll_run_events FROM awcms_app;
 REVOKE ALL ON awcms_hr_payroll_deduction_types FROM awcms_worker;
 REVOKE ALL ON awcms_hr_payroll_runs FROM awcms_worker;
 REVOKE ALL ON awcms_hr_payroll_run_lines FROM awcms_worker;
@@ -391,9 +419,10 @@ REVOKE ALL ON awcms_hr_payroll_run_events FROM awcms_worker;
 
 -- 6. Shared functions ----------------------------------------------------------
 
--- The figures of a run, computed from its lines: the only place that adds them up.
--- The digest covers the CONTENT of the lines in a fixed order, not their ids, so a
--- repeated calculation of the same lines gives the same value.
+-- The figures of a run, computed from the lines that were not removed: the only place
+-- that adds them up. The digest covers the id and the content of each line in a fixed
+-- order. A line that is removed and written again word for word has another id, so it
+-- blocks an approval like any other change, and its new author cannot go unnoticed.
 CREATE OR REPLACE FUNCTION awcms_hr_payroll_run_figures(
   p_tenant uuid, p_run uuid,
   OUT line_count integer, OUT employee_count integer,
@@ -420,12 +449,13 @@ BEGIN
     FROM (
       SELECT l.employment_id, l.element_kind, l.amount,
              jsonb_build_array(
-               l.employment_id, l.element_kind, l.element_code, l.amount::text,
+               l.id, l.employment_id, l.element_kind, l.element_code, l.amount::text,
                l.basis, l.worked_minutes, l.units::text, l.deduction_type_id,
                l.evidence_ref, l.compensation_id
              )::text AS content
         FROM awcms_hr_payroll_run_lines l
        WHERE l.tenant_id = p_tenant AND l.run_id = p_run
+         AND l.removed_at IS NULL
     ) c;
 
   net_total := gross_total - deduction_total - withholding_total;
@@ -448,6 +478,7 @@ BEGIN
         SELECT DISTINCT l.employment_id, l.payee_tenant_user_id
           FROM awcms_hr_payroll_run_lines l
          WHERE l.tenant_id = p_tenant AND l.run_id = p_run
+           AND l.removed_at IS NULL
       ) paid
      WHERE awcms_hr_payroll_is_payee(p_tenant, p_user, paid.employment_id)
         OR (paid.payee_tenant_user_id IS NOT NULL
@@ -457,7 +488,8 @@ BEGIN
 END;
 $awcms_hr_payroll$;
 
--- Did this person calculate the run, or write a line that is in it?
+-- Did this person calculate the run, or write or remove a line of it? A removed line
+-- counts: leaving a deduction out decides the pay as much as writing one.
 CREATE OR REPLACE FUNCTION awcms_hr_payroll_run_prepared_by(
   p_tenant uuid, p_run uuid, p_calculated_by uuid, p_user uuid
 )
@@ -470,11 +502,16 @@ BEGIN
     OR EXISTS (
       SELECT 1
         FROM (
-          SELECT DISTINCT l.created_by
+          SELECT l.created_by AS user_id
             FROM awcms_hr_payroll_run_lines l
            WHERE l.tenant_id = p_tenant AND l.run_id = p_run
-        ) author
-       WHERE awcms_hr_payroll_same_person(p_tenant, p_user, author.created_by)
+          UNION
+          SELECT l.removed_by
+            FROM awcms_hr_payroll_run_lines l
+           WHERE l.tenant_id = p_tenant AND l.run_id = p_run
+             AND l.removed_by IS NOT NULL
+        ) preparer
+       WHERE awcms_hr_payroll_same_person(p_tenant, p_user, preparer.user_id)
     );
 END;
 $awcms_hr_payroll$;
@@ -680,6 +717,7 @@ BEGIN
     IF EXISTS (
       SELECT 1 FROM awcms_hr_payroll_run_lines l
        WHERE l.tenant_id = NEW.tenant_id AND l.run_id = OLD.id
+         AND l.removed_at IS NULL
        GROUP BY l.employment_id
       HAVING sum(CASE l.element_kind
                    WHEN 'earning' THEN l.amount
@@ -705,6 +743,7 @@ BEGIN
          AND r.id <> OLD.id AND r.kind = 'regular'
          AND r.status IN ('calculated', 'approved', 'finalized', 'paid')
          AND ours.run_id = OLD.id
+         AND ours.removed_at IS NULL AND theirs.removed_at IS NULL
     ) THEN
       RAISE EXCEPTION
         'awcms_hr_payroll_runs row %: an employee is already in another regular run of this period (Issue #957)', OLD.id
@@ -751,7 +790,7 @@ BEGIN
     IF awcms_hr_payroll_run_prepared_by(
          NEW.tenant_id, OLD.id, OLD.calculated_by, v_actor) THEN
       RAISE EXCEPTION
-        'awcms_hr_payroll_runs row %: the person who wrote a line or calculated it cannot approve it (Issue #957)', OLD.id
+        'awcms_hr_payroll_runs row %: the person who wrote or removed a line or calculated it cannot approve it (Issue #957)', OLD.id
         USING ERRCODE = '55000';
     END IF;
 
@@ -761,7 +800,7 @@ BEGIN
         JOIN awcms_hr_payroll_deduction_types t
           ON t.tenant_id = l.tenant_id AND t.id = l.deduction_type_id
        WHERE l.tenant_id = NEW.tenant_id AND l.run_id = OLD.id
-         AND t.status <> 'published'
+         AND l.removed_at IS NULL AND t.status <> 'published'
     ) THEN
       RAISE EXCEPTION
         'awcms_hr_payroll_runs row %: a line uses a withdrawn deduction type (Issue #957)', OLD.id
@@ -778,7 +817,7 @@ BEGIN
      AND awcms_hr_payroll_run_prepared_by(
            NEW.tenant_id, OLD.id, OLD.calculated_by, v_actor) THEN
     RAISE EXCEPTION
-      'awcms_hr_payroll_runs row %: the person who wrote a line or calculated it cannot % it (Issue #957)',
+      'awcms_hr_payroll_runs row %: the person who wrote or removed a line or calculated it cannot % it (Issue #957)',
       OLD.id, CASE NEW.status WHEN 'finalized' THEN 'finalize' ELSE 'pay' END
       USING ERRCODE = '55000';
   END IF;
@@ -822,10 +861,26 @@ DECLARE
   v_period_ends_on date;
   v_evidence_scope text;
 BEGIN
-  IF TG_OP = 'UPDATE' THEN
+  IF TG_OP = 'DELETE' THEN
     RAISE EXCEPTION
-      'awcms_hr_payroll_run_lines row %: a line is replaced, never edited (Issue #957)', OLD.id
+      'awcms_hr_payroll_run_lines row %: payroll records are never deleted (Issue #957)', OLD.id
       USING ERRCODE = '55000';
+  END IF;
+
+  IF TG_OP = 'UPDATE' THEN
+    IF OLD.removed_at IS NOT NULL THEN
+      RAISE EXCEPTION
+        'awcms_hr_payroll_run_lines row %: the line was removed (Issue #957)', OLD.id
+        USING ERRCODE = '55000';
+    END IF;
+
+    -- `removed_at` says that the line goes. When and by whom is written below.
+    IF NEW.removed_at IS NULL
+       OR (to_jsonb(NEW) - 'removed_at') IS DISTINCT FROM (to_jsonb(OLD) - 'removed_at') THEN
+      RAISE EXCEPTION
+        'awcms_hr_payroll_run_lines row %: a line is removed and written again, never edited (Issue #957)', OLD.id
+        USING ERRCODE = '55000';
+    END IF;
   END IF;
 
   -- An older snapshot would not see an approval that was committed since.
@@ -836,7 +891,8 @@ BEGIN
   END IF;
 
   IF TG_OP = 'INSERT' THEN
-    IF num_nonnulls(NEW.created_by, NEW.payee_tenant_user_id) > 0 THEN
+    IF num_nonnulls(NEW.created_by, NEW.payee_tenant_user_id,
+                    NEW.removed_at, NEW.removed_by) > 0 THEN
       RAISE EXCEPTION
         'awcms_hr_payroll_run_lines: a stamp is written by the database only (Issue #957)'
         USING ERRCODE = '55000';
@@ -892,8 +948,10 @@ BEGIN
       USING ERRCODE = '55000';
   END IF;
 
-  IF TG_OP = 'DELETE' THEN
-    RETURN OLD;
+  IF TG_OP = 'UPDATE' THEN
+    NEW.removed_at := clock_timestamp();
+    NEW.removed_by := v_actor;
+    RETURN NEW;
   END IF;
 
   IF NEW.element_kind = 'deduction' AND NEW.deduction_type_id IS NOT NULL THEN
@@ -965,6 +1023,9 @@ RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = public, pg_temp
 AS $awcms_hr_payroll$
+DECLARE
+  v_last_seq integer;
+  v_last_status text;
 BEGIN
   IF TG_OP <> 'INSERT' THEN
     RAISE EXCEPTION
@@ -972,12 +1033,39 @@ BEGIN
       USING ERRCODE = '55000';
   END IF;
 
-  -- Depth 1 is this trigger alone, that is, an INSERT nobody but a caller wrote.
-  IF pg_trigger_depth() < 2 THEN
+  SELECT e.seq, e.to_status INTO v_last_seq, v_last_status
+    FROM awcms_hr_payroll_run_events e
+   WHERE e.tenant_id = NEW.tenant_id AND e.run_id = NEW.run_id
+   ORDER BY e.seq DESC
+   LIMIT 1;
+
+  -- An event repeats what the run says about the step it is in, and follows the last
+  -- one. The run writes its event with the step, so an INSERT from anywhere else either
+  -- differs from the run or is a second event of a step (the step key refuses it).
+  IF NEW.seq IS DISTINCT FROM COALESCE(v_last_seq, 0) + 1
+     OR NEW.from_status IS DISTINCT FROM v_last_status
+     OR NOT EXISTS (
+       SELECT 1 FROM awcms_hr_payroll_runs r
+        WHERE r.tenant_id = NEW.tenant_id AND r.id = NEW.run_id
+          AND r.status = NEW.to_status
+          AND r.calculation_revision = NEW.calculation_revision
+          AND r.sod_mode IS NOT DISTINCT FROM NEW.sod_mode
+          AND r.cancel_reason_code IS NOT DISTINCT FROM NEW.reason_code
+          AND NEW.actor_tenant_user_id = CASE r.status
+                WHEN 'draft' THEN r.created_by
+                WHEN 'calculated' THEN r.calculated_by
+                WHEN 'approved' THEN r.approved_by
+                WHEN 'finalized' THEN r.finalized_by
+                WHEN 'paid' THEN r.paid_by
+                WHEN 'cancelled' THEN r.cancelled_by
+              END
+     ) THEN
     RAISE EXCEPTION
       'awcms_hr_payroll_run_events: an event is written only by the run (Issue #957)'
       USING ERRCODE = '55000';
   END IF;
+
+  NEW.occurred_at := clock_timestamp();
 
   RETURN NEW;
 END;
@@ -1055,6 +1143,6 @@ COMMENT ON TABLE awcms_hr_payroll_deduction_types IS
 COMMENT ON TABLE awcms_hr_payroll_runs IS
   'payroll-boundary: Issue #957 / ADR-0136 — RESTRICTED (the total of a run with one employee is that person''s pay). Steps, persons, figures and the segregation mode are written by triggers; an approval counts for one calculation revision.';
 COMMENT ON TABLE awcms_hr_payroll_run_lines IS
-  'payroll-boundary: Issue #957 / ADR-0132 — CONFIDENTIAL (a person''s pay). Written and removed only while the run is draft or calculated, never edited, never by the person who is paid.';
+  'payroll-boundary: Issue #957 / ADR-0132 — CONFIDENTIAL (a person''s pay). Written, or marked as removed, only while the run is draft or calculated; never edited or deleted, never by the person who is paid.';
 COMMENT ON TABLE awcms_hr_payroll_run_events IS
   'payroll-boundary: Issue #957 / ADR-0136 — internal. The append-only log of the steps of a run, written by the trigger of the run: who, when, which revision and mode. No amount.';

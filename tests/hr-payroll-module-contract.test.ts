@@ -153,6 +153,40 @@ describe("permissions", () => {
     }
   });
 
+  test("every handler of every route refuses a caller confined to an office first", () => {
+    const root = "src/pages/api/v1/hr-payroll";
+    let handlers = 0;
+
+    for (const file of listFilesRecursive(root, {
+      extensions: [".ts"],
+      relativeTo: `${REPO_ROOT}/${root}`
+    })) {
+      const source = readFileSync(`${REPO_ROOT}/${root}/${file}`, "utf8");
+
+      for (const part of source.split(/^export const (?=[A-Z]+\b)/m).slice(1)) {
+        handlers += 1;
+        const guard = /^ {2}authorize: (HR_PAYROLL_GUARDS\.\w+\.\w+),$/m.exec(
+          part
+        );
+        const body = part.slice(part.indexOf("  handler: "));
+
+        expect(guard, file).not.toBeNull();
+        // The first statement of the handler, for the permission of the route, and
+        // its answer is returned.
+        expect(
+          body.replace(/\s+/g, " "),
+          `${file} ${part.split(" ")[0]}`
+        ).toMatch(
+          new RegExp(
+            String.raw`^ ?handler: async \(\{[^}]*\}\) => \{ const refused = await refuseScopeConfinedCaller\( tx, \{ tenantId, tenantUserId: auth\.context\.tenantUserId, tokenHash, now \}, ${guard![1]!.replaceAll(".", String.raw`\.`)} \); if \(refused\) return refused; `
+          )
+        );
+      }
+    }
+
+    expect(handlers).toBeGreaterThanOrEqual(15);
+  });
+
   test("every guard of the module refuses a support session", () => {
     for (const guard of Object.values(HR_PAYROLL_GUARDS).flatMap((activity) =>
       Object.values(activity)

@@ -15,6 +15,8 @@ import {
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
 import { recordSensitiveRead } from "../../../../../modules/logging/application/sensitive-read-audit";
 import { authorizeInTransaction } from "../../../../../modules/identity-access/application/access-guard";
+import { holdsTenantWidePermissionKey } from "../../../../../modules/identity-access/application/auth-context";
+import { queryCallerScopeConfined } from "../../../../../modules/identity-access/application/business-scope-confinement";
 import type { AccessRequest } from "../../../../../modules/identity-access/domain/access-control";
 import {
   isPayrollBoundaryTable,
@@ -57,10 +59,12 @@ import {
  * ## Pay is gated twice (Issue #1018)
  *
  * A payroll-boundary table (`awcms_hr_commission_accruals` and, since Issue #957,
- * `awcms_hr_compensation` and `awcms_hr_payroll_run_lines`) is read only for a caller who ALSO holds that table's own read permission
- * (`PAYROLL_EXPORT_GUARDS`); otherwise it is WITHHELD and named in `withheld`,
- * and a read that does happen is recorded through `recordSensitiveRead`. A
- * replay is a read as well and re-checks both.
+ * `awcms_hr_compensation` and `awcms_hr_payroll_run_lines`) is read only for a caller
+ * who ALSO holds that table's own read permission (`PAYROLL_EXPORT_GUARDS`). For the
+ * two `hr_payroll` tables that permission must be tenant-wide and the caller not
+ * confined to a business scope, as on the payroll routes. Otherwise the table is
+ * WITHHELD and named in `withheld`, and a read that does happen is recorded through
+ * `recordSensitiveRead`. A replay is a read as well and re-checks all of it.
  *
  * ## A replay reads again (Issue #2417)
  *
@@ -122,6 +126,7 @@ const PAYROLL_EXPORT_GUARDS: Readonly<Record<string, AccessRequest>> = {
 async function authorizePayrollTable(
   tx: Bun.SQL,
   tenantId: string,
+  tenantUserId: string,
   tokenHash: string,
   now: Date,
   tableName: string
@@ -144,7 +149,26 @@ async function authorizePayrollTable(
     guard
   );
 
-  if (decision.allowed) return { allowed: true };
+  if (decision.allowed) {
+    // The rule of every payroll route (Issue #957): no filter by office exists, so a
+    // caller confined to one, or holding the permission for one, gets no pay here.
+    const confined =
+      guard.moduleKey === "hr_payroll" &&
+      ((await queryCallerScopeConfined(tx, tenantId, tenantUserId, now)) ||
+        !(await holdsTenantWidePermissionKey(
+          tx,
+          tenantId,
+          tenantUserId,
+          `${guard.moduleKey}.${guard.activityCode}.${guard.action}`
+        )));
+
+    return confined
+      ? {
+          allowed: false,
+          reason: "payroll_boundary: the caller is confined to a business scope"
+        }
+      : { allowed: true };
+  }
 
   if (decision.code === "SUPPORT_SESSION_FORBIDDEN") {
     return {
@@ -344,7 +368,14 @@ export const POST = defineTenantRoute<Prepared>({
         const key = table.key ?? name;
         const isPayroll = isPayrollBoundaryTable(table);
         const verdict = isPayroll
-          ? await authorizePayrollTable(tx, tenantId, tokenHash, now, name)
+          ? await authorizePayrollTable(
+              tx,
+              tenantId,
+              auth.context.tenantUserId,
+              tokenHash,
+              now,
+              name
+            )
           : ({ allowed: true } as const);
         const entry = replayPlan?.exportEntries.find(
           (candidate) => candidate.key === key
@@ -497,6 +528,7 @@ export const POST = defineTenantRoute<Prepared>({
       const verdict = await authorizePayrollTable(
         tx,
         tenantId,
+        auth.context.tenantUserId,
         tokenHash,
         now,
         entry.tableName

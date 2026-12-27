@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:1bfab106a0ef0fdffe0b5123ac82156de490585b0975931721b5c0e80c7f51d9 -->
+<!-- i18n-source-hash: sha256:d141821d28666d5b3bfb60265a716333c64733cd0afbe4f64257d32ded476fd4 -->
 
 # `hr_payroll`
 
@@ -63,16 +63,18 @@ mengubah penolakan menjadi status yang tepat.
   periode terkunci mana pun ditolak. Kedua penulis mengambil kunci yang sama per tenant,
   jadi keduanya tidak dapat saling mendahului.
 - **Run diperiksa database, bukan pemanggilnya.** Penyetujunya tidak menghitungnya, tidak
-  menulis barisnya, dan tidak membayarnya, di kedua mode. `strict` juga memisahkan
+  menulis atau menghapus barisnya, dan tidak membayarnya, di kedua mode. `strict` juga memisahkan
   perhitungan, finalisasi, dan pembayaran. Tidak ada yang menjalankan run yang membayar
   dirinya, kecuali untuk membatalkannya.
 - **Persetujuan berlaku untuk satu perhitungan.** Ia menyebut revisi yang dibaca. Bila sebuah
   baris atau total berubah sejak itu, persetujuan, finalisasi, dan pembayaran ditolak.
-- **Sejak disetujui, barisnya beku.** Sebelumnya baris diganti, tidak pernah disunting.
+- **Sejak disetujui, barisnya beku.** Sebelumnya baris dihapus lalu ditulis lagi,
+  tidak pernah disunting, dan baris yang dihapus tetap tercatat beserta penghapusnya.
 - **Potongan butuh dasar hukum.** Ia menyebut jenis yang disusun satu orang dan diterbitkan
   orang lain. Produk tidak membawa jenis apa pun.
-- **Gaji hanya dibaca pemegang izin seluruh tenant.** Pemanggil yang dibatasi ke satu kantor
-  atau lingkup bisnis lain ditolak pada kompensasi, run, dan baris.
+- **Hanya pemegang izin seluruh tenant.** Pemanggil yang dibatasi ke satu kantor atau lingkup
+  bisnis lain ditolak pada setiap route, termasuk yang menulis, dan ekspor data subjek menahan
+  gaji darinya.
 - **Tanpa sesi dukungan, tanpa mesin.** Sesi dukungan dari partner atau platform ditolak
   pada setiap izin payroll, peran apa pun yang dipegangnya; kredensial mesin juga ditolak
   pada setiap route.

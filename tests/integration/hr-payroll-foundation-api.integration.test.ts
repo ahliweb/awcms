@@ -334,6 +334,21 @@ async function confineToOffice(userId: string): Promise<void> {
     FROM awcms_offices o WHERE o.tenant_id = ${tenantId} LIMIT 1`;
 }
 
+/** Turns every tenant-wide grant of a person into one for the head office. */
+async function scopeGrantsToOffice(userId: string): Promise<void> {
+  await admin().begin(async (tx) => {
+    // A grant is never rewritten in production; here it only sets the scene.
+    await tx`SET LOCAL session_replication_role = replica`;
+    const scoped = (await tx`
+      UPDATE awcms_access_policies p SET scope_type = 'office', scope_id = o.id
+      FROM awcms_offices o
+      WHERE o.tenant_id = p.tenant_id AND p.tenant_id = ${tenantId}
+        AND p.tenant_user_id = ${userId}
+      RETURNING p.id`) as unknown[];
+    expect(scoped).toHaveLength(1);
+  });
+}
+
 /** A real credential of a service account that holds every payroll permission. */
 async function seedMachineCredential(): Promise<string> {
   const account = await seedPerson(ALL);
@@ -777,6 +792,41 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
     }
 
     expect(await rowCounts()).toEqual(before);
+  });
+
+  test("a caller confined to an office, or holding the permission for one office only, is refused on every route", async () => {
+    if (!handlerReady) return;
+    const maker = await seedPerson(ALL);
+    const assigned = await seedPerson(ALL);
+    await confineToOffice(assigned.userId);
+    const scoped = await seedPerson(ALL);
+    await scopeGrantsToOffice(scoped.userId);
+    const proposal = (await propose(maker.token, await seedEmployment())).body
+      .data!.id as string;
+    const before = await rowCounts();
+
+    for (const caller of [assigned, scoped]) {
+      for (const entry of SURFACE) {
+        const answer = await entry.run(caller.token, proposal);
+
+        expect({
+          route: entry.route,
+          status: answer.status,
+          code: answer.body.error?.code
+        }).toEqual({
+          route: entry.route,
+          status: 403,
+          code: "SCOPE_CONFINED"
+        });
+      }
+    }
+
+    expect(await rowCounts()).toEqual(before);
+    // Nobody's separation of duties was relaxed, and the proposal still waits.
+    expect((await policy(maker.token)).body.data!.mode).toBe("strict");
+    expect((await readOne(maker.token, proposal)).body.data!.status).toBe(
+      "proposed"
+    );
   });
 
   for (const entry of SURFACE) {
@@ -1724,6 +1774,20 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
         await admin()`
           ALTER TABLE awcms_audit_events DROP CONSTRAINT hr_payroll_test_probe`;
       }
+    });
+
+    test("a line that was removed is not among the lines", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const { runId, lineId, actor } = await seedRun();
+      await admin().begin(async (tx) => {
+        await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${actor}, true)`;
+        await tx`
+          UPDATE awcms_hr_payroll_run_lines SET removed_at = now()
+          WHERE id = ${lineId}`;
+      });
+
+      expect((await runLines(hr.token, runId)).body.data!.lines).toEqual([]);
     });
 
     test("a period that a run refers to is not voided, not even when the run is cancelled", async () => {

@@ -10,6 +10,7 @@ import {
   readValidatedBody,
   runIdempotent
 } from "../../../../../modules/hr-payroll/application/hr-payroll-route-support";
+import { refuseScopeConfinedCaller } from "../../../../../modules/hr-payroll/application/hr-payroll-tenant-wide-caller";
 import { HR_PAYROLL_GUARDS } from "../../../../../modules/hr-payroll/domain/hr-payroll-permissions";
 import {
   validateDeductionType,
@@ -35,8 +36,19 @@ export const GET = defineTenantRoute<{
       : { cursor };
   },
   authorize: HR_PAYROLL_GUARDS.deductionTypes.read,
-  handler: async ({ tx, tenantId, prepared }) =>
-    ok(await listDeductionTypes(tx, tenantId, prepared.cursor ?? undefined))
+  handler: async ({ tx, tenantId, prepared, auth, tokenHash, now }) => {
+    const refused = await refuseScopeConfinedCaller(
+      tx,
+      { tenantId, tenantUserId: auth.context.tenantUserId, tokenHash, now },
+      HR_PAYROLL_GUARDS.deductionTypes.read
+    );
+
+    if (refused) return refused;
+
+    return ok(
+      await listDeductionTypes(tx, tenantId, prepared.cursor ?? undefined)
+    );
+  }
 });
 
 /**
@@ -63,8 +75,16 @@ export const POST = defineTenantRoute<{
     return input instanceof Response ? input : { idempotencyKey, input };
   },
   authorize: HR_PAYROLL_GUARDS.deductionTypes.create,
-  handler: async ({ tx, tenantId, auth, prepared, locals }) =>
-    runIdempotent(
+  handler: async ({ tx, tenantId, auth, prepared, locals, tokenHash, now }) => {
+    const refused = await refuseScopeConfinedCaller(
+      tx,
+      { tenantId, tenantUserId: auth.context.tenantUserId, tokenHash, now },
+      HR_PAYROLL_GUARDS.deductionTypes.create
+    );
+
+    if (refused) return refused;
+
+    return runIdempotent(
       tx,
       tenantId,
       "hr_payroll_deduction_type_create",
@@ -83,5 +103,6 @@ export const POST = defineTenantRoute<{
           prepared.input
         )
       })
-    )
+    );
+  }
 });

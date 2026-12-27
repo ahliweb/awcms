@@ -216,7 +216,10 @@ type LineRow = {
   cursor_at: string;
 };
 
-/** The lines in the order they were written. Null when the run does not exist. */
+/**
+ * The lines in the order they were written. Null when the run does not exist. A line
+ * that was removed is kept in the table and left out here: it pays nobody.
+ */
 export async function listRunLines(
   tx: Bun.SQL,
   tenantId: string,
@@ -240,6 +243,7 @@ export async function listRunLines(
            ${tx.unsafe(utcMicrosecondTextSql("l.created_at"))} AS cursor_at
     FROM awcms_hr_payroll_run_lines l
     WHERE l.tenant_id = ${tenantId} AND l.run_id = ${runId}
+      AND l.removed_at IS NULL
       AND (${cursorAt}::timestamptz IS NULL
            OR (l.created_at, l.id) > (${cursorAt}::timestamptz, ${cursorId}::uuid))
     ORDER BY l.created_at, l.id

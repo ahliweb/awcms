@@ -596,13 +596,22 @@ arrive with #958 and `kind = reversal` with the third slice.
 - A run is born an empty draft of an open period. A line is added or removed while the run
   is draft or calculated and is never edited. An update that leaves a calculated run
   `calculated` is a new calculation: it raises the revision.
+- **A removed line stays in the table** with who removed it and when (`removed_at`,
+  `removed_by`). It counts in no total and no check, except that its author and whoever
+  removed it prepared the run. Nothing deletes a line. Removing a line and writing the same
+  one again blocks the approval until the run is calculated again.
 - The database adds up the lines. Nobody can be paid less than nothing, and an employee is
   in one regular run per period.
 - **A deduction names a published deduction type** (`awcms_hr_payroll_deduction_types`,
   L-C4). The tenant writes the legal ground and says whether one document covers every use
   or each line names its own. A second person publishes it. The product ships no type.
 - Every step of a run writes one row in `awcms_hr_payroll_run_events` from a trigger,
-  without an amount.
+  without an amount. The database refuses an event that does not repeat the run it belongs
+  to, wherever it comes from.
+- **The application may only read runs, lines and events for now.** #960 grants what its
+  routes write.
+- **No purge can pass these triggers yet.** The ten-year removal needs its own way through
+  them (#1447).
 
 **Calculation reads attendance and commission as snapshots**: attendance summary
 (worked and overtime minutes) and payable commission accruals are read **through
@@ -712,7 +721,7 @@ is the **default**: calculate ≠ approve ≠ pay. A tenant may **relax** it to
 slice): the setting, where no row means `strict` in the database as well as in the
 handlers, the permission S, and every role-level rule below. The second slice adds the
 checks on a run in the database. They compare persons, not only logins, and count whoever
-wrote a line of the run as a preparer too. The routes that use them are #958 and #960.
+wrote or removed a line of the run as a preparer too. The routes that use them are #958 and #960.
 
 - **Modes.** A per-tenant setting `payroll_sod_mode` ∈ {`strict` (default),
   `relaxed`} in the module's settings. In `relaxed` mode the _preparer_ duties —
@@ -927,19 +936,19 @@ awcms_hr_pay_rule_sets 1--n awcms_hr_pay_rule_versions   (runs snapshot the vers
 
 ### Phase 3 (`hr_payroll`)
 
-| Table                              | Holds                                          | `awcms_app` privileges                                                        | Classification |
-| ---------------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------- | -------------- |
-| `awcms_hr_compensation`            | effective-dated salary versions                | SELECT, INSERT, UPDATE (status only)                                          | **sensitive**  |
-| `awcms_hr_payout_accounts`         | bank or wallet reference, mask, hash           | SELECT, INSERT, DELETE (audited)                                              | **sensitive**  |
-| `awcms_hr_payroll_settings`        | segregation mode of the tenant                 | SELECT, INSERT, UPDATE                                                        | internal       |
-| `awcms_hr_payroll_periods`         | period and lock                                | SELECT, INSERT, UPDATE (lock or void)                                         | confidential   |
-| `awcms_hr_payroll_runs`            | run header, snapshot ids, totals, actor stamps | SELECT, INSERT, UPDATE (trigger-limited)                                      | **sensitive**  |
-| `awcms_hr_payroll_run_lines`       | per employee per element amounts               | SELECT, INSERT, DELETE while draft or calculated only (trigger); never UPDATE | **sensitive**  |
-| `awcms_hr_payroll_deduction_types` | kinds of deduction with their legal ground     | SELECT, INSERT, UPDATE (publish or withdraw)                                  | internal       |
-| `awcms_hr_payslips`                | derived immutable payslip                      | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)                     | **sensitive**  |
-| `awcms_hr_payroll_run_events`      | append-only run event log                      | SELECT, INSERT                                                                | confidential   |
-| `awcms_hr_pay_rule_sets`           | rule set identity                              | SELECT, INSERT, UPDATE                                                        | internal       |
-| `awcms_hr_pay_rule_versions`       | immutable effective-dated rules + citation     | SELECT, INSERT, UPDATE (draft only)                                           | internal       |
+| Table                              | Holds                                          | `awcms_app` privileges                                                                           | Classification |
+| ---------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------ | -------------- |
+| `awcms_hr_compensation`            | effective-dated salary versions                | SELECT, INSERT, UPDATE (status only)                                                             | **sensitive**  |
+| `awcms_hr_payout_accounts`         | bank or wallet reference, mask, hash           | SELECT, INSERT, DELETE (audited)                                                                 | **sensitive**  |
+| `awcms_hr_payroll_settings`        | segregation mode of the tenant                 | SELECT, INSERT, UPDATE                                                                           | internal       |
+| `awcms_hr_payroll_periods`         | period and lock                                | SELECT, INSERT, UPDATE (lock or void)                                                            | confidential   |
+| `awcms_hr_payroll_runs`            | run header, snapshot ids, totals, actor stamps | SELECT; #960 adds INSERT, UPDATE (trigger-limited)                                               | **sensitive**  |
+| `awcms_hr_payroll_run_lines`       | per employee per element amounts               | SELECT; #960 adds INSERT and UPDATE (`removed_at` only, while draft or calculated); never DELETE | **sensitive**  |
+| `awcms_hr_payroll_deduction_types` | kinds of deduction with their legal ground     | SELECT, INSERT, UPDATE (publish or withdraw)                                                     | internal       |
+| `awcms_hr_payslips`                | derived immutable payslip                      | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)                                        | **sensitive**  |
+| `awcms_hr_payroll_run_events`      | append-only run event log                      | SELECT; #960 adds INSERT                                                                         | confidential   |
+| `awcms_hr_pay_rule_sets`           | rule set identity                              | SELECT, INSERT, UPDATE                                                                           | internal       |
+| `awcms_hr_pay_rule_versions`       | immutable effective-dated rules + citation     | SELECT, INSERT, UPDATE (draft only)                                                              | internal       |
 
 Money and quantity are `numeric`, decimal **strings** on the wire, never floats.
 Every cross-table reference, including to `awcms_profiles`, `awcms_offices`,

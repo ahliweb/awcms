@@ -4,6 +4,11 @@
  * Every write of a payroll table goes through the runtime role with the setting a
  * handler would set, so a test can only do what the application can do. Seeding of
  * people goes through the admin connection.
+ *
+ * The runtime role may only read runs, lines and events until Issue #960 brings the
+ * routes that write them. `allowRunWrites` gives the test database the rights that
+ * issue will grant, so that the triggers and constraints are proved against the role
+ * that will meet them, and `forbidRunWrites` takes them away again.
  */
 import { expect } from "bun:test";
 
@@ -41,6 +46,25 @@ export function asActor<T>(
 
     return await fn(tx);
   });
+}
+
+/** What Issue #960 will grant. Never a DELETE, and an UPDATE of a line only to remove it. */
+const RUN_WRITES = [
+  "INSERT, UPDATE ON awcms_hr_payroll_runs",
+  "INSERT, UPDATE (removed_at) ON awcms_hr_payroll_run_lines",
+  "INSERT ON awcms_hr_payroll_run_events"
+];
+
+export async function allowRunWrites(): Promise<void> {
+  for (const what of RUN_WRITES) {
+    await getAdminSql().unsafe(`GRANT ${what} TO awcms_app`);
+  }
+}
+
+export async function forbidRunWrites(): Promise<void> {
+  for (const what of RUN_WRITES) {
+    await getAdminSql().unsafe(`REVOKE ${what} FROM awcms_app`);
+  }
 }
 
 export type Login = { userId: string; profileId: string; identityId: string };
@@ -217,6 +241,26 @@ export function addLine(
   return asActor(tenantId, actor, (tx) =>
     insertLine(tx, tenantId, runId, employmentId, line)
   );
+}
+
+/** Removes lines the way a handler will: marks them. `which` is a condition in SQL. */
+export function removeLines(
+  tenantId: string,
+  actor: string | null,
+  which: string
+): Promise<void> {
+  return asActor(tenantId, actor, (tx) => removeLinesIn(tx, which));
+}
+
+export async function removeLinesIn(
+  tx: Bun.TransactionSQL,
+  which: string
+): Promise<void> {
+  const rows = (await tx.unsafe(
+    `UPDATE awcms_hr_payroll_run_lines SET removed_at = now()
+     WHERE removed_at IS NULL AND ${which} RETURNING id`
+  )) as unknown[];
+  expect(rows.length).toBeGreaterThan(0);
 }
 
 /** One UPDATE of a run, `change` in SQL. Fails the test when no row was touched. */

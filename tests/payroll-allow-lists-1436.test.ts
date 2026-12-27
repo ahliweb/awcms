@@ -759,16 +759,16 @@ describe("rule 3: required payroll tables are pinned by a fingerprint", () => {
           (fingerprint.calledFunctions ?? []).map((pin) => pin.signature)
       );
 
-      expect(pinned.map((entry) => entry.split("(")[0]).sort()).toEqual([
-        "public.awcms_hr_payroll_actor",
-        "public.awcms_hr_payroll_is_payee",
-        "public.awcms_hr_payroll_run_figures",
-        "public.awcms_hr_payroll_run_pays",
-        "public.awcms_hr_payroll_run_prepared_by",
-        "public.awcms_hr_payroll_same_person",
-        "public.awcms_hr_payroll_sod_mode",
-        "public.awcms_hr_payroll_tenant_lock",
-        "public.awcms_hr_payroll_today"
+      expect(pinned.sort()).toEqual([
+        "public.awcms_hr_payroll_actor(p_tenant uuid)",
+        "public.awcms_hr_payroll_is_payee(p_tenant uuid, p_user uuid, p_employment uuid)",
+        "public.awcms_hr_payroll_run_figures(p_tenant uuid, p_run uuid, OUT line_count integer, OUT employee_count integer, OUT gross_total numeric, OUT deduction_total numeric, OUT withholding_total numeric, OUT employer_total numeric, OUT net_total numeric, OUT totals_digest text)",
+        "public.awcms_hr_payroll_run_pays(p_tenant uuid, p_run uuid, p_user uuid)",
+        "public.awcms_hr_payroll_run_prepared_by(p_tenant uuid, p_run uuid, p_calculated_by uuid, p_user uuid)",
+        "public.awcms_hr_payroll_same_person(p_tenant uuid, p_one uuid, p_other uuid)",
+        "public.awcms_hr_payroll_sod_mode(p_tenant uuid)",
+        "public.awcms_hr_payroll_tenant_lock(p_tenant uuid, p_exclusive boolean)",
+        "public.awcms_hr_payroll_today(p_tenant uuid)"
       ]);
 
       for (const signature of pinned) {

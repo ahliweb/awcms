@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:02f41aa1ab4f64246d8219e60ba1b352b3d0941d86db25f379ba77ce8b9b0461 -->
+<!-- i18n-source-hash: sha256:0b61ff1a7bc6c67b72754f881d8228773e2e700d571d690074a75d5bcd48c354 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -630,6 +630,11 @@ aturan datang bersama #958 dan `kind = reversal` bersama irisan ketiga.
 - Run lahir sebagai draft kosong pada periode terbuka. Baris ditambah atau dihapus selama
   run berstatus draft atau calculated dan tidak pernah disunting. Pembaruan yang
   membiarkan run `calculated` tetap `calculated` adalah perhitungan baru: revisinya naik.
+- **Baris yang dihapus tetap ada di tabel** beserta siapa yang menghapusnya dan kapan
+  (`removed_at`, `removed_by`). Baris itu tidak dihitung di total maupun pemeriksaan mana
+  pun, kecuali bahwa penulisnya dan penghapusnya ikut menyiapkan run. Tidak ada yang
+  menghapus baris dari tabel. Menghapus baris lalu menulis baris yang sama lagi menahan
+  persetujuan sampai run dihitung ulang.
 - Database yang menjumlahkan baris. Tidak seorang pun dapat dibayar kurang dari nol, dan
   seorang pegawai ada di satu run reguler per periode.
 - **Potongan menyebut jenis potongan yang sudah terbit** (`awcms_hr_payroll_deduction_types`,
@@ -637,7 +642,11 @@ aturan datang bersama #958 dan `kind = reversal` bersama irisan ketiga.
   pemakaian atau tiap baris menyebut dokumennya sendiri. Orang kedua yang menerbitkannya.
   Produk tidak membawa jenis apa pun.
 - Setiap langkah run menulis satu baris di `awcms_hr_payroll_run_events` dari trigger, tanpa
-  jumlah.
+  jumlah. Database menolak event yang tidak mengulang isi run-nya, dari mana pun asalnya.
+- **Untuk sementara aplikasi hanya boleh membaca run, baris, dan event.** #960 memberi hak
+  yang dibutuhkan route-nya.
+- **Belum ada pemusnahan yang dapat melewati trigger ini.** Penghapusan setelah sepuluh
+  tahun butuh jalannya sendiri (#1447).
 
 **Perhitungan membaca kehadiran dan komisi sebagai snapshot**: ringkasan kehadiran
 (menit kerja dan lembur) dan akrual komisi payable dibaca **lewat dua port internal
@@ -747,7 +756,7 @@ menjadi **siapkan ≠ setujui**, dan **pelonggaran itu diaudit**. Yang sudah dib
 (#957, irisan pertama): pengaturannya, dengan tanpa baris berarti `strict` di database
 maupun di handler, izin S, dan setiap aturan tingkat peran di bawah. Irisan kedua menambah
 pemeriksaan pada run di database. Pemeriksaan itu membandingkan orang, bukan hanya login, dan
-menghitung penulis baris run sebagai penyiap juga. Route yang memakainya adalah #958 dan #960.
+menghitung penulis dan penghapus baris run sebagai penyiap juga. Route yang memakainya adalah #958 dan #960.
 
 - **Mode.** Pengaturan per tenant `payroll_sod_mode` ∈ {`strict` (default),
   `relaxed`} pada pengaturan modul. Pada mode `relaxed` tugas _penyiap_ — C, F,
@@ -966,19 +975,19 @@ awcms_hr_pay_rule_sets 1--n awcms_hr_pay_rule_versions   (run mem-snapshot id ve
 
 ### Fase 3 (`hr_payroll`)
 
-| Tabel                              | Memuat                                     | Hak `awcms_app`                                                                          | Klasifikasi  |
-| ---------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------- | ------------ |
-| `awcms_hr_compensation`            | versi gaji berlaku-efektif                 | SELECT, INSERT, UPDATE (hanya status)                                                    | **sensitif** |
-| `awcms_hr_payout_accounts`         | referensi bank atau dompet, mask, hash     | SELECT, INSERT, DELETE (diaudit)                                                         | **sensitif** |
-| `awcms_hr_payroll_settings`        | mode pemisahan tugas tenant                | SELECT, INSERT, UPDATE                                                                   | internal     |
-| `awcms_hr_payroll_periods`         | periode dan kunci                          | SELECT, INSERT, UPDATE (kunci atau batal)                                                | rahasia      |
-| `awcms_hr_payroll_runs`            | header run, id snapshot, total, cap aktor  | SELECT, INSERT, UPDATE (dibatasi trigger)                                                | **sensitif** |
-| `awcms_hr_payroll_run_lines`       | jumlah per pegawai per elemen              | SELECT, INSERT, DELETE hanya selama draft atau calculated (trigger); tidak pernah UPDATE | **sensitif** |
-| `awcms_hr_payroll_deduction_types` | jenis potongan beserta dasar hukumnya      | SELECT, INSERT, UPDATE (terbitkan atau tarik)                                            | internal     |
-| `awcms_hr_payslips`                | slip gaji turunan immutable                | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)                                | **sensitif** |
-| `awcms_hr_payroll_run_events`      | log event run append-only                  | SELECT, INSERT                                                                           | rahasia      |
-| `awcms_hr_pay_rule_sets`           | identitas set aturan                       | SELECT, INSERT, UPDATE                                                                   | internal     |
-| `awcms_hr_pay_rule_versions`       | aturan immutable berlaku-efektif + kutipan | SELECT, INSERT, UPDATE (hanya draft)                                                     | internal     |
+| Tabel                              | Memuat                                     | Hak `awcms_app`                                                                                                 | Klasifikasi  |
+| ---------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------- | ------------ |
+| `awcms_hr_compensation`            | versi gaji berlaku-efektif                 | SELECT, INSERT, UPDATE (hanya status)                                                                           | **sensitif** |
+| `awcms_hr_payout_accounts`         | referensi bank atau dompet, mask, hash     | SELECT, INSERT, DELETE (diaudit)                                                                                | **sensitif** |
+| `awcms_hr_payroll_settings`        | mode pemisahan tugas tenant                | SELECT, INSERT, UPDATE                                                                                          | internal     |
+| `awcms_hr_payroll_periods`         | periode dan kunci                          | SELECT, INSERT, UPDATE (kunci atau batal)                                                                       | rahasia      |
+| `awcms_hr_payroll_runs`            | header run, id snapshot, total, cap aktor  | SELECT; #960 menambah INSERT, UPDATE (dibatasi trigger)                                                         | **sensitif** |
+| `awcms_hr_payroll_run_lines`       | jumlah per pegawai per elemen              | SELECT; #960 menambah INSERT dan UPDATE (hanya `removed_at`, selama draft atau calculated); tidak pernah DELETE | **sensitif** |
+| `awcms_hr_payroll_deduction_types` | jenis potongan beserta dasar hukumnya      | SELECT, INSERT, UPDATE (terbitkan atau tarik)                                                                   | internal     |
+| `awcms_hr_payslips`                | slip gaji turunan immutable                | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)                                                       | **sensitif** |
+| `awcms_hr_payroll_run_events`      | log event run append-only                  | SELECT; #960 menambah INSERT                                                                                    | rahasia      |
+| `awcms_hr_pay_rule_sets`           | identitas set aturan                       | SELECT, INSERT, UPDATE                                                                                          | internal     |
+| `awcms_hr_pay_rule_versions`       | aturan immutable berlaku-efektif + kutipan | SELECT, INSERT, UPDATE (hanya draft)                                                                            | internal     |
 
 Uang dan kuantitas adalah `numeric`, **string** desimal di wire, tidak pernah
 float. Setiap referensi lintas tabel, termasuk ke `awcms_profiles`,

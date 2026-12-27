@@ -37,6 +37,7 @@ import {
 import {
   ACTOR_SETTING,
   addLine,
+  allowRunWrites,
   approve,
   asActor,
   assertRejected,
@@ -47,10 +48,13 @@ import {
   decideDeductionType,
   draftDeductionType,
   finalize,
+  forbidRunWrites,
   insertLine,
   lockPeriod,
   move,
   PAY,
+  removeLines,
+  removeLinesIn,
   seedEmployment,
   seedLogin,
   seedProfile,
@@ -72,9 +76,9 @@ const TABLES = [DEDUCTION_TYPES, RUNS, LINES, EVENTS] as const;
 
 const APP_MAY: Record<(typeof TABLES)[number], string> = {
   [DEDUCTION_TYPES]: "INSERT,SELECT,UPDATE",
-  [RUNS]: "INSERT,SELECT,UPDATE",
-  [LINES]: "DELETE,INSERT,SELECT",
-  [EVENTS]: "INSERT,SELECT"
+  [RUNS]: "SELECT",
+  [LINES]: "SELECT",
+  [EVENTS]: "SELECT"
 };
 
 async function readRun(id: string): Promise<Record<string, unknown>> {
@@ -88,6 +92,14 @@ async function readRun(id: string): Promise<Record<string, unknown>> {
   `) as Record<string, unknown>[];
 
   return rows[0]!;
+}
+
+async function eventCount(runId: string): Promise<number> {
+  const rows = (await getAdminSql()`
+    SELECT count(*)::int AS n FROM awcms_hr_payroll_run_events WHERE run_id = ${runId}
+  `) as { n: number }[];
+
+  return rows[0]!.n;
 }
 
 async function statusOf(id: string): Promise<unknown> {
@@ -105,9 +117,11 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
 
   beforeAll(async () => {
     await setupIntegrationDatabase();
+    await allowRunWrites();
   });
 
   afterAll(async () => {
+    await forbidRunWrites();
     await teardownIntegrationDatabase();
   });
 
@@ -182,7 +196,8 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
       }
     });
 
-    test("the runtime role holds what it needs and no more; the worker has nothing", async () => {
+    test("the runtime role only reads runs, lines and events as shipped; the worker has nothing", async () => {
+      await forbidRunWrites();
       for (const table of TABLES) {
         const rows = (await getAdminSql()`
           SELECT grantee, string_agg(privilege_type, ',' ORDER BY privilege_type) AS may
@@ -195,11 +210,22 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
           table,
           rows: [{ grantee: "awcms_app", may: APP_MAY[table] }]
         });
+        const columns = (await getAdminSql()`
+          SELECT column_name FROM information_schema.column_privileges
+          WHERE table_name = ${table} AND grantee = 'awcms_app'
+            AND privilege_type NOT IN (SELECT unnest(string_to_array(${APP_MAY[table]}, ',')))
+        `) as unknown[];
+        expect({ table, columns }).toEqual({ table, columns: [] });
         await assertRejected(
           getWorkerRoleSql().unsafe(`SELECT count(*) FROM ${table}`),
           /permission denied/
         );
       }
+      await assertRejected(
+        createRun(TENANT_A, alice.userId, period),
+        /permission denied/
+      );
+      await allowRunWrites();
     });
 
     test("another tenant sees nothing, moves nothing, and cannot point at our rows", async () => {
@@ -368,6 +394,35 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
         /cannot approve/
       );
       await move(TENANT_A, carol.userId, run, approve(1));
+      await assertRejected(
+        move(TENANT_A, bob.userId, run, finalize(1)),
+        /cannot finalize/
+      );
+    });
+
+    test("whoever removed a line prepared the run, and so did the author of a removed line", async () => {
+      const type = await publishedType();
+      const run = await createRun(TENANT_A, alice.userId, period);
+      await addLine(TENANT_A, alice.userId, run, employee);
+      const deduction = await addLine(TENANT_A, carol.userId, run, employee, {
+        kind: "deduction",
+        element: "loan",
+        amount: "10",
+        deductionTypeId: type,
+        evidenceRef: "doc:1"
+      });
+      await removeLines(TENANT_A, bob.userId, `id = '${deduction}'`);
+      await move(TENANT_A, alice.userId, run, CALCULATE);
+      const bobAgain = await seedLogin(TENANT_A, bob.profileId);
+
+      for (const person of [bob, bobAgain, carol]) {
+        await assertRejected(
+          move(TENANT_A, person.userId, run, approve(1)),
+          /cannot approve/
+        );
+      }
+      const dave = await seedLogin(TENANT_A);
+      await move(TENANT_A, dave.userId, run, approve(1));
       await assertRejected(
         move(TENANT_A, bob.userId, run, finalize(1)),
         /cannot finalize/
@@ -573,12 +628,7 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
       );
       const line = await addLine(TENANT_A, alice.userId, run, own);
       await assertRejected(
-        asActor(
-          TENANT_A,
-          carol.userId,
-          async (tx) =>
-            await tx`DELETE FROM awcms_hr_payroll_run_lines WHERE id = ${line}`
-        ),
+        removeLines(TENANT_A, carol.userId, `id = '${line}'`),
         /pays the person who acts/
       );
     });
@@ -619,12 +669,7 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
         /changed after the calculation/
       );
       await move(TENANT_A, alice.userId, run, CALCULATE);
-      await asActor(
-        TENANT_A,
-        alice.userId,
-        async (tx) =>
-          await tx`DELETE FROM awcms_hr_payroll_run_lines WHERE id = ${extra}`
-      );
+      await removeLines(TENANT_A, alice.userId, `id = '${extra}'`);
       await assertRejected(
         move(TENANT_A, bob.userId, run, approve(2)),
         /changed after the calculation/
@@ -635,13 +680,66 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
       const run = await runAt("calculated");
       const other = await seedEmployment(TENANT_A);
       await asActor(TENANT_A, alice.userId, async (tx) => {
-        await tx`DELETE FROM awcms_hr_payroll_run_lines WHERE run_id = ${run}`;
+        await removeLinesIn(tx, `run_id = '${run}'`);
         await insertLine(tx, TENANT_A, run, other);
       });
       await assertRejected(
         move(TENANT_A, bob.userId, run, approve(1)),
         /changed after the calculation/
       );
+    });
+
+    test("a line written again word for word by somebody else blocks it too, and both stay known", async () => {
+      const run = await runAt("calculated");
+      await asActor(TENANT_A, carol.userId, async (tx) => {
+        await removeLinesIn(tx, `run_id = '${run}'`);
+        await insertLine(tx, TENANT_A, run, employee);
+      });
+      await assertRejected(
+        move(TENANT_A, bob.userId, run, approve(1)),
+        /changed after the calculation/
+      );
+      const rows = (await getAdminSql()`
+        SELECT created_by, removed_by, removed_at IS NULL AS live
+        FROM awcms_hr_payroll_run_lines WHERE run_id = ${run} ORDER BY created_at
+      `) as unknown[];
+      expect(rows).toEqual([
+        { created_by: alice.userId, removed_by: carol.userId, live: false },
+        { created_by: carol.userId, removed_by: null, live: true }
+      ]);
+    });
+
+    test("a removed line counts nowhere: not in the figures, not as a payee, not for another run", async () => {
+      const own = await seedEmployment(TENANT_A, {
+        profileId: bob.profileId,
+        userId: bob.userId
+      });
+      const run = await createRun(TENANT_A, alice.userId, period);
+      await addLine(TENANT_A, alice.userId, run, employee);
+      await addLine(TENANT_A, alice.userId, run, own, { amount: "77" });
+      await removeLines(TENANT_A, alice.userId, `employment_id = '${own}'`);
+      await move(TENANT_A, alice.userId, run, CALCULATE);
+
+      expect(await readRun(run)).toMatchObject({
+        line_count: 1,
+        employee_count: 1,
+        gross: "1000.0000"
+      });
+      // Bob is not paid by this run any more, and may be paid by another one.
+      await move(TENANT_A, bob.userId, run, approve(1));
+      const second = await createRun(TENANT_A, alice.userId, period);
+      await addLine(TENANT_A, alice.userId, second, own);
+      await move(TENANT_A, alice.userId, second, CALCULATE);
+      const third = await createRun(TENANT_A, alice.userId, period);
+      const gone = await addLine(TENANT_A, alice.userId, third, own);
+      await addLine(
+        TENANT_A,
+        alice.userId,
+        third,
+        await seedEmployment(TENANT_A)
+      );
+      await removeLines(TENANT_A, alice.userId, `id = '${gone}'`);
+      await move(TENANT_A, alice.userId, third, CALCULATE);
     });
 
     test("figures changed behind the triggers block the approval, the finalization and the payment", async () => {
@@ -807,24 +905,24 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
       });
     });
 
-    test("the same lines give the same digest, whatever the order; another basis gives another", async () => {
+    test("the digest follows the lines: the same ones give the same, any other line gives another", async () => {
       const second = await seedEmployment(TENANT_A);
       const run = await createRun(TENANT_A, alice.userId, period);
-      const write = async (order: string[], basis = "fixed") => {
-        await asActor(TENANT_A, alice.userId, async (tx) => {
-          await tx`DELETE FROM awcms_hr_payroll_run_lines WHERE run_id = ${run}`;
-          for (const employment of order) {
-            await insertLine(tx, TENANT_A, run, employment, { basis });
-          }
-        });
+      const digest = async () => {
         await move(TENANT_A, alice.userId, run, CALCULATE);
 
         return (await readRun(run)).totals_digest;
       };
-      const first = await write([employee, second]);
+      await addLine(TENANT_A, alice.userId, run, employee);
+      await addLine(TENANT_A, alice.userId, run, second);
+      const first = await digest();
 
-      expect(await write([second, employee])).toBe(first);
-      expect(await write([employee, second], "hourly")).not.toBe(first);
+      expect(await digest()).toBe(first);
+      await removeLines(TENANT_A, alice.userId, `employment_id = '${second}'`);
+      const without = await digest();
+      await addLine(TENANT_A, alice.userId, run, second);
+
+      expect(new Set([first, without, await digest()]).size).toBe(3);
     });
 
     test("a client can state no figure, no count, no revision and no digest", async () => {
@@ -1010,7 +1108,7 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
       }
     });
 
-    test("a line is replaced, never edited, and carries the stamps of the database", async () => {
+    test("a line is removed and written again, never edited, and carries the stamps of the database", async () => {
       const run = await runAt("draft");
       await assertRejected(
         asActor(
@@ -1028,7 +1126,11 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
         }),
         /never edited/
       );
-      for (const stamp of ["created_by", "payee_tenant_user_id"]) {
+      for (const stamp of [
+        "created_by",
+        "payee_tenant_user_id",
+        "removed_by"
+      ]) {
         await assertRejected(
           asActor(
             TENANT_A,
@@ -1050,6 +1152,51 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
       expect(rows).toEqual([{ created_by: alice.userId }]);
     });
 
+    test("a removal is stamped once by the database and is never undone or repeated", async () => {
+      const run = await runAt("draft");
+      const asOwner = (change: string) =>
+        withTenantOrThrow(getOwnerSql(), TENANT_A, async (tx) => {
+          await tx`SELECT set_config(${ACTOR_SETTING}, ${bob.userId}, true)`;
+          await tx.unsafe(
+            `UPDATE ${LINES} SET ${change} WHERE run_id = '${run}'`
+          );
+        });
+
+      for (const change of [
+        "removed_at = NULL",
+        `removed_at = now(), removed_by = '${carol.userId}'`,
+        "removed_at = now(), amount = 1"
+      ]) {
+        await assertRejected(asOwner(change), /never edited/);
+      }
+      await asOwner("removed_at = '2001-01-01'");
+      const rows = (await getAdminSql()`
+        SELECT removed_by, removed_at > now() - interval '1 hour' AS fresh
+        FROM awcms_hr_payroll_run_lines WHERE run_id = ${run}
+      `) as unknown[];
+      expect(rows).toEqual([{ removed_by: bob.userId, fresh: true }]);
+
+      for (const change of [
+        "removed_at = now()",
+        "removed_at = NULL, removed_by = NULL"
+      ]) {
+        await assertRejected(asOwner(change), /was removed/);
+      }
+      await assertRejected(
+        asActor(
+          TENANT_A,
+          alice.userId,
+          async (tx) =>
+            await tx`DELETE FROM awcms_hr_payroll_run_lines WHERE run_id = ${run}`
+        ),
+        /permission denied/
+      );
+      await assertRejected(
+        move(TENANT_A, alice.userId, run, CALCULATE),
+        /no lines/
+      );
+    });
+
     test("from the approval on, no line is added or removed", async () => {
       for (const status of ["approved", "finalized", "paid"] as const) {
         const run = await runAt(status);
@@ -1058,12 +1205,7 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
           new RegExp(`lines of a run in ${status}`)
         );
         await assertRejected(
-          asActor(
-            TENANT_A,
-            alice.userId,
-            async (tx) =>
-              await tx`DELETE FROM awcms_hr_payroll_run_lines WHERE run_id = ${run}`
-          ),
+          removeLines(TENANT_A, alice.userId, `run_id = '${run}'`),
           new RegExp(`lines of a run in ${status}`)
         );
       }
@@ -1393,6 +1535,7 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
       for (const attempt of [
         () => createRun(TENANT_A, null, period),
         () => addLine(TENANT_A, null, run, employee),
+        () => removeLines(TENANT_A, null, `run_id = '${run}'`),
         () => move(TENANT_A, null, run, approve(1)),
         () => move(TENANT_A, null, run, cancel()),
         () => draftDeductionType(TENANT_A, null, { code: "fee" }),
@@ -1573,6 +1716,7 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
         ),
         /written only by the run/
       );
+      expect(await eventCount(run)).toBe(1);
       await assertRejected(
         withTenantOrThrow(
           getOwnerSql(),
@@ -1583,9 +1727,93 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
         /append-only/
       );
     });
+
+    test("a trigger on a table of the session cannot forge an event", async () => {
+      const run = await runAt("calculated");
+      await move(TENANT_A, bob.userId, run, approve(1));
+      const event = (values: {
+        seq?: number;
+        from?: string;
+        to?: string;
+        revision?: number;
+        mode?: string;
+        actor?: string;
+        reason?: string | null;
+      }) => ({
+        seq: 4,
+        from: "approved",
+        to: "approved",
+        revision: 1,
+        mode: "strict",
+        actor: bob.userId,
+        reason: null,
+        ...values
+      });
+      const forgeries = [
+        // A step that never happened, somebody else's name on one that did, and a
+        // second copy of the last one.
+        event({ to: "finalized" }),
+        event({ to: "calculated", actor: alice.userId, from: "approved" }),
+        event({ actor: carol.userId }),
+        event({ revision: 2 }),
+        event({ mode: "relaxed" }),
+        event({ reason: "x" }),
+        event({ seq: 9 }),
+        event({ from: "draft" }),
+        event({})
+      ];
+
+      for (const forged of forgeries) {
+        await assertRejected(
+          asActor(TENANT_A, carol.userId, async (tx) => {
+            await tx.unsafe(`CREATE TEMP TABLE lever (x int) ON COMMIT DROP`);
+            await tx.unsafe(`
+              CREATE FUNCTION pg_temp.pull() RETURNS trigger LANGUAGE plpgsql AS $f$
+              BEGIN
+                INSERT INTO public.${EVENTS}
+                  (tenant_id, run_id, seq, from_status, to_status,
+                   calculation_revision, sod_mode, actor_tenant_user_id, reason_code)
+                VALUES ('${TENANT_A}', '${run}', ${forged.seq}, '${forged.from}',
+                        '${forged.to}', ${forged.revision}, '${forged.mode}',
+                        '${forged.actor}', ${forged.reason === null ? "NULL" : `'${forged.reason}'`});
+                RETURN NEW;
+              END $f$`);
+            await tx.unsafe(
+              `CREATE TRIGGER pull BEFORE INSERT ON lever FOR EACH ROW EXECUTE FUNCTION pg_temp.pull()`
+            );
+            await tx.unsafe(`INSERT INTO lever VALUES (1)`);
+          }),
+          /written only by the run|run_events_step_key/
+        );
+      }
+      expect(await eventCount(run)).toBe(3);
+    });
+
+    test("no column of an event takes free text, not from the owner of the tables either", async () => {
+      const run = await runAt("draft");
+
+      for (const [column, value] of [
+        ["from_status", "'Invented Person'"],
+        ["to_status", "'Invented Person'"],
+        ["sod_mode", "'Invented Person'"],
+        ["reason_code", "'Invented Person'"],
+        ["seq", "0"],
+        ["calculation_revision", "-1"]
+      ]) {
+        await assertRejected(
+          getAdminSql().begin(async (tx) => {
+            await tx`SET LOCAL session_replication_role = replica`;
+            await tx.unsafe(
+              `UPDATE ${EVENTS} SET ${column} = ${value} WHERE run_id = '${run}'`
+            );
+          }),
+          /violates check constraint/
+        );
+      }
+    });
   });
 
-  test("nothing but a line of an open run is deleted, not by the owner of the tables either", async () => {
+  test("nothing is deleted, not by the owner of the tables either", async () => {
     await publishedType();
     await runAt("paid");
 
@@ -1596,19 +1824,17 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
           await tx.unsafe(sql);
         });
 
-      if (table !== LINES) {
-        await assertRejected(
-          asActor(
-            TENANT_A,
-            alice.userId,
-            async (tx) => await tx.unsafe(`DELETE FROM ${table}`)
-          ),
-          /permission denied/
-        );
-      }
+      await assertRejected(
+        asActor(
+          TENANT_A,
+          alice.userId,
+          async (tx) => await tx.unsafe(`DELETE FROM ${table}`)
+        ),
+        /permission denied/
+      );
       await assertRejected(
         attempt(`DELETE FROM ${table}`),
-        /never deleted|append-only|lines of a run in paid/
+        /never deleted|append-only/
       );
       await assertRejected(
         attempt(`TRUNCATE ${table} CASCADE`),

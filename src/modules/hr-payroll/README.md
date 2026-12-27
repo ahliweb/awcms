@@ -60,15 +60,16 @@ refusal into the right status.
   locked period is refused. Both writers take the same lock per tenant, so they cannot
   pass each other.
 - **A run is checked by the database, not by its caller.** The approver neither calculated
-  it, nor wrote a line, nor pays it, in both modes. `strict` also separates the calculation,
+  it, nor wrote or removed a line, nor pays it, in both modes. `strict` also separates the calculation,
   the finalization and the payment. Nobody moves a run that pays them, except to cancel it.
 - **An approval counts for one calculation.** It names the revision it read. If a line or a
   total changed since, the approval, the finalization and the payment are refused.
-- **From the approval on the lines are frozen.** Before it a line is replaced, never edited.
+- **From the approval on the lines are frozen.** Before it a line is removed
+  and written again, never edited, and a removed line stays with the name of who removed it.
 - **A deduction needs a legal ground.** It names a type that one person drafted and another
   published. No type is shipped.
-- **Pay is read by tenant-wide holders only.** A caller confined to an office or another
-  business scope is refused on compensation, runs and lines.
+- **Tenant-wide holders only.** A caller confined to an office or another business scope is
+  refused on every route, writes included, and the subject export withholds pay from them.
 - **No support session, no machine.** A support session of a partner or of the platform is
   refused on every payroll permission, whatever role it holds, and so is a machine
   credential on every route.

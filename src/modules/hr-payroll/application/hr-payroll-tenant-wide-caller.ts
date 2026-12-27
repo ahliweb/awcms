@@ -1,7 +1,9 @@
 /**
- * Refuses a caller who is confined to a business scope (Issue #957, finding
- * PS-06): a person with payroll read access for one office must not read the pay
- * of every office. No payroll read filters by office yet, so it is all or nothing.
+ * Refuses a caller who is confined to a business scope, on every payroll route
+ * (Issue #957, finding PS-06). A person with payroll access for one office must not
+ * read the pay of every office, nor change what holds for the whole tenant, such as
+ * the segregation of duties. No payroll route filters by office yet, so it is all or
+ * nothing. `tests/hr-payroll-module-contract.test.ts` holds every handler to it.
  *
  * Confined has the meaning it has in the other modules (ADR-0080, ADR-0183): an
  * own scope assignment that has not ended, or the permission not held through a
@@ -16,7 +18,7 @@ import { queryCallerScopeConfined } from "../../identity-access/application/busi
 import type { AccessRequest } from "../../identity-access/domain/access-control";
 import { officeScopeHierarchyPortAdapter } from "../../tenant-admin/application/office-scope-hierarchy-port-adapter";
 
-export async function refuseScopeConfinedReader(
+export async function refuseScopeConfinedCaller(
   tx: Bun.SQL,
   caller: {
     tenantId: string;
@@ -58,6 +60,6 @@ export async function refuseScopeConfinedReader(
   return fail(
     403,
     "SCOPE_CONFINED",
-    "Payroll is readable by tenant-wide holders of the permission only."
+    "Payroll is open to tenant-wide holders of the permission only."
   );
 }

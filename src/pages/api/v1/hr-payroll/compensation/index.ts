@@ -17,7 +17,7 @@ import {
   readValidatedBody,
   runIdempotent
 } from "../../../../../modules/hr-payroll/application/hr-payroll-route-support";
-import { refuseScopeConfinedReader } from "../../../../../modules/hr-payroll/application/hr-payroll-tenant-wide-reader";
+import { refuseScopeConfinedCaller } from "../../../../../modules/hr-payroll/application/hr-payroll-tenant-wide-caller";
 import { HR_PAYROLL_GUARDS } from "../../../../../modules/hr-payroll/domain/hr-payroll-permissions";
 import {
   COMPENSATION_STATUSES,
@@ -76,14 +76,9 @@ export const GET = defineTenantRoute<ListPrepared>({
   },
   authorize: HR_PAYROLL_GUARDS.compensation.read,
   handler: async ({ tx, tenantId, auth, prepared, locals, tokenHash, now }) => {
-    const refused = await refuseScopeConfinedReader(
+    const refused = await refuseScopeConfinedCaller(
       tx,
-      {
-        tenantId,
-        tenantUserId: auth.context.tenantUserId,
-        tokenHash,
-        now
-      },
+      { tenantId, tenantUserId: auth.context.tenantUserId, tokenHash, now },
       HR_PAYROLL_GUARDS.compensation.read
     );
 
@@ -137,8 +132,16 @@ export const POST = defineTenantRoute<CreatePrepared>({
     return input instanceof Response ? input : { idempotencyKey, input };
   },
   authorize: HR_PAYROLL_GUARDS.compensation.create,
-  handler: async ({ tx, tenantId, auth, prepared, locals }) =>
-    runIdempotent(
+  handler: async ({ tx, tenantId, auth, prepared, locals, tokenHash, now }) => {
+    const refused = await refuseScopeConfinedCaller(
+      tx,
+      { tenantId, tenantUserId: auth.context.tenantUserId, tokenHash, now },
+      HR_PAYROLL_GUARDS.compensation.create
+    );
+
+    if (refused) return refused;
+
+    return runIdempotent(
       tx,
       tenantId,
       "hr_payroll_compensation_propose",
@@ -161,5 +164,6 @@ export const POST = defineTenantRoute<CreatePrepared>({
           : compensationRefusal(result);
       },
       projectStoredCompensationBody
-    )
+    );
+  }
 });

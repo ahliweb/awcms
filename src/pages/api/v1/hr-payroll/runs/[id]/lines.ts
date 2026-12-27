@@ -6,7 +6,7 @@ import {
   badId
 } from "../../../../../../modules/hr-payroll/application/hr-payroll-route-support";
 import { listRunLines } from "../../../../../../modules/hr-payroll/application/hr-payroll-run-store";
-import { refuseScopeConfinedReader } from "../../../../../../modules/hr-payroll/application/hr-payroll-tenant-wide-reader";
+import { refuseScopeConfinedCaller } from "../../../../../../modules/hr-payroll/application/hr-payroll-tenant-wide-caller";
 import { HR_PAYROLL_GUARDS } from "../../../../../../modules/hr-payroll/domain/hr-payroll-permissions";
 import { recordSensitiveRead } from "../../../../../../modules/logging/application/sensitive-read-audit";
 
@@ -36,15 +36,15 @@ export const GET = defineTenantRoute<{
   },
   authorize: HR_PAYROLL_GUARDS.runLines.read,
   handler: async ({ tx, tenantId, auth, prepared, locals, tokenHash, now }) => {
-    const { tenantUserId } = auth.context;
-    const refused = await refuseScopeConfinedReader(
+    const refused = await refuseScopeConfinedCaller(
       tx,
-      { tenantId, tenantUserId, tokenHash, now },
+      { tenantId, tenantUserId: auth.context.tenantUserId, tokenHash, now },
       HR_PAYROLL_GUARDS.runLines.read
     );
 
     if (refused) return refused;
 
+    const { tenantUserId } = auth.context;
     const page = await listRunLines(
       tx,
       tenantId,

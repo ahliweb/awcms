@@ -5,7 +5,7 @@ import {
   asUuid,
   badId
 } from "../../../../../modules/hr-payroll/application/hr-payroll-route-support";
-import { refuseScopeConfinedReader } from "../../../../../modules/hr-payroll/application/hr-payroll-tenant-wide-reader";
+import { refuseScopeConfinedCaller } from "../../../../../modules/hr-payroll/application/hr-payroll-tenant-wide-caller";
 import { HR_PAYROLL_GUARDS } from "../../../../../modules/hr-payroll/domain/hr-payroll-permissions";
 import { recordSensitiveRead } from "../../../../../modules/logging/application/sensitive-read-audit";
 
@@ -25,14 +25,9 @@ export const GET = defineTenantRoute<{ id: string }>({
   },
   authorize: HR_PAYROLL_GUARDS.compensation.read,
   handler: async ({ tx, tenantId, auth, prepared, locals, tokenHash, now }) => {
-    const refused = await refuseScopeConfinedReader(
+    const refused = await refuseScopeConfinedCaller(
       tx,
-      {
-        tenantId,
-        tenantUserId: auth.context.tenantUserId,
-        tokenHash,
-        now
-      },
+      { tenantId, tenantUserId: auth.context.tenantUserId, tokenHash, now },
       HR_PAYROLL_GUARDS.compensation.read
     );
 
