@@ -95,14 +95,15 @@ const announcement = (locale?: string) => ({
   ...(locale === undefined ? {} : { locale })
 });
 
-/** The announcement template with the Indonesian text removed from one field, or put back. */
+/** Both templates with the Indonesian body removed, or put back. */
 async function setIndonesianBody(present: boolean): Promise<void> {
   await admin()`
     UPDATE awcms_email_templates
     SET text_body_template = ${
       present ? { en: ENGLISH.text, id: INDONESIAN.text } : { en: ENGLISH.text }
     }::jsonb
-    WHERE tenant_id = ${tenantId} AND template_key = 'system.announcement'
+    WHERE tenant_id = ${tenantId}
+      AND template_key IN ('system.announcement', ${NEWSLETTER_CONFIRMATION_TEMPLATE_KEY})
   `;
 }
 
@@ -306,8 +307,9 @@ suite("title and body of one mail (Issue #2315)", () => {
 
     await setIndonesianBody(false);
     await sendAnnouncement();
+    await subscribeReader("id");
     await setIndonesianBody(true);
-    expect(await delivered()).toEqual([ENGLISH]);
+    expect(await delivered()).toEqual([ENGLISH, ENGLISH]);
   });
 
   test("the template preview shows the language a mail would have, and names it", async () => {
