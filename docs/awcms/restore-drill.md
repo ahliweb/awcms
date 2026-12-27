@@ -300,3 +300,30 @@ add the check ids to `REQUIRED_CHECK_IDS` and implement them in
 - The target RPO is 24 hours (ADR-0197), which the daily schedule delivers; the RTO (provisional) of 4 hours is unmeasured until the first production drill.
 - The replay of erasures after a restore (section 5, step 7) is by hand: the list is exported, the replay command is not built (#2404).
 - The owner of `awcms_setup_state` decides whether it needs row-level security.
+
+## 8. The hold on outbound messages (Issue #2437)
+
+`restore-postgres.sh --target` sets `awcms.outbound_hold` before it restores
+(ADR-0204, `deploy/backup/README.md`). After step 7:
+
+1. **Until the release, keep these stopped by hand**, because the hold does not
+   reach them: `booking:reminders:dispatch` and `crm-follow-up:dispatch` (they
+   queue new messages from the restored state, and what is queued after the
+   restore began is sent after the release, so a reminder that already went out
+   after the backup could go out again), and the external OMES worker.
+2. Run `erasures:replay --apply`, then `bun run outbound:release` as the
+   database owner. It cancels what was queued before the restore began and skips
+   the pending deliveries of the consumers that would send again.
+3. **Social publishing.** A job in `needs_reconciliation` is not cancelled: its
+   outcome was already unknown in the backup. Open the publication at
+   `/admin/social-publishing`, look for the post on the provider account, and
+   cancel the publication if it is there; retry the job (with the confirmation
+   that it may have been published) only if it is not. A job the release
+   cancelled may also have been published after the backup: compare the provider
+   account with the cancelled jobs before anybody publishes them again.
+
+Fill in one line in the drill log for every restore:
+
+> Outbound hold: set at ______ / **not set** (`--without-outbound-hold`, reason
+> ______; every dispatch job stopped by ______ until the release). Released at
+> ______ by (role) ______.

@@ -7,7 +7,9 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { CONSUMERS_AT_RELEASE } from "../scripts/lib/outbound-release-consumers";
 import { parseOutboundHold } from "../src/lib/database/outbound-hold";
+import { listDomainEventConsumersForPartition } from "../src/modules/domain-event-runtime/infrastructure/consumer-registry";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -83,6 +85,18 @@ describe("outbound hold inventory (Issue #2437)", () => {
       );
     });
   }
+
+  test("every domain event consumer is classified for the release", () => {
+    const consumers = listDomainEventConsumersForPartition("all");
+
+    expect(consumers.map((consumer) => consumer.name).sort()).toEqual(
+      Object.keys(CONSUMERS_AT_RELEASE).sort()
+    );
+
+    for (const consumer of consumers.filter((c) => c.requiresEmailRing)) {
+      expect(CONSUMERS_AT_RELEASE[consumer.name]!.atRelease).toBe("skip");
+    }
+  });
 
   test("only an exact UTC timestamp gives a start; anything else holds all", () => {
     const since = new Date("2026-12-28T01:02:03Z");

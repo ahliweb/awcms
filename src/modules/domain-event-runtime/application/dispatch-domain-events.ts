@@ -648,19 +648,16 @@ export async function collectDomainEventBacklogRows(
 
 /**
  * For `outbound:release` after a restore (Issue #2437): the restored deliveries
- * of the consumers that queue mail are skipped, so that an old event does not
- * queue a new message. Other consumers keep their deliveries.
+ * of the named consumers are skipped, so that an old event does not send again.
+ * The caller says which (`scripts/lib/outbound-release-consumers.ts`).
  */
-export async function skipMailDeliveriesRecordedBefore(
+export async function skipDeliveriesRecordedBefore(
   tx: Bun.SQL,
   tenantId: string,
+  consumerNames: readonly string[],
   before: Date
 ): Promise<number> {
-  const names = listDomainEventConsumersForPartition("email_ring").map(
-    (consumer) => consumer.name
-  );
-
-  if (names.length === 0) return 0;
+  if (consumerNames.length === 0) return 0;
 
   const rows = (await tx`
     UPDATE awcms_domain_event_deliveries
@@ -669,7 +666,7 @@ export async function skipMailDeliveriesRecordedBefore(
         last_error_message = 'Cancelled at the release of the outbound hold of a restore.'
     WHERE tenant_id = ${tenantId}
       AND status = 'pending'
-      AND consumer_name = ANY (${tx.array(names, "text")}::text[])
+      AND consumer_name = ANY (${tx.array([...consumerNames], "text")}::text[])
       AND created_at < ${before}
     RETURNING id
   `) as { id: string }[];

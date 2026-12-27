@@ -63,7 +63,10 @@ import {
   endContact,
   fetchContact
 } from "../../src/modules/telegram-engagement/application/contact-directory";
-import { dispatchTelegramEngagement } from "../../src/modules/telegram-engagement/application/dispatch";
+import {
+  cancelEngagementQueuedBefore,
+  dispatchTelegramEngagement
+} from "../../src/modules/telegram-engagement/application/dispatch";
 import { enqueueMessage } from "../../src/modules/telegram-engagement/application/outbound-enqueue";
 import { handleTelegramEngagementWebhook } from "../../src/modules/telegram-engagement/application/webhook-handler";
 import { resetWebhookRejectionsForTests } from "../../src/modules/telegram-engagement/application/webhook-ingest";
@@ -1198,6 +1201,34 @@ suite("telegram_engagement against PostgreSQL (Issue #1156)", () => {
         code: "CONTACT_NOT_STARTED"
       });
       expect((await dispatch(T1)).sent).toBe(0);
+    });
+
+    test("the release cancels what was queued before the hold, and only that (Issue #2437)", async () => {
+      const contactId = await startedContact();
+
+      await inTenant(T1, (tx) =>
+        enqueueMessage(
+          tx,
+          T1,
+          U1,
+          contactId,
+          { kind: "text", purpose: "support", text: "Halo" },
+          ring()
+        )
+      );
+      const cancel = (before: Date) =>
+        inTenant(T1, (tx) => cancelEngagementQueuedBefore(tx, T1, before));
+
+      expect(await cancel(new Date(Date.now() - 60_000))).toBe(0);
+      expect(await cancel(new Date(Date.now() + 60_000))).toBe(1);
+
+      const rows = (await getAdminSql()`
+        SELECT status, text_ciphertext FROM awcms_telegram_engagement_messages
+      `) as { status: string; text_ciphertext: string | null }[];
+
+      expect([...rows]).toEqual([
+        { status: "cancelled", text_ciphertext: null }
+      ]);
     });
 
     test("an outbound hold leaves a queued message unsent (Issue #2437)", async () => {

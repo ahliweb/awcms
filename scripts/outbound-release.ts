@@ -13,7 +13,7 @@ import {
   OUTBOUND_HOLD_SETTING
 } from "../src/lib/database/outbound-hold";
 import { withTenantOrThrow } from "../src/lib/database/tenant-context";
-import { skipMailDeliveriesRecordedBefore } from "../src/modules/domain-event-runtime/application/dispatch-domain-events";
+import { skipDeliveriesRecordedBefore } from "../src/modules/domain-event-runtime/application/dispatch-domain-events";
 import { cancelEmailQueuedBefore } from "../src/modules/email/application/email-dispatch";
 import { recordAuditEvent } from "../src/modules/logging/application/audit-log";
 import { cancelPushQueuedBefore } from "../src/modules/push-delivery/application/push-dispatch";
@@ -21,6 +21,7 @@ import { cancelSocialJobsQueuedBefore } from "../src/modules/social-publishing/a
 import { cancelTelegramQueuedBefore } from "../src/modules/telegram-delivery/application/telegram-dispatch";
 import { cancelEngagementQueuedBefore } from "../src/modules/telegram-engagement/application/dispatch";
 import { cancelWhatsappQueuedBefore } from "../src/modules/whatsapp-delivery/application/whatsapp-dispatch";
+import { CONSUMERS_SKIPPED_AT_RELEASE } from "./lib/outbound-release-consumers";
 
 const QUEUES = {
   email: cancelEmailQueuedBefore,
@@ -29,7 +30,13 @@ const QUEUES = {
   telegram: cancelTelegramQueuedBefore,
   telegramEngagement: cancelEngagementQueuedBefore,
   socialPublishing: cancelSocialJobsQueuedBefore,
-  mailEvents: skipMailDeliveriesRecordedBefore
+  eventDeliveries: (tx: Bun.SQL, tenantId: string, before: Date) =>
+    skipDeliveriesRecordedBefore(
+      tx,
+      tenantId,
+      CONSUMERS_SKIPPED_AT_RELEASE,
+      before
+    )
 };
 
 async function main(argv: string[]): Promise<number> {

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0204-outbound-messages-of-a-restored-database-are-held-by-a-database-setting.md)
 
-<!-- i18n-source-hash: sha256:cef8169632ed3120eec7c3ec7d91f4609045b6463d90323a21cb8552365e1fb2 -->
+<!-- i18n-source-hash: sha256:6ca58d0c0093ec0587a49da1f6c5df4f40757621027b1032f3a65df437c1d544 -->
 
 # ADR-0204 — Pesan keluar dari basis data hasil pemulihan ditahan oleh setelan basis data
 
@@ -49,8 +49,10 @@ Pada PostgreSQL 18.7 dan 17.12 (container sekali pakai, 28 Desember 2026):
 5. `bun run outbound:release` (pemilik basis data) menolak sampai
    `erasures:replay --apply` selesai, dan selama replay menyisakan entri terbuka
    kecuali `--accept-open` diberikan. Ia membatalkan antrean yang dibuat sebelum
-   penahanan, melewati delivery tertunda milik consumer yang mengantrekan surat,
-   mencatat audit per tenant, dan menghapus setelan paling akhir.
+   penahanan, melewati delivery tertunda milik consumer yang akan mengirim lagi
+   (surat, dan verdict OMES yang lalu dikerjakan worker eksternal; setiap
+   consumer diklasifikasi atau sebuah uji gagal), mencatat audit per tenant, dan
+   menghapus setelan paling akhir.
 
 ## Alternatif
 
@@ -67,4 +69,7 @@ Pada PostgreSQL 18.7 dan 17.12 (container sekali pakai, 28 Desember 2026):
   saklar; runbook memasangnya dengan tangan.
 - Ini pengaman operasi, bukan batas keamanan: pemilik basis data bisa
   menghapusnya.
+- Tidak terjangkau: job yang mengantrekan pesan baru dari keadaan yang
+  dipulihkan (`booking:reminders:dispatch`, `crm-follow-up:dispatch`) dan poll
+  worker OMES. Runbook menghentikannya sampai dilepas.
 - Satu pembacaan katalog kecil per klaim.

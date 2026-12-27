@@ -33,7 +33,10 @@ import {
 } from "./harness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { appendDomainEvent } from "../../src/modules/domain-event-runtime/application/append-domain-event";
-import { dispatchDomainEventsForTenant } from "../../src/modules/domain-event-runtime/application/dispatch-domain-events";
+import {
+  skipDeliveriesRecordedBefore,
+  dispatchDomainEventsForTenant
+} from "../../src/modules/domain-event-runtime/application/dispatch-domain-events";
 import {
   registerDomainEventConsumerForTests,
   resetDomainEventConsumersForTests
@@ -151,6 +154,22 @@ suite("dispatcher head-of-line selection (Issues #1971, #1968)", () => {
     expect(seen.get("key:a")).toEqual([1, 2, 3]);
     expect(seen.get("key:b")).toEqual([1, 2, 3]);
     expect(await passes(1)).toBe(0);
+  });
+
+  test("the release skips old deliveries of the named consumers only (Issue #2437)", async () => {
+    await publish("key:a", 1);
+    await settleOtherConsumers();
+    const skip = (names: string[], before: Date) =>
+      withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+        skipDeliveriesRecordedBefore(tx, TENANT, names, before)
+      );
+    const soon = new Date(Date.now() + 60_000);
+
+    expect(await skip([CONSUMER], new Date(Date.now() - 60_000))).toBe(0);
+    expect(await skip(["test.another_consumer"], soon)).toBe(0);
+    expect(await skip([CONSUMER], soon)).toBe(1);
+    expect(await passes(1)).toBe(0);
+    expect(seen.size).toBe(0);
   });
 
   test("an outbound hold leaves every delivery pending (Issue #2437)", async () => {

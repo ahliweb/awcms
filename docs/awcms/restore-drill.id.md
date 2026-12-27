@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:3cb57af2932c2b2943e6906519fa9d2c5a5e9cfae386135ffe59b407b89cafda -->
+<!-- i18n-source-hash: sha256:e19ad762060e3d76337bfcf84c795a62473efb91d75f2cd82e507c8d16d94bfd -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -302,3 +302,31 @@ saat itu pemeriksaannya tetap `deferred`.
 - Target RPO 24 jam (ADR-0197) diberikan jadwal harian; RTO (sementara) 4 jam belum terukur sampai drill produksi pertama.
 - Putar ulang penghapusan setelah restore (bagian 5, langkah 7) masih manual: daftarnya diekspor, perintah putar ulang belum dibangun (#2404).
 - Pemilik `awcms_setup_state` memutuskan apakah ia memerlukan row-level security.
+
+## 8. Penahanan pesan keluar (Issue #2437)
+
+`restore-postgres.sh --target` memasang `awcms.outbound_hold` sebelum memulihkan
+(ADR-0204, `deploy/backup/README.md`). Sesudah langkah 7:
+
+1. **Sampai dilepas, hentikan ini dengan tangan**, karena penahanan tidak
+   menjangkaunya: `booking:reminders:dispatch` dan `crm-follow-up:dispatch`
+   (keduanya mengantrekan pesan baru dari keadaan yang dipulihkan, dan yang
+   diantrekan sesudah pemulihan dimulai akan dikirim setelah dilepas, sehingga
+   pengingat yang sudah terkirim sesudah backup bisa terkirim lagi), serta
+   worker OMES eksternal.
+2. Jalankan `erasures:replay --apply`, lalu `bun run outbound:release` sebagai
+   pemilik basis data. Ia membatalkan antrean yang dibuat sebelum pemulihan
+   dimulai dan melewati delivery tertunda milik consumer yang akan mengirim lagi.
+3. **Social publishing.** Job `needs_reconciliation` tidak dibatalkan: hasilnya
+   sudah tidak diketahui sejak di backup. Buka publikasinya di
+   `/admin/social-publishing`, cari posting itu di akun penyedia, dan batalkan
+   publikasinya bila sudah ada; ulangi job-nya (dengan konfirmasi bahwa ia
+   mungkin sudah terbit) hanya bila tidak ada. Job yang dibatalkan oleh pelepasan
+   juga bisa jadi sudah terbit sesudah backup: cocokkan akun penyedia dengan job
+   yang dibatalkan sebelum ada yang menerbitkannya lagi.
+
+Isi satu baris di log gladi untuk setiap pemulihan:
+
+> Penahanan keluar: dipasang pada ______ / **tidak dipasang**
+> (`--without-outbound-hold`, alasan ______; semua job pengirim dihentikan oleh
+> ______ sampai dilepas). Dilepas pada ______ oleh (peran) ______.

@@ -46,8 +46,10 @@ On PostgreSQL 18.7 and 17.12 (throwaway containers, 28 December 2026):
 5. `bun run outbound:release` (database owner) refuses until
    `erasures:replay --apply` has completed, and while the replay left entries
    open unless `--accept-open` is given. It cancels what was queued before the
-   hold began, skips the pending deliveries of the consumers that queue mail,
-   records an audit event per tenant, and removes the setting last.
+   hold began, skips the pending deliveries of the consumers that would send
+   again (mail, and the OMES verdict that an external worker then carries out;
+   every consumer is classified or a test fails), records an audit event per
+   tenant, and removes the setting last.
 
 ## Alternatives
 
@@ -64,4 +66,7 @@ On PostgreSQL 18.7 and 17.12 (throwaway containers, 28 December 2026):
   set the hold; the runbook sets it by hand.
 - It is an operating safeguard, not a security boundary: the database owner can
   remove it.
+- Not reached: jobs that queue new messages from the restored state
+  (`booking:reminders:dispatch`, `crm-follow-up:dispatch`) and the OMES worker
+  poll. The runbook keeps them stopped until the release.
 - One small catalog read per claim.

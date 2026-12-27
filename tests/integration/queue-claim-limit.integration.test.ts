@@ -514,12 +514,36 @@ suite("the outbound hold of a restored database (Issue #2437)", () => {
     await seedPush(1, await seedSubscription());
     await seedWhatsapp(1, 0);
     await seedTelegram(1, 0, await seedTelegramBinding());
+    await seedEmail(1);
     // A second later than the rows above: `created_at` is finer than `since`.
     const since = new Date(Date.now() + 1000).toISOString();
     await seedEmail(1);
-    await admin()`
-      UPDATE awcms_email_messages SET created_at = now() + interval '1 minute'
-    `;
+
+    // One more in each other queue, queued after the hold began.
+    const chain = (await admin()`
+      SELECT principal_id, binding_id FROM awcms_telegram_messages
+    `) as { principal_id: string; binding_id: string }[];
+    const subscription = (await admin()`
+      SELECT id FROM awcms_push_subscriptions
+    `) as { id: string }[];
+    await seedPush(1, subscription[0]!.id);
+    await seedWhatsapp(1, 1);
+    await seedTelegram(1, 1, {
+      principalId: chain[0]!.principal_id,
+      bindingId: chain[0]!.binding_id
+    });
+
+    for (const table of [
+      "awcms_email_messages",
+      "awcms_push_messages",
+      "awcms_whatsapp_messages",
+      "awcms_telegram_messages"
+    ]) {
+      await admin().unsafe(
+        `UPDATE ${table} SET created_at = now() + interval '1 minute'
+         WHERE id = (SELECT id FROM ${table} ORDER BY created_at DESC, id LIMIT 1)`
+      );
+    }
 
     await setOutboundHold(since);
     expect(release().exitCode).toBe(1);
@@ -533,15 +557,16 @@ suite("the outbound hold of a restored database (Issue #2437)", () => {
     expect(released.exitCode).toBe(0);
 
     for (const table of [
+      "awcms_email_messages",
       "awcms_push_messages",
       "awcms_whatsapp_messages",
       "awcms_telegram_messages"
     ]) {
       expect(await countRows(table, "cancelled")).toBe(1);
+      expect(await countRows(table, "queued")).toBe(1);
     }
 
     // Queued after the hold began: kept, and sent once the hold is gone.
-    expect(await countRows("awcms_email_messages", "queued")).toBe(1);
     expect((await dispatchEmail()).claimed).toBe(1);
     expect(release().stdout.toString()).toContain("there is no outbound hold");
   });
