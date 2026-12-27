@@ -71,8 +71,8 @@ unchanged key id breaks the match.
   the list; a follow-up issue covers them together.
 - A new kind of erasure needs its own trigger.
 - Not listed: location evidence deleted by an operator with
-  `awcms_hr_erase_location_evidence` (`sql/306`). The executor for a granted
-  request does not reach it yet (#2402).
+  `awcms_hr_erase_location_evidence` (`sql/306`). Location verdicts deleted by
+  a granted request are covered by the entry of that request (#2402).
 
 ## Alternatives considered
 

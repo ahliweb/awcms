@@ -338,6 +338,25 @@ export type SubjectRegistryInput = {
   appRolePrivileges: ReadonlyMap<string, ReadonlySet<string>>;
 };
 
+/**
+ * The one erasure that reaches rows through a parent (Issue #2402, ADR-0142
+ * amendment of 27 December 2026): the module's own eraser deletes them, and the
+ * generic engine writes nothing. Each table needs a decision of its own, so the
+ * keys are listed.
+ */
+export const JOINED_ERASURE_KEYS: readonly string[] = [
+  "hr_workforce.attendance_location_evidence"
+];
+
+function isDeletedByOwnEraser(descriptor: SubjectDataDescriptor): boolean {
+  return (
+    JOINED_ERASURE_KEYS.includes(descriptor.key) &&
+    descriptor.subjectVia !== undefined &&
+    descriptor.erasure === "hard_delete" &&
+    descriptor.eraser !== undefined
+  );
+}
+
 /** The whole check, as a function, so a test can run it against planted input. */
 export function findSubjectRegistryProblems(
   input: SubjectRegistryInput
@@ -481,11 +500,15 @@ export function findSubjectRegistryProblems(
         );
       }
 
-      if (descriptor.erasure !== "retain_under_obligation") {
+      if (
+        descriptor.erasure !== "retain_under_obligation" &&
+        !isDeletedByOwnEraser(descriptor)
+      ) {
         report(
           `\`${key}\` memakai \`subjectVia\` TAPI menjawab \`erasure: "${descriptor.erasure}"\`. ` +
             "Penghapusan TIDAK mengikuti join (ADR-0142) - eksekutor tidak menulis ke baris " +
-            "yang dicocokkan lewat induk. Jawabannya wajib `retain_under_obligation`."
+            "yang dicocokkan lewat induk. Jawabannya wajib `retain_under_obligation`, " +
+            "or `hard_delete` with the module's own `eraser` for a key in `JOINED_ERASURE_KEYS` (#2402)."
         );
       }
 
@@ -840,7 +863,13 @@ export function findSubjectRegistryProblems(
       input.appRolePrivileges.get(descriptor.tableName) ??
       new Set(["SELECT", "INSERT", "UPDATE", "DELETE"]);
 
-    if (required && !granted.has(required)) {
+    // An eraser that is the whole deletion goes through a function of its own
+    // module, which holds the privilege the runtime role lacks (#2402).
+    if (
+      required &&
+      !granted.has(required) &&
+      !isDeletedByOwnEraser(descriptor)
+    ) {
       report(
         `\`${key}\` menjawab \`erasure: "${descriptor.erasure}"\`, yang menuntut ` +
           `${required} pada \`${descriptor.tableName}\` — tetapi migrasi MENCABUTNYA dari ` +
@@ -853,10 +882,14 @@ export function findSubjectRegistryProblems(
     }
 
     // Issue #2341: an eraser adds to `anonymize`, and only in its own module.
+    // Issue #2402: for a table reached through a parent it is the deletion.
     if (descriptor.eraser) {
-      if (descriptor.erasure !== "anonymize") {
+      if (
+        descriptor.erasure !== "anonymize" &&
+        !isDeletedByOwnEraser(descriptor)
+      ) {
         report(
-          `\`${key}\` declares an \`eraser\` but answers \`${descriptor.erasure}\`; only \`anonymize\` runs one.`
+          `\`${key}\` declares an \`eraser\` but answers \`${descriptor.erasure}\`; only \`anonymize\` runs one, and \`hard_delete\` of a table reached through \`subjectVia\`.`
         );
       }
 
