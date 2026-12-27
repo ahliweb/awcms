@@ -53,7 +53,8 @@ import {
   answerUnstorableText,
   BODY_SIZE_HARD_CEILING_BYTES,
   bodyTooLargeResponse,
-  checkContentLengthCeiling
+  checkContentLengthCeiling,
+  refuseUnstorableUrl
 } from "./lib/security/request-body-limit";
 import {
   recordPublicNotFound,
@@ -249,13 +250,15 @@ const handleRequest: MiddlewareHandler = async (context, nextHandler) => {
   /**
    * Every `next()` below answers a saturated password-hashing gate as the
    * same `503 AUTH_BUSY` instead of a 500, whichever route let the error
-   * escape (Issue #1962), and a JSON body with a character that cannot be
-   * stored as a 400. Shadowing `next` keeps both call sites verbatim.
+   * escape (Issue #1962), and a JSON body or an address with a character that
+   * cannot be stored as a 400. Shadowing `next` keeps both call sites verbatim.
    */
   const next: typeof nextHandler = (...args) =>
-    answerUnstorableText(() =>
-      answerPasswordHashBusy(() => nextHandler(...args))
-    );
+    answerUnstorableText(() => {
+      refuseUnstorableUrl(context.request.url);
+
+      return answerPasswordHashBusy(() => nextHandler(...args));
+    });
 
   context.locals.correlationId = resolveCorrelationId(context.request);
 

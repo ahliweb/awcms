@@ -217,7 +217,7 @@ export function openStagedBody(
 }
 
 /**
- * A JSON body holds the character U+0000. PostgreSQL has no text with it, so a
+ * A JSON body or an address holds the character U+0000. PostgreSQL has no text with it, so a
  * route that stores or compares the value would end in a database error.
  *
  * Thrown, not returned: a route has nothing to decide here, and the answer is
@@ -271,6 +271,11 @@ export function refuseUnstorableText(text: string, value: unknown): void {
       for (const [key, entry] of Object.entries(next)) left.push(key, entry);
     }
   }
+}
+
+/** The same for a path or a query: a URL writes U+0000 as `%00`, and only so. */
+export function refuseUnstorableUrl(url: string): void {
+  if (url.includes("%00")) throw new UnstorableTextError();
 }
 
 /**

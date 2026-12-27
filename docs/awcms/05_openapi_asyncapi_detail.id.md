@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](05_openapi_asyncapi_detail.md)
 
-<!-- i18n-source-hash: sha256:392902de87332755f7f2f78b0d2dc32350e4bc42ee452ed1947ea959f1a86842 -->
+<!-- i18n-source-hash: sha256:6acc062b3fa5716f13bfb30903776a2b1a65ec1048f7bd8d1daee50ddd288461 -->
 
 # Bagian 5 — OpenAPI dan AsyncAPI Detail
 
@@ -132,7 +132,7 @@ Default response list/detail tidak menampilkan soft-deleted record. Detail soft-
 | `PROVIDER_ERROR`             |  502 | Provider eksternal gagal                                                                            |
 | `INTERNAL_ERROR`             |  500 | Error internal                                                                                      |
 
-Body JSON dengan karakter U+0000 di sebuah teks atau kunci dijawab `400 VALIDATION_ERROR`, "The request holds a character that cannot be stored.", oleh setiap route yang membaca body lewat `readJsonBody`: PostgreSQL tidak punya teks dengan karakter itu. Route yang mengurai body sendiri memanggil `refuseUnstorableText`. Webhook Telegram tidak menolaknya (`allowUnstorableText`), karena penyedia mengirim ulang pesan yang ditolak.
+Body JSON dengan karakter U+0000 di sebuah teks atau kunci dijawab `400 VALIDATION_ERROR`, "The request holds a character that cannot be stored.", oleh setiap route yang membaca body lewat `readJsonBody`: PostgreSQL tidak punya teks dengan karakter itu. Route yang mengurai body sendiri memanggil `refuseUnstorableText`. Webhook Telegram tidak menolaknya (`allowUnstorableText`), karena penyedia mengirim ulang pesan yang ditolak. Middleware memberi jawaban yang sama untuk path atau kueri dengan `%00`.
 
 Event audit rate limit route bawaan (ADR-0193): `security.route_rate_limited` (modul `security`, aksi `route_rate_limited`) ditulis saat mode `enforce` menolak request `sensitive_write` atau `costly_write`, sekali per principal per jendela. Ia tidak pernah memuat token, batas, atau hitungan.
 
