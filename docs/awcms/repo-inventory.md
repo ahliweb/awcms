@@ -8,7 +8,7 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 453   |
+| Migrations                          | 454   |
 | `awcms_*` tables                    | 303   |
 | Tables with `FORCE` RLS             | 281   |
 | RLS-free tables (global, by design) | 22    |
@@ -516,8 +516,9 @@
 | 449 | `sql/1060_awcms_whatsapp_meta_template_identities.sql`                 |
 | 450 | `sql/1065_awcms_whatsapp_recipient_kind.sql`                           |
 | 451 | `sql/1080_awcms_crm_leads_erasure_notice_due.sql`                      |
-| 452 | `sql/1085_awcms_channel_webhook_secret_reader.sql`                     |
-| 453 | `sql/1086_awcms_channel_secret_rekey_role.sql`                         |
+| 452 | `sql/1081_awcms_crm_leads_identity_erased.sql`                         |
+| 453 | `sql/1085_awcms_channel_webhook_secret_reader.sql`                     |
+| 454 | `sql/1086_awcms_channel_secret_rekey_role.sql`                         |
 
 ### Tables & Row-Level Security
 

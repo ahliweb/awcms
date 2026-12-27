@@ -661,11 +661,16 @@ This section gives the reasons. A legal hold always stops a purge.
   (c) the kind of data, (d) the reason, (e) the effective date, (f) the contact of the
   controller.
 - **Answer:** the base tells which leads are due for erasure within **7 days** (#2378), and
-  which are erased (`listErasedLeadIds`). The module that sends must send **both** notices.
-  The text of a converted lead is not part of the notice.
+  which are erased: `listErasedLeadIds` for anonymised leads, `listIdentityErasedLeadIds`
+  for former customers whose name and contact points were erased. The module that sends
+  must send **both** notices. The text of a converted lead is not part of the notice.
 - **What remains:** that text can hold personal data (Inference), so leaving it out is a
-  small risk.
-- **Status:** decided by the owner. The 7-day answer is built (#2378, `sql/1080`).
+  small risk. And a former customer whose relationship is reported active, or whose
+  conversion is reversed, between the erasure and the next question of the job is no
+  longer answered, so nobody sends that person the notice after. Closing this is not
+  decided.
+- **Status:** decided by the owner. Both answers are built (#2378): before the erasure
+  `sql/1080`, after it `sql/1081`. No module sends the notices yet.
 
 #### CRM-4. The same duty for other automatic erasures
 
