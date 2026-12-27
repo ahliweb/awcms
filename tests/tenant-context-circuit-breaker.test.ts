@@ -253,11 +253,11 @@ describe("tenant transaction circuit breaker (Issue #599, extended by Issue #601
     });
 
     for (const failure of [violation, new Error("unexpected failure")]) {
-      await expect(
-        withTenant(sql, TENANT_ID, async () => {
-          throw failure;
-        })
-      ).rejects.toBe(failure);
+      const outcome = withTenant(sql, TENANT_ID, async () => {
+        throw failure;
+      });
+
+      await expect(outcome).rejects.toBe(failure);
     }
   });
 
