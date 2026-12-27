@@ -389,6 +389,15 @@ export function validateCreateHomepageSectionInput(
     errors.push({ field: "endsAt", message: "endsAt must be after startsAt." });
   }
 
+  const { isEnabled = true } = record;
+
+  if (typeof isEnabled !== "boolean") {
+    errors.push({
+      field: "isEnabled",
+      message: "isEnabled must be a boolean."
+    });
+  }
+
   let config: Record<string, unknown> | null = null;
 
   if (isHomepageSectionType(record.sectionType)) {
@@ -415,7 +424,7 @@ export function validateCreateHomepageSectionInput(
       title,
       config,
       sortOrder,
-      isEnabled: record.isEnabled !== false,
+      isEnabled: isEnabled as boolean,
       startsAt,
       endsAt
     }

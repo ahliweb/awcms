@@ -66,9 +66,11 @@ export function validateCreateWidgetInput(
     errors.push({ field: "title", message: "title is required." });
   }
 
-  const bodyText = typeof record.bodyText === "string" ? record.bodyText : "";
+  const { bodyText = "" } = record;
 
-  if (bodyText.length > 0 && containsUnsafeHtml(bodyText)) {
+  if (typeof bodyText !== "string") {
+    errors.push({ field: "bodyText", message: "bodyText must be a string." });
+  } else if (containsUnsafeHtml(bodyText)) {
     errors.push({
       field: "bodyText",
       message:
@@ -76,10 +78,21 @@ export function validateCreateWidgetInput(
     });
   }
 
-  if (record.sortOrder !== undefined && typeof record.sortOrder !== "number") {
+  const { sortOrder = 0 } = record;
+
+  if (!Number.isInteger(sortOrder)) {
     errors.push({
       field: "sortOrder",
-      message: "sortOrder must be a number when provided."
+      message: "sortOrder must be an integer when provided."
+    });
+  }
+
+  const { isActive = true } = record;
+
+  if (typeof isActive !== "boolean") {
+    errors.push({
+      field: "isActive",
+      message: "isActive must be a boolean."
     });
   }
 
@@ -92,9 +105,9 @@ export function validateCreateWidgetInput(
     value: {
       position: record.position as WidgetPosition,
       title: (record.title as string).trim(),
-      bodyText,
-      isActive: record.isActive !== false,
-      sortOrder: typeof record.sortOrder === "number" ? record.sortOrder : 0
+      bodyText: bodyText as string,
+      isActive: isActive as boolean,
+      sortOrder: sortOrder as number
     }
   };
 }
@@ -166,13 +179,13 @@ export function validateUpdateWidgetInput(
   }
 
   if (record.sortOrder !== undefined) {
-    if (typeof record.sortOrder !== "number") {
+    if (!Number.isInteger(record.sortOrder)) {
       errors.push({
         field: "sortOrder",
-        message: "sortOrder must be a number."
+        message: "sortOrder must be an integer."
       });
     } else {
-      value.sortOrder = record.sortOrder;
+      value.sortOrder = record.sortOrder as number;
     }
   }
 

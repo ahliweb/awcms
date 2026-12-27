@@ -131,6 +131,21 @@ const REQUEST_COLUMNS = `id, subject_tenant_user_id, request_type, status, reaso
   completed_at::text AS completed_at, tables_answered, tables_unanswered,
   rows_affected`;
 
+/** One request record of the tenant, or `null`. */
+export async function readSubjectRequest(
+  tx: Bun.SQL,
+  tenantId: string,
+  requestId: string
+): Promise<SubjectRequestRow | null> {
+  const rows = (await tx`
+    SELECT ${tx.unsafe(REQUEST_COLUMNS)}
+    FROM awcms_subject_requests
+    WHERE tenant_id = ${tenantId} AND id = ${requestId}
+  `) as RawRequestRow[];
+
+  return rows[0] ? toRequestRow(rows[0]) : null;
+}
+
 /** Records that a disclosure HAPPENED. Written in the same transaction as the read. */
 export async function recordExportDisclosure(
   tx: Bun.SQL,
