@@ -28,6 +28,10 @@ const JOBS = [
   { name: "crm-follow-up:dispatch", file: "scripts/crm-follow-up-dispatch.ts" },
   { name: "omnichannel-inbox:sla", file: "scripts/omnichannel-inbox-sla.ts" },
   {
+    name: "channel-accounts:authorization-notice",
+    file: "scripts/channel-accounts-authorization-notice.ts"
+  },
+  {
     name: "domain-events:dispatch-email",
     file: "scripts/domain-events-dispatch-email.ts"
   }
