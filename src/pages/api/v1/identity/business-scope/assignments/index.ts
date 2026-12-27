@@ -131,7 +131,7 @@ type CreatePrepared = {
 };
 
 /**
- * `POST /api/v1/identity/business-scope/assignments` (Issue #180) — create a business-scope assignment. Permission-gated (`identity_access.business_scope_assignments.create`), scope validated through `BusinessScopeHierarchyPort`, self-grant denied. High-risk mutation: requires `Idempotency-Key`.
+ * `POST /api/v1/identity/business-scope/assignments` (Issue #180) — create a business-scope assignment. Permission-gated (`identity_access.business_scope_assignments.create`), scope validated through `BusinessScopeHierarchyPort`, self-grant denied, bounded by what the granter holds (ADR-0191 amendment 4). High-risk mutation: requires `Idempotency-Key`.
  *
  * ADR-0193 step 4: `sensitive_write` (it confers a scoped role). The route
  * confers access, so it refuses every machine credential (its `create` action
@@ -264,6 +264,24 @@ export const POST = defineTenantRoute<CreatePrepared>({
           400,
           "SCOPE_UNRESOLVED",
           "The requested scopeType/scopeId could not be resolved for this tenant."
+        );
+      }
+      // ADR-0191 amendment 4, `enforce` only. Returned from inside the
+      // transaction so the refusal's audit row commits; no idempotency record is
+      // saved, so the key can be used again. Neither answer names a permission
+      // or a scope.
+      if (result.reason === "role_not_within_holdings") {
+        return fail(
+          409,
+          "ROLE_NOT_WITHIN_HOLDINGS",
+          "The role confers more than you hold."
+        );
+      }
+      if (result.reason === "scope_not_within_holdings") {
+        return fail(
+          409,
+          "SCOPE_NOT_WITHIN_HOLDINGS",
+          "You can only assign a scope you hold, or one under it."
         );
       }
       if (result.reason === "sod_conflict") {
