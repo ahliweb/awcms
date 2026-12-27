@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:e0435b1bcdb6a27568f63c468dfb680a5f3ed083d8df87a4ec5d2372483f492f -->
+<!-- i18n-source-hash: sha256:d919de585c59e9e0be5791cc7b529b78a48fc79dc8062914e23b4609e64c6f7e -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-203 target menjalankan berkas di `scripts/`; 80 di antaranya
+204 target menjalankan berkas di `scripts/`; 80 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
