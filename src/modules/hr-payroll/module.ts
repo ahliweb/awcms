@@ -1,10 +1,10 @@
 /**
  * HR Payroll module descriptor (Issue #957, ADR-0132 phase 3).
  *
- * Slice A: the segregation-of-duties mode of a tenant, compensation versions and
- * the payroll calendar. Runs, lines and accrual claims follow (Issue #957), then
- * rules and calculation (#958), payout accounts (#959) and the run lifecycle
- * (#960). `README.md` is the map of the code.
+ * The segregation-of-duties mode of a tenant, compensation versions, the payroll
+ * calendar, deduction types, and runs with their lines. A run can be read here;
+ * nothing writes one yet: the calculation is #958, payout accounts #959 and the run
+ * lifecycle #960. `README.md` is the map of the code.
  *
  * ## It is switched off
  *
@@ -18,7 +18,8 @@
  *
  * ## Dependencies
  *
- * `tenant_admin` and `hr_workforce` (the employment a version belongs to).
+ * `tenant_admin`, `identity_access` (is the caller limited to an office?) and
+ * `hr_workforce` (the employment a version belongs to).
  */
 import {
   defineModule,
@@ -32,9 +33,16 @@ import { HR_PAYROLL_MODULE_KEY } from "./domain/hr-payroll-permissions";
 const NO_CEILING_FROM_THE_ROW_DAYS = 36500;
 
 const COMPENSATION = "awcms_hr_compensation";
+const RUNS = "awcms_hr_payroll_runs";
+const RUN_LINES = "awcms_hr_payroll_run_lines";
+const RUN_EVENTS = "awcms_hr_payroll_run_events";
+const DEDUCTION_TYPES = "awcms_hr_payroll_deduction_types";
 
 const PRIVILEGE_REASON =
   "sql/1151: a payroll row is written and moved forward by its triggers, never deleted; awcms_app holds no DELETE and awcms_worker holds nothing.";
+
+const DEDUCTION_TYPE_PRIVILEGE_REASON =
+  "sql/1153: a deduction type moves forward by its triggers and is never deleted; awcms_app holds no DELETE and awcms_worker holds nothing.";
 
 const SCREEN_REASON =
   "API only (Issue #957): payroll is switched off until the DPIA addendum is approved, and its screens come with the run lifecycle (Issue #960)";
@@ -88,7 +96,7 @@ function retained(input: {
       {
         columns: input.indexColumns,
         purpose:
-          "Serves the listing of the table (sql/1151); nothing scans it by age."
+          "Serves the listing of the table (sql/1151, sql/1153); nothing scans it by age."
       }
     ],
     batchLimit: 5000,
@@ -97,7 +105,7 @@ function retained(input: {
     executionMode: "delegated",
     existingAdopter: {
       purgeFunctionRef:
-        "none — a purge has to compute each record's own period (ADR-0201) and follows in the pull request of Issue #957 that adds the runs",
+        "none — a purge has to compute each record's own period (ADR-0201); it needs an issue of its own",
       description:
         "Nothing purges this table today; the descriptor answers the retention question on the record. The worker may not read the table, so it is reported as not counted (PAYROLL_NOT_COUNTED_DELEGATED_TABLES)."
     }
@@ -130,15 +138,15 @@ const SALARY_CONFLICT =
 export const hrPayrollModule = defineModule({
   key: HR_PAYROLL_MODULE_KEY,
   name: "HR Payroll",
-  version: "0.1.0",
+  version: "0.2.0",
   // `experimental` while it has no admin screen (ADR-0021 criterion 1).
   status: "experimental",
   // Follows the hr_* modules it builds on (Issue #1465).
   registerAfter: "hr_commission",
   handlesPayrollData: true,
   description:
-    "Payroll foundation (Issue #957, ADR-0132 phase 3): the segregation-of-duties mode of a tenant (strict unless the tenant relaxed it, ADR-0136), compensation versions (who proposes never approves, and nobody proposes or decides their own pay, also under another login) and the payroll calendar (monthly keys, no overlap, a locked period is closed, a mistyped open one can be voided). A support session and a machine credential are refused on every route. The database holds these rules in triggers and constraints; the handlers only answer with the right status. Amounts are decimal strings, appear in one route only and never in an audit row, and every read of compensation is audited. Refused for every caller until the deployment records an approved DPIA addendum (Issue #1449). Runs, calculation, payslips and payments are later issues. No jurisdiction's rules are included.",
-  dependencies: ["tenant_admin", "hr_workforce"],
+    "Payroll foundation (Issue #957, ADR-0132 phase 3): the segregation-of-duties mode of a tenant (strict unless the tenant relaxed it, ADR-0136), compensation versions (who proposes never approves, and nobody proposes or decides their own pay, also under another login) and the payroll calendar (monthly keys, no overlap, a locked period is closed, a mistyped open one can be voided). A support session and a machine credential are refused on every route. The database holds these rules in triggers and constraints; the handlers only answer with the right status. Amounts are decimal strings, appear in one route only and never in an audit row, and every read of compensation is audited. Deduction types carry the legal ground the tenant wrote; one person drafts and another publishes. Runs and their lines can be read, not written: the database already holds the segregation of duties, the binding of an approval to one calculation and the freeze after it, for the issues that write runs. A caller confined to a business scope reads no pay. Refused for every caller until the deployment records an approved DPIA addendum (Issue #1449). Calculation, the run lifecycle, payslips and payments are later issues. No jurisdiction's rules are included.",
+  dependencies: ["tenant_admin", "identity_access", "hr_workforce"],
   type: "domain",
   api: {
     openApiPath: "openapi/modules/hr-payroll.openapi.yaml",
@@ -176,6 +184,35 @@ export const hrPayrollModule = defineModule({
         "Create a payroll period, or void a mistyped one while it is open"
     },
     {
+      activityCode: "runs",
+      action: "read",
+      description:
+        "Read payroll runs: state, counts and totals, no person (audited)"
+    },
+    {
+      activityCode: "run_lines",
+      action: "read",
+      description:
+        "Read the lines of a payroll run: the pay of each employee (audited)"
+    },
+    {
+      activityCode: "deduction_types",
+      action: "read",
+      description: "Read the deduction types with their legal ground"
+    },
+    {
+      activityCode: "deduction_types",
+      action: "create",
+      description: "Draft a deduction type with its legal ground and evidence"
+    },
+    {
+      activityCode: "deduction_types",
+      action: "publish",
+      requiresMfaEnrolment: true,
+      description:
+        "Publish a deduction type somebody else drafted, or withdraw one"
+    },
+    {
       activityCode: "sod_policy",
       action: "read",
       description: "Read the payroll segregation-of-duties mode of the tenant"
@@ -194,6 +231,11 @@ export const hrPayrollModule = defineModule({
     { permission: "hr_payroll.compensation.approve", reason: SCREEN_REASON },
     { permission: "hr_payroll.periods.read", reason: SCREEN_REASON },
     { permission: "hr_payroll.periods.create", reason: SCREEN_REASON },
+    { permission: "hr_payroll.runs.read", reason: SCREEN_REASON },
+    { permission: "hr_payroll.run_lines.read", reason: SCREEN_REASON },
+    { permission: "hr_payroll.deduction_types.read", reason: SCREEN_REASON },
+    { permission: "hr_payroll.deduction_types.create", reason: SCREEN_REASON },
+    { permission: "hr_payroll.deduction_types.publish", reason: SCREEN_REASON },
     { permission: "hr_payroll.sod_policy.read", reason: SCREEN_REASON },
     { permission: "hr_payroll.sod_policy.configure", reason: SCREEN_REASON }
   ],
@@ -201,9 +243,11 @@ export const hrPayrollModule = defineModule({
     {
       name: "awcms.hr_payroll.actor_user_id",
       reason:
-        "sql/1151: names the person who acts, so that the triggers write the actor stamps and compare persons; set transaction-local by hr-payroll-actor.ts and refused when it is missing."
+        "sql/1151, sql/1153: names the person who acts, so that the triggers write the actor stamps and compare persons; set transaction-local by hr-payroll-actor.ts and refused when it is missing."
     }
   ],
+  // The three run tables are in RETIRED_TENANT_TABLE_PRIVILEGES until Issue #960 writes
+  // them: a descriptor may only name a table that code of its module writes.
   expectedPrivileges: [
     {
       table: "awcms_hr_payroll_settings",
@@ -219,10 +263,15 @@ export const hrPayrollModule = defineModule({
       table: "awcms_hr_payroll_periods",
       appMay: ["SELECT", "INSERT", "UPDATE"],
       reason: PRIVILEGE_REASON
+    },
+    {
+      table: DEDUCTION_TYPES,
+      appMay: ["SELECT", "INSERT", "UPDATE"],
+      reason: DEDUCTION_TYPE_PRIVILEGE_REASON
     }
   ],
-  // docs/awcms/hr-payroll.md section 7.5. The run and rule permissions named here
-  // arrive with Issues #958 and #960; the rules are declared first, so that nobody
+  // docs/awcms/hr-payroll.md section 7.5. The permissions named here that write a
+  // run or a rule arrive with Issues #958 and #960; the rules are declared first, so that nobody
   // can be given a conflicting pair on the day they do.
   sodRules: [
     conflict(
@@ -298,6 +347,48 @@ export const hrPayrollModule = defineModule({
       indexColumns: ["tenant_id", "starts_on", "id"]
     }),
     retained({
+      key: "hr_payroll.runs",
+      tableName: RUNS,
+      retentionClass: "financial_tax",
+      personal: true,
+      why: "A few runs per month and tenant.",
+      deletionWhy:
+        "A run is kept as long as the longest-kept employment it pays: its period starts when that employment ends, not when the run was made. A cancelled run stays as the record of who cancelled it and why.",
+      indexColumns: ["tenant_id", "created_at", "id"]
+    }),
+    retained({
+      key: "hr_payroll.run_lines",
+      tableName: RUN_LINES,
+      retentionClass: "financial_tax",
+      personal: true,
+      why: "Several rows per employee and month: the largest payroll table, still small enough to stay in one piece.",
+      deletionWhy:
+        "What a person was paid. Replaced only while its run is open; from the approval on it is frozen, and its period starts when the employment ends.",
+      indexColumns: ["tenant_id", "run_id", "created_at", "id"]
+    }),
+    retained({
+      key: "hr_payroll.run_events",
+      tableName: RUN_EVENTS,
+      retentionClass: "financial_tax",
+      personal: true,
+      why: "About five rows per run.",
+      deletionWhy:
+        "The record of who did which step of a run, append-only. It stays as long as the run.",
+      indexColumns: ["tenant_id", "run_id", "seq"],
+      cursorColumn: "occurred_at"
+    }),
+    retained({
+      key: "hr_payroll.deduction_types",
+      tableName: DEDUCTION_TYPES,
+      retentionClass: "financial_tax",
+      personal: false,
+      noCeiling: true,
+      why: "A handful of versions per tenant.",
+      deletionWhy:
+        "The legal ground of every deduction that used it, so it stays as long as the longest-kept run that names it.",
+      indexColumns: ["tenant_id", "created_at", "id"]
+    }),
+    retained({
       key: "hr_payroll.settings",
       tableName: "awcms_hr_payroll_settings",
       retentionClass: "system_event",
@@ -339,6 +430,64 @@ export const hrPayrollModule = defineModule({
       erasure: "retain_under_obligation",
       rationale:
         "The payroll calendar of the tenant: dates and a status. A person appears only as the stamp of whoever created, locked or voided a period, which resolves to nobody once the identity is anonymised."
+    },
+    {
+      key: "hr_payroll.run_lines",
+      tableName: RUN_LINES,
+      ownerModuleKey: HR_PAYROLL_MODULE_KEY,
+      subjectColumns: [],
+      subjectVia: {
+        column: "employment_id",
+        parentKey: "hr_workforce.employments",
+        parentColumns: ["profile_id"]
+      },
+      exportable: true,
+      erasure: "retain_under_obligation",
+      rationale:
+        "What a person was paid, line by line. The export hands it out only to a caller who also holds `hr_payroll.run_lines.read`, withholds it and says so otherwise, and records the read as a sensitive read. The person is reached through the employment (`profile_id` only). `payee_tenant_user_id` is the login the line recorded so that nobody approves their own pay later; `created_by` names whoever wrote the line. Neither is a subject column. No name, identifier, contact or free text is stored. Frozen from the approval of the run and kept under the employer's labour and tax obligations, so an erasure does not rewrite it."
+    },
+    {
+      key: "hr_payroll.runs",
+      tableName: RUNS,
+      ownerModuleKey: HR_PAYROLL_MODULE_KEY,
+      subjectColumns: [
+        { column: "created_by", references: "tenant_user" },
+        { column: "calculated_by", references: "tenant_user" },
+        { column: "approved_by", references: "tenant_user" },
+        { column: "finalized_by", references: "tenant_user" },
+        { column: "paid_by", references: "tenant_user" },
+        { column: "cancelled_by", references: "tenant_user" }
+      ],
+      exportable: false,
+      erasure: "retain_under_obligation",
+      rationale:
+        "The header of a run: state, counts and totals. A person appears only as the stamp of whoever did a step. The export does not return it, because the totals are the pay of other people; what the subject was paid is in `hr_payroll.run_lines`."
+    },
+    {
+      key: "hr_payroll.run_events",
+      tableName: RUN_EVENTS,
+      ownerModuleKey: HR_PAYROLL_MODULE_KEY,
+      subjectColumns: [
+        { column: "actor_tenant_user_id", references: "tenant_user" }
+      ],
+      exportable: false,
+      erasure: "retain_under_obligation",
+      rationale:
+        "Who did which step of a run and when; no amount and no employee who is paid. Append-only, and kept with the run it explains."
+    },
+    {
+      key: "hr_payroll.deduction_types",
+      tableName: DEDUCTION_TYPES,
+      ownerModuleKey: HR_PAYROLL_MODULE_KEY,
+      subjectColumns: [
+        { column: "created_by", references: "tenant_user" },
+        { column: "published_by", references: "tenant_user" },
+        { column: "retired_by", references: "tenant_user" }
+      ],
+      exportable: false,
+      erasure: "retain_under_obligation",
+      rationale:
+        "A deduction type with the legal ground the tenant relies on. A person appears only as the stamp of whoever drafted, published or withdrew it, which resolves to nobody once the identity is anonymised."
     },
     {
       key: "hr_payroll.settings",

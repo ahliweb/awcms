@@ -1393,12 +1393,6 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
   });
 
   describe("voiding a period", () => {
-    // Slice B of #957 adds the runs and turns this into a real test.
-    test.todo(
-      "a period that any run refers to, a cancelled one included, is not voided",
-      () => {}
-    );
-
     test("a mistyped period is voided with a reason and entered again; both stay in the list", async () => {
       if (!handlerReady) return;
       const hr = await seedPerson(ALL);

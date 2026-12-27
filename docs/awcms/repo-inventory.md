@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 464   |
-| `awcms_*` tables                    | 307   |
-| Tables with `FORCE` RLS             | 285   |
+| Migrations                          | 466   |
+| `awcms_*` tables                    | 311   |
+| Tables with `FORCE` RLS             | 289   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1475  |
-| Route files                         | 762   |
+| Test files                          | 1476  |
+| Route files                         | 768   |
 | ADR                                 | 404   |
 
 ### Modules
@@ -52,7 +52,7 @@
 | `whatsapp_delivery`    | 0.1.0   | active       | system | no   | `tenant_admin`, `profile_identity`, `logging`, `domain_event_runtime`                                                          |
 | `booking`              | 0.3.0   | active       | —      | no   | `tenant_admin`, `identity_access`, `logging`, `domain_event_runtime`                                                           |
 | `hr_commission`        | 0.5.0   | active       | domain | no   | `tenant_admin`, `hr_workforce`, `domain_event_runtime`                                                                         |
-| `hr_payroll`           | 0.1.0   | experimental | domain | no   | `tenant_admin`, `hr_workforce`                                                                                                 |
+| `hr_payroll`           | 0.2.0   | experimental | domain | no   | `tenant_admin`, `identity_access`, `hr_workforce`                                                                              |
 | `telegram_delivery`    | 0.1.0   | active       | system | no   | `tenant_admin`, `identity_access`, `logging`                                                                                   |
 | `channel_accounts`     | 0.1.0   | active       | system | no   | `tenant_admin`, `identity_access`, `logging`                                                                                   |
 | `website_engagement`   | 0.1.0   | active       | system | no   | `tenant_admin`, `identity_access`, `logging`, `module_management`, `tenant_domain`, `domain_event_runtime`, `profile_identity` |
@@ -525,11 +525,13 @@
 | 457 | `sql/1140_awcms_end_webhook_subscriptions_of_revoked_accounts.sql`     |
 | 458 | `sql/1150_awcms_hr_payroll_permissions.sql`                            |
 | 459 | `sql/1151_awcms_hr_payroll_foundation_schema.sql`                      |
-| 460 | `sql/1170_awcms_subject_export_stored_answers_removed.sql`             |
-| 461 | `sql/1171_awcms_tenant_service_end.sql`                                |
-| 462 | `sql/1172_awcms_tenant_service_end_permission.sql`                     |
-| 463 | `sql/1201_awcms_media_switch_worker_read.sql`                          |
-| 464 | `sql/1202_awcms_edge_cache_purges_worker_enqueue.sql`                  |
+| 460 | `sql/1152_awcms_hr_payroll_run_permissions.sql`                        |
+| 461 | `sql/1153_awcms_hr_payroll_runs_schema.sql`                            |
+| 462 | `sql/1170_awcms_subject_export_stored_answers_removed.sql`             |
+| 463 | `sql/1171_awcms_tenant_service_end.sql`                                |
+| 464 | `sql/1172_awcms_tenant_service_end_permission.sql`                     |
+| 465 | `sql/1201_awcms_media_switch_worker_read.sql`                          |
+| 466 | `sql/1202_awcms_edge_cache_purges_worker_enqueue.sql`                  |
 
 ### Tables & Row-Level Security
 
@@ -665,7 +667,11 @@
 | `awcms_hr_geolocation_notice_acknowledgements` | `sql/306_awcms_hr_geolocation_evidence.sql`                | yes | yes   |
 | `awcms_hr_geolocation_notices`                 | `sql/306_awcms_hr_geolocation_evidence.sql`                | yes | yes   |
 | `awcms_hr_geolocation_settings`                | `sql/306_awcms_hr_geolocation_evidence.sql`                | yes | yes   |
+| `awcms_hr_payroll_deduction_types`             | `sql/1153_awcms_hr_payroll_runs_schema.sql`                | yes | yes   |
 | `awcms_hr_payroll_periods`                     | `sql/1151_awcms_hr_payroll_foundation_schema.sql`          | yes | yes   |
+| `awcms_hr_payroll_run_events`                  | `sql/1153_awcms_hr_payroll_runs_schema.sql`                | yes | yes   |
+| `awcms_hr_payroll_run_lines`                   | `sql/1153_awcms_hr_payroll_runs_schema.sql`                | yes | yes   |
+| `awcms_hr_payroll_runs`                        | `sql/1153_awcms_hr_payroll_runs_schema.sql`                | yes | yes   |
 | `awcms_hr_payroll_settings`                    | `sql/1151_awcms_hr_payroll_foundation_schema.sql`          | yes | yes   |
 | `awcms_hr_shift_assignments`                   | `sql/184_awcms_hr_shifts_schema.sql`                       | yes | yes   |
 | `awcms_hr_shift_templates`                     | `sql/184_awcms_hr_shifts_schema.sql`                       | yes | yes   |
@@ -849,14 +855,14 @@
 | ------------- | ---------- |
 | `(root)`      | 993        |
 | `e2e`         | 56         |
-| `integration` | 424        |
+| `integration` | 425        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 619   |
+| `/api/v1/**`    | 625   |
 | `/admin/**`     | 111   |
 | publik / anonim | 32    |
 

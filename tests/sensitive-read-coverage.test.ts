@@ -44,6 +44,8 @@ function payrollModule(
 const ALL_READS = [
   { activityCode: "compensation", action: "read" },
   { activityCode: "runs", action: "read" },
+  { activityCode: "run_lines", action: "read" },
+  { activityCode: "deduction_types", action: "read" },
   { activityCode: "payslips", action: "read" },
   { activityCode: "periods", action: "read" },
   { activityCode: "rules", action: "read" },

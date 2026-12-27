@@ -864,7 +864,11 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
 
     test("is withheld from a support session that holds every permission for it", async () => {
       if (!handlerReady) return;
-      const caller = await seedCaller("support", [EXPORT, PAY_READ]);
+      const caller = await seedCaller("support", [
+        EXPORT,
+        PAY_READ,
+        LINES_READ
+      ]);
       await admin()`
         UPDATE awcms_tenant_users SET principal_kind = 'delegated'
         WHERE id = ${caller.tenantUserId}`;
@@ -877,17 +881,19 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
       expect(result.status).toBe(200);
       expect(payTable(result)).toBeUndefined();
       // It holds the permission, so "does not hold" would be untrue.
-      expect(result.body.data!.withheld).toContainEqual({
-        key: "hr_payroll.compensation",
-        reason: SUPPORT_REASON
-      });
+      for (const key of ["hr_payroll.compensation", "hr_payroll.run_lines"]) {
+        expect(result.body.data!.withheld).toContainEqual({
+          key,
+          reason: SUPPORT_REASON
+        });
+      }
       expect(JSON.stringify(result.body)).not.toContain("43210");
       expect(await payAudits()).toHaveLength(0);
     });
 
     test("is withheld from everybody while payroll is switched off, also on a replay", async () => {
       if (!handlerReady) return;
-      const caller = await seedCaller("off", [EXPORT, PAY_READ]);
+      const caller = await seedCaller("off", [EXPORT, PAY_READ, LINES_READ]);
       const key = nextKey();
 
       expect(payTable(await exportAs(caller.token, key))).toBeDefined();

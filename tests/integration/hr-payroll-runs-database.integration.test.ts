@@ -53,6 +53,7 @@ import {
   PAY,
   seedEmployment,
   seedLogin,
+  seedProfile,
   setMode,
   shareAPrincipal,
   type Line,
@@ -291,20 +292,27 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
       expect(await statusOf(run)).toBe("calculated");
     });
 
-    test("SOD3 and SOD4: neither the approver nor the calculator pays", async () => {
+    test("SOD3 and SOD4: neither the approver nor the calculator pays, from no login of theirs", async () => {
       const run = await runAt("approved");
       // Finalized by a fourth person, so that only the named pair is left.
       const dave = await seedLogin(TENANT_A);
       await move(TENANT_A, dave.userId, run, finalize(1));
 
-      await assertRejected(
-        move(TENANT_A, bob.userId, run, PAY),
-        /approved it cannot pay/
-      );
-      await assertRejected(
-        move(TENANT_A, alice.userId, run, PAY),
-        /calculated it cannot pay/
-      );
+      // The person, not the login: a second login of each is refused as well.
+      const bobAgain = await seedLogin(TENANT_A, bob.profileId);
+      const aliceAgain = await seedLogin(TENANT_A, alice.profileId);
+      for (const approver of [bob, bobAgain]) {
+        await assertRejected(
+          move(TENANT_A, approver.userId, run, PAY),
+          /approved it cannot pay/
+        );
+      }
+      for (const calculator of [alice, aliceAgain]) {
+        await assertRejected(
+          move(TENANT_A, calculator.userId, run, PAY),
+          /calculated it cannot pay/
+        );
+      }
       expect(await statusOf(run)).toBe("finalized");
     });
 
@@ -534,16 +542,19 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
 
       // Linked to Erin when the line was written, to nobody she knows today.
       const erin = await seedLogin(TENANT_A);
-      const linked = await seedEmployment(TENANT_A, { userId: erin.userId });
+      const linked = await seedEmployment(TENANT_A, {
+        profileId: erin.profileId,
+        userId: erin.userId
+      });
       await addLine(TENANT_A, alice.userId, run, linked);
-      await getAdminSql()`
-        UPDATE awcms_hr_employments
-        SET tenant_user_id = NULL, last_tenant_user_id = ${bob.userId}
-        WHERE id = ${linked}
-      `;
-      await getAdminSql()`
-        UPDATE awcms_hr_employments SET last_tenant_user_id = NULL WHERE id = ${linked}
-      `;
+      const other = await seedProfile(TENANT_A);
+      await getAdminSql().begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`
+          UPDATE awcms_hr_employments
+          SET profile_id = ${other}, tenant_user_id = NULL, last_tenant_user_id = NULL
+          WHERE id = ${linked}`;
+      });
       await assertRejected(
         move(TENANT_A, erin.userId, run, CALCULATE),
         /pays the person who acts/
@@ -641,15 +652,15 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
         ["finalized", PAY]
       ];
       for (const [status, change] of steps) {
-        for (const [table, column] of [
-          [LINES, "amount"],
-          [RUNS, "net_total"]
+        for (const [table, corruption] of [
+          [LINES, "amount = amount + 1"],
+          [RUNS, "gross_total = gross_total + 1, net_total = net_total + 1"]
         ]) {
           const run = await runAt(status);
           await getAdminSql().begin(async (tx) => {
             await tx.unsafe(`ALTER TABLE ${table} DISABLE TRIGGER USER`);
             await tx.unsafe(
-              `UPDATE ${table} SET ${column} = ${column} + 1
+              `UPDATE ${table} SET ${corruption}
                WHERE ${table === RUNS ? "id" : "run_id"} = '${run}'`
             );
             await tx.unsafe(`ALTER TABLE ${table} ENABLE TRIGGER USER`);
@@ -1380,14 +1391,14 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
       const run = await runAt("calculated");
       const type = await draftDeductionType(TENANT_A, alice.userId);
       for (const attempt of [
-        createRun(TENANT_A, null, period),
-        addLine(TENANT_A, null, run, employee),
-        move(TENANT_A, null, run, approve(1)),
-        move(TENANT_A, null, run, cancel()),
-        draftDeductionType(TENANT_A, null, { code: "fee" }),
-        decideDeductionType(TENANT_A, null, type, "published")
+        () => createRun(TENANT_A, null, period),
+        () => addLine(TENANT_A, null, run, employee),
+        () => move(TENANT_A, null, run, approve(1)),
+        () => move(TENANT_A, null, run, cancel()),
+        () => draftDeductionType(TENANT_A, null, { code: "fee" }),
+        () => decideDeductionType(TENANT_A, null, type, "published")
       ]) {
-        await assertRejected(attempt, /no actor/);
+        await assertRejected(attempt(), /no actor/);
       }
     });
 

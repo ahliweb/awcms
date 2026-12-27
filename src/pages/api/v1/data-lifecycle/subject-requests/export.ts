@@ -57,7 +57,7 @@ import {
  * ## Pay is gated twice (Issue #1018)
  *
  * A payroll-boundary table (`awcms_hr_commission_accruals` and, since Issue #957,
- * `awcms_hr_compensation`) is read only for a caller who ALSO holds that table's own read permission
+ * `awcms_hr_compensation` and `awcms_hr_payroll_run_lines`) is read only for a caller who ALSO holds that table's own read permission
  * (`PAYROLL_EXPORT_GUARDS`); otherwise it is WITHHELD and named in `withheld`,
  * and a read that does happen is recorded through `recordSensitiveRead`. A
  * replay is a read as well and re-checks both.
@@ -105,11 +105,16 @@ const PAYROLL_EXPORT_GUARDS: Readonly<Record<string, AccessRequest>> = {
     activityCode: "accruals",
     action: "read"
   },
-  // Its guard also passes the switch of Issue #1449, so the table is withheld
+  // These guards also pass the switch of Issue #1449, so the tables are withheld
   // from everybody while the deployment has no approved DPIA addendum.
   awcms_hr_compensation: {
     moduleKey: "hr_payroll",
     activityCode: "compensation",
+    action: "read"
+  },
+  awcms_hr_payroll_run_lines: {
+    moduleKey: "hr_payroll",
+    activityCode: "run_lines",
     action: "read"
   }
 };
@@ -192,6 +197,11 @@ async function recordPayrollRead(
   } else if (input.tableName === "awcms_hr_compensation") {
     await recordSensitiveRead(tx, {
       permission: "hr_payroll.compensation.read",
+      ...read
+    });
+  } else if (input.tableName === "awcms_hr_payroll_run_lines") {
+    await recordSensitiveRead(tx, {
+      permission: "hr_payroll.run_lines.read",
       ...read
     });
   } else {

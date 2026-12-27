@@ -17,6 +17,7 @@ import {
   readValidatedBody,
   runIdempotent
 } from "../../../../../modules/hr-payroll/application/hr-payroll-route-support";
+import { refuseScopeConfinedReader } from "../../../../../modules/hr-payroll/application/hr-payroll-tenant-wide-reader";
 import { HR_PAYROLL_GUARDS } from "../../../../../modules/hr-payroll/domain/hr-payroll-permissions";
 import {
   COMPENSATION_STATUSES,
@@ -36,7 +37,8 @@ type ListPrepared = {
  * `GET /api/v1/hr-payroll/compensation` — compensation versions, newest proposal
  * first, keyset paginated (`?cursor=`), optionally for one `employmentId` or
  * `status`. A list carries NO amount; read one version for that. It still says
- * whose pay changed and when, so the read is audited (finding PS-18).
+ * whose pay changed and when, so the read is audited (finding PS-18). A caller
+ * confined to a business scope is refused (finding PS-06).
  */
 export const GET = defineTenantRoute<ListPrepared>({
   workClass: "interactive",
@@ -73,7 +75,20 @@ export const GET = defineTenantRoute<ListPrepared>({
     };
   },
   authorize: HR_PAYROLL_GUARDS.compensation.read,
-  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+  handler: async ({ tx, tenantId, auth, prepared, locals, tokenHash, now }) => {
+    const refused = await refuseScopeConfinedReader(
+      tx,
+      {
+        tenantId,
+        tenantUserId: auth.context.tenantUserId,
+        tokenHash,
+        now
+      },
+      HR_PAYROLL_GUARDS.compensation.read
+    );
+
+    if (refused) return refused;
+
     const page = await listCompensation(
       tx,
       tenantId,

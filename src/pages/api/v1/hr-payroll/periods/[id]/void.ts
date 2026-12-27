@@ -14,7 +14,7 @@ import { validatePeriodVoid } from "../../../../../../modules/hr-payroll/domain/
 /**
  * `POST /api/v1/hr-payroll/periods/{id}/void` — take a mistyped period out of the
  * calendar. Its month and its days are free again, and the row stays in the list.
- * Only an open period (409 otherwise), and for good. It needs the permission that
+ * Only an open period that no run refers to (409 otherwise), and for good. It needs the permission that
  * adds periods, a `reasonCode` and an `Idempotency-Key`. Audited.
  */
 export const POST = defineTenantRoute<{
@@ -74,6 +74,12 @@ export const POST = defineTenantRoute<{
               409,
               "PERIOD_INVALID_STATE",
               `This period is already ${result.status}.`
+            );
+          case "has_runs":
+            return fail(
+              409,
+              "PERIOD_HAS_RUNS",
+              "A payroll run refers to this period, so it cannot be voided."
             );
         }
       }
