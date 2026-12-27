@@ -5,7 +5,7 @@ description: Buat migration SQL PostgreSQL AWCMS yang benar. Gunakan setiap kali
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:d6e12aa6861d872449b9405cdd761d7049a261159bfe6a672ec5edea991d1c4a -->
+<!-- i18n-source-hash: sha256:63fbf632e7aca9181733aa2f4619f62fde561521c2fddec7cbbbbaae4cbb1ec0 -->
 
 # AWCMS — New SQL Migration
 
@@ -15,14 +15,13 @@ Ikuti standar di `docs/awcms/04_erd_data_dictionary.md` dan `docs/awcms/10_templ
 
 ```text
 sql/NNN_awcms_<area>_<description>.sql
-sql/NNNN_awcms_<area>_<description>.sql  # aplikasi turunan saja, band ≥ 1000
+sql/NNNN_awcms_<area>_<description>.sql
 ```
 
-- `NNN` (tiga digit) adalah standar upstream, berurutan, nol di depan (mis. `023`). Base menjaga `001`–`899`.
-- `NNNN` (empat digit, band ≥ 1000) dipakai aplikasi turunan saat namespace tiga-digit-nya habis (ADR-0130, Issue #911).
+- Pakai nomor di atas nomor tertinggi di `sql/` (`ls sql | sort -n | tail -3`). Tiga digit diberi nol di depan (mis. `023`); mulai `1000` ada empat digit.
+- Tidak ada pita yang dicadangkan untuk base atau aplikasi turunan; `<area>` menunjukkan pemilik berkas (ADR-0130, diamendemen 2026-12-27).
 - File diterapkan dalam urutan numerik awalan, dengan nama lengkap sebagai tie-break; urutan tiga-digit yang ada tidak berubah.
 - **Jangan** me-rename migration yang sudah rilis; koreksi = migration baru.
-- Cek nomor terakhir di `sql/` sebelum menambah.
 
 ## Aturan wajib
 

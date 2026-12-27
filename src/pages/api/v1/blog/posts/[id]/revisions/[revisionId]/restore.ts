@@ -1,10 +1,7 @@
 import type { APIRoute } from "astro";
 
 import { enqueueModuleContentPurge } from "../../../../../../../../lib/edge-cache/content-purge";
-import {
-  contentBlocksToPortableText,
-  readLegacyBlocks
-} from "../../../../../../../../modules/blog-content/domain/portable-text-conversion";
+import { convertLegacyBody } from "../../../../../../../../modules/blog-content/domain/legacy-body-conversion";
 
 import {
   fail,
@@ -230,13 +227,27 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
     //
     // This is the "restore revision bypasses the new write path" defect class
     // this epic has already hit once, closed at the one call site that can
-    // reintroduce a legacy body into a live post.
-    const restoredBody =
-      revision.bodyPortableText.length > 0
-        ? revision.bodyPortableText
-        : contentBlocksToPortableText(
-            readLegacyBlocks(normalizedContentJson) ?? []
-          );
+    // reintroduce a legacy body into a live post. A conversion that a save
+    // would refuse, or that would lose a block, restores nothing (#2219).
+    let restoredBody = revision.bodyPortableText;
+
+    if (restoredBody.length === 0) {
+      const legacy = convertLegacyBody(normalizedContentJson);
+
+      if (legacy.kind === "invalid") {
+        return fail(
+          422,
+          "REVISION_BODY_NOT_RESTORABLE",
+          "The body of this revision cannot be converted to a valid article body, so it cannot be restored.",
+          {},
+          [{ field: legacy.field, message: "Cannot be converted." }]
+        );
+      }
+
+      if (legacy.kind === "converted") {
+        restoredBody = legacy.document;
+      }
+    }
 
     const updated = await updateBlogPost(tx, tenantId, postId, {
       title: revision.title,
