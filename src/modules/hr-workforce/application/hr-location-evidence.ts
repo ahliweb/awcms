@@ -20,6 +20,7 @@
  * work: the DPIA / notice / geofence preconditions to ENABLE (409s), the notice
  * acknowledgement, the audit and who may read which rows.
  */
+import { isGeolocationErasureLinked } from "../domain/hr-geolocation-availability";
 import { createHash } from "node:crypto";
 
 import {
@@ -63,6 +64,11 @@ export function parseEvidenceCursor(cursor: string): KeysetCursor | null {
 }
 
 // --- Settings -----------------------------------------------------------------------
+
+/** The stored switch, in effect only once erasure on request is linked (#2401). */
+function isSwitchInEffect(settings: { enabled: boolean }): boolean {
+  return settings.enabled && isGeolocationErasureLinked();
+}
 
 export type GeolocationSettings = {
   /** FALSE for every tenant until an authorised person enables it. */
@@ -133,6 +139,7 @@ export type WriteSettingsOutcome =
   | {
       outcome: "refused";
       reason:
+        | "erasure_not_linked"
         | "dpia_required"
         | "notice_required"
         | "notice_not_found"
@@ -180,6 +187,10 @@ export async function writeGeolocationSettings(
   }
 
   if (next.enabled) {
+    if (!isGeolocationErasureLinked()) {
+      return { outcome: "refused", reason: "erasure_not_linked" };
+    }
+
     if (!next.dpiaReference || !next.dpiaRecordedOn) {
       return { outcome: "refused", reason: "dpia_required" };
     }
@@ -739,13 +750,14 @@ export async function readNoticeStatus(
   employmentId: string
 ): Promise<NoticeStatus> {
   const settings = await readGeolocationSettings(tx, tenantId);
+  const enabled = isSwitchInEffect(settings);
   const notice =
-    settings.enabled && settings.noticeId
+    enabled && settings.noticeId
       ? await getNotice(tx, tenantId, settings.noticeId)
       : null;
 
   return {
-    enabled: settings.enabled,
+    enabled,
     accuracyCeilingMeters: settings.accuracyCeilingMeters,
     notice,
     acknowledged: notice
@@ -771,7 +783,7 @@ export async function acknowledgeNotice(
 ): Promise<AcknowledgeOutcome> {
   const settings = await readGeolocationSettings(tx, tenantId);
 
-  if (!settings.enabled || settings.noticeId !== noticeId) {
+  if (!isSwitchInEffect(settings) || settings.noticeId !== noticeId) {
     return { outcome: "not_current" };
   }
 
@@ -850,7 +862,7 @@ export async function captureLocationEvidence(
 
   const settings = await readGeolocationSettings(tx, tenantId);
 
-  if (!settings.enabled || !settings.noticeId) {
+  if (!isSwitchInEffect(settings) || !settings.noticeId) {
     return null;
   }
 

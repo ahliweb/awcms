@@ -281,6 +281,37 @@ export interface CrmLeadPort {
   ): Promise<string[]>;
 
   /**
+   * Of the given lead ids, the former customers whose name and contact points
+   * the retention sweep erased (`erase_identity`; Issue #2378, port 1.7.0): for
+   * the notice AFTER the erasure. READ-ONLY, ids only, no access check, and for
+   * the background role only: a request reads `readLeadState().identityErasedAt`.
+   *
+   * Such a lead stays `open`, so `listErasedLeadIds` does not name it. An
+   * anonymised one is named there and not here: ask both.
+   *
+   * An id is answered only while nothing is left to erase. When staff enter a
+   * name or a contact again, it drops out until the sweep has erased that too.
+   *
+   * No date is answered. Ask at least daily about the leads you told before the
+   * erasure: a new id was then erased since your last question.
+   *
+   * Even a punctual daily job MISSES a person when, between the erasure and the
+   * next question, the relationship is reported active, the conversion is
+   * reversed, or a name or contact is entered again. In the first two cases
+   * nobody tells them, although the erasure cannot be undone. In the third they
+   * are told only after a next erasure, if there is one. Closing that needs a
+   * mark that survives, which is not decided.
+   *
+   * At most 1,000 ids in one question; more throws a `RangeError`. A deleted lead
+   * is answered too. An id that is not a UUID is ignored. Order is not promised.
+   */
+  listIdentityErasedLeadIds(
+    tx: Bun.SQL,
+    tenantId: string,
+    leadIds: readonly string[]
+  ): Promise<string[]>;
+
+  /**
    * Where a message to this lead goes (Issue #2336, ADR-0153 addendum of 26
    * December 2026, port 1.3.0): the contact value in clear, for a PRODUCT
    * module that is about to send. The only answer of this port that carries
@@ -361,10 +392,9 @@ export interface CrmLeadPort {
    *   gone here): encrypted under your own keys, with your own retention and
    *   subject-data descriptors.
    * - **The notice after** the erasure (PP 33/2026, Pasal 87(3) and (5): no
-   *   later than 72 hours after it): ask `listErasedLeadIds` for an anonymised
-   *   lead. NOT POSSIBLE YET for a former customer (`erase_identity`): only
-   *   `readLeadState().identityErasedAt` tells, and a background job cannot read
-   *   it (request role only).
+   *   later than 72 hours after it): ask `listErasedLeadIds` for the anonymised
+   *   leads and `listIdentityErasedLeadIds` for the former customers, at least
+   *   daily.
    * - A lead whose `dueAt` is closer than your notice period, or past, is told
    *   late. The sweep does not wait for you.
    */

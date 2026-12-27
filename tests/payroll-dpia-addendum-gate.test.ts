@@ -571,6 +571,20 @@ describe("security:readiness check", () => {
     expect(leaked.severity).toBe("critical");
   });
 
+  test("an unreadable count is reported as not checked, never as off", async () => {
+    const result = await checkPayrollAddendumOnRecord(
+      {},
+      {
+        listEnabledRows: async () => {
+          throw new Error("connection refused");
+        }
+      }
+    );
+
+    expect(result.status).toBe("fail");
+    expect(result.evidence).toStartWith("Not checked:");
+  });
+
   test("a half-set group fails", async () => {
     const result = await checkPayrollAddendumOnRecord(
       { HR_PAYROLL_DPIA_ADDENDUM_REF: "acme-prod-2026" },

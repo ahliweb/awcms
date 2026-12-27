@@ -41,6 +41,8 @@ const SCOPE = "hr_workforce_geolocation_settings_set";
  * `PUT /api/v1/hr-workforce/geolocation/settings` — switch geolocation
  * attendance evidence on or off (ADR-0138 section 3).
  *
+ * ENABLING is refused (409 `GEOLOCATION_ERASURE_NOT_LINKED`) until a granted
+ * erasure request reaches the evidence (#2401, #2402). Behind that block,
  * ENABLING needs `hr_workforce.geolocation_evidence.configure` (never seeded to a
  * default role) AND, in the resulting state, a DPIA reference + date, a published
  * notice and at least one live geofence: otherwise 403, or 409
@@ -115,6 +117,12 @@ export const PUT = defineTenantRoute<Prepared>({
         }
 
         switch (result.reason) {
+          case "erasure_not_linked":
+            return fail(
+              409,
+              "GEOLOCATION_ERASURE_NOT_LINKED",
+              "Location evidence cannot be switched on: a granted erasure request does not reach it yet. Switching it off works."
+            );
           case "dpia_required":
             return fail(
               409,

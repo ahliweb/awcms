@@ -68,7 +68,7 @@ describe("the public endpoints are not an enumeration oracle", () => {
     // The `ok(...)` sits OUTSIDE the tenant call, so an unresolved host, a
     // refused origin, a disabled module and a real subscription all reach it.
     const okIndex = source.indexOf("return ok({ message: NEUTRAL_MESSAGE }");
-    const tenantIndex = source.indexOf("await withPublicNewsletterTenant(");
+    const tenantIndex = source.indexOf("withPublicNewsletterTenant(sql");
 
     expect(tenantIndex).toBeGreaterThan(-1);
     expect(okIndex).toBeGreaterThan(tenantIndex);
