@@ -303,6 +303,39 @@ describe("declaration validation", () => {
     expect(messages[1]).toContain("secret variable");
   });
 
+  test("a security template for Meta must say which variable is the code (#2254)", () => {
+    const issues = (over: object) =>
+      validateWhatsappTemplateDeclarations([
+        fixture({
+          whatsappTemplates: [
+            {
+              key: "fixture_mod.otp",
+              version: 1,
+              purpose: "security",
+              body: "{{code}} {{pin}}",
+              variables: ["code", "pin"],
+              secretVariables: ["code", "pin"],
+              ...over
+            }
+          ]
+        })
+      ]).map((issue) => issue.message);
+
+    // Two secrets are fine for a provider that sends the rendered text.
+    expect(issues({})).toEqual([]);
+    expect(
+      issues({
+        secretVariables: ["code"],
+        providerTemplate: { name: "otp", language: "id" }
+      })
+    ).toEqual([]);
+
+    const found = issues({ providerTemplate: { name: "otp", language: "id" } });
+
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain("exactly one secret variable");
+  });
+
   test("a WhatsApp template's delivery policy and multi-line variables are checked (#2324)", () => {
     const template = {
       key: "fixture_mod.reply",

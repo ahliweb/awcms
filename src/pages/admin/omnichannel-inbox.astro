@@ -75,7 +75,7 @@ import {
 } from "../../modules/omnichannel-inbox/domain/inbox-constants";
 
 const ssr = Astro.locals.ssrContext!;
-const { t, tn } = getTranslatorFor(Astro.locals.locale);
+const { t, tn, tx } = getTranslatorFor(Astro.locals.locale);
 
 /**
  * The entry guard, spelled out as a literal so `admin:screen-coverage:check`
@@ -449,7 +449,7 @@ const summary = filtered
               <th scope="col">{t("Conversation")}</th>
               <SortableHeader label={t("Status")} {...sortState("status")} />
               <th scope="col">{t("Assignee")}</th>
-              <th scope="col">{t("Tags")}</th>
+              <th scope="col">{tx("omnichannel", "Tags")}</th>
               <SortableHeader label={t("Response due")} {...sortState("due")} />
               <SortableHeader
                 label={t("Last inbound")}
@@ -510,7 +510,7 @@ const summary = filtered
                   <td data-label={t("Assignee")}>
                     {assigneeText(conversation)}
                   </td>
-                  <td data-label={t("Tags")}>
+                  <td data-label={tx("omnichannel", "Tags")}>
                     {conversation.tagIds.length === 0
                       ? "—"
                       : conversation.tagIds.map(tagLabel).join(", ")}

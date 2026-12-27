@@ -93,6 +93,15 @@ import type { LegalHoldGuardPort } from "./legal-hold-guard-port";
  * `attachment_unsupported`, `attachment_source_error`. Without `expiresAt` such a
  * message expires 24 hours after it is due.
  *
+ * ## Still 1.6.0: one-time codes through Meta (Issue #2254)
+ *
+ * No field and no reason is new, but two existing reasons now also answer a
+ * `security` message through a tenant-owned Meta number: `TEMPLATE_NOT_APPROVED`
+ * when its template has no usable name at Meta, also inside an open 24-hour
+ * window (it used to go out as free text), and `TEXT_TOO_LONG` for a code over 15
+ * characters. New failure code: `authentication_code_invalid`, for a code that is
+ * empty or too long when it is sent.
+ *
  * - The sender is `senderAccountId`, else the prospective default of the
  *   message's business scope, else the deployment sender, and is SNAPSHOTTED on
  *   the queue row. It is never a token, a phone number id or a device id: the
@@ -187,8 +196,8 @@ export type EnqueueWhatsappRefusalReason =
    * Port 1.3.0 (Issue #1143). The message goes through a tenant-owned Meta
    * Cloud API number, and its template has no APPROVED (or REINSTATED)
    * approval of the category the purpose requires on THAT number's WABA; or
-   * it is marketing without a provider template. Nothing is queued, never sent
-   * as free text, never through another number.
+   * it is marketing or a one-time code without a provider template. Nothing is
+   * queued, never sent as free text, never through another number.
    */
   | "TEMPLATE_NOT_APPROVED"
   /**
@@ -198,8 +207,9 @@ export type EnqueueWhatsappRefusalReason =
    */
   | "OUTSIDE_SERVICE_WINDOW"
   /**
-   * Port 1.4.0 (Issue #2324). A variable or the whole text is over its limit.
-   * Nothing is queued and nothing is cut.
+   * Port 1.4.0 (Issue #2324). A variable or the whole text is over its limit,
+   * or a one-time code has more than the 15 characters a tenant-owned Meta
+   * number can carry. Nothing is queued and nothing is cut.
    */
   | "TEXT_TOO_LONG"
   /**
