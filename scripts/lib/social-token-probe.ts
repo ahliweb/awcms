@@ -44,6 +44,7 @@
  * a member), the probe is not run (`ran: false`); the exact pins still apply.
  */
 
+import { seedProbePerson } from "./channel-accounts-access-guards";
 import { skipProbe } from "./readiness-probe-skips";
 
 class ProbeRollback extends Error {}
@@ -127,28 +128,14 @@ export async function probeSocialTokenRole(
       // claimed it. The purpose trigger of sql/1110 refuses an id that names no
       // state, so a made-up one would no longer test the derivation guard.
       const unclaimedState = await (async () => {
-        const [profile] = (await tx`
-          INSERT INTO awcms_profiles (tenant_id, profile_type, display_name)
-          VALUES (${tenantA}, 'person', 'probe') RETURNING id
-        `) as { id: string }[];
-        const [identity] = (await tx`
-          INSERT INTO awcms_identities
-            (tenant_id, profile_id, login_identifier, password_hash)
-          VALUES (${tenantA}, ${profile!.id},
-                  ${`probe-${tenantA.slice(0, 8)}@example.test`}, 'x')
-          RETURNING id
-        `) as { id: string }[];
-        const [person] = (await tx`
-          INSERT INTO awcms_tenant_users (tenant_id, identity_id)
-          VALUES (${tenantA}, ${identity!.id}) RETURNING id
-        `) as { id: string }[];
+        const person = await seedProbePerson(tx, tenantA, "token");
         const [state] = (await tx`
           INSERT INTO awcms_channel_oauth_states
             (tenant_id, provider, state_hash, initiated_by, redirect_uri_hash,
              expires_at, consumed_at)
           VALUES (${tenantA}, 'facebook',
                   'sha256:' || encode(sha256(${tenantA}::bytea), 'hex'),
-                  ${person!.id},
+                  ${person},
                   'sha256:' || encode(sha256('probe'::bytea), 'hex'),
                   now() + interval '10 minutes', now())
           RETURNING id
