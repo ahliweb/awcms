@@ -317,6 +317,12 @@ export async function eraseWhatsappRecipient(
     ownHashes: hashes
   });
 
+  // Issue #2404: listed for a repeat after a restore, under every key of the
+  // ring. In this transaction, so an erasure that cannot be listed fails.
+  await tx`
+    SELECT awcms_record_erased_whatsapp_recipient(${input.tenantId}::uuid, ${hashes})
+  `;
+
   await recordAuditEvent(tx, {
     tenantId: input.tenantId,
     ...(input.actorTenantUserId

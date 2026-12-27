@@ -8,13 +8,13 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 466   |
-| `awcms_*` tables                    | 311   |
-| Tables with `FORCE` RLS             | 289   |
+| Migrations                          | 468   |
+| `awcms_*` tables                    | 312   |
+| Tables with `FORCE` RLS             | 290   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1478  |
+| Test files                          | 1479  |
 | Route files                         | 768   |
-| ADR                                 | 404   |
+| ADR                                 | 406   |
 
 ### Modules
 
@@ -530,8 +530,10 @@
 | 462 | `sql/1170_awcms_subject_export_stored_answers_removed.sql`             |
 | 463 | `sql/1171_awcms_tenant_service_end.sql`                                |
 | 464 | `sql/1172_awcms_tenant_service_end_permission.sql`                     |
-| 465 | `sql/1201_awcms_media_switch_worker_read.sql`                          |
-| 466 | `sql/1202_awcms_edge_cache_purges_worker_enqueue.sql`                  |
+| 465 | `sql/1180_awcms_executed_erasures.sql`                                 |
+| 466 | `sql/1181_awcms_executed_erasures_backfill.sql`                        |
+| 467 | `sql/1201_awcms_media_switch_worker_read.sql`                          |
+| 468 | `sql/1202_awcms_edge_cache_purges_worker_enqueue.sql`                  |
 
 ### Tables & Row-Level Security
 
@@ -650,6 +652,7 @@
 | `awcms_engagement_sources`                     | `sql/325_awcms_website_engagement_schema.sql`              | yes | yes   |
 | `awcms_engagement_submissions`                 | `sql/325_awcms_website_engagement_schema.sql`              | yes | yes   |
 | `awcms_entitlements`                           | `sql/109_awcms_entitlement_schema.sql`                     | no  | no    |
+| `awcms_executed_erasures`                      | `sql/1180_awcms_executed_erasures.sql`                     | yes | yes   |
 | `awcms_external_identities`                    | `sql/025_awcms_oidc_sso_schema.sql`                        | yes | yes   |
 | `awcms_form_drafts`                            | `sql/062_awcms_form_drafts_schema.sql`                     | yes | yes   |
 | `awcms_hr_attendance_corrections`              | `sql/198_awcms_hr_attendance_schema.sql`                   | yes | yes   |
@@ -855,7 +858,7 @@
 | ------------- | ---------- |
 | `(root)`      | 994        |
 | `e2e`         | 56         |
-| `integration` | 426        |
+| `integration` | 427        |
 | `unit`        | 2          |
 
 ### Routes

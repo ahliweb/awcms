@@ -329,7 +329,10 @@ describe("scripts/** is scanned (Issue #1268)", () => {
       // Issue #1818: only the pinned body of the purge function in
       // `scripts/lib/workflow-retention-readiness.ts` spells INSERT INTO it (a
       // string compared with pg_proc.prosrc); no module writes it literally.
-      "awcms_workflow_purge_tombstones"
+      "awcms_workflow_purge_tombstones",
+      // Issue #2404: the same. Database triggers and one function write it; the
+      // readiness check holds their pinned bodies.
+      "awcms_executed_erasures"
     ]);
 
     for (const table of TOOLING_OWNED) {
