@@ -254,7 +254,7 @@ own DPIA (ADR-0138, amendment of 27 December 2026). The decision:
   payroll-relevant event.
 - **Off for every tenant**; enabling needs `hr_workforce.geolocation_evidence.configure`
   (not seeded to default roles), a recorded DPIA reference, a published notice
-  version and a geofence; audited at `critical`. Disabling is always allowed.
+  version and a geofence; audited at `critical`. Disabling is always allowed. **It cannot be enabled yet:** the code refuses until a granted erasure request reaches the evidence (#2401, #2402).
 - **Notice acknowledgement** per employee is evidence of notice, not consent as
   the lawful basis; declining records `not_provided` and never blocks clocking.
 - **Purpose-limited:** presence at an authorised site only; a non-`inside`

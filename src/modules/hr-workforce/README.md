@@ -19,9 +19,10 @@ and **never** a photo, biometric or device-fingerprint field (owner decision O6)
 and is **off for every tenant** until a person holding
 `hr_workforce.geolocation_evidence.configure` (granted to nobody by default, not
 even the tenant owner) enables it with a DPIA reference, a published notice and a
-geofence. **Do not enable it in any tenant yet:** the executor for a granted erasure
-request is not linked (ADR-0138, amendment of 27 December 2026), and no code enforces
-this. A `self` clock-in/out may then carry one `positionSample`
+geofence. **It cannot be enabled yet:** the executor for a granted
+erasure request is not linked (ADR-0138, amendment of 27 December 2026), so the
+switch answers `409 GEOLOCATION_ERASURE_NOT_LINKED` and a switch already stored as
+on records nothing (#2401; #2402 opens it). A `self` clock-in/out may then carry one `positionSample`
 (`latitude`, `longitude`, `accuracyMeters`); the server evaluates it in the request
 against the office's geofences and **discards it**. Only a verdict (`inside`,
 `outside`, `not_provided`), a coarse distance band, a coarse accuracy band, the

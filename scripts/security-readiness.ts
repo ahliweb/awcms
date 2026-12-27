@@ -48,6 +48,7 @@ import { readFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 
+import { isGeolocationErasureLinked } from "../src/modules/hr-workforce/domain/hr-geolocation-availability";
 import { getDatabaseClient } from "../src/lib/database/client";
 import {
   findRestrictedCreatePrivileges,
@@ -13729,6 +13730,7 @@ export async function checkPayrollAddendumOnRecord(
   options: {
     root?: string;
     listEnabledRows?: () => Promise<number>;
+    client?: Bun.SQL;
   } = {}
 ): Promise<SecurityCheckResult> {
   const name = "Payroll DPIA addendum is on record before payroll is enabled";
@@ -13759,7 +13761,7 @@ export async function checkPayrollAddendumOnRecord(
 
     const enabled = options.listEnabledRows
       ? await options.listEnabledRows()
-      : await countEnabledGatedModuleRows();
+      : await countEnabledGatedModuleRows(options.client);
 
     return enabled > 0
       ? {
@@ -13780,32 +13782,133 @@ export async function checkPayrollAddendumOnRecord(
       name,
       severity,
       status: "fail",
-      evidence: `Could not verify the payroll DPIA addendum gate: ${errorMessage(error)}.`
+      evidence: `Not checked: the payroll DPIA addendum gate could not be verified (${errorMessage(error)}).`
     };
   }
 }
 
-async function countEnabledGatedModuleRows(): Promise<number> {
-  if (!process.env.DATABASE_URL) {
+async function countEnabledGatedModuleRows(client?: Bun.SQL): Promise<number> {
+  return sumOverTenants(
+    client,
+    // One query per key, not `= ANY(${array})`: a Bun.SQL array parameter
+    // arrives as comma-joined text, not as an array.
+    async (tx, tenantId) => {
+      let total = 0;
+
+      for (const moduleKey of PAYROLL_ADDENDUM_GATED_MODULE_KEYS) {
+        const rows = (await tx`
+          SELECT count(*)::int AS n
+          FROM awcms_tenant_modules
+          WHERE tenant_id = ${tenantId} AND enabled AND module_key = ${moduleKey}
+        `) as { n: number }[];
+
+        total += rows[0]!.n;
+      }
+
+      return total;
+    }
+  );
+}
+
+/**
+ * Sums a count over every tenant. The counted tables are FORCE RLS, so each
+ * tenant is read in its own context: one query without it would read as zero.
+ * Throws when a tenant cannot be read, so the caller reports "not checked".
+ */
+async function sumOverTenants(
+  client: Bun.SQL | undefined,
+  countTenant: (tx: Bun.TransactionSQL, tenantId: string) => Promise<number>
+): Promise<number> {
+  if (!client && !process.env.DATABASE_URL) {
     throw new Error("DATABASE_URL is not set.");
   }
 
-  // One query per key, not `= ANY(${array})`: a Bun.SQL array parameter arrives
-  // as comma-joined text, not as an array.
-  const sql = getDatabaseClient();
+  const sql = client ?? getDatabaseClient();
+  const tenants = (await sql`
+    SELECT id FROM awcms_tenants ORDER BY id
+  `) as { id: string }[];
   let total = 0;
 
-  for (const moduleKey of PAYROLL_ADDENDUM_GATED_MODULE_KEYS) {
-    const rows = (await sql`
-      SELECT count(*)::int AS n
-      FROM awcms_tenant_modules
-      WHERE enabled AND module_key = ${moduleKey}
-    `) as { n: number }[];
+  for (const tenant of tenants) {
+    const count = await withTenantOrThrow(
+      sql,
+      tenant.id,
+      (tx) => countTenant(tx, tenant.id),
+      { workClass: "maintenance" }
+    );
 
-    total += rows[0]?.n ?? 0;
+    // An open circuit breaker answers with a `Response`, not with a number.
+    if (typeof count !== "number") {
+      throw new Error("a tenant could not be read");
+    }
+
+    total += count;
   }
 
   return total;
+}
+
+// ---------------------------------------------------------------------------
+// Location evidence switched on while it is blocked (Issue #2401)
+// ---------------------------------------------------------------------------
+
+/**
+ * A tenant that turned the switch on before the block keeps it stored; it has no
+ * effect. The operator is told how many, never which tenant or person. A count
+ * that cannot be read is "not checked": a warning, never zero.
+ */
+export async function checkGeolocationSwitchedOn(
+  options: { countTenants?: () => Promise<number>; client?: Bun.SQL } = {}
+): Promise<SecurityCheckResult> {
+  const name = "Location evidence is not switched on while it is blocked";
+  const severity: CheckSeverity = "warning";
+
+  if (isGeolocationErasureLinked()) {
+    return {
+      name,
+      severity,
+      status: "pass",
+      evidence: "Location evidence is not blocked."
+    };
+  }
+
+  try {
+    const tenants = await (options.countTenants
+      ? options.countTenants()
+      : countGeolocationSwitchedOn(options.client));
+
+    return tenants === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: "No tenant has the location evidence switch on."
+        }
+      : {
+          name,
+          severity,
+          status: "fail",
+          evidence: `${tenants} tenant(s) have the location evidence switch stored as on. It has no effect (no verdict is recorded) until a granted erasure request reaches the evidence (#2402). Switch it off with PUT /api/v1/hr-workforce/geolocation/settings {"enabled": false}.`
+        };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Not checked: the location evidence switch could not be read (${errorMessage(error)}).`
+    };
+  }
+}
+
+async function countGeolocationSwitchedOn(client?: Bun.SQL): Promise<number> {
+  return sumOverTenants(client, async (tx, tenantId) => {
+    const rows = (await tx`
+      SELECT count(*)::int AS n FROM awcms_hr_geolocation_settings
+      WHERE tenant_id = ${tenantId} AND enabled
+    `) as { n: number }[];
+
+    return rows[0]!.n;
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -18944,6 +19047,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkPlatformTenantIdentifiable(),
     checkEnvConfigValid(),
     await checkPayrollAddendumOnRecord(),
+    await checkGeolocationSwitchedOn(),
     checkSyncHmacSecretNotDefault(),
     checkSyncLegacySignaturesRefused(),
     checkMfaEncryptionKeyConfigured(),
