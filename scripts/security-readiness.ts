@@ -70,7 +70,7 @@ import {
   CHANNEL_SECRET_ACCESS_POLICIES,
   CHANNEL_SECRET_GUARD_TRIGGERS,
   CHANNEL_SECRET_REKEY_COLUMN_GRANTS,
-  CHANNEL_SECRET_REKEY_ROLE,
+  CHANNEL_REKEY_ROLE,
   CHANNEL_WEBHOOK_SECRET_FUNCTION,
   CHANNEL_WEBHOOK_SECRET_READER_COLUMN_GRANTS,
   CHANNEL_WEBHOOK_SECRET_READER_ROLE,
@@ -17462,7 +17462,7 @@ export async function checkChannelSecretCiphertextAccess(): Promise<SecurityChec
           name,
           severity,
           status: "pass",
-          evidence: `${CHANNEL_WEBHOOK_SECRET_FUNCTION.signature} matches its pin and is executable by the web role alone; ${CHANNEL_WEBHOOK_SECRET_READER_ROLE} and ${CHANNEL_SECRET_REKEY_ROLE} hold exactly their reviewed columns and policies; both guards on an UPDATE of a stored credential match their pins${probe.ran ? ", and the rolled-back probe behaved as sql/1085 and sql/1086 require" : " (the behavioural probe needs a superuser connection and was skipped)"}.`
+          evidence: `${CHANNEL_WEBHOOK_SECRET_FUNCTION.signature} matches its pin and is executable by the web role alone; ${CHANNEL_WEBHOOK_SECRET_READER_ROLE} and ${CHANNEL_REKEY_ROLE} hold exactly their reviewed columns and policies; both guards on an UPDATE of a stored credential match their pins${probe.ran ? ", and the rolled-back probe behaved as sql/1085 and sql/1086 require" : " (the behavioural probe needs a superuser connection and was skipped)"}.`
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {

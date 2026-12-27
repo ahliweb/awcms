@@ -22,9 +22,9 @@ import { skipProbe } from "./readiness-probe-skips";
 
 export const CHANNEL_WEBHOOK_SECRET_READER_ROLE =
   "awcms_channel_webhook_secret_reader";
-export const CHANNEL_SECRET_REKEY_ROLE = "awcms_channel_secret_rekey";
+export const CHANNEL_REKEY_ROLE = "awcms_channel_secret_rekey";
 
-const SECRETS_TABLE = "awcms_channel_secrets";
+const STORE_TABLE = "awcms_channel_secrets";
 const APP_ROLE = "awcms_app";
 
 type ColumnGrants = Readonly<
@@ -82,7 +82,7 @@ const COUNTER_ARRAY = `ARRAY[${COUNTERS.map((key) => `'${key}'::text`).join(", "
 /** The RESTRICTIVE policies that name either role; no other policy may. */
 export const CHANNEL_SECRET_ACCESS_POLICIES: readonly PinnedPolicy[] = [
   {
-    table: SECRETS_TABLE,
+    table: STORE_TABLE,
     policy: "awcms_channel_secrets_webhook_secret_reader_purpose",
     role: CHANNEL_WEBHOOK_SECRET_READER_ROLE,
     command: "r",
@@ -91,7 +91,7 @@ export const CHANNEL_SECRET_ACCESS_POLICIES: readonly PinnedPolicy[] = [
   {
     table: "awcms_audit_events",
     policy: "awcms_audit_events_channel_secret_rekey_insert",
-    role: CHANNEL_SECRET_REKEY_ROLE,
+    role: CHANNEL_REKEY_ROLE,
     command: "a",
     expression: "",
     withCheck: `((module_key = 'channel_accounts'::text) AND (action = 'secrets_rekey'::text) AND (resource_type = 'channel_secrets'::text) AND (resource_id IS NULL) AND (severity = 'info'::text) AND (message = 'Channel secret rekey of a tenant run.'::text) AND (actor_tenant_user_id IS NULL) AND (actor_tenant_id IS NULL) AND (delegated_grant_id IS NULL) AND ((correlation_id IS NULL) OR (correlation_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text)) AND (jsonb_typeof(attributes) = 'object'::text) AND ((attributes - ${COUNTER_ARRAY}) = '{}'::jsonb) AND (attributes ?& ${COUNTER_ARRAY})${COUNTERS.map((key) => ` AND (jsonb_typeof((attributes -> '${key}'::text)) = 'number'::text)`).join("")}${COUNTERS.map((key) => ` AND ((attributes ->> '${key}'::text) ~ '^(0|[1-9][0-9]{0,8})$'::text)`).join("")})`
@@ -105,14 +105,14 @@ export const CHANNEL_SECRET_ACCESS_POLICIES: readonly PinnedPolicy[] = [
  */
 export const CHANNEL_SECRET_GUARD_TRIGGERS: readonly PinnedTrigger[] = [
   {
-    table: SECRETS_TABLE,
+    table: STORE_TABLE,
     trigger: "awcms_channel_secrets_immutability_guard",
     fn: "awcms_channel_secrets_immutability_guard",
     events: "update",
     body: "BEGIN IF NEW.tenant_id IS DISTINCT FROM OLD.tenant_id OR NEW.purpose IS DISTINCT FROM OLD.purpose OR NEW.id IS DISTINCT FROM OLD.id THEN RAISE EXCEPTION 'a channel secret tenant, purpose and id are immutable' USING ERRCODE = '23514'; END IF; IF NEW.version < OLD.version THEN RAISE EXCEPTION 'a channel secret version only moves forward' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
   },
   {
-    table: SECRETS_TABLE,
+    table: STORE_TABLE,
     trigger: "awcms_channel_secrets_rekey_guard",
     fn: "awcms_channel_secrets_rekey_guard",
     events: "update",
@@ -137,7 +137,7 @@ const ROLE_RULES: readonly RoleRule[] = [
     mayLogIn: false
   },
   {
-    role: CHANNEL_SECRET_REKEY_ROLE,
+    role: CHANNEL_REKEY_ROLE,
     grants: CHANNEL_SECRET_REKEY_COLUMN_GRANTS,
     ownedFunctions: [],
     mayLogIn: true
@@ -270,7 +270,7 @@ export async function findChannelSecretRoleFindings(
   }
 
   findings.push(
-    ...(await findDedicatedRoleTimeoutFindings(db, CHANNEL_SECRET_REKEY_ROLE))
+    ...(await findDedicatedRoleTimeoutFindings(db, CHANNEL_REKEY_ROLE))
   );
 
   return findings;
@@ -398,7 +398,7 @@ export async function probeChannelSecretAccess(
         );
       }
 
-      await tx.unsafe(`SET LOCAL ROLE ${CHANNEL_SECRET_REKEY_ROLE}`);
+      await tx.unsafe(`SET LOCAL ROLE ${CHANNEL_REKEY_ROLE}`);
 
       const move = (ciphertext: string, keyId: string) =>
         refusal(
@@ -412,12 +412,12 @@ export async function probeChannelSecretAccess(
 
       if ((await move("v2:k1:BB:BB:BB", "k1")) !== "23514") {
         findings.push(
-          `${CHANNEL_SECRET_REKEY_ROLE} can replace a value without moving it to another key (sql/1086)`
+          `${CHANNEL_REKEY_ROLE} can replace a value without moving it to another key (sql/1086)`
         );
       }
       if ((await move("v2:k2:BB:BB:BB", "k2")) !== null) {
         findings.push(
-          `${CHANNEL_SECRET_REKEY_ROLE} cannot move a value to another key (sql/1086)`
+          `${CHANNEL_REKEY_ROLE} cannot move a value to another key (sql/1086)`
         );
       }
 

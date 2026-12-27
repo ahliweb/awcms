@@ -17,7 +17,7 @@ import {
   buildDedicatedRoleClient
 } from "./client";
 
-export const CHANNEL_SECRET_REKEY_ROLE_NAME = "awcms_channel_secret_rekey";
+export const CHANNEL_REKEY_ROLE_NAME = "awcms_channel_secret_rekey";
 
 /**
  * The shared-role connection strings, spelled by construction rather than as
@@ -72,7 +72,7 @@ export async function assertConnectedAsChannelSecretRekeyRole(
 ): Promise<void> {
   await assertConnectedAsDedicatedRole(
     sql,
-    CHANNEL_SECRET_REKEY_ROLE_NAME,
+    CHANNEL_REKEY_ROLE_NAME,
     "channel-accounts:secrets:rekey"
   );
 }
