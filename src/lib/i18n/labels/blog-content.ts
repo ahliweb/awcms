@@ -215,7 +215,7 @@ export function checklistBlockerLabel(
     og_image_trusted: t(
       "The featured image cannot be used when the article is shared"
     ),
-    no_local_image_path: t("A gallery image uses a local file path"),
+    no_local_image_path: t("An image in the content uses a local file path"),
     no_external_image_url: t(
       "An image in the content is linked by address instead of chosen from the media library"
     ),

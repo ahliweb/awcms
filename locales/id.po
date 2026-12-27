@@ -4360,6 +4360,9 @@ msgstr "Pemesanan"
 msgid "HR Commission"
 msgstr "Komisi HR"
 
+msgid "HR Payroll"
+msgstr "Payroll HR"
+
 msgid "Who this site is, as a reader sees it: masthead, footer, editorial address and contact details."
 msgstr "Siapa situs ini di mata pembaca: kepala halaman, footer, alamat redaksi, dan detail kontak."
 
@@ -11833,6 +11836,9 @@ msgstr "Menghapus data pribadi prospek memerlukan aplikasi autentikator pada aku
 msgid "Erasing personal data needs an authenticator app on your account. Set one up in your account first; nothing was erased."
 msgstr "Menghapus data pribadi memerlukan aplikasi autentikator pada akun Anda. Siapkan dulu di akun Anda; tidak ada yang dihapus."
 
+msgid "A legal hold is in force, so nothing was erased. Try again after the hold is released."
+msgstr "Penahanan hukum sedang berlaku, jadi tidak ada yang dihapus. Coba lagi setelah penahanan dilepas."
+
 msgid "This lead is already erased."
 msgstr "Prospek ini sudah dihapus datanya."
 
@@ -14777,14 +14783,14 @@ msgstr "Ukuran berkas gambar utamanya tidak diketahui"
 msgid "The featured image cannot be used when the article is shared"
 msgstr "Gambar utamanya tidak bisa dipakai saat artikel dibagikan"
 
-msgid "A gallery image uses a local file path"
-msgstr "Ada gambar galeri yang memakai lokasi berkas lokal"
-
 msgid "An image in the content is linked by address instead of chosen from the media library"
 msgstr "Ada gambar di isi yang ditautkan lewat alamat, bukan dipilih dari pustaka media"
 
 msgid "An image in the content is not a verified image of the media library"
 msgstr "Ada gambar di isi yang bukan gambar terverifikasi dari pustaka media"
+
+msgid "An image in the content uses a local file path"
+msgstr "Ada gambar di isi yang memakai lokasi berkas lokal"
 
 msgid "There is no image for sharing the article"
 msgstr "Belum ada gambar untuk membagikan artikel"

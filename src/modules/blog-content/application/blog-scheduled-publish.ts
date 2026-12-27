@@ -178,7 +178,8 @@ export async function publishDueScheduledPosts(
       // never judged, with those that were refused before and then edited in
       // front. Then the held ones, the longest unchecked first: what held them,
       // such as an image or a setting, can be corrected without an edit of the
-      // post. A held post that was checked a moment ago is left alone. Each group has its own share, so neither waits for the other.
+      // post. A held post that was checked a moment ago is left alone. Each
+      // group has its own share, so neither waits for the other.
       const due = (await tx`
         WITH fresh AS (
           SELECT id, slug, locale, title, excerpt, content_json, content_text,

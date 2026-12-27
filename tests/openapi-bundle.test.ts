@@ -803,6 +803,9 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         // surface: versioned commission rules (draft, publish, retire). Nothing
         // here is anonymous.
         "HR Commission",
+        // "HR Payroll" (hr_payroll, Issue #957) — genuinely new surface: the
+        // payroll foundation, switched off by default. Nothing is anonymous.
+        "HR Payroll",
         "HR Workforce",
         "Indonesia Regions",
         // "Inventory" (inventory, ADR-0126, Issue #887) — genuinely new surface:
