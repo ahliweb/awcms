@@ -44,6 +44,7 @@ import {
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { defaultSecretStore } from "../../src/modules/channel-accounts/application/secret-store";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
+import { TELEGRAM_ENGAGEMENT_LIFECYCLE_KEYS } from "../../src/modules/telegram-engagement/application/contact-legal-hold";
 import { telegramEngagementModule } from "../../src/modules/telegram-engagement/module";
 import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize";
 import { POST as authLogin } from "../../src/pages/api/v1/auth/login";
@@ -487,6 +488,121 @@ suite("telegram_engagement HTTP surface (Issue #1156)", () => {
     const noAccount = await call(listContacts, { path: `${BASE}/contacts` });
 
     expect(noAccount.status).toBe(400);
+  });
+
+  /** A started contact with consent and one queued reply. */
+  async function seedContact(): Promise<string> {
+    const [contact] = (await admin()`
+      INSERT INTO awcms_telegram_engagement_contacts
+        (tenant_id, account_id, contact_hash, chat_ciphertext, masked_label)
+      VALUES (${env.tenantId}, ${env.accountId}, ${`t1:${"d".repeat(64)}`},
+              'v2:t1:aaaa:bbbb:cccc', 'B***')
+      RETURNING id
+    `) as { id: string }[];
+    await admin()`
+      WITH consent AS (
+        INSERT INTO awcms_telegram_engagement_consents
+          (tenant_id, contact_id, purpose, action, method, update_id,
+           occurred_at)
+        VALUES (${env.tenantId}, ${contact!.id}, 'support', 'opt_in', 'start_command',
+                1, now())
+        RETURNING id
+      )
+      INSERT INTO awcms_telegram_engagement_messages
+        (tenant_id, account_id, contact_id, purpose, kind, consent_evidence_id,
+         text_ciphertext, status, next_attempt_at, expires_at)
+      SELECT ${env.tenantId}::uuid, ${env.accountId}::uuid,
+             ${contact!.id}::uuid, 'support', 'text', id,
+             'v2:t1:aaaa:bbbb:cccc', 'queued', now(),
+             now() + interval '1 hour'
+      FROM consent
+    `;
+
+    return contact!.id;
+  }
+
+  const contactState = async (id: string) => {
+    const [row] = (await admin()`
+      SELECT c.state, c.chat_ciphertext IS NOT NULL AS has_chat,
+        (SELECT action FROM awcms_telegram_engagement_consents
+          WHERE contact_id = c.id ORDER BY recorded_at DESC LIMIT 1) AS consent,
+        (SELECT status FROM awcms_telegram_engagement_messages
+          WHERE contact_id = c.id) AS message
+      FROM awcms_telegram_engagement_contacts c WHERE c.id = ${id}
+    `) as Record<string, unknown>[];
+
+    return { ...row! };
+  };
+
+  const erase = (id: string, idempotencyKey: string) =>
+    call(eraseContact, {
+      method: "POST",
+      path: `${BASE}/contacts/${id}/erase`,
+      params: { id },
+      body: {},
+      idempotencyKey
+    });
+
+  test.each([
+    ["a tenant-wide hold", null],
+    ["a hold on the contacts", "telegram_engagement.contacts"],
+    ["a hold on the messages", "telegram_engagement.messages"]
+  ])(
+    "%s refuses the erasure, not the withdrawal, until it is released",
+    async (_name, key) => {
+      if (!handlerReady) return;
+
+      const id = await seedContact();
+      await admin()`
+        INSERT INTO awcms_data_lifecycle_legal_holds
+          (tenant_id, descriptor_key, scope_description, reason,
+           authority_reference, requested_by)
+        SELECT ${env.tenantId}::uuid, ${key}, 'scope', 'reason long enough',
+               'ref-1', id
+        FROM awcms_tenant_users WHERE tenant_id = ${env.tenantId} LIMIT 1
+      `;
+      const idempotencyKey = `idem-${crypto.randomUUID()}`;
+
+      const refused = await erase(id, idempotencyKey);
+
+      expect(refused.status, JSON.stringify(refused.body)).toBe(409);
+      expect(refused.body.error!.code).toBe("LEGAL_HOLD_ACTIVE");
+      expect(await contactState(id)).toEqual({
+        state: "started",
+        has_chat: true,
+        consent: "opt_out",
+        message: "cancelled"
+      });
+      const audit = [
+        ...((await admin()`
+          SELECT severity FROM awcms_audit_events
+          WHERE tenant_id = ${env.tenantId} AND resource_id = ${id}
+            AND action = 'telegram_engagement.contact.erase_refused_legal_hold'
+        `) as unknown[])
+      ];
+      expect(audit).toEqual([{ severity: "warning" }]);
+
+      await admin()`
+        UPDATE awcms_data_lifecycle_legal_holds
+        SET status = 'released', released_at = now(),
+            released_by = requested_by, release_reason = 'done'
+        WHERE tenant_id = ${env.tenantId} AND status = 'active'
+      `;
+      // The refusal was not stored: the same key works after the release.
+      expect((await erase(id, idempotencyKey)).status).toBe(200);
+      expect(await contactState(id)).toMatchObject({
+        state: "ended",
+        has_chat: false
+      });
+    }
+  );
+
+  test("every lifecycle descriptor of the module stops the erasure", () => {
+    expect([...TELEGRAM_ENGAGEMENT_LIFECYCLE_KEYS].sort() as string[]).toEqual(
+      (telegramEngagementModule.dataLifecycle ?? [])
+        .map((descriptor) => descriptor.key)
+        .sort()
+    );
   });
 
   test("off means 404 on every route", async () => {

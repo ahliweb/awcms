@@ -39081,7 +39081,7 @@ paths:
       tags:
         - Telegram Engagement
       summary: End a contact (data-subject request or controller decision)
-      description: "Requires `telegram_engagement.contacts.delete`, a signed-in person and a conditional step-up. Audited at warning. Withdraws every purpose and cancels queued messages; the encrypted chat id, the masked label and the keyed hash are erased in ONE statement, so the row can no longer be found from the person's Telegram id and a returning person starts an unrelated contact. Consent evidence is kept for its proof window. Terminal; ending an ended contact answers `alreadyEnded: true`. The body must be empty or `{}`."
+      description: "Requires `telegram_engagement.contacts.delete`, a signed-in person and a conditional step-up. Audited at warning. Withdraws every purpose and cancels queued messages; the encrypted chat id, the masked label and the keyed hash are erased in ONE statement, so the row can no longer be found from the person's Telegram id and a returning person starts an unrelated contact. Consent evidence is kept for its proof window. Terminal; ending an ended contact answers `alreadyEnded: true`. The body must be empty or `{}`. A legal hold stops the erasure only: the request answers 409 `LEGAL_HOLD_ACTIVE` and the refusal is audited, while every purpose is still withdrawn and queued messages are still cancelled. The hold keeps the contact and the rows, not the text of an unsent message: a cancelled message holds none."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -39107,7 +39107,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: "`IDEMPOTENCY_CONFLICT`."
+          description: "`IDEMPOTENCY_CONFLICT`, or `LEGAL_HOLD_ACTIVE` (an active legal hold applies: nothing is erased; purposes are withdrawn and queued messages cancelled)."
           content:
             application/json:
               schema:
