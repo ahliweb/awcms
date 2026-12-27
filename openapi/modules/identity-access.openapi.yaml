@@ -756,26 +756,27 @@ paths:
                 password:
                   type: string
                 turnstileToken:
-                  type: string
+                  type: [string, "null"]
                   description: >-
-                    Cloudflare Turnstile response token (Issue #186). Required
-                    only on a full-online deployment where Turnstile is enabled;
-                    absent and ignored on every LAN/offline deployment. Verified
-                    server-side before password verification.
+                    Cloudflare Turnstile response token (Issue #186). Required only on a
+                    full-online deployment where Turnstile is enabled. Verified server-side
+                    before password verification. Leave it out, or send null or a text; a
+                    value of any other type is refused with 400, also when Turnstile is off.
                 challengeId:
-                  type: string
+                  type: [string, "null"]
                   maxLength: 4096
                   description: >-
                     Public-form challenge field (Issue #1353). Sent only when a challenge
-                    provider is switched on (off by default); absent and ignored otherwise.
-                    Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider
-                    reads is that provider's own contract.
+                    provider is switched on (off by default). Null counts as not sent. A
+                    value of any other type is refused with 400 `VALIDATION_ERROR`, also
+                    when no provider is on. Which of `challengeId`, `challengeAnswer` and
+                    `challengeToken` a provider reads is that provider's own contract.
                 challengeAnswer:
-                  type: string
+                  type: [string, "null"]
                   maxLength: 4096
                   description: "Public-form challenge field (Issue #1353); see `challengeId`."
                 challengeToken:
-                  type: string
+                  type: [string, "null"]
                   maxLength: 4096
                   description: >-
                     Public-form challenge field (Issue #1353); see `challengeId`. Cloudflare
@@ -1624,26 +1625,27 @@ paths:
                 loginIdentifier:
                   type: string
                 turnstileToken:
-                  type: string
+                  type: [string, "null"]
                   description: >-
-                    Cloudflare Turnstile response token (Issue #186), solved for
-                    the `password_reset` action. Required only on a full-online
-                    deployment where Turnstile is enabled; absent and ignored on
-                    every LAN/offline deployment.
+                    Cloudflare Turnstile response token (Issue #186), solved for the
+                    `password_reset` action. Required only on a full-online deployment where
+                    Turnstile is enabled. Leave it out, or send null or a text; a value of
+                    any other type is refused with 400, also when Turnstile is off.
                 challengeId:
-                  type: string
+                  type: [string, "null"]
                   maxLength: 4096
                   description: >-
                     Public-form challenge field (Issue #1353). Sent only when a challenge
-                    provider is switched on (off by default); absent and ignored otherwise.
-                    Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider
-                    reads is that provider's own contract.
+                    provider is switched on (off by default). Null counts as not sent. A
+                    value of any other type is refused with 400 `VALIDATION_ERROR`, also
+                    when no provider is on. Which of `challengeId`, `challengeAnswer` and
+                    `challengeToken` a provider reads is that provider's own contract.
                 challengeAnswer:
-                  type: string
+                  type: [string, "null"]
                   maxLength: 4096
                   description: "Public-form challenge field (Issue #1353); see `challengeId`."
                 challengeToken:
-                  type: string
+                  type: [string, "null"]
                   maxLength: 4096
                   description: >-
                     Public-form challenge field (Issue #1353); see `challengeId`. Cloudflare
@@ -1730,25 +1732,27 @@ paths:
                     `400 VALIDATION_ERROR` with a `details` entry for `newPassword`, never echoes the
                     value, and does NOT spend the token.
                 turnstileToken:
-                  type: string
+                  type: [string, "null"]
                   description: >-
-                    Cloudflare Turnstile response token (Issue #186), solved for
-                    the `password_reset` action. Required only on a full-online
-                    deployment where Turnstile is enabled.
+                    Cloudflare Turnstile response token (Issue #186), solved for the
+                    `password_reset` action. Required only on a full-online deployment where
+                    Turnstile is enabled. Leave it out, or send null or a text; a value of
+                    any other type is refused with 400, also when Turnstile is off.
                 challengeId:
-                  type: string
+                  type: [string, "null"]
                   maxLength: 4096
                   description: >-
                     Public-form challenge field (Issue #1353). Sent only when a challenge
-                    provider is switched on (off by default); absent and ignored otherwise.
-                    Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider
-                    reads is that provider's own contract.
+                    provider is switched on (off by default). Null counts as not sent. A
+                    value of any other type is refused with 400 `VALIDATION_ERROR`, also
+                    when no provider is on. Which of `challengeId`, `challengeAnswer` and
+                    `challengeToken` a provider reads is that provider's own contract.
                 challengeAnswer:
-                  type: string
+                  type: [string, "null"]
                   maxLength: 4096
                   description: "Public-form challenge field (Issue #1353); see `challengeId`."
                 challengeToken:
-                  type: string
+                  type: [string, "null"]
                   maxLength: 4096
                   description: >-
                     Public-form challenge field (Issue #1353); see `challengeId`. Cloudflare
@@ -1973,25 +1977,27 @@ paths:
                     `@` only stands between other characters, and the domain
                     contains a dot.
                 turnstileToken:
-                  type: string
+                  type: [string, "null"]
                   description: >-
-                    Cloudflare Turnstile response token (Issue #186), solved for
-                    the `register` action. Required only on a full-online
-                    deployment where Turnstile is enabled.
+                    Cloudflare Turnstile response token (Issue #186), solved for the
+                    `register` action. Required only on a full-online deployment where
+                    Turnstile is enabled. Leave it out, or send null or a text; a value of
+                    any other type is refused with 400, also when Turnstile is off.
                 challengeId:
-                  type: string
+                  type: [string, "null"]
                   maxLength: 4096
                   description: >-
                     Public-form challenge field (Issue #1353). Sent only when a challenge
-                    provider is switched on (off by default); absent and ignored otherwise.
-                    Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider
-                    reads is that provider's own contract.
+                    provider is switched on (off by default). Null counts as not sent. A
+                    value of any other type is refused with 400 `VALIDATION_ERROR`, also
+                    when no provider is on. Which of `challengeId`, `challengeAnswer` and
+                    `challengeToken` a provider reads is that provider's own contract.
                 challengeAnswer:
-                  type: string
+                  type: [string, "null"]
                   maxLength: 4096
                   description: "Public-form challenge field (Issue #1353); see `challengeId`."
                 challengeToken:
-                  type: string
+                  type: [string, "null"]
                   maxLength: 4096
                   description: >-
                     Public-form challenge field (Issue #1353); see `challengeId`. Cloudflare
@@ -5775,21 +5781,27 @@ paths:
                     removed, a letter or digit must remain, and a value containing `@` (or a lookalike) is a
                     `400 VALIDATION_ERROR` that never echoes the value.
                 turnstileToken:
-                  type: string
+                  type: [string, "null"]
+                  description: >-
+                    Cloudflare Turnstile response token (Issue #186). Required only on a
+                    full-online deployment where Turnstile is enabled. Leave it out, or send
+                    null or a text; a value of any other type is refused with 400, also when
+                    Turnstile is off.
                 challengeId:
-                  type: string
+                  type: [string, "null"]
                   maxLength: 4096
                   description: >-
                     Public-form challenge field (Issue #1353). Sent only when a challenge
-                    provider is switched on (off by default); absent and ignored otherwise.
-                    Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider
-                    reads is that provider's own contract.
+                    provider is switched on (off by default). Null counts as not sent. A
+                    value of any other type is refused with 400 `VALIDATION_ERROR`, also
+                    when no provider is on. Which of `challengeId`, `challengeAnswer` and
+                    `challengeToken` a provider reads is that provider's own contract.
                 challengeAnswer:
-                  type: string
+                  type: [string, "null"]
                   maxLength: 4096
                   description: "Public-form challenge field (Issue #1353); see `challengeId`."
                 challengeToken:
-                  type: string
+                  type: [string, "null"]
                   maxLength: 4096
                   description: >-
                     Public-form challenge field (Issue #1353); see `challengeId`. Cloudflare

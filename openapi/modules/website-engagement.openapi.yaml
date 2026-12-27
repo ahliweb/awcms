@@ -879,7 +879,7 @@ components:
             utmTerm: { type: string, maxLength: 100 }
             utmContent: { type: string, maxLength: 100 }
         challengeToken:
-          type: string
+          type: [string, "null"]
           maxLength: 2048
           description: The Turnstile response, where the deployment runs the challenge. Never logged.
         honeypot:

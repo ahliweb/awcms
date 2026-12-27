@@ -874,29 +874,31 @@ components:
         - type: object
           properties:
             challengeId:
-              type: string
+              type: [string, "null"]
               maxLength: 4096
               description: >-
-                Sent only when a challenge provider is switched on (off by
-                default); absent and ignored otherwise. Which of `challengeId`,
+                Sent only when a challenge provider is switched on (off by default).
+                Null counts as not sent. A value of any other type is refused with 400
+                `VALIDATION_ERROR`, also when no provider is on. Which of `challengeId`,
                 `challengeAnswer` and `challengeToken` a provider reads is that
                 provider's own contract.
             challengeAnswer:
-              type: string
+              type: [string, "null"]
               maxLength: 4096
               description: "See `challengeId`."
             challengeToken:
-              type: string
+              type: [string, "null"]
               maxLength: 4096
               description: >-
                 See `challengeId`. Cloudflare Turnstile reads this field, and
                 still accepts the older `turnstileToken`.
             turnstileToken:
-              type: string
+              type: [string, "null"]
               maxLength: 4096
               description: >-
                 Legacy spelling of `challengeToken` for the Cloudflare Turnstile
-                provider (Issue #186).
+                provider (Issue #186). Leave it out, or send null or a text; a value of
+                any other type is refused with 400, also when Turnstile is off.
     SubmitCommentRequest:
       type: object
       required:
