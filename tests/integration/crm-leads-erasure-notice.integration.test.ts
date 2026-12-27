@@ -829,16 +829,18 @@ suite("leads nearing erasure (Issue #2378)", () => {
 
     test("the caller's time zone does not move the limit", async () => {
       await frozen(async (tx, at) => {
-        // 6 months before 31 August is 28 February, and before 1 September it is
-        // 1 March: a zone that is already in September reaches one day more.
-        await at("2027-08-27 23:30:00+00");
+        // 96 hours ahead it is 31 August 05:00 UTC, and 6 months before that is
+        // 28 February 05:00 UTC: the lead has seven hours too many. Where it is
+        // still 30 August, 6 months before is 28 February 17:00 LOCAL time, which
+        // is 1 March 05:00 UTC, and the lead would be due.
+        await at("2027-08-27 05:00:00+00");
         await lead(
-          { category: "lost", entered: "timestamptz '2027-02-28 23:45:00+00'" },
+          { category: "lost", entered: "timestamptz '2027-02-28 12:00:00+00'" },
           tx
         );
         await tx`SET LOCAL ROLE awcms_worker`;
 
-        for (const zone of ["UTC", "<+14>-14", "<-12>+12", "<+100>-100"]) {
+        for (const zone of ["UTC", "<-12>+12", "<-100>+100", "<+14>-14"]) {
           await tx.unsafe(`SET LOCAL TimeZone TO '${zone}'`);
           expect({ zone, rows: await call(tx, T1) }).toEqual({
             zone,
