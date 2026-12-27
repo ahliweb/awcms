@@ -216,9 +216,71 @@ export function openStagedBody(
   };
 }
 
+/**
+ * A JSON body holds the character U+0000. PostgreSQL has no text with it, so a
+ * route that stores or compares the value would end in a database error.
+ *
+ * Thrown, not returned: a route has nothing to decide here, and the answer is
+ * the same everywhere. `defineTenantRoute` gives it as the refusal of `prepare`
+ * (after the permission), and the middleware for every other route.
+ */
+export class UnstorableTextError extends Error {
+  constructor() {
+    super("The request holds a character that cannot be stored.");
+    this.name = "UnstorableTextError";
+  }
+
+  /** A new answer each time: the body of a `Response` can be read only once. */
+  get response(): Response {
+    return fail(400, "VALIDATION_ERROR", this.message);
+  }
+}
+
+/** Runs `run` and answers an `UnstorableTextError` that it lets through. */
+export async function answerUnstorableText<T>(
+  run: () => T | Promise<T>
+): Promise<T | Response> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof UnstorableTextError) return error.response;
+    throw error;
+  }
+}
+
+/**
+ * Throws when a text or a key of `value`, parsed from the JSON `text`, holds
+ * U+0000. For a route that parses its body itself; `readJsonBody` calls it.
+ *
+ * The raw text comes first because it is cheap and settles nearly every body:
+ * JSON can write the character only as this escape. The escape alone proves
+ * nothing, since `"\\u0000"` is a backslash and five characters. A list of what
+ * is left to look at, not recursion: the sender chooses how deep the body goes.
+ */
+export function refuseUnstorableText(text: string, value: unknown): void {
+  if (!text.includes("\\u0000")) return;
+
+  const left = [value];
+
+  while (left.length > 0) {
+    const next = left.pop();
+
+    if (typeof next === "string") {
+      if (next.includes("\u0000")) throw new UnstorableTextError();
+    } else if (typeof next === "object" && next !== null) {
+      for (const [key, entry] of Object.entries(next)) left.push(key, entry);
+    }
+  }
+}
+
+/**
+ * `allowUnstorableText` is for a webhook: the provider sends a refused message
+ * again and again, and nobody there can take the character out.
+ */
 export async function readJsonBody<T = unknown>(
   request: Request,
-  tier: BodySizeTier = "default"
+  tier: BodySizeTier = "default",
+  options: { allowUnstorableText?: boolean } = {}
 ): Promise<JsonBodyReadResult<T>> {
   const limitBytes = resolveLimitBytes(tier);
   const textResult = await readCappedText(request, limitBytes);
@@ -231,15 +293,19 @@ export async function readJsonBody<T = unknown>(
     return { tooLarge: false, malformed: false, value: null };
   }
 
+  let value: T;
+
   try {
-    return {
-      tooLarge: false,
-      malformed: false,
-      value: JSON.parse(textResult.text) as T
-    };
+    value = JSON.parse(textResult.text) as T;
   } catch {
     return { tooLarge: false, malformed: true, value: null };
   }
+
+  if (!options.allowUnstorableText) {
+    refuseUnstorableText(textResult.text, value);
+  }
+
+  return { tooLarge: false, malformed: false, value };
 }
 
 /**

@@ -832,19 +832,6 @@ export function validateAbacSimulationInput(
     }
   }
 
-  // PostgreSQL has no text with U+0000: it answers the audit entry with an error.
-  for (const [field, text] of Object.entries({
-    "request.moduleKey": moduleKey,
-    "request.activityCode": activityCode,
-    "request.action": action,
-    "request.resourceType": resourceType ?? "",
-    "subject.roles": roles.join()
-  })) {
-    if (text.includes("\u0000")) {
-      errors.push(`${field} must not contain U+0000.`);
-    }
-  }
-
   if (errors.length > 0) {
     return { valid: false, errors };
   }
