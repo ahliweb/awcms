@@ -143,13 +143,14 @@ suite("delivery queue health probes against PostgreSQL (Issue #1412)", () => {
     });
   });
 
-  test("every probe parses and the worker role may run it (push, telegram, whatsapp, object_sync)", async () => {
+  test("every probe parses and the worker role may run it (push, telegram, whatsapp, whatsapp_media, object_sync)", async () => {
     if (!workerRoleActivated) return;
 
     for (const queue of [
       "push",
       "telegram",
       "whatsapp",
+      "whatsapp_media",
       "object_sync"
     ] as const) {
       const recorder = createQueueHealthRecorder(queue);

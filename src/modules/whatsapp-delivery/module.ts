@@ -267,6 +267,20 @@ export const whatsappDeliveryModule = defineModule({
       safeInOfflineLan: true
     },
     {
+      command: "bun run whatsapp:media:fetch",
+      schedule: {
+        mode: "cron",
+        expression: "*/2 * * * *",
+        backlog: "bounded"
+      },
+      purpose:
+        "Fetch from Meta the files people sent that a module of the app asked for (requestInboundMedia, Issue #2359), check each one, and hand it to that module. One file at a time, for every active tenant. Keeps no file.",
+      recommendedSchedule: "Every 2 minutes via cron/systemd timer.",
+      environmentNotes:
+        'No-op unless WHATSAPP_ENABLED and WHATSAPP_MEDIA_FETCH_ENABLED are both "true". Needs CHANNEL_SECRETS_ENCRYPTION_KEYS, as whatsapp:dispatch does, and outbound access to lookaside.fbsbx.com besides graph.facebook.com.',
+      safeInOfflineLan: true
+    },
+    {
       command: "bun run whatsapp:queue:purge",
       schedule: {
         mode: "cron",
@@ -703,7 +717,7 @@ export const whatsappDeliveryModule = defineModule({
         purgeFunctionRef:
           "src/modules/whatsapp-delivery/application/whatsapp-queue-purge.ts#purgeWhatsappQueue",
         description:
-          "Deletes requests older than eight days, in bounded batches. Skips the step when a legal hold covers whatsapp_delivery.media_requests."
+          "Deletes requests older than eight days, in bounded batches. Skips the step when a legal hold covers whatsapp_delivery.media_requests. The hold also refuses the erasure of a recipient. It does not stop the job that ends a request, which empties the id and hash of the file, as with the message queue."
       }
     },
     retainedDecision({
