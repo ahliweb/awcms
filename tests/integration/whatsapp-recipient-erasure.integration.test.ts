@@ -456,7 +456,8 @@ suite("whatsapp_delivery: erase one recipient, keep the ban (#2341)", () => {
           attempts: 2,
           consents: 0,
           suppressions: 0,
-          serviceWindows: 0
+          serviceWindows: 0,
+          mediaRequests: 0
         });
 
         expect(

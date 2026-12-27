@@ -127,6 +127,25 @@ export function sha256Hex(data: Uint8Array): string {
   return createHash("sha256").update(data).digest("hex");
 }
 
+/**
+ * The report of one scan. The scanner writes one on every run that scanned, and
+ * exit 1 means findings, so a missing report, or an empty one after exit 1, is a
+ * failed scan and not a clean one.
+ */
+export function readReport(exitCode: number, text: string | null): unknown {
+  if (text === null) {
+    throw new Error(`Betterleaks exited ${exitCode} with no report`);
+  }
+
+  const report: unknown = JSON.parse(text.trim() || "[]");
+
+  if (exitCode === 1 && !(Array.isArray(report) && report.length > 0)) {
+    throw new Error("Betterleaks exited 1 with an empty report");
+  }
+
+  return report;
+}
+
 // ---------------------------------------------------------------- efek samping
 
 export function parseArgs(argv: string[]): {
@@ -201,9 +220,10 @@ async function main(): Promise<number> {
     // 0 = bersih, 1 = ada temuan (kode bawaan); lainnya = galat alat.
     if (rc !== 0 && rc !== 1)
       throw new Error(`Betterleaks keluar dengan kode ${rc}`);
-    const isi = existsSync(laporan)
-      ? JSON.parse(readFileSync(laporan, "utf8") || "[]")
-      : [];
+    const isi = readReport(
+      rc,
+      existsSync(laporan) ? readFileSync(laporan, "utf8") : null
+    );
     const r = ringkaskan(isi);
     const md = formatRingkasan(r, args.rentang);
     console.log(md);
