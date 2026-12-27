@@ -225,25 +225,24 @@ function readString(source: unknown, name: string): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
-/** What is wrong with the challenge fields, or null. The older field of every declared provider is one of them, also when that provider is off. */
+/**
+ * What is wrong with the challenge fields, or null. The older field of every
+ * declared provider is one of them, also when that provider is off. A field that
+ * is `null` counts as not sent: a client without a widget may send it.
+ */
 function challengeFieldProblem(body: unknown): string | null {
-  const problem = textFieldProblem(body, [
-    "challengeId",
-    "challengeAnswer",
-    "challengeToken"
-  ]);
-
-  if (problem) return problem;
-
-  for (const { legacyTokenField } of declaredProviders()) {
-    const legacyProblem = legacyTokenField
-      ? textFieldProblem(body, [legacyTokenField])
-      : null;
-
-    if (legacyProblem) return legacyProblem;
-  }
-
-  return null;
+  return textFieldProblem(
+    body,
+    [],
+    [
+      "challengeId",
+      "challengeAnswer",
+      "challengeToken",
+      ...declaredProviders().flatMap(
+        ({ legacyTokenField }) => legacyTokenField ?? []
+      )
+    ]
+  );
 }
 
 function normaliseTenant(raw: string | null | undefined): string | null {

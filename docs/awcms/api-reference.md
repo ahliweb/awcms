@@ -24338,25 +24338,25 @@ There is deliberately no consent field. PRD §30 forbids a pre-ticked consent, a
   - Nullable: yes
   - Description: Language for the title and the body of the confirmation mail. Default is the tenant's default language.
 - **`challengeId`**
-  - Type: string
+  - Type: unknown
   - Required: no
   - Nullable: no
-  - Description: Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default). A value that is not a string is refused with 400 `VALIDATION_ERROR`, also when no provider is on. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract.
+  - Description: Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default). Null counts as not sent. A value of any other type is refused with 400 `VALIDATION_ERROR`, also when no provider is on. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract.
 - **`challengeAnswer`**
-  - Type: string
+  - Type: unknown
   - Required: no
   - Nullable: no
   - Description: Public-form challenge field (Issue #1353); see `challengeId`.
 - **`challengeToken`**
-  - Type: string
+  - Type: unknown
   - Required: no
   - Nullable: no
   - Description: Public-form challenge field (Issue #1353); see `challengeId`. Cloudflare Turnstile reads this field, and still accepts the older `turnstileToken`.
 - **`turnstileToken`**
-  - Type: string
+  - Type: unknown
   - Required: no
   - Nullable: no
-  - Description: Legacy spelling of `challengeToken` for the Cloudflare Turnstile provider (Issue #186). Ignored when no provider is switched on.
+  - Description: Legacy spelling of `challengeToken` for the Cloudflare Turnstile provider (Issue #186). Leave it out, or send null or a text; a value of any other type is refused with 400, also when Turnstile is off.
 
 **Example**
 
@@ -27098,7 +27098,7 @@ Contract v1, a CLOSED field set: an unknown key is a `400`, never stored and nev
 | `interaction`    | object                                 | no       | no       |                                                                                                                                              |
 | `consent`        | object                                 | no       | no       |                                                                                                                                              |
 | `attribution`    | object                                 | no       | no       |                                                                                                                                              |
-| `challengeToken` | string                                 | no       | no       | The Turnstile response, where the deployment runs the challenge. Never logged.                                                               |
+| `challengeToken` | unknown                                | no       | no       | The Turnstile response, where the deployment runs the challenge. Never logged.                                                               |
 | `honeypot`       | string                                 | no       | no       | Honeypot, named so a browser will not autofill it. Leave empty; a non-empty value is answered like a success and stored as nothing.          |
 | `fillMs`         | integer                                | no       | no       | Client-reported time to fill the form. A very short time is treated like the honeypot. A cheap signal, never proof.                          |
 
