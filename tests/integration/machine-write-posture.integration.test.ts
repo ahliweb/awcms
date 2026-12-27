@@ -66,6 +66,10 @@ import { POST as registerPartner } from "../../src/pages/api/v1/partners/index";
 import { POST as provisionTenant } from "../../src/pages/api/v1/tenants/index";
 import { POST as recordWhatsappConsent } from "../../src/pages/api/v1/whatsapp/consents/index";
 import { POST as createWhatsappSuppression } from "../../src/pages/api/v1/whatsapp/suppressions/index";
+import { POST as decideRestriction } from "../../src/pages/api/v1/data-lifecycle/processing-restrictions/[id]/decide";
+import { POST as recordRestrictionInformed } from "../../src/pages/api/v1/data-lifecycle/processing-restrictions/[id]/informed";
+import { POST as liftRestriction } from "../../src/pages/api/v1/data-lifecycle/processing-restrictions/[id]/lift";
+import { POST as recordRestriction } from "../../src/pages/api/v1/data-lifecycle/processing-restrictions/index";
 import { PUT as updateSiteProfile } from "../../src/pages/api/v1/site-profile/index";
 
 import {
@@ -664,6 +668,41 @@ suite("the machine-write posture is decided inside the guard (#2184)", () => {
       pattern: "/api/v1/site-profile",
       body: {},
       guard: ["site_profile", "profile", "update"]
+    },
+    {
+      handler: recordRestriction,
+      method: "POST",
+      pattern: "/api/v1/data-lifecycle/processing-restrictions",
+      body: {
+        profileId: SAMPLE_ID,
+        receivedAt: "2026-12-01T00:00:00Z",
+        note: "Asked by letter."
+      },
+      guard: ["data_lifecycle", "processing_restriction", "create"]
+    },
+    {
+      handler: decideRestriction,
+      method: "POST",
+      pattern: "/api/v1/data-lifecycle/processing-restrictions/[id]/decide",
+      body: { decision: "apply", reason: "The request is complete." },
+      params: { id: SAMPLE_ID },
+      guard: ["data_lifecycle", "processing_restriction", "approve"]
+    },
+    {
+      handler: recordRestrictionInformed,
+      method: "POST",
+      pattern: "/api/v1/data-lifecycle/processing-restrictions/[id]/informed",
+      body: { informedAt: "2026-12-01T00:00:00Z" },
+      params: { id: SAMPLE_ID },
+      guard: ["data_lifecycle", "processing_restriction", "approve"]
+    },
+    {
+      handler: liftRestriction,
+      method: "POST",
+      pattern: "/api/v1/data-lifecycle/processing-restrictions/[id]/lift",
+      body: { cause: "person_ended", reason: "Ended by letter." },
+      params: { id: SAMPLE_ID },
+      guard: ["data_lifecycle", "processing_restriction", "release"]
     }
   ];
 
@@ -704,7 +743,7 @@ suite("the machine-write posture is decided inside the guard (#2184)", () => {
       SELECT count(*)::int AS n FROM awcms_abac_decision_logs
       WHERE tenant_id = ${tenantId}
         AND machine_credential_id = ${writeCredentialId}
-        AND module_key IN ('identity_access', 'tenant_admin', 'whatsapp_delivery', 'site_profile')
+        AND module_key IN ('identity_access', 'tenant_admin', 'whatsapp_delivery', 'site_profile', 'data_lifecycle')
         AND decision = 'allow'
     `) as { n: number }[];
 

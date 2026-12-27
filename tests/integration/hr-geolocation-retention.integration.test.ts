@@ -43,6 +43,7 @@ import { listModules } from "../../src/modules";
 import { eraseLocationEvidenceForEmployment } from "../../src/modules/hr-workforce/application/hr-location-evidence";
 import {
   runDataLifecycleArchivePurge,
+  runGenericPurgePass,
   summarizeArchivePurgeOutcome
 } from "../../src/modules/data-lifecycle/application/archive-purge-job";
 import {
@@ -61,6 +62,11 @@ import {
 } from "../../src/modules/data-lifecycle/domain/subject-data-plan";
 import { collectSubjectDataDescriptors } from "../../src/modules/data-lifecycle/domain/subject-data-registry";
 import { KNOWN_UNREADABLE_DELEGATED_TABLES } from "../../src/modules/data-lifecycle/domain/known-unreadable-delegated";
+import {
+  decideRestriction,
+  liftRestriction,
+  recordRestriction
+} from "../../src/modules/data-lifecycle/application/processing-restriction-service";
 import type { ArchivePort } from "../../src/modules/data-lifecycle/domain/archive-port";
 
 const TENANT_A = "a9700000-0000-4000-8000-00000000000a";
@@ -468,7 +474,7 @@ suite("location evidence: retention, legal hold, subject data (#970)", () => {
     ]);
   });
 
-  test("the worker reads only id, tenant and cursor of a verdict; the erasure function deletes one employment's verdicts and is audited", async () => {
+  test("the worker reads only id, tenant, employment and cursor of a verdict; the erasure function deletes one employment's verdicts and is audited", async () => {
     if (!workerRoleActivated) return;
 
     await seedVerdict(TENANT_A, aliceEmployment, 5, "e1");
@@ -485,16 +491,9 @@ suite("location evidence: retention, legal hold, subject data (#970)", () => {
         );
       })()
     ).rejects.toThrow(/permission denied/i);
-    await expect(
-      (async () => {
-        await worker.unsafe(
-          "SELECT employment_id FROM awcms_hr_attendance_location_evidence"
-        );
-      })()
-    ).rejects.toThrow(/permission denied/i);
     const readable = await withTenantOrThrow(worker, TENANT_A, async (tx) => {
       const rows = (await tx`
-        SELECT id, tenant_id, evaluated_at
+        SELECT id, tenant_id, employment_id, evaluated_at
         FROM awcms_hr_attendance_location_evidence`) as unknown[];
 
       return rows.length;
@@ -532,5 +531,108 @@ suite("location evidence: retention, legal hold, subject data (#970)", () => {
         await tx`SELECT awcms_hr_erase_location_evidence(${TENANT_A}, ${bobEmployment})`;
       })
     ).rejects.toThrow(/permission denied/i);
+  });
+
+  // Issue #2403, ADR-0203: the deletion by age stops for a restricted person.
+  describe("a person who asked to restrict the processing of their data", () => {
+    const purge = () =>
+      runDataLifecycleArchivePurge(
+        getWorkerRoleSql(),
+        { dryRun: false, correlationId: "geo-restricted" },
+        { archivePort: noArchive, tenants: [{ id: TENANT_A }] as never }
+      );
+    const withActor = <T>(fn: (tx: Bun.TransactionSQL) => Promise<T>) =>
+      withTenantOrThrow(getRuntimeSql(), TENANT_A, (tx) =>
+        fn(tx as Bun.TransactionSQL)
+      );
+    const actor = () => ({ tenantUserId: bob.userId });
+
+    async function requestFor(person: Person): Promise<string> {
+      const result = await withActor((tx) =>
+        recordRestriction(tx, TENANT_A, actor(), {
+          profileId: person.profileId,
+          receivedAt: new Date(),
+          note: "Asked by letter, identity checked."
+        })
+      );
+
+      if (!result.ok) throw new Error(result.refused);
+      return result.restriction.id;
+    }
+
+    test("keeps their verdicts from the request until the end, and only theirs", async () => {
+      if (!workerRoleActivated) return;
+
+      const hers = await seedVerdict(TENANT_A, aliceEmployment, 200, "hers");
+      await seedVerdict(TENANT_A, bobEmployment, 150, "his");
+      const id = await requestFor(alice);
+
+      expect((await purge()).descriptorFailures).toEqual([]);
+      expect(await evidenceOf(TENANT_A)).toEqual([hers.evidenceId]);
+
+      await withActor((tx) =>
+        decideRestriction(tx, TENANT_A, actor(), id, {
+          decision: "apply",
+          reason: "The request is complete.",
+          // Naming other processing changes nothing for the deletion.
+          continues: { location_verdict: "law_forbids" }
+        })
+      );
+      await purge();
+      expect(await evidenceOf(TENANT_A)).toEqual([hers.evidenceId]);
+
+      await withActor((tx) =>
+        liftRestriction(tx, TENANT_A, actor(), id, {
+          cause: "person_ended",
+          reason: "She ended it by letter."
+        })
+      );
+      await purge();
+      expect(await evidenceOf(TENANT_A)).toEqual([]);
+    });
+
+    test("does not fill the batch, so other verdicts still go", async () => {
+      if (!workerRoleActivated) return;
+
+      const descriptor = listModules()
+        .flatMap((module) => module.dataLifecycle ?? [])
+        .find((entry) => entry.key === DESCRIPTOR_KEY)!;
+      const hers = await seedVerdict(TENANT_A, aliceEmployment, 200, "older");
+      await seedVerdict(TENANT_A, bobEmployment, 150, "younger");
+      await requestFor(alice);
+
+      const { count } = await runGenericPurgePass(
+        getWorkerRoleSql(),
+        { ...descriptor, batchLimit: 1 },
+        TENANT_A,
+        new Date(Date.now() - 90 * 24 * 60 * 60 * 1000),
+        "geo-restricted-batch"
+      );
+
+      expect(count).toBe(1);
+      expect(await evidenceOf(TENANT_A)).toEqual([hers.evidenceId]);
+    });
+
+    test("nothing is deleted when the question cannot be answered", async () => {
+      if (!workerRoleActivated) return;
+
+      await seedVerdict(TENANT_A, bobEmployment, 150, "unknown");
+      await getAdminSql()`
+        REVOKE SELECT (tenant_id, profile_id, status)
+          ON awcms_processing_restrictions FROM awcms_worker
+      `;
+
+      try {
+        const result = await purge();
+
+        expect(result.descriptorFailures.join()).toContain(DESCRIPTOR_KEY);
+        expect(await evidenceOf(TENANT_A)).toHaveLength(1);
+      } finally {
+        await getAdminSql()`
+          GRANT SELECT (tenant_id, profile_id, status)
+            ON awcms_processing_restrictions TO awcms_worker
+        `;
+      }
+    });
   });
 });

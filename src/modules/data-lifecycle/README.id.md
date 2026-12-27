@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:41c1547f24dcae0b9fdf17ce70b9a25a1546fceb89ed272d43f4eabd60040699 -->
+<!-- i18n-source-hash: sha256:228456cac7709016f5fc3cc2e71188f58619d913dd3802c173febeca35504a86 -->
 
 # Data Lifecycle
 
@@ -113,7 +113,9 @@ menyatakan baris mana yang boleh dihapus, selalu **di samping** syarat umur:
 
 Syarat ditulis bertipe, bukan SQL: kolom dengan daftar nilai, waktu yang lebih
 awal dari batas (`before: "cutoff"`), kolom kosong, atau baris yang ada atau tidak
-ada di tabel lain milik tenant yang sama (`rowIn`, `noRowIn`).
+ada di tabel lain milik tenant yang sama (`rowIn`, `noRowIn`), atau baris tabel lain yang
+menyebut orang pemilik baris ini (`personVia`): barisnya menunggu selama orang itu punya
+permintaan pembatasan pemrosesan atau pembatasan yang berlaku (Issue #2403).
 
 - **Hitung dari akhirnya.** Bila baris punya akhir (`expires_at`, `decided_at`,
   `updated_at` dari job yang selesai), masa simpan dihitung dari sana. Tidak ada
@@ -306,7 +308,7 @@ Batas "no shared-table write" yang sama (ADR-0013 §6) berlaku selama restore.
 ## Schema (migrasi `055_awcms_data_lifecycle_schema.sql`)
 
 Empat tabel ber-scope tenant (`ENABLE`+`FORCE ROW LEVEL SECURITY`, kebijakan
-`tenant_isolation`) — modul ini memiliki tepat tabel-tabel ini:
+`tenant_isolation`) di migrasi ini:
 
 - **`awcms_data_lifecycle_legal_holds`** — satu-satunya override
   runtime/tenant sungguhan yang dibutuhkan sistem ini.
@@ -345,9 +347,31 @@ Cocok kata-per-kata dengan `DATA_LIFECYCLE_PERMISSIONS` di
 - `GET /api/v1/data-lifecycle/runs` — riwayat jalan.
 - `GET`/`POST /api/v1/data-lifecycle/legal-holds` — daftar/buat.
 - `POST /api/v1/data-lifecycle/legal-holds/{id}/release` — lepaskan.
+- `GET`/`POST /api/v1/data-lifecycle/processing-restrictions`, serta `POST …/{id}/decide`,
+  `…/informed`, dan `…/lift` — permintaan membatasi pemrosesan (di bawah).
 
 Eksekusi archive/purge sungguhan sengaja **tidak** dipaparkan lewat HTTP — ia
 operasi pemeliharaan tanpa penjaga, bukan aksi pengguna.
+
+## Permintaan membatasi pemrosesan (Issue #2403, ADR-0203 usulan)
+
+Satu baris per permintaan di `awcms_processing_restrictions` (`sql/1220`), paling banyak
+satu baris terbuka per orang. Langkah untuk operator ada di
+[`docs/awcms/data-lifecycle.id.md`](../../../docs/awcms/data-lifecycle.id.md#permintaan-membatasi-pemrosesan-issue-2403).
+
+- **Database menjaga langkahnya.** Trigger menolak setiap perubahan yang bukan langkah
+  berikutnya, `awcms_app` tidak punya `DELETE`, dan profil dengan baris terbuka tidak bisa
+  digabungkan ke profil lain. `security:readiness` mem-pin trigger dan grant-nya.
+- **Cara modul bertanya:** `_shared/ports/processing-restriction-port.ts`. Yang bertanya
+  memegang kunci bersama atas orang itu sampai transaksinya selesai; penerapan mengambil
+  kunci eksklusifnya, setelah kunci retensi tenant. Bila menunggu terlalu lama, jawabannya
+  `503 RESTRICTION_BUSY` dan tidak ada yang berubah.
+- **Modul yang mulai bertanya** mengubah barisnya di `domain/processing-coverage.ts` dalam
+  pull request yang sama. Bila tidak, `tests/processing-coverage.test.ts` gagal.
+- **Izin** (`sql/1221`): `data_lifecycle.processing_restriction.read`, `.create`,
+  `.approve`, `.release`. Izinnya ada di katalog dan tidak diberikan ke role mana pun.
+- **Permintaan atas diri sendiri** boleh diterapkan, tetapi hanya boleh ditolak, ditutup,
+  atau dicabut bila tidak ada akun aktif lain di tenant itu yang bisa melakukannya.
 
 ## Usulan anonimisasi akun 90 hari (Issue #1834, ADR-0184 Diterima)
 

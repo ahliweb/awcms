@@ -101,6 +101,9 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // staff_availability is provided by `hr_workforce` (Issue #946, ADR-0132) and
     // consumed, optionally, by `booking` (Issue #949). First assigned number.
     staff_availability: "1.0.0",
+    // processing_restriction is provided by `data_lifecycle` (Issue #2403,
+    // ADR-0203) and consumed by `hr_workforce`. First assigned number.
+    processing_restriction: "1.0.0",
     // commission_accrual is provided by `hr_commission` (Issue #951, ADR-0132) and
     // bound by a downstream sale-attribution adapter. The port shipped with
     // `accrue` alone and was not listed here; Issue #1109 adds `void` (a new

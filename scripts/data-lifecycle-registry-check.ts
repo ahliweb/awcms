@@ -94,6 +94,14 @@ export function findPurgeableRowsProblems(
         }
 
         need(tableName, Object.values(condition.match));
+        if ("personVia" in condition) {
+          need(condition.personVia, [
+            "tenant_id",
+            "profile_id",
+            ...Object.keys(condition.match)
+          ]);
+          continue;
+        }
         need("noRowIn" in condition ? condition.noRowIn : condition.rowIn, [
           "tenant_id",
           ...Object.keys(condition.match),

@@ -17604,6 +17604,453 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "429":
           $ref: "#/components/responses/RateLimited"
+  /api/v1/data-lifecycle/processing-restrictions:
+    get:
+      tags:
+        - Data Lifecycle
+      summary: List requests to restrict processing
+      description: "ADR-0203 (Issue #2403). Gated by data_lifecycle.processing_restriction.read. What is overdue comes first, then what waits, then the newest (limit 200; `truncated` says when there are more). `coverage` names what stops by itself for a restricted person and what has to be stopped by hand. Any other query parameter is refused."
+      operationId: dataLifecycleProcessingRestrictionsList
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - requested
+              - applied
+              - refused
+              - closed
+              - lifted
+        - name: profileId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The requests, with their notes and reasons.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  restrictions:
+                    - id: 5f0c2f4e-3b1a-4c57-9a55-0c1f5f0a2403
+                      profileId: 0b6b8f2a-7a35-4c0e-8f0e-6d1c4b2a2403
+                      status: applied
+                      receivedAt: 2026-12-27T02:30:00.000Z
+                      recordedBy: 9d3e5a10-51f4-4b7a-8a7e-1f2d3c4b2403
+                      createdAt: 2026-12-27T03:00:00.000Z
+                      decidedBy: 9d3e5a10-51f4-4b7a-8a7e-1f2d3c4b2403
+                      decidedAt: 2026-12-27T08:00:00.000Z
+                      continues:
+                        - processing: payroll_run
+                          ground: law_forbids
+                      refusalGround: null
+                      closeCause: null
+                      informedBy: null
+                      informedAt: null
+                      liftedBy: null
+                      liftedAt: null
+                      liftCause: null
+                      decideBy: 2026-12-30T02:30:00.000Z
+                      informBy: 2026-12-30T08:00:00.000Z
+                      overdue: false
+                      late: false
+                      note: Asked by letter; identity checked with the employee card.
+                      decisionReason: The request is complete. Wages have to be paid.
+                      liftReason: null
+                  truncated: false
+                  coverage:
+                    - processing: location_verdict
+                      modules:
+                        - hr_workforce
+                      asks: true
+                      mayContinue: true
+                    - processing: payroll_run
+                      modules:
+                        - hr_payroll
+                      asks: false
+                      mayContinue: true
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  meta:
+                    type: object
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - restrictions
+                      - truncated
+                      - coverage
+                    properties:
+                      restrictions:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/DataLifecycleProcessingRestrictionDetail"
+                      truncated:
+                        type: boolean
+                      coverage:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/DataLifecycleProcessingCoverage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags:
+        - Data Lifecycle
+      summary: Record that a person asked to restrict the processing of their data
+      description: "ADR-0203 (Issue #2403). Gated by data_lifecycle.processing_restriction.create; no machine credential. It restricts nothing yet, but the deletion of the person's attendance location verdicts by age waits from now on. The 72 hours to decide count from `receivedAt`. Requires Idempotency-Key. Audited without the note."
+      operationId: dataLifecycleProcessingRestrictionsRecord
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataLifecycleRecordProcessingRestrictionRequest"
+      responses:
+        "201":
+          description: The request was recorded, or replay of a prior identical request.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  restriction:
+                    id: 5f0c2f4e-3b1a-4c57-9a55-0c1f5f0a2403
+                    profileId: 0b6b8f2a-7a35-4c0e-8f0e-6d1c4b2a2403
+                    status: requested
+                    receivedAt: 2026-12-27T02:30:00.000Z
+                    recordedBy: 9d3e5a10-51f4-4b7a-8a7e-1f2d3c4b2403
+                    createdAt: 2026-12-27T03:00:00.000Z
+                    decidedBy: null
+                    decidedAt: null
+                    continues: []
+                    refusalGround: null
+                    closeCause: null
+                    informedBy: null
+                    informedAt: null
+                    liftedBy: null
+                    liftedAt: null
+                    liftCause: null
+                    decideBy: 2026-12-30T02:30:00.000Z
+                    informBy: null
+                    overdue: false
+                    late: false
+                  coverage:
+                    - processing: location_verdict
+                      modules:
+                        - hr_workforce
+                      asks: true
+                      mayContinue: true
+                    - processing: payroll_run
+                      modules:
+                        - hr_payroll
+                      asks: false
+                      mayContinue: true
+                meta: {}
+              schema:
+                $ref: "#/components/schemas/DataLifecycleProcessingRestrictionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: The profile does not exist in this tenant or was merged (PROFILE_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: The person already has an open request or a restriction (RESTRICTION_ALREADY_OPEN), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/data-lifecycle/processing-restrictions/{id}/decide:
+    post:
+      tags:
+        - Data Lifecycle
+      summary: Apply, refuse or close a request to restrict processing
+      description: "ADR-0203 (Issue #2403). Gated by data_lifecycle.processing_restriction.approve; no machine credential and no support session (SUPPORT_SESSION_FORBIDDEN). `apply` waits for work under way with the person's data. Refusing or closing a request about oneself is refused (OWN_RESTRICTION) while another active account of the tenant holds this permission. Requires Idempotency-Key. Audited without the reason; a refusal as critical."
+      operationId: dataLifecycleProcessingRestrictionsDecide
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataLifecycleDecideProcessingRestrictionRequest"
+      responses:
+        "200":
+          description: The restriction after this step, or replay of a prior identical request.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  restriction:
+                    id: 5f0c2f4e-3b1a-4c57-9a55-0c1f5f0a2403
+                    profileId: 0b6b8f2a-7a35-4c0e-8f0e-6d1c4b2a2403
+                    status: applied
+                    receivedAt: 2026-12-27T02:30:00.000Z
+                    recordedBy: 9d3e5a10-51f4-4b7a-8a7e-1f2d3c4b2403
+                    createdAt: 2026-12-27T03:00:00.000Z
+                    decidedBy: 9d3e5a10-51f4-4b7a-8a7e-1f2d3c4b2403
+                    decidedAt: 2026-12-27T08:00:00.000Z
+                    continues:
+                      - processing: payroll_run
+                        ground: law_forbids
+                    refusalGround: null
+                    closeCause: null
+                    informedBy: null
+                    informedAt: null
+                    liftedBy: null
+                    liftedAt: null
+                    liftCause: null
+                    decideBy: 2026-12-30T02:30:00.000Z
+                    informBy: 2026-12-30T08:00:00.000Z
+                    overdue: false
+                    late: false
+                  coverage:
+                    - processing: location_verdict
+                      modules:
+                        - hr_workforce
+                      asks: true
+                      mayContinue: true
+                    - processing: payroll_run
+                      modules:
+                        - hr_payroll
+                      asks: false
+                      mayContinue: true
+                meta: {}
+              schema:
+                $ref: "#/components/schemas/DataLifecycleProcessingRestrictionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The restriction is not in the state that this step needs (RESTRICTION_STEP_NOT_ALLOWED), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: "`RESTRICTION_BUSY`: work with the data of this tenant is still running and the wait took too long. Nothing was changed; retry after `Retry-After` seconds with the same Idempotency-Key."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/data-lifecycle/processing-restrictions/{id}/informed:
+    post:
+      tags:
+        - Data Lifecycle
+      summary: Record that the person was told about the decision
+      description: "ADR-0203 (Issue #2403). Gated by data_lifecycle.processing_restriction.approve; no machine credential and no support session (SUPPORT_SESSION_FORBIDDEN). Once per request, after the decision. Requires Idempotency-Key. Audited."
+      operationId: dataLifecycleProcessingRestrictionsInformed
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataLifecycleProcessingRestrictionInformedRequest"
+      responses:
+        "200":
+          description: The restriction after this step, or replay of a prior identical request.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  restriction:
+                    id: 5f0c2f4e-3b1a-4c57-9a55-0c1f5f0a2403
+                    profileId: 0b6b8f2a-7a35-4c0e-8f0e-6d1c4b2a2403
+                    status: applied
+                    receivedAt: 2026-12-27T02:30:00.000Z
+                    recordedBy: 9d3e5a10-51f4-4b7a-8a7e-1f2d3c4b2403
+                    createdAt: 2026-12-27T03:00:00.000Z
+                    decidedBy: 9d3e5a10-51f4-4b7a-8a7e-1f2d3c4b2403
+                    decidedAt: 2026-12-27T08:00:00.000Z
+                    continues:
+                      - processing: payroll_run
+                        ground: law_forbids
+                    refusalGround: null
+                    closeCause: null
+                    informedBy: 9d3e5a10-51f4-4b7a-8a7e-1f2d3c4b2403
+                    informedAt: 2026-12-27T09:00:00.000Z
+                    liftedBy: null
+                    liftedAt: null
+                    liftCause: null
+                    decideBy: 2026-12-30T02:30:00.000Z
+                    informBy: 2026-12-30T08:00:00.000Z
+                    overdue: false
+                    late: false
+                  coverage:
+                    - processing: location_verdict
+                      modules:
+                        - hr_workforce
+                      asks: true
+                      mayContinue: true
+                    - processing: payroll_run
+                      modules:
+                        - hr_payroll
+                      asks: false
+                      mayContinue: true
+                meta: {}
+              schema:
+                $ref: "#/components/schemas/DataLifecycleProcessingRestrictionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The restriction is not in the state that this step needs (RESTRICTION_STEP_NOT_ALLOWED), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/data-lifecycle/processing-restrictions/{id}/lift:
+    post:
+      tags:
+        - Data Lifecycle
+      summary: End a restriction of processing
+      description: "ADR-0203 (Issue #2403). Gated by data_lifecycle.processing_restriction.release; no machine credential and no support session (SUPPORT_SESSION_FORBIDDEN). Lifting a restriction about oneself is refused (OWN_RESTRICTION) while another active account of the tenant holds this permission. Requires Idempotency-Key. Audited as critical, without the reason."
+      operationId: dataLifecycleProcessingRestrictionsLift
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataLifecycleLiftProcessingRestrictionRequest"
+      responses:
+        "200":
+          description: The restriction after this step, or replay of a prior identical request.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  restriction:
+                    id: 5f0c2f4e-3b1a-4c57-9a55-0c1f5f0a2403
+                    profileId: 0b6b8f2a-7a35-4c0e-8f0e-6d1c4b2a2403
+                    status: lifted
+                    receivedAt: 2026-12-27T02:30:00.000Z
+                    recordedBy: 9d3e5a10-51f4-4b7a-8a7e-1f2d3c4b2403
+                    createdAt: 2026-12-27T03:00:00.000Z
+                    decidedBy: 9d3e5a10-51f4-4b7a-8a7e-1f2d3c4b2403
+                    decidedAt: 2026-12-27T08:00:00.000Z
+                    continues:
+                      - processing: payroll_run
+                        ground: law_forbids
+                    refusalGround: null
+                    closeCause: null
+                    informedBy: 9d3e5a10-51f4-4b7a-8a7e-1f2d3c4b2403
+                    informedAt: 2026-12-27T09:00:00.000Z
+                    liftedBy: 9d3e5a10-51f4-4b7a-8a7e-1f2d3c4b2403
+                    liftedAt: 2027-01-20T04:00:00.000Z
+                    liftCause: person_ended
+                    decideBy: 2026-12-30T02:30:00.000Z
+                    informBy: 2026-12-30T08:00:00.000Z
+                    overdue: false
+                    late: false
+                  coverage:
+                    - processing: location_verdict
+                      modules:
+                        - hr_workforce
+                      asks: true
+                      mayContinue: true
+                    - processing: payroll_run
+                      modules:
+                        - hr_payroll
+                      asks: false
+                      mayContinue: true
+                meta: {}
+              schema:
+                $ref: "#/components/schemas/DataLifecycleProcessingRestrictionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The restriction is not in the state that this step needs (RESTRICTION_STEP_NOT_ALLOWED), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/data-lifecycle/registry:
     get:
       tags:
@@ -51170,6 +51617,41 @@ components:
           format: date-time
           nullable: true
           description: Reporting metadata only (an operator's expected review date) — NEVER an automatic-expiry mechanism. A hold stops applying only via an explicit, audited release.
+    DataLifecycleDecideProcessingRestrictionRequest:
+      type: object
+      required:
+        - decision
+        - reason
+      additionalProperties: false
+      properties:
+        decision:
+          type: string
+          enum:
+            - apply
+            - refuse
+            - close
+        reason:
+          type: string
+          minLength: 8
+          maxLength: 2000
+        continues:
+          type: array
+          description: Only with `apply`. Not every kind of processing at once; that would be a refusal.
+          items:
+            $ref: "#/components/schemas/DataLifecycleProcessingThatGoesOn"
+        ground:
+          type: string
+          enum:
+            - law_forbids
+            - safety_of_others
+            - written_agreement
+          description: Required with `refuse`, and only there.
+        cause:
+          type: string
+          enum:
+            - withdrawn
+            - identity_not_verified
+          description: Required with `close`, and only there.
     DataLifecycleDescriptor:
       type: object
       description: Trusted code-declared metadata (never tenant/request-controlled) — see src/modules/_shared/module-contract.ts's HighVolumeTableDescriptor. additionalProperties is true because the full descriptor also carries nested partition/archive/deletion/legalHold/requiredIndexes/existingAdopter policy objects; only the flat scalar facts are enumerated here.
@@ -51403,6 +51885,377 @@ components:
         updatedAt:
           type: string
           format: date-time
+    DataLifecycleLiftProcessingRestrictionRequest:
+      type: object
+      required:
+        - cause
+        - reason
+      additionalProperties: false
+      properties:
+        cause:
+          type: string
+          enum:
+            - person_ended
+            - ground_ended
+        reason:
+          type: string
+          minLength: 8
+          maxLength: 2000
+    DataLifecycleProcessingCoverage:
+      type: object
+      required:
+        - processing
+        - modules
+        - asks
+        - mayContinue
+      additionalProperties: false
+      properties:
+        processing:
+          type: string
+        modules:
+          type: array
+          items:
+            type: string
+        asks:
+          type: boolean
+          description: True when it stops by itself. False when it goes on until somebody stops it by hand.
+        mayContinue:
+          type: boolean
+          description: Whether a decision may name it under `continues`.
+    DataLifecycleProcessingRestriction:
+      type: object
+      required:
+        - id
+        - profileId
+        - status
+        - receivedAt
+        - recordedBy
+        - createdAt
+        - decidedBy
+        - decidedAt
+        - continues
+        - refusalGround
+        - closeCause
+        - informedBy
+        - informedAt
+        - liftedBy
+        - liftedAt
+        - liftCause
+        - decideBy
+        - informBy
+        - overdue
+        - late
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        profileId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - requested
+            - applied
+            - refused
+            - closed
+            - lifted
+        receivedAt:
+          type: string
+          format: date-time
+        recordedBy:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        decidedBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+        decidedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        continues:
+          type: array
+          description: Processing that goes on although the restriction applies. Empty means that everything is restricted.
+          items:
+            $ref: "#/components/schemas/DataLifecycleProcessingThatGoesOn"
+        refusalGround:
+          type:
+            - string
+            - "null"
+          enum:
+            - law_forbids
+            - safety_of_others
+            - written_agreement
+            - null
+        closeCause:
+          type:
+            - string
+            - "null"
+          enum:
+            - withdrawn
+            - identity_not_verified
+            - null
+        informedBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+        informedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        liftedBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+        liftedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        liftCause:
+          type:
+            - string
+            - "null"
+          enum:
+            - person_ended
+            - ground_ended
+            - null
+        decideBy:
+          type: string
+          format: date-time
+          description: 72 hours after the receipt.
+        informBy:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: 72 hours after the decision. Null when nobody has to be told.
+        overdue:
+          type: boolean
+          description: A step is still open and its time is over.
+        late:
+          type: boolean
+          description: A step was taken, or is still open, after its time.
+    DataLifecycleProcessingRestrictionDetail:
+      type: object
+      required:
+        - id
+        - profileId
+        - status
+        - receivedAt
+        - recordedBy
+        - createdAt
+        - decidedBy
+        - decidedAt
+        - continues
+        - refusalGround
+        - closeCause
+        - informedBy
+        - informedAt
+        - liftedBy
+        - liftedAt
+        - liftCause
+        - decideBy
+        - informBy
+        - overdue
+        - late
+        - note
+        - decisionReason
+        - liftReason
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        profileId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - requested
+            - applied
+            - refused
+            - closed
+            - lifted
+        receivedAt:
+          type: string
+          format: date-time
+        recordedBy:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        decidedBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+        decidedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        continues:
+          type: array
+          description: Processing that goes on although the restriction applies. Empty means that everything is restricted.
+          items:
+            $ref: "#/components/schemas/DataLifecycleProcessingThatGoesOn"
+        refusalGround:
+          type:
+            - string
+            - "null"
+          enum:
+            - law_forbids
+            - safety_of_others
+            - written_agreement
+            - null
+        closeCause:
+          type:
+            - string
+            - "null"
+          enum:
+            - withdrawn
+            - identity_not_verified
+            - null
+        informedBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+        informedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        liftedBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+        liftedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        liftCause:
+          type:
+            - string
+            - "null"
+          enum:
+            - person_ended
+            - ground_ended
+            - null
+        decideBy:
+          type: string
+          format: date-time
+          description: 72 hours after the receipt.
+        informBy:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: 72 hours after the decision. Null when nobody has to be told.
+        overdue:
+          type: boolean
+          description: A step is still open and its time is over.
+        late:
+          type: boolean
+          description: A step was taken, or is still open, after its time.
+        note:
+          type: string
+        decisionReason:
+          type:
+            - string
+            - "null"
+        liftReason:
+          type:
+            - string
+            - "null"
+    DataLifecycleProcessingRestrictionInformedRequest:
+      type: object
+      required:
+        - informedAt
+      additionalProperties: false
+      properties:
+        informedAt:
+          type: string
+          format: date-time
+          description: With a time zone, not before the decision and not in the future.
+    DataLifecycleProcessingRestrictionResponse:
+      type: object
+      required:
+        - success
+        - data
+        - meta
+      properties:
+        success:
+          type: boolean
+          enum:
+            - true
+        meta:
+          type: object
+        data:
+          type: object
+          required:
+            - restriction
+            - coverage
+          properties:
+            restriction:
+              $ref: "#/components/schemas/DataLifecycleProcessingRestriction"
+            coverage:
+              type: array
+              description: What stops by itself for a restricted person, and what has to be stopped by hand.
+              items:
+                $ref: "#/components/schemas/DataLifecycleProcessingCoverage"
+    DataLifecycleProcessingThatGoesOn:
+      type: object
+      required:
+        - processing
+        - ground
+      additionalProperties: false
+      properties:
+        processing:
+          type: string
+          description: A `processing` of the coverage list with `mayContinue`.
+        ground:
+          type: string
+          enum:
+            - law_forbids
+            - safety_of_others
+            - written_agreement
+            - not_requested
+    DataLifecycleRecordProcessingRestrictionRequest:
+      type: object
+      required:
+        - profileId
+        - receivedAt
+        - note
+      additionalProperties: false
+      properties:
+        profileId:
+          type: string
+          format: uuid
+        receivedAt:
+          type: string
+          format: date-time
+          description: When the person asked. With a time zone, not in the future.
+        note:
+          type: string
+          minLength: 8
+          maxLength: 2000
+          description: How they asked and how their identity was checked. It is part of the person's export.
     DataLifecycleReleaseLegalHoldRequest:
       type: object
       required:

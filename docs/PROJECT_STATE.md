@@ -134,12 +134,12 @@ The used-directly/no-derived-repo governance model (ADR-0034 §2/§3) is **uncha
 | Pending changesets (by bump type) | _run the command in the right-hand column_                                                                                    | `grep -h '^"awcms":' .changeset/*.md \| sort \| uniq -c`                                |
 | Commits since the last release    | _run the command in the right-hand column_                                                                                    | `git rev-list --count v12.0.0..HEAD`                                                    |
 | Base modules                      | **41** (see the list in ARCHITECTURE.md)                                                                                      | `src/modules/index.ts`                                                                  |
-| Migrations                        | **468** (`sql/001`–`1210`)                                                                                                    | `ls sql/`                                                                               |
+| Migrations                        | **470** (`sql/001`–`1221`)                                                                                                    | `ls sql/`                                                                               |
 | ADR                               | **0000**–**0203** (`0000` = template; highest ADR status: **Proposed**)                                                       | `ls docs/adr/`                                                                          |
 | Admin screens                     | **110** `.astro` files in `src/pages/admin/`; **2 of 41** modules without `navigation:` (`hr-payroll`, `telegram-engagement`) | `find src/pages/admin -name '*.astro'`, `grep -L 'navigation:' src/modules/*/module.ts` |
 | `.astro` files                    | **142** (83.842 lines) — on typechecking see §6                                                                               | `find src -name '*.astro'`                                                              |
 | Gates                             | **86** in the `bun run check` chain                                                                                           | `scripts.check` in `package.json`, split on `&&`                                        |
-| Contracts                         | Modular per-module OpenAPI + AsyncAPI; `MODULE_CONTRACT_VERSION` **4.30.0**                                                   | `openapi/`, `asyncapi/`, `_shared/module-contract.ts`                                   |
+| Contracts                         | Modular per-module OpenAPI + AsyncAPI; `MODULE_CONTRACT_VERSION` **4.32.0**                                                   | `openapi/`, `asyncapi/`, `_shared/module-contract.ts`                                   |
 
 <!-- project-state-inventory:selesai -->
 

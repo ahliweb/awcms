@@ -116,7 +116,8 @@ describe("the gate", () => {
       [],
       [[]],
       [[{ column: "status", in: [] }]],
-      [[{ noRowIn: "awcms_newsletter_subscribers", match: {} }]]
+      [[{ noRowIn: "awcms_newsletter_subscribers", match: {} }]],
+      [[{ personVia: "awcms_newsletter_subscribers", match: {} }]]
     ]) {
       expect(
         gate(withStatement({ rows: "only", anyOf, reason: "test" })).join()
@@ -207,6 +208,7 @@ describe("the decisions", () => {
     expect(keys("none")).toEqual(["omes_control.repository_progress_config"]);
     expect(keys("only")).toEqual([
       "data_lifecycle.subject_requests",
+      "hr_workforce.attendance_location_evidence",
       "identity_access.delegated_access_grants",
       "identity_access.invitations",
       "identity_access.password_reset_tokens",
@@ -219,7 +221,7 @@ describe("the decisions", () => {
       "omes_control.operation_requests",
       "omes_control.servers"
     ]);
-    expect(keys("all").length).toBe(generic.length - 13);
+    expect(keys("all").length).toBe(generic.length - 14);
   });
 });
 
@@ -259,7 +261,9 @@ describe("the clause", () => {
       { column: "status; DROP", isNull: true },
       { noRowIn: "pg_authid", match: { a: "id" } },
       { noRowIn: "awcms_x", match: { "a = 1 OR a": "id" } },
-      { noRowIn: "awcms_x", match: { a: "id) OR (true" } }
+      { noRowIn: "awcms_x", match: { a: "id) OR (true" } },
+      { personVia: "pg_authid", match: { id: "id" } },
+      { personVia: "awcms_x", match: { id: "id) OR (true" } }
     ];
     for (const condition of unsafe) {
       expect(() =>
@@ -272,6 +276,30 @@ describe("the clause", () => {
     }
   });
 
+  test("a row waits when its person is restricted, has asked, or is not found", () => {
+    const evidence = generic.find(
+      (d) => d.key === "hr_workforce.attendance_location_evidence"
+    )!;
+
+    expect(purgeCandidates(evidence, TENANT, CUTOFF).where).toBe(
+      "r.tenant_id = $1 AND r.evaluated_at < $2::timestamptz AND ((EXISTS (SELECT 1 FROM awcms_hr_employments AS o WHERE o.tenant_id = r.tenant_id AND o.id = r.employment_id AND NOT EXISTS (SELECT 1 FROM awcms_processing_restrictions AS p WHERE p.tenant_id = o.tenant_id AND p.profile_id = o.profile_id AND p.status IN ('requested', 'applied')))))"
+    );
+  });
+
+  test("the table that names the person has to name one", () => {
+    expect(
+      gate(
+        withStatement({
+          rows: "only",
+          anyOf: [
+            [{ personVia: "awcms_newsletter_subscribers", match: { id: "id" } }]
+          ],
+          reason: "test"
+        })
+      ).join()
+    ).toContain("awcms_newsletter_subscribers.profile_id");
+  });
+
   test("the age and the tenant are always part of it, in the other table too", () => {
     for (const descriptor of generic) {
       const { where } = purgeCandidates(descriptor, TENANT, CUTOFF);
@@ -279,7 +307,7 @@ describe("the clause", () => {
         `r.tenant_id = $1 AND r.${descriptor.cursorColumn} < `
       );
       expect(where.split("EXISTS (").length).toBe(
-        where.split("o.tenant_id = r.tenant_id").length
+        where.split(/[op]\.tenant_id = [ro]\.tenant_id/).length
       );
     }
   });

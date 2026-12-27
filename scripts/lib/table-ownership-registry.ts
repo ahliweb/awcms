@@ -130,6 +130,7 @@ export const TABLE_OWNERSHIP_REGISTRY: Readonly<
     "awcms_data_lifecycle_legal_holds",
     "awcms_data_lifecycle_runs",
     "awcms_executed_erasures",
+    "awcms_processing_restrictions",
     "awcms_subject_requests"
   ],
   domain_event_runtime: [

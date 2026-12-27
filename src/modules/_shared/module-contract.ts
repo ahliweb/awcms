@@ -1461,7 +1461,13 @@ export type LifecycleRowCondition =
       rowIn: string;
       match: Readonly<Record<string, string>>;
       where: readonly LifecycleColumnCondition[];
-    };
+    }
+  /**
+   * The person the row is about has no request to restrict processing that waits
+   * or is in force (ADR-0203). `personVia` is the table that names the person in
+   * its `profile_id`. A row whose person is not found there stays.
+   */
+  | { personVia: string; match: Readonly<Record<string, string>> };
 
 /**
  * Which rows of a `generic` table may be purged once they are old enough
@@ -1994,6 +2000,10 @@ export type SubjectDataDescriptor = {
  * quantity (the first user is `booking`: unit-nights and seconds booked) through
  * the same `cursor_table` engine instead of a second one.
  *
+ * `4.32.0` (Issue #2403, ADR-0203): `purgeableRows` accepts the condition
+ * `personVia`, which keeps the rows of a person whose processing is restricted.
+ * MINOR: every existing condition means what it meant.
+ *
  * `4.30.0` (Issue #2434, ADR-0037 addendum): added
  * `HighVolumeTableDescriptor.purgeableRows`. MINOR like `4.22.0`: the field is
  * optional in the type, but a module with a `generic` descriptor has to add it.
@@ -2155,7 +2165,7 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  */
-export const MODULE_CONTRACT_VERSION = "4.30.0";
+export const MODULE_CONTRACT_VERSION = "4.32.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

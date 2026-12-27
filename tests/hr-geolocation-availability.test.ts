@@ -92,7 +92,8 @@ describe("location evidence while erasure on request is not linked", () => {
         source: "self",
         officeId: "office"
       },
-      { latitude: 0, longitude: 0, accuracyMeters: 5 }
+      { latitude: 0, longitude: 0, accuracyMeters: 5 },
+      { restrictedProfiles: async () => new Set() }
     );
 
     expect(captured).toBeNull();

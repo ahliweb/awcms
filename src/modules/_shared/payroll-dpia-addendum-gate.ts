@@ -107,10 +107,10 @@ export const PAYROLL_DPIA_DOCUMENT = "docs/awcms/dpia-hr-payroll-phase-3.md";
  * `tests/payroll-dpia-addendum-gate.test.ts` fails when it differs from the
  * version the DPIA states.
  */
-export const PAYROLL_DPIA_VERSION = "2.0";
+export const PAYROLL_DPIA_VERSION = "2.1";
 
 /** The date of that version, as the DPIA's header states it. */
-export const PAYROLL_DPIA_VERSION_DATE = "2026-12-27";
+export const PAYROLL_DPIA_VERSION_DATE = "2026-12-28";
 
 /** The `template-version` of the current addendum template. */
 export const PAYROLL_ADDENDUM_TEMPLATE_VERSION = "2";

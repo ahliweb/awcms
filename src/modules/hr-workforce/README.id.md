@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:8a09f30cd0172044747eaee953069660c6dab7f45f1d865230c123c363117722 -->
+<!-- i18n-source-hash: sha256:c79f31aafafd1afdcb9d48ec7ff32e0df1ddfd471ab58266530da4fcf0c71d18 -->
 
 # `hr_workforce`
 
@@ -47,7 +47,9 @@ hidup terakhir tidak bisa dihapus selama saklar menyala. Sebelum sebuah tenant
 mengaktifkannya, tenant itu butuh DPIA-nya sendiri dan uji keseimbangan tercatat (ADR-0138,
 diamandemen ADR-0201). Penghapusan mengikuti retensi (ADR-0094 + ADR-0142); permintaan
 penghapusan putusan lokasi yang dikabulkan dijalankan operator dengan
-`awcms_hr_erase_location_evidence`, kecuali putusannya sedang ditahan. Jawaban hukumnya
+`awcms_hr_erase_location_evidence`, kecuali putusannya sedang ditahan. Untuk orang
+yang pemrosesannya dibatasi tidak ada putusan yang dibuat, absensinya tetap tercatat, dan
+putusan lama disimpan sampai pembatasannya berakhir (Issue #2403). Jawaban hukumnya
 adalah pembacaan proyek atas hukum, bukan nasihat hukum:
 [`legal-basis-and-retention.id.md`](../../../docs/awcms/legal-basis-and-retention.id.md).
 

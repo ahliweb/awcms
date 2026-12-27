@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 
 import { dataLifecycleModule } from "../src/modules/data-lifecycle/module";
+import { PROCESSING_RESTRICTION_PERMISSIONS } from "../src/modules/data-lifecycle/domain/processing-restriction-permissions";
 import { DATA_LIFECYCLE_PERMISSIONS } from "../src/modules/data-lifecycle/domain/data-lifecycle-permissions";
 import {
   SUBJECT_ERASURE_MAKER_CHECKER_RULE,
@@ -30,7 +31,8 @@ describe("descriptor <-> permission seed parity", () => {
     const seededKeys = new Set(
       [
         "sql/056_awcms_data_lifecycle_permissions.sql",
-        "sql/126_awcms_subject_request_permissions.sql"
+        "sql/126_awcms_subject_request_permissions.sql",
+        "sql/1221_awcms_processing_restriction_permissions.sql"
       ].flatMap((file) =>
         [
           ...readFileSync(join(ROOT, file), "utf8").matchAll(
@@ -46,13 +48,14 @@ describe("descriptor <-> permission seed parity", () => {
     );
 
     expect([...descriptorKeys].sort()).toEqual([...seededKeys].sort());
-    expect(descriptorKeys.size).toBe(10);
+    expect(descriptorKeys.size).toBe(14);
   });
 
-  test("both permission constant objects match the descriptor keys", () => {
+  test("the permission constant objects match the descriptor keys", () => {
     const constants: string[] = [
       ...Object.values(DATA_LIFECYCLE_PERMISSIONS),
-      ...Object.values(SUBJECT_REQUEST_PERMISSIONS)
+      ...Object.values(SUBJECT_REQUEST_PERMISSIONS),
+      ...Object.values(PROCESSING_RESTRICTION_PERMISSIONS)
     ];
     const descriptorKeys = (dataLifecycleModule.permissions ?? []).map((p) =>
       permKey(p.activityCode, p.action)

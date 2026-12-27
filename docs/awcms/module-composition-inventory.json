@@ -194,9 +194,9 @@
       "status": "active",
       "type": "system",
       "dependencies": ["tenant_admin", "identity_access", "logging"],
-      "capabilitiesProvided": [],
+      "capabilitiesProvided": ["processing_restriction"],
       "capabilitiesConsumed": [],
-      "permissionCount": 10,
+      "permissionCount": 14,
       "navigationCount": 2,
       "jobCount": 3,
       "hasHealthCheck": false,
@@ -306,6 +306,11 @@
           "capability": "workflow_notification",
           "providedBy": "email",
           "optional": true
+        },
+        {
+          "capability": "processing_restriction",
+          "providedBy": "data_lifecycle",
+          "optional": false
         }
       ],
       "permissionCount": 28,

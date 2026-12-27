@@ -992,6 +992,26 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/data-lifecycle/processing-restrictions/[id]/decide.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/data-lifecycle/processing-restrictions/[id]/informed.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/data-lifecycle/processing-restrictions/[id]/lift.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/data-lifecycle/processing-restrictions/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/data-lifecycle/registry.ts",
       "workClass": "interactive",
       "source": "default"

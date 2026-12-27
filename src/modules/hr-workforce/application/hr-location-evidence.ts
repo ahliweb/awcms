@@ -29,6 +29,8 @@ import {
   utcMicrosecondTextSql,
   type KeysetCursor
 } from "../../_shared/keyset-pagination";
+import type { ProcessingRestrictionPort } from "../../_shared/ports/processing-restriction-port";
+import { log } from "../../../lib/logging/logger";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import { HR_WORKFORCE_MODULE_KEY } from "../domain/hr-workforce-permissions";
 import { evaluatePositionSample } from "../domain/hr-geolocation-evaluator";
@@ -835,9 +837,47 @@ async function currentOffice(
 }
 
 /**
+ * Whether no verdict may be made about this person (ADR-0203): the processing of
+ * their data is restricted, or the question could not be answered. In a
+ * savepoint, so that a failed question costs the verdict and not the clock-in.
+ */
+async function verdictIsRestricted(
+  tx: Bun.TransactionSQL,
+  tenantId: string,
+  employmentId: string,
+  restrictions: ProcessingRestrictionPort
+): Promise<boolean> {
+  try {
+    return await tx.savepoint(async (sp) => {
+      const rows = (await sp`
+        SELECT profile_id FROM awcms_hr_employments
+        WHERE tenant_id = ${tenantId} AND id = ${employmentId}
+      `) as { profile_id: string }[];
+      const profileId = rows[0]!.profile_id;
+      const restricted = await restrictions.restrictedProfiles(
+        sp,
+        tenantId,
+        [profileId],
+        "location_verdict"
+      );
+
+      return restricted.has(profileId);
+    });
+  } catch (error) {
+    log("error", "hr_workforce.location_verdict.restriction_unknown", {
+      tenantId,
+      moduleKey: HR_WORKFORCE_MODULE_KEY,
+      error: error instanceof Error ? error.name : "unknown"
+    });
+    return true;
+  }
+}
+
+/**
  * Evaluate `sample` for a just-recorded event and persist ONLY the verdict.
- * Returns `null` when nothing was recorded: the switch is off, or the event is
- * not an eligible one (a recorded event never fails because of this).
+ * Returns `null` when nothing was recorded: the switch is off, the event is not
+ * an eligible one, or the processing of the person's data is restricted (a
+ * recorded event never fails because of this).
  *
  * The sample is dropped when the employee has not acknowledged the current
  * notice (ADR-0138 section 4: before the first sample is accepted); the verdict
@@ -854,7 +894,8 @@ export async function captureLocationEvidence(
     source: string;
     officeId: string | null;
   },
-  sample: PositionSample | null
+  sample: PositionSample | null,
+  restrictions: ProcessingRestrictionPort
 ): Promise<CapturedEvidence | null> {
   if (!isGeoEligibleEvent(event.kind, event.source)) {
     return null;
@@ -863,6 +904,12 @@ export async function captureLocationEvidence(
   const settings = await readGeolocationSettings(tx, tenantId);
 
   if (!isSwitchInEffect(settings) || !settings.noticeId) {
+    return null;
+  }
+
+  if (
+    await verdictIsRestricted(tx, tenantId, event.employmentId, restrictions)
+  ) {
     return null;
   }
 

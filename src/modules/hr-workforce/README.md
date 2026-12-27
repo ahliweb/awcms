@@ -43,7 +43,9 @@ verdicts). A geofence is a 50 m-5 km circle or a simple polygon (at least 2,500
 m2, at most 10 km), at most 10 live per office, and the last live one cannot be
 deleted while the switch is on. Before a tenant enables it, the tenant
 needs its own DPIA and a recorded balancing test (ADR-0138, amended by ADR-0201). Erasure follows retention (ADR-0094 + ADR-0142); a granted erasure request about a location verdict is run by the operator with
-`awcms_hr_erase_location_evidence`, unless the verdict is on hold. The legal answers are the
+`awcms_hr_erase_location_evidence`, unless the verdict is on hold. For a person whose
+processing is restricted no verdict is made, the clock-in is still recorded, and old verdicts
+stay until the restriction ends (Issue #2403). The legal answers are the
 project's reading of the law, not legal advice:
 [`legal-basis-and-retention.md`](../../../docs/awcms/legal-basis-and-retention.md).
 

@@ -1,0 +1,111 @@
+/**
+ * What stops by itself for a restricted person, and what does not (Issue #2403,
+ * ADR-0203 section 2). A restriction that nobody asks about would look like
+ * protection, so the API returns this list with every restriction, and whoever
+ * applies one stops the rest by hand.
+ *
+ * `tests/processing-coverage.test.ts` fails when a line says `asks: true` and the
+ * module does not ask, and when a module asks and its line does not say so.
+ */
+export type ProcessingCoverageEntry = {
+  processing: string;
+  /** The modules that do this processing. */
+  modules: readonly string[];
+  /**
+   * `true`: the module asks before it does this, so it stops by itself.
+   * `false`: it goes on until somebody stops it by hand.
+   */
+  asks: boolean;
+  /**
+   * Whether a decision may name it as processing that goes on. Not the
+   * deletion by age, which has to wait as long as the restriction lasts, and
+   * not security, which never stops.
+   */
+  mayContinue: boolean;
+};
+
+export const PROCESSING_COVERAGE = [
+  {
+    processing: "location_verdict",
+    modules: ["hr_workforce"],
+    asks: true,
+    mayContinue: true
+  },
+  {
+    processing: "location_verdict_purge",
+    modules: ["hr_workforce"],
+    asks: true,
+    mayContinue: false
+  },
+  {
+    processing: "payroll_run",
+    modules: ["hr_payroll"],
+    asks: false,
+    mayContinue: true
+  },
+  {
+    processing: "pay_proposals",
+    modules: ["hr_payroll"],
+    asks: false,
+    mayContinue: true
+  },
+  {
+    processing: "commission",
+    modules: ["hr_commission"],
+    asks: false,
+    mayContinue: true
+  },
+  {
+    processing: "attendance_and_employment",
+    modules: ["hr_workforce"],
+    asks: false,
+    mayContinue: true
+  },
+  {
+    processing: "work_figures_and_planning",
+    modules: ["hr_workforce", "booking"],
+    asks: false,
+    mayContinue: true
+  },
+  {
+    processing: "messages",
+    modules: [
+      "email",
+      "push_delivery",
+      "telegram_delivery",
+      "whatsapp_delivery"
+    ],
+    asks: false,
+    mayContinue: true
+  },
+  {
+    processing: "tasks_and_visits",
+    modules: ["workflow", "visitor_analytics"],
+    asks: false,
+    mayContinue: true
+  },
+  {
+    processing: "reports_comments_media",
+    modules: ["reporting", "comments", "media_library"],
+    asks: false,
+    mayContinue: true
+  },
+  {
+    processing: "other_purges",
+    modules: [],
+    asks: false,
+    mayContinue: false
+  },
+  {
+    processing: "security",
+    modules: ["identity_access", "logging"],
+    asks: false,
+    mayContinue: false
+  }
+] as const satisfies readonly ProcessingCoverageEntry[];
+
+/** The processing that a decision may name as going on. */
+export const CONTINUABLE_PROCESSING: readonly string[] =
+  PROCESSING_COVERAGE.filter((entry) => entry.mayContinue).map(
+    (entry) => entry.processing
+  );

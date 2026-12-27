@@ -8850,6 +8850,146 @@ Gated by data_lifecycle.legal_hold.release — a DISTINCT permission from create
 | 409    | The hold is already released (ALREADY_RELEASED), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT). | [`ApiError`](#standard-error-envelope) |
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                      | [`ApiError`](#standard-error-envelope) |
 
+### `GET /api/v1/data-lifecycle/processing-restrictions` — List requests to restrict processing
+
+- **operationId**: `dataLifecycleProcessingRestrictionsList`
+- **Security**: bearerAuth + tenantHeader
+
+ADR-0203 (Issue #2403). Gated by data_lifecycle.processing_restriction.read. What is overdue comes first, then what waits, then the newest (limit 200; `truncated` says when there are more). `coverage` names what stops by itself for a restricted person and what has to be stopped by hand. Any other query parameter is refused.
+
+**Parameters**
+
+| Name               | In     | Required | Type                                                        | Description |
+| ------------------ | ------ | -------- | ----------------------------------------------------------- | ----------- |
+| `status`           | query  | no       | enum(`requested`, `applied`, `refused`, `closed`, `lifted`) |             |
+| `profileId`        | query  | no       | string (uuid)                                               |             |
+| `X-Correlation-ID` | header | no       | string                                                      |             |
+
+**Responses**
+
+| Status | Description                                 | Schema                                 |
+| ------ | ------------------------------------------- | -------------------------------------- |
+| 200    | The requests, with their notes and reasons. | object                                 |
+| 400    | Validation error.                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                 | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/data-lifecycle/processing-restrictions` — Record that a person asked to restrict the processing of their data
+
+- **operationId**: `dataLifecycleProcessingRestrictionsRecord`
+- **Security**: bearerAuth + tenantHeader
+
+ADR-0203 (Issue #2403). Gated by data_lifecycle.processing_restriction.create; no machine credential. It restricts nothing yet, but the deletion of the person's attendance location verdicts by age waits from now on. The 72 hours to decide count from `receivedAt`. Requires Idempotency-Key. Audited without the note.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Idempotency-Key`  | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`DataLifecycleRecordProcessingRestrictionRequest`](#schema-datalifecyclerecordprocessingrestrictionrequest)
+
+**Responses**
+
+| Status | Description                                                                                                                                                            | Schema                                                                                             |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| 201    | The request was recorded, or replay of a prior identical request.                                                                                                      | [`DataLifecycleProcessingRestrictionResponse`](#schema-datalifecycleprocessingrestrictionresponse) |
+| 400    | Validation error.                                                                                                                                                      | [`ApiError`](#standard-error-envelope)                                                             |
+| 401    | Missing or invalid session.                                                                                                                                            | [`ApiError`](#standard-error-envelope)                                                             |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                            | [`ApiError`](#standard-error-envelope)                                                             |
+| 404    | The profile does not exist in this tenant or was merged (PROFILE_NOT_FOUND).                                                                                           | [`ApiError`](#standard-error-envelope)                                                             |
+| 409    | The person already has an open request or a restriction (RESTRICTION_ALREADY_OPEN), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT). | [`ApiError`](#standard-error-envelope)                                                             |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                         | [`ApiError`](#standard-error-envelope)                                                             |
+
+### `POST /api/v1/data-lifecycle/processing-restrictions/{id}/decide` — Apply, refuse or close a request to restrict processing
+
+- **operationId**: `dataLifecycleProcessingRestrictionsDecide`
+- **Security**: bearerAuth + tenantHeader
+
+ADR-0203 (Issue #2403). Gated by data_lifecycle.processing_restriction.approve; no machine credential and no support session (SUPPORT_SESSION_FORBIDDEN). `apply` waits for work under way with the person's data. Refusing or closing a request about oneself is refused (OWN_RESTRICTION) while another active account of the tenant holds this permission. Requires Idempotency-Key. Audited without the reason; a refusal as critical.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`DataLifecycleDecideProcessingRestrictionRequest`](#schema-datalifecycledecideprocessingrestrictionrequest)
+
+**Responses**
+
+| Status | Description                                                                                                                                                                              | Schema                                                                                             |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| 200    | The restriction after this step, or replay of a prior identical request.                                                                                                                 | [`DataLifecycleProcessingRestrictionResponse`](#schema-datalifecycleprocessingrestrictionresponse) |
+| 400    | Validation error.                                                                                                                                                                        | [`ApiError`](#standard-error-envelope)                                                             |
+| 401    | Missing or invalid session.                                                                                                                                                              | [`ApiError`](#standard-error-envelope)                                                             |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                              | [`ApiError`](#standard-error-envelope)                                                             |
+| 404    | Resource not found.                                                                                                                                                                      | [`ApiError`](#standard-error-envelope)                                                             |
+| 409    | The restriction is not in the state that this step needs (RESTRICTION_STEP_NOT_ALLOWED), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).              | [`ApiError`](#standard-error-envelope)                                                             |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                           | [`ApiError`](#standard-error-envelope)                                                             |
+| 503    | `RESTRICTION_BUSY`: work with the data of this tenant is still running and the wait took too long. Nothing was changed; retry after `Retry-After` seconds with the same Idempotency-Key. | [`ApiError`](#standard-error-envelope)                                                             |
+
+### `POST /api/v1/data-lifecycle/processing-restrictions/{id}/informed` — Record that the person was told about the decision
+
+- **operationId**: `dataLifecycleProcessingRestrictionsInformed`
+- **Security**: bearerAuth + tenantHeader
+
+ADR-0203 (Issue #2403). Gated by data_lifecycle.processing_restriction.approve; no machine credential and no support session (SUPPORT_SESSION_FORBIDDEN). Once per request, after the decision. Requires Idempotency-Key. Audited.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`DataLifecycleProcessingRestrictionInformedRequest`](#schema-datalifecycleprocessingrestrictioninformedrequest)
+
+**Responses**
+
+| Status | Description                                                                                                                                                                 | Schema                                                                                             |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| 200    | The restriction after this step, or replay of a prior identical request.                                                                                                    | [`DataLifecycleProcessingRestrictionResponse`](#schema-datalifecycleprocessingrestrictionresponse) |
+| 400    | Validation error.                                                                                                                                                           | [`ApiError`](#standard-error-envelope)                                                             |
+| 401    | Missing or invalid session.                                                                                                                                                 | [`ApiError`](#standard-error-envelope)                                                             |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                 | [`ApiError`](#standard-error-envelope)                                                             |
+| 404    | Resource not found.                                                                                                                                                         | [`ApiError`](#standard-error-envelope)                                                             |
+| 409    | The restriction is not in the state that this step needs (RESTRICTION_STEP_NOT_ALLOWED), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT). | [`ApiError`](#standard-error-envelope)                                                             |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                              | [`ApiError`](#standard-error-envelope)                                                             |
+
+### `POST /api/v1/data-lifecycle/processing-restrictions/{id}/lift` — End a restriction of processing
+
+- **operationId**: `dataLifecycleProcessingRestrictionsLift`
+- **Security**: bearerAuth + tenantHeader
+
+ADR-0203 (Issue #2403). Gated by data_lifecycle.processing_restriction.release; no machine credential and no support session (SUPPORT_SESSION_FORBIDDEN). Lifting a restriction about oneself is refused (OWN_RESTRICTION) while another active account of the tenant holds this permission. Requires Idempotency-Key. Audited as critical, without the reason.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`DataLifecycleLiftProcessingRestrictionRequest`](#schema-datalifecycleliftprocessingrestrictionrequest)
+
+**Responses**
+
+| Status | Description                                                                                                                                                                 | Schema                                                                                             |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| 200    | The restriction after this step, or replay of a prior identical request.                                                                                                    | [`DataLifecycleProcessingRestrictionResponse`](#schema-datalifecycleprocessingrestrictionresponse) |
+| 400    | Validation error.                                                                                                                                                           | [`ApiError`](#standard-error-envelope)                                                             |
+| 401    | Missing or invalid session.                                                                                                                                                 | [`ApiError`](#standard-error-envelope)                                                             |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                 | [`ApiError`](#standard-error-envelope)                                                             |
+| 404    | Resource not found.                                                                                                                                                         | [`ApiError`](#standard-error-envelope)                                                             |
+| 409    | The restriction is not in the state that this step needs (RESTRICTION_STEP_NOT_ALLOWED), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT). | [`ApiError`](#standard-error-envelope)                                                             |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                              | [`ApiError`](#standard-error-envelope)                                                             |
+
 ### `GET /api/v1/data-lifecycle/registry` — List the high-volume table lifecycle registry
 
 - **operationId**: `dataLifecycleRegistryList`
@@ -22965,6 +23105,33 @@ Enum values: `owner_assigned`, `contact_point_present`, `reason_required`.
 }
 ```
 
+### Schema: DataLifecycleDecideProcessingRestrictionRequest
+
+| Field       | Type                                                                                      | Required | Nullable | Description                                                                       |
+| ----------- | ----------------------------------------------------------------------------------------- | -------- | -------- | --------------------------------------------------------------------------------- |
+| `decision`  | enum(`apply`, `refuse`, `close`)                                                          | yes      | no       |                                                                                   |
+| `reason`    | string                                                                                    | yes      | no       |                                                                                   |
+| `continues` | array of [`DataLifecycleProcessingThatGoesOn`](#schema-datalifecycleprocessingthatgoeson) | no       | no       | Only with `apply`. Not every kind of processing at once; that would be a refusal. |
+| `ground`    | enum(`law_forbids`, `safety_of_others`, `written_agreement`)                              | no       | no       | Required with `refuse`, and only there.                                           |
+| `cause`     | enum(`withdrawn`, `identity_not_verified`)                                                | no       | no       | Required with `close`, and only there.                                            |
+
+**Example**
+
+```json
+{
+  "decision": "apply",
+  "reason": "string",
+  "continues": [
+    {
+      "processing": "string",
+      "ground": "law_forbids"
+    }
+  ],
+  "ground": "law_forbids",
+  "cause": "withdrawn"
+}
+```
+
 ### Schema: DataLifecycleDryRunRequest
 
 | Field                   | Type    | Required | Nullable | Description                                                                                                                                                                    |
@@ -22978,6 +23145,196 @@ Enum values: `owner_assigned`, `contact_point_present`, `reason_required`.
 {
   "descriptorKey": "string",
   "retentionDaysOverride": 0
+}
+```
+
+### Schema: DataLifecycleLiftProcessingRestrictionRequest
+
+| Field    | Type                                 | Required | Nullable | Description |
+| -------- | ------------------------------------ | -------- | -------- | ----------- |
+| `cause`  | enum(`person_ended`, `ground_ended`) | yes      | no       |             |
+| `reason` | string                               | yes      | no       |             |
+
+**Example**
+
+```json
+{
+  "cause": "person_ended",
+  "reason": "string"
+}
+```
+
+### Schema: DataLifecycleProcessingCoverage
+
+| Field         | Type            | Required | Nullable | Description                                                                          |
+| ------------- | --------------- | -------- | -------- | ------------------------------------------------------------------------------------ |
+| `processing`  | string          | yes      | no       |                                                                                      |
+| `modules`     | array of string | yes      | no       |                                                                                      |
+| `asks`        | boolean         | yes      | no       | True when it stops by itself. False when it goes on until somebody stops it by hand. |
+| `mayContinue` | boolean         | yes      | no       | Whether a decision may name it under `continues`.                                    |
+
+**Example**
+
+```json
+{
+  "processing": "string",
+  "modules": ["string"],
+  "asks": false,
+  "mayContinue": false
+}
+```
+
+### Schema: DataLifecycleProcessingRestriction
+
+| Field           | Type                                                                                      | Required | Nullable | Description                                                                                          |
+| --------------- | ----------------------------------------------------------------------------------------- | -------- | -------- | ---------------------------------------------------------------------------------------------------- |
+| `id`            | string (uuid)                                                                             | yes      | no       |                                                                                                      |
+| `profileId`     | string (uuid)                                                                             | yes      | no       |                                                                                                      |
+| `status`        | enum(`requested`, `applied`, `refused`, `closed`, `lifted`)                               | yes      | no       |                                                                                                      |
+| `receivedAt`    | string (date-time)                                                                        | yes      | no       |                                                                                                      |
+| `recordedBy`    | string (uuid)                                                                             | yes      | no       |                                                                                                      |
+| `createdAt`     | string (date-time)                                                                        | yes      | no       |                                                                                                      |
+| `decidedBy`     | unknown                                                                                   | yes      | no       |                                                                                                      |
+| `decidedAt`     | unknown                                                                                   | yes      | no       |                                                                                                      |
+| `continues`     | array of [`DataLifecycleProcessingThatGoesOn`](#schema-datalifecycleprocessingthatgoeson) | yes      | no       | Processing that goes on although the restriction applies. Empty means that everything is restricted. |
+| `refusalGround` | enum(`law_forbids`, `safety_of_others`, `written_agreement`, `null`)                      | yes      | no       |                                                                                                      |
+| `closeCause`    | enum(`withdrawn`, `identity_not_verified`, `null`)                                        | yes      | no       |                                                                                                      |
+| `informedBy`    | unknown                                                                                   | yes      | no       |                                                                                                      |
+| `informedAt`    | unknown                                                                                   | yes      | no       |                                                                                                      |
+| `liftedBy`      | unknown                                                                                   | yes      | no       |                                                                                                      |
+| `liftedAt`      | unknown                                                                                   | yes      | no       |                                                                                                      |
+| `liftCause`     | enum(`person_ended`, `ground_ended`, `null`)                                              | yes      | no       |                                                                                                      |
+| `decideBy`      | string (date-time)                                                                        | yes      | no       | 72 hours after the receipt.                                                                          |
+| `informBy`      | unknown                                                                                   | yes      | no       | 72 hours after the decision. Null when nobody has to be told.                                        |
+| `overdue`       | boolean                                                                                   | yes      | no       | A step is still open and its time is over.                                                           |
+| `late`          | boolean                                                                                   | yes      | no       | A step was taken, or is still open, after its time.                                                  |
+
+**Example**
+
+```json
+{
+  "id": "00000000-0000-0000-0000-000000000000",
+  "profileId": "00000000-0000-0000-0000-000000000000",
+  "status": "requested",
+  "receivedAt": "2026-01-01T00:00:00.000Z",
+  "recordedBy": "00000000-0000-0000-0000-000000000000",
+  "createdAt": "2026-01-01T00:00:00.000Z",
+  "decidedBy": "00000000-0000-0000-0000-000000000000",
+  "decidedAt": "2026-01-01T00:00:00.000Z",
+  "continues": [
+    {
+      "processing": "string",
+      "ground": "law_forbids"
+    }
+  ],
+  "refusalGround": "law_forbids",
+  "closeCause": "withdrawn",
+  "informedBy": "00000000-0000-0000-0000-000000000000",
+  "informedAt": "2026-01-01T00:00:00.000Z",
+  "liftedBy": "00000000-0000-0000-0000-000000000000",
+  "liftedAt": "2026-01-01T00:00:00.000Z",
+  "liftCause": "person_ended",
+  "decideBy": "2026-01-01T00:00:00.000Z",
+  "informBy": "2026-01-01T00:00:00.000Z",
+  "overdue": false,
+  "late": false
+}
+```
+
+### Schema: DataLifecycleProcessingRestrictionInformedRequest
+
+| Field        | Type               | Required | Nullable | Description                                                      |
+| ------------ | ------------------ | -------- | -------- | ---------------------------------------------------------------- |
+| `informedAt` | string (date-time) | yes      | no       | With a time zone, not before the decision and not in the future. |
+
+**Example**
+
+```json
+{
+  "informedAt": "2026-01-01T00:00:00.000Z"
+}
+```
+
+### Schema: DataLifecycleProcessingRestrictionResponse
+
+| Field     | Type         | Required | Nullable | Description |
+| --------- | ------------ | -------- | -------- | ----------- |
+| `success` | enum(`true`) | yes      | no       |             |
+| `meta`    | object       | yes      | no       |             |
+| `data`    | object       | yes      | no       |             |
+
+**Example**
+
+```json
+{
+  "success": true,
+  "meta": "(operation-specific payload)",
+  "data": {
+    "restriction": {
+      "id": "00000000-0000-0000-0000-000000000000",
+      "profileId": "00000000-0000-0000-0000-000000000000",
+      "status": "requested",
+      "receivedAt": "2026-01-01T00:00:00.000Z",
+      "recordedBy": "00000000-0000-0000-0000-000000000000",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "decidedBy": "00000000-0000-0000-0000-000000000000",
+      "decidedAt": "2026-01-01T00:00:00.000Z",
+      "continues": [],
+      "refusalGround": "law_forbids",
+      "closeCause": "withdrawn",
+      "informedBy": "00000000-0000-0000-0000-000000000000",
+      "informedAt": "2026-01-01T00:00:00.000Z",
+      "liftedBy": "00000000-0000-0000-0000-000000000000",
+      "liftedAt": "2026-01-01T00:00:00.000Z",
+      "liftCause": "person_ended",
+      "decideBy": "2026-01-01T00:00:00.000Z",
+      "informBy": "2026-01-01T00:00:00.000Z",
+      "overdue": false,
+      "late": false
+    },
+    "coverage": [
+      {
+        "processing": "string",
+        "modules": [],
+        "asks": false,
+        "mayContinue": false
+      }
+    ]
+  }
+}
+```
+
+### Schema: DataLifecycleProcessingThatGoesOn
+
+| Field        | Type                                                                          | Required | Nullable | Description                                             |
+| ------------ | ----------------------------------------------------------------------------- | -------- | -------- | ------------------------------------------------------- |
+| `processing` | string                                                                        | yes      | no       | A `processing` of the coverage list with `mayContinue`. |
+| `ground`     | enum(`law_forbids`, `safety_of_others`, `written_agreement`, `not_requested`) | yes      | no       |                                                         |
+
+**Example**
+
+```json
+{
+  "processing": "string",
+  "ground": "law_forbids"
+}
+```
+
+### Schema: DataLifecycleRecordProcessingRestrictionRequest
+
+| Field        | Type               | Required | Nullable | Description                                                                           |
+| ------------ | ------------------ | -------- | -------- | ------------------------------------------------------------------------------------- |
+| `profileId`  | string (uuid)      | yes      | no       |                                                                                       |
+| `receivedAt` | string (date-time) | yes      | no       | When the person asked. With a time zone, not in the future.                           |
+| `note`       | string             | yes      | no       | How they asked and how their identity was checked. It is part of the person's export. |
+
+**Example**
+
+```json
+{
+  "profileId": "00000000-0000-0000-0000-000000000000",
+  "receivedAt": "2026-01-01T00:00:00.000Z",
+  "note": "string"
 }
 ```
 

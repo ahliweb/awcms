@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "22e3e31d62e6883e4d7b37944b78a418a9db367d7567dc4d110613fd7d7f4fc4",
-  "contentSha256": "b5bfeee67b305af182127c41017a73399d1ecd3b9c995c8d40f6d219d8f181c9",
+  "contractSha256": "b20166d4fb0966e9697af1ffd9ed79b8f3384e7b96a4bd3c4d4c49126d0c1c4a",
+  "contentSha256": "612902a2a104cdb117d37198854a2124978e01a85106a0c651205b24532c5ab0",
   "summary": {
-    "operations": 806,
-    "fixtures": 2032,
-    "declared": 99,
-    "generated": 1933,
+    "operations": 811,
+    "fixtures": 2047,
+    "declared": 104,
+    "generated": 1943,
     "skipped": 9
   },
   "sharedResponses": {
@@ -20450,6 +20450,503 @@
         "source": "generated",
         "value": {
           "releaseReason": "examplexxx"
+        }
+      }
+    },
+    "GET /api/v1/data-lifecycle/processing-restrictions": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "restrictions": [
+                {
+                  "id": "5f0c2f4e-3b1a-4c57-9a55-0c1f5f0a2403",
+                  "profileId": "0b6b8f2a-7a35-4c0e-8f0e-6d1c4b2a2403",
+                  "status": "applied",
+                  "receivedAt": "2026-12-27T02:30:00.000Z",
+                  "recordedBy": "9d3e5a10-51f4-4b7a-8a7e-1f2d3c4b2403",
+                  "createdAt": "2026-12-27T03:00:00.000Z",
+                  "decidedBy": "9d3e5a10-51f4-4b7a-8a7e-1f2d3c4b2403",
+                  "decidedAt": "2026-12-27T08:00:00.000Z",
+                  "continues": [
+                    {
+                      "processing": "payroll_run",
+                      "ground": "law_forbids"
+                    }
+                  ],
+                  "refusalGround": null,
+                  "closeCause": null,
+                  "informedBy": null,
+                  "informedAt": null,
+                  "liftedBy": null,
+                  "liftedAt": null,
+                  "liftCause": null,
+                  "decideBy": "2026-12-30T02:30:00.000Z",
+                  "informBy": "2026-12-30T08:00:00.000Z",
+                  "overdue": false,
+                  "late": false,
+                  "note": "Asked by letter; identity checked with the employee card.",
+                  "decisionReason": "The request is complete. Wages have to be paid.",
+                  "liftReason": null
+                }
+              ],
+              "truncated": false,
+              "coverage": [
+                {
+                  "processing": "location_verdict",
+                  "modules": [
+                    "hr_workforce"
+                  ],
+                  "asks": true,
+                  "mayContinue": true
+                },
+                {
+                  "processing": "payroll_run",
+                  "modules": [
+                    "hr_payroll"
+                  ],
+                  "asks": false,
+                  "mayContinue": true
+                }
+              ]
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        }
+      },
+      "operationId": "dataLifecycleProcessingRestrictionsList"
+    },
+    "POST /api/v1/data-lifecycle/processing-restrictions": {
+      "responses": {
+        "201": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "restriction": {
+                "id": "5f0c2f4e-3b1a-4c57-9a55-0c1f5f0a2403",
+                "profileId": "0b6b8f2a-7a35-4c0e-8f0e-6d1c4b2a2403",
+                "status": "requested",
+                "receivedAt": "2026-12-27T02:30:00.000Z",
+                "recordedBy": "9d3e5a10-51f4-4b7a-8a7e-1f2d3c4b2403",
+                "createdAt": "2026-12-27T03:00:00.000Z",
+                "decidedBy": null,
+                "decidedAt": null,
+                "continues": [],
+                "refusalGround": null,
+                "closeCause": null,
+                "informedBy": null,
+                "informedAt": null,
+                "liftedBy": null,
+                "liftedAt": null,
+                "liftCause": null,
+                "decideBy": "2026-12-30T02:30:00.000Z",
+                "informBy": null,
+                "overdue": false,
+                "late": false
+              },
+              "coverage": [
+                {
+                  "processing": "location_verdict",
+                  "modules": [
+                    "hr_workforce"
+                  ],
+                  "asks": true,
+                  "mayContinue": true
+                },
+                {
+                  "processing": "payroll_run",
+                  "modules": [
+                    "hr_payroll"
+                  ],
+                  "asks": false,
+                  "mayContinue": true
+                }
+              ]
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "dataLifecycleProcessingRestrictionsRecord",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "profileId": "00000000-0000-4000-8000-000000000000",
+          "receivedAt": "2026-01-01T00:00:00Z",
+          "note": "examplex"
+        }
+      }
+    },
+    "POST /api/v1/data-lifecycle/processing-restrictions/{id}/decide": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "restriction": {
+                "id": "5f0c2f4e-3b1a-4c57-9a55-0c1f5f0a2403",
+                "profileId": "0b6b8f2a-7a35-4c0e-8f0e-6d1c4b2a2403",
+                "status": "applied",
+                "receivedAt": "2026-12-27T02:30:00.000Z",
+                "recordedBy": "9d3e5a10-51f4-4b7a-8a7e-1f2d3c4b2403",
+                "createdAt": "2026-12-27T03:00:00.000Z",
+                "decidedBy": "9d3e5a10-51f4-4b7a-8a7e-1f2d3c4b2403",
+                "decidedAt": "2026-12-27T08:00:00.000Z",
+                "continues": [
+                  {
+                    "processing": "payroll_run",
+                    "ground": "law_forbids"
+                  }
+                ],
+                "refusalGround": null,
+                "closeCause": null,
+                "informedBy": null,
+                "informedAt": null,
+                "liftedBy": null,
+                "liftedAt": null,
+                "liftCause": null,
+                "decideBy": "2026-12-30T02:30:00.000Z",
+                "informBy": "2026-12-30T08:00:00.000Z",
+                "overdue": false,
+                "late": false
+              },
+              "coverage": [
+                {
+                  "processing": "location_verdict",
+                  "modules": [
+                    "hr_workforce"
+                  ],
+                  "asks": true,
+                  "mayContinue": true
+                },
+                {
+                  "processing": "payroll_run",
+                  "modules": [
+                    "hr_payroll"
+                  ],
+                  "asks": false,
+                  "mayContinue": true
+                }
+              ]
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "dataLifecycleProcessingRestrictionsDecide",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "decision": "apply",
+          "reason": "examplex",
+          "continues": [
+            {
+              "processing": "example",
+              "ground": "law_forbids"
+            }
+          ],
+          "ground": "law_forbids",
+          "cause": "withdrawn"
+        }
+      }
+    },
+    "POST /api/v1/data-lifecycle/processing-restrictions/{id}/informed": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "restriction": {
+                "id": "5f0c2f4e-3b1a-4c57-9a55-0c1f5f0a2403",
+                "profileId": "0b6b8f2a-7a35-4c0e-8f0e-6d1c4b2a2403",
+                "status": "applied",
+                "receivedAt": "2026-12-27T02:30:00.000Z",
+                "recordedBy": "9d3e5a10-51f4-4b7a-8a7e-1f2d3c4b2403",
+                "createdAt": "2026-12-27T03:00:00.000Z",
+                "decidedBy": "9d3e5a10-51f4-4b7a-8a7e-1f2d3c4b2403",
+                "decidedAt": "2026-12-27T08:00:00.000Z",
+                "continues": [
+                  {
+                    "processing": "payroll_run",
+                    "ground": "law_forbids"
+                  }
+                ],
+                "refusalGround": null,
+                "closeCause": null,
+                "informedBy": "9d3e5a10-51f4-4b7a-8a7e-1f2d3c4b2403",
+                "informedAt": "2026-12-27T09:00:00.000Z",
+                "liftedBy": null,
+                "liftedAt": null,
+                "liftCause": null,
+                "decideBy": "2026-12-30T02:30:00.000Z",
+                "informBy": "2026-12-30T08:00:00.000Z",
+                "overdue": false,
+                "late": false
+              },
+              "coverage": [
+                {
+                  "processing": "location_verdict",
+                  "modules": [
+                    "hr_workforce"
+                  ],
+                  "asks": true,
+                  "mayContinue": true
+                },
+                {
+                  "processing": "payroll_run",
+                  "modules": [
+                    "hr_payroll"
+                  ],
+                  "asks": false,
+                  "mayContinue": true
+                }
+              ]
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "dataLifecycleProcessingRestrictionsInformed",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "informedAt": "2026-01-01T00:00:00Z"
+        }
+      }
+    },
+    "POST /api/v1/data-lifecycle/processing-restrictions/{id}/lift": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "restriction": {
+                "id": "5f0c2f4e-3b1a-4c57-9a55-0c1f5f0a2403",
+                "profileId": "0b6b8f2a-7a35-4c0e-8f0e-6d1c4b2a2403",
+                "status": "lifted",
+                "receivedAt": "2026-12-27T02:30:00.000Z",
+                "recordedBy": "9d3e5a10-51f4-4b7a-8a7e-1f2d3c4b2403",
+                "createdAt": "2026-12-27T03:00:00.000Z",
+                "decidedBy": "9d3e5a10-51f4-4b7a-8a7e-1f2d3c4b2403",
+                "decidedAt": "2026-12-27T08:00:00.000Z",
+                "continues": [
+                  {
+                    "processing": "payroll_run",
+                    "ground": "law_forbids"
+                  }
+                ],
+                "refusalGround": null,
+                "closeCause": null,
+                "informedBy": "9d3e5a10-51f4-4b7a-8a7e-1f2d3c4b2403",
+                "informedAt": "2026-12-27T09:00:00.000Z",
+                "liftedBy": "9d3e5a10-51f4-4b7a-8a7e-1f2d3c4b2403",
+                "liftedAt": "2027-01-20T04:00:00.000Z",
+                "liftCause": "person_ended",
+                "decideBy": "2026-12-30T02:30:00.000Z",
+                "informBy": "2026-12-30T08:00:00.000Z",
+                "overdue": false,
+                "late": false
+              },
+              "coverage": [
+                {
+                  "processing": "location_verdict",
+                  "modules": [
+                    "hr_workforce"
+                  ],
+                  "asks": true,
+                  "mayContinue": true
+                },
+                {
+                  "processing": "payroll_run",
+                  "modules": [
+                    "hr_payroll"
+                  ],
+                  "asks": false,
+                  "mayContinue": true
+                }
+              ]
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "dataLifecycleProcessingRestrictionsLift",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "cause": "person_ended",
+          "reason": "examplex"
         }
       }
     },
