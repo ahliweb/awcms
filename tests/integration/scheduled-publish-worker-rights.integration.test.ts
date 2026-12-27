@@ -1,7 +1,7 @@
 /**
  * The scheduled publish and withdrawal as `awcms_worker`, the role the job has
  * in production, with the settings that make it touch more tables: managed
- * media and the page cache (Issue #2435). Both were off in every other test of
+ * media, the page cache and social publishing (Issue #2435). All were off in every other test of
  * this job as that role, so a missing right was not seen.
  */
 import {
@@ -13,9 +13,11 @@ import {
   expect,
   test
 } from "bun:test";
+import { randomBytes } from "node:crypto";
 
 import {
   getAdminSql,
+  getRuntimeSql,
   getWorkerRoleSql,
   integrationEnabled,
   resetDatabase,
@@ -23,12 +25,19 @@ import {
   teardownIntegrationDatabase,
   workerRoleActivated
 } from "./harness";
+import type { SocialPublishingPort } from "../../src/modules/_shared/ports/social-publishing-port";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import {
   publishDueScheduledPosts,
   unpublishDuePosts
 } from "../../src/modules/blog-content/application/blog-scheduled-publish";
+import { createKeyRingSecretStore } from "../../src/modules/channel-accounts/application/secret-store";
+import { resolveChannelSecretsRing } from "../../src/modules/channel-accounts/domain/channel-accounts-config";
+import { PROVIDER_MATRIX_VERSION } from "../../src/modules/channel-accounts/domain/provider-matrix";
 import { mediaLibraryPortAdapter } from "../../src/modules/media-library/application/media-library-port-adapter";
+import { createSocialPublishingPortAdapter } from "../../src/modules/social-publishing/application/social-publishing-port-adapter";
+import { createSocialAdapterRegistry } from "../../src/modules/social-publishing/infrastructure/social-adapter-registry";
+import { createFakeSocialAdapter } from "../support/fake-social-publish-adapter";
 
 const TENANT = "f2435000-0000-4000-8000-000000000001";
 const OTHER_TENANT = "f2435000-0000-4000-8000-000000000002";
@@ -41,7 +50,10 @@ const SETTINGS: Record<string, string> = {
   NEWS_MEDIA_R2_SECRET_ACCESS_KEY: "secret-news",
   NEWS_MEDIA_R2_BUCKET: "bucket-news",
   NEWS_MEDIA_R2_PUBLIC_BASE_URL: "https://media.example.test",
-  EDGE_CACHE_MODE: "on"
+  EDGE_CACHE_MODE: "on",
+  SOCIAL_PUBLISHING_ENABLED: "true",
+  CHANNEL_ACCOUNTS_ENABLED: "true",
+  APP_URL: "https://cms.example.test"
 };
 
 const suite = integrationEnabled ? describe : describe.skip;
@@ -89,11 +101,13 @@ suite("the publish job as the worker role", () => {
       SELECT DISTINCT tenant_id, reason, status FROM awcms_edge_cache_purges
     `) as { tenant_id: string; reason: string; status: string }[];
 
-  const publish = () =>
+  const publish = (socialPublishing?: SocialPublishingPort) =>
     publishDueScheduledPosts(
       getWorkerRoleSql(),
       TENANT,
-      mediaLibraryPortAdapter
+      mediaLibraryPortAdapter,
+      {},
+      socialPublishing
     );
 
   /** What PostgreSQL answers to a statement of the worker for this tenant. */
@@ -192,6 +206,78 @@ suite("the publish job as the worker role", () => {
     expect(await purges()).toEqual([
       { tenant_id: TENANT, reason: "blog.post.unpublished", status: "pending" }
     ]);
+  });
+
+  test("it queues a published post for social publishing", async () => {
+    if (!workerRoleActivated) return;
+
+    for (const name of ["SOCIAL_", "CHANNEL_", "APP_URL"]) turnOn(name);
+    const admin = getAdminSql();
+    const ring = resolveChannelSecretsRing({
+      CHANNEL_SECRETS_ENCRYPTION_KEYS: `k1:${randomBytes(32).toString("base64")}`
+    } as unknown as NodeJS.ProcessEnv);
+    const { secretId } = await withTenantOrThrow(
+      getRuntimeSql(),
+      TENANT,
+      (tx) =>
+        createKeyRingSecretStore(() => ring).put(tx, {
+          tenantId: TENANT,
+          purpose: "provider_access_token",
+          plaintext: "invented",
+          createdBy: null
+        })
+    );
+    const [connection] = (await admin`
+      INSERT INTO awcms_channel_provider_connections
+        (tenant_id, provider, auth_mode, grant_state, access_secret_id)
+      VALUES (${TENANT}, 'facebook', 'oauth2', 'active', ${secretId})
+      RETURNING id
+    `) as { id: string }[];
+    const [account] = (await admin`
+      INSERT INTO awcms_channel_accounts
+        (tenant_id, provider, account_kind, external_id, display_name,
+         auth_mode, status, connection_id)
+      VALUES (${TENANT}, 'facebook', 'page', '2435', 'Page', 'oauth2',
+              'connected', ${connection!.id})
+      RETURNING id
+    `) as { id: string }[];
+    await admin`
+      INSERT INTO awcms_channel_account_capabilities
+        (tenant_id, account_id, capability, state, evidence_kind, evidence_ref,
+         matrix_version, verified_at)
+      VALUES (${TENANT}, ${account!.id}, 'publish', 'granted',
+              'app_review_reference', 'evidence', ${PROVIDER_MATRIX_VERSION},
+              now())
+    `;
+    await admin`
+      INSERT INTO awcms_social_publishing_settings
+        (tenant_id, auto_publish_enabled, approval_required)
+      VALUES (${TENANT}, true, false)
+    `;
+    await admin`
+      INSERT INTO awcms_social_publish_rules
+        (tenant_id, trigger_event, channel_account_id, enabled)
+      VALUES (${TENANT}, 'scheduled_published', ${account!.id}, true)
+    `;
+    await seedDue("ready");
+
+    await publish(
+      createSocialPublishingPortAdapter({
+        mediaPort: mediaLibraryPortAdapter,
+        registry: createSocialAdapterRegistry([
+          createFakeSocialAdapter("facebook")
+        ])
+      })
+    );
+
+    expect(await statuses()).toEqual({ ready: "published" });
+    // A failure of this part never stops the post, so its result is asked for.
+    expect(
+      (await admin`
+        SELECT channel_account_id, status FROM awcms_social_publish_jobs
+        WHERE tenant_id = ${TENANT}
+      `) as unknown[]
+    ).toEqual([{ channel_account_id: account!.id, status: "queued" }]);
   });
 
   test("it can ask for a purge of its own tenant only, with no other column", async () => {

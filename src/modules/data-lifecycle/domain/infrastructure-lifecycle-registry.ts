@@ -166,6 +166,16 @@ export function collectAllLifecycleDescriptorKeys(
   ];
 }
 
+/** Every descriptor of both registries, as the key a legal hold names and the table it covers. */
+export function collectAllLifecycleDescriptorTables(
+  modules: readonly ModuleDescriptor[]
+): { key: string; tableName: string }[] {
+  return [
+    ...collectHighVolumeTableDescriptors(modules),
+    ...INFRASTRUCTURE_LIFECYCLE_DESCRIPTORS
+  ].map(({ key, tableName }) => ({ key, tableName }));
+}
+
 export type InfrastructureLifecycleValidationResult = {
   valid: boolean;
   issues: LifecycleRegistryIssue[];

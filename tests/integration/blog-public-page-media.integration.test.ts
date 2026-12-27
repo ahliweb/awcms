@@ -29,6 +29,54 @@ const suite = integrationEnabled ? describe : describe.skip;
 
 suite("the images of a public page", () => {
   let owner: Record<string, string>;
+  let tenantId: string;
+
+  const seedImage = async (
+    id: string,
+    of: { tenant?: string; visibility?: "public" | "private" } = {}
+  ) => {
+    const { tenant = tenantId, visibility = "public" } = of;
+    const objectKey = `news-media/${tenant}/2026/12/${id}.jpg`;
+    const url =
+      visibility === "public"
+        ? `https://media.example.test/${objectKey}`
+        : null;
+    await getHandlerAdminSql()`
+      INSERT INTO awcms_news_media_objects
+        (id, tenant_id, bucket_name, object_key, public_url, mime_type,
+         status, visibility, alt_text, created_by_tenant_user_id)
+      VALUES (${id}, ${tenant}, 'test-bucket', ${objectKey}, ${url},
+              'image/jpeg', 'verified', ${visibility}, 'Photo',
+              ${crypto.randomUUID()})
+    `;
+  };
+
+  /** A published page as it is stored, past the checks of the API. */
+  const seedPage = (slug: string, bodyPortableText: unknown) =>
+    getHandlerAdminSql()`
+      INSERT INTO awcms_blog_pages
+        (tenant_id, author_tenant_user_id, title, slug, content_json,
+         content_text, body_portable_text, status, visibility, locale,
+         published_at)
+      SELECT ${tenantId}, id, ${slug}, ${slug},
+             ${{ blocks: [{ type: "gallery", items: [{ mediaType: "image", mediaObjectId: IN_JSON }] }] }}::jsonb,
+             '', (${JSON.stringify(bodyPortableText)}::text)::jsonb, 'published', 'public', 'en',
+             now() - interval '1 hour'
+      FROM awcms_tenant_users WHERE tenant_id = ${tenantId} LIMIT 1
+    `;
+
+  const readMedia = async (slug: string) => {
+    const read = await invoke<{
+      data: { resolvedMedia: Record<string, { publicUrl: string }> };
+    }>(readPage, {
+      method: "GET",
+      path: `/api/v1/blog/pages/public/${slug}`,
+      params: { slug },
+      headers: owner
+    });
+    expect(read.status, JSON.stringify(read.body)).toBe(200);
+    return Object.keys(read.body.data.resolvedMedia).sort();
+  };
 
   beforeAll(async () => {
     await ensureHandlerDatabaseReady();
@@ -52,7 +100,7 @@ suite("the images of a public page", () => {
         }
       }
     );
-    const { tenantId } = setup.body.data;
+    tenantId = setup.body.data.tenantId;
     const tenant = {
       "content-type": "application/json",
       "x-awcms-tenant-id": tenantId
@@ -66,17 +114,7 @@ suite("the images of a public page", () => {
     });
     owner = { ...tenant, authorization: `Bearer ${login.body.data.token}` };
 
-    for (const id of [IN_TEXT, IN_VIDEO, IN_JSON]) {
-      const objectKey = `news-media/${tenantId}/2026/12/${id}.jpg`;
-      await getHandlerAdminSql()`
-        INSERT INTO awcms_news_media_objects
-          (id, tenant_id, bucket_name, object_key, public_url, mime_type,
-           status, alt_text, created_by_tenant_user_id)
-        VALUES (${id!}, ${tenantId}, 'test-bucket', ${objectKey},
-                ${`https://media.example.test/${objectKey}`}, 'image/jpeg',
-                'verified', 'Photo', ${crypto.randomUUID()})
-      `;
-    }
+    for (const id of [IN_TEXT, IN_VIDEO, IN_JSON]) await seedImage(id!);
   });
 
   afterAll(async () => {
@@ -162,4 +200,42 @@ suite("the images of a public page", () => {
       [IN_TEXT!, IN_VIDEO!, IN_JSON!].sort()
     );
   });
+
+  test("a private image and one of another tenant get no address", async () => {
+    const other = crypto.randomUUID();
+    const [ofOther, hidden] = [crypto.randomUUID(), crypto.randomUUID()];
+    await getHandlerAdminSql()`
+      INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
+      VALUES (${other}, 'page-media-other', 'Other')
+    `;
+    await seedImage(ofOther, { tenant: other });
+    await seedImage(hidden, { visibility: "private" });
+    await seedPage("refused-images", [
+      {
+        _type: "gallery",
+        _key: "g1",
+        items: [IN_TEXT, ofOther, hidden].map((mediaObjectId) => ({
+          mediaType: "image",
+          mediaObjectId
+        }))
+      }
+    ]);
+
+    expect(await readMedia("refused-images")).toEqual(
+      [IN_TEXT!, IN_JSON!].sort()
+    );
+  });
+
+  test.each([
+    ["an object", { _type: "gallery" }],
+    ["a text", "gallery"]
+  ])(
+    "a stored bodyPortableText that is %s does not break the page",
+    async (name, body) => {
+      const slug = name.replace(" ", "-");
+      await seedPage(slug, body);
+
+      expect(await readMedia(slug)).toEqual([IN_JSON!]);
+    }
+  );
 });

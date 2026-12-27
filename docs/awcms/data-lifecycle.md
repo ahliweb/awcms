@@ -54,7 +54,11 @@ Every owning module declares a `HighVolumeTableDescriptor` in its own
 columns, retention class + safety bounds, partitioning eligibility, archive
 policy, deletion behaviour, legal hold applicability, mandatory indexes,
 batch limits, and execution mode (`"delegated"` — an adopter of an existing
-mechanism; or `"generic"` — executed directly by this engine). Validated by
+mechanism; or `"generic"` — executed directly by this engine). A `"generic"`
+descriptor also states **which old rows may go** (`purgeableRows`: all, only some,
+or none), because age does not tell whether a row is still in force
+(Issue #2434; rules in the
+[module README](../../src/modules/data-lifecycle/README.md)). Validated by
 `bun run data-lifecycle:registry:check` (part of `bun run check`) and by
 `security:readiness`'s `checkDataLifecycleRegistryValid`.
 
@@ -292,6 +296,43 @@ from "silently expiring" while the protected data is still legally relevant.
 
 **The register cannot be edited or erased by the runtime role** (Issue #1918, `sql/710`, a gate for ADR-0185 S5): every purge and anonymisation path consults `awcms_data_lifecycle_legal_holds`, so a floor that rested on a row `awcms_app` could write would be no floor. `awcms_app` holds `SELECT`, `INSERT` and `UPDATE` and no `DELETE`, and three row triggers make the table a state machine that binds every role, the owner and a superuser included: `BEFORE DELETE` refuses outright (a hold is released, never erased); `BEFORE INSERT` requires a hold to be born `active` with no release stamp and stamps `created_at`/`updated_at` from the database clock; `BEFORE UPDATE` lets an `active` hold move only to `released`, changing only `status`, `released_by`, `released_at`, `release_reason` and `updated_at` (so `descriptor_key`, `starts_at`, `ends_at` and the rest of the scope cannot be moved), and stamps `released_at` from the database clock (`clock_timestamp()`; the value the writer sent is ignored, so a release can be neither back-dated nor future-dated); a `released` hold is final (no revival, no rewritten stamp). **Extending a hold means creating the new hold FIRST and only then releasing the old one**: there is no edit of `ends_at`, and releasing first would leave a window in which the data is not frozen. `security:readiness` pins the three trigger bodies exactly, the exact trigger set of the table and the `awcms_app` grant matrix, and probes the behaviour in a rolled-back transaction as `awcms_app` (`checkLegalHoldIntegrity`). Not covered: the triggers do not fire under the operator path `session_replication_role = replica`, and `TRUNCATE` is not a row event (a superuser or the table owner can still `TRUNCATE`).
 
+### A hold and a subject erasure
+
+Approving an erasure request is refused as a whole (`409 ERASURE_BLOCKED`)
+when a hold covers a table in which the erasure would write a row of the
+person:
+
+- a table with a lifecycle descriptor is kept by a hold that names it;
+- a table without one is kept by a hold on any descriptor of its module, so a
+  hold on an `identity_access.*` descriptor also keeps the accounts, identities,
+  external identities, machine credentials and authentication policies, and a
+  hold on a `crm_leads.*` descriptor the contact reveal budgets. Everybody has an
+  account, so a hold on any `identity_access.*` descriptor refuses every full
+  erasure request in the tenant until it is released;
+- a tenant-wide hold keeps every table.
+
+Nothing is erased, the refusal is audited with the holds that caused it, and
+the request stays pending so it can be approved after the release. A caller who
+may read the hold register gets the descriptor keys in `error.details`. The
+holds are read under the same per-tenant retention lock that the erasure keeps
+until it commits, so a hold placed at the same time wins. A row that appears in
+a held table while the erasure runs rolls the whole erasure back.
+
+The modules of these tables declare no lifecycle descriptor, so no hold can
+name them today; only a tenant-wide hold keeps them. This includes the profile
+tables of `profile_identity`:
+
+- `awcms_channel_account_assignments`
+- `awcms_profile_entity_links`
+- `awcms_profile_identifiers`
+- `awcms_profiles`
+- `awcms_theming_preview_sessions`
+
+The scheduled paths read holds too: an account proposal is not executed while a
+tenant-wide or `identity_access.*` hold is active (ADR-0184), and the
+unowned-profile job does nothing under a tenant-wide hold (ADR-0188). Both also
+honour `profile_identity.*`, which no hold can name today.
+
 ### A hold and a retention sweep are serialized per tenant (Issue #1938)
 
 Before this, a sweep asked the legal hold guard and then ran its `DELETE` or `UPDATE` as a separate statement under READ COMMITTED, so a hold that **committed in between** was missed for that batch, and a deletion or an anonymisation cannot be undone (audit finding L4 of PR #1936). The window was milliseconds wide; the hold exists to stop exactly that act, so it is closed rather than argued about.
@@ -350,8 +391,8 @@ telemetry. Iterates tenant-first; legal holds are re-fetched for each tenant
 on each invocation (a new hold takes effect starting on the next pass, not
 waiting for the next invocation).
 
-- `"generic"` descriptors (`data_lifecycle.data_lifecycle_runs`): archive
-  batch (if `archive.archivable`) then purge batch, both bounded
+- `"generic"` descriptors: archive batch (if `archive.archivable`) then purge
+  batch, both limited to the rows that `purgeableRows` lets go and both bounded
   (`batchLimit` per pass, `maxPasses` safety bound). Only
   `deletion.mode === "hard_delete"` is executed.
 - `"delegated"` descriptors (audit/finance/payroll/integration): a dry-run
@@ -379,6 +420,72 @@ test — see the module's technical documentation for the full detail once it
 is ported). The impact if not handled: purge loses exactly one row per cycle
 (the boundary row is never deleted), and archive resume re-archives the last
 row endlessly up to the `DEFAULT_MAX_PASSES` bound.
+
+### Rows that earlier releases deleted too early (Issue #2434)
+
+Before the release with `sql/1210`, the job chose rows of the `"generic"` tables by
+age alone. Where it was scheduled, it may have deleted rows that still counted. The
+repository cannot tell whether that happened in a given deployment. A row is only
+affected if it was older than the period in the table, so a deployment that has had
+the table for a shorter time than that has normally lost nothing from it.
+
+| Descriptor                                | Rows deleted too early                                                     | After                          | Since     |
+| ----------------------------------------- | -------------------------------------------------------------------------- | ------------------------------ | --------- |
+| `newsletter.subscribers`                  | confirmed, unsubscribed and suppressed; people who had just asked again    | 30 days from the first sign-up | `v10.0.0` |
+| `identity_access.password_reset_tokens`   | links still valid, only where their lifetime is set to more than 7 days    | 7 days from creation           | `v7.0.0`  |
+| `identity_access.invitations`             | invitations sent again and still valid                                     | 90 days from the first one     | `v8.0.0`  |
+| `data_lifecycle.subject_requests`         | requests for export or erasure still waiting for approval (archived first) | 2555 days from creation        | `v9.0.0`  |
+| `omes_control.enrollments`                | enrolled workers and challenges still valid                                | 30 days from creation          | `v10.4.0` |
+| `omes_control.operation_requests`, `jobs` | open requests and jobs                                                     | 60 days from creation          | `v10.4.0` |
+| `omes_control.worker_results`             | results, deleted together with their job                                   | 60 days instead of 730         | `v10.4.0` |
+| `omes_control.deployments`                | the present state of a server that is in use                               | 180 days from the last change  | `v10.4.0` |
+| `omes_control.servers`                    | servers in use                                                             | 365 days from creation         | `v10.4.0` |
+| `omes_control.repository_progress_config` | the repository setting                                                     | 365 days from creation         | `v10.4.0` |
+| `omes_control.ai_egress_approvals`        | approvals nobody has decided yet                                           | 730 days from creation         | `v10.4.0` |
+| `omes_control.ai_privacy_posture`         | the present posture of a server that is in use                             | 730 days from the last report  | `v10.4.0` |
+
+**Stop the old job before you apply `sql/1210`.** Take out the crontab line that
+contains `data-lifecycle:archive-purge` (it is in `deploy/cron/awcms.crontab` and
+`ops/awcms-jobs.crontab`), or stop the systemd timer or platform task that you set
+up for that command, and let a running one finish. Put it back when the new release
+runs. The database refuses the wrong deletes of an old job only for newsletter
+subscribers, support access grants, OMES servers, OMES enrollments, OMES jobs (and
+with them their results) and the repository setting. From the other tables above it still deletes by age.
+
+**What was deleted can be counted.** Every purge wrote an audit event. Run this per
+tenant, with the tenant set (`app.current_tenant_id`), and read it together with the
+descriptor key:
+
+```sql
+SELECT resource_type, count(*) AS runs,
+       sum((attributes->>'purgedCount')::int) AS deleted_rows,
+       min(created_at) AS first_run, max(created_at) AS last_run
+FROM awcms_audit_events
+WHERE module_key = 'data_lifecycle' AND action = 'purge'
+GROUP BY resource_type ORDER BY resource_type;
+```
+
+The event holds the number of rows, not which rows. For `newsletter.subscribers`
+the number also contains requests nobody confirmed, which were meant to go. Audit
+events have a retention period of their own, so older runs may be missing.
+
+**Restoring is only possible from a backup, and it is the operator's decision.**
+Points to weigh: somebody may have unsubscribed or asked for erasure after the
+backup was made, and an address that lost its `suppressed` or `unsubscribed` row
+could have signed up again since. A worker whose enrollment was deleted has to be
+enrolled again. The purge has no evidence that a server without a server record was
+decommissioned, so it keeps the enrolled workers, deployments and AI privacy posture
+that name such a server; remove them by hand if the server is really gone.
+
+### Rows that stay without an end (Issue #2434)
+
+- **Newsletter addresses that left.** Age removes only a request nobody confirmed.
+  An `unsubscribed` or `suppressed` address has no period today, and there is no
+  screen, endpoint or job that removes one. Until there is, the address stays.
+- **Support access grants.** A grant stays while an audit event or an access
+  decision names it. The job of this page removes old access decisions, but only
+  `bun run logs:audit:purge` removes audit events. Where that job is not scheduled,
+  a grant that an audit event names stays without end.
 
 ## Archive port and restore procedure (local/offline archive)
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:1558324d932927bd662bbde4b322e11a72222d49af09d578fb8b54c97110703e -->
+<!-- i18n-source-hash: sha256:d6da9d3f7d2afbcd288ecda30b0a27b003459b09038b5b3e17c20208d7ed8019 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -55,7 +55,11 @@ Setiap modul pemilik mendeklarasikan `HighVolumeTableDescriptor` di
 tenant/cursor, kelas retensi + batas aman, kelayakan partisi, kebijakan
 arsip, perilaku deletion, keberlakuan legal hold, index wajib, batas
 batch, dan mode eksekusi (`"delegated"` — adopter mekanisme yang sudah
-ada; atau `"generic"` — dieksekusi langsung oleh mesin ini). Divalidasi
+ada; atau `"generic"` — dieksekusi langsung oleh mesin ini). Descriptor
+`"generic"` juga menyatakan **baris lama mana yang boleh dihapus**
+(`purgeableRows`: semua, sebagian, atau tidak ada), karena umur tidak memberi tahu
+apakah sebuah baris masih berlaku (Issue #2434; aturannya di
+[README modul](../../src/modules/data-lifecycle/README.id.md)). Divalidasi
 `bun run data-lifecycle:registry:check` (bagian `bun run check`) dan
 `security:readiness`'s `checkDataLifecycleRegistryValid`.
 
@@ -297,6 +301,47 @@ saat data yang dilindungi masih relevan secara hukum.
 
 **Register tidak bisa diubah atau dihapus oleh role runtime** (Issue #1918, `sql/710`, gerbang untuk ADR-0185 S5): setiap jalur purge dan anonimisasi berkonsultasi ke `awcms_data_lifecycle_legal_holds`, sehingga lantai yang bertumpu pada baris yang bisa ditulis `awcms_app` bukan lantai. `awcms_app` memegang `SELECT`, `INSERT` dan `UPDATE` tanpa `DELETE`, dan tiga trigger baris menjadikan tabel ini mesin status yang mengikat setiap role, termasuk owner dan superuser: `BEFORE DELETE` menolak mutlak (hold dilepas, tidak pernah dihapus); `BEFORE INSERT` mewajibkan hold lahir `active` tanpa stempel release dan mengecap `created_at`/`updated_at` dari jam database; `BEFORE UPDATE` hanya mengizinkan hold `active` berpindah ke `released`, dengan hanya mengubah `status`, `released_by`, `released_at`, `release_reason` dan `updated_at` (sehingga `descriptor_key`, `starts_at`, `ends_at` dan sisa cakupan tidak dapat digeser), dan mengecap `released_at` dari jam database (`clock_timestamp()`; nilai kiriman penulis diabaikan, sehingga release tidak bisa di-backdate maupun diberi tanggal masa depan); hold `released` bersifat final (tidak bisa dihidupkan lagi, stempel tidak bisa ditulis ulang). **Memperpanjang hold berarti membuat hold baru DULU, baru melepas yang lama**: `ends_at` tidak bisa diedit, dan melepas lebih dulu membuka celah saat data tidak terlindungi. `security:readiness` mem-pin isi ketiga trigger secara persis, himpunan trigger tabel dan matriks grant `awcms_app`, lalu memeriksa perilakunya dalam transaksi ber-rollback sebagai `awcms_app` (`checkLegalHoldIntegrity`). Tidak tercakup: trigger tidak menyala pada jalur operator `session_replication_role = replica`, dan `TRUNCATE` bukan peristiwa baris (superuser atau owner tabel tetap dapat `TRUNCATE`).
 
+### Penahanan dan penghapusan atas permintaan subjek
+
+Persetujuan permintaan penghapusan ditolak seluruhnya (`409 ERASURE_BLOCKED`)
+bila sebuah penahanan mencakup tabel yang barisnya milik orang itu akan ditulis
+oleh penghapusan:
+
+- tabel yang punya deskriptor siklus hidup dijaga oleh penahanan yang
+  menyebutnya;
+- tabel tanpa deskriptor dijaga oleh penahanan atas deskriptor mana pun dari
+  modulnya, sehingga penahanan atas deskriptor `identity_access.*` juga menjaga
+  akun, identitas, identitas eksternal, kredensial mesin, dan kebijakan
+  autentikasi, dan penahanan atas deskriptor `crm_leads.*` menjaga anggaran
+  pengungkapan kontak. Setiap orang punya akun, sehingga penahanan atas
+  deskriptor `identity_access.*` mana pun menolak semua permintaan penghapusan
+  penuh di tenant itu sampai dilepas;
+- penahanan seluruh tenant menjaga semua tabel.
+
+Tidak ada yang dihapus, penolakannya dicatat di audit beserta penahanan
+penyebabnya, dan permintaan tetap menunggu sehingga dapat disetujui setelah
+penahanan dilepas. Pemanggil yang boleh membaca register penahanan mendapat
+kunci deskriptor di `error.details`. Penahanan dibaca di bawah kunci retensi per
+tenant yang sama, yang dipegang penghapusan sampai commit, sehingga penahanan
+yang dipasang pada saat bersamaan menang. Baris yang muncul di tabel tertahan
+saat penghapusan berjalan membatalkan seluruh penghapusan.
+
+Modul pemilik tabel berikut tidak mendeklarasikan deskriptor siklus hidup, jadi
+saat ini tidak ada penahanan yang dapat menyebutnya; hanya penahanan seluruh
+tenant yang menjaganya. Ini termasuk tabel profil `profile_identity`:
+
+- `awcms_channel_account_assignments`
+- `awcms_profile_entity_links`
+- `awcms_profile_identifiers`
+- `awcms_profiles`
+- `awcms_theming_preview_sessions`
+
+Jalur terjadwal juga membaca penahanan: usulan akun tidak dijalankan selama ada
+penahanan seluruh tenant atau `identity_access.*` (ADR-0184), dan pekerjaan
+profil tanpa pemilik tidak melakukan apa pun di bawah penahanan seluruh tenant
+(ADR-0188). Keduanya juga menghormati `profile_identity.*`, yang saat ini tidak
+dapat disebut penahanan mana pun.
+
 ### Legal hold dan sapuan retensi terserialisasi per tenant (Issue #1938)
 
 Sebelumnya, sapuan menanyakan guard legal hold lalu menjalankan `DELETE` atau `UPDATE` sebagai statement terpisah pada READ COMMITTED, sehingga hold yang **di-commit di antara keduanya** terlewat untuk batch itu, padahal penghapusan dan anonimisasi tidak bisa dibatalkan (temuan audit L4 atas PR #1936). Jendelanya selebar milidetik; hold ada untuk menghentikan tindakan persis seperti itu, jadi jendela ini ditutup, bukan diperdebatkan.
@@ -356,8 +401,9 @@ JSON telemetry. Iterasi tenant-first; legal hold di-fetch ulang tiap
 tenant tiap invocation (hold baru berlaku mulai pass berikutnya, bukan
 menunggu invocation berikutnya).
 
-- Descriptor `"generic"` (`data_lifecycle.data_lifecycle_runs`): archive
-  batch (bila `archive.archivable`) lalu purge batch, keduanya bounded
+- Descriptor `"generic"`: archive batch (bila `archive.archivable`) lalu purge
+  batch, keduanya terbatas pada baris yang boleh dihapus menurut
+  `purgeableRows` dan keduanya bounded
   (`batchLimit` per pass, `maxPasses` safety bound). Hanya
   `deletion.mode === "hard_delete"` yang dieksekusi.
 - Descriptor `"delegated"` (audit/finance/payroll/integration): snapshot
@@ -386,6 +432,77 @@ untuk detail lengkap begitu diporting). Dampak bila tidak ditangani:
 purge kehilangan tepat satu baris tiap siklus (baris batas tidak pernah
 terhapus), dan archive resume mengarsipkan ulang baris terakhir tanpa
 henti sampai batas `DEFAULT_MAX_PASSES`.
+
+### Baris yang terlalu cepat dihapus rilis sebelumnya (Issue #2434)
+
+Sebelum rilis yang membawa `sql/1210`, job memilih baris tabel `"generic"` menurut
+umur saja. Di tempat job itu dijadwalkan, baris yang masih berlaku bisa ikut
+terhapus. Repo ini tidak bisa mengetahui apakah hal itu terjadi di sebuah
+pemasangan. Sebuah baris hanya terkena bila umurnya melewati masa di tabel ini, jadi
+pemasangan yang memiliki tabelnya lebih singkat dari itu biasanya tidak kehilangan
+apa pun dari sana.
+
+| Deskriptor                                | Baris yang terlalu cepat dihapus                                                     | Setelah                           | Sejak     |
+| ----------------------------------------- | ------------------------------------------------------------------------------------ | --------------------------------- | --------- |
+| `newsletter.subscribers`                  | yang sudah konfirmasi, berhenti, atau diblokir; yang baru saja mendaftar lagi        | 30 hari sejak pendaftaran pertama | `v10.0.0` |
+| `identity_access.password_reset_tokens`   | tautan yang masih berlaku, hanya bila masa berlakunya diatur lebih dari 7 hari       | 7 hari sejak dibuat               | `v7.0.0`  |
+| `identity_access.invitations`             | undangan yang dikirim ulang dan masih berlaku                                        | 90 hari sejak undangan pertama    | `v8.0.0`  |
+| `data_lifecycle.subject_requests`         | permintaan ekspor atau penghapusan yang masih menunggu persetujuan (diarsipkan dulu) | 2555 hari sejak dibuat            | `v9.0.0`  |
+| `omes_control.enrollments`                | worker yang terdaftar dan challenge yang masih berlaku                               | 30 hari sejak dibuat              | `v10.4.0` |
+| `omes_control.operation_requests`, `jobs` | permintaan dan job yang masih terbuka                                                | 60 hari sejak dibuat              | `v10.4.0` |
+| `omes_control.worker_results`             | hasil, terhapus bersama job-nya                                                      | 60 hari, seharusnya 730           | `v10.4.0` |
+| `omes_control.deployments`                | keadaan terkini server yang masih dipakai                                            | 180 hari sejak perubahan terakhir | `v10.4.0` |
+| `omes_control.servers`                    | server yang masih dipakai                                                            | 365 hari sejak dibuat             | `v10.4.0` |
+| `omes_control.repository_progress_config` | setelan repositori                                                                   | 365 hari sejak dibuat             | `v10.4.0` |
+| `omes_control.ai_egress_approvals`        | persetujuan yang belum diputuskan                                                    | 730 hari sejak dibuat             | `v10.4.0` |
+| `omes_control.ai_privacy_posture`         | postur terkini server yang masih dipakai                                             | 730 hari sejak laporan terakhir   | `v10.4.0` |
+
+**Hentikan job lama sebelum menerapkan `sql/1210`.** Keluarkan baris crontab yang
+memuat `data-lifecycle:archive-purge` (ada di `deploy/cron/awcms.crontab` dan
+`ops/awcms-jobs.crontab`), atau hentikan timer systemd atau tugas platform yang Anda
+buat untuk perintah itu, dan tunggu run yang sedang berjalan selesai. Pasang kembali
+setelah rilis baru berjalan. Database hanya menolak penghapusan keliru dari job lama
+untuk pelanggan newsletter, akses bantuan, server OMES, pendaftaran worker OMES, job
+OMES (beserta hasilnya), dan setelan repositori. Dari tabel lain di atas, job lama tetap menghapus menurut umur.
+
+**Jumlah yang terhapus bisa dihitung.** Setiap purge menulis peristiwa audit.
+Jalankan ini per tenant, dengan tenant sudah disetel (`app.current_tenant_id`), lalu
+baca bersama kunci deskriptornya:
+
+```sql
+SELECT resource_type, count(*) AS runs,
+       sum((attributes->>'purgedCount')::int) AS deleted_rows,
+       min(created_at) AS first_run, max(created_at) AS last_run
+FROM awcms_audit_events
+WHERE module_key = 'data_lifecycle' AND action = 'purge'
+GROUP BY resource_type ORDER BY resource_type;
+```
+
+Peristiwa itu memuat jumlah baris, bukan baris yang mana. Untuk
+`newsletter.subscribers`, jumlahnya juga mencakup permintaan yang tidak pernah
+dikonfirmasi, yang memang harus dihapus. Peristiwa audit punya masa simpan sendiri,
+jadi run yang lama bisa sudah tidak ada.
+
+**Pemulihan hanya bisa dari cadangan, dan itu keputusan operator.** Yang perlu
+dipertimbangkan: seseorang bisa sudah berhenti berlangganan atau meminta
+penghapusan setelah cadangan dibuat, dan alamat yang kehilangan baris `suppressed`
+atau `unsubscribed` bisa sudah mendaftar lagi. Worker yang pendaftarannya terhapus
+harus didaftarkan ulang. Purge tidak punya bukti bahwa server tanpa catatan server
+sudah dinonaktifkan, jadi pendaftaran worker, deployment, dan postur privasi AI yang
+menyebut server seperti itu tetap disimpan; hapus sendiri bila servernya memang
+sudah tidak ada.
+
+### Baris yang tetap tersimpan tanpa akhir (Issue #2434)
+
+- **Alamat newsletter yang sudah berhenti.** Umur hanya menghapus permintaan yang
+  tidak pernah dikonfirmasi. Alamat `unsubscribed` atau `suppressed` belum punya
+  masa simpan, dan belum ada layar, endpoint, atau job yang menghapusnya. Sampai itu
+  ada, alamatnya tetap tersimpan.
+- **Akses bantuan.** Sebuah akses tetap tersimpan selama ada peristiwa audit atau
+  keputusan akses yang menyebutnya. Job di halaman ini menghapus keputusan akses
+  yang lama, tetapi peristiwa audit hanya dihapus `bun run logs:audit:purge`. Di
+  tempat job itu tidak dijadwalkan, akses yang disebut peristiwa audit tersimpan
+  tanpa akhir.
 
 ## Archive port dan restore procedure (local/offline archive)
 

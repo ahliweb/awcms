@@ -1,4 +1,7 @@
-import { collectVideoNewsThumbnailReferences } from "../domain/content-block-media-references";
+import {
+  collectBodyMediaReferences,
+  type BodyFormats
+} from "../domain/content-block-media-references";
 import type { MediaLibraryPort } from "../../_shared/ports/media-library-port";
 
 /**
@@ -29,11 +32,11 @@ export type VideoNewsThumbnailReferenceValidationResult =
 export async function validateVideoNewsThumbnailReferencesForFullOnlineR2Mode(
   tx: Bun.SQL,
   tenantId: string,
-  contentJson: Record<string, unknown> | undefined,
+  body: BodyFormats,
   mediaPort: MediaLibraryPort,
   env: NodeJS.ProcessEnv = process.env
 ): Promise<VideoNewsThumbnailReferenceValidationResult> {
-  if (!contentJson) {
+  if (body.bodyPortableText === undefined && !body.contentJson) {
     return { valid: true };
   }
 
@@ -47,30 +50,32 @@ export async function validateVideoNewsThumbnailReferencesForFullOnlineR2Mode(
     return { valid: true };
   }
 
-  const { mediaObjectIds, violations } =
-    collectVideoNewsThumbnailReferences(contentJson);
-
   const errors: VideoNewsThumbnailReferenceValidationError[] = [];
 
-  for (const violation of violations) {
-    errors.push({
-      field: "contentJson",
-      message: `contentJson.blocks[${violation.blockIndex}].thumbnailMediaObjectId must be a valid UUID referencing a verified R2 media object in full-online R2-only mode.`
-    });
-  }
+  for (const { field, thumbnails } of collectBodyMediaReferences(body)) {
+    const { mediaObjectIds, violations } = thumbnails;
+    const list = field === "contentJson" ? "contentJson.blocks" : field;
 
-  for (const mediaObjectId of mediaObjectIds) {
-    const safe = await mediaPort.isMediaReferenceSafe(
-      tx,
-      tenantId,
-      mediaObjectId
-    );
-
-    if (!safe) {
+    for (const violation of violations) {
       errors.push({
-        field: "contentJson",
-        message: `contentJson references thumbnailMediaObjectId "${mediaObjectId}" which does not exist, does not belong to this tenant, or is not a verified R2 media object.`
+        field,
+        message: `${list}[${violation.blockIndex}].thumbnailMediaObjectId must be a valid UUID referencing a verified R2 media object in full-online R2-only mode.`
       });
+    }
+
+    for (const mediaObjectId of mediaObjectIds) {
+      const safe = await mediaPort.isMediaReferenceSafe(
+        tx,
+        tenantId,
+        mediaObjectId
+      );
+
+      if (!safe) {
+        errors.push({
+          field,
+          message: `${field} references thumbnailMediaObjectId "${mediaObjectId}" which does not exist, does not belong to this tenant, or is not a verified R2 media object.`
+        });
+      }
     }
   }
 

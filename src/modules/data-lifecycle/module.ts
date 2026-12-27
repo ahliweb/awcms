@@ -360,7 +360,12 @@ export const dataLifecycleModule = defineModule({
       batchLimit: 1000,
       backupRestoreNotes:
         "A restore takes this table back to the time of the backup. The list to repeat is the one exported beside the backups, or from the live database before it is overwritten.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        reason:
+          "The cursor is the time of the erasure, so an old entry is over. It is needed only while a backup from before that time exists."
+      }
     },
     // Issue #2405: the proof that people were told.
     {
@@ -399,7 +404,18 @@ export const dataLifecycleModule = defineModule({
       batchLimit: 1000,
       backupRestoreNotes:
         "A restore takes the notices back together with the profiles. Somebody told after the backup is told again, and the erasure waits its 72 hours again.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        stateColumns: [
+          "before_outcome",
+          "before_recorded_at",
+          "after_outcome",
+          "after_recorded_at"
+        ],
+        reason:
+          "A row whose erasure never came (a restored profile, a long legal hold) is no reason to keep it: without the row the person is told again before an erasure."
+      }
     },
     {
       key: "data_lifecycle.subject_requests",
@@ -450,7 +466,19 @@ export const dataLifecycleModule = defineModule({
       batchLimit: 1000,
       backupRestoreNotes:
         "Restoring this table without the tables an erasure wrote to would produce a ledger claiming erasures that the restored data contradicts. Restore it together with the identity/profile tables, or accept that its rows describe a state the database is no longer in.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "only",
+        anyOf: [
+          [{ column: "status", in: ["disclosed"] }],
+          [
+            { column: "status", in: ["rejected", "completed"] },
+            { column: "decided_at", before: "cutoff" }
+          ]
+        ],
+        reason:
+          "A request that still waits for a decision stays. The days of a decided one count from the decision. The table is archived in order of age, so a very old request that nobody decided holds back the archive and the deletion of every younger one until somebody decides it."
+      }
     },
     {
       key: "data_lifecycle.data_lifecycle_runs",
@@ -496,7 +524,12 @@ export const dataLifecycleModule = defineModule({
       batchLimit: 5000,
       backupRestoreNotes:
         "Included in ordinary full-database backup/restore; archived rows additionally have a standalone JSONL artifact restorable independently of a full database restore.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        stateColumns: ["status", "finished_at"],
+        reason: "A row is written when a run is over, so every row is history."
+      }
     }
   ],
   // Ported from awcms-micro Issue #746 (SoD): `legal_hold.create`/`.release`

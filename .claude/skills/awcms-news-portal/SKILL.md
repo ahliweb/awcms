@@ -1047,6 +1047,16 @@ from the registry's `alt_text`, for the same reason as above).
 for video is #639's scope (not yet done), and forcing it now would be
 "building ahead" before its dependency is ready.
 
+**The rule today (Issue #2396): it covers every body format.** The two
+paragraphs above describe #636 as it was built, before ADR-0100 made
+`bodyPortableText` the canonical body. `collectBodyMediaReferences`
+(`domain/content-block-media-references.ts`) now reads the canonical body and
+the blocks of `contentJson`. Both save gates (gallery images and video
+thumbnails), the revision restore and the publish checklist (publish, schedule,
+scheduled publish) use it, and the 422 names the field. A gallery item that is
+not a `"video"` counts as an image, whatever its `mediaType` says. Never read
+one of the two formats on its own for a media rule.
+
 ### The tenant+env gate — a new infrastructure component that did not exist before
 
 `evaluateNewsPortalFullOnlineR2Readiness` (§632) is purely env-based/global
@@ -1157,7 +1167,8 @@ the live post WITHOUT any validation, immediately visible publicly on
 `contentJson` — `featuredMediaId` is indeed never part of a revision
 snapshot, see §Rule #13 of the blog-content skill) right before
 `updateBlogPost`, failing with `422 NEWS_MEDIA_REFERENCE_INVALID` exactly
-like an ordinary PATCH. Regression test:
+like an ordinary PATCH. (Since Issue #2396 the revision's `bodyPortableText`
+is checked too.) Regression test:
 `"POST .../revisions/{id}/restore also enforces the same validation"` in
 the same integration test file. **Every future new write path to
 `content_json`/`featuredMediaId` (e.g. bulk-import, duplicate-post) MUST

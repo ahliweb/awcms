@@ -17773,7 +17773,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The decision was attempted by the requester (SOD_MAKER_IS_CHECKER), or, for a retention proposal, by the person it is about (SOD_SUBJECT_IS_CHECKER), the request is no longer pending (REQUEST_NOT_PENDING), an approved retention proposal is no longer due (SUBJECT_NOT_DUE), data of the person is under a legal hold, so nothing was erased and the request stays pending (ERASURE_BLOCKED), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
+          description: The decision was attempted by the requester (SOD_MAKER_IS_CHECKER), or, for a retention proposal, by the person it is about (SOD_SUBJECT_IS_CHECKER), the request is no longer pending (REQUEST_NOT_PENDING), an approved retention proposal is no longer due (SUBJECT_NOT_DUE), a legal hold covers data the erasure would write, so nothing was erased and the request stays pending (ERASURE_BLOCKED; for a caller who also holds `data_lifecycle.legal_hold.read`, `error.details` carries `descriptorKeys`, the lifecycle descriptor keys under hold, and `tenantWide`, true when a hold that names no descriptor is active), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
           content:
             application/json:
               schema:
@@ -43013,7 +43013,7 @@ paths:
       tags:
         - WhatsApp Delivery
       summary: Remove a suppression entry.
-      description: "A hard delete: a suppression is a live operational flag, not master data with a restore workflow. High-risk because it RESUMES sending to a number that was stopped, so it is audited at warning severity with the original reason. Not idempotency-keyed: a second call finds nothing and answers 404. Requires `whatsapp_delivery.suppressions.delete`."
+      description: "A hard delete: a suppression is a live operational flag, not master data with a restore workflow. High-risk because it RESUMES sending to a number that was stopped, so it is audited at warning severity with the original reason. Not idempotency-keyed: a second call finds nothing and answers 404. Refused with 409 `LEGAL_HOLD_ACTIVE` while a legal hold on the tenant or on this list applies; the entry stays and the refusal is audited. Requires `whatsapp_delivery.suppressions.delete`."
       parameters:
         - name: id
           in: path
@@ -43054,6 +43054,12 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: "`LEGAL_HOLD_ACTIVE`: a legal hold on the tenant or on this list applies, and the entry stays."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "429":
           $ref: "#/components/responses/RateLimited"
   /api/v1/whatsapp/templates:
@@ -44915,6 +44921,7 @@ components:
             caption:
               type: string
             thumbnailMediaObjectId:
+              description: On a write, a value that is not a string is refused with 400 and named.
               type: string
               format: uuid
             durationSeconds:
@@ -51152,6 +51159,36 @@ components:
           enum:
             - delegated
             - generic
+        purgeableRows:
+          type: object
+          description: Which old rows the purge may delete. Present when executionMode is generic, absent when it is delegated.
+          required:
+            - rows
+            - reason
+          additionalProperties: false
+          properties:
+            rows:
+              type: string
+              enum:
+                - all
+                - only
+                - none
+              description: "all: every old row. only: an old row that meets every condition of at least one group in anyOf. none: age never deletes a row."
+            reason:
+              type: string
+            stateColumns:
+              type: array
+              description: With rows all, the columns that look like a state or an end and do not keep a row.
+              items:
+                type: string
+            anyOf:
+              type: array
+              description: With rows only, groups of conditions on a column of the row or on a row of another table of the same tenant.
+              items:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
     DataLifecycleDryRunPlan:
       type: object
       required:
@@ -56581,6 +56618,7 @@ components:
           description: Gallery items — present when _type is gallery.
           items:
             type: object
+            description: While managed media is on for the tenant, an item that is not a video must name a verified image with mediaObjectId. A save with another item is refused with 422, and the answer names the field.
         provider:
           type: string
           description: Present when _type is videoNews.

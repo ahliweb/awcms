@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "9dbd0596f8772c8cb227f53958d90208ab4eba176b036db1f983e1df57bb7a8b",
-  "contentSha256": "e3cb514143419a3a8bf07cd169d439d75322cba2dbe3c70f5f447b9d7f5004a3",
+  "contractSha256": "1d4f37aa73d627af7fb9d60c2414a9e8654a7d096e23989c3c3101254570b98a",
+  "contentSha256": "f50ec35181c0a89c718dec32cd7b6fcc505ee8c5826d9e298c1634f311766f41",
   "summary": {
     "operations": 806,
-    "fixtures": 2031,
+    "fixtures": 2032,
     "declared": 99,
-    "generated": 1932,
+    "generated": 1933,
     "skipped": 9
   },
   "sharedResponses": {
@@ -20473,7 +20473,19 @@
                   "retentionMaxDays": 1,
                   "defaultRetentionDays": 1,
                   "batchLimit": 1,
-                  "executionMode": "delegated"
+                  "executionMode": "delegated",
+                  "purgeableRows": {
+                    "rows": "all",
+                    "reason": "example",
+                    "stateColumns": [
+                      "example"
+                    ],
+                    "anyOf": [
+                      [
+                        {}
+                      ]
+                    ]
+                  }
                 }
               ],
               "infrastructureDescriptors": [
@@ -48344,6 +48356,21 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         },
         "429": {
           "$ref": "#/sharedResponses/RateLimited"

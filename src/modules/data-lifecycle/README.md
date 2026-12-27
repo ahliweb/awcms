@@ -86,14 +86,42 @@ itself duplicated into a mutable settings table.
   (safe, read-only) but never mutates it. Requires `existingAdopter`.
 - **`"generic"`** — no existing mechanism; the owning module opts the table into
   `data_lifecycle`'s own bounded archive/purge execution, using ONLY the metadata
-  declared right here (table/tenant/cursor column names, batch limit). Must NOT
-  also declare `existingAdopter`.
+  declared right here (table/tenant/cursor column names, batch limit, and which
+  rows may go). Must NOT also declare `existingAdopter`.
 
-**The one `"generic"` adopter is `data_lifecycle`'s own run-history table**
-(`data_lifecycle.data_lifecycle_runs`, declared in this module's own `module.ts`)
-— the module dogfoods its own generic engine on data it owns outright, the only
-way to prove real (non-delegated) archive/purge execution without reaching into
-another module's schema. Among the tables registered as `"delegated"`
+### `purgeableRows`: which old rows may go (Issue #2434)
+
+The engine finds rows by age. Age does not say whether a row is still in force: a
+confirmed newsletter subscriber and an active server are old and still count.
+Every `"generic"` descriptor therefore states which rows may go, always **on top
+of** the age:
+
+| `rows`   | Meaning                                                | Needs                                                           |
+| -------- | ------------------------------------------------------ | --------------------------------------------------------------- |
+| `"all"`  | Every old row may go.                                  | `stateColumns`: every column that looks like a state or an end. |
+| `"none"` | Age never removes a row. The worker needs no `DELETE`. |                                                                 |
+| `"only"` | A row goes when it meets all conditions of one group.  | `anyOf`: groups of conditions.                                  |
+
+A condition is typed, never SQL: a column with a list of values, a time that lies
+before the cutoff (`before: "cutoff"`), an empty column, or a row that does or does
+not exist in another table of the same tenant (`rowIn`, `noRowIn`).
+
+- **Count from the end.** Where a row has an end (`expires_at`, `decided_at`, the
+  `updated_at` of a finished job), the retention period counts from there. No
+  period gets shorter by it.
+- **One place.** `domain/purgeable-rows.ts` turns the statement into the `WHERE`
+  clause. The purge, the archive and the dry-run count all use it. The `DELETE`
+  carries the clause a second time on the row itself, so a row that changes while
+  the purge waits for its lock is asked again.
+- **Archivable tables** archive only up to the oldest row that may not go yet.
+  Otherwise that row could later be purged without an archive.
+- **Fail closed.** Without a statement the gate refuses the descriptor and the
+  engine deletes nothing from the table (`MissingPurgeableRowsError`).
+- **A second lock in the database** (`sql/1210`): RESTRICTIVE delete policies for
+  `awcms_worker` on newsletter subscribers, support access grants, OMES servers,
+  OMES worker enrollments and OMES jobs. They hold even when a job of an older release runs.
+
+Among the tables registered as `"delegated"`
 adopters (many more since) are `logging.audit_events`,
 `visitor_analytics.visit_events` and, since Issue #1686,
 `visitor_analytics.visitor_sessions` — the pilot of the PII retention review
@@ -110,7 +138,10 @@ policies present and internally consistent (in particular: `legalHold.applicable
 true` MUST pair with `precedence: "overrides_retention"` — this cannot be
 declared away), at least one required index (a tenant+cursor composite
 specifically for `"generic"` descriptors), a sane `batchLimit`, and
-`executionMode`/`existingAdopter` consistency.
+`executionMode`/`existingAdopter`/`purgeableRows` consistency. The script around it
+also reads `sql/`: the columns that `purgeableRows` names must exist, and
+`rows: "all"` must name every state-like column (`status`, `revoked_at`,
+`expires_at`…), so a state column added later fails the gate.
 
 Wired into `bun run check` via `bun run data-lifecycle:registry:check`
 (`scripts/data-lifecycle-registry-check.ts`). Also re-checked by
@@ -183,7 +214,8 @@ SIGTERM/SIGINT-aware cancellation, JSON telemetry.
   created mid-backlog takes effect on the very next pass).
 - `"generic"` descriptors: bounded archive pass (SELECT batch -> write via the
   archive port OUTSIDE any DB transaction -> record manifest + advance cursor in
-  a new transaction), then a bounded purge pass (single-transaction bounded
+  a new transaction), then a bounded purge pass over the rows that may go
+  (`purgeableRows`, above; single-transaction bounded
   `DELETE ... RETURNING`, purging only rows already covered by an archive manifest
   when `archive.archivable`). Only `deletion.mode === "hard_delete"` is executed.
 - `"delegated"` descriptors: a dry-run snapshot only, recorded to
@@ -308,7 +340,8 @@ The "Identitas & akun" class of epic #1397 (owner decision of 6 December 2026) i
 - **An export returns whole rows only where the row IS the person's.** A row that names the person ONLY through an `actor` column (the invitation they sent, the registration request they reviewed, the supplier profile they created) is somebody else's: it comes back as METADATA in `actorStampedRows` (the row id, the matched stamp, its timestamps and the descriptor's allow-listed `actorRowColumns`), never in `rows`, so a staff member's export no longer carries the name or address of a colleague, an applicant or a supplier (Issue #1845, contract 4.23.0). A row matching through a `subject` column is exported whole, as before, and appears once. An unclassified column is read as `actor` (fail-closed) and `subject-data:registry:check` requires every column of an exportable descriptor to be classified. Both lists share the one row cap, and a replay of a payroll table re-reads both classes by id.
 - **An erasure writes only rows that ARE the person's.** Every column of a descriptor that writes is classified `kind: "subject"` or `"actor"` (contract 4.22.0, ADR-0184 Decision 6); the executor writes through subject columns only, for the sweep and for a person's own `full` request alike, and `subject-data:registry:check` fails on an unclassified column. Before this, erasing the person who last edited a supplier overwrote the supplier's name.
 - **The erasure report names what it left live (Issue #1845, F-4, owner decision of 2026-12-09).** The approval response of `.../decide` carries `credentialsCreatedBySubject` (id, name, status, created and expiry instants; never a secret, a permission key, an IP range or the service account's id) and `credentialsCreatedBySubjectTruncated`: the machine credentials the erased person CREATED for another service account that are still live, oldest first, at most 100. They are NOT revoked (they belong to that account), so an administrator revokes them by hand; the name and instants go only to a caller who ALSO holds `identity_access.machine_credentials.read` (otherwise items are `{id}` plus `credentialsCreatedBySubjectCount`), and the stored replay body keeps ids only; their ids are in the audit row (`stillLiveCreatedIds`). The credentials issued TO the person are revoked by the erasure, with the approver as revoker, REQUIRED by `runSubjectErasure` (a `revoked_by_tenant_user_id` was missing, so the erasure of anyone holding a live machine credential aborted with 23514 until #1845). The same credentials appear in the subject export as actor-stamped metadata, name included by one exact gate exception (ADR-0094 amendment).
-- **A module can add its own erasure, and a hold on it stops the approval (Issue #2341, ADR-0108 addendum).** `SubjectDataDescriptor.eraser` runs before the generic writes and only in its own module; today only `whatsapp_delivery` has one. When it reports a legal hold on data the person has, `.../decide` answers `409 ERASURE_BLOCKED`, nothing is written and the request stays pending. What it could not reach is listed with the skipped columns in the audit row.
+- **A legal hold wins over a subject erasure.** A hold that keeps a table the erasure would write for this person makes `.../decide` answer `409 ERASURE_BLOCKED` (with the held descriptor keys for a caller who may read holds); nothing is erased and the request stays pending. See `docs/awcms/data-lifecycle.md` for which hold keeps which table.
+- **A module can add its own erasure, and a hold on it stops the approval (Issue #2341, ADR-0108 addendum).** `SubjectDataDescriptor.eraser` runs before the generic writes and only in its own module; today only `whatsapp_delivery` has one. When it reports a legal hold on data the person has, `.../decide` answers `409 ERASURE_BLOCKED`, nothing is erased and the request stays pending. What it could not reach is listed with the skipped columns in the audit row.
 - **Recorded residual (F-5, Issue #1845): mail the person RECEIVED.** Queued messages are keyed by an address hash, not by the account, so the erasure does not reach them and the export does not return them; they leave with the email queue's retention (terminal rows, 90 days after they settle), and only with it. That includes the test email a person queued to their OWN address (a row of `awcms_email_messages`, address as written): it is NOT closed by the test-recipient allow-list retention of Issue #1829 (180 days), which holds third-party addresses as keyed hashes and never a person's own login address. ADR-0094 records this.
 
 ## Autonomous anonymisation of profiles and identifiers no account owns (Issue #1843, ADR-0188)
