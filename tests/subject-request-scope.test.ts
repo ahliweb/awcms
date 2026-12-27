@@ -345,6 +345,7 @@ describe("the checker's preview", () => {
     expect(of("full")).toEqual([
       "whatsapp_delivery.whatsapp_consents",
       "whatsapp_delivery.whatsapp_delivery_attempts",
+      "whatsapp_delivery.whatsapp_media_requests",
       "whatsapp_delivery.whatsapp_messages",
       "whatsapp_delivery.whatsapp_service_windows",
       "whatsapp_delivery.whatsapp_suppressions"
