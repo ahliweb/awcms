@@ -84,6 +84,7 @@ import {
   queryCallerScopeConfined,
   scopeRefKey
 } from "./business-scope-confinement";
+import { holdsTenantWidePermissionKey } from "./auth-context";
 import { activeRoleGrants } from "./grant-source";
 import { log } from "../../../lib/logging/logger";
 
@@ -91,6 +92,9 @@ const AUDIT_MODULE_KEY = "identity_access";
 
 /** `attributes.rule` of the scope rule's audit rows. */
 export const SCOPE_BOUND_RULE = "scope_not_within_holdings";
+
+/** The key `POST .../business-scope/assignments` requires of the granter. */
+const ASSIGN_SCOPE_KEY = "identity_access.business_scope_assignments.create";
 
 export const GRANTER_BOUND_MODE_ENV = "IDENTITY_ACCESS_GRANTER_BOUND_MODE";
 
@@ -600,9 +604,10 @@ export type GranterScopeBoundInput = {
  * is CONFINED to scopes that do not cover it. Same placement as
  * {@link assertRolesWithinGranterBounds}, and a no-op in `off`.
  *
- * Free: a granter who is not confined, and a tenant-wide `owner`. Confined is
- * `queryCallerScopeConfined`, so a confinement that has not started yet confines
- * and holds nothing. Only the granter's own scope ASSIGNMENTS count as held: an
+ * Free: a granter who is not confined, and a tenant-wide `owner`. Not confined
+ * means what it means to the row-confining modules: no scope assignment of their
+ * own that has not ended (one that has not started yet confines and holds
+ * nothing), AND the key of this action held through a tenant-wide grant. Only the granter's own scope ASSIGNMENTS count as held: an
  * assignment covers every action at its scope, a scoped role grant only the
  * actions of its role, so the second does not justify handing out the first.
  *
@@ -619,8 +624,15 @@ export async function assertScopeWithinGranterBounds(
 
   const { tenantId, granterTenantUserId, now } = input;
 
+  // The same two questions the row-confining modules ask, in the same order.
   if (
-    !(await queryCallerScopeConfined(tx, tenantId, granterTenantUserId, now))
+    !(await queryCallerScopeConfined(tx, tenantId, granterTenantUserId, now)) &&
+    (await holdsTenantWidePermissionKey(
+      tx,
+      tenantId,
+      granterTenantUserId,
+      ASSIGN_SCOPE_KEY
+    ))
   ) {
     return;
   }

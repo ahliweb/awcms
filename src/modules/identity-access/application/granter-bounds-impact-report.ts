@@ -19,11 +19,11 @@
  *   3. Informational (ADR-0191 amendment 4): active business-scope assignments
  *      whose role exceeds what the person who GRANTED them holds now, judged at
  *      the assigned scope. `enforce` revokes nothing, so they do not change the
- *      verdict.
+ *      verdict. Assignments that break the SCOPE rule are not listed.
  *   4. A verdict: whether it is safe to switch to `enforce`.
  *
- * One business-scope request can break two rules and then has one audit row per
- * rule; the scope rule's path is printed as `assign_business_scope(scope)`.
+ * In `report` one business-scope request can break two rules and then has one
+ * audit row per rule (`enforce` stops at the first); the scope rule's path is printed as `assign_business_scope(scope)`.
  *
  * Invitations are never moved to `expired`, and a resend renews the expiry
  * (bounded by the resender since ADR-0191 amendment 2, but an unbounded one
@@ -36,7 +36,8 @@
  * ## What it deliberately does not do
  *
  * No permission key, no e-mail, no name: counts and masked ids only. It does
- * not re-evaluate every existing ROLE grant against its granter, so (1) reflects what was ATTEMPTED in the window; a tenant with
+ * not re-evaluate every existing role grant, or the scope of an existing
+ * assignment, so (1) reflects what was ATTEMPTED in the window; a tenant with
  * little recent grant activity should widen `--days`. Lists are capped; the
  * remainder is counted, not examined.
  */

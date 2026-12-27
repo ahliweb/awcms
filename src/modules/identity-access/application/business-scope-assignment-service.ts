@@ -28,6 +28,7 @@ import { recordAuditEvent } from "../../logging/application/audit-log";
 import { recordCounter } from "../../../lib/observability/metrics-port";
 import type { SoDRuleDescriptor } from "../../_shared/module-contract";
 import type { BusinessScopeHierarchyPort } from "../../_shared/ports/business-scope-hierarchy-port";
+import { normalizeUuidText, sameUuid } from "../../_shared/uuid-text";
 import {
   validateCreateBusinessScopeAssignmentInput,
   validateRevokeBusinessScopeAssignmentInput,
@@ -145,7 +146,7 @@ export async function createBusinessScopeAssignment(
   tx: Bun.SQL,
   tenantId: string,
   actorTenantUserId: string,
-  input: CreateBusinessScopeAssignmentInput,
+  requested: CreateBusinessScopeAssignmentInput,
   deps: {
     hierarchyPort: BusinessScopeHierarchyPort;
     /**
@@ -159,6 +160,14 @@ export async function createBusinessScopeAssignment(
   now: Date,
   correlationId?: string
 ): Promise<CreateBusinessScopeAssignmentResult> {
+  // Every comparison below, here and in the segregation-of-duties evaluation,
+  // is between ids in the form the database prints.
+  const input: CreateBusinessScopeAssignmentInput = {
+    ...requested,
+    tenantUserId: normalizeUuidText(requested.tenantUserId),
+    roleId: requested.roleId && normalizeUuidText(requested.roleId),
+    scopeId: normalizeUuidText(requested.scopeId)
+  };
   const errors = validateCreateBusinessScopeAssignmentInput(input);
   if (errors.length > 0) {
     return { ok: false, reason: "validation", errors };
@@ -172,7 +181,7 @@ export async function createBusinessScopeAssignment(
   // external I/O, and this makes `SELF_GRANT_DENIED` reachable even in a
   // pure-base deployment (where the no-op resolver would otherwise short the
   // request to `SCOPE_UNRESOLVED` first).
-  if (actorTenantUserId === input.tenantUserId) {
+  if (sameUuid(actorTenantUserId, input.tenantUserId)) {
     return { ok: false, reason: "self_grant_denied" };
   }
 

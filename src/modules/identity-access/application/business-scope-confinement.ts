@@ -22,18 +22,18 @@
  * at the chokepoint.
  */
 import type { BusinessScopeHierarchyPort } from "../../_shared/ports/business-scope-hierarchy-port";
+import { normalizeUuidText } from "../../_shared/uuid-text";
 import { SCOPE_NARROWING_ENABLED } from "../domain/scope-narrowing";
 import { activeRoleGrants } from "./grant-source";
 
 export type ConfinementScopeRef = { type: string; id: string };
 
 /**
- * `type:id`, as `scope_type || ':' || scope_id::text` prints it. The id is
- * lower-cased because the column is a uuid and a request may spell it in upper
- * case. An id that is not a uuid simply matches no row.
+ * `type:id`, as `scope_type || ':' || scope_id::text` prints it, whatever the
+ * spelling of the id. An id that is not a uuid simply matches no row.
  */
 export function scopeRefKey(scope: ConfinementScopeRef): string {
-  return `${scope.type}:${scope.id.toLowerCase()}`;
+  return `${scope.type}:${normalizeUuidText(scope.id)}`;
 }
 
 /** At most this many scopes are considered for one caller; past it the answer is truncated, which only ever HIDES rows (fail-closed). */

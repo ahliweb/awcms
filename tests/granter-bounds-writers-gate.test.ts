@@ -102,7 +102,9 @@ describe("access:granter-bounds:check", () => {
         const source = `export const q = (tx) => tx\`${verb} ${table} (a) VALUES (1)\`;`;
 
         expect(
-          findGrantWriterProblems(new Map([["src/a.ts", source]]), {})
+          findGrantWriterProblems(new Map([["src/a.ts", source]]), {}).filter(
+            (problem) => problem.message.includes("causes a grant")
+          )
         ).toHaveLength(1);
       }
     }
@@ -197,13 +199,14 @@ describe("access:granter-bounds:check", () => {
     ).toHaveLength(1);
   });
 
-  test("the expiry job stays excepted because it only ends assignments", () => {
+  test("the expiry job stays excepted because it has no acting administrator", () => {
     const { reason } =
       WRITER_CLASSIFICATION[
         "src/modules/identity-access/application/business-scope-expiry-job.ts"
       ]!;
 
-    expect(reason).toContain("only ends");
+    expect(reason).toContain("no acting administrator");
+    expect(reason).toContain("separate owner decision");
     expect(reason).not.toContain("not yet bounded");
   });
 

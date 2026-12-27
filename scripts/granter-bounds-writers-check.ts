@@ -29,7 +29,11 @@
  * case-insensitively, whitespace-tolerant, optional `public.` schema and quotes,
  * the same shape as `scripts/table-write-ownership-check.ts`). `UPDATE` is
  * included because re-activating a grant widens access; `DELETE FROM` is not,
- * because removing a grant never does.
+ * because this gate is about what a granter hands out (ending a scope
+ * assignment is outside it, ADR-0191 amendment 4).
+ *
+ * A file that writes a business-scope assignment hands out a scope as well, so
+ * it must call `assertScopeWithinGranterBounds` too.
  *
  * ## Why a marker scan
  *
@@ -62,6 +66,14 @@ export const GRANT_TABLE_WRITE = new RegExp(
   `\\b(?:${["INSERT", "INTO"].join("\\s+")}|UPDATE)\\s+(?:"?public"?\\.)?"?(?:${GRANT_TABLES.join("|")})"?\\b`,
   "i"
 );
+
+/** The same statement for the one table whose rows also give a scope. */
+const SCOPE_ASSIGNMENT_WRITE = new RegExp(
+  `\\b(?:${["INSERT", "INTO"].join("\\s+")}|UPDATE)\\s+(?:"?public"?\\.)?"?awcms_business_scope_assignments"?\\b`,
+  "i"
+);
+
+const SCOPE_BOUND_CALL = "assertScopeWithinGranterBounds(";
 
 /** Calls that cause a grant (or apply one chosen earlier). */
 export const GRANT_CALL_MARKERS: readonly string[] = [
@@ -114,7 +126,7 @@ export const WRITER_CLASSIFICATION: Readonly<
   },
   "src/modules/identity-access/application/business-scope-expiry-job.ts": {
     reason:
-      "A job that only ends business-scope assignments that have elapsed: it never adds or extends one, and it has no acting administrator. The assignment itself is bounded where it is created (ADR-0191 amendment 4)."
+      "A job that ends business-scope assignments whose end date has passed. It has no acting administrator whose holdings could bound it. Ending an assignment can widen what a person reaches, but that is outside this bound: a rule for it is a separate owner decision (ADR-0191 amendment 4)."
   },
   "src/modules/identity-access/application/owner-permission-backfill-job.ts": {
     reason:
@@ -147,10 +159,17 @@ export function callsBound(source: string): boolean {
   return stripCode(source).includes(BOUND_CALL);
 }
 
+function lacksScopeBound(source: string): boolean {
+  const code = stripCode(source);
+
+  return SCOPE_ASSIGNMENT_WRITE.test(code) && !code.includes(SCOPE_BOUND_CALL);
+}
+
 /**
  * Pure classification over `file -> source`.
  *
- * Problems: a grant-causing file with neither the call nor a classification; a
+ * Problems: a grant-causing file with neither the call nor a classification; an
+ * unclassified writer of scope assignments without the scope rule; a
  * `checkedIn` file that does not make the call; a classification that no longer
  * names a grant writer (stale).
  */
@@ -174,6 +193,13 @@ export function findGrantWriterProblems(
           file,
           message:
             "causes a grant but neither calls assertRolesWithinGranterBounds nor is a named exception (ADR-0191 section 4)"
+        });
+      }
+      if (lacksScopeBound(source)) {
+        problems.push({
+          file,
+          message:
+            "writes a business-scope assignment but does not call assertScopeWithinGranterBounds (ADR-0191 amendment 4)"
         });
       }
       continue;
