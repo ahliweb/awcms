@@ -194,3 +194,15 @@ describe("states and labels", () => {
     }
   });
 });
+
+describe("a notice about an erasure cannot be cancelled (Issue #2405)", () => {
+  test("the screen offers no button for it, and explains the refusal of the route", () => {
+    const cancel = read("src/pages/api/v1/email/messages/[id]/cancel.ts");
+
+    expect(cancel).toContain('"ERASURE_NOTICE_NOT_CANCELLABLE"');
+    expect(page).toContain('case "ERASURE_NOTICE_NOT_CANCELLABLE":');
+    expect(page).toContain(
+      "!ERASURE_NOTICE_CATEGORIES.includes(message.category)"
+    );
+  });
+});

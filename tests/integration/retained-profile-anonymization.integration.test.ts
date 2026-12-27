@@ -295,7 +295,7 @@ async function asOwnerRole(
         INSERT INTO awcms_data_lifecycle_erasure_notices
           (tenant_id, profile_id, episode_started_at, before_outcome,
            before_recorded_at, after_outcome, after_recorded_at)
-        SELECT tenant_id, id, deleted_at, 'notices_off', now(), 'notices_off', now()
+        SELECT tenant_id, id, deleted_at, 'no_address', now(), 'no_address', now()
         FROM awcms_profiles
         WHERE tenant_id = ${tenant} AND deleted_at IS NOT NULL
       `;
