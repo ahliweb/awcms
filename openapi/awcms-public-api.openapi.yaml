@@ -41533,7 +41533,7 @@ paths:
                           $ref: "#/components/schemas/WhatsappMetaTemplateIdentity"
                       itemsTruncated:
                         type: boolean
-                        description: The tenant has more than 500 rows; this answer holds the first 500.
+                        description: The tenant has more than 500 rows and only the first 500 were read. Counted over all its WABA accounts, before those you may not see are left out, so names you may see can be missing.
                   meta:
                     type: object
               example:
