@@ -1420,6 +1420,26 @@ suite("crm_leads HTTP surface (Issue #1166)", () => {
     });
     expect(big.status).toBe(413);
   });
+
+  test("a name with a character that cannot be stored is refused", async () => {
+    await enableTenant();
+    const pipeline = await newPipeline();
+    const refused = await call(createLead, {
+      method: "POST",
+      path: `${BASE}/leads`,
+      body: {
+        pipelineId: pipeline.id,
+        displayName: "a\0b",
+        source: { kind: "manual" }
+      }
+    });
+
+    expect(refused.status).toBe(400);
+    expect(refused.body.error?.message).toBe(
+      "The request holds a character that cannot be stored."
+    );
+  });
+
   describe("eligible owners (Issue #1672)", () => {
     async function ownerTenantUserId(): Promise<string> {
       const rows = (await admin()`
