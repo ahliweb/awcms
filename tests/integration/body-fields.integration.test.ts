@@ -446,54 +446,102 @@ suite("the fields of a body", () => {
     expect(await policyRow(id)).toMatchObject({ is_active: true });
   });
 
-  test("an SSO provider is neither created nor changed with a wrong secret", async () => {
-    const path = "/api/v1/auth/sso-providers";
-    const provider = {
-      providerKey: "okta",
-      displayName: "Okta",
-      issuerUrl: "https://okta.example.com",
-      clientId: "abc",
-      clientSecretEnvVar: "AUTH_SSO_CLIENT_SECRET_OKTA"
-    };
-    const create = (body: object) =>
-      invoke<{ data: { id: string } }>(createProvider as APIRoute, {
-        method: "POST",
-        path,
-        routePattern: path,
-        headers: owner,
-        body,
-        locals: { correlationId: crypto.randomUUID() }
-      });
-    const rows = async () =>
-      (await getHandlerAdminSql()`
-        SELECT to_jsonb(p) AS provider FROM awcms_auth_providers p
-      `) as { provider: object }[];
+  const providers = "/api/v1/auth/sso-providers";
+  const newProvider = () => ({
+    providerKey: `okta-${crypto.randomUUID()}`,
+    displayName: "Okta",
+    issuerUrl: "https://okta.example.com",
+    clientId: "abc",
+    clientSecretEnvVar: "AUTH_SSO_CLIENT_SECRET_OKTA"
+  });
+  const addProvider = (body: object, caller = owner) =>
+    invoke<{ data: { id: string } }>(createProvider as APIRoute, {
+      method: "POST",
+      path: providers,
+      routePattern: providers,
+      headers: caller,
+      body,
+      locals: { correlationId: crypto.randomUUID() }
+    });
+  const editProvider = (id: string, body: object, caller = owner) =>
+    invoke(changeProvider as APIRoute, {
+      method: "PATCH",
+      path: `${providers}/${id}`,
+      routePattern: `${providers}/[id]`,
+      params: { id },
+      headers: caller,
+      body,
+      locals: { correlationId: crypto.randomUUID() }
+    });
+  const providerRows = async () =>
+    (await getHandlerAdminSql()`
+      SELECT to_jsonb(p) AS provider FROM awcms_auth_providers p
+    `) as { provider: object }[];
 
-    const { id } = (await create(provider)).body.data;
-    const before = await rows();
-    const change = (body: object) =>
-      invoke(changeProvider as APIRoute, {
-        method: "PATCH",
-        path: `${path}/${id}`,
-        routePattern: `${path}/[id]`,
-        params: { id },
-        headers: owner,
-        body,
-        locals: { correlationId: crypto.randomUUID() }
-      });
+  test("an SSO provider is neither created nor changed with a wrong secret", async () => {
+    const { id } = (await addProvider(newProvider())).body.data;
+    const before = await providerRows();
 
     for (const field of ["clientSecret", "clientSecretEnvVar"]) {
+      const wrong = { [field]: ["not-to-be-echoed"] };
+
       for (const response of [
-        await create({ ...provider, providerKey: "other", [field]: 7 }),
-        await change({ [field]: 7 })
+        await addProvider({ ...newProvider(), ...wrong }),
+        await editProvider(id, wrong)
       ]) {
+        const answer = JSON.stringify(response.body);
+
         expect(response.status).toBe(400);
-        expect(JSON.stringify(response.body)).toContain(
-          `${field} must be a string or null.`
-        );
+        expect(answer).toContain(`${field} must be a string or null.`);
+        expect(answer).not.toContain("not-to-be-echoed");
       }
     }
-    expect(await rows()).toEqual(before);
+    expect(await providerRows()).toEqual(before);
+  });
+
+  test.each([
+    ["scopes", 7, "scopes must be a string or null."],
+    ["enabled", "yes", "enabled must be a boolean."]
+  ])(
+    "an SSO provider is not created with a wrong %s",
+    async (field, value, text) => {
+      const before = await providerRows();
+      const response = await addProvider({ ...newProvider(), [field]: value });
+
+      expect(response.status).toBe(400);
+      expect(JSON.stringify(response.body)).toContain(text);
+      expect(await providerRows()).toEqual(before);
+    }
+  );
+
+  test("an SSO provider takes null for scopes and enabled", async () => {
+    const sent = newProvider();
+    const response = await addProvider({
+      ...sent,
+      scopes: null,
+      enabled: null
+    });
+
+    expect(response.status).toBe(200);
+    expect(await providerRows()).toContainEqual({
+      provider: expect.objectContaining({
+        provider_key: sent.providerKey,
+        scopes: "openid email profile",
+        enabled: false
+      })
+    });
+  });
+
+  test("the SSO routes do not tell a caller without the permission which field is wrong", async () => {
+    const { id } = (await addProvider(newProvider())).body.data;
+
+    for (const response of [
+      await addProvider({ ...newProvider(), clientSecret: 7 }, colleague),
+      await editProvider(id, { clientSecret: 7 }, colleague)
+    ]) {
+      expect(response.status).toBe(403);
+      expect(JSON.stringify(response.body)).not.toContain("clientSecret");
+    }
   });
 
   test("a policy cannot be sent back as the API returned it", async () => {

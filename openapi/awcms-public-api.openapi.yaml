@@ -3879,6 +3879,7 @@ paths:
                   description: Name of an env var holding the secret (resolved at token-exchange time; never persisted).
                 scopes:
                   type: string
+                  nullable: true
                   description: Defaults to `openid email profile`.
                 allowedEmailDomains:
                   type: array
@@ -3886,6 +3887,7 @@ paths:
                     type: string
                 enabled:
                   type: boolean
+                  nullable: true
                   description: Defaults to false.
       responses:
         "200":

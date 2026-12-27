@@ -20,6 +20,7 @@
  * - A field that is stored without any test. That is another defect.
  * - A default without a test (`body.limit || 50`).
  * - A wrong value of the right type (`"mode": "nonsense"`).
+ * - A field that the route does not know (`"isActiv": false`).
  * - Query parameters, headers, form bodies, and the webhooks of a provider.
  * - A refusal that applies on one path only counts as a refusal.
  * - Anything behind SQL, a class or a library. A value from there is unknown.
