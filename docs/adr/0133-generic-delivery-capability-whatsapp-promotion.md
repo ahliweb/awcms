@@ -315,12 +315,13 @@ People who adopted a username can write to a business without their number. Meta
 
 1. **The id stands where the number stands**, in `awcms_whatsapp_messages.recipient`; `recipient_kind` says which of the two it is (`sql/1065`). Erasure, purge, export and masking already cover that column. `awcms_worker` cannot change the kind.
 2. **One function picks the hash from the kind.** Ban, reply window, rate limit and thread then work as for a number. A user id is never hashed as a number.
-3. **Only through a tenant-owned Meta number, and never for a one-time code.** Anything else is refused at enqueue (`RECIPIENT_NOT_SUPPORTED`), by the table, and by every other adapter. No other sender is tried. A parent id is refused as well: it stands for the person in several business portfolios.
+3. **Only through a tenant-owned Meta number, and only a `transactional` template.** Meta takes no one-time code for an id, and no marketing opt-in can be recorded under one. Anything else is refused at enqueue (`RECIPIENT_NOT_SUPPORTED`), by the table, and by every other adapter. No other sender is tried. A parent id is refused as well: it stands for the person in several business portfolios.
 4. **The request carries `recipient` and no `to`.** With both, Meta would send to the number. Meta's error `131062` (this message cannot go to a user id) ends the message and bans nobody.
 5. **A status is compared by the kind of the row.** Meta may name the person by id, by number or by both. For a message to an id only the id counts; the number beside it is not compared and not stored. Without this rule a message whose answer was lost could never be settled.
-6. **A ban and an erasure take one number or one id.** They do not reach from one to the other, because no link between them is kept (ADR-0150, N7 and I7). A module that knows both calls for both.
+6. **A ban and an erasure take one number or one id.** They do not reach from one to the other, because no link between them is kept (ADR-0150, N7 and I7). A module that knows both calls for both, and one that sends to an id must erase by it.
+7. **Off by default** (`WHATSAPP_USER_ID_RECIPIENTS_ENABLED`), read at enqueue: a dispatcher of an older version would take the id for a number. Switch it on after `sql/1065` has run and the web app and the jobs run this version. Switching it off is the way back: new messages are refused, waiting ones are still sent, ban and erasure keep working.
 
-Limits: when a person changes their number, Meta gives them a new id, and an old ban does not follow (N8). Marketing stays refused, because no opt-in can be recorded under an id. A data-subject request does not find messages to an id; the module that knows the person erases them.
+Limits: when a person changes their number, Meta gives them a new id, and an old ban does not follow (N8). A data-subject request does not find messages to an id; the module that knows the person erases them.
 
 Not proven: a request against a real Meta account. The form comes from Meta's documentation (read on 27 December 2026).
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](cross-domain-contracts.md)
 
-<!-- i18n-source-hash: sha256:6ccb618b7fd62ce3fafdb897b9bc39169ce1f7f2918f8516d67a4b0278fb43b7 -->
+<!-- i18n-source-hash: sha256:940ee26aa098aff05f3a72a897d27309ac90ae988ea4c96259687145d6f85ef1 -->
 
 # Kontrak lintas-domain — capability port, event provisional, dan idempotensi consumer
 
@@ -513,8 +513,9 @@ kegagalan baru `authentication_code_invalid`.
 **Versi 1.7.0 (Issue #2347) bersifat aditif.** Penerima
 `{ kind: "user_id", userId }` adalah orang yang disebut Meta hanya dengan
 business-scoped user id, yaitu id yang diterima penangan pesan masuk sebagai
-pengirimnya. Ia hanya berfungsi lewat nomor Meta milik tenant dan tidak pernah
-untuk kode sekali pakai; selain itu `RECIPIENT_NOT_SUPPORTED`. `eraseRecipient`
+pengirimnya. Ia hanya berfungsi lewat nomor Meta milik tenant,
+hanya untuk template `transactional`, dan hanya dengan
+`WHATSAPP_USER_ID_RECIPIENTS_ENABLED=true`; selain itu `RECIPIENT_NOT_SUPPORTED`. `eraseRecipient`
 menerima `userId` sebagai ganti `phone` (`invalid_user_id` bila bentuknya salah).
 Pesan kini dapat berakhir `failed` dengan kode kegagalan
 `recipient_not_supported`. `whatsapp_delivery` didaftarkan pada `1.7.0`.

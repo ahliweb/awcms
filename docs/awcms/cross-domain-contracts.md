@@ -495,8 +495,8 @@ code that is empty or too long at the send ends `failed` with the new failure co
 **Version 1.7.0 (Issue #2347) is additive.** The recipient
 `{ kind: "user_id", userId }` is somebody Meta names only by a business-scoped
 user id, the one an inbound handler gets as its sender. It works through a
-tenant-owned Meta number only and never for a one-time code; otherwise
-`RECIPIENT_NOT_SUPPORTED`. `eraseRecipient` takes a `userId` in place of a
+tenant-owned Meta number only, for a `transactional` template only, and only with
+`WHATSAPP_USER_ID_RECIPIENTS_ENABLED=true`; otherwise `RECIPIENT_NOT_SUPPORTED`. `eraseRecipient` takes a `userId` in place of a
 `phone` (`invalid_user_id` for a bad one). A message can now end `failed` with
 the failure code `recipient_not_supported`. `whatsapp_delivery` is registered at
 `1.7.0`.

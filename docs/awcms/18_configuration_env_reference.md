@@ -551,6 +551,15 @@ long-term retention/audit obligations.
 | `CRM_LEADS_HASH_KEYS`          | –        | unset   | Yes (secret) | `keyId:base64` ring that keys the per-tenant contact-point hash; same rules; job-scoped to `crm-leads:contacts:rekey` and the web                                                            |
 | `CRM_LEADS_REKEY_DATABASE_URL` | –        | unset   | Yes (secret) | Login of `crm-leads:contacts:rekey` as role `awcms_crm_lead_rekey` (`sql/954`, ships `NOLOGIN`); NO fallback and no shared login next to it; job-scoped (Issue #1683)                        |
 
+### WhatsApp: optional switches (ADR-0133, Issues #2347, #2359)
+
+The other `WHATSAPP_*` variables are in `.env.example` and the module README.
+
+| Var                                   | Required | Default | Sensitive | Purpose                                                                                                                                                                                                                   |
+| ------------------------------------- | -------- | ------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WHATSAPP_USER_ID_RECIPIENTS_ENABLED` | –        | `false` | –         | Exactly `true` lets a module send to somebody Meta names only by a business-scoped user id. Read when a message is queued. Switch it on after `sql/1065` has run and the web app AND the jobs run a version that knows it |
+| `WHATSAPP_MEDIA_FETCH_ENABLED`        | –        | `false` | –         | Exactly `true` lets a module ask for a file somebody sent. Read by the web process and the jobs. Switch it on after `whatsapp:media:fetch` is scheduled and `lookaside.fbsbx.com` can be reached                          |
+
 ### ERP & business integrations — placeholder
 
 There are no env vars specific to ERP modules (finance/accounting, inventory/
