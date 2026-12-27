@@ -7,8 +7,9 @@
  * `runAccountErasureNotices`, built on the shared worker runner. Not exposed over HTTP.
  *
  * It queues mail through one narrow SECURITY DEFINER function (`sql/1192`) and erases
- * nothing: a person approves each erasure, 72 hours after the notice at the earliest. Once
- * an account is erased, it removes the address from the notice mails. Somebody who cannot
+ * nothing: a person approves each erasure, 72 hours after the notice at the earliest. For
+ * an account that is erased, it cancels a mail that still waits and removes the address from
+ * the others, as the approval does for what it finds. Somebody who cannot
  * be told (no address, a blocked address, e-mail off, the tenant suspended) is recorded and
  * asked again on the next run.
  *
@@ -65,7 +66,7 @@ async function main() {
                     ? `; ${run.tenantsCountCapped.length} tenant(s) hit the per-tenant counting cap, so the count is a lower bound`
                     : "") +
                   ")"
-                : `notices=${formatNoticeCounts(run.notices)} mailsCleared=${run.mailsCleared}`)
+                : `notices=${formatNoticeCounts(run.notices)} mailsCancelled=${run.mailsCancelled} mailsCleared=${run.mailsCleared}`)
           );
 
           const warning = emailOffWarning(JOB_NAME, [run.notices]);
@@ -83,6 +84,7 @@ async function main() {
               notTold:
                 totalNoticeCount(run.notices) - (run.notices.queued ?? 0),
               due: run.due,
+              mailsCancelled: run.mailsCancelled,
               mailsCleared: run.mailsCleared,
               tenantsHitPassLimit: run.tenantsHitPassLimit.length,
               failedTenants: run.failedTenants.length

@@ -42,7 +42,10 @@ import {
   listLiveCredentialsCreatedBy,
   type CreatedCredentialsReport
 } from "../../../../../../modules/identity-access/application/machine-credential-directory";
-import { recordAccountErasureNoticeAfter } from "../../../../../../modules/data-lifecycle/application/account-erasure-notices";
+import {
+  clearAccountErasureNoticeMail,
+  recordAccountErasureNoticeAfter
+} from "../../../../../../modules/data-lifecycle/application/account-erasure-notices";
 import { createErasureNoticeMailAdapter } from "../../../../../../modules/email/application/erasure-notice-mail-adapter";
 import { isEmailRecipientRingAvailable } from "../../../../../../modules/email/domain/email-recipient-hash";
 import { isStillDueForRetentionAnonymization } from "../../../../../../modules/data-lifecycle/application/retention-anonymization";
@@ -79,7 +82,8 @@ import {
  * A retention proposal is an automatic erasure: its approval waits until 72 hours after
  * the holder of the account was told by e-mail (`409 ERASURE_NOTICE_PENDING`), and queues
  * the notice after, in this transaction. `sql/1193` refuses the claim without it. A
- * person's own request needs no notice.
+ * person's own request needs no notice. After either erasure, a notice before that still
+ * waits in the mail queue is cancelled, and a mail that was sent loses the address.
  *
  * ## What the erasure leaves live is REPORTED (Issue #1845, F-4)
  *
@@ -474,6 +478,13 @@ export const POST = defineTenantRoute<Prepared>({
 
         return refuseHeld(claim.request.subjectTenantUserId, null, error.hold);
       }
+
+      // `findSubjectErasureHold` took the retention lock.
+      await clearAccountErasureNoticeMail(
+        tx,
+        tenantId,
+        claim.request.subjectTenantUserId
+      );
 
       erasedTables = result.outcomes.map((outcome) => ({
         key: outcome.key,

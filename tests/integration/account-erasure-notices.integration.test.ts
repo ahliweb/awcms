@@ -1340,11 +1340,7 @@ suite("notices about the erasure of an account (#2405)", () => {
     test("a refused or rejected erasure cancels nothing", async () => {
       const [, requestId] = await told("stays");
       const staff = await account(T1, "staff", null);
-      const holdId = await placeHold(
-        T1,
-        staff.id,
-        "identity_access.identities"
-      );
+      const holdId = await placeHold(T1, staff.id, "identity_access.sessions");
       expect((await answer(T1, requestId))[0]).toBe(409);
       await endHold(T1, staff.id, holdId);
       expect((await decide(T1, requestId, "reject")).status).toBe(200);
@@ -1497,11 +1493,16 @@ suite("notices about the erasure of an account (#2405)", () => {
         const requestId = await propose(tenant, due.id);
         await notify();
         await toldHoursAgo(due.id, 80);
+        // The approval clears this one.
+        const queued = await mails(BEFORE);
         expect(await answer(tenant, requestId)).toEqual([200]);
+        queued.push(...(await mails(AFTER)));
 
         for (const category of [BEFORE, AFTER]) {
-          const mail = (await mails(category)).find(
-            (row) => row.to_address === `${label}@example.test`
+          const mail = queued.find(
+            (row) =>
+              row.category === category &&
+              row.to_address === `${label}@example.test`
           )!;
           const rendered = renderEmailTemplate(
             erasureNoticeTemplate(category)!,

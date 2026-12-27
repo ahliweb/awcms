@@ -179,7 +179,7 @@ export const dataLifecycleModule = defineModule({
       recommendedSchedule:
         "Daily via cron/systemd timer, with data-lifecycle:retention-anonymization:propose.",
       environmentNotes:
-        "Database-only operation; email:dispatch sends the mail. With EMAIL_ENABLED=true it needs EMAIL_RECIPIENT_HASH_KEYS and stops without it. SECURITY DEFINER functions of sql/1192 (owner awcms_account_erasure_notifier, NOLOGIN) list the people, queue the mail and later remove the address from it: awcms_worker has EXECUTE and cannot write a notice or such a mail itself.",
+        "Database-only operation; email:dispatch sends the mail. With EMAIL_ENABLED=true it needs EMAIL_RECIPIENT_HASH_KEYS and stops without it. SECURITY DEFINER functions of sql/1192 (owner awcms_account_erasure_notifier, NOLOGIN) list the people, queue the mail, and after the erasure cancel what still waits and remove the address from the rest: awcms_worker has EXECUTE and cannot write a notice or such a mail itself.",
       safeInOfflineLan: true
     },
     {

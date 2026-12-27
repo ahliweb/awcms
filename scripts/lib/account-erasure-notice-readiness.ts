@@ -72,18 +72,18 @@ export const ACCOUNT_ERASURE_NOTICE_FUNCTIONS: readonly (
     volatility: "v",
     // Reviewed in sql/1192.
     body: {
-      sha256: "56107e301aa2a66d0842768fe7100eae52d6f10ee725b3498e4285055e8fef4f"
+      sha256: "0fbdd46857c2c475266a8167386adfe7fd31a9410fd5c5477515088f6a8683ae"
     }
   },
   {
-    signature: "awcms_clear_account_erasure_notice_mail(uuid,integer)",
+    signature: "awcms_clear_account_erasure_notice_mail(uuid,uuid,integer)",
     owner: ACCOUNT_ERASURE_NOTIFIER_ROLE,
-    executors: ["awcms_worker"],
+    executors: ["awcms_app", "awcms_worker"],
     volatility: "v",
-    returns: "integer",
+    returns: "set",
     // Reviewed in sql/1192.
     body: {
-      sha256: "8f4ff12112505d7987805bc777d8aa4256d9adb20a06d6c1b444a261d2b31619"
+      sha256: "69ee736a4dd66a69a263c918ae57b122741c63ccd391ee3d3264a6c225099399"
     }
   }
 ];
@@ -113,7 +113,7 @@ export const ACCOUNT_ERASURE_NOTIFIER_FLOOR_POLICIES: readonly PinnedPolicy[] =
       role: ACCOUNT_ERASURE_NOTIFIER_ROLE,
       command: "r",
       expression:
-        "((category = ANY (ARRAY['system.account_erasure_notice_before'::text, 'system.account_erasure_notice_after'::text])) AND (status = ANY (ARRAY['sent'::text, 'failed'::text, 'cancelled'::text, 'suppressed'::text])))"
+        "((category = ANY (ARRAY['system.account_erasure_notice_before'::text, 'system.account_erasure_notice_after'::text])) AND (EXISTS ( SELECT 1 FROM (awcms_data_lifecycle_erasure_notices n JOIN awcms_subject_requests sr ON (((sr.tenant_id = n.tenant_id) AND (sr.subject_tenant_user_id = n.tenant_user_id)))) WHERE ((n.tenant_id = awcms_email_messages.tenant_id) AND ((awcms_email_messages.id = n.before_message_id) OR (awcms_email_messages.id = n.after_message_id)) AND (sr.request_type = 'erasure'::text) AND (sr.status = 'completed'::text)))))"
     },
     {
       table: "awcms_email_messages",
@@ -121,9 +121,9 @@ export const ACCOUNT_ERASURE_NOTIFIER_FLOOR_POLICIES: readonly PinnedPolicy[] =
       role: ACCOUNT_ERASURE_NOTIFIER_ROLE,
       command: "w",
       expression:
-        "((category = ANY (ARRAY['system.account_erasure_notice_before'::text, 'system.account_erasure_notice_after'::text])) AND (status = ANY (ARRAY['sent'::text, 'failed'::text, 'cancelled'::text, 'suppressed'::text])) AND (NOT (EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE ((h.tenant_id = awcms_email_messages.tenant_id) AND (h.status = 'active'::text) AND ((h.descriptor_key IS NULL) OR (h.descriptor_key = 'email.messages'::text)))))))",
+        "((category = ANY (ARRAY['system.account_erasure_notice_before'::text, 'system.account_erasure_notice_after'::text])) AND (EXISTS ( SELECT 1 FROM (awcms_data_lifecycle_erasure_notices n JOIN awcms_subject_requests sr ON (((sr.tenant_id = n.tenant_id) AND (sr.subject_tenant_user_id = n.tenant_user_id)))) WHERE ((n.tenant_id = awcms_email_messages.tenant_id) AND ((awcms_email_messages.id = n.before_message_id) OR (awcms_email_messages.id = n.after_message_id)) AND (sr.request_type = 'erasure'::text) AND (sr.status = 'completed'::text)))) AND CASE WHEN (status = ANY (ARRAY['queued'::text, 'retry_wait'::text])) THEN true WHEN (status = 'sending'::text) THEN ((next_attempt_at IS NULL) OR (next_attempt_at <= now())) ELSE (NOT (EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE ((h.tenant_id = awcms_email_messages.tenant_id) AND (h.status = 'active'::text) AND ((h.descriptor_key IS NULL) OR (h.descriptor_key = 'email.messages'::text)))))) END)",
       withCheck:
-        "((to_address = '[erased]'::text) AND (to_address_masked = '[erased]'::text) AND (variables = '{}'::jsonb))"
+        "((status = 'cancelled'::text) OR ((status = ANY (ARRAY['sent'::text, 'failed'::text, 'suppressed'::text])) AND (to_address = '[erased]'::text) AND (to_address_masked = '[erased]'::text) AND (variables = '{}'::jsonb)))"
     },
     {
       table: "awcms_identities",
@@ -201,8 +201,21 @@ export const ACCOUNT_ERASURE_NOTIFIER_COLUMN_GRANTS: Readonly<
       "to_address_masked",
       "variables"
     ],
-    SELECT: ["category", "id", "status", "tenant_id", "to_address"],
-    UPDATE: ["to_address", "to_address_masked", "variables"]
+    SELECT: [
+      "category",
+      "id",
+      "next_attempt_at",
+      "status",
+      "tenant_id",
+      "to_address"
+    ],
+    UPDATE: [
+      "next_attempt_at",
+      "status",
+      "to_address",
+      "to_address_masked",
+      "variables"
+    ]
   },
   awcms_email_worker_categories: {
     SELECT: ["category"]

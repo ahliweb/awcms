@@ -16,8 +16,8 @@
 --     `awcms_record_account_erasure_notice_before`, for the daily job (`awcms_worker`);
 --   * `awcms_account_erasure_notice_address` and
 --     `awcms_record_account_erasure_notice_after`, for the approval (`awcms_app`);
---   * `awcms_clear_account_erasure_notice_mail`: removes the address from the mails of an
---     account that is erased.
+--   * `awcms_clear_account_erasure_notice_mail`, for both: cancels a mail to an erased
+--     account that still waits, and removes the address from the others.
 --
 -- `sql/1193` then lets an approval pass only for somebody who was told, or who could not
 -- be told.
@@ -29,8 +29,9 @@
 --
 -- The functions belong to the NOLOGIN, memberless role `awcms_account_erasure_notifier`.
 -- Its floors show it only accounts that have been inactive for 83 days, with their logins
--- and e-mail addresses. It can queue mail of the two account categories only and overwrite
--- such mail with '[erased]' only, and nobody else can queue or rewrite it.
+-- and e-mail addresses. It can queue mail of the two account categories only, and of such
+-- mail to an erased account it can cancel what still waits and overwrite the rest with
+-- '[erased]'. Nobody else can queue or rewrite it.
 
 -- 1. The account in the table of `sql/1190`. No foreign key: the row is the proof that the
 -- person was told and outlives the account.
@@ -243,8 +244,8 @@ GRANT SELECT (tenant_id, tenant_user_id, episode_started_at, before_outcome,
   ON awcms_data_lifecycle_erasure_notices TO awcms_account_erasure_notifier;
 GRANT INSERT (id, tenant_id, category, template_key, to_address, to_address_hash,
               to_address_masked, subject, variables, purpose, locale),
-      SELECT (id, tenant_id, category, status, to_address),
-      UPDATE (to_address, to_address_masked, variables)
+      SELECT (id, tenant_id, category, status, next_attempt_at, to_address),
+      UPDATE (status, next_attempt_at, to_address, to_address_masked, variables)
   ON awcms_email_messages TO awcms_account_erasure_notifier;
 
 -- 4. The floors.
@@ -297,7 +298,8 @@ CREATE POLICY awcms_email_messages_account_erasure_notifier_floor
     AND sender_account_id IS NULL
   );
 
--- To clear a mail: the same three conditions as in `sql/1190`.
+-- After the erasure: the rules of `sql/1190`. Erased is an account with a completed
+-- erasure, through a proposal or through a request of the person.
 DROP POLICY IF EXISTS awcms_email_messages_account_erasure_notifier_read_floor
   ON awcms_email_messages;
 CREATE POLICY awcms_email_messages_account_erasure_notifier_read_floor
@@ -305,7 +307,15 @@ CREATE POLICY awcms_email_messages_account_erasure_notifier_read_floor
   USING (
     category IN ('system.account_erasure_notice_before',
                  'system.account_erasure_notice_after')
-    AND status IN ('sent', 'failed', 'cancelled', 'suppressed')
+    AND EXISTS (
+      SELECT 1
+      FROM awcms_data_lifecycle_erasure_notices n
+      JOIN awcms_subject_requests sr
+        ON sr.tenant_id = n.tenant_id AND sr.subject_tenant_user_id = n.tenant_user_id
+      WHERE n.tenant_id = awcms_email_messages.tenant_id
+        AND awcms_email_messages.id IN (n.before_message_id, n.after_message_id)
+        AND sr.request_type = 'erasure' AND sr.status = 'completed'
+    )
   );
 
 DROP POLICY IF EXISTS awcms_email_messages_account_erasure_notifier_clear_floor
@@ -315,16 +325,30 @@ CREATE POLICY awcms_email_messages_account_erasure_notifier_clear_floor
   USING (
     category IN ('system.account_erasure_notice_before',
                  'system.account_erasure_notice_after')
-    AND status IN ('sent', 'failed', 'cancelled', 'suppressed')
-    AND NOT EXISTS (
-      SELECT 1 FROM awcms_data_lifecycle_legal_holds h
-      WHERE h.tenant_id = awcms_email_messages.tenant_id AND h.status = 'active'
-        AND (h.descriptor_key IS NULL OR h.descriptor_key = 'email.messages')
+    AND EXISTS (
+      SELECT 1
+      FROM awcms_data_lifecycle_erasure_notices n
+      JOIN awcms_subject_requests sr
+        ON sr.tenant_id = n.tenant_id AND sr.subject_tenant_user_id = n.tenant_user_id
+      WHERE n.tenant_id = awcms_email_messages.tenant_id
+        AND awcms_email_messages.id IN (n.before_message_id, n.after_message_id)
+        AND sr.request_type = 'erasure' AND sr.status = 'completed'
     )
+    AND CASE
+      WHEN status IN ('queued', 'retry_wait') THEN true
+      WHEN status = 'sending' THEN next_attempt_at IS NULL OR next_attempt_at <= now()
+      ELSE NOT EXISTS (
+        SELECT 1 FROM awcms_data_lifecycle_legal_holds h
+        WHERE h.tenant_id = awcms_email_messages.tenant_id AND h.status = 'active'
+          AND (h.descriptor_key IS NULL OR h.descriptor_key = 'email.messages')
+      )
+    END
   )
   WITH CHECK (
-    to_address = '[erased]' AND to_address_masked = '[erased]'
-    AND variables = '{}'::jsonb
+    status = 'cancelled'
+    OR (status IN ('sent', 'failed', 'suppressed')
+        AND to_address = '[erased]' AND to_address_masked = '[erased]'
+        AND variables = '{}'::jsonb)
   );
 
 -- 5. The two categories. Only the notice before is queued in a session of the worker.
@@ -350,6 +374,26 @@ BEGIN
   END IF;
 
   IF v_keys && (v_profile || v_account) THEN
+    -- An owner of the functions does two things to a mail: it cancels one that still
+    -- waits and leaves its text, or it removes the text and leaves the status.
+    IF TG_OP = 'UPDATE'
+       AND current_user IN ('awcms_erasure_notifier', 'awcms_account_erasure_notifier')
+       AND NOT (
+         (NEW.status = 'cancelled'
+          AND OLD.status IN ('queued', 'retry_wait', 'sending')
+          AND NEW.to_address IS NOT DISTINCT FROM OLD.to_address
+          AND NEW.to_address_masked IS NOT DISTINCT FROM OLD.to_address_masked
+          AND NEW.variables IS NOT DISTINCT FROM OLD.variables)
+         OR
+         (NEW.status = OLD.status
+          AND NEW.to_address = '[erased]'
+          AND NEW.to_address_masked = '[erased]'
+          AND NEW.variables = '{}'::jsonb)
+       ) THEN
+      RAISE EXCEPTION 'awcms_email: EMAIL_ERASURE_NOTICE_CANCEL_OR_CLEAR'
+        USING ERRCODE = '42501';
+    END IF;
+
     -- The dispatcher writes the status columns only, and those stay free.
     IF TG_OP = 'UPDATE'
        AND NEW.category IS NOT DISTINCT FROM OLD.category
@@ -708,7 +752,12 @@ BEGIN
     RETURN NULL;
   END IF;
 
-  IF v_message_id IS NOT NULL AND v_stored_id = v_message_id THEN
+  -- The mail of an earlier transaction stands, and this call queued none.
+  IF v_stored_id IS DISTINCT FROM v_message_id THEN
+    RETURN 'already_queued';
+  END IF;
+
+  IF v_message_id IS NOT NULL THEN
     PERFORM awcms_queue_account_erasure_notice(
       p_tenant_id, p_tenant_user_id, 'after', v_message_id, p_address, p_address_hash,
       now());
@@ -719,56 +768,93 @@ END;
 $function$;
 
 COMMENT ON FUNCTION awcms_record_account_erasure_notice_after(uuid, uuid, text, text, text) IS
-  'Issue #2405. Records how the notice after the erasure of one account ended and, for "queued", puts the mail in the queue, in the transaction of the approval. Returns the outcome that was stored, or NULL when the person has to be told first. EXECUTE restricted to awcms_app.';
+  'Issue #2405. Records how the notice after the erasure of one account ended and, for "queued", puts the mail in the queue, in the transaction of the approval. Returns the outcome that was stored, "already_queued" when the mail of an earlier call stands, or NULL when the person has to be told first. EXECUTE restricted to awcms_app.';
 
--- 11. The address leaves the mail queue with the person.
+-- 11. After the erasure: `awcms_clear_erasure_notice_mail` of `sql/1190` for accounts.
+-- The approval calls it for its own account, the daily job for all (NULL).
 CREATE OR REPLACE FUNCTION awcms_clear_account_erasure_notice_mail(
   p_tenant_id uuid,
+  p_tenant_user_id uuid,
   p_limit integer
 )
-RETURNS integer
+RETURNS TABLE (cancelled integer, cleared integer)
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $function$
 DECLARE
   v_context text := nullif(current_setting('app.current_tenant_id', true), '');
-  v_cleared integer;
+  v_limit integer := least(greatest(coalesce(p_limit, 1), 1), 1000);
 BEGIN
   IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN
     RAISE EXCEPTION 'erasure notices are cleared only for the transaction tenant'
       USING ERRCODE = '42501';
   END IF;
 
-  WITH done AS (
+  -- The rules of `awcms_clear_erasure_notice_mail` in `sql/1190`. The conditions are
+  -- repeated on the row that is written, so a dispatcher that takes it at this moment
+  -- keeps it.
+  WITH waiting AS (
     SELECT m.id
     FROM awcms_data_lifecycle_erasure_notices n
     JOIN awcms_email_messages m
       ON m.tenant_id = n.tenant_id AND m.id IN (n.before_message_id, n.after_message_id)
-     AND m.to_address <> '[erased]'
+     AND (m.status IN ('queued', 'retry_wait')
+          OR (m.status = 'sending'
+              AND (m.next_attempt_at IS NULL OR m.next_attempt_at <= now())))
     WHERE n.tenant_id = p_tenant_id
-      -- Erased, through a proposal or through a request of the person.
+      AND (p_tenant_user_id IS NULL OR n.tenant_user_id = p_tenant_user_id)
       AND EXISTS (
         SELECT 1 FROM awcms_subject_requests sr
         WHERE sr.tenant_id = n.tenant_id
           AND sr.subject_tenant_user_id = n.tenant_user_id
           AND sr.request_type = 'erasure' AND sr.status = 'completed'
       )
-    LIMIT least(greatest(coalesce(p_limit, 1), 1), 1000)
+      AND (m.id = n.before_message_id
+           OR n.after_recorded_at <= now() - interval '7 days')
+    ORDER BY n.after_recorded_at DESC NULLS LAST, m.id
+    LIMIT v_limit
+  )
+  UPDATE awcms_email_messages t
+  SET status = 'cancelled', next_attempt_at = NULL
+  FROM waiting
+  WHERE t.tenant_id = p_tenant_id AND t.id = waiting.id
+    AND (t.status IN ('queued', 'retry_wait')
+         OR (t.status = 'sending'
+             AND (t.next_attempt_at IS NULL OR t.next_attempt_at <= now())));
+
+  GET DIAGNOSTICS cancelled = ROW_COUNT;
+
+  WITH done AS (
+    SELECT m.id
+    FROM awcms_data_lifecycle_erasure_notices n
+    JOIN awcms_email_messages m
+      ON m.tenant_id = n.tenant_id AND m.id IN (n.before_message_id, n.after_message_id)
+     AND m.status IN ('sent', 'failed', 'cancelled', 'suppressed')
+     AND m.to_address <> '[erased]'
+    WHERE n.tenant_id = p_tenant_id
+      AND (p_tenant_user_id IS NULL OR n.tenant_user_id = p_tenant_user_id)
+      AND EXISTS (
+        SELECT 1 FROM awcms_subject_requests sr
+        WHERE sr.tenant_id = n.tenant_id
+          AND sr.subject_tenant_user_id = n.tenant_user_id
+          AND sr.request_type = 'erasure' AND sr.status = 'completed'
+      )
+    LIMIT v_limit
   )
   UPDATE awcms_email_messages t
   SET to_address = '[erased]', to_address_masked = '[erased]', variables = '{}'::jsonb
   FROM done
   WHERE t.tenant_id = p_tenant_id AND t.id = done.id;
 
-  GET DIAGNOSTICS v_cleared = ROW_COUNT;
+  GET DIAGNOSTICS cleared = ROW_COUNT;
 
-  RETURN v_cleared;
+  RETURN NEXT;
 END;
 $function$;
 
-COMMENT ON FUNCTION awcms_clear_account_erasure_notice_mail(uuid, integer) IS
-  'Issue #2405. Overwrites the address and the variables of the notice mails of an erased account, once a mail has its final state and no legal hold reaches the mail table. The keyed hash of the address and the notice record stay. Returns how many mails it cleared. EXECUTE restricted to awcms_worker.';
+COMMENT ON FUNCTION awcms_clear_account_erasure_notice_mail(uuid, uuid, integer) IS
+  'Issue #2405. For accounts that are erased, or for one of them: cancels a notice before that still waits, and any notice that still waits 7 days after the erasure, unless a dispatcher holds it under a live lease; then overwrites the address and the variables of every notice mail with its final state, unless a legal hold reaches the mail table. The keyed hash of the address and the notice record stay. Returns how many mails it cancelled and cleared. EXECUTE for awcms_worker (the daily job) and awcms_app (the approval).';
 
 -- 12. Who may call what.
 REVOKE ALL ON FUNCTION awcms_retention_anonymization_due(uuid, uuid, boolean, integer) FROM PUBLIC;
@@ -778,7 +864,7 @@ REVOKE ALL ON FUNCTION awcms_queue_account_erasure_notice(uuid, uuid, text, uuid
 REVOKE ALL ON FUNCTION awcms_check_account_erasure_notice(uuid, uuid, text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION awcms_record_account_erasure_notice_before(uuid, uuid, text, text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION awcms_record_account_erasure_notice_after(uuid, uuid, text, text, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION awcms_clear_account_erasure_notice_mail(uuid, integer) FROM PUBLIC;
+REVOKE ALL ON FUNCTION awcms_clear_account_erasure_notice_mail(uuid, uuid, integer) FROM PUBLIC;
 
 GRANT EXECUTE ON FUNCTION awcms_retention_anonymization_due(uuid, uuid, boolean, integer)
   TO awcms_account_erasure_notifier;
@@ -789,8 +875,8 @@ GRANT EXECUTE ON FUNCTION awcms_record_account_erasure_notice_before(uuid, uuid,
   TO awcms_worker;
 GRANT EXECUTE ON FUNCTION awcms_record_account_erasure_notice_after(uuid, uuid, text, text, text)
   TO awcms_app;
-GRANT EXECUTE ON FUNCTION awcms_clear_account_erasure_notice_mail(uuid, integer)
-  TO awcms_worker;
+GRANT EXECUTE ON FUNCTION awcms_clear_account_erasure_notice_mail(uuid, uuid, integer)
+  TO awcms_worker, awcms_app;
 
 ALTER FUNCTION awcms_retention_anonymization_due(uuid, uuid, boolean, integer)
   OWNER TO awcms_retention_proposer;
@@ -808,5 +894,5 @@ ALTER FUNCTION awcms_record_account_erasure_notice_before(uuid, uuid, text, text
   OWNER TO awcms_account_erasure_notifier;
 ALTER FUNCTION awcms_record_account_erasure_notice_after(uuid, uuid, text, text, text)
   OWNER TO awcms_account_erasure_notifier;
-ALTER FUNCTION awcms_clear_account_erasure_notice_mail(uuid, integer)
+ALTER FUNCTION awcms_clear_account_erasure_notice_mail(uuid, uuid, integer)
   OWNER TO awcms_account_erasure_notifier;

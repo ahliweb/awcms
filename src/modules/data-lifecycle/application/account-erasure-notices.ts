@@ -29,7 +29,9 @@ import {
   totalNoticeCount,
   type ErasureNoticeCounts,
   type ErasureNoticeDependencies,
-  type ErasureNoticeOutcome
+  type ErasureNoticeMailCleanup,
+  type ErasureNoticeOutcome,
+  type RecordedErasureNotice
 } from "./erasure-notices";
 
 /** Documentation constant: the wait itself lives in sql/1192 and sql/1193. */
@@ -88,7 +90,7 @@ async function recordNoticeBefore(
 }
 
 export type AccountErasureNoticeAfter =
-  | { recorded: true; outcome: ErasureNoticeOutcome }
+  | { recorded: true; outcome: RecordedErasureNotice }
   /** The person has to be told first. `null`: not told yet, or reachable only now. */
   | { recorded: false; approvableFrom: Date | null };
 
@@ -119,7 +121,7 @@ export async function recordAccountErasureNoticeAfter(
     SELECT awcms_record_account_erasure_notice_after(
       ${tenantId}, ${tenantUserId}, ${outcome}, ${address}, ${addressHash}
     ) AS outcome
-  `) as { outcome: ErasureNoticeOutcome | null }[];
+  `) as { outcome: RecordedErasureNotice | null }[];
   const stored = rows[0]?.outcome ?? null;
 
   if (stored !== null) return { recorded: true, outcome: stored };
@@ -176,23 +178,26 @@ export async function readAccountErasureApprovals(
   );
 }
 
-/** Like `clearErasureNoticeMail`, for the mails of erased accounts. */
-async function clearAccountErasureNoticeMail(
+/**
+ * Like `clearErasureNoticeMail`, for the mails of erased accounts: of one account in the
+ * transaction of its approval, or of all (`null`) in the daily job. The caller holds the
+ * retention lock of the tenant, so a legal hold on the mail cannot start meanwhile.
+ */
+export async function clearAccountErasureNoticeMail(
   tx: Bun.SQL,
   tenantId: string,
-  limit: number
-): Promise<number> {
+  tenantUserId: string | null,
+  limit = NOTICE_BATCH_LIMIT
+): Promise<ErasureNoticeMailCleanup> {
   const rows = (await tx`
-    SELECT awcms_clear_account_erasure_notice_mail(${tenantId}, ${limit}) AS cleared
-  `) as { cleared: number }[];
-  const cleared = rows[0]?.cleared ?? 0;
+    SELECT cancelled, cleared
+    FROM awcms_clear_account_erasure_notice_mail(${tenantId}, ${tenantUserId}, ${limit})
+  `) as ErasureNoticeMailCleanup[];
+  const { cancelled, cleared } = rows[0]!;
 
-  await auditNoticeMailCleanup(tx, tenantId, "account", {
-    cancelled: 0,
-    cleared
-  });
+  await auditNoticeMailCleanup(tx, tenantId, "account", { cancelled, cleared });
 
-  return cleared;
+  return { cancelled, cleared };
 }
 
 export type AccountErasureNoticesResult = {
@@ -201,8 +206,9 @@ export type AccountErasureNoticesResult = {
   notices: ErasureNoticeCounts;
   due: number;
   withoutAddress: number;
-  /** Mails of erased accounts that lost their address. */
+  /** Mails of erased accounts that lost their address, and that were cancelled unsent. */
   mailsCleared: number;
+  mailsCancelled: number;
   tenantsHitPassLimit: string[];
   tenantsCountCapped: string[];
   failedTenants: TenantBatchFailure[];
@@ -222,13 +228,14 @@ export async function runAccountErasureNotices(
   let due = 0;
   let withoutAddress = 0;
   let mailsCleared = 0;
+  let mailsCancelled = 0;
 
   const outcome = await iterateTenantsInBatches(
     sql,
     async (tenantId) => {
       const recorded: ErasureNoticeCounts = {};
       const batchLimit = options.batchLimit ?? NOTICE_BATCH_LIMIT;
-      let cleared = 0;
+      let cleanup: ErasureNoticeMailCleanup = { cancelled: 0, cleared: 0 };
 
       await withTenantOrThrow(
         sql,
@@ -264,9 +271,10 @@ export async function runAccountErasureNotices(
           }
 
           await auditNoticeCounts(tx, tenantId, recorded, {}, "account");
-          cleared = await clearAccountErasureNoticeMail(
+          cleanup = await clearAccountErasureNoticeMail(
             tx,
             tenantId,
+            null,
             batchLimit
           );
         },
@@ -275,9 +283,12 @@ export async function runAccountErasureNotices(
 
       // Summed only after the transaction of the tenant committed.
       mergeNoticeCounts(notices, recorded);
-      mailsCleared += cleared;
+      mailsCleared += cleanup.cleared;
+      mailsCancelled += cleanup.cancelled;
 
-      return { count: totalNoticeCount(recorded) + cleared };
+      return {
+        count: totalNoticeCount(recorded) + cleanup.cleared + cleanup.cancelled
+      };
     },
     { signal: ctx.signal, maxPasses: options.maxPasses, tenants }
   );
@@ -288,6 +299,7 @@ export async function runAccountErasureNotices(
     due,
     withoutAddress,
     mailsCleared,
+    mailsCancelled,
     tenantsHitPassLimit: [...outcome.perTenant.entries()]
       .filter(([, value]) => value.hitPassLimit)
       .map(([tenantId]) => tenantId),
