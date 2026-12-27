@@ -7720,7 +7720,7 @@ Gated by blog_content.templates.read.
 - **operationId**: `blogCreateTemplate`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by blog_content.templates.configure. layoutJson is a whitelisted shape: { columns: 1|2|3, sidebarPosition: left|right|none }.
+Gated by blog_content.templates.configure. layoutJson is a whitelisted shape: { columns: 1|2|3, sidebarPosition: left|right|none }. A field with a wrong value is refused with 400 and named in the answer.
 
 **Parameters**
 
@@ -8065,7 +8065,7 @@ Gated by news_portal.homepage_sections.read.
 - **operationId**: `newsPortalHomepageSectionsCreate`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by news_portal.homepage_sections.configure. `config` is validated per `sectionType`; every referenced post/category/media object must already exist for this tenant (and gallery_block media must be a verified R2 media object).
+Gated by news_portal.homepage_sections.configure. `config` is validated per `sectionType`; every referenced post/category/media object must already exist for this tenant (and gallery_block media must be a verified R2 media object). A field with a wrong value is refused with 400 and named in the answer.
 
 **Parameters**
 
@@ -8194,7 +8194,7 @@ Gated by news_portal.ad_placements.read.
 - **operationId**: `newsPortalAdPlacementsCreate`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by news_portal.ad_placements.configure. `mediaObjectId` must reference a verified (`verified`/`attached`) R2 media object for this tenant.
+Gated by news_portal.ad_placements.configure. `mediaObjectId` must reference a verified (`verified`/`attached`) R2 media object for this tenant. A field with a wrong value is refused with 400 and named in the answer.
 
 **Parameters**
 
@@ -20698,9 +20698,9 @@ Note two shapes that are easy to guess wrong:
 
 Structured post/page body. `{ blocks: BlogContentBlock[] }` — never raw HTML, by construction: there is no block variant that carries markup.
 
-| Field    | Type                                                    | Required | Nullable | Description |
-| -------- | ------------------------------------------------------- | -------- | -------- | ----------- |
-| `blocks` | array of [`BlogContentBlock`](#schema-blogcontentblock) | no       | no       |             |
+| Field    | Type                                                    | Required | Nullable | Description                                                                                                                                                                                                                             |
+| -------- | ------------------------------------------------------- | -------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `blocks` | array of [`BlogContentBlock`](#schema-blogcontentblock) | no       | no       | On a write, a value that is not an array of objects is refused with 400 and named. So is a block type that is not a string, and in a gallery an items value that is not an array of objects or a mediaType or url that is not a string. |
 
 **Example**
 
