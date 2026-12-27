@@ -14244,3 +14244,12 @@ msgstr "Waktu setempat Anda. Harus di masa depan dan paling lama satu tahun lagi
 
 msgid "Add task"
 msgstr "Tambah tugas"
+
+msgid "Remove social profile {number}"
+msgstr "Hapus profil sosial {number}"
+
+msgid "Social profile {number}"
+msgstr "Profil sosial {number}"
+
+msgid "Link (URL)"
+msgstr "Tautan (URL)"
