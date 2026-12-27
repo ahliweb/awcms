@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "c6833cf58b4f50a4a02db29994f58e16fb04975c42dff37b7832be527b8135fc",
-  "contentSha256": "bdd17b1493f1649ab18708cce49260dfc9f7576e8a79782ea57134bdfbbe3812",
+  "contractSha256": "261403e0c7499a0007257a94cc2dafd953687d3b6e0bfcbdda334f05de3f63ab",
+  "contentSha256": "9f1ecb50a40e110b2fb42c5b5f21676fe059aec77c9b4ceef1bec43833fb22fe",
   "summary": {
     "operations": 792,
     "fixtures": 1970,
-    "declared": 84,
-    "generated": 1886,
+    "declared": 85,
+    "generated": 1885,
     "skipped": 8
   },
   "sharedResponses": {
@@ -27270,16 +27270,12 @@
         },
         "409": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": false,
             "error": {
-              "code": "example",
-              "message": "example"
-            },
-            "meta": {
-              "correlationId": "example",
-              "requestId": "example"
+              "code": "LAST_SCOPE_ASSIGNMENT",
+              "message": "This is the person's last scope assignment. Only someone who is not confined to a scope can revoke it."
             }
           }
         },

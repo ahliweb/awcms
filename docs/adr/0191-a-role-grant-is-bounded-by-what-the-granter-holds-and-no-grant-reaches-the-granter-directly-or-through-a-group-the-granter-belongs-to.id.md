@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0191-a-role-grant-is-bounded-by-what-the-granter-holds-and-no-grant-reaches-the-granter-directly-or-through-a-group-the-granter-belongs-to.md)
 
-<!-- i18n-source-hash: sha256:29c0c19e351c8b7e3fec23b5205f7cef66a4af5e16fa967e52386875a166c67e -->
+<!-- i18n-source-hash: sha256:3df8127ee5a2d7c3fa4cfd3dc069e71e5fcbfbd26899a6baa7082ca990a85674 -->
 
 # ADR-0191 — Pemberian peran dibatasi oleh apa yang dipegang pemberinya, dan tidak ada pemberian yang sampai ke pemberinya sendiri, langsung maupun lewat grup yang ia ikuti
 
@@ -148,7 +148,7 @@ Diputuskan pemilik pada 2026-12-17 lewat dialog pilihan baku, saat tinjauan PR #
 
 ## Amandemen 4 (2026-12-27): penetapan business scope dibatasi, begitu juga cakupannya
 
-Diputuskan pemilik pada 2026-12-27 lewat dialog pilihan baku (issue #2176): cakupannya ikut dibatasi, di bawah saklar yang sama, dimulai pada `report`. Ini menutup Pertanyaan 5. Bagian 1 mendapat jalur (j): membuat penetapan business scope (`POST /api/v1/identity/business-scope/assignments`, path audit `assign_business_scope`). Pencabutan dan kedaluwarsa penetapan berada di luar batas ini. Keduanya tidak hanya mempersempit akses: saat sebuah pembatasan berakhir, seseorang dapat menjangkau lebih banyak daripada sebelumnya. Aturan untuk keduanya adalah keputusan pemilik yang terpisah.
+Diputuskan pemilik pada 2026-12-27 lewat dialog pilihan baku (issue #2176): cakupannya ikut dibatasi, di bawah saklar yang sama, dimulai pada `report`. Ini menutup Pertanyaan 5. Bagian 1 mendapat jalur (j): membuat penetapan business scope (`POST /api/v1/identity/business-scope/assignments`, path audit `assign_business_scope`). Pencabutan dan kedaluwarsa penetapan berada di luar batas ini. Keduanya tidak hanya mempersempit akses: saat sebuah pembatasan berakhir, seseorang dapat menjangkau lebih banyak daripada sebelumnya. (Pencabutan punya aturan sejak Amandemen 5.)
 
 **Apa yang diberikan sebuah penetapan, apa adanya.** Perannya hari ini tidak memberi kunci permission apa pun: penetapan scope menyatakan DI MANA seseorang boleh bertindak, bukan APA yang boleh ia lakukan ([ADR-0080](0080-a-scoped-grant-covers-only-what-its-role-confers.id.md)). Perannya hanya dibaca sebagai fakta pemisahan tugas. Jadi aturan kunci di bawah melindungi maksud yang tercatat dan pembaca peran itu di kemudian hari; ia tidak menghapus akses yang ada sekarang. Yang benar-benar diperluas oleh penetapan hari ini adalah cakupannya, dan itulah yang dibatasi aturan cakupan.
 
@@ -161,10 +161,25 @@ Diputuskan pemilik pada 2026-12-27 lewat dialog pilihan baku (issue #2176): caku
 - **Meng-upgrade deployment yang sudah memakai `enforce`.** Aturan baru menolak sejak versi baru pertama kali berjalan. Untuk melihat dampaknya lebih dulu, setel `report` selama upgrade, baca laporan dampak setelah satu masa pemakaian normal, lalu kembali ke `enforce`. Ada biayanya: saklarnya satu untuk semua jalur, jadi selama `report` batas ini juga tidak menolak apa pun di sembilan jalur lain, (a) sampai (i). Operator yang tidak menerima itu tetap memakai `enforce` dan menangani penolakan saat muncul.
 - **Yang tidak dihentikannya.** Dua orang yang masing-masing memegang scope berbeda masih dapat saling menetapkan scope miliknya; kedua barisnya ada di jejak audit. Pemeriksaannya sesaat, seperti bagian lain ADR ini: ia tidak mengikuti perubahan scope pemberi sesudahnya, dan tidak membandingkan tanggal akhir penetapan dengan milik pemberi sendiri.
 
+## Amandemen 5 (2026-12-27): orang yang dibatasi tidak mengakhiri pembatasan terakhir seseorang
+
+Disetujui pemilik pada 2026-12-27 (issue #2176). Penetapan business scope juga membatasi: selama seseorang memilikinya, modul-modul pembatas baris hanya menampilkan baris dari scope miliknya. Mengakhiri yang terakhir mengangkat batas itu. Karena itu pencabutan (`POST /api/v1/identity/business-scope/assignments/{id}/revoke`, path audit `revoke_business_scope`) mendapat aturan, di bawah saklar yang sama dan dimulai pada `report`.
+
+- **Aturan.** Orang yang dibatasi tidak boleh mencabut pembatasan berlaku terakhir miliknya sendiri, begitu juga pembatasan berlaku terakhir milik orang lain; bila tidak, `409 LAST_SCOPE_ASSIGNMENT`. Orang yang tidak dibatasi boleh mencabut yang mana pun.
+- **Dibatasi** berarti sama seperti di Amandemen 4, dengan permission tindakan ini (`identity_access.business_scope_assignments.revoke`). Memegang peran `owner` tidak membuat perbedaan di sini.
+- **Pembatasan berlaku.** Penetapan aktif yang tidak tenant-wide dan belum berakhir. Yang belum mulai ikut dihitung, begitu juga yang scope-nya sudah tidak ada. Penetapan yang tidak membatasi siapa pun, karena sudah berakhir atau tenant-wide, selalu dapat dicabut.
+- **Kedaluwarsa bukan pencabutan.** Tanggal akhir ditentukan saat penetapan dibuat, di bawah aturan pembuatannya. Job yang menandai penetapan yang sudah berakhir sebagai kedaluwarsa tidak bertindak atas nama siapa pun dan tetap menjadi pengecualian bernama.
+- **Tidak ada jalur lain yang mengakhirinya.** Tidak ada endpoint yang mengubah tanggal, scope, atau orang pada penetapan yang sudah ada, atau menghapusnya; gerbang statis gagal bila sebuah berkas mulai melakukannya. Menonaktifkan seseorang, dan menutup atau menghapus kantor, membiarkan penetapannya aktif, sehingga orang itu tetap dibatasi.
+- **Letak.** Setelah pemeriksaan penetapan yang tidak dikenal dan yang tidak aktif, sebelum tulis pertama. Pembatasan berlaku milik orang itu dikunci selama dihitung, sehingga dua pencabutan pada saat yang sama tidak dapat mengambil dua yang terakhir.
+- **Saklar dan audit.** Seperti Amandemen 4: `off` tidak memeriksa apa pun, `report` mencatat dan tidak menolak siapa pun, `enforce` menolak dan tidak menyimpan catatan idempotensi. Satu baris audit, `rule: last_confinement`, tentang orang pemilik pembatasan itu, dengan tipe scope dan tidak pernah id scope.
+- **Laporan dampak.** Percobaan pada jalur ini memengaruhi verdict. Baris informasi yang baru memuat jumlah orang yang punya pembatasan berlaku, berapa yang punya tepat satu, dan berapa orang yang dapat mengakhiri yang terakhir itu pada `enforce`. Bila angka terakhir 0, beri permission revoke kepada orang yang tidak dibatasi sebelum beralih.
+- **Memperbaiki kekeliruan.** Penetapan yang keliru diberikan kepada orang yang sebelumnya tidak punya satu pun adalah yang terakhir bagi orang itu. Pada `enforce` pemberi yang dibatasi tidak dapat menariknya kembali; orang yang tidak dibatasi yang melakukannya.
+- **Yang tidak dilakukannya.** Aturan ini menghitung pembatasan dan tidak membandingkan tanggal akhirnya. Saran upgrade di Amandemen 4 berlaku juga di sini.
+
 ## Tindak lanjut yang masih terbuka (2026-12-17, diperbarui 2026-12-27)
 
 Rencana bagian 5 sudah lengkap; yang tersisa berikut, tidak ada yang memblokir ADR ini:
 
 - **Menaikkan batas dari `report` ke `enforce`.** Keputusan pemilik. Baca dulu laporan dampak tiap tenant, selesaikan yang terdaftar, baru beralih; pertahankan `IDENTITY_ACCESS_GRANTER_BOUND_MODE` satu rilis lagi sebagai rollback.
-- Ditutup 2026-12-27: penetapan business scope sudah dibatasi (Pertanyaan 5, issue #2176, Amandemen 4). Jalankan lagi laporan dampak sebelum `enforce`, karena kini ia mencakup jalur ini.
+- Ditutup 2026-12-27: penetapan business scope sudah dibatasi (Pertanyaan 5, issue #2176, Amandemen 4). Pencabutan juga punya aturan (Amandemen 5). Jalankan lagi laporan dampak sebelum `enforce`, karena kini ia mencakup keduanya.
 - **Risiko sisa yang dicatat** (threat model, `docs/awcms/20_threat_model_security_architecture.md`): pemeriksaan bersifat sesaat, kondisi ABAC tidak dibandingkan, flag `assignable` tidak mencerminkan `SELF_ASSIGN_DENIED`. Setiap penolakan pemberian ke diri sendiri menulis event audit `grant_self_assign_refused` sejak PR #2178.

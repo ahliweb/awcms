@@ -2393,7 +2393,9 @@ paths:
       description: >-
         Revokes an active business-scope assignment (transitions it to
         `revoked`; append-only lifecycle history is recorded). Revocation takes
-        effect on the next authorization decision immediately. Gated on
+        effect on the next authorization decision immediately. Somebody who is
+        confined to some business scopes does not end a person's last live
+        confinement (ADR-0191 amendment 5, see 409). Gated on
         `identity_access.business_scope_assignments.revoke`. Requires
         `Idempotency-Key`.
       parameters:
@@ -2441,11 +2443,34 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The assignment is not active, or the Idempotency-Key was reused with a different request.
+          description: >-
+            The assignment is not active (`ALREADY_REVOKED`), the
+            Idempotency-Key was reused with a different request
+            (`IDEMPOTENCY_CONFLICT`), or, only when
+            `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce`, the caller is
+            confined and it is the person's last live confinement
+            (`LAST_SCOPE_ASSIGNMENT`). A refusal stores no idempotency record,
+            so the same key can be used again.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+              examples:
+                lastScopeAssignment:
+                  summary: LAST_SCOPE_ASSIGNMENT (ADR-0191 amendment 5)
+                  description: >-
+                    Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is
+                    `enforce` (the default `report` records the audit event
+                    `grant_bound_would_refuse` and revokes as before). The
+                    caller has a scope assignment of their own, or holds the
+                    revoke permission only within a scope, and this is the last
+                    active assignment that confines the person, who may be the
+                    caller. A caller who is not confined can revoke it.
+                  value:
+                    success: false
+                    error:
+                      code: LAST_SCOPE_ASSIGNMENT
+                      message: This is the person's last scope assignment. Only someone who is not confined to a scope can revoke it.
         "429":
           $ref: "#/components/responses/RateLimited"
   /api/v1/identity/business-scope/conflicts:

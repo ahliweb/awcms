@@ -146,7 +146,7 @@ Decided by the owner on 2026-12-17 through the standard choice dialog, at the re
 
 ## Amendment 4 (2026-12-27): a business-scope assignment is bounded, and so is its scope
 
-Decided by the owner on 2026-12-27 through the standard choice dialog (issue #2176): also bound the scopes, under the same switch, starting in `report`. This closes Question 5. Section 1 gains a path (j): create a business-scope assignment (`POST /api/v1/identity/business-scope/assignments`, audit path `assign_business_scope`). Revoking an assignment and its expiry are outside this bound. They do not only narrow access: when a confinement ends, a person can reach more than before. A rule for them is a separate owner decision.
+Decided by the owner on 2026-12-27 through the standard choice dialog (issue #2176): also bound the scopes, under the same switch, starting in `report`. This closes Question 5. Section 1 gains a path (j): create a business-scope assignment (`POST /api/v1/identity/business-scope/assignments`, audit path `assign_business_scope`). Revoking an assignment and its expiry are outside this bound. They do not only narrow access: when a confinement ends, a person can reach more than before. (Revocation has a rule since Amendment 5.)
 
 **What an assignment gives, stated plainly.** Its role confers no permission key today: a scope assignment says WHERE a person may act, not WHAT they may do ([ADR-0080](0080-a-scoped-grant-covers-only-what-its-role-confers.md)). Its role is read only as a segregation-of-duties fact. So the key rule below protects a recorded intention and any later reader of that role; it removes no access that exists now. What an assignment does widen today is the scope, and that is what the scope rule limits.
 
@@ -159,10 +159,25 @@ Decided by the owner on 2026-12-27 through the standard choice dialog (issue #21
 - **Upgrading a deployment that already runs `enforce`.** The new rules refuse from the first start of the new version. To see their effect first, set `report` for the upgrade, read the impact report after a period of normal use, then return to `enforce`. This has a cost: there is one switch for all paths, so while it is `report` the bound refuses nothing on the other nine paths, (a) to (i), either. An operator who does not accept that keeps `enforce` and handles the refusals as they come.
 - **What it does not stop.** Two people who each hold a different scope can still assign theirs to each other; both rows are in the audit trail. The check is point-in-time, like the rest of this ADR: it does not follow later changes to the granter's scopes, and it does not compare the end date of the assignment with that of the granter's own.
 
+## Amendment 5 (2026-12-27): somebody who is confined does not end a person's last confinement
+
+Approved by the owner on 2026-12-27 (issue #2176). A business-scope assignment also confines: while a person has one, the row-confining modules show them the rows of their scopes only. Ending the last one lifts that limit. So a revocation (`POST /api/v1/identity/business-scope/assignments/{id}/revoke`, audit path `revoke_business_scope`) gets a rule, under the same switch and starting in `report`.
+
+- **Rule.** A person who is confined may not revoke their own last live confinement, nor the last live confinement of another person; otherwise `409 LAST_SCOPE_ASSIGNMENT`. A person who is not confined may revoke any.
+- **Confined** has the meaning of Amendment 4, with the permission of this action (`identity_access.business_scope_assignments.revoke`). Holding the `owner` role makes no difference here.
+- **Live confinement.** An active assignment that is not tenant-wide and has not ended. One that has not started yet counts, and so does one at a scope that no longer exists. An assignment that confines nobody, because it has ended or is tenant-wide, can always be revoked.
+- **Expiry is not a revocation.** The end date is set when the assignment is made, under the rules for making one. The job that marks an ended assignment as expired acts for nobody and stays a named exception.
+- **No other path ends one.** No endpoint changes the dates, the scope or the person of an existing assignment, or deletes one; the static gate fails when a file starts to. Deactivating a person, and closing or deleting an office, leave the assignment active, so the person stays confined.
+- **Placement.** After the checks for an unknown and an inactive assignment, before the first write. The person's live confinements are locked while they are counted, so two revocations at the same moment cannot take the last two.
+- **Switch and audit.** As in Amendment 4: `off` checks nothing, `report` records and refuses nobody, `enforce` refuses and saves no idempotency record. One audit row, `rule: last_confinement`, about the person whose confinement it is, with the scope type and never the scope id.
+- **Impact report.** The attempts of this path count towards the verdict. A new informational line gives the number of people with a live confinement, how many have exactly one, and how many people could end such a last one under `enforce`. When the last number is 0, give the revoke permission to somebody who is not confined before switching.
+- **Correcting a mistake.** An assignment given by mistake to a person who had none is that person's last one. Under `enforce` a confined granter cannot take it back; somebody who is not confined does.
+- **What it does not do.** It counts confinements and does not compare their end dates. The upgrade advice of Amendment 4 applies here too.
+
 ## Open follow-ups (2026-12-17, updated 2026-12-27)
 
 The plan of section 5 is complete; these remain, none of them blocking the ADR:
 
 - **Promote the bound from `report` to `enforce`.** An owner decision. Read the impact report for each tenant first, resolve what it lists, then switch; keep `IDENTITY_ACCESS_GRANTER_BOUND_MODE` for one further release as the rollback.
-- Closed 2026-12-27: business-scope assignment is bounded (Question 5, issue #2176, Amendment 4). Run the impact report again before `enforce`, because it now covers this path.
+- Closed 2026-12-27: business-scope assignment is bounded (Question 5, issue #2176, Amendment 4). Revocation has a rule too (Amendment 5). Run the impact report again before `enforce`, because it now covers both.
 - **Recorded residual risks** (threat model, `docs/awcms/20_threat_model_security_architecture.md`): the check is point-in-time, ABAC conditions are not compared, the `assignable` flag does not reflect `SELF_ASSIGN_DENIED`. Each self-grant refusal writes the audit event `grant_self_assign_refused` since PR #2178.
