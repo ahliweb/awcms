@@ -228,11 +228,14 @@ pg_class WHERE relrowsecurity` for FORCE.
    `.env`).
 7. **Replay the erasures.** A backup still holds people who were erased after it was made.
    Before the restored database serves anybody, erase them again (ADR-0202):
-   - take the newest `*.erasures.jsonl.age` list: the one `restore-postgres.sh --target`
-     exported before it overwrote the database, or after a disaster the newest copy on the
-     other host. Verify and decrypt it as a dump (`manifest.sh verify`, then `age --decrypt`);
+   - stop the scheduled `export-erasures.sh` until this step is done: the restored ledger
+     holds only what the backup held;
+   - take the `*.erasures.jsonl.age` list named in the restore output, or the newest one
+     written BEFORE the restore (after a disaster, on the other host). Verify and decrypt it
+     as a dump (`manifest.sh verify`, then `age --decrypt`);
    - for every entry, erase that record again through the application (data subject
-     request, lead anonymization, form withdrawal, Telegram contact erase). A
+     request for `subject_tenant_user_id`, lead anonymization, lead note erase, form
+     withdrawal, Telegram contact erase). A
      `whatsapp_recipient` entry holds no number, only its keyed hashes: erase that
      number again from the request on file. Keep the old keys in
      `WHATSAPP_RECIPIENT_HASH_KEYS` until the erasure is repeated, so that rows
@@ -259,7 +262,8 @@ report until then, section 6):
 - run the payroll reconciliation (hr-payroll.md section 14) after attendance,
   commission and payroll are restored from the same point in time;
 - show that an erased person is still erased after the replay of step 7. Question L-P8 is
-  answered: encrypted backups age out, and erasures are replayed after a restore.
+  answered: encrypted backups age out, and erasures are repeated after a restore, by hand
+  until #2404 has a command.
 
 ## 6. Payroll: deferred, with its hook
 

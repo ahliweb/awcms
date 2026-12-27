@@ -210,11 +210,19 @@ variables as the backup (`deploy/cron/awcms.crontab`):
 ```
 
 - Each file is the whole list, kept in the database for 400 days. Old files are
-  pruned with the backups; the newest is never removed.
+  pruned with the backups, and after 400 days even when `BACKUP_RETENTION_DAYS`
+  is `0`; the newest is never removed. Keep no backup longer than 400 days.
+- **The off-site destination must expire lists after 400 days.** `offsite-copy.sh`
+  only copies.
+- Exit code `3` means the list is written here but not copied off-site.
+- `restore-drill.sh` fails when the newest list is missing, older than
+  `DRILL_ERASURE_LIST_MAX_AGE_HOURS` (default `3`, `0` skips) or does not verify.
 - It needs the role the backup uses. A role that row-level security filters fails.
 - `restore-postgres.sh --target` exports the target's list first. When that
   fails it stops, unless `--erasure-list=<file>` names a list exported earlier.
-- After a restore, repeat the erasures before serving anybody
+- After a restore, stop the scheduled export, take the list named in the restore
+  output or the newest one written before the restore, and repeat the erasures
+  before serving anybody
   (`docs/awcms/restore-drill.md`, section 5, step 7). No command replays the list
   yet (#2404).
 

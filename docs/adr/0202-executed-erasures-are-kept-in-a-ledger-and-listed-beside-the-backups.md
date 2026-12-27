@@ -14,25 +14,41 @@ and the restored database no longer says that it was erased.
 
 ## Decision
 
-1. `awcms_executed_erasures` (`sql/1180`) holds one row per erasure: tenant, kind,
-   record id, scope and time. No name, contact, reason or actor.
+1. `awcms_executed_erasures` (`sql/1180`, backfilled by `sql/1181`) holds one
+   row per erasure: tenant, kind, record id, scope, time, and for a data subject
+   request the tenant user it was about. A request made after a backup does not
+   exist in the restored database, so its id alone would name nobody. No name,
+   contact, reason or decider.
 2. Triggers on the state tables write it: an approved data subject erasure, an
-   anonymized lead, a withdrawn form submission and an ended Telegram contact. A
+   anonymized lead, a withdrawn form submission, an ended Telegram contact and a
+   lead note a staff member erased by hand. A
    WhatsApp recipient erased by number has no record: the module writes the
    module's keyed HMAC of the number (owner decision of 27 December 2026, issue
    #2404). An erasure made before `sql/1180` has no hash and is counted as "to
    repeat by hand".
 3. The entry is written in the erasing transaction. When it cannot be written,
-   the erasure fails.
-4. `deploy/backup/export-erasures.sh` writes the whole ledger hourly beside the
-   backups, encrypted and authenticated as a dump is, and copies it off-site.
+   the erasure fails (a proposal of this ADR).
+4. `deploy/backup/export-erasures.sh` writes the whole ledger beside the backups,
+   encrypted and authenticated as a dump is, and copies it off-site. The shipped
+   schedule is hourly (a proposal of this ADR). `restore-drill.sh` fails when the
+   newest list is missing, stale or does not verify.
 5. `restore-postgres.sh --target` exports the target's list before it overwrites
    it.
-6. Entries are kept for 400 days.
-7. Until the replay command exists, the operator erases the listed records again
-   by hand before the restored database serves anybody.
+6. Entries are kept for 400 days (owner decision, as is the keyed hash of
+   item 2). This holds only while **no backup is kept longer than the ledger**:
+   an older backup can hold erasures that no list names any more. Local lists are
+   pruned after 400 days even where backups are never pruned; the off-site
+   destination has to expire lists after 400 days itself.
+7. No command replays the list. An operator erases the listed records again by
+   hand before the restored database serves anybody, and stops the scheduled
+   export until that is done, because the restored ledger holds only what the
+   backup held.
 
 ## A rotated recipient hash key
+
+A phone number is short enough to be found again from its hash by anybody who
+holds the key. An entry carries a hash under every key of the ring, so the list
+protects a number only as well as the weakest key in the ring.
 
 The entry holds the hash of the number under **every** key that was in
 `WHATSAPP_RECIPIENT_HASH_KEYS` at the erasure, each with its key id. A restored
@@ -54,6 +70,9 @@ unchanged key id breaks the match.
 - Opt-outs and revoked access are also brought back by a restore. They are not in
   the list; a follow-up issue covers them together.
 - A new kind of erasure needs its own trigger.
+- Not listed: location evidence deleted by an operator with
+  `awcms_hr_erase_location_evidence` (`sql/306`). The executor for a granted
+  request does not reach it yet (#2402).
 
 ## Alternatives considered
 

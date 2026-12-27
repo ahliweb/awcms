@@ -1,8 +1,10 @@
 -- Issue #2404. A ledger of executed erasures, so the list of them can be kept
 -- beside the database backups and repeated after a restore.
 --
--- One row says THAT one record was erased: tenant, kind, id, scope, time. No
--- name, contact, reason or actor. The rows are written by triggers on the
+-- One row says THAT one record was erased: tenant, kind, id, scope, time, and
+-- for a data subject request the tenant user it was about. A request made after
+-- a backup does not exist in the restored database, so the request id alone
+-- would name nobody. No name, contact, reason or decider. The rows are written by triggers on the
 -- tables that hold each state, so a route, a job and a SQL function are all
 -- covered. A trigger runs in the erasing transaction: when the entry cannot be
 -- written, the erasure fails with it. An erasure with no entry would come back
@@ -14,8 +16,9 @@
 -- older key is still found by equality after the ring was rotated. No number is
 -- stored.
 --
--- Additive: one table, one role, two functions and four triggers on existing
--- tables. No existing row is changed.
+-- Additive: one table, one role, two functions and five triggers on existing
+-- tables. No existing row is changed. The backfill is sql/1181, apart, so that
+-- this file holds the locks of the five tables only for the triggers.
 
 CREATE TABLE IF NOT EXISTS awcms_executed_erasures (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -23,11 +26,12 @@ CREATE TABLE IF NOT EXISTS awcms_executed_erasures (
   kind text NOT NULL,
   target_id uuid,
   scope text,
+  subject_tenant_user_id uuid,
   recipient_hashes text,
   executed_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT awcms_executed_erasures_kind_check CHECK (
     kind IN ('subject_request', 'crm_lead', 'form_submission',
-             'telegram_contact', 'whatsapp_recipient')
+             'telegram_contact', 'crm_lead_note', 'whatsapp_recipient')
   ),
   CONSTRAINT awcms_executed_erasures_target_check
     CHECK ((kind = 'whatsapp_recipient') = (target_id IS NULL)),
@@ -36,7 +40,9 @@ CREATE TABLE IF NOT EXISTS awcms_executed_erasures (
     OR (kind = 'whatsapp_recipient' AND recipient_hashes ~ '^[^,:]+:[0-9a-f]{64}(,[^,:]+:[0-9a-f]{64})*$')
   ),
   CONSTRAINT awcms_executed_erasures_scope_check
-    CHECK ((kind = 'subject_request') = (scope IS NOT NULL))
+    CHECK ((kind = 'subject_request') = (scope IS NOT NULL)),
+  CONSTRAINT awcms_executed_erasures_subject_check
+    CHECK ((kind = 'subject_request') = (subject_tenant_user_id IS NOT NULL))
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS awcms_executed_erasures_target_key
@@ -61,7 +67,7 @@ GRANT SELECT ON awcms_executed_erasures TO awcms_app;
 GRANT SELECT, DELETE ON awcms_executed_erasures TO awcms_worker;
 
 COMMENT ON TABLE awcms_executed_erasures IS
-  'Issue #2404. One row per executed erasure: tenant, kind, record id, scope, time, and for a WhatsApp recipient the keyed hashes of the number. Written only by the two recording functions. Read by deploy/backup/export-erasures.sh.';
+  'Issue #2404. One row per executed erasure: tenant, kind, record id, scope, time, the subject of a data subject request, and for a WhatsApp recipient the keyed hashes of the number. Written only by the two recording functions. Read by deploy/backup/export-erasures.sh.';
 
 DO $$
 BEGIN
@@ -73,6 +79,10 @@ BEGIN
   END IF;
 END
 $$;
+
+-- A role of this name may predate this file (roles are cluster-wide).
+ALTER ROLE awcms_erasure_recorder
+  NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB;
 
 GRANT USAGE ON SCHEMA public TO awcms_erasure_recorder;
 GRANT INSERT ON awcms_executed_erasures TO awcms_erasure_recorder;
@@ -88,15 +98,18 @@ SET search_path = public, pg_temp
 AS $function$
 DECLARE
   v_scope text;
+  v_subject uuid;
   v_previous text := current_setting('app.current_tenant_id', true);
 BEGIN
   IF TG_ARGV[0] = 'subject_request' THEN
     v_scope := NEW.scope;
+    v_subject := NEW.subject_tenant_user_id;
   END IF;
 
   PERFORM set_config('app.current_tenant_id', NEW.tenant_id::text, true);
-  INSERT INTO awcms_executed_erasures (tenant_id, kind, target_id, scope)
-  VALUES (NEW.tenant_id, TG_ARGV[0], NEW.id, v_scope)
+  INSERT INTO awcms_executed_erasures
+    (tenant_id, kind, target_id, scope, subject_tenant_user_id)
+  VALUES (NEW.tenant_id, TG_ARGV[0], NEW.id, v_scope, v_subject)
   ON CONFLICT DO NOTHING;
   PERFORM set_config('app.current_tenant_id', COALESCE(v_previous, ''), true);
 
@@ -131,8 +144,21 @@ CREATE TRIGGER awcms_telegram_engagement_contacts_record_erasure
   WHEN (NEW.state = 'ended' AND OLD.state IS DISTINCT FROM NEW.state)
   EXECUTE FUNCTION awcms_record_executed_erasure('telegram_contact');
 
+-- A note a staff member erased by hand. The other reasons are written by the
+-- erasure or the retention of the lead, which is listed or repeats by itself.
+CREATE TRIGGER awcms_crm_lead_notes_record_erasure
+  AFTER UPDATE OF erased_at ON awcms_crm_lead_notes
+  FOR EACH ROW
+  WHEN (NEW.erase_reason = 'deleted' AND OLD.erased_at IS NULL)
+  EXECUTE FUNCTION awcms_record_executed_erasure('crm_lead_note');
+
 -- The one erasure with no state row: the module calls this in the erasing
--- transaction. Only for the transaction's own tenant.
+-- transaction, as `awcms_app`. What that role can append with it is exactly:
+-- rows of kind `whatsapp_recipient`, for the transaction's own tenant, with any
+-- text of the `keyId:hex` list form, stamped now, in any number. The function
+-- cannot tell that an erasure happened. A row can make an operator, or a later
+-- replay, erase the rows that carry one of those hashes; it can change no other
+-- kind, tenant or row.
 CREATE OR REPLACE FUNCTION awcms_record_erased_whatsapp_recipient(
   p_tenant_id uuid,
   p_recipient_hashes text
@@ -157,47 +183,6 @@ $function$;
 
 REVOKE ALL ON FUNCTION awcms_record_erased_whatsapp_recipient(uuid, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION awcms_record_erased_whatsapp_recipient(uuid, text)
-  TO awcms_app, awcms_worker;
+  TO awcms_app;
 ALTER FUNCTION awcms_record_erased_whatsapp_recipient(uuid, text)
   OWNER TO awcms_erasure_recorder;
-
--- Backfill what the database still knows. The source tables are FORCE RLS, so
--- each tenant is taken in turn (the sql/960 pattern).
-DO $$
-DECLARE
-  v_tenant uuid;
-  v_previous text := current_setting('app.current_tenant_id', true);
-BEGIN
-  FOR v_tenant IN SELECT id FROM awcms_tenants ORDER BY id LOOP
-    PERFORM set_config('app.current_tenant_id', v_tenant::text, true);
-
-    INSERT INTO awcms_executed_erasures
-      (tenant_id, kind, target_id, scope, executed_at)
-    SELECT tenant_id, 'subject_request', id, scope,
-           COALESCE(completed_at, updated_at)
-    FROM awcms_subject_requests
-    WHERE tenant_id = v_tenant AND request_type = 'erasure'
-      AND status = 'completed'
-    UNION ALL
-    SELECT tenant_id, 'crm_lead', id, NULL, anonymized_at
-    FROM awcms_crm_leads
-    WHERE tenant_id = v_tenant AND status = 'anonymized'
-    UNION ALL
-    SELECT tenant_id, 'form_submission', id, NULL, withdrawn_at
-    FROM awcms_engagement_submissions
-    WHERE tenant_id = v_tenant AND status = 'withdrawn'
-    UNION ALL
-    SELECT tenant_id, 'telegram_contact', id, NULL, ended_at
-    FROM awcms_telegram_engagement_contacts
-    WHERE tenant_id = v_tenant AND state = 'ended'
-    UNION ALL
-    SELECT tenant_id, 'whatsapp_recipient', NULL, NULL, created_at
-    FROM awcms_audit_events
-    WHERE tenant_id = v_tenant AND module_key = 'whatsapp_delivery'
-      AND action = 'recipient_erased'
-    ON CONFLICT DO NOTHING;
-  END LOOP;
-
-  PERFORM set_config('app.current_tenant_id', COALESCE(v_previous, ''), true);
-END
-$$;

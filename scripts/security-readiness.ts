@@ -18259,6 +18259,118 @@ export async function checkProfileLinkEvidenceCleanupGuards(): Promise<SecurityC
 }
 
 /**
+ * sql/1180 (Issue #2404). The ledger of executed erasures is only as whole as
+ * its recorders: each trigger is pinned with its events and WHEN clause, and
+ * both functions with their body, owner and `search_path`.
+ */
+export const ERASURE_RECORDER_TRIGGERS: readonly {
+  table: string;
+  trigger: string;
+  definition: string;
+}[] = [
+  {
+    table: "awcms_crm_lead_notes",
+    trigger: "awcms_crm_lead_notes_record_erasure",
+    definition:
+      "CREATE TRIGGER awcms_crm_lead_notes_record_erasure AFTER UPDATE OF erased_at ON public.awcms_crm_lead_notes FOR EACH ROW WHEN (((new.erase_reason = 'deleted'::text) AND (old.erased_at IS NULL))) EXECUTE FUNCTION awcms_record_executed_erasure('crm_lead_note')"
+  },
+  {
+    table: "awcms_crm_leads",
+    trigger: "awcms_crm_leads_record_erasure",
+    definition:
+      "CREATE TRIGGER awcms_crm_leads_record_erasure AFTER UPDATE OF status ON public.awcms_crm_leads FOR EACH ROW WHEN (((new.status = 'anonymized'::text) AND (old.status IS DISTINCT FROM new.status))) EXECUTE FUNCTION awcms_record_executed_erasure('crm_lead')"
+  },
+  {
+    table: "awcms_engagement_submissions",
+    trigger: "awcms_engagement_submissions_record_erasure",
+    definition:
+      "CREATE TRIGGER awcms_engagement_submissions_record_erasure AFTER UPDATE OF status ON public.awcms_engagement_submissions FOR EACH ROW WHEN (((new.status = 'withdrawn'::text) AND (old.status IS DISTINCT FROM new.status))) EXECUTE FUNCTION awcms_record_executed_erasure('form_submission')"
+  },
+  {
+    table: "awcms_subject_requests",
+    trigger: "awcms_subject_requests_record_erasure",
+    definition:
+      "CREATE TRIGGER awcms_subject_requests_record_erasure AFTER INSERT OR UPDATE OF status ON public.awcms_subject_requests FOR EACH ROW WHEN (((new.request_type = 'erasure'::text) AND (new.status = 'completed'::text))) EXECUTE FUNCTION awcms_record_executed_erasure('subject_request')"
+  },
+  {
+    table: "awcms_telegram_engagement_contacts",
+    trigger: "awcms_telegram_engagement_contacts_record_erasure",
+    definition:
+      "CREATE TRIGGER awcms_telegram_engagement_contacts_record_erasure AFTER UPDATE OF state ON public.awcms_telegram_engagement_contacts FOR EACH ROW WHEN (((new.state = 'ended'::text) AND (old.state IS DISTINCT FROM new.state))) EXECUTE FUNCTION awcms_record_executed_erasure('telegram_contact')"
+  }
+];
+
+const ERASURE_RECORDER_FUNCTIONS: Record<string, string> = {
+  awcms_record_erased_whatsapp_recipient:
+    "BEGIN IF p_tenant_id IS DISTINCT FROM nullif(current_setting('app.current_tenant_id', true), '')::uuid OR p_recipient_hashes IS NULL THEN RAISE EXCEPTION 'an erased recipient is recorded only for the transaction tenant, with its hashes' USING ERRCODE = '42501'; END IF; INSERT INTO awcms_executed_erasures (tenant_id, kind, recipient_hashes) VALUES (p_tenant_id, 'whatsapp_recipient', p_recipient_hashes); END;",
+  awcms_record_executed_erasure:
+    "DECLARE v_scope text; v_subject uuid; v_previous text := current_setting('app.current_tenant_id', true); BEGIN IF TG_ARGV[0] = 'subject_request' THEN v_scope := NEW.scope; v_subject := NEW.subject_tenant_user_id; END IF; PERFORM set_config('app.current_tenant_id', NEW.tenant_id::text, true); INSERT INTO awcms_executed_erasures (tenant_id, kind, target_id, scope, subject_tenant_user_id) VALUES (NEW.tenant_id, TG_ARGV[0], NEW.id, v_scope, v_subject) ON CONFLICT DO NOTHING; PERFORM set_config('app.current_tenant_id', COALESCE(v_previous, ''), true); RETURN NULL; END;"
+};
+
+export async function checkErasureRecorders(): Promise<SecurityCheckResult> {
+  const name = "Executed erasures are recorded by the reviewed triggers";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = getDatabaseClient();
+    const findings: string[] = [];
+
+    for (const pin of ERASURE_RECORDER_TRIGGERS) {
+      const [row] = (await sql`
+        SELECT t.tgenabled = 'O' AS enabled, pg_get_triggerdef(t.oid) AS definition
+        FROM pg_trigger t
+        WHERE t.tgrelid = to_regclass(${pin.table}) AND t.tgname = ${pin.trigger}
+      `) as { enabled: boolean; definition: string }[];
+
+      if (!row) findings.push(`${pin.table} trigger ${pin.trigger} is missing`);
+      else if (!row.enabled || row.definition !== pin.definition) {
+        findings.push(
+          `${pin.table} trigger ${pin.trigger} is disabled or was changed`
+        );
+      }
+    }
+
+    for (const [fn, body] of Object.entries(ERASURE_RECORDER_FUNCTIONS)) {
+      const [row] = (await sql`
+        SELECT prosecdef AS definer, pg_get_userbyid(proowner) AS owner,
+               array_to_string(proconfig, ';') AS config, prosrc AS body
+        FROM pg_proc WHERE oid = to_regproc(${"public." + fn})
+      `) as {
+        definer: boolean;
+        owner: string;
+        config: string | null;
+        body: string;
+      }[];
+
+      if (
+        !row ||
+        !row.definer ||
+        row.owner !== "awcms_erasure_recorder" ||
+        row.config !== "search_path=public, pg_temp" ||
+        row.body.replace(/\s+/g, " ").trim() !== body
+      ) {
+        findings.push(`function ${fn} is missing or was changed`);
+      }
+    }
+
+    return findings.length === 0
+      ? { name, severity, status: "pass", evidence: "Recorders match." }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify: ${error instanceof Error ? error.message : String(error)}`
+    };
+  }
+}
+
+/**
  * The legal-hold register's integrity (Issue #1918, `sql/710`): the state-machine
  * trigger equals its reviewed definition and is the table's only trigger, and a
  * rolled-back probe as `awcms_app` confirms what it refuses (DELETE, a hold
@@ -19099,6 +19211,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkCrmFollowUpStampGuards(),
     await checkProfileLinkEvidenceCleanupGuards(),
     await checkLegalHoldIntegrity(),
+    await checkErasureRecorders(),
     await checkCrmFollowUpScopeReader(),
     await checkTelegramConsentStateReader(),
     await checkConsentLedgers(),

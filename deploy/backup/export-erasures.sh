@@ -13,7 +13,11 @@
 # logged: only counts and file names are.
 #
 # Every run writes the whole list, so the newest file is enough. Older lists are
-# pruned with the backups; the newest is never removed.
+# pruned with the backups, and after 400 days when BACKUP_RETENTION_DAYS is 0 or
+# longer; the newest is never removed. The off-site destination is not pruned:
+# it has to expire lists after 400 days itself.
+#
+# Exit code 3: the list is written here but was not copied off-site.
 #
 # Usage: export-erasures.sh [--database=<name>]
 #
@@ -35,6 +39,7 @@ readonly DEFAULT_RETENTION_DAYS="14"
 readonly LEDGER_DAYS="400"
 
 PARTIAL_PATH=""
+STAGING_DIR=""
 SOURCE_DATABASE=""
 
 die() {
@@ -212,7 +217,8 @@ export_libpq_env_from_url() {
 # One statement, so the header, the entries and the trailer see one snapshot.
 readonly LIST_QUERY="
 WITH e AS (
-  SELECT tenant_id, kind, target_id, scope, recipient_hashes, executed_at
+  SELECT tenant_id, kind, target_id, scope, subject_tenant_user_id,
+    recipient_hashes, executed_at
   FROM awcms_executed_erasures
 )
 SELECT line FROM (
@@ -225,6 +231,7 @@ SELECT line FROM (
   UNION ALL
   SELECT 1, executed_at, json_build_object(
     'tenant_id', tenant_id, 'kind', kind, 'id', target_id, 'scope', scope,
+    'subject_tenant_user_id', subject_tenant_user_id,
     'recipient_hashes', recipient_hashes,
     'executed_at', to_char(executed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
   )::text
@@ -304,6 +311,11 @@ main() {
   manual="$(printf '%s' "$trailer" | sed -n 's/.*"manual_repeat" *: *\([0-9]*\).*/\1/p')"
   [ -n "$count" ] && [ -n "$manual" ] ||
     die "the list has no trailer. No list was written."
+  # Header and trailer are the two lines that are not entries.
+  local lines
+  lines="$(wc -l <"$PARTIAL_PATH")"
+  [ "$((lines - 2))" -eq "$count" ] ||
+    die "the trailer counts ${count} entries and the list holds $((lines - 2)). No list was written."
 
   local final_path="$list_path"
   local artifacts=()
@@ -314,46 +326,70 @@ main() {
     [ -x "$manifest_script" ] || die "manifest.sh not found at ${manifest_script}."
 
     final_path="${list_path}.age"
-    # The plaintext is removed on every exit from here on.
-    trap 'rm -f -- "$PARTIAL_PATH" "${PARTIAL_PATH}.age"' EXIT
+    # Everything is made in a staging directory and the list is moved last, so a
+    # list with its final name always has its manifest.
+    STAGING_DIR="$(mktemp -d "${backup_dir}/.erasures.XXXXXX")"
+    trap 'rm -rf -- "$PARTIAL_PATH" "$STAGING_DIR"' EXIT
+    local name staged
+    name="$(basename "$final_path")"
+    staged="${STAGING_DIR}/${name}"
+
     age --encrypt --recipients-file "$BACKUP_AGE_RECIPIENTS_FILE" \
-      --output "${PARTIAL_PATH}.age" "$PARTIAL_PATH" ||
+      --output "$staged" "$PARTIAL_PATH" ||
       die "age encryption failed. No list was written."
-    mv -- "${PARTIAL_PATH}.age" "$final_path"
+    [ -s "$staged" ] || die "age wrote an empty file. No list was written."
 
     "$manifest_script" generate \
-      --artifact="$final_path" \
+      --artifact="$staged" \
       --hmac-key-file="$BACKUP_HMAC_KEY_FILE" \
-      --out="${final_path}.manifest.json" \
+      --out="${staged}.manifest.json" \
       --source-db="$SOURCE_DATABASE" \
       --pg-dump-version="$(psql --version)" \
       --recipients-file="$BACKUP_AGE_RECIPIENTS_FILE"
-    rm -f -- "$PARTIAL_PATH"
-    artifacts=("${final_path}.manifest.json" "${final_path}.manifest.json.hmac")
+    [ -s "${staged}.manifest.json" ] && [ -s "${staged}.manifest.json.hmac" ] ||
+      die "the manifest is missing or empty. No list was written."
+    (cd "$STAGING_DIR" && sha256sum "$name" >"${name}.sha256")
+
+    mv -- "${staged}.manifest.json" "${staged}.manifest.json.hmac" \
+      "${staged}.sha256" "$backup_dir/"
+    mv -- "$staged" "$final_path"
+    rm -rf -- "$PARTIAL_PATH" "$STAGING_DIR"
+    artifacts=("$final_path" "${final_path}.sha256"
+      "${final_path}.manifest.json" "${final_path}.manifest.json.hmac")
   else
+    (cd "$backup_dir" &&
+      sha256sum "$(basename "$PARTIAL_PATH")" |
+      sed "s/\.partial$//" >"$(basename "$final_path").sha256")
     mv -- "$PARTIAL_PATH" "$final_path"
+    artifacts=("$final_path" "${final_path}.sha256")
   fi
   trap - EXIT
 
-  (cd "$backup_dir" && sha256sum "$(basename "$final_path")" >"$(basename "$final_path").sha256")
-  artifacts=("$final_path" "${final_path}.sha256" ${artifacts[@]+"${artifacts[@]}"})
-
   info "wrote ${final_path}: ${count} entries, ${manual} to repeat by hand"
 
-  if [ "$retention_days" -gt 0 ]; then
-    local stale
-    while IFS= read -r -d '' stale; do
-      [ "$stale" != "$final_path" ] || continue
-      rm -f -- "$stale" "${stale}.sha256" "${stale}.manifest.json" "${stale}.manifest.json.hmac"
-      info "pruned ${stale}"
-    done < <(find "$backup_dir" -maxdepth 1 -type f \
-      \( -name "${label}_*.erasures.jsonl" -o -name "${label}_*.erasures.jsonl.age" \) \
-      -mtime "+${retention_days}" -print0)
+  # A list holds ids, so it does not outlive the ledger even where backups are
+  # kept for ever.
+  local list_days="$retention_days"
+  if [ "$list_days" -eq 0 ] || [ "$list_days" -gt "$LEDGER_DAYS" ]; then
+    list_days="$LEDGER_DAYS"
+    info "BACKUP_RETENTION_DAYS=${retention_days}: lists are still pruned after ${LEDGER_DAYS} days"
   fi
+
+  local stale
+  while IFS= read -r -d '' stale; do
+    [ "$stale" != "$final_path" ] || continue
+    rm -f -- "$stale" "${stale}.sha256" "${stale}.manifest.json" "${stale}.manifest.json.hmac"
+    info "pruned ${stale}"
+  done < <(find "$backup_dir" -maxdepth 1 -type f \
+    \( -name "${label}_*.erasures.jsonl" -o -name "${label}_*.erasures.jsonl.age" \) \
+    -mtime "+${list_days}" -print0)
 
   if [ -n "${OFFSITE_SSH_TARGET-}" ]; then
     "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/offsite-copy.sh" "${artifacts[@]}" ||
-      die "the list was written but NOT copied off-site."
+      {
+        printf 'export-erasures: the list was written to %s but NOT copied off-site.\n' "$final_path" >&2
+        exit 3
+      }
   fi
 }
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:6040f510ba32eb68ec364241868cee91d5d08322f99a3d14e1cbc1508ff27818 -->
+<!-- i18n-source-hash: sha256:23ac31e76c844f42d7a73c0d7b4e464e09f88b2ed0f82b67a651a99e2d0d574e -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -230,11 +230,14 @@ WHERE relrowsecurity` untuk FORCE.
    lokal).
 7. **Putar ulang penghapusan.** Backup masih memuat orang yang dihapus setelah backup itu
    dibuat. Sebelum basis data hasil pemulihan melayani siapa pun, hapus mereka lagi (ADR-0202):
-   - ambil daftar `*.erasures.jsonl.age` terbaru: yang diekspor `restore-postgres.sh --target`
-     sebelum menimpa basis data, atau setelah bencana salinan terbaru di host lain. Verifikasi
-     dan dekripsi seperti dump (`manifest.sh verify`, lalu `age --decrypt`);
-   - untuk tiap entri, hapus lagi data itu lewat aplikasi (permintaan subjek data, anonimisasi
-     lead, penarikan formulir, hapus kontak Telegram). Entri `whatsapp_recipient` tidak
+   - hentikan `export-erasures.sh` terjadwal sampai langkah ini selesai: buku catatan hasil
+     pemulihan hanya memuat isi cadangan;
+   - ambil daftar `*.erasures.jsonl.age` yang disebut keluaran pemulihan, atau yang terbaru
+     yang ditulis SEBELUM pemulihan (setelah bencana, di host lain). Verifikasi dan dekripsi
+     seperti dump (`manifest.sh verify`, lalu `age --decrypt`);
+   - untuk tiap entri, hapus lagi data itu lewat aplikasi (permintaan subjek data untuk
+     `subject_tenant_user_id`, anonimisasi lead, hapus catatan lead, penarikan formulir, hapus
+     kontak Telegram). Entri `whatsapp_recipient` tidak
      memuat nomor, hanya hash berkuncinya: hapus nomor itu lagi berdasarkan permintaan
      yang diarsipkan. Pertahankan kunci lama di `WHATSAPP_RECIPIENT_HASH_KEYS` sampai
      penghapusan diulang, supaya baris yang dipulihkan dengan kunci itu tetap cocok
@@ -261,8 +264,8 @@ laporan sampai saat itu, bagian 6):
 - jalankan rekonsiliasi payroll (hr-payroll.md bagian 14) setelah kehadiran,
   komisi dan payroll dipulihkan dari titik waktu yang sama;
 - tunjukkan bahwa orang yang sudah dihapus tetap terhapus setelah putar ulang langkah 7.
-  Pertanyaan L-P8 sudah dijawab: backup terenkripsi kedaluwarsa sendiri, dan penghapusan
-  diputar ulang setelah restore.
+  Pertanyaan L-P8 sudah dijawab: backup terenkripsi kedaluwarsa sendiri, dan penghapusan diulang setelah pemulihan,
+  secara manual sampai #2404 punya perintahnya.
 
 ## 6. Payroll: ditunda, dengan titik kaitnya
 

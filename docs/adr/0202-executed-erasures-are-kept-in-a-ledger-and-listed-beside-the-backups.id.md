@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0202-executed-erasures-are-kept-in-a-ledger-and-listed-beside-the-backups.md)
 
-<!-- i18n-source-hash: sha256:dea0bf1d5000b441540b3b4cd43da93ea116316dcd21cc82fae0573d4a10032e -->
+<!-- i18n-source-hash: sha256:84be1f5155a4ea978556b9456e7e01ff6ea16b06caf417295a53922c3e523664 -->
 
 # ADR-0202 — Penghapusan yang sudah dijalankan dicatat di buku catatan dan didaftar di samping cadangan
 
@@ -17,27 +17,41 @@ data itu pernah dihapus.
 
 ## Keputusan
 
-1. `awcms_executed_erasures` (`sql/1180`) memuat satu baris per penghapusan:
-   tenant, jenis, id data, cakupan, dan waktu. Tanpa nama, kontak, alasan, atau
-   pelaku.
+1. `awcms_executed_erasures` (`sql/1180`, diisi awal oleh `sql/1181`) memuat
+   satu baris per penghapusan: tenant, jenis, id data, cakupan, waktu, dan untuk
+   permintaan subjek data, pengguna tenant yang dimaksud. Permintaan yang dibuat
+   sesudah cadangan tidak ada di basis data hasil pemulihan, sehingga idnya saja
+   tidak menunjuk siapa pun. Tanpa nama, kontak, alasan, atau pemutus.
 2. Trigger pada tabel status yang menulisnya: penghapusan data subjek yang
-   disetujui, lead yang dianonimkan, kiriman formulir yang ditarik, dan kontak
-   Telegram yang diakhiri. Penerima WhatsApp yang dihapus lewat nomor tidak
+   disetujui, lead yang dianonimkan, kiriman formulir yang ditarik, kontak
+   Telegram yang diakhiri, dan catatan lead yang dihapus staf secara manual. Penerima WhatsApp yang dihapus lewat nomor tidak
    punya baris data: modul menulis HMAC berkunci milik modul atas nomor itu
    (keputusan pemilik 27 Desember 2026, issue #2404). Penghapusan sebelum
    `sql/1180` tidak punya hash dan dihitung sebagai "diulang manual".
 3. Entri ditulis dalam transaksi penghapusan. Bila tidak bisa ditulis,
-   penghapusannya gagal.
-4. `deploy/backup/export-erasures.sh` menulis seluruh buku catatan tiap jam di
-   samping cadangan, terenkripsi dan terautentikasi seperti dump, lalu
-   menyalinnya ke host lain.
+   penghapusannya gagal (usulan ADR ini).
+4. `deploy/backup/export-erasures.sh` menulis seluruh buku catatan di samping
+   cadangan, terenkripsi dan terautentikasi seperti dump, lalu menyalinnya ke
+   host lain. Jadwal bawaannya tiap jam (usulan ADR ini). `restore-drill.sh`
+   gagal bila daftar terbaru tidak ada, usang, atau tidak lolos verifikasi.
 5. `restore-postgres.sh --target` mengekspor daftar basis data tujuan sebelum
    menimpanya.
-6. Entri disimpan 400 hari.
-7. Selama perintah putar ulang belum ada, operator menghapus lagi data di daftar
-   secara manual sebelum basis data hasil pemulihan melayani siapa pun.
+6. Entri disimpan 400 hari (keputusan pemilik, seperti hash berkunci pada butir
+   2). Ini hanya berlaku selama **tidak ada cadangan yang disimpan lebih lama
+   daripada buku catatan**: cadangan yang lebih tua bisa memuat penghapusan yang
+   tidak lagi disebut daftar mana pun. Daftar lokal dipangkas setelah 400 hari
+   walaupun cadangan tidak pernah dipangkas; tujuan di host lain harus
+   mengedaluwarsakan daftar setelah 400 hari sendiri.
+7. Tidak ada perintah yang memutar ulang daftar. Operator menghapus lagi data di
+   daftar secara manual sebelum basis data hasil pemulihan melayani siapa pun,
+   dan menghentikan ekspor terjadwal sampai itu selesai, karena buku catatan
+   hasil pemulihan hanya memuat isi cadangan.
 
 ## Kunci hash penerima yang dirotasi
+
+Nomor telepon cukup pendek untuk ditemukan lagi dari hash-nya oleh siapa pun
+yang memegang kuncinya. Entri membawa hash di bawah setiap kunci di ring, jadi
+daftar melindungi sebuah nomor hanya sebaik kunci terlemah di ring.
 
 Entri memuat hash nomor di bawah **setiap** kunci yang ada di
 `WHATSAPP_RECIPIENT_HASH_KEYS` saat penghapusan, masing-masing dengan id
@@ -61,6 +75,9 @@ kecocokan.
 - Opt-out dan pencabutan akses juga dihidupkan lagi oleh pemulihan. Keduanya
   tidak ada di daftar; satu issue lanjutan mencakup keduanya.
 - Jenis penghapusan baru memerlukan trigger sendiri.
+- Tidak tercantum: bukti lokasi yang dihapus operator lewat
+  `awcms_hr_erase_location_evidence` (`sql/306`). Pelaksana permintaan yang
+  disetujui belum menjangkaunya (#2402).
 
 ## Alternatif yang dipertimbangkan
 

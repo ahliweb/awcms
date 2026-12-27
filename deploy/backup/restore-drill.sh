@@ -26,6 +26,11 @@
 #   BACKUP_HMAC_KEY_FILE       passed through, required only if the selected
 #                              backup has a manifest to verify.
 #   RESTORE_SCRATCH_DB          passed through to restore-postgres.sh.
+#   DRILL_ERASURE_LIST_MAX_AGE_HOURS
+#                              default 3. The drill FAILS when the newest list
+#                              of executed erasures (export-erasures.sh) is
+#                              missing, older than this, or does not verify.
+#                              0 skips the check.
 #   DRILL_EVIDENCE_LOG          default ${BACKUP_DIR}/restore-drill-evidence.jsonl
 #                              — append-only. Each line is one JSON object,
 #                              no secrets, safe to ship to log aggregation.
@@ -84,6 +89,47 @@ select_backup() {
   printf '%s' "$newest"
 }
 
+# Prints nothing and succeeds when the newest erasure list can be used;
+# otherwise prints why. A list is checked the way a restore would read it: its
+# checksum, and for an encrypted one its authenticated manifest.
+erasure_list_problem() {
+  local backup_dir="$1"
+  local label="$2"
+  local max_age_hours="$3"
+  local newest="" newest_mtime=0 candidate mtime
+
+  while IFS= read -r -d '' candidate; do
+    mtime="$(stat -c %Y "$candidate" 2>/dev/null || stat -f %m "$candidate" 2>/dev/null)"
+    if [ "$mtime" -gt "$newest_mtime" ]; then
+      newest="$candidate"
+      newest_mtime="$mtime"
+    fi
+  done < <(find "$backup_dir" -maxdepth 1 -type f \( -name "${label}_*.erasures.jsonl" -o -name "${label}_*.erasures.jsonl.age" \) -print0)
+
+  if [ -z "$newest" ]; then
+    printf 'there is no erasure list in %s' "$backup_dir"
+    return 1
+  fi
+  if [ "$(($(date -u +%s) - newest_mtime))" -gt "$((max_age_hours * 3600))" ]; then
+    printf 'the newest erasure list is older than %s hour(s): %s' "$max_age_hours" "$(basename "$newest")"
+    return 1
+  fi
+  if ! (cd "$backup_dir" && sha256sum --check --status "$(basename "$newest").sha256"); then
+    printf 'the erasure list does not match its checksum: %s' "$(basename "$newest")"
+    return 1
+  fi
+  case "$newest" in
+    *.age)
+      if ! "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/manifest.sh" verify \
+        --artifact="$newest" --manifest="${newest}.manifest.json" \
+        --hmac-key-file="${BACKUP_HMAC_KEY_FILE-}" >/dev/null 2>&1; then
+        printf 'the manifest of the erasure list does not verify: %s' "$(basename "$newest")"
+        return 1
+      fi
+      ;;
+  esac
+}
+
 main() {
   require_command find
   require_command date
@@ -121,6 +167,18 @@ main() {
     detail="restore drill failed — see log for the specific reason"
   fi
   printf '%s\n' "$output"
+
+  local max_age="${DRILL_ERASURE_LIST_MAX_AGE_HOURS:-3}"
+  local problem
+  case "$max_age" in
+    '' | *[!0-9]*) die "DRILL_ERASURE_LIST_MAX_AGE_HOURS must be a non-negative integer." ;;
+  esac
+  if [ "$max_age" -gt 0 ] &&
+    ! problem="$(erasure_list_problem "$backup_dir" "$label" "$max_age")"; then
+    status="fail"
+    detail="$problem"
+    info "$problem"
+  fi
 
   local finished_epoch
   finished_epoch="$(date -u +%s)"

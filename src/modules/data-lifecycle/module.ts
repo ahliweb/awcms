@@ -253,12 +253,17 @@ export const dataLifecycleModule = defineModule({
       key: "data_lifecycle.executed_erasures",
       tableName: "awcms_executed_erasures",
       ownerModuleKey: "data_lifecycle",
-      unreachableBySubject: true,
-      subjectColumns: [],
-      exportable: false,
+      subjectColumns: [
+        {
+          column: "subject_tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        }
+      ],
+      exportable: true,
       erasure: "retain_under_obligation",
       rationale:
-        "The id, kind and time of each erased record, with no person column. It is what an operator repeats after restoring a backup, so erasing it would let erased data come back."
+        "What was erased and when: a record id and kind, the tenant user a data subject request was about, and for a WhatsApp recipient the keyed hashes of the number (not reachable through this column). It is what an operator repeats after restoring a backup, so erasing it would let erased data come back."
     },
     {
       key: "data_lifecycle.cursors",
@@ -310,7 +315,7 @@ export const dataLifecycleModule = defineModule({
       deletion: {
         mode: "hard_delete",
         rationale:
-          "An entry holds an id, a kind and a time. Past the retention no backup that holds the record should be left."
+          "An entry holds ids, keyed hashes, a kind and a time. Past the retention no backup that holds the record should be left."
       },
       legalHold: { applicable: true, precedence: "overrides_retention" },
       requiredIndexes: [

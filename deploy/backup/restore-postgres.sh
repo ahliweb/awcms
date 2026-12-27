@@ -366,8 +366,15 @@ export_erasures_before_overwrite() {
   local script_dir
   script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-  if env -u DATABASE_URL -u BACKUP_DATABASE_URL \
-    "${script_dir}/export-erasures.sh" "--database=${target}"; then
+  local status=0
+  env -u DATABASE_URL -u BACKUP_DATABASE_URL \
+    "${script_dir}/export-erasures.sh" "--database=${target}" || status=$?
+
+  if [ "$status" -eq 0 ]; then
+    return 0
+  fi
+  if [ "$status" -eq 3 ]; then
+    info "WARNING: the list is written on this host but not copied off-site. Copy it before this host is at risk."
     return 0
   fi
 
@@ -417,6 +424,8 @@ main() {
   done
 
   [ -n "$dump_path" ] || die "no dump file given. See --help."
+  [ -z "$erasure_list" ] || [ -n "$target" ] ||
+    die "--erasure-list is only for a restore with --target."
   [ -f "$dump_path" ] || die "dump file not found: $dump_path"
 
   case "$dump_path" in
@@ -498,6 +507,7 @@ main() {
   # The restore rolls the ledger back with everything else, so it is exported
   # first (Issue #2404).
   export_erasures_before_overwrite "$target" "$erasure_list"
+  info "before serving anybody: stop the scheduled export-erasures.sh, then repeat the erasures of the list named above (or, without one, of the newest list written BEFORE this restore). The ledger now holds only what the backup held."
 
   info "restoring into '${target}' with --clean --if-exists"
   pg_restore --dbname="$target" --no-password --clean --if-exists "$dump_path" ||

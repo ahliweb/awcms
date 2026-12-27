@@ -8,7 +8,7 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 458   |
+| Migrations                          | 459   |
 | `awcms_*` tables                    | 305   |
 | Tables with `FORCE` RLS             | 283   |
 | RLS-free tables (global, by design) | 22    |
@@ -523,6 +523,7 @@
 | 456 | `sql/1130_awcms_tax_snapshots_retention_floor.sql`                     |
 | 457 | `sql/1140_awcms_end_webhook_subscriptions_of_revoked_accounts.sql`     |
 | 458 | `sql/1180_awcms_executed_erasures.sql`                                 |
+| 459 | `sql/1181_awcms_executed_erasures_backfill.sql`                        |
 
 ### Tables & Row-Level Security
 

@@ -4,10 +4,17 @@
  * PostgreSQL. The telegram, form and WhatsApp paths are asserted in their own
  * suites.
  *
- * Gated on `DATABASE_URL`; the export cases also need `psql`.
+ * Gated on `DATABASE_URL`; the export cases also need `psql`, the restore case
+ * `pg_dump` and `pg_restore`, the encrypted case `age`.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -23,6 +30,7 @@ import {
   restoreCrmEnv,
   useCrmEnv
 } from "./crm-leads-fixture";
+import { checkErasureRecorders } from "../../scripts/security-readiness";
 import { POST as anonymizeLead } from "../../src/pages/api/v1/crm-leads/leads/[id]/anonymize";
 
 const ROOT = path.join(import.meta.dir, "..", "..");
@@ -153,6 +161,65 @@ suite("the ledger of executed erasures (Issue #2404)", () => {
     }
   });
 
+  test("the worker cannot record an erased recipient, the runtime role can", async () => {
+    if (!world) return;
+    const call = (role: string) =>
+      admin()
+        .begin(async (tx) => {
+          await tx.unsafe(`SET LOCAL ROLE ${role}`);
+          await tx`SELECT set_config('app.current_tenant_id', ${world.tenantId}, true)`;
+          await tx`
+            SELECT awcms_record_erased_whatsapp_recipient(
+              ${world.tenantId}::uuid, ${`k1:${"a".repeat(64)}`})
+          `;
+          throw new Error("rolled back");
+        })
+        .catch((error: unknown) => String(error));
+
+    expect(await call("awcms_worker")).toContain("permission denied");
+    expect(await call("awcms_app")).toContain("rolled back");
+  });
+
+  test("a note erased by hand is listed, and no other note erasure", async () => {
+    if (!world) return;
+    const id = await newLead("With notes");
+    const notes = (await admin()`
+      INSERT INTO awcms_crm_lead_notes (tenant_id, lead_id, body, created_by)
+      SELECT ${world.tenantId}::uuid, ${id}::uuid, body,
+             (SELECT id FROM awcms_tenant_users
+              WHERE tenant_id = ${world.tenantId} LIMIT 1)
+      FROM (VALUES ('by hand'), ('with the lead')) AS v(body)
+      RETURNING id
+    `) as { id: string }[];
+
+    await admin()`
+      UPDATE awcms_crm_lead_notes
+      SET body = NULL, erased_at = now(), erase_reason = 'deleted',
+          erased_by = created_by
+      WHERE id = ${notes[0]!.id}
+    `;
+    expect((await anonymize(id)).status).toBe(200);
+
+    expect(await entries(notes[0]!.id)).toEqual([
+      { tenant_id: world.tenantId, kind: "crm_lead_note", scope: null }
+    ]);
+    expect(await entries(notes[1]!.id)).toEqual([]);
+  });
+
+  test("the recorders match the readiness pin, and a disabled one is found", async () => {
+    if (!world) return;
+
+    expect((await checkErasureRecorders()).status).toBe("pass");
+
+    await admin()`ALTER TABLE awcms_subject_requests DISABLE TRIGGER awcms_subject_requests_record_erasure`;
+
+    try {
+      expect((await checkErasureRecorders()).status).toBe("fail");
+    } finally {
+      await admin()`ALTER TABLE awcms_subject_requests ENABLE TRIGGER awcms_subject_requests_record_erasure`;
+    }
+  });
+
   test("the backfill lists what the database still knows, and only once", async () => {
     if (!world) return;
     const id = await newLead("Before the ledger");
@@ -161,13 +228,11 @@ suite("the ledger of executed erasures (Issue #2404)", () => {
     await admin()`DELETE FROM awcms_executed_erasures`;
 
     const migration = readFileSync(
-      path.join(ROOT, "sql", "1180_awcms_executed_erasures.sql"),
+      path.join(ROOT, "sql", "1181_awcms_executed_erasures_backfill.sql"),
       "utf8"
     );
-    const backfill = migration.slice(migration.lastIndexOf("DO $$"));
-
-    await admin().unsafe(backfill);
-    await admin().unsafe(backfill);
+    await admin().unsafe(migration);
+    await admin().unsafe(migration);
 
     expect(await entries(id)).toHaveLength(1);
   });
@@ -193,6 +258,213 @@ suite("the ledger of executed erasures (Issue #2404)", () => {
     });
     expect(run.output).not.toContain(id);
     expect(run.output).not.toContain(world.tenantId);
+  });
+
+  const restoreTest =
+    Bun.which("psql") && Bun.which("pg_dump") && Bun.which("pg_restore")
+      ? test
+      : test.skip;
+
+  restoreTest(
+    "after a restore, the list still names the subject of a request made after the backup",
+    async () => {
+      if (!world) return;
+      const directory = mkdtempSync(path.join(tmpdir(), "restore-"));
+      const dump = path.join(directory, "before.dump");
+      const url = process.env.DATABASE_URL!;
+      // A copy of the database stands for the live one, which is overwritten.
+      const live = "erasure_restore_2404";
+      const liveUrl = Object.assign(new URL(url), {
+        pathname: `/${live}`
+      }).toString();
+      const run = (command: string[]) =>
+        Bun.spawnSync(command, {
+          env: {
+            PATH: process.env.PATH ?? "/usr/bin:/bin",
+            HOME: process.env.HOME ?? "/tmp",
+            DATABASE_URL: url,
+            BACKUP_DIR: directory
+          }
+        });
+      const backup = (from: string) =>
+        run([
+          "pg_dump",
+          "--format=custom",
+          `--file=${dump}`,
+          `--dbname=${from}`
+        ]).exitCode;
+      let scratch: Bun.SQL | undefined;
+
+      try {
+        await admin().unsafe(`DROP DATABASE IF EXISTS ${live}`);
+        await admin().unsafe(`CREATE DATABASE ${live}`);
+        expect(backup(url)).toBe(0);
+        expect(run(["pg_restore", `--dbname=${liveUrl}`, dump]).exitCode).toBe(
+          0
+        );
+        expect(backup(liveUrl)).toBe(0);
+
+        // Requested, approved and completed after the backup.
+        scratch = new Bun.SQL(liveUrl);
+        const [request] = (await scratch`
+          INSERT INTO awcms_subject_requests
+            (tenant_id, subject_tenant_user_id, request_type, status, reason,
+             requested_by, decided_by, decided_at, completed_at)
+          SELECT ${world.tenantId}::uuid, a.id, 'erasure', 'completed', 'asked',
+                 b.id, a.id, now(), now()
+          FROM awcms_tenant_users a, awcms_tenant_users b
+          WHERE a.tenant_id = ${world.tenantId}
+            AND b.tenant_id = ${world.tenantId} AND a.id <> b.id
+          LIMIT 1
+          RETURNING id, subject_tenant_user_id
+        `) as { id: string; subject_tenant_user_id: string }[];
+        await scratch.close();
+
+        const restored = run([
+          "bash",
+          path.join(ROOT, "deploy", "backup", "restore-postgres.sh"),
+          dump,
+          `--target=${live}`,
+          "--yes"
+        ]);
+
+        expect(restored.stderr.toString()).not.toContain("restore-postgres: ");
+        expect(restored.exitCode).toBe(0);
+        scratch = new Bun.SQL(liveUrl);
+        expect([
+          ...((await scratch`
+            SELECT id FROM awcms_subject_requests WHERE id = ${request!.id}
+          `) as unknown[])
+        ]).toEqual([]);
+
+        const list = readdirSync(directory).find((name) =>
+          name.endsWith(".erasures.jsonl")
+        )!;
+
+        expect(readFileSync(path.join(directory, list), "utf8")).toContain(
+          `"subject_tenant_user_id" : "${request!.subject_tenant_user_id}"`
+        );
+      } finally {
+        await scratch?.close();
+        await admin().unsafe(`DROP DATABASE IF EXISTS ${live} WITH (FORCE)`);
+        rmSync(directory, { recursive: true, force: true });
+      }
+    },
+    120_000
+  );
+
+  restoreTest(
+    "the restore drill fails without an erasure list and passes with a fresh one",
+    () => {
+      if (!world) return;
+      const directory = mkdtempSync(path.join(tmpdir(), "drill-"));
+      const url = process.env.DATABASE_URL!;
+      const run = (script: string[]) =>
+        Bun.spawnSync(script, {
+          env: {
+            PATH: process.env.PATH ?? "/usr/bin:/bin",
+            HOME: process.env.HOME ?? "/tmp",
+            DATABASE_URL: url,
+            BACKUP_DIR: directory,
+            RESTORE_SCRATCH_DB: "erasure_drill_2404"
+          }
+        });
+      const script = (name: string) => [
+        "bash",
+        path.join(ROOT, "deploy", "backup", name)
+      ];
+
+      try {
+        expect(run(script("backup-postgres.sh")).exitCode).toBe(0);
+
+        const without = run(script("restore-drill.sh"));
+
+        expect(without.exitCode).not.toBe(0);
+        expect(without.stdout.toString()).toContain("there is no erasure list");
+
+        expect(run(script("export-erasures.sh")).exitCode).toBe(0);
+        expect(run(script("restore-drill.sh")).exitCode).toBe(0);
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    },
+    120_000
+  );
+
+  const ageTest =
+    Bun.which("psql") && Bun.which("age") && Bun.which("age-keygen")
+      ? test
+      : test.skip;
+
+  ageTest("an encrypted list has its manifest, verifies and decrypts", () => {
+    if (!world) return;
+    const keys = mkdtempSync(path.join(tmpdir(), "keys-"));
+    const directory = mkdtempSync(path.join(tmpdir(), "sealed-"));
+    const identity = path.join(keys, "identity");
+    const recipients = path.join(keys, "recipients");
+    const hmac = path.join(keys, "hmac");
+    const run = (command: string[], env: Record<string, string> = {}) =>
+      Bun.spawnSync(command, {
+        env: {
+          PATH: process.env.PATH ?? "/usr/bin:/bin",
+          HOME: process.env.HOME ?? "/tmp",
+          ...env
+        }
+      });
+
+    try {
+      const generated = run(["age-keygen", "-o", identity]);
+      writeFileSync(
+        recipients,
+        `${/age1[a-z0-9]+/.exec(generated.stderr.toString())![0]}\n`
+      );
+      writeFileSync(hmac, "a fixture key, not a secret, of some length\n");
+
+      expect(
+        run(
+          ["bash", path.join(ROOT, "deploy", "backup", "export-erasures.sh")],
+          {
+            DATABASE_URL: process.env.DATABASE_URL!,
+            BACKUP_DIR: directory,
+            BACKUP_AGE_RECIPIENTS_FILE: recipients,
+            BACKUP_HMAC_KEY_FILE: hmac
+          }
+        ).exitCode
+      ).toBe(0);
+
+      const files = readdirSync(directory).sort();
+      const list = files.find((name) => name.endsWith(".erasures.jsonl.age"))!;
+
+      expect(files).toEqual(
+        [
+          list,
+          `${list}.manifest.json`,
+          `${list}.manifest.json.hmac`,
+          `${list}.sha256`
+        ].sort()
+      );
+      const file = path.join(directory, list);
+      const verified = run([
+        "bash",
+        path.join(ROOT, "deploy", "backup", "manifest.sh"),
+        "verify",
+        `--artifact=${file}`,
+        `--manifest=${file}.manifest.json`,
+        `--hmac-key-file=${hmac}`
+      ]);
+
+      expect(verified.exitCode).toBe(0);
+      const plain = run(["age", "--decrypt", "--identity", identity, file])
+        .stdout.toString()
+        .trim()
+        .split("\n");
+      const trailer = JSON.parse(plain.at(-1)!) as { count: number };
+
+      expect(trailer.count).toBe(plain.length - 2);
+    } finally {
+      rmSync(keys, { recursive: true, force: true });
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   exportTest(
