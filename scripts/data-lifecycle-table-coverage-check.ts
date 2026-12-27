@@ -443,7 +443,6 @@ export const TABLES_PREDATING_THE_RULE: readonly string[] = [
   "awcms_tenant_modules",
   "awcms_tenant_settings",
   "awcms_tenant_status_transitions",
-  "awcms_tenants",
   "awcms_theming_config_versions",
   "awcms_theming_preview_sessions",
   "awcms_theming_tenant_state",

@@ -390,6 +390,12 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 # for every active tenant.
 1-59/2 * * * * AWCMS_JOB_INTERVAL_SECONDS=120 /usr/bin/flock -n -E 111 $AWCMS_LOCK/whatsapp-dispatch.lock $AWCMS_RUN_JOB whatsapp:dispatch >> $AWCMS_JOB_LOG/whatsapp-dispatch.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED whatsapp:dispatch: the previous run still holds the lock" >> $AWCMS_JOB_LOG/whatsapp-dispatch.log; else exit $s; fi; }
 
+# whatsapp_delivery — Fetch from Meta the files people sent that a module of
+# the app asked for (requestInboundMedia, Issue #2359), check each one, and
+# hand it to that module. One file at a time, for every active tenant. Keeps
+# no file.
+*/2 * * * * AWCMS_JOB_INTERVAL_SECONDS=120 /usr/bin/flock -n -E 111 $AWCMS_LOCK/whatsapp-media-fetch.lock $AWCMS_RUN_JOB whatsapp:media:fetch >> $AWCMS_JOB_LOG/whatsapp-media-fetch.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED whatsapp:media:fetch: the previous run still holds the lock" >> $AWCMS_JOB_LOG/whatsapp-media-fetch.log; else exit $s; fi; }
+
 # whatsapp_delivery — Expire non-terminal WhatsApp messages past their expiry
 # (clearing a secret-bearing body) for every tenant, then delete TERMINAL
 # queue rows and spent delivery attempts past their retention windows

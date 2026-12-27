@@ -129,7 +129,9 @@ import type { LegalHoldGuardPort } from "./legal-hold-guard-port";
  * which may write only its own tables. This port does not know that member of
  * staff: check that they may see the message before you ask. Off by default
  * (`WHATSAPP_MEDIA_FETCH_ENABLED`). `eraseRecipient` also cancels what the
- * person's files still wait for; a file already handed over is the module's.
+ * person's files still wait for; a file already handed over is the module's: it
+ * calls `eraseRecipient` first and erases its own files after it, in the same
+ * transaction.
  *
  * - The sender is `senderAccountId`, else the prospective default of the
  *   message's business scope, else the deployment sender, and is SNAPSHOTTED on
@@ -371,6 +373,7 @@ export type RequestWhatsappInboundMediaResult =
   | {
       status: "refused";
       reason:
+        /** For this deployment, or `whatsapp_delivery` for this tenant. */
         | "DISABLED"
         /** The recipient-hash key ring is missing: an erasure would not find the request. */
         | "MISCONFIGURED"
@@ -387,7 +390,11 @@ export type RequestWhatsappInboundMediaResult =
 export type WhatsappInboundMediaStatus =
   | { status: "waiting" | "delivered"; reason: null }
   | { status: "failed"; reason: WhatsappMediaFailureReason }
-  /** The receiver is gone or its module is switched off, or the sender was erased. */
+  /**
+   * The receiver is gone, the tenant switched its module or `whatsapp_delivery`
+   * off, or the sender was erased. The receiver is not called: only this answer
+   * tells.
+   */
   | {
       status: "cancelled";
       reason: "receiver_unavailable" | "sender_erased";

@@ -356,7 +356,8 @@ export async function subscribe(
 export function deliverMetaWebhook(
   callbackToken: string,
   number: Pick<MetaNumber, "wabaId" | "phoneNumberId">,
-  value: Record<string, unknown>
+  value: Record<string, unknown>,
+  inboundHandlers?: Parameters<typeof handleMetaWebhook>[3]["inboundHandlers"]
 ) {
   const parsed = parseChannelCallbackToken(callbackToken);
 
@@ -389,7 +390,7 @@ export function deliverMetaWebhook(
     getRuntimeSql(),
     parsed,
     { rawBody, signatureHeader },
-    { verifier, ring }
+    { verifier, ring, ...(inboundHandlers && { inboundHandlers }) }
   );
 }
 

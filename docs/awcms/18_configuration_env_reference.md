@@ -575,7 +575,7 @@ The other `WHATSAPP_*` variables are in `.env.example` and the module README.
 | Var                                   | Required | Default | Sensitive | Purpose                                                                                                                                                                                                                   |
 | ------------------------------------- | -------- | ------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `WHATSAPP_USER_ID_RECIPIENTS_ENABLED` | –        | `false` | –         | Exactly `true` lets a module send to somebody Meta names only by a business-scoped user id. Read when a message is queued. Switch it on after `sql/1065` has run and the web app AND the jobs run a version that knows it |
-| `WHATSAPP_MEDIA_FETCH_ENABLED`        | –        | `false` | –         | Exactly `true` lets a module ask for a file somebody sent. Read by the web process and the jobs. Leave it off until this version has the job that fetches files                                                           |
+| `WHATSAPP_MEDIA_FETCH_ENABLED`        | –        | `false` | –         | Exactly `true` lets a module ask for a file somebody sent. Read by the web process and the jobs. Switch it on after `whatsapp:media:fetch` is scheduled and `lookaside.fbsbx.com` can be reached                          |
 
 ### ERP & business integrations — placeholder
 
