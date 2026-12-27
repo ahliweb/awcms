@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 462   |
+| Migrations                          | 464   |
 | `awcms_*` tables                    | 307   |
 | Tables with `FORCE` RLS             | 285   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1467  |
-| Route files                         | 761   |
+| Test files                          | 1471  |
+| Route files                         | 762   |
 | ADR                                 | 404   |
 
 ### Modules
@@ -526,8 +526,10 @@
 | 458 | `sql/1150_awcms_hr_payroll_permissions.sql`                            |
 | 459 | `sql/1151_awcms_hr_payroll_foundation_schema.sql`                      |
 | 460 | `sql/1170_awcms_subject_export_stored_answers_removed.sql`             |
-| 461 | `sql/1201_awcms_media_switch_worker_read.sql`                          |
-| 462 | `sql/1202_awcms_edge_cache_purges_worker_enqueue.sql`                  |
+| 461 | `sql/1171_awcms_tenant_service_end.sql`                                |
+| 462 | `sql/1172_awcms_tenant_service_end_permission.sql`                     |
+| 463 | `sql/1201_awcms_media_switch_worker_read.sql`                          |
+| 464 | `sql/1202_awcms_edge_cache_purges_worker_enqueue.sql`                  |
 
 ### Tables & Row-Level Security
 
@@ -845,16 +847,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 991        |
+| `(root)`      | 992        |
 | `e2e`         | 54         |
-| `integration` | 420        |
+| `integration` | 423        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 618   |
+| `/api/v1/**`    | 619   |
 | `/admin/**`     | 111   |
 | publik / anonim | 32    |
 

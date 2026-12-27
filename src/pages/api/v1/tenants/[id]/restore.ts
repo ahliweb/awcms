@@ -9,6 +9,10 @@
  * WITHOUT being able to cut one off — the same split `machine_credentials`
  * already draws between `create` and `revoke`.
  *
+ * A tenant whose service has ENDED (Issue #1698) needs `retire` as well:
+ * restoring it removes the date its retention period counts from, which is the
+ * decision `retire` guards.
+ *
  * There is no `platform_blocked` branch here: restoring the platform tenant is
  * harmless and, if it somehow got suspended, is precisely the repair you want
  * to be possible.
@@ -19,6 +23,8 @@ import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../../lib/security/request-body-limit";
+import { resolveClientIp } from "../../../../../lib/security/rate-limit";
+import { authorizeInTransaction } from "../../../../../modules/identity-access/application/access-guard";
 import { restoreTenant } from "../../../../../modules/tenant-admin/application/tenant-lifecycle";
 
 const UUID_PATTERN =
@@ -61,21 +67,60 @@ export const POST = defineTenantRoute<Prepared>({
     activityCode: TENANT_LIFECYCLE_ACTIVITY_CODE,
     action: "restore"
   },
-  handler: async ({ tx, auth, prepared, params, tenantId, locals }) => {
+  handler: async ({
+    tx,
+    auth,
+    prepared,
+    params,
+    tenantId,
+    tokenHash,
+    request,
+    clientAddress,
+    locals
+  }) => {
     const targetTenantId = params.id;
 
     if (!targetTenantId || !UUID_PATTERN.test(targetTenantId)) {
       return fail(400, "VALIDATION_ERROR", "Tenant id must be a UUID.");
     }
 
-    const result = await restoreTenant(tx, targetTenantId, prepared.reason, {
-      tenantUserId: auth.context.tenantUserId,
-      tenantId,
-      correlationId: locals.correlationId as string | undefined
-    });
+    const result = await restoreTenant(
+      tx,
+      targetTenantId,
+      prepared.reason,
+      {
+        tenantUserId: auth.context.tenantUserId,
+        tenantId,
+        correlationId: locals.correlationId as string | undefined
+      },
+      async () => {
+        const retire = await authorizeInTransaction(
+          tx,
+          tenantId,
+          tokenHash,
+          new Date(),
+          {
+            moduleKey: TENANT_ADMIN_MODULE_KEY,
+            activityCode: TENANT_LIFECYCLE_ACTIVITY_CODE,
+            action: "retire"
+          },
+          { clientIp: resolveClientIp(request, clientAddress) }
+        );
+
+        return retire.allowed;
+      }
+    );
 
     if (result.outcome === "not_found") {
       return fail(404, "NOT_FOUND", "Tenant not found.");
+    }
+
+    if (result.outcome === "end_authority_required") {
+      return fail(
+        403,
+        "SERVICE_END_AUTHORITY_REQUIRED",
+        "This tenant's service has ended. Restoring it also needs tenant_admin.tenant_lifecycle.retire."
+      );
     }
 
     return ok({

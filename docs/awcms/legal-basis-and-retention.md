@@ -200,7 +200,9 @@ This section gives the reasons. A legal hold always stops a purge.
 - **Answer:** the row stays until 10 years after the end of the financial year in
   which the service ended. Then the legal name and the tenant name are replaced by
   a neutral label; the id and the code stay.
-- **Status:** decided by the owner. Not built (#1698).
+- **Status:** decided by the owner. The end of service is recorded by an explicit
+  platform action ([runbook](tenant-end-of-service-runbook.md)); replacing the
+  names is not built (#1698).
 
 #### RET-1. Records of gates, incidents and breaches
 
