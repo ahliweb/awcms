@@ -18,7 +18,25 @@ const TEMPLATES: Record<string, WhatsappTemplateDefinition> = {
     purpose: "security",
     body: "{{code}}",
     variables: ["code"],
+    secretVariables: ["code"],
     providerTemplate: { name: "otp", language: "id" }
+  },
+  "t.two_codes": {
+    key: "t.two_codes",
+    version: 1,
+    purpose: "security",
+    body: "{{code}} {{pin}}",
+    variables: ["code", "pin"],
+    secretVariables: ["code", "pin"],
+    providerTemplate: { name: "otp", language: "id" }
+  },
+  "t.otp_text": {
+    key: "t.otp_text",
+    version: 1,
+    purpose: "security",
+    body: "{{code}}",
+    variables: ["code"],
+    secretVariables: ["code"]
   },
   "t.remind": {
     key: "t.remind",
@@ -116,6 +134,30 @@ describe("evaluateMetaEnablement", () => {
 
     expect(report.blockedRows).toBe(2);
     expect(report.blockedSecurityRows).toBe(2);
+  });
+
+  test("a one-time code without one clear code variable, or without an identity, is blocked like at the dispatcher (#2254)", () => {
+    const report = evaluateMetaEnablement({
+      numbers: bound,
+      groups: [
+        group({ templateKey: "t.otp", purpose: "security", rows: 1 }),
+        group({ templateKey: "t.two_codes", purpose: "security", rows: 2 }),
+        group({
+          templateKey: "t.otp_text",
+          purpose: "security",
+          rows: 4,
+          windowOpen: true
+        })
+      ],
+      approvals: [approval({ name: "otp", category: "AUTHENTICATION" })],
+      lookupTemplate
+    });
+
+    expect(report.findings).toMatchObject([
+      { templateKey: "t.two_codes", reason: "TEMPLATE_NOT_APPROVED" },
+      { templateKey: "t.otp_text", reason: "TEMPLATE_NOT_APPROVED" }
+    ]);
+    expect(report.blockedSecurityRows).toBe(6);
   });
 
   test("a number with no live WABA parent blocks everything queued on it, even with an empty queue", () => {
