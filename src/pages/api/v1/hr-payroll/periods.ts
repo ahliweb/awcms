@@ -37,13 +37,14 @@ export const GET = defineTenantRoute<{ startsBefore: string | null }>({
 /**
  * `POST /api/v1/hr-payroll/periods` — add a period. A tenant has one calendar: a
  * month key is used once and periods never overlap (409). A period cannot be
- * changed or deleted afterwards. `Idempotency-Key` required.
+ * changed or deleted afterwards. `Idempotency-Key` required. No machine credential.
  */
 export const POST = defineTenantRoute<{
   idempotencyKey: string;
   input: PeriodInput;
 }>({
   workClass: "interactive",
+  machineWrite: "refuse",
   prepare: async ({ request }) => {
     const idempotencyKey = readIdempotencyKey(request);
 

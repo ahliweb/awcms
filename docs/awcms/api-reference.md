@@ -15967,6 +15967,244 @@ Gated by `hr_commission.rules.retire` (high-risk). Withdraws a draft (abandoning
 | 409    | IDEMPOTENCY_CONFLICT or RULE_ALREADY_RETIRED.                                                                  | [`ApiError`](#standard-error-envelope) |
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
+## HR Payroll
+
+Payroll foundation (hr_payroll module, Issue #957, ADR-0132, ADR-0136): effective-dated compensation versions that one person proposes and another approves, one payroll calendar per tenant, and the segregation-of-duties mode of the tenant. SWITCHED OFF by default: every operation is refused with 403 PAYROLL_DPIA_ADDENDUM_REQUIRED until the deployment has an approved DPIA addendum (Issue #1449). Amounts are decimal strings, returned only by the audited read of one version; mutations answer with a masked receipt. There is no run, no calculation, no payslip and no payment yet, and a tenant with both weekly and monthly staff is not supported.
+
+### `GET /api/v1/hr-payroll/compensation` — List compensation versions
+
+- **operationId**: `hrPayrollCompensationList`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.compensation.read`. Newest proposal first, keyset paginated (`cursor`), optionally for one `employmentId` or `status`. The list carries NO amount: read one version for that. It still says whose pay changed and when, so the read is recorded as a sensitive read. Sent with `Cache-Control: private, no-store`. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment.
+
+**Parameters**
+
+| Name               | In     | Required | Type                                     | Description |
+| ------------------ | ------ | -------- | ---------------------------------------- | ----------- |
+| `employmentId`     | query  | no       | string (uuid)                            |             |
+| `status`           | query  | no       | enum(`proposed`, `approved`, `rejected`) |             |
+| `cursor`           | query  | no       | string                                   |             |
+| `X-Correlation-ID` | header | no       | string                                   |             |
+
+**Responses**
+
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | A page of versions, without amounts.                                                                           | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED.                                                                     | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/hr-payroll/compensation` — Propose a compensation version
+
+- **operationId**: `hrPayrollCompensationPropose`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.compensation.create` (high-risk). Records a proposed version; it changes nobody's pay until somebody else approves it. Refused for your own employment, for a date on or before the last day of any locked period, for an employment that has ended, and for a second open proposal of the same employment and date. A date in the past needs a `reasonCode`. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt: no amount and no employee. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Idempotency-Key`  | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`HrPayrollCompensationInput`](#schema-hrpayrollcompensationinput)
+
+**Responses**
+
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The masked receipt.                                                                                            | object                                 |
+| 400    | VALIDATION_ERROR, IDEMPOTENCY_REQUIRED or REASON_CODE_REQUIRED.                                                | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, OWN_COMPENSATION_FORBIDDEN.                                         | [`ApiError`](#standard-error-envelope) |
+| 404    | EMPLOYMENT_NOT_FOUND.                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, EMPLOYMENT_NOT_ELIGIBLE, PERIOD_LOCKED or PROPOSAL_ALREADY_OPEN.                         | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/hr-payroll/compensation/{id}` — Read one compensation version with its amount
+
+- **operationId**: `hrPayrollCompensationGet`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.compensation.read`. The only operation that returns an amount. The read is recorded as a sensitive read in the same transaction: if it cannot be recorded, nothing is returned. Sent with `Cache-Control: private, no-store`. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `id`               | path   | yes      | string (uuid) |             |
+| `X-Correlation-ID` | header | no       | string        |             |
+
+**Responses**
+
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The version.                                                                                                   | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED.                                                                     | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/hr-payroll/compensation/{id}/approve` — Approve a compensation version
+
+- **operationId**: `hrPayrollCompensationApprove`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.compensation.approve` (high-risk). The version is then the pay in force from its date. Refused for the person who proposed it and for the person it pays, also under another login of the same person. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+
+**Responses**
+
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The masked receipt.                                                                                            | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, APPROVE_OWN_PROPOSAL_FORBIDDEN or OWN_COMPENSATION_FORBIDDEN.       | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, COMPENSATION_INVALID_STATE, EMPLOYMENT_NOT_ELIGIBLE or PERIOD_LOCKED.                    | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/hr-payroll/compensation/{id}/reject` — Reject or withdraw a compensation version
+
+- **operationId**: `hrPayrollCompensationReject`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.compensation.approve` (high-risk). Final. The person who proposed the version may withdraw it here; the person it pays may not decide it. Allowed after the employment ended and for a locked period, because it changes no pay. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+
+**Responses**
+
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The masked receipt.                                                                                            | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, OWN_COMPENSATION_FORBIDDEN.                                         | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, COMPENSATION_INVALID_STATE.                                                              | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/hr-payroll/periods` — List payroll periods
+
+- **operationId**: `hrPayrollPeriodsList`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.periods.read`. Latest period first, paginated (`cursor`). Dates and a status; no person and no amount. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `cursor`           | query  | no       | string (date) |             |
+| `X-Correlation-ID` | header | no       | string        |             |
+
+**Responses**
+
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | A page of periods.                                                                                             | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED.                                                                     | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/hr-payroll/periods` — Add a payroll period
+
+- **operationId**: `hrPayrollPeriodCreate`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.periods.create`. A tenant has ONE calendar: a month key is used once and periods never overlap, so weekly and monthly staff in one tenant are not supported. A period is at most 62 days long and cannot be changed or deleted afterwards. Requires an Idempotency-Key. Audited. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Idempotency-Key`  | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`HrPayrollPeriodInput`](#schema-hrpayrollperiodinput)
+
+**Responses**
+
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The period.                                                                                                    | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED.                                                                     | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT or PERIOD_CONFLICT.                                                                       | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/hr-payroll/sod-policy` — Read the segregation-of-duties mode
+
+- **operationId**: `hrPayrollSodPolicyGet`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.sod_policy.read`. A tenant that never set a mode is `strict`, with a null `updatedAt`. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description |
+| ------------------ | ------ | -------- | ------ | ----------- |
+| `X-Correlation-ID` | header | no       | string |             |
+
+**Responses**
+
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The mode in force.                                                                                             | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED.                                                                     | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+
+### `PUT /api/v1/hr-payroll/sod-policy` — Set the segregation-of-duties mode
+
+- **operationId**: `hrPayrollSodPolicyPut`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_payroll.sod_policy.configure` (high-risk, needs an enrolled factor; ADR-0136). `relaxed` lets one person calculate, finalize and pay a run; the approver stays a different person in both modes. Relaxing also needs a fresh step-up; tightening does not. A support session of the platform is refused. Setting the mode it already has writes nothing (`changed: false`). Requires an Idempotency-Key. Audited at `critical` severity with the mode before and after. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Idempotency-Key`  | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`HrPayrollSodPolicyInput`](#schema-hrpayrollsodpolicyinput)
+
+**Responses**
+
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The mode in force.                                                                                             | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, STEP_UP_REQUIRED or SUPPORT_SESSION_FORBIDDEN.                      | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT.                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+
 ## Telegram Delivery
 
 Operator and self-service surface of the optional Telegram delivery adapter (telegram_delivery module, ADR-0140, Issue #965), which carries OPERATIONAL AND STAFF ALERTS ONLY to staff who bound their own private chat. There is NO enqueue or send endpoint: queueing is a capability-port call (TelegramDeliveryPort) made in the consuming module's own transaction, and the provider is called only by the dispatcher job, outside any transaction (ADR-0006). A chat is bound by an audited, revocable handshake: a staff member requests a one-time code for themselves, opens it in a PRIVATE Telegram chat (the unauthenticated bot webhook, secret-verified before any work), and must then confirm the displayed Telegram name from their own authenticated session. The Telegram chat id is stored only as ciphertext plus a keyed hash and is never returned by any endpoint: chats are masked in every response and message bodies and variables are never returned. One queue per deployment, never a fallback for another channel (ADR-0139). Credentials are per deployment from the environment, never per tenant. Ships inert behind TELEGRAM_ENABLED and a per-tenant switch.
@@ -23272,6 +23510,66 @@ _No properties declared._
   "dpiaReference": "string",
   "dpiaRecordedOn": "2026-01-01",
   "noticeId": "00000000-0000-0000-0000-000000000000"
+}
+```
+
+### Schema: HrPayrollCompensationInput
+
+| Field           | Type                               | Required | Nullable | Description                                                                              |
+| --------------- | ---------------------------------- | -------- | -------- | ---------------------------------------------------------------------------------------- |
+| `employmentId`  | string (uuid)                      | yes      | no       |                                                                                          |
+| `effectiveFrom` | string (date)                      | yes      | no       |                                                                                          |
+| `payBasis`      | enum(`monthly`, `daily`, `hourly`) | yes      | no       |                                                                                          |
+| `baseAmount`    | string                             | yes      | no       | Decimal string, not negative, below 10^12, at most 4 decimals. A JSON number is refused. |
+| `currencyCode`  | string                             | yes      | no       |                                                                                          |
+| `reasonCode`    | unknown                            | no       | no       | A code, not free text. Required when `effectiveFrom` is in the past.                     |
+
+**Example**
+
+```json
+{
+  "employmentId": "00000000-0000-0000-0000-000000000000",
+  "effectiveFrom": "2026-01-01",
+  "payBasis": "monthly",
+  "baseAmount": "string",
+  "currencyCode": "string",
+  "reasonCode": "string"
+}
+```
+
+### Schema: HrPayrollPeriodInput
+
+| Field       | Type          | Required | Nullable | Description                             |
+| ----------- | ------------- | -------- | -------- | --------------------------------------- |
+| `periodKey` | string        | yes      | no       | The month the period starts or ends in. |
+| `startsOn`  | string (date) | yes      | no       |                                         |
+| `endsOn`    | string (date) | yes      | no       |                                         |
+| `payDate`   | string (date) | yes      | no       |                                         |
+
+**Example**
+
+```json
+{
+  "periodKey": "string",
+  "startsOn": "2026-01-01",
+  "endsOn": "2026-01-01",
+  "payDate": "2026-01-01"
+}
+```
+
+### Schema: HrPayrollSodPolicyInput
+
+| Field        | Type                      | Required | Nullable | Description            |
+| ------------ | ------------------------- | -------- | -------- | ---------------------- |
+| `mode`       | enum(`strict`, `relaxed`) | yes      | no       |                        |
+| `reasonCode` | string                    | yes      | no       | A code, not free text. |
+
+**Example**
+
+```json
+{
+  "mode": "strict",
+  "reasonCode": "string"
 }
 ```
 

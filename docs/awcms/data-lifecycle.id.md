@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:0678a492dd2fd24147879e6516550220c057ad02ce7398f32ea2cd7ca9b0e399 -->
+<!-- i18n-source-hash: sha256:8dbb73b5b28ec3994e363460a44e10806302aba52db011ad361ec28feed3ad15 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -89,13 +89,15 @@ Purge-nya dijalankan `bun run edge-cache:purge` dan menghormati legal hold atas
 Descriptor di bawah adalah **contoh target ERP** (belum terdaftar di
 kode — belum ada modul finance/inventory/HR-payroll):
 
-| Descriptor key                               | Tabel                           | Owner            | Mode        | Kelas retensi           |
-| -------------------------------------------- | ------------------------------- | ---------------- | ----------- | ----------------------- |
-| `logging.audit_events`                       | `awcms_audit_events`            | `logging`        | `delegated` | `audit_security`        |
-| `finance.ledger_entries`                     | `awcms_ledger_entries`          | `finance`        | `delegated` | `financial_record`      |
-| `hr_payroll.*` (namanya datang bersama #957) | belum dibuat                    | `hr_payroll`     | `delegated` | `payroll_record`        |
-| `integration.webhook_delivery_events`        | `awcms_webhook_delivery_events` | `integration`    | `delegated` | `operational_telemetry` |
-| `data_lifecycle.data_lifecycle_runs`         | `awcms_data_lifecycle_runs`     | `data_lifecycle` | `generic`   | `operational_queue`     |
+| Descriptor key                        | Tabel                                       | Owner            | Mode        | Kelas retensi           |
+| ------------------------------------- | ------------------------------------------- | ---------------- | ----------- | ----------------------- |
+| `logging.audit_events`                | `awcms_audit_events`                        | `logging`        | `delegated` | `audit_security`        |
+| `finance.ledger_entries`              | `awcms_ledger_entries`                      | `finance`        | `delegated` | `financial_record`      |
+| `hr_payroll.compensation`             | `awcms_hr_compensation` (sudah dibangun)    | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.periods`                  | `awcms_hr_payroll_periods` (sudah dibangun) | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.*` (run, slip gaji)       | belum dibuat                                | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `integration.webhook_delivery_events` | `awcms_webhook_delivery_events`             | `integration`    | `delegated` | `operational_telemetry` |
+| `data_lifecycle.data_lifecycle_runs`  | `awcms_data_lifecycle_runs`                 | `data_lifecycle` | `generic`   | `operational_queue`     |
 
 ## Retensi data (per descriptor)
 
@@ -294,6 +296,11 @@ menunggu invocation berikutnya).
 - Descriptor `"delegated"` (audit/finance/payroll/integration): snapshot
   dry-run saja, TIDAK PERNAH mutasi — purge asli tetap lewat job masing-
   masing yang sudah ada (atau akan dibangun bersamaan modul pemiliknya).
+- Tabel payroll adalah pengecualiannya: worker tidak boleh membaca atau menghitungnya,
+  jadi job tidak mengambil snapshot dan hasilnya menyebutnya sebagai tidak dihitung
+  (`PAYROLL_NOT_COUNTED_DELEGATED_TABLES`, Issue #957). Gerbang
+  `data-lifecycle:worker-grants:check` menolak entri yang bukan tabel payroll, tidak
+  menyebut issue, atau tidak diperlukan lagi.
 - `--dry-run`: tanpa mutasi untuk kedua mode, snapshot tetap dicatat.
 
 `bun run data-lifecycle:archive-purge --dry-run --json-output=<path>`

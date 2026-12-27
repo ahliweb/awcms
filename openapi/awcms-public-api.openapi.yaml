@@ -21417,8 +21417,31 @@ paths:
           description: A page of versions, without amounts.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  compensation:
+                    - id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                      employmentId: 2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35
+                      effectiveFrom: 2027-02-01
+                      payBasis: monthly
+                      currencyCode: IDR
+                      reasonCode: null
+                      status: approved
+                      proposedAt: 2027-01-10T02:00:00.000Z
+                      proposedBy: 9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14
+                      approvedAt: 2027-01-11T03:00:00.000Z
+                      approvedBy: d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57
+                      rejectedAt: null
+                      rejectedBy: null
+                  nextCursor: null
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -21435,8 +21458,9 @@ paths:
                         items:
                           $ref: "#/components/schemas/HrPayrollCompensationSummary"
                       nextCursor:
-                        type: string
-                        nullable: true
+                        type:
+                          - string
+                          - "null"
                   meta:
                     type: object
         "400":
@@ -21471,8 +21495,25 @@ paths:
           description: The masked receipt.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  masked: true
+                  id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                  status: proposed
+                  effectiveFrom: 2027-02-01
+                  payBasis: monthly
+                  currencyCode: IDR
+                  proposedAt: 2027-01-10T02:00:00.000Z
+                  approvedAt: null
+                  rejectedAt: null
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -21530,8 +21571,30 @@ paths:
           description: The version.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                  employmentId: 2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35
+                  effectiveFrom: 2027-02-01
+                  payBasis: monthly
+                  currencyCode: IDR
+                  reasonCode: null
+                  status: approved
+                  proposedAt: 2027-01-10T02:00:00.000Z
+                  proposedBy: 9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14
+                  approvedAt: 2027-01-11T03:00:00.000Z
+                  approvedBy: d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57
+                  rejectedAt: null
+                  rejectedBy: null
+                  baseAmount: "1000000.0000"
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -21580,8 +21643,25 @@ paths:
           description: The masked receipt.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  masked: true
+                  id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                  status: approved
+                  effectiveFrom: 2027-02-01
+                  payBasis: monthly
+                  currencyCode: IDR
+                  proposedAt: 2027-01-10T02:00:00.000Z
+                  approvedAt: 2027-01-11T03:00:00.000Z
+                  rejectedAt: null
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -21636,8 +21716,25 @@ paths:
           description: The masked receipt.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  masked: true
+                  id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                  status: rejected
+                  effectiveFrom: 2027-02-01
+                  payBasis: monthly
+                  currencyCode: IDR
+                  proposedAt: 2027-01-10T02:00:00.000Z
+                  approvedAt: null
+                  rejectedAt: 2027-01-11T03:00:00.000Z
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -21691,8 +21788,26 @@ paths:
           description: A page of periods.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  periods:
+                    - id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                      periodKey: 2027-02
+                      startsOn: 2027-02-01
+                      endsOn: 2027-02-28
+                      payDate: 2027-02-26
+                      status: open
+                      createdAt: 2027-01-10T02:00:00.000Z
+                      lockedAt: null
+                  nextCursor: null
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -21709,8 +21824,9 @@ paths:
                         items:
                           $ref: "#/components/schemas/HrPayrollPeriod"
                       nextCursor:
-                        type: string
-                        nullable: true
+                        type:
+                          - string
+                          - "null"
                   meta:
                     type: object
         "400":
@@ -21745,8 +21861,24 @@ paths:
           description: The period.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  id: 6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21
+                  periodKey: 2027-02
+                  startsOn: 2027-02-01
+                  endsOn: 2027-02-28
+                  payDate: 2027-02-26
+                  status: open
+                  createdAt: 2027-01-10T02:00:00.000Z
+                  lockedAt: null
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -21788,8 +21920,19 @@ paths:
           description: The mode in force.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  mode: strict
+                  reasonCode: null
+                  updatedAt: null
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -21831,8 +21974,20 @@ paths:
           description: The mode in force.
           content:
             application/json:
+              example:
+                success: true
+                data:
+                  mode: relaxed
+                  reasonCode: two_person_office
+                  updatedAt: 2027-01-10T02:00:00.000Z
+                  changed: true
+                meta: {}
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -52748,8 +52903,9 @@ components:
           type: string
           pattern: ^[A-Z]{3}$
         reasonCode:
-          type: string
-          nullable: true
+          type:
+            - string
+            - "null"
         status:
           type: string
           enum:
@@ -52763,21 +52919,25 @@ components:
           type: string
           format: uuid
         approvedAt:
-          type: string
+          type:
+            - string
+            - "null"
           format: date-time
-          nullable: true
         approvedBy:
-          type: string
+          type:
+            - string
+            - "null"
           format: uuid
-          nullable: true
         rejectedAt:
-          type: string
+          type:
+            - string
+            - "null"
           format: date-time
-          nullable: true
         rejectedBy:
-          type: string
+          type:
+            - string
+            - "null"
           format: uuid
-          nullable: true
         baseAmount:
           type: string
           description: Decimal string with 4 decimals.
@@ -52811,10 +52971,11 @@ components:
           type: string
           pattern: ^[A-Z]{3}$
         reasonCode:
-          type: string
+          type:
+            - string
+            - "null"
           pattern: ^[a-z][a-z0-9_.-]{0,39}$
           description: A code, not free text. Required when `effectiveFrom` is in the past.
-          nullable: true
     HrPayrollCompensationReceipt:
       type: object
       description: "The MASKED answer of a compensation mutation: no amount and no employee, because a mutation records no sensitive read."
@@ -52853,13 +53014,15 @@ components:
           type: string
           format: date-time
         approvedAt:
-          type: string
+          type:
+            - string
+            - "null"
           format: date-time
-          nullable: true
         rejectedAt:
-          type: string
+          type:
+            - string
+            - "null"
           format: date-time
-          nullable: true
     HrPayrollCompensationSummary:
       type: object
       description: A compensation version without its amount.
@@ -52897,8 +53060,9 @@ components:
           type: string
           pattern: ^[A-Z]{3}$
         reasonCode:
-          type: string
-          nullable: true
+          type:
+            - string
+            - "null"
         status:
           type: string
           enum:
@@ -52912,21 +53076,25 @@ components:
           type: string
           format: uuid
         approvedAt:
-          type: string
+          type:
+            - string
+            - "null"
           format: date-time
-          nullable: true
         approvedBy:
-          type: string
+          type:
+            - string
+            - "null"
           format: uuid
-          nullable: true
         rejectedAt:
-          type: string
+          type:
+            - string
+            - "null"
           format: date-time
-          nullable: true
         rejectedBy:
-          type: string
+          type:
+            - string
+            - "null"
           format: uuid
-          nullable: true
     HrPayrollPeriod:
       type: object
       required:
@@ -52963,9 +53131,10 @@ components:
           type: string
           format: date-time
         lockedAt:
-          type: string
+          type:
+            - string
+            - "null"
           format: date-time
-          nullable: true
     HrPayrollPeriodInput:
       type: object
       additionalProperties: false
@@ -53001,12 +53170,14 @@ components:
             - strict
             - relaxed
         reasonCode:
-          type: string
-          nullable: true
+          type:
+            - string
+            - "null"
         updatedAt:
-          type: string
+          type:
+            - string
+            - "null"
           format: date-time
-          nullable: true
     HrPayrollSodPolicyInput:
       type: object
       additionalProperties: false

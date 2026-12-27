@@ -118,6 +118,15 @@ describe("permissions", () => {
     ).toEqual(["compensation.approve", "sod_policy.configure"]);
   });
 
+  test("no machine credential may propose pay or add a period", () => {
+    // Every other mutation has an action a write-class credential never gets.
+    for (const file of ["compensation/index.ts", "periods.ts"]) {
+      expect(
+        readFileSync(`${REPO_ROOT}/src/pages/api/v1/hr-payroll/${file}`, "utf8")
+      ).toContain('machineWrite: "refuse"');
+    }
+  });
+
   test("the segregation rules are the table of hr-payroll.md section 7.5, without an exception", () => {
     const pairs = (hrPayrollModule.sodRules ?? []).map((rule) => {
       expect(rule.exceptionPolicy).toEqual({ allowed: false });

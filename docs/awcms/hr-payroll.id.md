@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:c4acb194dadfb8de3856b56b8ac4e9bb4776513798719b213501a2f362d0df57 -->
+<!-- i18n-source-hash: sha256:c32d6506ad655ab4b1ca34308eda679a9d2001c172e5702b44239127b67ab278 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -569,8 +569,13 @@ repositori ini.
 `currency_code`, `status` (`proposed`, `approved`, `rejected`), `proposed_by`,
 `approved_by`. Perubahan diusulkan satu orang dan disetujui orang berbeda (guard
 persetujuan-diri); `approved_by <> proposed_by` juga CHECK. Versi yang
-`effective_from`-nya jatuh di periode **terkunci** ditolak (`backdate` adalah aksi
-berisiko tinggi untuk kasus lebih sempit: periode terbuka sebelum hari ini).
+`effective_from`-nya pada atau sebelum hari terakhir **periode terkunci mana pun**
+ditolak: versi itu akan menjadi gaji yang berlaku di periode tersebut. **Sudah dibangun
+(#957, irisan pertama)** dengan tiga rincian yang belum ditetapkan paket ini. Tanggal
+lampau butuh kode alasan; tidak ada izin `backdate` terpisah. Beberapa versi yang
+disetujui boleh bertanggal sama dan yang terakhir disetujui yang berlaku; begitulah
+jumlah yang salah dikoreksi. Usulan dapat ditolak atau ditarik kapan saja, tetapi tidak
+pernah oleh orang yang dibayarnya.
 `awcms_hr_payout_accounts`: referensi bank atau dompet per kepegawaian,
 klasifikasi `sensitive`; **diputuskan oleh [ADR-0137](../adr/0137-payout-account-encryption-at-rest-and-keyed-hashing.id.md)
 (hanya desain; belum ada yang diimplementasikan)**: nomor rekening hanya disimpan
@@ -583,7 +588,10 @@ yang hash tanpa kuncinya tidak dipakai di sini).
 ### 7.2 Periode, run, baris, slip gaji
 
 `awcms_hr_payroll_periods`: `period_key` (`2026-10`), `starts_on`, `ends_on`,
-`pay_date`, `status` (`open`, `locked`), cap kunci. **Tidak ada unlock**; kesalahan
+`pay_date`, `status` (`open`, `locked`), cap kunci. **Satu tenant punya satu kalender**:
+satu periode per kunci bulan, paling lama 62 hari, tidak pernah tumpang tindih. **Tenant
+yang punya staf mingguan sekaligus bulanan belum didukung.** Periode tidak dapat disunting
+atau dihapus, jadi periksa tanggalnya sebelum menambahkannya. **Tidak ada unlock**; kesalahan
 di periode terkunci dikoreksi dengan reversal, dengan koreksi mengalir sebagai baris
 penyesuaian ke periode terbuka berikutnya. `awcms_hr_payroll_runs`: `period_id`,
 `run_no`, `kind` (`regular`, `off_cycle`, `reversal`), `status`, id **versi aturan**
@@ -682,7 +690,7 @@ potongan lain butuh bidang dasar hukum dan rujukan buktinya.
 Tugas adalah izin terpisah: **C** hitung (`runs.calculate`), **A** setujui
 (`runs.approve`), **F** finalisasi (`runs.finalize`), **P** bayar (`runs.pay`),
 **R** reverse (`runs.reverse`), ditambah **K** tulis kompensasi
-(`compensation.update`) dan **U** terbitkan aturan (`rules.publish`).
+(`compensation.create`, `compensation.approve`) dan **U** terbitkan aturan (`rules.publish`).
 
 | Pasangan dipegang satu orang                             | Mode ketat (default) | Mode longgar | Mekanisme tingkat peran                                                                 |
 | -------------------------------------------------------- | -------------------- | ------------ | --------------------------------------------------------------------------------------- |
@@ -702,8 +710,10 @@ Tugas adalah izin terpisah: **C** hitung (`runs.calculate`), **A** setujui
 **Keputusan pemilik O7 (dijawab 2026-10-10, DoR awcms-one) dan catatan
 keputusannya, ADR-0136: pemisahan tugas dapat dikonfigurasi per tenant.** Kolom
 ketat adalah **default**: hitung ≠ setujui ≠ bayar. Tenant boleh **melonggarkannya**
-menjadi **siapkan ≠ setujui**, dan **pelonggaran itu diaudit**. Belum ada yang
-diimplementasikan; penegakannya mendarat di Issue #957.
+menjadi **siapkan ≠ setujui**, dan **pelonggaran itu diaudit**. Yang sudah dibangun
+(#957, irisan pertama): pengaturannya, dengan tanpa baris berarti `strict` di database
+maupun di handler, izin S, dan setiap aturan tingkat peran di bawah. Pemeriksaan pada run
+datang bersama tabel run.
 
 - **Mode.** Pengaturan per tenant `payroll_sod_mode` ∈ {`strict` (default),
   `relaxed`} pada pengaturan modul. Pada mode `relaxed` tugas _penyiap_ — C, F,
@@ -909,6 +919,7 @@ awcms_hr_pay_rule_sets 1--n awcms_hr_pay_rule_versions   (run mem-snapshot id ve
 | ----------------------------- | ------------------------------------------ | --------------------------------------------------------------------- | ------------ |
 | `awcms_hr_compensation`       | versi gaji berlaku-efektif                 | SELECT, INSERT, UPDATE (hanya status)                                 | **sensitif** |
 | `awcms_hr_payout_accounts`    | referensi bank atau dompet, mask, hash     | SELECT, INSERT, DELETE (diaudit)                                      | **sensitif** |
+| `awcms_hr_payroll_settings`   | mode pemisahan tugas tenant                | SELECT, INSERT, UPDATE                                                | internal     |
 | `awcms_hr_payroll_periods`    | periode dan kunci                          | SELECT, INSERT, UPDATE (hanya kunci)                                  | rahasia      |
 | `awcms_hr_payroll_runs`       | header run, id snapshot, total, cap aktor  | SELECT, INSERT, UPDATE (dibatasi trigger)                             | **sensitif** |
 | `awcms_hr_payroll_run_lines`  | jumlah per pegawai per elemen              | SELECT, INSERT, UPDATE/DELETE hanya selama draft/calculated (trigger) | **sensitif** |
@@ -1220,9 +1231,8 @@ deployment mencatat apa yang berbeda di sana.
 Temuan PS-18 punya dua sisi: pembacaan gaji tidak meninggalkan jejak, dan tidak ada
 yang mencegah proyeksi, indeks pencarian, atau ekspor menjadi salinan kedua yang
 lebih lebar dari payroll. Kedua kontrolnya **generik dan sudah ada di repositori**,
-sehingga route payroll pertama tidak bisa ditulis tanpa keduanya. Hari ini
-keduanya berupa gerbang; mereka mulai menggigit pada hari `hr_payroll`
-mendeklarasikan izin atau route pertamanya.
+sehingga route payroll pertama tidak bisa ditulis tanpa keduanya. Sejak #957
+`hr_payroll` terdaftar, jadi kedua gerbang kini berlaku untuk route nyata.
 
 **A. Audit pembacaan sensitif.** `recordSensitiveRead(tx, { permission, actorTenantUserId,
 itemCount, resourceIds })` (`src/modules/logging/application/sensitive-read-audit.ts`)
@@ -1262,6 +1272,10 @@ dengan izin itu; (2) `hr_payroll` mendeklarasikan izin `read`, `list`, `export`,
 atau `download` tanpa kebijakan maupun entri (beralasan) di `NOT_SENSITIVE_READS`:
 default-deny, sehingga izin baca BARU tidak bisa tak-teraudit karena terlupa;
 (3) kebijakan atau pengecualian menyebut izin yang tidak dideklarasikan modul.
+Modulnya datang bertahap, jadi `PENDING_PAYROLL_READS` menyebut lima pembacaan yang akan
+dideklarasikan issue berikutnya. Daftar itu hanya menunda temuan (3), hanya untuk kunci
+tersebut. Sebuah entri ditolak bila bukan izin `hr_payroll`, tidak menyebut issue, atau
+tidak diperlukan lagi.
 Hari ini pengecualiannya `periods.read`, `rules.read`, `sod_policy.read`,
 `payout_accounts.read` yang ter-mask, dan `payout_accounts.reveal` (baris warning-nya sendiri). Pemeriksaannya sintaktis (panggilan ada di
 berkas yang menjaga izin, tidak dibuktikan di setiap jalur); helper itu sendiri
@@ -1706,6 +1720,8 @@ harus kembali dari titik waktu yang sama.
 
 - Saldo dan akrual cuti, pinjaman, tunjangan, negosiasi _kebijakan_ lembur, dan
   posting akuntansi bukan tujuan.
+- Satu kalender payroll per tenant: staf mingguan dan bulanan dalam satu tenant belum
+  didukung, dan periode yang ditambahkan dengan tanggal salah tidak dapat dikoreksi (§7.2).
 - Tanpa hierarki unit organisasi HR (kantor adalah unitnya); tanpa atribut ABAC
   garis-atasan.
 - Reveal rekening pembayaran: step-up bersyarat pada faktor yang terdaftar dan rate

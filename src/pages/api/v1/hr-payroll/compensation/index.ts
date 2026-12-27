@@ -105,6 +105,7 @@ type CreatePrepared = { idempotencyKey: string; input: CompensationProposal };
  */
 export const POST = defineTenantRoute<CreatePrepared>({
   workClass: "interactive",
+  machineWrite: "refuse",
   prepare: async ({ request }) => {
     const idempotencyKey = readIdempotencyKey(request);
 

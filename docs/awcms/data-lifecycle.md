@@ -89,13 +89,15 @@ Its purge is run by `bun run edge-cache:purge` and honours legal holds over
 The descriptors below are **target ERP examples** (not registered in code
 yet — there is no finance/inventory/HR-payroll module yet):
 
-| Descriptor key                        | Table                           | Owner            | Mode        | Retention class         |
-| ------------------------------------- | ------------------------------- | ---------------- | ----------- | ----------------------- |
-| `logging.audit_events`                | `awcms_audit_events`            | `logging`        | `delegated` | `audit_security`        |
-| `finance.ledger_entries`              | `awcms_ledger_entries`          | `finance`        | `delegated` | `financial_record`      |
-| `hr_payroll.*` (names come with #957) | not created yet                 | `hr_payroll`     | `delegated` | `payroll_record`        |
-| `integration.webhook_delivery_events` | `awcms_webhook_delivery_events` | `integration`    | `delegated` | `operational_telemetry` |
-| `data_lifecycle.data_lifecycle_runs`  | `awcms_data_lifecycle_runs`     | `data_lifecycle` | `generic`   | `operational_queue`     |
+| Descriptor key                        | Table                              | Owner            | Mode        | Retention class         |
+| ------------------------------------- | ---------------------------------- | ---------------- | ----------- | ----------------------- |
+| `logging.audit_events`                | `awcms_audit_events`               | `logging`        | `delegated` | `audit_security`        |
+| `finance.ledger_entries`              | `awcms_ledger_entries`             | `finance`        | `delegated` | `financial_record`      |
+| `hr_payroll.compensation`             | `awcms_hr_compensation` (built)    | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.periods`                  | `awcms_hr_payroll_periods` (built) | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.*` (runs, payslips)       | not created yet                    | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `integration.webhook_delivery_events` | `awcms_webhook_delivery_events`    | `integration`    | `delegated` | `operational_telemetry` |
+| `data_lifecycle.data_lifecycle_runs`  | `awcms_data_lifecycle_runs`        | `data_lifecycle` | `generic`   | `operational_queue`     |
 
 ## Data retention (per descriptor)
 
@@ -291,6 +293,11 @@ waiting for the next invocation).
 - `"delegated"` descriptors (audit/finance/payroll/integration): a dry-run
   snapshot only, NEVER a mutation — the real purge still goes through each
   existing job (or one that will be built alongside its owning module).
+- Payroll tables are the exception: the worker may not read or count them, so the
+  job takes no snapshot and its result lists them as not counted
+  (`PAYROLL_NOT_COUNTED_DELEGATED_TABLES`, Issue #957). The gate
+  `data-lifecycle:worker-grants:check` refuses an entry that is not a payroll table,
+  names no issue, or is no longer needed.
 - `--dry-run`: no mutation for either mode, the snapshot is still recorded.
 
 `bun run data-lifecycle:archive-purge --dry-run --json-output=<path>` is safe
