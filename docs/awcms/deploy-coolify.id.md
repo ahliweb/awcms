@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deploy-coolify.md)
 
-<!-- i18n-source-hash: sha256:208df2bbd163fdbd85f3f2690f805ab66c464b1db83120f28b6ad72e2091f5cb -->
+<!-- i18n-source-hash: sha256:3181a55512e051e91d014163dd209687d1c0596dea5517fb19e51295e51ec4ae -->
 
 # Deploy Coolify
 
@@ -362,7 +362,7 @@ cd /opt/awcms-jobs && bun install --frozen-lockfile --production
 docker run --rm --network container:<container-db> \
   -v /opt/awcms-jobs:/app -w /app \
   --env-file /opt/awcms-jobs/.env.jobs \
-  oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b \
+  oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645 \
   bun run email:dispatch
 ```
 

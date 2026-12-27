@@ -87,17 +87,11 @@ export type SeoSettingsValidationResult =
   | { ok: true; value: SeoTenantSettings }
   | { ok: false; errors: SeoSettingsValidationError[] };
 
-function normalizeOptionalText(value: unknown): string | null {
-  if (value === null || value === undefined) return null;
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return trimmed.length === 0 ? null : trimmed;
-}
-
 /**
  * Validate + normalize an untrusted request body into `SeoTenantSettings`.
  * Unknown keys are ignored (not an error — forward-compatible), every string is
- * trimmed and empty-collapsed to `null`, lengths are bounded, and the two media id
+ * trimmed and empty-collapsed to `null`, a value that is neither a string nor
+ * `null` is rejected, lengths are bounded, and the two media id
  * fields must be a UUID or `null` (a non-UUID string is rejected here rather than
  * stored and silently dropped at render time). `defaultRobotsNoindex` accepts only
  * a real boolean; a missing value defaults to `false` (indexable).
@@ -118,10 +112,20 @@ export function validateSeoTenantSettings(
 
   const input = body as Record<string, unknown>;
 
+  const optionalText = (field: string, message: string): string | null => {
+    const value = input[field] ?? null;
+    if (value === null) return null;
+    if (typeof value !== "string") {
+      errors.push({ field, message });
+      return null;
+    }
+    return value.trim() || null;
+  };
+
   const boundedText = (
     field: keyof typeof SEO_SETTINGS_LIMITS
   ): string | null => {
-    const normalized = normalizeOptionalText(input[field]);
+    const normalized = optionalText(field, "Must be a string or null.");
     if (normalized !== null && normalized.length > SEO_SETTINGS_LIMITS[field]) {
       errors.push({
         field,
@@ -133,9 +137,10 @@ export function validateSeoTenantSettings(
   };
 
   const mediaId = (field: string): string | null => {
-    const normalized = normalizeOptionalText(input[field]);
+    const message = "Must be a media object UUID or null.";
+    const normalized = optionalText(field, message);
     if (normalized !== null && !UUID_PATTERN.test(normalized)) {
-      errors.push({ field, message: "Must be a media object UUID or null." });
+      errors.push({ field, message });
       return null;
     }
     return normalized;

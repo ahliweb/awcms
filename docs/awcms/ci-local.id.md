@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ci-local.md)
 
-<!-- i18n-source-hash: sha256:189af3f6b1498712723ae33773000150faf51f866d68640deb5c69b880cb0f08 -->
+<!-- i18n-source-hash: sha256:d2831efc7d1f64c1defaee859e79b3ab68e90c57007cee39a37b4fba264bdd65 -->
 
 # Menjalankan setiap job CI secara lokal (`bun run ci:local`)
 
@@ -106,7 +106,7 @@ Jadi `bun run ci:local && git push` menolak push setelah sebuah skip, dengan sen
   juga jalan offline). Ia ditaruh paling depan di `PATH` hanya untuk job itu,
   sehingga setiap `bun run` bersarang memakainya. Bila keduanya gagal job
   **di-skip**, tidak pernah dijalankan di Bun yang salah. Job lain memakai `bun`
-  di `PATH`; runner mencetaknya di samping versi yang dipin CI (1.4.5), karena Bun
+  di `PATH`; runner mencetaknya di samping versi yang dipin CI (1.5.0), karena Bun
   yang berbeda adalah sumber "hijau di lokal, merah di GitHub".
 - **Chromium Playwright** untuk `e2e`. Workflow menjalankan
   `bun run test:e2e:install` (`playwright install --with-deps`), yang butuh
@@ -164,7 +164,7 @@ mem-parse `ci.yml` dan `changesets.yml` dan gagal ketika:
 - sebuah **step** workflow tidak dicerminkan dan tidak tercantum di `omitted`
   beserta alasannya, atau teks `run:` step yang dicerminkan berbeda dari workflow
   (step shell membawa teks workflow **apa adanya**);
-- fakta yang dipin bergeser: versi Bun (1.4.5 saat ini, 1.4.0 lantai), major
+- fakta yang dipin bergeser: versi Bun (1.5.0 saat ini, 1.4.0 lantai), major
   PostgreSQL, environment dan body seed e2e, ref base default.
 
 Ia mencocokkan step shell lewat apa yang dieksekusinya, bukan labelnya, sehingga
