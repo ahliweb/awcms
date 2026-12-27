@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](workforce-metrics.md)
 
-<!-- i18n-source-hash: sha256:e63f36f5d2a394629fcd2f330ef44e863b4d5d4e89109248177163c226db2da7 -->
+<!-- i18n-source-hash: sha256:10b39ac64b88441a33c55e1f0733770de7ac9fcbf303c6af12a92e91428fdf3f -->
 
 # Metrik tenaga kerja — fakta kehadiran, jam kerja, cakupan shift, dan produktivitas
 
@@ -12,6 +12,8 @@
 > sana sebuah metrik tenaga kerja didefinisikan berbeda, samakan dengan mengubah
 > kontrak ini dan menaikkan `WORKFORCE_METRICS_CONTRACT_VERSION`, bukan dengan
 > membiarkan dua definisi berdampingan.
+
+**Pernyataan hukumnya adalah pembacaan proyek atas hukum, bukan nasihat hukum:** [`legal-basis-and-retention.id.md`](legal-basis-and-retention.id.md).
 
 ## 1. Apa ini, dan apa yang sengaja ditolaknya
 
@@ -256,8 +258,9 @@ kerja harus telah menyelesaikan dan mencatat, di luar sistem ini:
 
 1. **Pernyataan tujuan** yang menyebut keputusannya dan mengapa fakta kehadiran
    relevan dan proporsional untuknya.
-2. **Penilaian pelindungan data** bila hukum mewajibkan (UU PDP / penasihat hukum
-   pemberi kerja yang menentukan), mencakup retensi dan akses.
+2. **Penilaian dampak pelindungan data oleh pemberi kerja.** Ini wajib bila angkanya dipakai
+   untuk mengevaluasi orang secara sistematis (UU 27/2022 Pasal 34(2)(a) dan (d)), mencakup
+   retensi dan akses. Lihat WF-1 di dokumen rujukan.
 3. **Langkah tinjauan manusia**: seseorang melihat konteks di balik angka
    (clock-in tidak tercatat, koreksi tertunda, cuti yang disetujui, gangguan
    sistem) sebelum bertindak. Tidak ada keputusan merugikan otomatis berdasarkan
@@ -273,16 +276,15 @@ menegakkan tinjauan itu — ia tidak bisa tahu sebuah keputusan diambil — itul
 sebabnya angka-angka ini fakta, bukan penanda, dan tidak ada field yang menandai
 seseorang sebagai masalah.
 
-**Belum dimitigasi oleh produk.** Belum ada **layar yang menghadap karyawan**:
-karyawan hanya bisa membaca angkanya sendiri dan meminta koreksi lewat API,
-sehingga "jalur untuk menyanggah" di atas ada di API tetapi belum sebagai sesuatu
-yang bisa ditemukan karyawan. Sampai layar tersedia, pemberi kerja harus
-menyediakan cara lain bagi karyawan untuk melihat angkanya sendiri bila diminta.
-Angka turunan tidak diekspor atau dihapus terpisah oleh perangkat hak subjek
-(angka dihitung langsung dari baris kehadiran dan shift, yang tercakup), dan HR
-tetap melihatnya, berkunci `employeeNo`, untuk employment yang orangnya sudah
-dianonimkan, selama baris employment-nya ada. Retensi catatan kehadiran dasar
-adalah keputusan pemberi kerja (ADR-0132 bagian 13.2).
+**Belum dimitigasi oleh produk.** Belum ada **layar yang menghadap karyawan**: karyawan
+hanya bisa membaca angkanya sendiri dan meminta koreksi lewat API, sehingga "jalur untuk
+menyanggah" di atas ada di API tetapi belum sebagai sesuatu yang bisa ditemukan karyawan.
+Sampai layar tersedia, pemberi kerja harus menyediakan cara lain bagi karyawan untuk
+melihat angkanya sendiri bila diminta. Angka turunan tidak diekspor atau dihapus terpisah
+oleh perangkat hak subjek (angka dihitung langsung dari baris kehadiran dan shift, yang
+tercakup), dan HR tetap melihatnya, berkunci `employeeNo`, untuk employment yang orangnya
+sudah dianonimkan, selama baris employment-nya ada. Baris kehadiran disimpan 10 tahun
+setelah akhir tahun bukunya sendiri (ADR-0201 bagian 3; diputuskan, belum dibangun).
 
 ## 8. Bukti
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0136-configurable-payroll-segregation-of-duties-mode.md)
 
-<!-- i18n-source-hash: sha256:2fd381ca867a6a882beea558e0aaf5ef82769e6a8bb27e41e6c38b087294093a -->
+<!-- i18n-source-hash: sha256:34d31603a1fc52dc1f38503c7d8a0ad391a81cf1023c753556df5d63d54c7529 -->
 
 # ADR-0136 — Pemisahan tugas payroll dapat dikonfigurasi per tenant (ketat secara default, dapat dilonggarkan ke siapkan ≠ setujui)
 
@@ -8,6 +8,7 @@
 - **Tanggal:** 2026-10-12
 - **Pengambil keputusan:** ahliweb
 - **Mengubah:** [ADR-0132](0132-hr-payroll-module-family-admission.id.md) (pernyataan bahwa aturan SoD per-instance di database "tidak bisa dikonfigurasi hilang", dan status "diusulkan, belum diputuskan" untuk matriks peran) — amandemen, bukan pengganti; semua isi ADR-0132 yang tidak disebut di sini tetap berlaku
+- **Diamandemen:** 2026-12-27 oleh [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md), lihat amandemen di akhir.
 - **Terkait:** Issue #954; Issue implementasi #957 (ADR ini tidak membangun apa pun); keputusan pemilik DoR hilir `ahliweb/awcms-one` O7, dijawab 10 Okt 2026 ([`aw-business-platform-dor.md`](https://github.com/ahliweb/awcms-one/blob/main/docs/aw-business-platform-dor.md)); [ADR-0031](0031-segregation-of-duties-conflict-enforcement.id.md) (deskriptor aturan SoD, penegakan saat penugasan dan saat aksi, pengecualian); [ADR-0141](0141-permissions-may-require-an-enrolled-mfa-factor.id.md) §4 (step-up bersyarat); [`docs/awcms/hr-payroll.md`](../awcms/hr-payroll.id.md) §7.5 (matriks dan daftar tes), §11.1, §12, §16
 
 ## Konteks
@@ -61,7 +62,7 @@ Tes yang diwajibkan (ketat, longgar, peralihan mode, izin, idempotency, step-up,
 
 ### 7. Amendemen A1 (Diusulkan, 28 Oktober 2026): tugas pembalikan dan aturan pemulihan run berbayar (temuan PS-02, Issue #956)
 
-**Status amendemen ini: Diusulkan.** ADR-0136 tetap Diterima untuk §1 sampai §6. Bagian ini adalah rekomendasi yang berlaku hanya ketika maintainer menerimanya **dan** penasihat hukum menjawab L-C3 pada daftar periksa hukum paket (`hr-payroll.md` §17.3). Issue #957 tidak boleh menetapkan kolom pembalikan sebelum keduanya. Tidak ada yang diimplementasikan.
+**Status amendemen ini: Diusulkan.** ADR-0136 tetap Diterima untuk §1 sampai §6. Bagian ini adalah rekomendasi yang berlaku hanya ketika maintainer menerimanya **dan** penasihat hukum menjawab L-C3 pada daftar periksa hukum paket (`hr-payroll.md` §17.3). Issue #957 tidak boleh menetapkan kolom pembalikan sebelum keduanya. Tidak ada yang diimplementasikan. **Pembaruan 2026-12-27:** L-C3 terjawab (paling banyak 50 persen dari tiap pembayaran); yang kurang hanya penerimaan pemelihara, lihat amandemen di akhir.
 
 **Konteks.** Tinjauan keamanan (paket §17.2, PS-02, memblokir) menemukan dua celah. (a) `reverse` (R) hanya dibatasi terhadap P: orang yang menghitung, menyetujui, atau memfinalisasi run asli dapat membaliknya, dan tidak ada yang mensyaratkan orang kedua menyetujui run pembalikan. (b) Paket membalik run finalized atau **berbayar** lalu membiarkan run reguler baru menghitung ulang; uang yang tercatat dibayar tidak dipulihkan oleh pembalikan, sehingga run pengganti membayar karyawan lagi, dan issue #962 memperburuknya dengan membuka kembali akrual komisi.
 
@@ -92,3 +93,13 @@ Tes yang diwajibkan (ketat, longgar, peralihan mode, izin, idempotency, step-up,
 - **Mode sebagai pilihan per-run.** Penyiap yang akan memilihnya. Pengaturan per tenant di balik izinnya sendiri adalah kata-kata pemilik dan menjaga keputusan pada orang yang tidak mengerjakan tugas payroll.
 - **Editor aturan per-tenant bebas.** Aturan SoD adalah data statis hanya-kode (ADR-0031); ekspresi yang dapat diedit tenant menaruh kendali payroll di data buatan tenant. Dua mode tetap cukup untuk jawaban pemilik.
 - **Mengizinkan izin pengaturan mode dipegang bersama tugas tetapi mewajibkan penyetuju kedua untuk perubahannya.** Itu butuh mekanisme perubahan dua-orang umum untuk pengaturan yang belum ada; izin yang tidak dipegang kedua sisi mencapai maksud pemilik dengan mekanisme yang sudah ada.
+
+## Amandemen 2026-12-27 — sisi hukum Amandemen A1 terjawab (ADR-0201)
+
+- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-27 (ADR-0201).
+- Ini pembacaan proyek sendiri atas hukum, bukan nasihat hukum: [`legal-basis-and-retention.id.md`](../awcms/legal-basis-and-retention.id.md).
+
+- Pertanyaan L-C3 terjawab dari teksnya. Kelebihan pembayaran upah boleh dipotong tanpa persetujuan pekerja (PP 36/2021 Pasal 63(1)(f) dan (4)). Semua potongan Pasal 63 bersama-sama paling banyak 50 persen dari tiap pembayaran (Pasal 65), dan perjanjian kerja, peraturan perusahaan, atau perjanjian kerja bersama mengaturnya (Pasal 58(2)).
+- Karena itu butir 3 A1 berubah: mesin **menegakkan batas itu** dan membawa sisanya ke depan sebagai `recovery_remaining`. Penasihat hukum bukan lagi syarat A1.
+- **A1 tetap Diusulkan.** Hanya pemelihara yang dapat menerimanya, dan #957 tidak boleh menetapkan kolom pembalikan sebelum itu.
+- Tidak ada yang diimplementasikan.
