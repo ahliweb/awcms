@@ -18420,6 +18420,7 @@ paths:
                   type: object
                 locale:
                   type: string
+                  description: Language of the title and the body, for example `id`. Default is the tenant's default language. A value that is no language tag gives English.
                 senderAccountId:
                   type: string
                   format: uuid
@@ -18506,6 +18507,7 @@ paths:
                   type: object
                 locale:
                   type: string
+                  description: Language of the sample. Same default as the announcement, so the sample is in the language of the mail.
       responses:
         "200":
           description: Preview (count + sample render).
@@ -54004,7 +54006,7 @@ components:
           type: string
           nullable: true
           pattern: ^[a-z]{2}(-[A-Z]{2})?$
-          description: Language for the confirmation mail. Falls back to `en`.
+          description: Language for the title and the body of the confirmation mail. Default is the tenant's default language.
         challengeId:
           type: string
           maxLength: 4096

@@ -34,6 +34,7 @@ import {
   DEPLOYMENT_SENDER_SNAPSHOT,
   type EmailSenderSnapshot
 } from "./email-sender-directory";
+import { fetchTenantMailLocale, toMailLocale } from "./tenant-mail-locale";
 
 const MODULE_KEY = "email";
 
@@ -237,7 +238,8 @@ export async function previewAnnouncement(
   templateKey: string,
   variables: Record<string, string>,
   target: AnnouncementTarget,
-  locale = "en"
+  /** Left out: the tenant's default language, as the mail itself. */
+  locale?: string
 ): Promise<AnnouncementPreviewResult | null> {
   const template = await fetchActiveEmailTemplateByKey(
     tx,
@@ -263,7 +265,9 @@ export async function previewAnnouncement(
     template,
     sampleVariables,
     templateKey,
-    locale
+    locale === undefined
+      ? await fetchTenantMailLocale(tx, tenantId)
+      : toMailLocale(locale)
   );
 
   return {
@@ -292,7 +296,12 @@ export async function enqueueAnnouncement(
   variables: Record<string, string>,
   target: AnnouncementTarget,
   correlationId: string,
-  locale = "en",
+  /**
+   * Issue #2315: the language of the title and the body, stored on every row.
+   * Left out: the tenant's default language, and the rows carry none. A worker
+   * must leave it out, because it may not write that column (`sql/302`).
+   */
+  locale?: string,
   /**
    * Issue #1160: the sender every row of this announcement is snapshotted with.
    * Default: the deployment sender, today's behaviour. A tenant sender comes
@@ -327,6 +336,10 @@ export async function enqueueAnnouncement(
     target,
     purpose
   );
+  const mailLocale =
+    locale === undefined
+      ? await fetchTenantMailLocale(tx, tenantId)
+      : toMailLocale(locale);
   const priority = target.type === "tenant" ? "normal" : "high";
 
   // Rendering is pure and in-process (`renderEmailTemplate`), so every row is
@@ -348,7 +361,7 @@ export async function enqueueAnnouncement(
       template,
       recipientVariables,
       templateKey,
-      locale
+      mailLocale
     );
 
     return {
@@ -368,17 +381,18 @@ export async function enqueueAnnouncement(
   // A tenant-wide announcement to 5000 recipients drops from 5000
   // sequential round trips to 10.
   // Issue #1160. The LEGACY statement is kept byte for byte for the common case
-  // (deployment sender, transactional, no scope, no policy version): it names
+  // (deployment sender, transactional, no scope, no policy version, no language): it names
   // only the ten pre-routing columns, which is all `awcms_worker` may INSERT
   // (`sql/302`, column-scoped) when `hr_workforce` enqueues through the
   // workflow port. Anything else (a tenant sender, a business scope, a policy
-  // snapshot, security mail) is an `awcms_app` request path and uses the
+  // snapshot, security mail, a language) is an `awcms_app` request path and uses the
   // routed statement that also writes the snapshot and the purpose.
   const preRoutingInsert =
     sender.senderAccountId === null &&
     sender.businessScope === null &&
     sender.policyVersion === null &&
-    purpose === "transactional";
+    purpose === "transactional" &&
+    locale === undefined;
 
   for (let offset = 0; offset < rows.length; offset += INSERT_BATCH_SIZE) {
     const chunk = rows.slice(offset, offset + INSERT_BATCH_SIZE);
@@ -389,14 +403,16 @@ export async function enqueueAnnouncement(
           (tenant_id, correlation_id, category, template_key, to_address,
            to_address_hash, to_address_masked, subject, variables, priority,
            purpose, sender_account_id, sender_selection, sender_policy_version,
-           sender_address, sender_name, business_scope_type, business_scope_id)
+           sender_address, sender_name, business_scope_type, business_scope_id,
+           locale)
         SELECT ${tenantId}, ${correlationId}, ${templateKey}, ${templateKey},
                t.to_address, t.to_address_hash, t.to_address_masked, t.subject,
                t.variables::jsonb, ${priority},
                ${purpose}, ${sender.senderAccountId}::uuid, ${sender.selection},
                ${sender.policyVersion}::integer, ${sender.senderAddress}::text,
                ${sender.senderName}::text, ${sender.businessScope?.type ?? null}::text,
-               ${sender.businessScope?.id ?? null}::uuid
+               ${sender.businessScope?.id ?? null}::uuid,
+               ${locale === undefined ? null : mailLocale}::text
         FROM unnest(
           ${tx.array(
             chunk.map((row) => row.toAddress),

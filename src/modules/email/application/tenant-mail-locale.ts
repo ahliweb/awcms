@@ -1,15 +1,26 @@
 /**
- * The language a tenant's mail is written in: its `default_locale`.
+ * The language a mail is written in.
  *
  * The subject of a mail is rendered when it is queued, and the dispatcher keeps
- * that stored subject. The body is rendered when it is sent. Both ask here, so
- * one mail is not written in two languages (Issue #2255).
+ * that stored subject. The body is rendered when it is sent, in the language of
+ * the queue row (`awcms_email_messages.locale`, Issue #2315). A row without one
+ * uses the tenant's `default_locale`, so one mail is not written in two
+ * languages (Issue #2255).
  *
  * `awcms_tenants` is the root table and has no RLS, so this needs no tenant
  * context. A tenant row that is missing (defensive: it never is for an active
  * tenant) falls back to English, which every template has.
  */
 const FALLBACK_MAIL_LOCALE = "en";
+
+/**
+ * The template language for a requested or stored locale. Templates are keyed by
+ * a two-letter code, so the region of a tag such as `id-ID` is dropped. Anything
+ * that is not a language tag becomes the fallback the renderer would use.
+ */
+export function toMailLocale(value: string): string {
+  return /^([a-z]{2})(?:-|$)/.exec(value)?.[1] ?? FALLBACK_MAIL_LOCALE;
+}
 
 export async function fetchTenantMailLocale(
   sql: Bun.SQL,
@@ -19,5 +30,5 @@ export async function fetchTenantMailLocale(
     SELECT default_locale FROM awcms_tenants WHERE id = ${tenantId}
   `) as { default_locale: string }[];
 
-  return rows[0]?.default_locale ?? FALLBACK_MAIL_LOCALE;
+  return toMailLocale(rows[0]?.default_locale ?? FALLBACK_MAIL_LOCALE);
 }

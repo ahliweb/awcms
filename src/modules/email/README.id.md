@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:fef20648b2b31c06e86e281150d4b3880f7d4bc4a38d7654d0b1cdb06ae9980e -->
+<!-- i18n-source-hash: sha256:dd62441b739787cb55e764f1b85ccff10410c8b6c1b5c81f160a8268a6f93132 -->
 
 # Email
 
@@ -138,11 +138,13 @@ sebagai `WORKER_COLUMN_GRANTS`).
   (variabel yang tak terdaftar dibuang diam-diam, tidak pernah disubstitusi),
   lalu mensubstitusi token `{{key}}` — di-escape HTML hanya untuk `htmlBody`.
 - Subjek dirender saat surel diantrekan dan disimpan di barisnya; isi dirender
-  saat surel dikirim, dalam bahasa default tenant. Pengirim meneruskan bahasa
-  itu ke fungsi enqueue (`application/tenant-mail-locale.ts`), karena bawaan
-  fungsinya sendiri bahasa Inggris. Endpoint pengumuman dan konfirmasi
-  newsletter meneruskan `locale` dari permintaan, jadi hanya subjeknya yang
-  mengikuti `locale` itu.
+  saat surel dikirim. Keduanya memakai bahasa baris itu (`locale`, `sql/1055`,
+  Issue #2315). Baris tanpa bahasa, misalnya notifikasi workflow atau baris dari
+  sebelum migrasi, memakai bahasa default tenant
+  (`application/tenant-mail-locale.ts`). Endpoint pengumuman dan konfirmasi
+  newsletter memakai `locale` dari permintaan, atau bahasa default tenant bila
+  tidak ada; pratinjau pengumuman mengikuti aturan yang sama. Bahasa yang tidak
+  dimiliki template ditulis dalam bahasa Inggris.
 - Validasi (`domain/email-template-validation.ts`) menegakkan format
   `templateKey` + kategori yang dikenal, adanya entri `en` pada setiap teks
   terlokalisasi, kode locale 2 huruf, dan menolak `htmlBodyTemplate` yang memuat
