@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md)
 
-<!-- i18n-source-hash: sha256:4f1315ece2c9d91546cf89c96e2193854824f60593d49635ca279a1a3019a7e6 -->
+<!-- i18n-source-hash: sha256:82b0a3e9f71a7488ba18cca4c513b3c068e5135281d59ce302a2de6cd7961f28 -->
 
 # ADR-0201 — Proyek membaca sendiri hukum yang berlaku, dan catatan penggajian disimpan sampai sepuluh tahun setelah hubungan kerja berakhir
 
@@ -80,7 +80,7 @@ perusahaan.
 | Catatan faktur, pembayaran, persediaan, dan pembelian                  | 10 tahun setelah akhir TB                                                | KUP 28(11), UU 8/1997 11(1)                                | Lantai dibangun untuk persediaan dan pembelian (#1447); belum ada modul faktur dan pemusnahan |
 | Data pelanggan, pesanan, dan pengaduan penyelenggara dagang elektronik | Paling singkat 5 tahun sejak datanya diperoleh                           | PP 80/2019 25(1)(b)                                        | Terbuka untuk `booking` (1.095 hari)                                                          |
 | Lead, data pengunjung, formulir                                        | Masa pendek yang tidak berubah                                           | UU PDP 43(1)(a)                                            | Dibangun                                                                                      |
-| Baris tenant sendiri                                                   | 10 tahun setelah akhir TB saat layanan berakhir                          | Pemilik                                                    | Diputuskan, belum dibangun (#1698)                                                            |
+| Baris tenant sendiri                                                   | 10 tahun setelah akhir TB saat layanan berakhir                          | Pemilik                                                    | Akhir layanan dicatat; nama belum diganti (#1698)                                             |
 | Arsip pemerintah                                                       | Jadwal retensi arsip (JRA) instansi sendiri                              | UU 43/2009 48 dan 51                                       | Butuh instansinya                                                                             |
 | Rekam medis elektronik                                                 | 25 tahun setelah kunjungan terakhir                                      | Permenkes 24/2022 39(1)                                    | Di luar cakupan file drive                                                                    |
 | Catatan gerbang dan insiden                                            | 24 bulan                                                                 | ADR-0197                                                   | Berlaku                                                                                       |

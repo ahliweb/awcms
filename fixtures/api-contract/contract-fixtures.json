@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "c301dd6cf3e7536aa6b212f580645c4381a91d3c5a602e72ded08b9dfa83f5c7",
-  "contentSha256": "386c6325ab1606b4d7bafd82d5beb3b6bf19989734956ee079b5e07d25d75fac",
+  "contractSha256": "f6ab01f9dede51da113b6c8a701dc9afb668914fd58d9be5bd53923b31fed7a6",
+  "contentSha256": "e09e8f59a7b2dbeae16d40fe35f54ca727e9905e92c75d25a0fe845e5640ca11",
   "summary": {
-    "operations": 795,
-    "fixtures": 1979,
-    "declared": 88,
-    "generated": 1891,
+    "operations": 796,
+    "fixtures": 1982,
+    "declared": 89,
+    "generated": 1893,
     "skipped": 8
   },
   "sharedResponses": {
@@ -44482,6 +44482,61 @@
           "ownerLoginIdentifier": "example",
           "ownerPassword": "examplexxxxx",
           "ownerDisplayName": "example"
+        }
+      }
+    },
+    "POST /api/v1/tenants/{id}/end-service": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "tenantId": "00000000-0000-4000-8000-000000000001",
+              "status": "inactive",
+              "serviceEndedAt": "2026-12-31T00:00:00.000Z",
+              "changed": true
+            }
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "endTenantService",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "reason": "example"
         }
       }
     },

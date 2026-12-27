@@ -864,6 +864,7 @@ export const GLOBAL_TABLE_APP_COLUMN_UPDATE_GRANTS: Record<string, string[]> = {
     "default_locale",
     "default_theme",
     "legal_name",
+    "service_ended_at",
     "status",
     "suspended_at",
     "suspension_reason",

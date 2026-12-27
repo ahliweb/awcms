@@ -448,6 +448,35 @@ Gated by tenant_admin.tenant_provisioning.create, which is scope: platform. Crea
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
 | 503    | Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is full (answered before the password is checked or hashed and nothing is written), or `DATABASE_BUSY` when the database refuses new work. Retry after the `Retry-After` seconds. | [`ApiError`](#standard-error-envelope) |
 
+### `POST /api/v1/tenants/{id}/end-service` — End a tenant's service and record the date (PLATFORM-scoped).
+
+- **operationId**: `endTenantService`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1698, ADR-0201 section 3. Gated by tenant_admin.tenant_lifecycle.retire (scope: platform). The tenant becomes inactive, so it is refused from its next request like a suspended one, and service_ended_at is set on the database clock: the retention period of the tenant's own row counts from it. Only this action sets the date (a suspension does not) and only restore removes it. Asking again keeps the first date and returns changed=false. Nothing is deleted or anonymized. Requires Idempotency-Key. The platform tenant returns 409.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Request body** (required): object
+
+**Responses**
+
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The tenant's service has ended.                                                                                | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | PLATFORM_TENANT_PROTECTED, or IDEMPOTENCY_CONFLICT.                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+
 ### `POST /api/v1/tenants/{id}/restore` — Lift a tenant suspension and resume service (PLATFORM-scoped).
 
 - **operationId**: `restoreTenant`
@@ -493,15 +522,15 @@ ADR-0073. Gated by tenant_admin.tenant_lifecycle.disable, which is scope: platfo
 
 **Responses**
 
-| Status | Description                                                                                                                                          | Schema                                 |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The tenant's resulting status.                                                                                                                       | object                                 |
-| 400    | Validation error.                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                          | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                          | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                                                                  | [`ApiError`](#standard-error-envelope) |
-| 409    | The PLATFORM tenant cannot be suspended (PLATFORM_TENANT_PROTECTED) — it would be refused every action, including the one that lifts the suspension. | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                       | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The tenant's resulting status.                                                                                                                                                                                 | object                                 |
+| 400    | Validation error.                                                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | The PLATFORM tenant cannot be suspended (PLATFORM_TENANT_PROTECTED) — it would be refused every action, including the one that lifts the suspension. Or the tenant's service has ended (TENANT_SERVICE_ENDED). | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                 | [`ApiError`](#standard-error-envelope) |
 
 ## Tenant Domains
 

@@ -37,6 +37,13 @@ The same rule also covers the other two writers of the `office_name` column, `PO
 
 `GET/PATCH /api/v1/settings` — guard `tenant_admin.tenant_settings.{read,update}`.
 
+## End of service (Issue #1698)
+
+`POST /api/v1/tenants/{id}/end-service` (platform permission
+`tenant_admin.tenant_lifecycle.retire`) sets the tenant `inactive` and records
+`service_ended_at`; `restore` removes it, and `suspend` is refused while it is
+set. API only. See the [runbook](../../../docs/awcms/tenant-end-of-service-runbook.md).
+
 ## Offices
 
 `GET/POST /api/v1/offices`, `GET/PATCH/DELETE /api/v1/offices/{id}`, `POST /api/v1/offices/{id}/restore` — guard `tenant_admin.office_management.{read,create,update,delete}`.

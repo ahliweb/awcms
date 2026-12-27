@@ -2527,6 +2527,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/tenants/[id]/end-service.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/tenants/[id]/restore.ts",
       "workClass": "interactive",
       "source": "factory"

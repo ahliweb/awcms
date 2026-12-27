@@ -18,6 +18,8 @@ import { recordAuditEvent } from "../../logging/application/audit-log";
 /** Statuses a tenant can be moved between by this surface. */
 const SUSPENDED = "suspended";
 const ACTIVE = "active";
+/** Ended service (Issue #1698): `inactive` with `service_ended_at` set. */
+const ENDED = "inactive";
 
 export type TenantLifecycleOutcome =
   | { outcome: "changed"; fromStatus: string; toStatus: string }
@@ -31,7 +33,15 @@ export type TenantLifecycleOutcome =
  * unreachable branch to write and no reviewer has to verify a claim by reading.
  */
 export type TenantSuspendOutcome =
-  TenantLifecycleOutcome | { outcome: "platform_blocked" };
+  | TenantLifecycleOutcome
+  | { outcome: "platform_blocked" }
+  | { outcome: "service_ended" };
+
+export type TenantEndOutcome =
+  | { outcome: "changed"; serviceEndedAt: Date }
+  | { outcome: "unchanged"; serviceEndedAt: Date }
+  | { outcome: "not_found" }
+  | { outcome: "platform_blocked" };
 
 export type TenantLifecycleActor = {
   tenantUserId: string;
@@ -40,59 +50,63 @@ export type TenantLifecycleActor = {
   correlationId?: string;
 };
 
+type TenantState = { status: string; serviceEndedAt: Date | null };
+
 /**
- * Reads the target's current status. `awcms_tenants` is the RLS-free root
- * table (ADR-0003), so this is readable while acting as the platform tenant —
- * which is the only way a cross-tenant lifecycle action can work at all.
+ * Reads and LOCKS the target's state, so two lifecycle actions on one tenant
+ * cannot undo each other. `awcms_tenants` is the RLS-free root table
+ * (ADR-0003), so this is readable while acting as the platform tenant — which
+ * is the only way a cross-tenant lifecycle action can work at all.
  */
-async function fetchStatus(
+async function lockState(
   tx: Bun.SQL,
   targetTenantId: string
-): Promise<string | null> {
+): Promise<TenantState | null> {
   const rows = (await tx`
-    SELECT status FROM awcms_tenants WHERE id = ${targetTenantId}
-  `) as { status: string }[];
+    SELECT status, service_ended_at AS "serviceEndedAt"
+    FROM awcms_tenants WHERE id = ${targetTenantId}
+    FOR UPDATE
+  `) as TenantState[];
 
-  return rows[0]?.status ?? null;
+  return rows[0] ?? null;
 }
 
-async function transition(
+/** Writes the new status and its trail. The caller holds the row lock. */
+async function writeTransition(
   tx: Bun.SQL,
   targetTenantId: string,
+  fromStatus: string,
   toStatus: string,
   reason: string | null,
   actor: TenantLifecycleActor,
   auditAction: string
-): Promise<TenantLifecycleOutcome> {
-  const fromStatus = await fetchStatus(tx, targetTenantId);
-
-  if (fromStatus === null) {
-    return { outcome: "not_found" };
-  }
-
-  if (fromStatus === toStatus) {
-    // Not an error: re-suspending an already-suspended tenant is the caller
-    // getting what they asked for. Reported distinctly so the endpoint can skip
-    // the audit row rather than writing a transition that did not happen —
-    // `awcms_tenant_status_transitions` has a CHECK forbidding from = to.
-    return { outcome: "unchanged", status: fromStatus };
-  }
-
-  await tx`
+): Promise<Date | null> {
+  const updated = (await tx`
     UPDATE awcms_tenants
     SET status = ${toStatus},
         suspended_at = ${toStatus === SUSPENDED ? new Date() : null},
         suspension_reason = ${toStatus === SUSPENDED ? reason : null},
+        service_ended_at = CASE WHEN ${toStatus === ENDED} THEN now() END,
         updated_at = now()
     WHERE id = ${targetTenantId}
-  `;
+    RETURNING service_ended_at AS "serviceEndedAt"
+  `) as { serviceEndedAt: Date | null }[];
 
-  await tx`
-    INSERT INTO awcms_tenant_status_transitions
-      (tenant_id, from_status, to_status, reason, actor_tenant_user_id, actor_tenant_id)
-    VALUES (${targetTenantId}, ${fromStatus}, ${toStatus}, ${reason},
-            ${actor.tenantUserId}, ${actor.tenantId})
-  `;
+  // The trail belongs to the TARGET tenant and both tables are FORCE ROW LEVEL
+  // SECURITY, so the runtime role writes it under the target's context. The
+  // caller's context is restored below; a failed write aborts the transaction,
+  // which drops the setting with it.
+  await tx`SELECT set_config('app.current_tenant_id', ${targetTenantId}, true)`;
+
+  // `awcms_tenant_status_transitions` has a CHECK forbidding from = to.
+  if (fromStatus !== toStatus) {
+    await tx`
+      INSERT INTO awcms_tenant_status_transitions
+        (tenant_id, from_status, to_status, reason, actor_tenant_user_id, actor_tenant_id)
+      VALUES (${targetTenantId}, ${fromStatus}, ${toStatus}, ${reason},
+              ${actor.tenantUserId}, ${actor.tenantId})
+    `;
+  }
 
   // Audited in the TARGET tenant's trail: a customer is entitled to see that
   // their service was stopped, by whom, and why. `actor_tenant_user_id` names
@@ -110,7 +124,38 @@ async function transition(
     correlationId: actor.correlationId
   });
 
-  return { outcome: "changed", fromStatus, toStatus };
+  await tx`SELECT set_config('app.current_tenant_id', ${actor.tenantId}, true)`;
+
+  return updated[0]?.serviceEndedAt ?? null;
+}
+
+async function transition(
+  tx: Bun.SQL,
+  targetTenantId: string,
+  state: TenantState,
+  toStatus: string,
+  reason: string | null,
+  actor: TenantLifecycleActor,
+  auditAction: string
+): Promise<TenantLifecycleOutcome> {
+  if (state.status === toStatus) {
+    // Not an error: re-suspending an already-suspended tenant is the caller
+    // getting what they asked for. Reported distinctly so the endpoint can skip
+    // the audit row rather than writing a transition that did not happen.
+    return { outcome: "unchanged", status: state.status };
+  }
+
+  await writeTransition(
+    tx,
+    targetTenantId,
+    state.status,
+    toStatus,
+    reason,
+    actor,
+    auditAction
+  );
+
+  return { outcome: "changed", fromStatus: state.status, toStatus };
 }
 
 /**
@@ -134,14 +179,58 @@ export async function suspendTenant(
     return { outcome: "platform_blocked" };
   }
 
+  const state = await lockState(tx, targetTenantId);
+
+  if (state === null) return { outcome: "not_found" };
+  // A suspension would remove the end date; only a restore may do that.
+  if (state.serviceEndedAt !== null) return { outcome: "service_ended" };
+
   return transition(
     tx,
     targetTenantId,
+    state,
     SUSPENDED,
     reason,
     actor,
     "tenant_admin.tenant.suspended"
   );
+}
+
+/**
+ * End a tenant's service (Issue #1698). Stops service like a suspension and
+ * records the date the tenant row's retention period counts from, on the
+ * database clock: the caller cannot supply or move it. Asking again keeps the
+ * first date. Only `restoreTenant` removes it.
+ */
+export async function endTenantService(
+  tx: Bun.SQL,
+  targetTenantId: string,
+  reason: string,
+  actor: TenantLifecycleActor,
+  platformTenantId: string | null
+): Promise<TenantEndOutcome> {
+  if (platformTenantId !== null && targetTenantId === platformTenantId) {
+    return { outcome: "platform_blocked" };
+  }
+
+  const state = await lockState(tx, targetTenantId);
+
+  if (state === null) return { outcome: "not_found" };
+  if (state.serviceEndedAt !== null) {
+    return { outcome: "unchanged", serviceEndedAt: state.serviceEndedAt };
+  }
+
+  const serviceEndedAt = await writeTransition(
+    tx,
+    targetTenantId,
+    state.status,
+    ENDED,
+    reason,
+    actor,
+    "tenant_admin.tenant.service_ended"
+  );
+
+  return { outcome: "changed", serviceEndedAt: serviceEndedAt! };
 }
 
 /** Lift a suspension and resume service. */
@@ -151,9 +240,14 @@ export async function restoreTenant(
   reason: string | null,
   actor: TenantLifecycleActor
 ): Promise<TenantLifecycleOutcome> {
+  const state = await lockState(tx, targetTenantId);
+
+  if (state === null) return { outcome: "not_found" };
+
   return transition(
     tx,
     targetTenantId,
+    state,
     ACTIVE,
     reason,
     actor,

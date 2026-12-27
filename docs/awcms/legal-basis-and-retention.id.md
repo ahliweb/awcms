@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:42b8591a2b42140f52bb8bc2c1458c32659a5d353afff7562da0ce54f6efbc4b -->
+<!-- i18n-source-hash: sha256:efaf831d980e4b10cddf2ec2ae6c148f31a33557d16827fbb7c9fd42d6463dd8 -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -202,7 +202,9 @@ pemusnahan.
   (Inferensi).
 - **Jawaban:** baris disimpan sampai 10 tahun setelah akhir tahun buku saat layanan
   berakhir. Lalu nama hukum dan nama tenant diganti label netral; id dan kode tetap.
-- **Status:** diputuskan pemilik. Belum dibangun (#1698).
+- **Status:** diputuskan pemilik. Akhir layanan dicatat oleh aksi platform yang
+  eksplisit ([runbook](tenant-end-of-service-runbook.id.md)); penggantian nama
+  belum dibangun (#1698).
 
 #### RET-1. Catatan gerbang, insiden, dan kegagalan pelindungan data
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:2805d4d0e92ffcde701d4d6a46b3d0fee1fa24acb549ab99b790034eda7f8c02 -->
+<!-- i18n-source-hash: sha256:6cc1bd05ff24cf46c553ddd14cfd1855a015657cf35681c828139851a2069f0f -->
 
 # Tenant Admin
 
@@ -38,6 +38,13 @@ Aturan yang sama juga berlaku untuk dua penulis lain kolom `office_name`, yaitu 
 ## Tenant settings
 
 `GET/PATCH /api/v1/settings` — guard `tenant_admin.tenant_settings.{read,update}`.
+
+## Akhir layanan (Issue #1698)
+
+`POST /api/v1/tenants/{id}/end-service` (izin platform
+`tenant_admin.tenant_lifecycle.retire`) membuat tenant `inactive` dan mencatat
+`service_ended_at`; `restore` menghapusnya, dan `suspend` ditolak selama terisi.
+Hanya API. Lihat [runbook](../../../docs/awcms/tenant-end-of-service-runbook.id.md).
 
 ## Offices
 
