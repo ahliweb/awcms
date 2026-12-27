@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](tax-calculation.md)
 
-<!-- i18n-source-hash: sha256:de6b649e16db5a2c76de430be318785c2eaff61887b00f7d08f5619292d293b5 -->
+<!-- i18n-source-hash: sha256:d9db019fccb88b8ca8598c4d03d685212f5636b73213c35f3001b06eca68f7e4 -->
 
 # Kalkulasi pajak — spesifikasi algoritma, kamus data, dan kontrak adapter
 
