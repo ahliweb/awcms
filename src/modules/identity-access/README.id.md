@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:10272f849ef236ec24383ddb266b7fb497a214943c106331a97b5ab711336e34 -->
+<!-- i18n-source-hash: sha256:51865065ad9a2701df9c5633db4052aeca2892ea3377c2fffdceb8b6baecfe57 -->
 
 # Identity & Access
 
@@ -119,7 +119,7 @@ Orang yang boleh membagikan peran tidak dapat membagikan lebih dari yang ia pega
   - Kedaluwarsa bukan pencabutan: tanggal akhir ditentukan saat penetapan dibuat. Tidak ada jalur yang mengubah tanggal, scope, atau orang pada penetapan yang sudah ada, atau menghapusnya. Menonaktifkan seseorang atau menghapus kantor membiarkannya aktif.
   - Id dibandingkan dalam bentuk ternormalisasi (`_shared/uuid-text.ts`).
 - **Saklar.** `IDENTITY_ACCESS_GRANTER_BOUND_MODE` = `off` / `report` (bawaan) / `enforce`. Pada `report` event audit `grant_bound_would_refuse` dicatat (severity `warning`) dan pemberian dilanjutkan; pada `enforce` event audit `grant_bound_refused` dicatat dan permintaan ditolak. Nilai tak dikenal yang tidak kosong jatuh tertutup ke `enforce` (dicatat sekali). Penolakan pemberian ke diri sendiri tidak berada di balik saklar. Pemeriksaan memakai beberapa query di jalur administratif, bukan di otorisasi permintaan.
-- **Gerbang statis.** `bun run access:granter-bounds:check` gagal bila berkas sumber yang menulis tabel pemberian atau memanggil fungsi pemberian tidak memanggil helper dan bukan pengecualian bernama berikut alasannya. Gerbang berbutir berkas; `tests/granter-bounds-writers-gate.test.ts` mengunci tiap fungsi yang dibatasi berdasarkan nama.
+- **Gerbang statis.** `bun run access:granter-bounds:check` gagal bila berkas sumber yang menulis tabel pemberian atau memanggil fungsi pemberian tidak memanggil helper dan bukan pengecualian bernama berikut alasannya. Gerbang itu alarm, bukan bukti: ia hanya membaca teks berkas TypeScript di bawah `src`, dan berbutir berkas; `tests/granter-bounds-writers-gate.test.ts` mengunci tiap fungsi yang dibatasi berdasarkan nama.
 - **Laporan dampak (runbook enforce).** `bun run identity-access:granter-bounds:report -- --tenant <uuid> [--days 30] [--max 200] [--json]` hanya-baca dan hanya mencetak jumlah dan id yang disamarkan:
   - pemberi yang punya baris `grant_bound_would_refuse` dalam jendela, dan baris paling awal (untuk memastikan mode `report` mencakup jendela itu);
   - setiap undangan yang masih tertunda (yang kedaluwarsa dihitung terpisah, karena kirim ulang menghidupkannya kembali) dan setiap grant terdelegasi yang belum ditebus yang perannya melebihi pegangan pembuatnya SAAT INI; `--max` (1 sampai 5000) membatasi artefak tertunda yang diperiksa per jenis, yang belum kedaluwarsa lebih dulu;

@@ -25,9 +25,9 @@
  * ## What counts as a writer
  *
  * A file is a writer when its comment-stripped source contains a call to a
- * grant function, or an `INSERT INTO` / `UPDATE` of a grant table (matched
- * case-insensitively, whitespace-tolerant, optional `public.` schema and quotes,
- * the same shape as `scripts/table-write-ownership-check.ts`). `UPDATE` is
+ * grant function, or an `INSERT INTO` / `MERGE INTO` / `UPDATE` of a grant table
+ * (matched case-insensitively, whitespace-tolerant, optional `ONLY`, `public.`
+ * schema and quotes, close to `scripts/table-write-ownership-check.ts`). `UPDATE` is
  * included because re-activating a grant widens access; `DELETE FROM` is not,
  * because this gate is about what a granter hands out.
  *
@@ -38,7 +38,12 @@
  * amendment 5). A file that `UPDATE`s the table must call
  * `assertLastConfinementKept`. And NO file, a named exception included, may
  * change the dates, the scope or the person of an existing assignment, or delete
- * one: no such path exists, and a new one would need the rule first.
+ * one: no such path exists, and a new one would need the rule first. A `MERGE`
+ * into the table is refused whatever it does.
+ *
+ * This is a tripwire, not a proof. It reads the text of the `.ts` files under
+ * `src` only: not `.astro` files, not `scripts`, not `sql`, and not a statement
+ * that is put together from parts.
  *
  * ## Why a marker scan
  *
@@ -61,35 +66,51 @@ const GRANT_TABLES: readonly string[] = [
   "awcms_business_scope_assignments"
 ];
 
+/** `INSERT INTO`, `MERGE INTO` or `UPDATE`, up to the table name. */
+const WRITE_VERB = `\\b(?:${["INSERT", "INTO"].join("\\s+")}|${["MERGE", "INTO"].join("\\s+")}|UPDATE)\\s+(?:ONLY\\s+)?`;
+
 /**
- * Case-insensitive, whitespace-tolerant `INSERT INTO` / `UPDATE` of a grant
- * table, with an optional `public.` schema and optional double quotes. The words
- * are built from parts so this file does not itself read as a writer to
- * `modules:table-writes:check`, which scans source text for the statement.
+ * Case-insensitive, whitespace-tolerant `INSERT INTO` / `MERGE INTO` / `UPDATE`
+ * of a grant table, with an optional `public.` schema and optional double
+ * quotes. The words are built from parts so this file does not itself read as a
+ * writer to `modules:table-writes:check`, which scans source text for the
+ * statement.
  */
 export const GRANT_TABLE_WRITE = new RegExp(
-  `\\b(?:${["INSERT", "INTO"].join("\\s+")}|UPDATE)\\s+(?:"?public"?\\.)?"?(?:${GRANT_TABLES.join("|")})"?\\b`,
-  "i"
-);
-
-/** The same statement for the one table whose rows also give a scope. */
-const SCOPE_ASSIGNMENT_WRITE = new RegExp(
-  `\\b(?:${["INSERT", "INTO"].join("\\s+")}|UPDATE)\\s+(?:"?public"?\\.)?"?awcms_business_scope_assignments"?\\b`,
+  `${WRITE_VERB}(?:"?public"?\\.)?"?(?:${GRANT_TABLES.join("|")})"?\\b`,
   "i"
 );
 
 const SCOPE_TABLE = `(?:"?public"?\\.)?"?awcms_business_scope_assignments"?\\b`;
 
+/** The same statement for the one table whose rows also give a scope. */
+const SCOPE_ASSIGNMENT_WRITE = new RegExp(`${WRITE_VERB}${SCOPE_TABLE}`, "i");
+
 /** An existing scope assignment is changed: today, only its status. */
-const SCOPE_ASSIGNMENT_UPDATE = new RegExp(`\\bUPDATE\\s+${SCOPE_TABLE}`, "i");
+const SCOPE_ASSIGNMENT_UPDATE = new RegExp(
+  `\\bUPDATE\\s+(?:ONLY\\s+)?${SCOPE_TABLE}`,
+  "i"
+);
+
+/** Up to the `WHERE` of the same statement. */
+const BEFORE_WHERE = `(?:(?!\\bWHERE\\b)[^\`])*?`;
+
+/** `column =`, or the column in a list: `(column, other) =`. */
+const FIXED_COLUMN_SET =
+  `(?:\\b(?:effective_from|effective_to|tenant_user_id|scope_type|scope_id)"?\\s*=` +
+  `|\\([^()\`]*\\b(?:effective_from|effective_to|tenant_user_id|scope_type|scope_id)\\b[^()\`]*\\)\\s*=)`;
 
 /**
- * It is shortened, moved to another scope or person, or deleted. The column must
- * stand before the `WHERE` of the same statement.
+ * It is shortened, moved to another scope or person, or deleted, or it is the
+ * target of a `MERGE`, which can do any of these.
  */
 const SCOPE_ASSIGNMENT_REWRITE = new RegExp(
-  `\\bUPDATE\\s+${SCOPE_TABLE}(?:(?!\\bWHERE\\b)[^\`])*?\\b(?:effective_from|effective_to|tenant_user_id|scope_type|scope_id)"?\\s*=` +
-    `|\\b${["DELETE", "FROM"].join("\\s+")}\\s+${SCOPE_TABLE}`,
+  [
+    `\\bUPDATE\\s+(?:ONLY\\s+)?${SCOPE_TABLE}${BEFORE_WHERE}${FIXED_COLUMN_SET}`,
+    `\\b${["INSERT", "INTO"].join("\\s+")}\\s+${SCOPE_TABLE}[^\`]*?\\bDO\\s+UPDATE\\b${BEFORE_WHERE}${FIXED_COLUMN_SET}`,
+    `\\b${["MERGE", "INTO"].join("\\s+")}\\s+(?:ONLY\\s+)?${SCOPE_TABLE}`,
+    `\\b${["DELETE", "FROM"].join("\\s+")}\\s+(?:ONLY\\s+)?${SCOPE_TABLE}`
+  ].join("|"),
   "i"
 );
 

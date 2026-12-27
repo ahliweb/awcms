@@ -22,8 +22,8 @@
  *      verdict. Assignments that break the SCOPE rule are not listed.
  *   4. Informational (ADR-0191 amendment 5): how many people have a live
  *      confinement, how many have exactly one, and how many people could end
- *      such a last one under `enforce` (active, holding the revoke key
- *      tenant-wide, and not confined or a tenant-wide `owner`).
+ *      such a last one under `enforce` (able to sign in, holding the revoke
+ *      key tenant-wide, and not confined or a tenant-wide `owner`).
  *   5. A verdict: whether it is safe to switch to `enforce`.
  *
  * In `report` one business-scope request can break two rules and then has one
@@ -522,7 +522,9 @@ async function countLiveConfinements(
          FROM (${tenantWidePermissionHolders(tx, tenantId, REVOKE_SCOPE_KEY)}) holders
          JOIN awcms_tenant_users tu
            ON tu.tenant_id = ${tenantId} AND tu.id = holders.tenant_user_id
-         WHERE tu.status = 'active'
+         JOIN awcms_identities i
+           ON i.tenant_id = tu.tenant_id AND i.id = tu.identity_id
+         WHERE tu.status = 'active' AND i.status = 'active'
            AND (
              NOT EXISTS (SELECT 1 FROM live WHERE live.tenant_user_id = tu.id)
              OR EXISTS (
