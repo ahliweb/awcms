@@ -14,7 +14,8 @@ import {
 import {
   evaluateBreakGlassRequirement,
   isAutoLinkAllowedForProvider,
-  validateCreateAuthProviderInput
+  validateCreateAuthProviderInput,
+  validateUpdateAuthProviderInput
 } from "../src/modules/identity-access/domain/tenant-sso-policy";
 import {
   buildOAuthStateParam,
@@ -292,5 +293,92 @@ describe("validateCreateAuthProviderInput", () => {
       clientSecretEnvVar: "X"
     });
     expect(badKey.valid).toBe(false);
+  });
+});
+
+describe("a wrong value in a provider is refused, not ignored (Issue #2396)", () => {
+  const ENV_VAR = "AUTH_SSO_CLIENT_SECRET_OKTA";
+  const PROVIDER = {
+    providerKey: "okta",
+    displayName: "Okta",
+    issuerUrl: "https://okta.example",
+    clientId: "abc",
+    clientSecretEnvVar: ENV_VAR
+  };
+  const fieldsOf = (
+    result: ReturnType<
+      | typeof validateCreateAuthProviderInput
+      | typeof validateUpdateAuthProviderInput
+    >
+  ) => (result.valid ? [] : result.errors.map(({ field }) => field));
+
+  const WRONG: [string, unknown][] = [
+    ["displayName", 7],
+    ["issuerUrl", 7],
+    ["clientId", 7],
+    ["clientSecret", 7],
+    ["clientSecret", ["x"]],
+    ["clientSecretEnvVar", 7],
+    ["clientSecretEnvVar", { name: ENV_VAR }],
+    ["scopes", ["openid"]],
+    ["allowedEmailDomains", "example.com"],
+    ["enabled", "true"]
+  ];
+
+  test.each([["providerKey", 7] as [string, unknown], ...WRONG])(
+    "when it is created: %s %j",
+    (field, value) => {
+      expect(
+        fieldsOf(
+          validateCreateAuthProviderInput({ ...PROVIDER, [field]: value })
+        )
+      ).toEqual([field]);
+    }
+  );
+
+  test.each(WRONG)("when it is changed: %s %j", (field, value) => {
+    expect(
+      fieldsOf(validateUpdateAuthProviderInput({ [field]: value }))
+    ).toEqual([field]);
+  });
+
+  test("a wrong secret is named beside a right one", () => {
+    expect(
+      fieldsOf(
+        validateUpdateAuthProviderInput({
+          clientSecret: 7,
+          clientSecretEnvVar: ENV_VAR
+        })
+      )
+    ).toEqual(["clientSecret"]);
+  });
+
+  test.each([
+    {},
+    { scopes: null, enabled: null, clientSecret: null },
+    { scopes: "" }
+  ])("a new provider with %j gets the defaults", (fields) => {
+    expect(
+      validateCreateAuthProviderInput({ ...PROVIDER, ...fields })
+    ).toMatchObject({
+      valid: true,
+      value: {
+        scopes: "openid email profile",
+        enabled: false,
+        clientSecret: null,
+        clientSecretEnvVar: ENV_VAR
+      }
+    });
+  });
+
+  test.each([
+    {},
+    { clientSecret: null, clientSecretEnvVar: null },
+    { clientSecret: "" }
+  ])("a change with %j leaves the secret alone", (fields) => {
+    expect(validateUpdateAuthProviderInput(fields)).toEqual({
+      valid: true,
+      value: {}
+    });
   });
 });

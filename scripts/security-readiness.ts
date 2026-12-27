@@ -1040,6 +1040,10 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // as awcms_worker under a restrictive floor, deletes it); a window is
   // upserted but never deleted by the runtime.
   awcms_whatsapp_webhook_receipts: ["SELECT", "INSERT"],
+  // `sql/1070` (Issue #2359). NOT retired -- files a module asked for. The
+  // runtime asks and erases; only the purge, as awcms_worker under a restrictive
+  // floor, deletes.
+  awcms_whatsapp_media_requests: ["SELECT", "INSERT", "UPDATE"],
   // `sql/1006` (Issue #2332). NOT retired -- the accounts an app-level webhook
   // subscription covers. A row is added or removed, never changed.
   awcms_channel_webhook_subscription_accounts: ["SELECT", "INSERT", "DELETE"],
@@ -2176,6 +2180,10 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   awcms_whatsapp_meta_sender_signals: ["SELECT"],
   awcms_whatsapp_service_windows: ["DELETE", "SELECT"],
   awcms_whatsapp_webhook_receipts: ["DELETE", "SELECT"],
+  // Issue #2359 (sql/1070) - a job of the consuming module asks for a file, the
+  // fetch job moves the request on (UPDATE is column-only: see
+  // WORKER_COLUMN_GRANTS), and `whatsapp:queue:purge` deletes it after eight days.
+  awcms_whatsapp_media_requests: ["DELETE", "INSERT", "SELECT"],
   // ADR-0157 / `sql/330` (Issue #1145). The article path enqueues from
   // `blog:publish:scheduled` (reads the two tenant switches and the rules, inserts
   // a publication and its jobs); `social-publishing:dispatch` claims and finalises
@@ -2778,6 +2786,11 @@ export const WORKER_COLUMN_GRANTS: Record<
       "failure_code",
       "last_error"
     ]
+  },
+  // sql/1070 (Issue #2359): how far a request is. Which file, for which module
+  // and from whom is not writable by the worker.
+  awcms_whatsapp_media_requests: {
+    UPDATE: ["status", "reason", "attempts", "next_attempt_at", "updated_at"]
   },
   // sql/316 (Issue #1189, ADR-0147): the commission intake switch. The port and
   // the intake insert trigger read exactly these two columns; the intake system
@@ -3857,6 +3870,15 @@ export const WHATSAPP_META_AUDIT_TRIGGERS: readonly PinnedTrigger[] = [
     fn: "awcms_whatsapp_messages_attachment_clear",
     events: "insert_update",
     body: "BEGIN IF NEW.status IN ('sent', 'failed', 'cancelled', 'expired') THEN NEW.attachment_reference := NULL; NEW.attachment_sha256 := NULL; NEW.attachment_name := NULL; END IF; RETURN NEW; END;"
+  },
+  // sql/1070 (Issue #2359): an ended request stays ended and names no file, and
+  // the purge floor rests on the clock of the database.
+  {
+    table: "awcms_whatsapp_media_requests",
+    trigger: "awcms_whatsapp_media_requests_guard",
+    fn: "awcms_whatsapp_media_requests_guard",
+    events: "insert_update",
+    body: "BEGIN IF TG_OP = 'INSERT' THEN NEW.created_at := now(); ELSIF OLD.status IN ('delivered', 'failed', 'cancelled') AND NEW.status <> OLD.status THEN RAISE EXCEPTION 'an ended WhatsApp media request stays ended' USING ERRCODE = '23514'; END IF; IF NEW.status IN ('delivered', 'failed', 'cancelled') THEN NEW.media_id := NULL; NEW.expected_sha256 := NULL; NEW.next_attempt_at := NULL; END IF; RETURN NEW; END;"
   },
   // sql/1006 (Issue #2332): which accounts an app-level webhook may cover.
   {
@@ -4985,6 +5007,10 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
   {
     table: "awcms_whatsapp_webhook_receipts",
     triggers: ["awcms_whatsapp_webhook_receipts_clock"]
+  },
+  {
+    table: "awcms_whatsapp_media_requests",
+    triggers: ["awcms_whatsapp_media_requests_guard"]
   },
   {
     table: "awcms_whatsapp_service_windows",
@@ -9034,7 +9060,7 @@ export async function probeMediaRegistryRetentionFloors(
  * Issue #1143 review L-2, the BEHAVIOURAL half of the purge-only DELETE pin:
  * in a transaction that is always rolled back, one fresh and one aged row of
  * each table are seeded, the session becomes `awcms_worker`, and it deletes
- * everything it can. Exactly the two aged rows may go; a fresh row deleted (a
+ * everything it can. Exactly the aged rows may go; a fresh row deleted (a
  * re-opened replay gap or an erased open window) or an aged row kept (a purge
  * that silently stopped working) is a finding. Skipped (`ran: false`) when the
  * connecting role cannot `SET ROLE awcms_worker`.
@@ -9101,6 +9127,20 @@ export async function probeWorkerPurgeDeleteFloors(
         SET received_at = now() - interval '9 days'
         WHERE payload_sha256 = ${"b".repeat(64)}
       `;
+      // sql/1070 (Issue #2359): the same clock, the same floor.
+      await tx`
+        INSERT INTO awcms_whatsapp_media_requests
+          (tenant_id, receiver_key, reference, account_id, media_id,
+           expected_sha256, max_bytes, sender_hash, expires_at)
+        SELECT ${tenant}, 'probe.store', reference, ${account[0]!.id}, '1',
+               ${"a".repeat(64)}, 1, 'k1:probe', now()
+        FROM unnest(ARRAY['fresh', 'aged']) AS reference
+      `;
+      await tx`
+        UPDATE awcms_whatsapp_media_requests
+        SET created_at = now() - interval '9 days'
+        WHERE reference = 'aged'
+      `;
 
       // sql/394 (#1298 audit LOW-1): a fresh sent row, a fresh failed row, a
       // queued row (never deletable, however old) and an aged terminal row.
@@ -9137,8 +9177,12 @@ export async function probeWorkerPurgeDeleteFloors(
       const receipts = (await tx`
         DELETE FROM awcms_whatsapp_webhook_receipts RETURNING payload_sha256
       `) as { payload_sha256: string }[];
+      const media = (await tx`
+        DELETE FROM awcms_whatsapp_media_requests RETURNING reference
+      `) as { reference: string }[];
 
       deleted = [
+        ...media.map((row) => `media:${row.reference}`),
         ...messages.map((row) => `message:${row.idempotency_key}`),
         ...windows.map((row) => `window:${row.recipient_hash}`),
         ...receipts.map((row) => `receipt:${row.payload_sha256.slice(0, 1)}`)
@@ -9155,12 +9199,17 @@ export async function probeWorkerPurgeDeleteFloors(
     }
   }
 
-  const expected = ["message:probe-aged-failed", "receipt:b", "window:k1:aged"];
+  const expected = [
+    "media:aged",
+    "message:probe-aged-failed",
+    "receipt:b",
+    "window:k1:aged"
+  ];
 
   if (JSON.stringify(deleted) !== JSON.stringify(expected)) {
     return {
       ran: true,
-      finding: `awcms_worker deleted [${deleted.join(", ")}] where exactly the aged window, the aged webhook receipt and the aged terminal message were expected (the purge-only DELETE floors of sql/365 and sql/394 are missing or wrong)`
+      finding: `awcms_worker deleted [${deleted.join(", ")}] where exactly the aged window, the aged webhook receipt, the aged media request and the aged terminal message were expected (the purge-only DELETE floors of sql/365, sql/394 and sql/1070 are missing or wrong)`
     };
   }
 
@@ -11410,10 +11459,11 @@ export async function checkWorkerSetupRoleGrants(
         );
       }
 
-      // Issue #2333: this role reads access tokens and needs none of these.
-      if (role === "awcms_channel_reply" && role0.elevated) {
+      // Issues #2333, #2395: these roles are privileges on a few tables and
+      // columns. The worker and setup roles are the operator's to provision.
+      if (role !== WORKER_ROLE && role !== SETUP_ROLE && role0.elevated) {
         findings.push(
-          `${role} may create roles, create databases or replicate — sql/1005 gives it none of these`
+          `${role} may create roles, create databases or replicate — its migration gives it none of these`
         );
       }
 
@@ -11667,6 +11717,7 @@ export async function checkWorkerSetupRoleGrants(
         WHERE p.polname IN (
           'awcms_whatsapp_service_windows_worker_purge_only',
           'awcms_whatsapp_webhook_receipts_worker_purge_only',
+          'awcms_whatsapp_media_requests_worker_purge_only',
           'awcms_whatsapp_messages_worker_purge_only'
         )
       `) as WorkerPurgePolicyRow[];
@@ -12894,7 +12945,7 @@ export const NON_CREDENTIAL_LOOKALIKES: Readonly<Record<string, string>> = {
   "awcms_comments_abuse_events.ip_hash":
     "keyed hash of a client IP for abuse counting; not a login secret",
   "awcms_comments_comments.author_email_hash":
-    "UNKEYED SHA-256 of a commenter address (no key, no tenant) on rows written before ADR-0179 slice 3 (Issue #1663); nothing reads it and nothing writes it any more (every new row is NULL), the retention sweep and the subject erasure still null a legacy value, and the column is dropped at the v11.0.0 contract step; not a login secret",
+    "UNKEYED SHA-256 of a commenter address (no key, no tenant) on rows written before ADR-0179 slice 3 (Issue #1663); nothing reads it and nothing writes it any more (every new row is NULL), the retention sweep and the subject erasure still null a legacy value, and the column is still to be dropped by a later contract step (Issue #1663); not a login secret",
   "awcms_comments_comments.author_ip_hash":
     "keyed hash of a client IP; not a login secret",
   "awcms_comments_comments.user_agent_hash":
@@ -12902,7 +12953,7 @@ export const NON_CREDENTIAL_LOOKALIKES: Readonly<Record<string, string>> = {
   "awcms_comments_reply_subscriptions.subscriber_email_hash":
     "KEYED hash (HMAC-SHA256 under COMMENTS_EMAIL_HASH_KEYS, stored as keyId:hex, purpose comments.subscriber_email, tenant-bound) of a subscriber address for de-duplication, written by Issue #1663 (ADR-0179 slice 3); a row from before that change still holds the unkeyed sha256: form until it is touched or the retention job deletes it (an unconfirmed subscription leaves after seven days); the readable form is subscriber_email_encrypted (a credential column)",
   "awcms_comments_reports.reporter_email_hash":
-    "slot for a reporter address that no writer fills (always NULL; ADR-0179 slice 3, Issue #1663 removed the last parameter that could carry one); the column is dropped at the v11.0.0 contract step; not a login secret",
+    "slot for a reporter address that no writer fills (always NULL; ADR-0179 slice 3, Issue #1663 removed the last parameter that could carry one); the column is still to be dropped by a later contract step (Issue #1663); not a login secret",
   "awcms_comments_reports.reporter_ip_hash":
     "keyed hash of a client IP; not a login secret",
   "awcms_email_messages.to_address_hash":
@@ -12956,7 +13007,9 @@ export const NON_CREDENTIAL_LOOKALIKES: Readonly<Record<string, string>> = {
   "awcms_whatsapp_suppressions.recipient_hash":
     "keyed hash of a suppressed number; not a login secret",
   "awcms_whatsapp_service_windows.recipient_hash":
-    "keyed hash of the number or Meta user id that wrote to a Meta sender, for the 24-hour window (Issues #1143, #2323); not a login secret"
+    "keyed hash of the number or Meta user id that wrote to a Meta sender, for the 24-hour window (Issues #1143, #2323); not a login secret",
+  "awcms_whatsapp_media_requests.sender_hash":
+    "keyed hash of the number or Meta user id a requested file came from, for erasure (Issue #2359); not a login secret"
 };
 
 export type WorkerPurgePolicyRow = {
@@ -12979,6 +13032,9 @@ export const WORKER_PURGE_POLICIES: Readonly<Record<string, string>> = {
     "(last_inbound_at < (now() - '2 days'::interval))",
   awcms_whatsapp_webhook_receipts_worker_purge_only:
     "(received_at < (now() - '8 days'::interval))",
+  // sql/1070 (Issue #2359): older than Meta keeps the file.
+  awcms_whatsapp_media_requests_worker_purge_only:
+    "(created_at < (now() - '8 days'::interval))",
   // sql/394 (#1298 audit LOW-1): terminal and older than seven days only.
   awcms_whatsapp_messages_worker_purge_only:
     "((status = ANY (ARRAY['sent'::text, 'failed'::text, 'cancelled'::text, 'expired'::text])) AND (updated_at < (now() - '7 days'::interval)))"

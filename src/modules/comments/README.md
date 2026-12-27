@@ -61,7 +61,7 @@ engine be driven from a fixture registry in tests.
 5. **Minimized PII.** Only the MASKED form of an author email is stored, never
    the address and, since ADR-0179 slice 3 (Issue #1663), no hash of it either:
    nothing ever read `author_email_hash`, so new rows leave it `NULL` (the
-   column is dropped at the v11.0.0 contract step; the retention sweep and the
+   column is still to be dropped by a later contract step (Issue #1663); the retention sweep and the
    subject erasure still null a legacy value). The duplicate fingerprint no
    longer embeds the typed address: it keys on the account, or the hashed IP of
    an anonymous commenter. IP and user-agent are tenant-salted hashes.
@@ -165,8 +165,7 @@ NULL` and part of the unique dedup index, so each anonymised row gets its own
   left the legacy ledger (`TABLES_PREDATING_THE_RULE`) in the same change.
 
 `reporter_email_hash` is always `NULL` (no writer passes a value any more: the
-parameter was removed by ADR-0179 slice 3) and the column is dropped at the
-v11.0.0 contract step.
+parameter was removed by ADR-0179 slice 3) and the column is still to be dropped by a later contract step (Issue #1663).
 
 ## Retention of abuse reports (decided, not yet enforced)
 
@@ -179,7 +178,7 @@ table has no resolution timestamp to count from. The table therefore stays on
 the legacy ledger (`TABLES_PREDATING_THE_RULE`) with no `dataLifecycle`
 descriptor until Issue #1933 builds the path. `reporter_email_hash` is always
 `NULL` (no writer passes a value any more: the parameter was removed by ADR-0179
-slice 3) and the column is dropped at the v11.0.0 contract step.
+slice 3) and the column is still to be dropped by a later contract step (Issue #1663).
 
 ## Configuration
 

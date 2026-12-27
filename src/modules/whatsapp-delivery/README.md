@@ -71,7 +71,7 @@ Without `WHATSAPP_ENABLED=true`, `enqueue` answers `refused: DISABLED` and write
 
 ## Retention: `delegated`
 
-The purge first expires stale non-terminal rows (clearing an OTP), then deletes only terminal ones. Its DELETEs name the terminal statuses (`sent`, `failed`, `cancelled`, `expired`) and uses `updated_at` as the cursor, so a message waiting out a provider outage — or a reminder scheduled days ahead — is never deleted. Attempts go before messages (FK order). Consents and suppressions are never purged: they are privacy decisions, and deleting a suppression would resume sending to someone who asked to stop.
+The purge first expires stale non-terminal rows (clearing an OTP), then deletes only terminal ones. Its DELETEs name the terminal statuses (`sent`, `failed`, `cancelled`, `expired`) and uses `updated_at` as the cursor, so a message waiting out a provider outage — or a reminder scheduled days ahead — is never deleted. Attempts go before messages (FK order). Consents and suppressions are never purged: they are privacy decisions, and deleting a suppression would resume sending to someone who asked to stop. It also deletes requests for files people sent ([below](#a-file-somebody-sent-issue-2359)) after eight days, whatever their status.
 
 ## Admin surface
 
@@ -80,7 +80,7 @@ The purge first expires stale non-terminal rows (clearing an OTP), then deletes 
 ## Security notes and known limits (audit of PR #975)
 
 - **The recipient hash is keyed.** `HMAC-SHA256(key, tenantId 0x00 "whatsapp:recipient" 0x00 e164)` under the secret ring `WHATSAPP_RECIPIENT_HASH_KEYS` (`keyId:base64` pairs, the first writes, all are read, the key id is stored in the value as `k1:<hex>`; shape of ADR-0137 section 2). A hash salted only with the tenant id is invertible in about a millisecond (the number space is small and the mask leaks the last four digits), and consent and suppression rows hold no plaintext, so this could never have been migrated later. With no usable ring enqueue, consent and suppression **refuse** and the dispatcher claims nothing (fail closed); `config:validate` requires the ring when `WHATSAPP_ENABLED=true`. **A key id can never be retired while any consent or suppression row, or a restorable backup, still carries it**: those rows cannot be re-hashed. Rotation is "prepend a new key"; there is deliberately no re-hash job.
-- **One owner per row.** The claim lease is sized to the whole batch (`limit` times the provider timeout), the lease is renewed and verified immediately before each row, and finalisation matches the exact lease value this pass wrote, so a lease that expires mid-batch is skipped rather than sent twice. A re-claim of an expired `sending` row counts as an attempt, a row past the retry cap is failed, and a throw while processing a row fails that row only. Residual: at-least-once to the provider remains the default (a crash after the provider accepted and before finalise can resend); a template can choose `at_most_once` (Issue #2324, below).
+- **One owner per row.** The claim lease is sized to the whole batch (`limit` times the provider timeout), the lease is renewed and verified immediately before each row (a pass renews only the lease it claimed), and finalisation matches the exact lease value this pass wrote, so a lease that expires mid-batch is skipped rather than sent twice. A re-claim of an expired `sending` row counts as an attempt, a row past the retry cap is failed, and a throw while processing a row fails that row only. Residual: at-least-once to the provider remains the default (a crash after the provider accepted and before finalise can resend); a template can choose `at_most_once` (Issue #2324, below).
 - **Opting out is protected.** Re-granting consent over a withdrawn row is refused unless the request says `reinstateWithdrawn`, carries an `evidenceRef`, is not `source: "import"`, and the caller holds the high-risk `consents.restore` instead of `consents.create`. The withdrawal stays in `withdrawal_history`, and the reinstatement is audited at warning severity and emitted as an event.
 - **Expiry never depends on the dispatcher.** `whatsapp:queue:purge` marks any non-terminal row past `expires_at` as `expired` and clears an OTP, for every tenant, regardless of the flag, the breaker and the tenant's state. One exception: an `at_most_once` row whose send had begun ends `failed` with `outcome_unknown`, because it may have arrived (Issue #2324).
 - **Provider text is redacted before it is stored.** A secret-bearing row keeps no provider detail (`Provider reported <code>.`); any other row has the exact values of its own body and variables removed. The Fonnte adapter has no structured "invalid recipient" signal, so it never creates a hard-failure suppression from free text; Meta's codes 131026 and 131021 keep that verdict. 131009 (a parameter is invalid) does not: it is a mistake in our request, and a ban for it would lock the person out of their codes (Issue #2254).
@@ -99,9 +99,10 @@ The purge first expires stale non-terminal rows (clearing an OTP), then deletes 
 
 - **Emptied:** number, hash, masked form, body, variables, provider text and provider message id. Status, times, template and sender stay.
 - **Stopped:** a waiting message becomes `cancelled` with `recipient_erased`. One that is being sent becomes `failed` with `outcome_unknown`.
+- **Files the person sent:** a waiting request is cancelled (`sender_erased`), the others are unlinked. A file already handed over is the module's to erase.
 - **Kept:** the keyed hash of a suppression or a withdrawn consent, so the number stays refused. The admin list shows such a row as `[erased]`. Deleting it lifts the ban, and nobody can see any more whose it was.
 - **Unlinked:** a granted consent. Marketing needs a new one.
-- **Refused:** under a legal hold on the messages, attempts or reply windows (`held`, or `409 ERASURE_BLOCKED`), and by the port without a usable `WHATSAPP_RECIPIENT_HASH_KEYS` (`misconfigured`). In both cases nothing is written.
+- **Refused:** under a legal hold on the messages, attempts, reply windows or media requests (`held`, or `409 ERASURE_BLOCKED`), and by the port without a usable `WHATSAPP_RECIPIENT_HASH_KEYS` (`misconfigured`). In both cases nothing is written.
 - **Do not remove a key from the ring** while a ban made under it must hold: after an erasure its hash cannot be computed again.
 
 The port runs as `awcms_app` only, makes no access check, and writes one audit row with counts. Call it before you forget the number, in the same transaction, and stop queueing for that person first. What it cannot reach (provider copies, backups, logs with the masked number) is listed in [ADR-0133](../../../docs/adr/0133-generic-delivery-capability-whatsapp-promotion.md).
@@ -143,13 +144,13 @@ One PDF (up to 16 MB), JPEG or PNG (up to 5 MB) with an optional text of up to 1
 
 **What the dispatcher does**, after the texts of all tenants, one file at a time (no new one is started after 30 seconds of a run): check sender, consent and window; ask the source (20 seconds); compare size, type by content and SHA-256; upload to Meta (60 seconds); check sender, consent and window **again**; send one message. Reading and uploading are repeated after a failure, because neither is a message. The message itself is never sent twice.
 
-| Failure code              | Meaning                                                                             |
-| ------------------------- | ----------------------------------------------------------------------------------- |
-| `attachment_unavailable`  | the source answered `null`, is not declared any more, or its module is switched off |
-| `attachment_mismatch`     | the file is not the one that was queued                                             |
-| `attachment_rejected`     | Meta refused the file                                                               |
-| `attachment_unsupported`  | the sender's provider, or by now the template, takes no files                       |
-| `attachment_source_error` | the source threw or took too long; tried again, and not asked again in the same run |
+| Failure code              | Meaning                                                                                                                                                  |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `attachment_unavailable`  | the source answered `null`, is not declared any more, or its module is switched off                                                                      |
+| `attachment_mismatch`     | the file is not the one that was queued                                                                                                                  |
+| `attachment_rejected`     | Meta refused the file                                                                                                                                    |
+| `attachment_unsupported`  | the sender's provider, or by now the template, takes no files                                                                                            |
+| `attachment_source_error` | the source threw or took too long; tried again. In the same run, one that threw is not asked again for that tenant, one that took too long for no tenant |
 
 - **What is kept:** reference, hash and file name go in every end of a message, for every role (a trigger, `sql/1004`). Source, type and size stay. Meta gets the name with the message only, not with the upload.
 - **At Meta:** a file whose message was not sent is deleted there, as far as Meta answers. Otherwise Meta deletes it after 30 days.
@@ -436,6 +437,50 @@ What a handler gets, must do and must not do is written at the type, `src/module
 - A tenant that switched the module off gives it nothing, and those messages are not sent again later. `handlersSkipped` in `whatsapp.meta_webhook.accepted` counts it.
 
 `bun run extension-points:check` checks the declaration.
+
+### A file somebody sent (Issue #2359)
+
+A handler gets the id of a file, not the file. A module that wants the file declares a receiver and asks for it, one by one (ADR-0133 and ADR-0150, addenda of 27 December 2026):
+
+```ts
+// module.ts of the module that wants the file
+dependencies: ["whatsapp_delivery"],
+whatsappMediaReceivers: [
+  {
+    key: "helpdesk.files",
+    description: "Stores files customers send to the helpdesk.",
+    receive: storeCustomerFile // (input) => Promise<void>
+  }
+]
+
+// in its own job, or when a member of staff opens the message
+await whatsapp.requestInboundMedia(tx, {
+  tenantId, receiver: "helpdesk.files", reference: attachment.id,
+  accountId, mediaId, sha256, // of the inbound message
+  sender, sentAt // `sender` and `at` of the inbound message
+});
+```
+
+What a receiver must and must not do is written at the type, [`whatsapp-media-contract.ts`](../_shared/whatsapp-media-contract.ts). In short: store the bytes, open nothing, accept the same `requestId` twice, scan for malware yourself, erase the file when the person is erased.
+
+| Answer                  | Meaning                                                                          |
+| ----------------------- | -------------------------------------------------------------------------------- |
+| `requested`             | the file comes later                                                             |
+| `duplicate`             | asked for before under this reference; `getInboundMediaStatus` says how it went  |
+| `DISABLED`              | `WHATSAPP_ENABLED` or `WHATSAPP_MEDIA_FETCH_ENABLED` is not on                   |
+| `INPUT_INVALID`         | a value in another form, or a key that is not known                              |
+| `RECEIVER_UNKNOWN`      | no module declares it                                                            |
+| `ACCOUNT_NOT_SUPPORTED` | not a live Meta number of this tenant                                            |
+| `EXPIRED`               | older than seven days; Meta has deleted it                                       |
+| `RATE_LIMITED`          | 1,000 files of the tenant wait already                                           |
+| `MISCONFIGURED`         | `WHATSAPP_RECIPIENT_HASH_KEYS` is missing: an erasure would not find the request |
+
+- **Do not ask from an inbound handler**: it may write only its own tables, and this would fetch everything strangers send.
+- **Pass `sender` and `accountId` exactly as received.** Nothing ties the file to them: with another sender an erasure misses the request, or cancels somebody else's.
+- **Check that the member of staff may see the message before you ask.** This module does not know who opened it.
+- **What is kept** is in `sql/1070`: ids, the announced hash, your reference and a keyed hash of the sender. Never the file, its name or its address.
+- **Run `bun run db:migrate` (`sql/1070`) before the new web app and jobs.** Without the table messages go on, but the erasure of a recipient fails, and so does the whole queue purge of a tenant, old messages included: neither may skip a table without a word.
+- **The job that fetches the file is not part of this version.** Leave `WHATSAPP_MEDIA_FETCH_ENABLED` off: a request would wait until it is deleted.
 
 ### Not done here (human steps and follow-ups)
 

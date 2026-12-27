@@ -326,3 +326,23 @@ Limits: when a person changes their number, Meta gives them a new id, and an old
 Not proven: a request against a real Meta account. The form comes from Meta's documentation (read on 27 December 2026).
 
 Rejected: a second raw column (every rule for `recipient` would be needed twice); looking up the number of an id; copying a ban when Meta reports a changed id.
+
+## Addendum 2026-12-27: a module can fetch a file somebody sent (Issue #2359)
+
+This addendum extends sections 5 and 8. Owner decisions, standard dialog, 27 December 2026: "16 MB (Disarankan)", "PDF, gambar, audio, video (Disarankan)", "Job sendiri, login yang ada (Disarankan)" and, for the amendments, "Setujui arah di issue (Disarankan)".
+
+An inbound handler gets the id of a file, not the file. Meta gives the file only to who holds the number's token, and that token is lent to senders only (ADR-0148).
+
+1. **A module asks for each file, and none is fetched by itself.** It declares a receiver (`whatsappMediaReceivers`) and calls `requestInboundMedia`, from its own job or when a member of staff opens the message. The platform declares no receiver.
+2. **This module keeps the request, never the file** (`awcms_whatsapp_media_requests`, `sql/1070`): Meta's id, the hash the webhook announced, the module's own reference, and a keyed hash of the sender. Id and hash go at every end, for every role. The row goes after eight days, one more than Meta keeps the file.
+3. **A job of its own fetches it, as the dispatcher's database role.** That role can already read these tokens, so nobody gets more access than before, and a one-time code never waits for a file. The module never sees the token or the address.
+4. **The token goes to two hosts only**: Meta's Graph host and its file host, compared as a whole name before the token is attached. Neither can be configured, and no redirect is followed.
+5. **Nothing of the file is opened here.** It is counted, hashed and compared with the announced hash. Its first bytes must be those of a PDF, JPEG, PNG, WebP, audio or video file. The receiver gets the type found there, never a claimed one. 16 MB is the limit.
+6. **Handed over once, or again under the same request id.** There is one request per receiver and reference, and a lease. If the job stops right after the hand-over, it happens again; without one transaction over both stores that cannot be excluded, so the receiver's contract says it.
+7. **An erasure cancels what waits and unlinks the rest**, by number or user id. A file already handed over is the module's to erase. A legal hold on the requests stops the erasure, as one on the queue does.
+
+Limits: documents over 16 MB and other types (Office files, stickers in motion, archives) end as `too_large` or `type_not_supported`. This module does not scan for malware; the module that stores the file must. Off by default (`WHATSAPP_MEDIA_FETCH_ENABLED`).
+
+Not proven: a fetch from the real Meta. Its documentation (read on 27 December 2026) shows the name of the file host only in an example, and does not say how an expired id is answered. Fetch one real file before the first use.
+
+Rejected: lending the token to a module; handing out the address (it needs the token); fetching inside `whatsapp:dispatch`, where one slow file would hold up texts; a database role of its own, which every receiving module would have to grant its tables to.

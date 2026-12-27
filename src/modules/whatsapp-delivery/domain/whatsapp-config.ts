@@ -110,6 +110,13 @@ export function isWhatsappUserIdRecipientsEnabled(
   return env.WHATSAPP_USER_ID_RECIPIENTS_ENABLED === "true";
 }
 
+/** Files people sent, for a module that asks for them (Issue #2359). Off by default. Read by the request and by the job. */
+export function isWhatsappMediaFetchEnabled(
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  return env.WHATSAPP_MEDIA_FETCH_ENABLED === "true";
+}
+
 function positiveNumber(
   raw: string | undefined,
   fallback: number,

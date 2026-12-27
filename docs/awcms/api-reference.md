@@ -1059,7 +1059,7 @@ Gated on `identity_access.abac_policies.read`. 404 when the policy does not exis
 - **operationId**: `accessUpdateAbacPolicy`
 - **Security**: bearerAuth + tenantHeader
 
-Validates the condition DSL fail-closed before any write. A policy from GET cannot be sent back as it is, because its `id`, `isDslManaged`, `createdAt` and `updatedAt` are refused. Gated on `identity_access.abac_policies.configure`. 404 when the policy does not exist; 409 on a policyCode collision.
+Validates the condition DSL fail-closed before any write. A policy from GET cannot be sent back as it is, because its `id`, `isDslManaged`, `createdAt` and `updatedAt` are refused. `isActive` is not changed here, whatever is sent; use `/enable` and `/disable`, and read the state in the answer. Gated on `identity_access.abac_policies.configure`. 404 when the policy does not exist; 409 on a policyCode collision.
 
 **Request body** (required): [`AbacDslPolicyWriteRequest`](#schema-abacdslpolicywriterequest)
 
@@ -1116,7 +1116,7 @@ Marks the policy active so the evaluator applies it. Gated on `identity_access.a
 - **operationId**: `accessSimulateAbacPolicy`
 - **Security**: bearerAuth + tenantHeader
 
-Returns what `evaluateAccess` would decide for a hypothetical subject/request/environment against the tenant's active policies, plus a per-policy structural trace (no attribute VALUES, no PII). Writes no decision log. Gated on `identity_access.abac_policies.analyze`; simulating a DIFFERENT existing tenant user additionally requires `identity_access.access_control.read`.
+Returns what `evaluateAccess` would decide for a hypothetical subject/request/environment against the tenant's active policies, plus a per-policy structural trace (no attribute VALUES, no PII). Writes no decision log. A field with a wrong value is refused with 400 and named in the answer; a field that is missing keeps its default. Gated on `identity_access.abac_policies.analyze`; simulating a DIFFERENT existing tenant user additionally requires `identity_access.access_control.read`.
 
 **Request body** (required): [`AbacSimulationRequest`](#schema-abacsimulationrequest)
 
@@ -1952,6 +1952,8 @@ Audited (#1643): every call writes one `identity_access` / `own_sessions.revoked
 - **operationId**: `createSsoProvider`
 - **Security**: bearerAuth + tenantHeader
 
+A field with a wrong value is refused with 400 and named in the answer. A field that is missing keeps its default.
+
 **Request body** (required): object
 
 **Responses**
@@ -1991,6 +1993,8 @@ Audited (#1643): every call writes one `identity_access` / `own_sessions.revoked
 
 - **operationId**: `updateSsoProvider`
 - **Security**: bearerAuth + tenantHeader
+
+A field with a wrong value is refused with 400 and named in the answer. A field that is missing stays as it is.
 
 **Parameters**
 
@@ -20481,19 +20485,19 @@ A bounded, deterministic condition AST (Issue #179). A node is either a composit
 
 ### Schema: AbacDslPolicyWriteRequest
 
-| Field          | Type                                                         | Required | Nullable | Description                                                                           |
-| -------------- | ------------------------------------------------------------ | -------- | -------- | ------------------------------------------------------------------------------------- |
-| `policyCode`   | string                                                       | yes      | no       | 3-100 chars, alphanumerics plus . _ - (not at the edges).                             |
-| `effect`       | enum(`allow`, `deny`)                                        | yes      | no       |                                                                                       |
-| `description`  | string                                                       | no       | yes      |                                                                                       |
-| `moduleKey`    | string                                                       | no       | yes      | Applicability filter — null is a wildcard.                                            |
-| `activityCode` | string                                                       | no       | yes      |                                                                                       |
-| `action`       | string                                                       | no       | yes      |                                                                                       |
-| `resourceType` | string                                                       | no       | yes      |                                                                                       |
-| `dslVersion`   | integer                                                      | no       | no       | Defaults to the current DSL version (1). A value newer than supported is rejected.    |
-| `priority`     | integer                                                      | no       | no       | Lower evaluates first (deterministic). Defaults to 100.                               |
-| `conditions`   | [`AbacDslPolicyConditions`](#schema-abacdslpolicyconditions) | yes      | no       |                                                                                       |
-| `isActive`     | boolean                                                      | no       | yes      | On create only — author enabled immediately. Defaults to false (author, then enable). |
+| Field          | Type                                                         | Required | Nullable | Description                                                                                                                  |
+| -------------- | ------------------------------------------------------------ | -------- | -------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `policyCode`   | string                                                       | yes      | no       | 3-100 chars, alphanumerics plus . _ - (not at the edges).                                                                    |
+| `effect`       | enum(`allow`, `deny`)                                        | yes      | no       |                                                                                                                              |
+| `description`  | string                                                       | no       | yes      |                                                                                                                              |
+| `moduleKey`    | string                                                       | no       | yes      | Applicability filter — null is a wildcard.                                                                                   |
+| `activityCode` | string                                                       | no       | yes      |                                                                                                                              |
+| `action`       | string                                                       | no       | yes      |                                                                                                                              |
+| `resourceType` | string                                                       | no       | yes      |                                                                                                                              |
+| `dslVersion`   | integer                                                      | no       | no       | Defaults to the current DSL version (1). A value newer than supported is rejected.                                           |
+| `priority`     | integer                                                      | no       | no       | Lower evaluates first (deterministic). Defaults to 100.                                                                      |
+| `conditions`   | [`AbacDslPolicyConditions`](#schema-abacdslpolicyconditions) | yes      | no       |                                                                                                                              |
+| `isActive`     | boolean                                                      | no       | yes      | On create only — author enabled immediately. Defaults to false (author, then enable). Replacing a policy leaves it as it is. |
 
 **Example**
 
@@ -20515,11 +20519,11 @@ A bounded, deterministic condition AST (Issue #179). A node is either a composit
 
 ### Schema: AbacSimulationRequest
 
-| Field         | Type   | Required | Nullable | Description |
-| ------------- | ------ | -------- | -------- | ----------- |
-| `subject`     | object | no       | no       |             |
-| `request`     | object | yes      | no       |             |
-| `environment` | object | no       | no       |             |
+| Field         | Type   | Required | Nullable | Description                                                                |
+| ------------- | ------ | -------- | -------- | -------------------------------------------------------------------------- |
+| `subject`     | object | no       | yes      | The subject to simulate. Missing or null simulates a caller without roles. |
+| `request`     | object | yes      | no       |                                                                            |
+| `environment` | object | no       | yes      | Missing or null simulates an untrusted address at the present time.        |
 
 **Example**
 
