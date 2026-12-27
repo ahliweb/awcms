@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0155-website-engagement-is-an-intake-only-system-module-with-token-and-origin-provenance.md)
 
-<!-- i18n-source-hash: sha256:95f2439629b4feed39d90fc9d6209a8d50e87f26fe65ff748043a0bc5c61ac09 -->
+<!-- i18n-source-hash: sha256:0bced975548e21f75fef3af293e6750c0281a24ab9ac6df64a8ce8bdd6c1a3f0 -->
 
 # ADR-0155 — Penangkapan lead dan kontak situs web adalah modul sistem khusus intake, `website_engagement`, dengan provenance token sumber dan Origin
 
