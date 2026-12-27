@@ -299,14 +299,14 @@ Port menolak setiap penulisan selama modulnya dimatikan di deployment atau oleh 
 
 ## Adendum 2026-12-27 — satu job boleh mengetahui nomor sesaat sebelum nomor itu dihapus (Issue #2378)
 
-- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-27, untuk job yang boleh memegang kunci, penghapusan mana yang dijawab, dan sapuan yang tidak menunggu.
+- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-27, untuk job yang boleh memegang kunci, penghapusan mana yang dijawab, sapuan yang tidak menunggu, dan masa 7 hari. Masa itu menggantikan 96 jam yang diputuskan pada pagi hari yang sama; alasannya ada di ADR-0189.
 
 Modul produk yang harus memberi tahu seseorang sebelum datanya dihapus tidak punya cara untuk tahu siapa yang harus diberi tahu, dan ke mana. Adendum untuk #2336 menolak tujuan kirim bagi job latar sampai ada keputusan tersendiri, karena satu job akan bisa membaca setiap kontak setiap tenant. Inilah keputusan itu, dan ia tidak memberi job jangkauan tersebut.
 
 ### Yang diputuskan
 
 1. **Satu job milik produk boleh memegang `CRM_LEADS_ENCRYPTION_KEYS`** dan mengubah nilai tersimpan menjadi nomor. Ia mendapat satu ring itu saja, bukan ring pencarian. AWCMS tidak punya job seperti itu dan tidak mengirim apa pun.
-2. **Basis data yang menentukan siapa yang bisa ditanyakan.** `awcms_crm_lead_erasure_notice_due` (`sql/1080`) menjawab `awcms_worker` dengan lead milik tenant transaksi itu yang data pribadinya dihapus sapuan dalam 96 jam. Ia tidak menerima id lead dan tidak menerima jangka waktu. Tenant yang terkena legal hold tidak mendapat jawaban.
+2. **Basis data yang menentukan siapa yang bisa ditanyakan.** `awcms_crm_lead_erasure_notice_due` (`sql/1080`) menjawab `awcms_worker` dengan lead milik tenant transaksi itu yang data pribadinya dihapus sapuan dalam 7 hari. Ia tidak menerima id lead dan tidak menerima jangka waktu. Tenant yang terkena legal hold tidak mendapat jawaban.
 3. **Yang dijawab adalah ciphertext** dari telepon hidup terbaru, dan jumlah telepon hidupnya. Lead tanpa telepon juga dijawab, tanpa tujuan, supaya pengendali bisa memakai saluran lain.
 4. **Dua lantai pada role pemilik.** `awcms_crm_lead_notice_reader` tidak bisa login, tidak punya anggota, dan hanya boleh membaca kolom yang disebut. Policy RESTRICTIVE hanya memperlihatkan lead tersebut dan titik kontaknya yang belum dihapus, jadi badan fungsi yang diubah pun tidak menjangkau lebih jauh. `security:readiness` mem-pin fungsi, role, dan policy itu.
 5. **Port `crm_lead` 1.6.0 menambah `listLeadsNearingErasure`.** L6 kini punya dua pengecualian: metode ini dan `resolveContactDestination`. Sisa L6 tidak berubah.
@@ -319,7 +319,8 @@ Ia bekerja satu tenant sekali jalan, commit sebelum mengirim, dan menyimpan cata
 
 ### Konsekuensi
 
-- **Positif:** nomor lead yang sisa waktunya lebih dari 96 jam, yang terkena hold, atau milik tenant lain tidak bisa dijangkau lewat jalan ini, dengan atau tanpa kunci.
+- **Positif:** nomor lead yang sisa waktunya lebih dari 7 hari, yang terkena hold, atau milik tenant lain tidak bisa dijangkau lewat jalan ini, dengan atau tanpa kunci.
+- **Negatif:** masa 7 hari membuka lebih banyak nomor pada satu waktu daripada 96 jam: penghapusan seminggu, bukan empat hari.
 - **Negatif:** setiap job yang berjalan sebagai `awcms_worker` bisa memanggil fungsi ini dan membaca ciphertext lead tersebut, tenant demi tenant. Tanpa kunci itu bukan nomor. Login tersendiri untuk job pemberitahuan ditawarkan dan tidak dipilih.
 - **Negatif:** container job pemberitahuan memegang kunci yang membuka setiap nilai kontak tersimpan. Ia tidak boleh punya jalan lain ke ciphertext itu, misalnya salinan basis data.
 - **Rollback:** cabut kuncinya dari job itu, atau cabut EXECUTE lewat migrasi baru. Tidak ada yang disimpan di sini.

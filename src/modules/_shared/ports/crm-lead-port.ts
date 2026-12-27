@@ -333,7 +333,7 @@ export interface CrmLeadPort {
 
   /**
    * One page of the leads whose personal data the retention sweep erases within
-   * 96 hours, with one phone destination each (Issue #2378, ADR-0153 and
+   * 7 days, with one phone destination each (Issue #2378, ADR-0153 and
    * ADR-0189 addenda of 27 December 2026, port 1.6.0). For the ONE job of a
    * product module that tells people before their data is erased.
    *
@@ -344,7 +344,7 @@ export interface CrmLeadPort {
    * off, because the sweep does.
    *
    * The database decides who is answered: the leads for which the sweep's own
-   * condition is first met within 96 hours, or was met before. A lead further
+   * condition is first met within 7 days, or was met before. A lead further
    * away, under a legal hold or of another tenant cannot be asked for. The
    * erasure of free text on a converted lead is not announced.
    *

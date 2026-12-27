@@ -6,7 +6,7 @@
  * It is the only adapter that answers `listLeadsNearingErasure`, and that is all
  * it can decrypt: it holds the encryption ring and not the lookup ring, and its
  * `resolveContactDestination` stays without a key. Which leads it can see at all
- * is decided in the database (`sql/1080`): the ones the sweep erases within 96
+ * is decided in the database (`sql/1080`): the ones the sweep erases within 7
  * hours, of the transaction's tenant, with no legal hold.
  *
  * A file of its own, for the same reason as `crm-lead-contact-port-adapter.ts`:
@@ -140,7 +140,7 @@ async function listLeadsNearingErasure(
       action: "crm_leads.lead.erasure_notice_listed",
       resourceType: "lead",
       severity: "info",
-      message: `${leads.length} lead(s) whose personal data is erased within 96 hours were listed for a notice.`,
+      message: `${leads.length} lead(s) whose personal data is erased within 7 days were listed for a notice.`,
       attributes: {
         anonymize: count((lead) => lead.action === "anonymize"),
         anonymizeMerged: count((lead) => lead.action === "anonymize_merged"),

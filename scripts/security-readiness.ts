@@ -13216,7 +13216,7 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // columns, bounded by eighteen RESTRICTIVE policies, nothing else.
   "awcms_crm_lead_retainer",
   // sql/1080 (Issue #2378): owns the read of the leads the sweep above erases
-  // within 96 hours; column SELECT on four tables, bounded by two RESTRICTIVE
+  // within 7 days; column SELECT on four tables, bounded by two RESTRICTIVE
   // policies to those leads, nothing else.
   "awcms_crm_lead_notice_reader",
   // sql/720 (Issue #1674, option A): owns the website-form intake function, the
@@ -17368,12 +17368,12 @@ export async function checkCrmLeadRetentionSweep(): Promise<SecurityCheckResult>
 
 /**
  * sql/1080 (Issue #2378): the one way the background role gets a contact value,
- * as ciphertext, of a lead whose data is erased within 96 hours. Its function,
+ * as ciphertext, of a lead whose data is erased within 7 days. Its function,
  * its owner role and the two floors that bound that role, pinned exactly.
  */
 export async function checkCrmLeadErasureNotice(): Promise<SecurityCheckResult> {
   const name =
-    "Lead erasure notice: function, owner role, column privileges and 96-hour floors pinned";
+    "Lead erasure notice: function, owner role, column privileges and 7-day floors pinned";
   const severity: CheckSeverity = "critical";
 
   try {
