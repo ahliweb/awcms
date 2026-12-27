@@ -105,9 +105,14 @@ The adapter stays OFF. Production use only after Q4 is approved and the checklis
 
 ## Amendment 2026-12-27, second — Q4 is approved
 
-- **Decision maker:** the owner, in the choice dialog of 2026-12-27, about 13:30 WIB ("approve with that line").
-- **Approved:** the five lines of the draft and one more, as `textVersion` `starsender-2026-12-1`: "The content of messages and the personal data in it, including the recipient number, passes through StarSender and may be stored by it." The Indonesian line is the one the owner read; the English line translates it. The code records the approval as a role, not a name (condition 4).
-- **This replaces the wording of the line in the amendment above.** The confirmation of a legal basis, of the notice to recipients and of the approval of StarSender as a processor (UU PDP Pasal 51(5)) is **not** in the approved text. Those stay duties of the controller and no acknowledgement records them.
+- **Decision maker:** the owner, in the choice dialog of 2026-12-27, about 13:30 WIB ("approve with that line"), and in a second dialog about 14:50 WIB (the confirmation is added, comment on Issue #1142).
+- **Approved:** the five lines of the draft and two more, placed before the last one, as `textVersion` `starsender-2026-12-1`:
+  1. "Message content and the personal data in it, including the recipient number, pass through StarSender and may be stored there."
+  2. "You confirm that you have a legal basis for this, that recipients have been told, and that you approve StarSender as a data processor."
+
+  The Indonesian lines are the ones the owner read; the English lines translate them. The code records the approval as a role, not a name (condition 4).
+
+- **This replaces the wording of the line in the amendment above** and keeps its content: the legal basis, the notice to recipients and the approval of StarSender as a processor (UU PDP Pasal 51(5)) are confirmed by the person who acknowledges. The record proves the confirmation, not that it is true.
 - **The statements above that the text ships with `approval: null`**, or that nothing can be acknowledged, describe the time before this note.
 - **The adapter stays off.** With `WHATSAPP_STARSENDER_ENABLED` unset, an acknowledgement is refused (`503 PROVIDER_ADAPTER_DISABLED`), so the approval changes no send, device or record in such a deployment. The read route now reports the text as approved.
 - Production use still needs the checklist in `docs/awcms/starsender-adapter-runbook.md` section 6.

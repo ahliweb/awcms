@@ -30,7 +30,7 @@ Every one must hold for a message to reach StarSender. They are independent on p
 
 **The shipped acknowledgement text is approved.** The owner approved it on 27 December 2026 (ADR-0158, last amendment); its version is `starsender-2026-12-1` in `src/modules/channel-accounts/domain/risk-acknowledgements.ts`. A change of the wording needs a new `textVersion` and a new approval, and a new version invalidates every earlier acknowledgement: each person is asked again. While `WHATSAPP_STARSENDER_ENABLED` is not `true`, `POST risk-acknowledgements` answers `503 PROVIDER_ADAPTER_DISABLED` and records nothing.
 
-**What the text does not cover.** It says that message content and personal data, recipient numbers included, pass through StarSender and may be stored by it. It does not ask the operator to confirm a legal basis, that recipients were told, or a written approval of StarSender as a processor (UU PDP Pasal 51(5)). Those stay the duties of the controller and are not recorded by the acknowledgement.
+**What the person confirms.** The text says that message content and personal data, recipient numbers included, pass through StarSender and may be stored there, and asks the person to confirm a legal basis, that recipients have been told, and that they approve StarSender as a data processor (UU PDP Pasal 51(5)). The record proves the confirmation was given, not that it is true; the controller still keeps the evidence.
 
 ## 2. Enabling it for a tenant
 

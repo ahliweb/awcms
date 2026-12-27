@@ -61,7 +61,9 @@ export const STARSENDER_RISK_TEXT_VERSION = "starsender-2026-12-1";
 /**
  * The approved wording, written from the facts in the issue and ADR-0148: it
  * claims no Meta authorisation, no ban-free sending and no delivery status.
- * The line about message content was added by the owner on 27 December 2026.
+ * The owner added two lines on 27 December 2026: what passes through the
+ * gateway, and the person's confirmation of a legal basis, of the notice to
+ * recipients and of StarSender as a processor.
  */
 const STARSENDER_RISK_TEXT = {
   en: [
@@ -69,7 +71,8 @@ const STARSENDER_RISK_TEXT = {
     "Using it may breach WhatsApp's terms of service. Your WhatsApp number can be restricted or banned, and AWCMS cannot prevent or reverse that.",
     "A response of 'success' from StarSender means only that StarSender accepted the request. It does not mean the message was delivered or read, and AWCMS will never show it as delivered.",
     "If a device disconnects or a send fails, AWCMS will not send through another device, number or provider on your behalf.",
-    "The content of messages and the personal data in it, including the recipient number, passes through StarSender and may be stored by it.",
+    "Message content and the personal data in it, including the recipient number, pass through StarSender and may be stored there.",
+    "You confirm that you have a legal basis for this, that recipients have been told, and that you approve StarSender as a data processor.",
     "You confirm that you are authorised to take this decision for this organisation and that you accept these risks."
   ].join("\n"),
   id: [
@@ -78,6 +81,7 @@ const STARSENDER_RISK_TEXT = {
     "Respons 'success' dari StarSender hanya berarti StarSender menerima permintaan. Itu tidak berarti pesan terkirim atau terbaca, dan AWCMS tidak akan pernah menampilkannya sebagai terkirim.",
     "Bila sebuah perangkat terputus atau pengiriman gagal, AWCMS tidak akan mengirim lewat perangkat, nomor, atau penyedia lain atas nama Anda.",
     "Isi pesan beserta data pribadi di dalamnya, termasuk nomor tujuan, melewati dan dapat disimpan oleh StarSender.",
+    "Anda menyatakan memiliki dasar hukum untuk itu, penerima sudah diberi tahu, dan Anda menyetujui StarSender sebagai prosesor data.",
     "Anda menyatakan berwenang mengambil keputusan ini untuk organisasi ini dan menerima risiko tersebut."
   ].join("\n")
 };

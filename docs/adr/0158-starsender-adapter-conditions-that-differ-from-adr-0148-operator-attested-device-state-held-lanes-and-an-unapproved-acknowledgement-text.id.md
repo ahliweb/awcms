@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0158-starsender-adapter-conditions-that-differ-from-adr-0148-operator-attested-device-state-held-lanes-and-an-unapproved-acknowledgement-text.md)
 
-<!-- i18n-source-hash: sha256:0965d669e2d9d62ff1cf84d2afe1718a2b3e0875da6c8acab4beb8a531c4baab -->
+<!-- i18n-source-hash: sha256:045cc82d4e0c2b3ff560d64e755e9c6db80460ca3bc401bd27391f005d2c8d97 -->
 
 # ADR-0158 — Adapter StarSender: kondisi yang berbeda dari ADR-0148 (status perangkat diatestasi operator, lane ditahan, hasil tak diketahui, teks pernyataan belum disetujui)
 
@@ -107,9 +107,14 @@ Adapter tetap OFF. Penggunaan produksi hanya setelah Q4 disetujui dan checklist 
 
 ## Amandemen 2026-12-27, kedua — Q4 disetujui
 
-- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-27, sekitar 13.30 WIB ("setujui dengan baris itu").
-- **Disetujui:** lima baris draf dan satu baris lagi, sebagai `textVersion` `starsender-2026-12-1`: "Isi pesan beserta data pribadi di dalamnya, termasuk nomor tujuan, melewati dan dapat disimpan oleh StarSender." Baris bahasa Indonesia itu yang dibaca pemilik; baris bahasa Inggris menerjemahkannya. Kode mencatat persetujuan sebagai peran, bukan nama (syarat 4).
-- **Ini menggantikan redaksi baris pada amandemen di atas.** Pernyataan ada dasar hukum, penerima sudah diberi tahu, dan persetujuan atas StarSender sebagai prosesor (UU PDP Pasal 51(5)) **tidak** ada di teks yang disetujui. Itu tetap kewajiban pengendali dan tidak dicatat oleh pernyataan mana pun.
+- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-27, sekitar 13.30 WIB ("setujui dengan baris itu"), dan dalam dialog kedua sekitar 14.50 WIB (pernyataan itu ditambahkan, komentar di Issue #1142).
+- **Disetujui:** lima baris draf dan dua baris lagi, diletakkan sebelum baris terakhir, sebagai `textVersion` `starsender-2026-12-1`:
+  1. "Isi pesan beserta data pribadi di dalamnya, termasuk nomor tujuan, melewati dan dapat disimpan oleh StarSender."
+  2. "Anda menyatakan memiliki dasar hukum untuk itu, penerima sudah diberi tahu, dan Anda menyetujui StarSender sebagai prosesor data."
+
+  Baris bahasa Indonesia itu yang dibaca pemilik; baris bahasa Inggris menerjemahkannya. Kode mencatat persetujuan sebagai peran, bukan nama (syarat 4).
+
+- **Ini menggantikan redaksi baris pada amandemen di atas** dan mempertahankan isinya: dasar hukum, pemberitahuan ke penerima, dan persetujuan atas StarSender sebagai prosesor (UU PDP Pasal 51(5)) dinyatakan oleh orang yang membuat pernyataan. Catatannya membuktikan pernyataan itu diberikan, bukan bahwa isinya benar.
 - **Kalimat di atas bahwa teks dikirim dengan `approval: null`**, atau bahwa tidak ada yang bisa dinyatakan, menggambarkan waktu sebelum catatan ini.
 - **Adapter tetap mati.** Tanpa `WHATSAPP_STARSENDER_ENABLED`, pernyataan ditolak (`503 PROVIDER_ADAPTER_DISABLED`), jadi persetujuan ini tidak mengubah pengiriman, perangkat, atau catatan apa pun di deployment seperti itu. Route baca kini melaporkan teksnya sebagai disetujui.
 - Pemakaian produksi tetap butuh checklist di `docs/awcms/starsender-adapter-runbook.md` bagian 6.

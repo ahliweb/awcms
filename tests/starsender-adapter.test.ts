@@ -447,17 +447,19 @@ describe("the risk acknowledgement text is a human decision", () => {
     expect(resolved.entry.textVersion).toBe(STARSENDER_RISK_TEXT_VERSION);
   });
 
-  test("the approved text says, in both languages, that the content and its personal data are stored by StarSender", () => {
+  test("the approved text says, in both languages, what passes through StarSender and what the person confirms", () => {
     const { text } = describeRiskAcknowledgement("starsender");
 
-    expect(text.id.split("\n")).toContain(
-      "Isi pesan beserta data pribadi di dalamnya, termasuk nomor tujuan, melewati dan dapat disimpan oleh StarSender."
-    );
-    expect(text.en.split("\n")).toContain(
-      "The content of messages and the personal data in it, including the recipient number, passes through StarSender and may be stored by it."
-    );
-    expect(text.en.split("\n")).toHaveLength(6);
-    expect(text.id.split("\n")).toHaveLength(6);
+    expect(text.id.split("\n").slice(4, 6)).toEqual([
+      "Isi pesan beserta data pribadi di dalamnya, termasuk nomor tujuan, melewati dan dapat disimpan oleh StarSender.",
+      "Anda menyatakan memiliki dasar hukum untuk itu, penerima sudah diberi tahu, dan Anda menyetujui StarSender sebagai prosesor data."
+    ]);
+    expect(text.en.split("\n").slice(4, 6)).toEqual([
+      "Message content and the personal data in it, including the recipient number, pass through StarSender and may be stored there.",
+      "You confirm that you have a legal basis for this, that recipients have been told, and that you approve StarSender as a data processor."
+    ]);
+    expect(text.en.split("\n")).toHaveLength(7);
+    expect(text.id.split("\n")).toHaveLength(7);
   });
 
   test("the text claims no Meta authorisation, no ban-free sending and no delivery guarantee, in both languages", () => {

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](starsender-adapter-runbook.md)
 
-<!-- i18n-source-hash: sha256:7026f6e893254d10165128275c3e209712e6d2fc7211dc681bed698c4bb6e946 -->
+<!-- i18n-source-hash: sha256:d88c1759a72f2d7a449b9ab022fba5ba02e0079474622e5dcd39bc16a20cdd16 -->
 
 # Adapter StarSender — runbook operasional (Issue #1142)
 
@@ -32,7 +32,7 @@ Semuanya harus terpenuhi agar pesan sampai ke StarSender. Gerbang-gerbang itu se
 
 **Teks pernyataan yang dikirim sudah disetujui.** Pemilik menyetujuinya pada 27 Desember 2026 (ADR-0158, amandemen terakhir); versinya `starsender-2026-12-1` di `src/modules/channel-accounts/domain/risk-acknowledgements.ts`. Perubahan redaksi butuh `textVersion` baru dan persetujuan baru, dan versi baru membatalkan semua pernyataan sebelumnya: tiap orang ditanya lagi. Selama `WHATSAPP_STARSENDER_ENABLED` bukan `true`, `POST risk-acknowledgements` menjawab `503 PROVIDER_ADAPTER_DISABLED` dan tidak mencatat apa pun.
 
-**Yang tidak dicakup teks itu.** Teksnya mengatakan bahwa isi pesan dan data pribadi, termasuk nomor tujuan, melewati StarSender dan dapat disimpan olehnya. Teksnya tidak meminta operator menyatakan ada dasar hukum, penerima sudah diberi tahu, atau persetujuan tertulis atas StarSender sebagai prosesor (UU PDP Pasal 51(5)). Itu tetap kewajiban pengendali dan tidak dicatat oleh pernyataan ini.
+**Yang dinyatakan orangnya.** Teksnya mengatakan bahwa isi pesan dan data pribadi, termasuk nomor tujuan, melewati StarSender dan dapat disimpan olehnya, dan meminta orangnya menyatakan ada dasar hukum, penerima sudah diberi tahu, dan ia menyetujui StarSender sebagai prosesor data (UU PDP Pasal 51(5)). Catatan itu membuktikan pernyataan diberikan, bukan bahwa isinya benar; pengendali tetap menyimpan buktinya.
 
 ## 2. Mengaktifkannya untuk satu tenant
 
