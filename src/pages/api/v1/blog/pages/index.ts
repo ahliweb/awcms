@@ -214,6 +214,7 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
         tenantId,
         {
           featuredMediaId: input.featuredMediaId,
+          bodyPortableText: input.bodyPortableText,
           contentJson: input.contentJson
         },
         mediaLibraryPortAdapter
@@ -236,7 +237,7 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
       await validateVideoNewsThumbnailReferencesForFullOnlineR2Mode(
         tx,
         tenantId,
-        input.contentJson,
+        input,
         mediaLibraryPortAdapter
       );
 
