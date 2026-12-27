@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](whatsapp-meta-enable-runbook.md)
 
-<!-- i18n-source-hash: sha256:95bca07f65edee425e0503fd67d8a5016eb67150ef24e0543fb95b8292ec4ec9 -->
+<!-- i18n-source-hash: sha256:60bd1d255fd3ccfc2c747274779841a8c2332bffe891093039a5b2ce6c03432b -->
 
 # Pengirim WhatsApp Meta — runbook pengaktifan (Issue #1298)
 
@@ -38,7 +38,8 @@ Backfill persetujuan **sengaja tidak diotomatiskan**. Persetujuan adalah fakta M
 2. Jalankan `bun run whatsapp:meta:preflight` terhadap data produksi. Selesaikan setiap baris, atau kosongkan dengan sengaja baris yang disebutnya (batalkan) — jangan menyalakan dengan baris `security` yang diketahui akan gagal.
 3. Jalankan `bun run security:readiness` dengan environment produksi. Ia mem-pin grant kolom baru, trigger penjaga worker, dua trigger jam, dan hak app yang dipersempit; temuan di sana berarti migrasi tidak berlaku.
 4. Untuk tiap nomor Meta buat webhook subscription-nya (`POST /api/v1/channel-accounts/accounts/{id}/webhook-subscription`) dan atur callback URL di Meta (bagian 3).
-5. Setel `WHATSAPP_ENABLED=true` untuk proses web dan job `whatsapp:dispatch`. Jalankan preflight sekali lagi (murah) dan awasi pass pertama.
+5. Deploy aplikasi web dan job bersamaan: keduanya memutuskan apakah kode sekali pakai boleh keluar (Issue #2254).
+6. Setel `WHATSAPP_ENABLED=true` untuk proses web dan job `whatsapp:dispatch`. Jalankan preflight sekali lagi (murah) dan awasi pass pertama.
 
 ## 3. Setelah dinyalakan
 
@@ -49,6 +50,8 @@ Backfill persetujuan **sengaja tidak diotomatiskan**. Persetujuan adalah fakta M
 - **`whatsapp.meta_webhook.refused` dengan alasan `BODY_` atau `TOO_MANY_`** (Issue #2323). `BODY_TOO_LARGE`: lebih dari 3 MiB. `BODY_INCOMPLETE`: body tidak tiba dalam 30 detik, atau pengirimnya pergi. `TOO_MANY_LARGE_BODIES`: dalam semenit ada lebih dari 30 body di atas 128 KiB untuk tenant ini yang tidak diterapkan sebagai webhook baru. Lihat dulu baris lain di menit itu. `database.pool.*`: tidak ada slot kosong, jadi webhook sah dijawab `503`; Meta mengulangnya dan tidak ada yang perlu dilakukan kecuali terus terjadi. `SIGNATURE_INVALID`: app secret-nya salah, atau, bila benar, ada pihak lain yang memakai token callback. Bila begitu, buat webhook subscription baru untuk nomor itu, yang mencabut token lama; `subscriptionId` di baris itu menyebut yang mana.
 - **`whatsapp.meta_webhook.accepted` sebagai peringatan** (Issue #2323). `malformed`: Meta menandatangani body yang bukan JSON. `unreadableSenders`: sejumlah itu pesan tidak menyebut pengirim dalam bentuk yang dikenal dan tidak membuka jendela; bila berulang, Meta telah mengubah id-nya dan kodenya harus mengikuti.
 - **`whatsapp.meta_webhook.too_many_updates`** (galat, Issue #2323). Satu webhook dengan lebih dari 5.000 pembaruan, lima kali yang didokumentasikan Meta, ditolak seluruhnya. Meta mengulangnya selama tujuh hari lalu membuangnya: laporkan, karena batas di kodenya harus diubah.
+
+- **Nomor yang dilarang karena galat Meta 131009** (Issue #2254). Sampai rilis ini galat itu, sebuah parameter yang salah di permintaan kita sendiri, melarang penerimanya sebagai `hard_failure`. Larangan itu tetap ada, dan nomor yang dilarang juga tidak mendapat kode. Daftarnya tidak menyebut galat mana penyebab larangannya, jadi bila seseorang melapor bahwa nomornya berfungsi, cabut dengan `DELETE /api/v1/whatsapp/suppressions/{id}`.
 
 ## 4. Membatalkan
 

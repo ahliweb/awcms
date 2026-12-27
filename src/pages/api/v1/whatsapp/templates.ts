@@ -1,6 +1,9 @@
 import { ok } from "../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../modules/_shared/tenant-route";
-import { listWhatsappTemplates } from "../../../../modules/whatsapp-delivery/domain/whatsapp-templates";
+import {
+  listWhatsappTemplates,
+  metaTemplateIdentity
+} from "../../../../modules/whatsapp-delivery/domain/whatsapp-templates";
 
 /**
  * `GET /api/v1/whatsapp/templates` (Issue #963) — the registered templates: key,
@@ -24,7 +27,8 @@ export const GET = defineTenantRoute({
         purpose: template.purpose,
         variables: [...template.variables],
         secretVariables: [...(template.secretVariables ?? [])],
-        hasApprovedProviderTemplate: template.providerTemplate !== undefined
+        hasApprovedProviderTemplate:
+          metaTemplateIdentity(template, template.purpose) !== undefined
       }))
     })
 });
