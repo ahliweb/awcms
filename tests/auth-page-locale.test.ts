@@ -285,6 +285,8 @@ describe("the auth pages stay out of every shared cache", () => {
       "/login",
       "/forgot-password",
       "/reset-password",
+      "/register",
+      "/accept-invitation",
       "/id/login",
       "/en/login"
     ]) {
@@ -297,6 +299,8 @@ describe("the auth pages stay out of every shared cache", () => {
       "/login",
       "/forgot-password",
       "/reset-password",
+      "/register",
+      "/accept-invitation",
       "/id/login",
       "/en/reset-password"
     ]) {
