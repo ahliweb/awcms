@@ -7,7 +7,8 @@
  * of the list, never an id, a number or a hash.
  *
  *   bun run erasures:replay --list=<file> --backup=<restored dump> \
- *     --actor=<tenant_code>:<tenant_user_id> [--actor=...] [--apply]
+ *     --actor=<tenant_code>:<tenant_user_id> [--actor=...] [--apply] \
+ *     [--accept-source-database=<name>]   the database was renamed
  *
  *   DATABASE_URL                     the restored database as awcms_app
  *   ERASURE_REPLAY_OWNER_DATABASE_URL  its owner, with --apply only: writes the
@@ -51,14 +52,24 @@ type Args = {
   backup: string;
   actors: [string, string][];
   apply: boolean;
+  /** The list's database, named by the operator when it was renamed. */
+  acceptSourceDatabase: string | null;
 };
 
 function parseArgs(argv: readonly string[]): Args {
-  const args: Args = { list: "", backup: "", actors: [], apply: false };
+  const args: Args = {
+    list: "",
+    backup: "",
+    actors: [],
+    apply: false,
+    acceptSourceDatabase: null
+  };
 
   for (const arg of argv) {
     if (arg === "--apply") {
       args.apply = true;
+    } else if (arg.startsWith("--accept-source-database=")) {
+      args.acceptSourceDatabase = arg.slice("--accept-source-database=".length);
     } else if (arg.startsWith("--list=")) {
       args.list = arg.slice("--list=".length);
     } else if (arg.startsWith("--backup=")) {
@@ -112,7 +123,11 @@ function verifyManifest(file: string): string {
  * and whether it is a backup of the database the list was read from. The
  * manifest names that database exactly; an unencrypted dump only by its name.
  */
-function backupTime(backup: string, sourceDatabase: string): Date {
+function backupTime(
+  backup: string,
+  sourceDatabase: string,
+  accepted: string | null
+): Date {
   const named = /_(\d{4})(\d\d)(\d\d)_(\d\d)(\d\d)(\d\d)Z\.dump(\.age)?$/.exec(
     backup
   );
@@ -139,7 +154,14 @@ function backupTime(backup: string, sourceDatabase: string): Date {
   if (Number.isNaN(time)) throw new Refusal("the backup has no readable time.");
 
   if (!same) {
-    throw new Refusal("the list is of another database than the backup.");
+    if (accepted !== sourceDatabase) {
+      throw new Refusal(
+        "the list is of another database than the backup. After a rename, --accept-source-database=<the list's source_database> accepts it."
+      );
+    }
+    console.log(
+      `WARNING: accepted a list of the database ${sourceDatabase} for a backup of another name.`
+    );
   }
 
   return new Date(time);
@@ -196,7 +218,7 @@ async function connect(apply: boolean) {
   const sql = getDatabaseClient();
   const [role] = (await sql`
     SELECT rolsuper OR rolbypassrls AS unconfined, current_database() AS name,
-           pg_postmaster_start_time()::text AS started
+           extract(epoch from pg_postmaster_start_time())::text AS started
     FROM pg_roles WHERE rolname = current_user
   `) as { unconfined: boolean; name: string; started: string }[];
 
@@ -216,7 +238,7 @@ async function connect(apply: boolean) {
   const ownerSql = new Bun.SQL(ownerUrl, { max: 1 });
   const [owner] = (await ownerSql`
     SELECT current_database() AS name,
-           pg_postmaster_start_time()::text AS started,
+           extract(epoch from pg_postmaster_start_time())::text AS started,
            has_table_privilege('awcms_executed_erasures', 'INSERT') AS writes
   `) as { name: string; started: string; writes: boolean }[];
 
@@ -260,7 +282,11 @@ async function countHolds(
 async function main(): Promise<number> {
   const args = parseArgs(process.argv.slice(2));
   const list = parseErasureList(readVerifiedList(args.list));
-  const backupTakenAt = backupTime(args.backup, list.sourceDatabase);
+  const backupTakenAt = backupTime(
+    args.backup,
+    list.sourceDatabase,
+    args.acceptSourceDatabase
+  );
 
   if (list.generatedAt < backupTakenAt) {
     throw new Refusal("the list is older than the backup.");

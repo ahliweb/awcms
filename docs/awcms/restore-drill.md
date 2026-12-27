@@ -272,6 +272,18 @@ pg_class WHERE relrowsecurity` for FORCE.
 
    - repeat by hand what is counted as `manual` (a WhatsApp erasure with no hash). Keep the
      old keys in `WHATSAPP_RECIPIENT_HASH_KEYS` (ADR-0202 explains a rotated key);
+   - check every `unknown_tenant` and `unconfirmed` line. They stay open on every run by
+     their nature, so the check, not the exit code, closes them; write its result in the
+     drill log (line number and finding, no number or id of a person). The line number is
+     that of the decrypted list:
+     - `unknown_tenant`: a tenant created after the backup is not in the restore, so nothing
+       of it is there to erase. Confirm that from the operator's records. Any other unknown
+       tenant means the list or the backup is not the one you meant;
+     - `unconfirmed`: a WhatsApp erasure dated before the backup that the restored ledger
+       does not name. Count the rows of `awcms_whatsapp_messages` of that tenant whose
+       `recipient_hash` is one of the entry's `recipient_hashes` and that were created before
+       its `executed_at`. None: nothing to do. Some: no command or route erases by number
+       today, so take it to the data protection officer before the database serves anybody;
    - note the list's `generated_at`: erasures made after it are not listed, so check the
      requests received since then.
 
@@ -331,6 +343,10 @@ pg_class WHERE relrowsecurity` for FORCE.
      `active` and have them use "forgot password" at once: until the new password is set,
      the old one works again. It needs the e-mail dispatch job, so apply the suppressions
      first.
+     Where the password was changed because it may have been known to someone else, keep
+     the account `inactive` until the person is there to set a new one, or until the
+     function of #2437 exists. After activation, read the sign-in audit of the account
+     (`awcms_audit_events`, actions `login_succeeded` and `login_failed`).
    - **MFA.** `POST /api/v1/auth/mfa/admin/reset` removes the factor (permission
      `identity_access.mfa_admin.reset`, not for one's own account); the person enrols again.
    - **Passkey.** No function in this repository stores a passkey today.

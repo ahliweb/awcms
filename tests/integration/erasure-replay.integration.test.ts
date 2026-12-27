@@ -527,6 +527,24 @@ suite("erasures:replay after a restore (Issue #2404)", () => {
 
     expect(run.output).toContain("another database");
     expect(run.exitCode).toBe(1);
+
+    // A renamed database is accepted only by its exact name, and said so.
+    const wrong = replay(
+      [actorArg(), "--accept-source-database=some_name"],
+      {},
+      other
+    );
+    const accepted = replay(
+      [actorArg(), "--accept-source-database=another_database"],
+      {},
+      other
+    );
+
+    expect(wrong.exitCode).toBe(1);
+    expect(accepted.output).toContain(
+      "WARNING: accepted a list of the database another_database"
+    );
+    expect(accepted.exitCode).toBe(0);
   });
 
   test("an actor who is not an active user of the tenant is refused", async () => {

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:e3dcc39b60d1ed101cfde17c7de4bc81e888f8407ac5a1382f0304cc22d41159 -->
+<!-- i18n-source-hash: sha256:b68eb08329bb8f0e494cdba3c91e99837290ffe3c3297f4b9229a005777ec5bc -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -278,6 +278,19 @@ WHERE relrowsecurity` untuk FORCE.
 
    - ulangi manual yang dihitung `manual` (penghapusan WhatsApp tanpa hash). Pertahankan
      kunci lama di `WHATSAPP_RECIPIENT_HASH_KEYS` (ADR-0202 menjelaskan kunci yang dirotasi);
+   - periksa setiap baris `unknown_tenant` dan `unconfirmed`. Menurut sifatnya keduanya
+     tetap terbuka pada setiap run, jadi yang menutupnya adalah pemeriksaan, bukan kode
+     keluar; tulis hasilnya di drill log (nomor baris dan temuan, tanpa nomor telepon atau id
+     orang). Nomor baris itu baris daftar yang sudah didekripsi:
+     - `unknown_tenant`: tenant yang dibuat sesudah backup tidak ada di hasil pemulihan,
+       jadi tidak ada miliknya yang perlu dihapus. Pastikan dari catatan operator. Tenant
+       tak dikenal yang lain berarti daftar atau backup-nya bukan yang Anda maksud;
+     - `unconfirmed`: penghapusan WhatsApp bertanggal sebelum backup yang tidak dimuat buku
+       catatan hasil pemulihan. Hitung baris `awcms_whatsapp_messages` tenant itu yang
+       `recipient_hash`-nya salah satu `recipient_hashes` entri dan dibuat sebelum
+       `executed_at`-nya. Tidak ada: tidak perlu apa-apa. Ada: belum ada perintah atau rute
+       yang menghapus menurut nomor hari ini, jadi bawa ke petugas pelindungan data sebelum
+       basis data melayani siapa pun;
    - catat `generated_at` daftar itu: penghapusan sesudahnya tidak tercantum, jadi periksa
      permintaan yang diterima sejak saat itu.
 
@@ -338,6 +351,10 @@ WHERE relrowsecurity` untuk FORCE.
      `active` dan minta ia langsung memakai "lupa kata sandi": sampai kata sandi baru
      dipasang, yang lama berlaku lagi. Itu butuh job dispatch email, jadi terapkan supresi
      lebih dulu.
+     Bila kata sandi itu diganti karena mungkin sudah diketahui orang lain, biarkan akun
+     `inactive` sampai orangnya hadir untuk memasang yang baru, atau sampai fungsi #2437
+     ada. Sesudah diaktifkan, baca audit masuk akun itu (`awcms_audit_events`, action
+     `login_succeeded` dan `login_failed`).
    - **MFA.** `POST /api/v1/auth/mfa/admin/reset` menghapus faktornya (permission
      `identity_access.mfa_admin.reset`, tidak untuk akun sendiri); orangnya mendaftar lagi.
    - **Passkey.** Tidak ada fungsi di repo ini yang menyimpan passkey hari ini.
