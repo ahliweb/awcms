@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:575cfabddf14b04e944630e35db34d5a38df355b0c1452f642cce4b0f76e1af2 -->
+<!-- i18n-source-hash: sha256:f1d4af267b19ec3a0a91cf14de28d6b92ea3afdf93b619f6757382957b56a68d -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -11,7 +11,7 @@
 
 **Yang sudah dibangun:** tabelnya, langkah-langkahnya, API-nya, putusan lokasi, dan
 purge-nya (potongan 2 dari #2403). **Belum dibangun:** layarnya, tanda di halaman karyawan
-dan halaman pengguna, penggajian (bagian 5), komisi, purge lainnya, dan pengulangan setelah
+dan halaman pengguna, penggajian (bagian 5), komisi (#2462), purge lainnya (#2463), dan pengulangan setelah
 pemulihan (#2437). Semua itu bukan pengaman sebelum dibangun.
 
 ## Konteks
@@ -62,14 +62,14 @@ permintaan:
 | Putusan lokasi saat absen                     | `hr_workforce`                           | **Bertanya**, sebelum posisinya dinilai       |
 | Run penggajian                                | `hr_payroll`                             | Kontrak di bagian 5; dibangun bersama #960    |
 | Usulan dan persetujuan gaji                   | `hr_payroll`                             | Tidak bertanya                                |
-| Komisi: catat, setujui, cairkan, bayar        | `hr_commission`                          | Belum bertanya: issue sendiri (bagian 7)      |
+| Komisi: catat, setujui, cairkan, bayar        | `hr_commission`                          | Belum bertanya: #2462 (bagian 7)              |
 | Absensi, koreksi, shift, hubungan kerja       | `hr_workforce`                           | Tidak bertanya: catatan absensinya disimpan   |
 | Angka kerja; staf yang dijadwalkan di booking | `hr_workforce`, `booking`                | Tidak bertanya                                |
 | Pesan email, push, Telegram, dan WhatsApp     | modul pengiriman                         | Tidak bertanya; email keamanan selalu dikirim |
 | Tugas workflow, kunjungan orang yang login    | `workflow`, `visitor_analytics`          | Tidak bertanya                                |
 | Laporan, komentar, media                      | `reporting`, `comments`, `media_library` | Tidak bertanya                                |
 | Purge putusan lokasi                          | `hr_workforce`                           | **Bertanya**: orang yang dibatasi dilewati    |
-| Purge retensi lainnya                         | setiap modul                             | Belum bertanya: issue sendiri (bagian 7)      |
+| Purge retensi lainnya                         | setiap modul                             | Belum bertanya: #2463 (bagian 7)              |
 | Login, sesi, audit                            | `identity_access`, `logging`             | Tidak pernah bertanya: keamanan               |
 
 Yang juga tidak tercakup: rekan kerja tetap bisa membuka dan mengekspor datanya; cadangan;
@@ -142,7 +142,7 @@ Pemilik memilih tiga jawaban ini pada 27 Desember 2026, sekitar pukul 23.00 WIB,
 pilihan. Ketiganya tercatat di #2403.
 
 1. **Penghapusan menurut umur juga berhenti untuk orang yang dibatasi, bertahap.** Putusan
-   lokasi lebih dulu, jenis data lainnya dalam issue masing-masing.
+   lokasi lebih dulu, jenis data lainnya di #2463.
    - Alasannya: "hanya menyimpan" mendukungnya, dan seseorang bisa meminta justru karena ia
      memerlukan buktinya. Tanpa ini hanya penahanan hukum yang menyimpan buktinya, dan
      penahanan berlaku untuk seluruh tabel, bukan satu orang.
@@ -152,7 +152,7 @@ pilihan. Ketiganya tercatat di #2403.
 2. **Upah orang yang dibatasi boleh dihitung dengan keputusan tercatat di setiap run**,
    seperti bagian 5, dengan alasan dan dasar hukum. Tanpa ini orangnya menunggu sampai
    pembatasannya berakhir, dan upah bisa terlambat.
-3. **Komisi mengikuti aturan yang sama, dalam issue sendiri, sebelum penggajian bisa
+3. **Komisi mengikuti aturan yang sama (#2462) sebelum penggajian bisa
    dinyalakan.** Sebelum itu dibangun, komisi tetap berjalan untuk orang yang dibatasi dan
    harus dihentikan manual.
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:b4ecfb57dc17d3e77b693a65a20e17b4cd057e4f18c6c0f4d37b46da2dd729fa -->
+<!-- i18n-source-hash: sha256:f6a07315538c2f637a3ce1fa9b106bc63f2032c690fe6b212fe97576d10e9358 -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -579,7 +579,7 @@ pemusnahan.
   pembatasan berlaku. "Hanya penyimpanan" menentangnya; kewajiban menghapus data
   yang tidak lagi diperlukan (UU PDP Pasal 43(1)(a)) mendukungnya. Pemilik memutuskan pada
   27 Desember 2026 bahwa purge seperti itu berhenti untuk orang yang dibatasi, bertahap
-  (#2403). Sudah dibangun untuk putusan lokasi; purge lainnya menyusul.
+  (#2403). Sudah dibangun untuk putusan lokasi; purge lainnya menyusul (#2463).
 - **Status:** dijawab; butir di atas adalah keputusan pemilik. Permintaan bisa dicatat dan
   diputuskan, dan putusan lokasi berhenti sendiri. Selain itu semuanya masih harus
   dihentikan manual, dan API menyebutkannya:

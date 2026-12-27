@@ -49,6 +49,7 @@ export const PROCESSING_COVERAGE = [
     asks: false,
     mayContinue: true
   },
+  // #2462
   {
     processing: "commission",
     modules: ["hr_commission"],
@@ -90,6 +91,7 @@ export const PROCESSING_COVERAGE = [
     asks: false,
     mayContinue: true
   },
+  // #2463
   {
     processing: "other_purges",
     modules: [],

@@ -65,6 +65,6 @@ export const PROFILE_REFERRER_EXEMPTIONS: readonly {
   {
     table: "awcms_processing_restrictions",
     reason:
-      "Only the deletion of location verdicts waits for a restriction today. This job is one of the 'other purges' that do not ask yet (ADR-0203 section 2), and each of them follows in a change of its own. The row holds no name, so it keeps nothing readable about the profile."
+      "Only the deletion of location verdicts waits for a restriction today. This job is one of the 'other purges' that do not ask yet (ADR-0203 section 2, #2463). The row holds no name, so it keeps nothing readable about the profile."
   }
 ];

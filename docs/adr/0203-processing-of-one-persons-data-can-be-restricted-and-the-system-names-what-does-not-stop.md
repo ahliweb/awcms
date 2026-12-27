@@ -9,7 +9,7 @@
 
 **Built so far:** the table, the steps, the API, the location verdict and its purge
 (slice 2 of #2403). **Not built:** the screen, the marks on the pages of the employee and
-the user, payroll (section 5), commission, the other purges, and the repeat after a restore
+the user, payroll (section 5), commission (#2462), the other purges (#2463), and the repeat after a restore
 (#2437). None of these is a safeguard until it is built.
 
 ## Context
@@ -57,14 +57,14 @@ per request:
 | Location verdict at a clock-in               | `hr_workforce`                           | **Asks**, before the position is evaluated  |
 | Payroll run                                  | `hr_payroll`                             | Contract in section 5; built with #960      |
 | Pay proposals and approvals                  | `hr_payroll`                             | Does not ask                                |
-| Commission: post, approve, release, pay      | `hr_commission`                          | Does not ask yet: own issue (section 7)     |
+| Commission: post, approve, release, pay      | `hr_commission`                          | Does not ask yet: #2462 (section 7)         |
 | Attendance, corrections, shifts, employment  | `hr_workforce`                           | Does not ask: the attendance record is kept |
 | Work figures; staff planned on bookings      | `hr_workforce`, `booking`                | Does not ask                                |
 | Email, push, Telegram and WhatsApp messages  | the delivery modules                     | Does not ask; security mail always goes     |
 | Workflow tasks, visits of a signed-in person | `workflow`, `visitor_analytics`          | Does not ask                                |
 | Reports, comments, media                     | `reporting`, `comments`, `media_library` | Does not ask                                |
 | Purge of location verdicts                   | `hr_workforce`                           | **Asks**: a restricted person is skipped    |
-| Other retention purges                       | every module                             | Do not ask yet: own issues (section 7)      |
+| Other retention purges                       | every module                             | Do not ask yet: #2463 (section 7)           |
 | Login, sessions, audit                       | `identity_access`, `logging`             | Never ask: security                         |
 
 Also not covered: colleagues can still open and export the data; backups; data already
@@ -133,7 +133,7 @@ The owner chose these three answers on 27 December 2026, about 23:00 WIB, in a c
 dialogue. They are recorded on #2403.
 
 1. **Deletion by age also stops for a restricted person, step by step.** Location verdicts
-   come first, the other kinds of data in issues of their own.
+   come first, the other kinds of data in #2463.
    - Why: "only store" speaks for it, and a person may ask because they need the evidence.
      Without it, only a legal hold keeps the evidence, and a hold covers a whole table, not
      one person.
@@ -142,7 +142,7 @@ dialogue. They are recorded on #2403.
 2. **Wages of a restricted person may be calculated by a recorded decision in each run**, as
    in section 5, with a reason and a legal ground. Otherwise the person would wait until the
    restriction ends, and wages could be late.
-3. **Commission follows the same rule, in an issue of its own, before payroll can be switched
+3. **Commission follows the same rule (#2462) before payroll can be switched
    on.** Until that is built, commission goes on for a restricted person and has to be
    stopped by hand.
 
