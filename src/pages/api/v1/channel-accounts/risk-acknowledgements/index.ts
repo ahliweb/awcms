@@ -1,5 +1,6 @@
 import { fail, ok } from "../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
+import { isStarsenderAdapterEnabled } from "../../../../../modules/_shared/unofficial-provider-flags";
 import {
   auditChannelAccounts,
   commonRefusal,
@@ -63,8 +64,10 @@ type Prepared = { idempotencyKey: string; input: AcknowledgeRiskInput };
  * names the provider and the text version shown; there is no field to name
  * another person, and a stale version is `409 RISK_TEXT_VERSION_STALE`.
  * While the business owner has not approved the text, nothing can be recorded
- * (`409 RISK_TEXT_NOT_APPROVED`), so no StarSender device can be connected: the
- * wording is a human decision, not a default. A signed-in person only (a machine
+ * (`409 RISK_TEXT_NOT_APPROVED`): the wording is a human decision, not a
+ * default. Unless the deployment enables the adapter
+ * (`WHATSAPP_STARSENDER_ENABLED=true`) it answers
+ * `503 PROVIDER_ADAPTER_DISABLED` and records nothing. A signed-in person only (a machine
  * credential is refused); a person who has an MFA factor needs a fresh step-up
  * (conditional, like `PUT .../credential`); `Idempotency-Key` required; audited
  * at `warning`.
@@ -89,6 +92,15 @@ export const POST = defineTenantRoute<Prepared>({
     const refused = commonRefusal(context.auth);
 
     if (refused) return refused;
+
+    // With the adapter off nothing can be accepted, as before the approval.
+    if (!isStarsenderAdapterEnabled()) {
+      return fail(
+        503,
+        "PROVIDER_ADAPTER_DISABLED",
+        "This provider's adapter is not enabled for this deployment."
+      );
+    }
 
     const { tx, tenantId, auth, prepared } = context;
     const actor = auth.context.tenantUserId;

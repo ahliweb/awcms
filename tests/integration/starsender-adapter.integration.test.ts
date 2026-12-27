@@ -132,6 +132,14 @@ const inTenant = <T>(
   fn: (tx: Bun.TransactionSQL) => Promise<T>
 ) => withTenantOrThrow(runtime(), tenantId, fn);
 
+const unapprove = () =>
+  overrideRiskAcknowledgementCatalogueForTests({
+    starsender: {
+      ...resolveRiskAcknowledgement("starsender").entry,
+      approval: null
+    }
+  });
+
 const approve = () =>
   overrideRiskAcknowledgementCatalogueForTests({
     starsender: {
@@ -387,8 +395,8 @@ suite("StarSender adapter against PostgreSQL (Issue #1142)", () => {
   });
 
   describe("acknowledgements", () => {
-    test("with the shipped (unapproved) text nothing can be acknowledged", async () => {
-      overrideRiskAcknowledgementCatalogueForTests(null);
+    test("with an unapproved text nothing can be acknowledged", async () => {
+      unapprove();
 
       const user = await makeUser(TENANT_A);
       const result = await inTenant(TENANT_A, (tx) =>
@@ -791,12 +799,42 @@ suite("StarSender adapter against PostgreSQL (Issue #1142)", () => {
       expect(await statusOf(disabled.id)).toBe("disabled");
     });
 
+    test("an acknowledgement of an earlier version of the text does not count: the person is asked again", async () => {
+      const owner = await makeUser(TENANT_A);
+      const device = await seedDevice(TENANT_A);
+
+      await getAdminSql()`
+        INSERT INTO awcms_channel_provider_risk_acknowledgements
+          (tenant_id, provider, tenant_user_id, text_version, text_sha256)
+        VALUES (${TENANT_A}, 'starsender', ${owner},
+                'starsender-2026-11-draft-1', ${"0".repeat(64)})
+      `;
+      // The shipped catalogue, not a fixture.
+      overrideRiskAcknowledgementCatalogueForTests(null);
+
+      expect(
+        await inTenant(TENANT_A, (tx) =>
+          attestDevice(tx, TENANT_A, owner, device.id)
+        )
+      ).toEqual({ outcome: "refused", code: "RISK_ACKNOWLEDGEMENT_REQUIRED" });
+
+      await acknowledge(TENANT_A, owner);
+
+      expect(
+        (
+          await inTenant(TENANT_A, (tx) =>
+            attestDevice(tx, TENANT_A, owner, device.id)
+          )
+        ).outcome
+      ).toBe("attested");
+    });
+
     test("with the text unapproved no attestation is possible even with a stored acknowledgement row", async () => {
       const owner = await makeUser(TENANT_A);
       const device = await seedDevice(TENANT_A);
 
       await acknowledge(TENANT_A, owner);
-      overrideRiskAcknowledgementCatalogueForTests(null);
+      unapprove();
 
       expect(
         await inTenant(TENANT_A, (tx) =>
