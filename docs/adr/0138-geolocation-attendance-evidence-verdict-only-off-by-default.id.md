@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0138-geolocation-attendance-evidence-verdict-only-off-by-default.md)
 
-<!-- i18n-source-hash: sha256:95a10519dba7e1a26f05dec09bf99f67ca5bcdb499069a0feac640c4a81a4103 -->
+<!-- i18n-source-hash: sha256:ac3a3ef8623a432192d31862800d9c7ae4d44101c07fc84eb4818bf7657ebd52 -->
 
 # ADR-0138 — Bukti absensi geolokasi: hanya putusan, mati secara bawaan, retensi singkat
 

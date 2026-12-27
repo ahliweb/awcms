@@ -7720,7 +7720,7 @@ Gated by blog_content.templates.read.
 - **operationId**: `blogCreateTemplate`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by blog_content.templates.configure. layoutJson is a whitelisted shape: { columns: 1|2|3, sidebarPosition: left|right|none }.
+Gated by blog_content.templates.configure. layoutJson is a whitelisted shape: { columns: 1|2|3, sidebarPosition: left|right|none }. A field with a wrong value is refused with 400 and named in the answer.
 
 **Parameters**
 
@@ -8065,7 +8065,7 @@ Gated by news_portal.homepage_sections.read.
 - **operationId**: `newsPortalHomepageSectionsCreate`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by news_portal.homepage_sections.configure. `config` is validated per `sectionType`; every referenced post/category/media object must already exist for this tenant (and gallery_block media must be a verified R2 media object).
+Gated by news_portal.homepage_sections.configure. `config` is validated per `sectionType`; every referenced post/category/media object must already exist for this tenant (and gallery_block media must be a verified R2 media object). A field with a wrong value is refused with 400 and named in the answer.
 
 **Parameters**
 
@@ -8194,7 +8194,7 @@ Gated by news_portal.ad_placements.read.
 - **operationId**: `newsPortalAdPlacementsCreate`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by news_portal.ad_placements.configure. `mediaObjectId` must reference a verified (`verified`/`attached`) R2 media object for this tenant.
+Gated by news_portal.ad_placements.configure. `mediaObjectId` must reference a verified (`verified`/`attached`) R2 media object for this tenant. A field with a wrong value is refused with 400 and named in the answer.
 
 **Parameters**
 
@@ -16992,7 +16992,7 @@ English and Indonesian text, its version, and whether the business owner has app
 - **operationId**: `acknowledgeChannelRisk`
 - **Security**: bearerAuth + tenantHeader
 
-The CALLER acknowledges for themselves: the body names the provider and the text version shown, and has no field to name another person (`400` for any other field). A stale version is `409 RISK_TEXT_VERSION_STALE`; while the business owner has not approved the text it is `409 RISK_TEXT_NOT_APPROVED`. The record keeps the provider, the person, the time, the version and the SHA-256 of the exact words. A second acknowledgement of the same version by the same person answers the existing record with `200`. A signed-in person only (a machine credential is `403 INTERACTIVE_SESSION_REQUIRED`). A person who has an MFA factor must also present a fresh step-up (`403 STEP_UP_REQUIRED` otherwise; conditional, ADR-0141 section 4). Audited at `warning`. `Idempotency-Key` required. Requires `channel_accounts.risk_acknowledgements.create`.
+The CALLER acknowledges for themselves: the body names the provider and the text version shown, and has no field to name another person (`400` for any other field). A stale version is `409 RISK_TEXT_VERSION_STALE`; while the business owner has not approved the text it is `409 RISK_TEXT_NOT_APPROVED`. Unless the deployment sets `WHATSAPP_STARSENDER_ENABLED=true` it is `503 PROVIDER_ADAPTER_DISABLED` and nothing is recorded. The record keeps the provider, the person, the time, the version and the SHA-256 of the exact words. A second acknowledgement of the same version by the same person answers the existing record with `200`. A signed-in person only (a machine credential is `403 INTERACTIVE_SESSION_REQUIRED`). A person who has an MFA factor must also present a fresh step-up (`403 STEP_UP_REQUIRED` otherwise; conditional, ADR-0141 section 4). Audited at `warning`. `Idempotency-Key` required. Requires `channel_accounts.risk_acknowledgements.create`.
 
 **Parameters**
 
@@ -17013,7 +17013,7 @@ The CALLER acknowledges for themselves: the body names the provider and the text
 | 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
 | 409    | `RISK_TEXT_NOT_APPROVED`, `RISK_TEXT_VERSION_STALE` or `IDEMPOTENCY_CONFLICT`.                                 | [`ApiError`](#standard-error-envelope) |
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
-| 503    | `CHANNEL_ACCOUNTS_DISABLED`.                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 503    | `CHANNEL_ACCOUNTS_DISABLED` or `PROVIDER_ADAPTER_DISABLED`.                                                    | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/channel-accounts/risk-acknowledgements/{id}/revoke` — Revoke a provider risk acknowledgement.
 
@@ -20698,9 +20698,9 @@ Note two shapes that are easy to guess wrong:
 
 Structured post/page body. `{ blocks: BlogContentBlock[] }` — never raw HTML, by construction: there is no block variant that carries markup.
 
-| Field    | Type                                                    | Required | Nullable | Description |
-| -------- | ------------------------------------------------------- | -------- | -------- | ----------- |
-| `blocks` | array of [`BlogContentBlock`](#schema-blogcontentblock) | no       | no       |             |
+| Field    | Type                                                    | Required | Nullable | Description                                                                                                                                                                                                                             |
+| -------- | ------------------------------------------------------- | -------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `blocks` | array of [`BlogContentBlock`](#schema-blogcontentblock) | no       | no       | On a write, a value that is not an array of objects is refused with 400 and named. So is a block type that is not a string, and in a gallery an items value that is not an array of objects or a mediaType or url that is not a string. |
 
 **Example**
 

@@ -471,6 +471,15 @@ export function validateCreateAdPlacementInput(
     }
   }
 
+  const { isActive = true } = record;
+
+  if (typeof isActive !== "boolean") {
+    errors.push({
+      field: "isActive",
+      message: "isActive must be a boolean."
+    });
+  }
+
   if (errors.length > 0) {
     return { valid: false, errors };
   }
@@ -484,7 +493,7 @@ export function validateCreateAdPlacementInput(
       linkUrl,
       rotationMode,
       priority,
-      isActive: record.isActive !== false,
+      isActive: isActive as boolean,
       startsAt,
       endsAt,
       targetType: target.targetType,

@@ -1047,7 +1047,9 @@ paths:
         the text version shown, and has no field to name another person
         (`400` for any other field). A stale version is `409
         RISK_TEXT_VERSION_STALE`; while the business owner has not approved the
-        text it is `409 RISK_TEXT_NOT_APPROVED`. The record keeps the provider,
+        text it is `409 RISK_TEXT_NOT_APPROVED`. Unless the deployment sets
+        `WHATSAPP_STARSENDER_ENABLED=true` it is `503
+        PROVIDER_ADAPTER_DISABLED` and nothing is recorded. The record keeps the provider,
         the person, the time, the version and the SHA-256 of the exact words. A
         second acknowledgement of the same version by the same person answers
         the existing record with `200`. A signed-in person only (a machine
@@ -1122,7 +1124,7 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
         "503":
-          description: "`CHANNEL_ACCOUNTS_DISABLED`."
+          description: "`CHANNEL_ACCOUNTS_DISABLED` or `PROVIDER_ADAPTER_DISABLED`."
           content:
             application/json:
               schema:
