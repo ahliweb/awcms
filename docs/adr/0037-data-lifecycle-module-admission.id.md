@@ -76,7 +76,7 @@ Mesin generik menghapus setiap baris yang lebih tua dari masa simpannya. Itu ben
 2. **Pernyataannya bertipe, bukan SQL.** SQL bebas di deskriptor tidak bisa diperiksa terhadap skema dan menjadi tempat kedua untuk menulis kueri yang tidak aman.
 3. **Satu pembangun klausa** melayani purge, arsip, dan hitungan dry-run, sehingga pratinjau tidak bisa berbeda dari penghapusannya.
 4. **Masa simpan dihitung dari akhir baris** bila baris itu punya akhir. Tidak ada masa simpan yang menjadi lebih pendek. Sebagian baris disimpan lebih lama daripada sebelumnya, dan itu memang tujuannya.
-5. **Database memegang batas bawah** untuk `awcms_worker` pada empat tabel (`sql/1210`), karena job dari rilis lama bisa berjalan pada skema yang lebih baru.
+5. **Database memegang batas bawah** untuk `awcms_worker` pada lima tabel (`sql/1210`), karena job dari rilis lama bisa berjalan pada skema yang lebih baru.
 
 Ditolak: menjadikan setiap tabel yang terdampak `delegated` dengan job sendiri (empat job lagi dengan kode batch, penahanan, dan audit yang sama, dan tidak ada yang mencegah tabel berikutnya mengulang kesalahan itu), dan daftar status di dalam mesin (pengetahuan itu milik modul pemilik).
 

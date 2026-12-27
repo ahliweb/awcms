@@ -1990,7 +1990,7 @@ export const identityAccessModule = defineModule({
           ]
         ],
         reason:
-          "The days count from the end of the grant. Audit events and access decisions keep a foreign key to the grant they were made under, so the grant stays as long as one of them does."
+          "The days count from the end of the grant. Audit events and access decisions keep a foreign key to the grant they were made under, so the grant stays as long as one of them does. Audit events go only where logs:audit:purge is scheduled: without that job, a grant that an audit event names stays without end."
       }
     },
     /**

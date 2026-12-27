@@ -118,8 +118,8 @@ not exist in another table of the same tenant (`rowIn`, `noRowIn`).
 - **Fail closed.** Without a statement the gate refuses the descriptor and the
   engine deletes nothing from the table (`MissingPurgeableRowsError`).
 - **A second lock in the database** (`sql/1210`): RESTRICTIVE delete policies for
-  `awcms_worker` on newsletter subscribers, support access grants, OMES servers and
-  OMES worker enrollments. They hold even when a job of an older release runs.
+  `awcms_worker` on newsletter subscribers, support access grants, OMES servers,
+  OMES worker enrollments and OMES jobs. They hold even when a job of an older release runs.
 
 Among the tables registered as `"delegated"`
 adopters (many more since) are `logging.audit_events`,

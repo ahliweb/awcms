@@ -364,8 +364,8 @@ memuat `data-lifecycle:archive-purge` (ada di `deploy/cron/awcms.crontab` dan
 `ops/awcms-jobs.crontab`), atau hentikan timer systemd atau tugas platform yang Anda
 buat untuk perintah itu, dan tunggu run yang sedang berjalan selesai. Pasang kembali
 setelah rilis baru berjalan. Database hanya menolak penghapusan keliru dari job lama
-untuk pelanggan newsletter, akses bantuan, server OMES, pendaftaran worker OMES, dan
-setelan repositori. Dari tabel lain di atas, job lama tetap menghapus menurut umur.
+untuk pelanggan newsletter, akses bantuan, server OMES, pendaftaran worker OMES, job
+OMES (beserta hasilnya), dan setelan repositori. Dari tabel lain di atas, job lama tetap menghapus menurut umur.
 
 **Jumlah yang terhapus bisa dihitung.** Setiap purge menulis peristiwa audit.
 Jalankan ini per tenant, dengan tenant sudah disetel (`app.current_tenant_id`), lalu
@@ -393,6 +393,18 @@ harus didaftarkan ulang. Purge tidak punya bukti bahwa server tanpa catatan serv
 sudah dinonaktifkan, jadi pendaftaran worker, deployment, dan postur privasi AI yang
 menyebut server seperti itu tetap disimpan; hapus sendiri bila servernya memang
 sudah tidak ada.
+
+### Baris yang tetap tersimpan tanpa akhir (Issue #2434)
+
+- **Alamat newsletter yang sudah berhenti.** Umur hanya menghapus permintaan yang
+  tidak pernah dikonfirmasi. Alamat `unsubscribed` atau `suppressed` belum punya
+  masa simpan, dan belum ada layar, endpoint, atau job yang menghapusnya. Sampai itu
+  ada, alamatnya tetap tersimpan.
+- **Akses bantuan.** Sebuah akses tetap tersimpan selama ada peristiwa audit atau
+  keputusan akses yang menyebutnya. Job di halaman ini menghapus keputusan akses
+  yang lama, tetapi peristiwa audit hanya dihapus `bun run logs:audit:purge`. Di
+  tempat job itu tidak dijadwalkan, akses yang disebut peristiwa audit tersimpan
+  tanpa akhir.
 
 ## Archive port dan restore procedure (local/offline archive)
 

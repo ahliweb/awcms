@@ -4294,6 +4294,11 @@ export const AGE_PURGE_FLOOR_POLICIES: readonly PinnedPolicy[] = [
     table: "awcms_omes_enrollments",
     expression:
       "(((status = ANY (ARRAY['revoked'::text, 'expired'::text])) AND (updated_at < (now() - '7 days'::interval))) OR ((status = 'pending'::text) AND (COALESCE(challenge_expires_at, created_at) < (now() - '7 days'::interval))) OR (EXISTS ( SELECT 1 FROM awcms_omes_servers s WHERE ((s.tenant_id = awcms_omes_enrollments.tenant_id) AND (s.server_id = awcms_omes_enrollments.server_id) AND (s.status = 'decommissioned'::text) AND (s.updated_at < (now() - '7 days'::interval))))))"
+  },
+  {
+    table: "awcms_omes_jobs",
+    expression:
+      "((state = ANY (ARRAY['completed'::text, 'failed'::text, 'cancelled'::text])) AND (updated_at < (now() - '14 days'::interval)) AND (operation_request_id IS NULL) AND (NOT (EXISTS ( SELECT 1 FROM awcms_omes_worker_results r WHERE ((r.tenant_id = awcms_omes_jobs.tenant_id) AND (r.server_id = awcms_omes_jobs.server_id) AND (r.idempotency_key = awcms_omes_jobs.idempotency_key))))))"
   }
 ].map(({ table, expression }) => ({
   table,

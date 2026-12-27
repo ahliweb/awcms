@@ -358,8 +358,8 @@ contains `data-lifecycle:archive-purge` (it is in `deploy/cron/awcms.crontab` an
 `ops/awcms-jobs.crontab`), or stop the systemd timer or platform task that you set
 up for that command, and let a running one finish. Put it back when the new release
 runs. The database refuses the wrong deletes of an old job only for newsletter
-subscribers, support access grants, OMES servers, OMES enrollments and the
-repository setting. From the other tables above it still deletes by age.
+subscribers, support access grants, OMES servers, OMES enrollments, OMES jobs (and
+with them their results) and the repository setting. From the other tables above it still deletes by age.
 
 **What was deleted can be counted.** Every purge wrote an audit event. Run this per
 tenant, with the tenant set (`app.current_tenant_id`), and read it together with the
@@ -385,6 +385,16 @@ could have signed up again since. A worker whose enrollment was deleted has to b
 enrolled again. The purge has no evidence that a server without a server record was
 decommissioned, so it keeps the enrolled workers, deployments and AI privacy posture
 that name such a server; remove them by hand if the server is really gone.
+
+### Rows that stay without an end (Issue #2434)
+
+- **Newsletter addresses that left.** Age removes only a request nobody confirmed.
+  An `unsubscribed` or `suppressed` address has no period today, and there is no
+  screen, endpoint or job that removes one. Until there is, the address stays.
+- **Support access grants.** A grant stays while an audit event or an access
+  decision names it. The job of this page removes old access decisions, but only
+  `bun run logs:audit:purge` removes audit events. Where that job is not scheduled,
+  a grant that an audit event names stays without end.
 
 ## Archive port and restore procedure (local/offline archive)
 

@@ -127,8 +127,8 @@ ada di tabel lain milik tenant yang sama (`rowIn`, `noRowIn`).
 - **Gagal tertutup.** Tanpa pernyataan, gerbang menolak deskriptornya dan engine
   tidak menghapus apa pun dari tabel itu (`MissingPurgeableRowsError`).
 - **Kunci kedua di database** (`sql/1210`): policy hapus RESTRICTIVE untuk
-  `awcms_worker` pada pelanggan newsletter, akses bantuan, server OMES, dan
-  pendaftaran worker OMES. Kunci ini berlaku walaupun job dari rilis lama yang
+  `awcms_worker` pada pelanggan newsletter, akses bantuan, server OMES,
+  pendaftaran worker OMES, dan job OMES. Kunci ini berlaku walaupun job dari rilis lama yang
   berjalan.
 
 Di antara tabel yang terdaftar sebagai

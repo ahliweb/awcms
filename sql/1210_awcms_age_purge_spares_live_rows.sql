@@ -9,15 +9,16 @@
 --
 --   1. SELECT on the few columns the new conditions read. No credential column
 --      and no address is among them.
---   2. A RESTRICTIVE DELETE floor on the four tables where a wrong delete costs
+--   2. A RESTRICTIVE DELETE floor on the five tables where a wrong delete costs
 --      most. It still holds when a job of an older release runs against this
 --      schema (a rolled-back deployment, a container nobody restarted): that job
 --      still picks rows by age, and the floor keeps the ones in force.
 --   3. No DELETE any more on the repository settings, which never go by age.
 --
 -- The floors use the SHORTEST period each descriptor allows, so they never
--- refuse a row the engine may delete. `awcms_app` is not bound by them: removing
--- a subscriber on request or clearing a setting works as before.
+-- refuse a row the engine may delete. They bind `awcms_worker` only: an operator
+-- clears a setting as `awcms_app`, as before. Nothing in this repository deletes a
+-- newsletter subscriber on request; this file does not add or remove a way.
 --
 -- No explicit BEGIN/COMMIT: the migration runner wraps each file.
 
@@ -91,6 +92,30 @@ CREATE POLICY awcms_omes_enrollments_worker_retention_floor
         AND s.server_id = awcms_omes_enrollments.server_id
         AND s.status = 'decommissioned'
         AND s.updated_at < now() - interval '7 days'
+    )
+  );
+
+-- A finished job stays while its request exists (an approved request without a job
+-- is sent to the server again) and while its result exists (the result would be
+-- deleted with it). The lookup uses the unique index of the results.
+DROP POLICY IF EXISTS awcms_omes_jobs_worker_retention_floor
+  ON awcms_omes_jobs;
+
+CREATE POLICY awcms_omes_jobs_worker_retention_floor
+  ON awcms_omes_jobs
+  AS RESTRICTIVE
+  FOR DELETE
+  TO awcms_worker
+  USING (
+    state IN ('completed', 'failed', 'cancelled')
+    AND updated_at < now() - interval '14 days'
+    AND operation_request_id IS NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM awcms_omes_worker_results r
+      WHERE r.tenant_id = awcms_omes_jobs.tenant_id
+        AND r.server_id = awcms_omes_jobs.server_id
+        AND r.idempotency_key = awcms_omes_jobs.idempotency_key
     )
   );
 

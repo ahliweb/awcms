@@ -74,7 +74,7 @@ The generic engine deleted every row older than its period. That was right for t
 2. **The statement is typed, not SQL.** Free SQL in a descriptor could not be checked against the schema and would be a second place to write unsafe queries.
 3. **One builder** serves the purge, the archive and the dry-run count, so a preview cannot disagree with the deletion.
 4. **Periods count from the end of a row** where it has one. No period got shorter. Some rows are kept longer than before, which is the purpose.
-5. **The database holds a floor** for `awcms_worker` on four tables (`sql/1210`), because a job of an older release can run against a newer schema.
+5. **The database holds a floor** for `awcms_worker` on five tables (`sql/1210`), because a job of an older release can run against a newer schema.
 
 Rejected: making each affected table `delegated` with a job of its own (four more jobs with the same batch, hold and audit code, and nothing that stops the next table from making the same mistake), and a status list in the engine (the knowledge belongs to the owning module).
 
