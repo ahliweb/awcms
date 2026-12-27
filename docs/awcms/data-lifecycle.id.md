@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:8dbb73b5b28ec3994e363460a44e10806302aba52db011ad361ec28feed3ad15 -->
+<!-- i18n-source-hash: sha256:b557c91fd0fad78b450d664ba37651e1d01dc5a93ef19a5f1f0d10d3b2987947 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -469,14 +469,14 @@ eksplisit per descriptor (`hard_delete`/`anonymize`/
 
 ### ISO/IEC 27005:2023 (manajemen risiko)
 
-| Risiko                                                  | Mitigasi (target)                                                                                                                                                                                                                             |
-| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Purge tak terbatas mengunci tabel lama                  | `batchLimit` wajib per descriptor (divalidasi registry gate, maksimum absolut 50.000), statement bounded, tidak pernah `DELETE` tanpa `LIMIT`                                                                                                 |
-| Legal hold dilewati diam-diam                           | Precedence dicek unconditional sebelum cabang purge mana pun; `legalHold.applicable` bukan gerbang teknis (lihat §Legal hold)                                                                                                                 |
-| Purge lintas-tenant tak sengaja                         | RLS FORCE + filter `tenant_id` eksplisit di setiap query; job iterasi tenant SATU PER SATU via transaksi tenant-scoped terpisah, tidak pernah satu query lintas-tenant                                                                        |
-| Artefak arsip korup/tidak bisa dipulihkan               | Checksum SHA-256 wajib per manifest, `verify()` sebelum pemakaian, diuji end-to-end                                                                                                                                                           |
-| Kredensial bocor lewat log/arsip                        | `artifactLocation` selalu path/URI, tidak pernah kredensial; tidak ada mekanisme baru yang menulis raw secret ke log                                                                                                                          |
-| Purge dini data finance/payroll melanggar retensi hukum | Descriptor `finance.*`/`hr_payroll.*` butuh `retentionMinDays` sekurangnya 4.018 (lihat catatan di awal dokumen); descriptor `hr_workforce` sekarang membolehkan lebih sedikit (#1447) — risiko yang tidak ada padanannya di base CMS generik |
+| Risiko                                                  | Mitigasi (target)                                                                                                                                                                                             |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Purge tak terbatas mengunci tabel lama                  | `batchLimit` wajib per descriptor (divalidasi registry gate, maksimum absolut 50.000), statement bounded, tidak pernah `DELETE` tanpa `LIMIT`                                                                 |
+| Legal hold dilewati diam-diam                           | Precedence dicek unconditional sebelum cabang purge mana pun; `legalHold.applicable` bukan gerbang teknis (lihat §Legal hold)                                                                                 |
+| Purge lintas-tenant tak sengaja                         | RLS FORCE + filter `tenant_id` eksplisit di setiap query; job iterasi tenant SATU PER SATU via transaksi tenant-scoped terpisah, tidak pernah satu query lintas-tenant                                        |
+| Artefak arsip korup/tidak bisa dipulihkan               | Checksum SHA-256 wajib per manifest, `verify()` sebelum pemakaian, diuji end-to-end                                                                                                                           |
+| Kredensial bocor lewat log/arsip                        | `artifactLocation` selalu path/URI, tidak pernah kredensial; tidak ada mekanisme baru yang menulis raw secret ke log                                                                                          |
+| Purge dini data finance/payroll melanggar retensi hukum | Descriptor `finance.*`/`hr_payroll.*` butuh `retentionMinDays` sekurangnya 4.018 (lihat catatan di awal dokumen); registri menolak yang kurang (#1447) — risiko yang tidak ada padanannya di base CMS generik |
 
 ### ISO/IEC 27701:2025 (ekstensi privasi untuk ISO 27001, PIMS)
 

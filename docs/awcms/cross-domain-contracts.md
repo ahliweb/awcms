@@ -492,6 +492,23 @@ to go out as free text; a code over 15 characters is refused `TEXT_TOO_LONG`. A
 code that is empty or too long at the send ends `failed` with the new failure code
 `authentication_code_invalid`.
 
+**Version 1.7.0 (Issue #2347) is additive.** The recipient
+`{ kind: "user_id", userId }` is somebody Meta names only by a business-scoped
+user id, the one an inbound handler gets as its sender. It works through a
+tenant-owned Meta number only, for a `transactional` template only, and only with
+`WHATSAPP_USER_ID_RECIPIENTS_ENABLED=true`; otherwise `RECIPIENT_NOT_SUPPORTED`. `eraseRecipient` takes a `userId` in place of a
+`phone` (`invalid_user_id` for a bad one). A message can now end `failed` with
+the failure code `recipient_not_supported`. `whatsapp_delivery` is registered at
+`1.7.0`.
+
+**Version 1.8.0 (Issue #2359) is additive.** `requestInboundMedia` asks for one
+file somebody sent, and `getInboundMediaStatus` says how far it is. The file
+comes later, to a receiver the module declares in its descriptor
+(`whatsappMediaReceivers`, module contract 4.29.0). The module never sees the
+token or the address of the file. Off by default. `eraseRecipient` also cancels
+such requests and counts them (`mediaRequests`). `whatsapp_delivery` is
+registered at `1.8.0`.
+
 ### 5.1 Telegram delivery port (live, #965)
 
 - **Status:** **live since Issue #965** (ADR-0140, inert behind `TELEGRAM_ENABLED`). Unlike §5 it carries **operational and staff alerts only**, to a member of staff who bound their own private chat; it is never a fallback for WhatsApp or e-mail and no other channel falls back to it (ADR-0139).

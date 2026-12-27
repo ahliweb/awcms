@@ -16,7 +16,8 @@
  *
  * ## Order of the row locks
  *
- * Consents, suppressions, attempts, messages, attempts again, windows. A
+ * Consents, suppressions, attempts, messages, attempts again, windows, media
+ * requests. A
  * withdrawal and a suppression take theirs in the same order. The queue purge
  * locks expired messages first, so the two can rarely deadlock: PostgreSQL then
  * ends one of them, nothing of it is kept, and it can be run again. The second
@@ -44,6 +45,7 @@ import {
 } from "../domain/whatsapp-events";
 import {
   WHATSAPP_ATTEMPTS_LIFECYCLE_KEY,
+  WHATSAPP_MEDIA_REQUESTS_LIFECYCLE_KEY,
   WHATSAPP_MESSAGES_LIFECYCLE_KEY,
   WHATSAPP_SERVICE_WINDOWS_LIFECYCLE_KEY
 } from "../domain/whatsapp-lifecycle-keys";
@@ -52,19 +54,21 @@ import {
   ERASED_RECIPIENT,
   buildRecipientHashes,
   normalizePhoneNumber,
-  parseRecipientHashKeys
+  parseRecipientHashKeys,
+  recipientHashes
 } from "../domain/whatsapp-recipient";
 import { emitWhatsappMessageEvent } from "./whatsapp-event-emit";
+import { readRecipientIdentifier } from "./whatsapp-recipient-identifier";
 
 export const RECIPIENT_ERASED_FAILURE_CODE = "recipient_erased";
 
-/** Lists travel as one comma-joined text; neither a number nor a hash has a comma. */
+/** Lists travel as one comma-joined text; neither a number, a user id nor a hash has a comma. */
 type Target = {
   /** Set: only this profile's messages, and those of the numbers that name no profile. */
   profileId: string | null;
   numbers: string;
   hashes: string;
-  /** The hashes whose consent, suppression and reply window are this person's alone. */
+  /** The hashes whose consent, suppression, reply window and sent files are this person's alone. */
   ownHashes: string;
 };
 
@@ -76,6 +80,7 @@ type Counts = {
   consents: number;
   suppressions: number;
   serviceWindows: number;
+  mediaRequests: number;
 };
 
 type EndedRow = {
@@ -97,7 +102,8 @@ async function isHeld(
   for (const key of [
     WHATSAPP_MESSAGES_LIFECYCLE_KEY,
     WHATSAPP_ATTEMPTS_LIFECYCLE_KEY,
-    WHATSAPP_SERVICE_WINDOWS_LIFECYCLE_KEY
+    WHATSAPP_SERVICE_WINDOWS_LIFECYCLE_KEY,
+    WHATSAPP_MEDIA_REQUESTS_LIFECYCLE_KEY
   ]) {
     if (await guard.isDescriptorHeld(tx, tenantId, key)) return true;
   }
@@ -233,6 +239,22 @@ async function eraseTarget(
     RETURNING sender_account_id
   `) as unknown[];
 
+  // Issue #2359. The table's guard empties the id and the hash of the file. A
+  // fetch under way sees the end and hands nothing over.
+  const mediaRequests = (await tx`
+    UPDATE awcms_whatsapp_media_requests
+    SET sender_hash = ${ERASED_RECIPIENT} || ':' || gen_random_uuid()::text,
+        reason = CASE WHEN status IN ('waiting', 'fetching')
+          THEN 'sender_erased' ELSE reason END,
+        updated_at = CASE WHEN status IN ('waiting', 'fetching')
+          THEN now() ELSE updated_at END,
+        status = CASE WHEN status IN ('waiting', 'fetching')
+          THEN 'cancelled' ELSE status END
+    WHERE tenant_id = ${tenantId}
+      AND sender_hash = ANY(string_to_array(${ownHashes}, ','))
+    RETURNING id
+  `) as unknown[];
+
   const changed = ended.filter((row) => row.status !== row.status_before);
   const uncertain = changed.filter((row) => row.status === "failed");
 
@@ -262,22 +284,20 @@ async function eraseTarget(
     attempts,
     consents: consents.length,
     suppressions,
-    serviceWindows: windows.length
+    serviceWindows: windows.length,
+    mediaRequests: mediaRequests.length
   };
 }
 
-/** Everything about one number, whoever it was sent for. `WhatsappDeliveryPort.eraseRecipient`. */
+/** Everything about one number or one user id, whoever it was sent for. `WhatsappDeliveryPort.eraseRecipient`. */
 export async function eraseWhatsappRecipient(
   tx: Bun.SQL,
   input: EraseWhatsappRecipientInput,
   env: NodeJS.ProcessEnv = process.env
 ): Promise<EraseWhatsappRecipientResult> {
-  const phone = normalizePhoneNumber(
-    input.phone,
-    resolveWhatsappDefaultCountryCode(env)
-  );
+  const recipient = readRecipientIdentifier(input, env);
 
-  if (!phone.valid) return { outcome: "invalid_phone" };
+  if (!recipient.valid) return { outcome: recipient.outcome };
 
   const ring = parseRecipientHashKeys(env);
 
@@ -288,14 +308,10 @@ export async function eraseWhatsappRecipient(
     return { outcome: "held" };
   }
 
-  const hashes = buildRecipientHashes(
-    input.tenantId,
-    phone.e164,
-    ring
-  ).all.join(",");
+  const hashes = recipientHashes(input.tenantId, recipient, ring).all.join(",");
   const counts = await eraseTarget(tx, input.tenantId, {
     profileId: null,
-    numbers: phone.e164,
+    numbers: recipient.value,
     hashes,
     ownHashes: hashes
   });
@@ -331,6 +347,10 @@ async function hasHashedRows(tx: Bun.SQL, tenantId: string): Promise<boolean> {
       SELECT 1 FROM awcms_whatsapp_service_windows
       WHERE tenant_id = ${tenantId}
         AND NOT starts_with(recipient_hash, ${ERASED_RECIPIENT})
+    ) OR EXISTS (
+      SELECT 1 FROM awcms_whatsapp_media_requests
+      WHERE tenant_id = ${tenantId}
+        AND NOT starts_with(sender_hash, ${ERASED_RECIPIENT})
     ) AS any
   `) as { any: boolean }[];
 
@@ -454,6 +474,10 @@ export async function whatsappErasureBlockedBy(
       WHERE tenant_id = ${subject.tenantId}
         AND recipient_hash = ANY(string_to_array(${target.ownHashes}, ','))
     ) OR EXISTS (
+      SELECT 1 FROM awcms_whatsapp_media_requests
+      WHERE tenant_id = ${subject.tenantId}
+        AND sender_hash = ANY(string_to_array(${target.ownHashes}, ','))
+    ) OR EXISTS (
       SELECT 1 FROM awcms_whatsapp_consents
       WHERE tenant_id = ${subject.tenantId}
         AND recipient_hash = ANY(string_to_array(${target.ownHashes}, ','))
@@ -484,7 +508,8 @@ export async function eraseWhatsappSubject(
       "whatsapp_delivery.whatsapp_delivery_attempts": counts.attempts,
       "whatsapp_delivery.whatsapp_consents": counts.consents,
       "whatsapp_delivery.whatsapp_suppressions": counts.suppressions,
-      "whatsapp_delivery.whatsapp_service_windows": counts.serviceWindows
+      "whatsapp_delivery.whatsapp_service_windows": counts.serviceWindows,
+      "whatsapp_delivery.whatsapp_media_requests": counts.mediaRequests
     },
     notReached
   };

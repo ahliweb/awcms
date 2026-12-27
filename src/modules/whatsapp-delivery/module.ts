@@ -14,6 +14,7 @@ import {
 import {
   WHATSAPP_ATTEMPTS_LIFECYCLE_KEY,
   WHATSAPP_CONSENTS_LIFECYCLE_KEY,
+  WHATSAPP_MEDIA_REQUESTS_LIFECYCLE_KEY,
   WHATSAPP_MESSAGES_LIFECYCLE_KEY,
   WHATSAPP_SERVICE_WINDOWS_LIFECYCLE_KEY,
   WHATSAPP_SUPPRESSIONS_LIFECYCLE_KEY,
@@ -313,7 +314,7 @@ export const whatsappDeliveryModule = defineModule({
       exportable: true,
       erasure: "anonymize",
       rationale:
-        "WhatsApp messages addressed to this person's profile (and, as actions the export reports but an erasure does not touch, those they queued for other people), with the recipient number, rendered body and merge variables. A message to a bare number, with no profile, is erased when the number is one of theirs; one addressed to another profile is not. The number, hash, body and variables are cleared on erasure because they are a copy no severance reaches, and a message still waiting is cancelled (Issue #2341).",
+        "WhatsApp messages addressed to this person's profile (and, as actions the export reports but an erasure does not touch, those they queued for other people), with the recipient number, rendered body and merge variables. A message to a bare number, with no profile, is erased when the number is one of theirs; one addressed to another profile is not. One to a business-scoped user id names no profile and is erased by the module that knows the id (Issue #2347). The number, hash, body and variables are cleared on erasure because they are a copy no severance reaches, and a message still waiting is cancelled (Issue #2341).",
       redactedColumns: [
         "recipient",
         "recipient_hash",
@@ -337,6 +338,7 @@ export const whatsappDeliveryModule = defineModule({
         alsoWrites: [
           "whatsapp_delivery.whatsapp_consents",
           "whatsapp_delivery.whatsapp_delivery_attempts",
+          "whatsapp_delivery.whatsapp_media_requests",
           "whatsapp_delivery.whatsapp_service_windows",
           "whatsapp_delivery.whatsapp_suppressions"
         ],
@@ -439,7 +441,7 @@ export const whatsappDeliveryModule = defineModule({
       exportable: false,
       erasure: "retain_under_obligation",
       rationale:
-        "Issue #1143. The last time somebody wrote to one of the tenant's Meta senders, under a keyed hash of their number or, when Meta gives no number, of its business-scoped user id (Issue #2323); neither of the two and no content is stored. No column joins it to a profile; an erasure reaches it through the person's number, closes it and unlinks it (Issue #2341). One kept under a user id is not reached, and is deleted two days after the 24-hour window closed by the module's own purge.",
+        "Issue #1143. The last time somebody wrote to one of the tenant's Meta senders, under a keyed hash of their number or, when Meta gives no number, of its business-scoped user id (Issue #2323); neither of the two and no content is stored. No column joins it to a profile; an erasure reaches it through the person's number, closes it and unlinks it (Issue #2341). One kept under a user id is reached only by the module that knows the id (`eraseRecipient`, Issue #2347); otherwise it is deleted two days after the 24-hour window closed by the module's own purge.",
       redactedColumns: ["recipient_hash"]
     },
     {
@@ -452,6 +454,18 @@ export const whatsappDeliveryModule = defineModule({
       erasure: "retain_under_obligation",
       rationale:
         "Issue #1143. The SHA-256 of each verified webhook body per subscription, kept eight days to drop replays and provider retries. No column names a person and the body is not stored."
+    },
+    {
+      key: "whatsapp_delivery.whatsapp_media_requests",
+      tableName: "awcms_whatsapp_media_requests",
+      ownerModuleKey: WHATSAPP_MODULE_KEY,
+      subjectColumns: [],
+      unreachableBySubject: true,
+      exportable: false,
+      erasure: "retain_under_obligation",
+      rationale:
+        "Issue #2359. Which file somebody sent was asked for by which module, under a keyed hash of the sender's number or business-scoped user id; no number, id, file, file name or address is stored, and the id and hash of the file are emptied when the request ends. No column joins it to a profile; an erasure reaches it through the person's number, cancels it and unlinks it. One kept under a user id is reached only by the module that knows the id (`eraseRecipient`). It is deleted after eight days by the module's own purge. The file itself belongs to the module that asked for it.",
+      redactedColumns: ["sender_hash"]
     },
     {
       key: "whatsapp_delivery.whatsapp_delivery_attempts",
@@ -645,6 +659,51 @@ export const whatsappDeliveryModule = defineModule({
           "src/modules/whatsapp-delivery/application/whatsapp-queue-purge.ts#purgeWhatsappQueue",
         description:
           "Deletes receipts older than eight days, in bounded batches. Skips the step when a legal hold covers whatsapp_delivery.webhook_receipts."
+      }
+    },
+    {
+      key: WHATSAPP_MEDIA_REQUESTS_LIFECYCLE_KEY,
+      tableName: "awcms_whatsapp_media_requests",
+      ownerModuleKey: WHATSAPP_MODULE_KEY,
+      scope: "tenant",
+      cursorColumn: "created_at",
+      retentionClass: "operational_queue",
+      retentionMinDays: 8,
+      retentionMaxDays: 30,
+      defaultRetentionDays: 8,
+      partition: {
+        eligible: false,
+        rationale:
+          "One row per file a module asked for (Issue #2359), at most 1,000 waiting per tenant, and only the last eight days are kept."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "Meta deletes the file after seven days, so an old request can fetch nothing. What was handed over is on record in the module that asked."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "Every request older than eight days, whatever its status: one that still waits asks for a file Meta no longer has."
+      },
+      legalHold: { applicable: true, precedence: "overrides_retention" },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "created_at"],
+          purpose:
+            "awcms_whatsapp_media_requests_created_idx (sql/1070) — the purge's cursor path."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup/restore. A request restored as waiting is fetched again and handed over under the same request id, which the receiver has to accept twice.",
+      executionMode: "delegated",
+      existingAdopter: {
+        jobCommand: "bun run whatsapp:queue:purge",
+        purgeFunctionRef:
+          "src/modules/whatsapp-delivery/application/whatsapp-queue-purge.ts#purgeWhatsappQueue",
+        description:
+          "Deletes requests older than eight days, in bounded batches. Skips the step when a legal hold covers whatsapp_delivery.media_requests."
       }
     },
     retainedDecision({

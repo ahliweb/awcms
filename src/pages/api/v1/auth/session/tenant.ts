@@ -1,5 +1,6 @@
 import type { APIRoute } from "astro";
 
+import { applyAfterCommit } from "../../../../../lib/auth/after-commit";
 import { fail, ok } from "../../../../../modules/_shared/api-response";
 import { getDatabaseClient } from "../../../../../lib/database/client";
 import { withPublicAuthTenant } from "../../../../../modules/identity-access/application/public-auth-tenant";
@@ -136,7 +137,9 @@ export const POST: APIRoute = async ({
   const sql = getDatabaseClient();
   const now = new Date();
 
-  return withPublicAuthTenant(
+  const afterCommit: Array<() => void> = [];
+
+  const response = await withPublicAuthTenant(
     sql,
     tenantId,
     { workClass: "interactive" },
@@ -261,8 +264,10 @@ export const POST: APIRoute = async ({
         secure: process.env.AUTH_COOKIE_SECURE === "true"
       };
 
-      cookies.set(SESSION_COOKIE_NAME, created.token, cookieOptions);
-      cookies.set(TENANT_COOKIE_NAME, tenantId, cookieOptions);
+      afterCommit.push(() => {
+        cookies.set(SESSION_COOKIE_NAME, created.token, cookieOptions);
+        cookies.set(TENANT_COOKIE_NAME, tenantId, cookieOptions);
+      });
 
       return ok({
         token: created.token,
@@ -271,4 +276,6 @@ export const POST: APIRoute = async ({
       });
     }
   );
+
+  return applyAfterCommit(response, afterCommit);
 };

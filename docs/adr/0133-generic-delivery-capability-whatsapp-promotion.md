@@ -306,3 +306,43 @@ This addendum extends sections 4 and 5. Owner decisions, standard dialogs, 27 De
 Limits: one language per template and WABA. There is no screen, as for approvals.
 
 Rejected: a name per tenant (two WABAs of one tenant may differ); a copy on the queue row; falling back to the declared name when the set one is not approved.
+
+## Addendum 2026-12-27: a message may go to a business-scoped user id (Issue #2347)
+
+This addendum extends sections 5 and 8. Owner decision, standard dialog, 27 December 2026: "Setujui arah di issue (Disarankan)" for the amendments of Issues #2254, #2347 and #2359.
+
+People who adopted a username can write to a business without their number. Meta then names them by a business-scoped user id. Their reply window was already kept (Issue #2323), but nothing could answer them.
+
+1. **The id stands where the number stands**, in `awcms_whatsapp_messages.recipient`; `recipient_kind` says which of the two it is (`sql/1065`). Erasure, purge, export and masking already cover that column. `awcms_worker` cannot change the kind.
+2. **One function picks the hash from the kind.** Ban, reply window, rate limit and thread then work as for a number. A user id is never hashed as a number.
+3. **Only through a tenant-owned Meta number, and only a `transactional` template.** Meta takes no one-time code for an id, and no marketing opt-in can be recorded under one. Anything else is refused at enqueue (`RECIPIENT_NOT_SUPPORTED`), by the table, and by every other adapter. No other sender is tried. A parent id is refused as well: it stands for the person in several business portfolios.
+4. **The request carries `recipient` and no `to`.** With both, Meta would send to the number. Meta's error `131062` (this message cannot go to a user id) ends the message and bans nobody.
+5. **A status is compared by the kind of the row.** Meta may name the person by id, by number or by both. For a message to an id only the id counts; the number beside it is not compared and not stored. Without this rule a message whose answer was lost could never be settled.
+6. **A ban and an erasure take one number or one id.** They do not reach from one to the other, because no link between them is kept (ADR-0150, N7 and I7). A module that knows both calls for both, and one that sends to an id must erase by it.
+7. **Off by default** (`WHATSAPP_USER_ID_RECIPIENTS_ENABLED`), read at enqueue: a dispatcher of an older version would take the id for a number. Switch it on after `sql/1065` has run and the web app and the jobs run this version. Switching it off is the way back: new messages are refused, waiting ones are still sent, ban and erasure keep working.
+
+Limits: when a person changes their number, Meta gives them a new id, and an old ban does not follow (N8). A data-subject request does not find messages to an id; the module that knows the person erases them.
+
+Not proven: a request against a real Meta account. The form comes from Meta's documentation (read on 27 December 2026).
+
+Rejected: a second raw column (every rule for `recipient` would be needed twice); looking up the number of an id; copying a ban when Meta reports a changed id.
+
+## Addendum 2026-12-27: a module can fetch a file somebody sent (Issue #2359)
+
+This addendum extends sections 5 and 8. Owner decisions, standard dialog, 27 December 2026: "16 MB (Disarankan)", "PDF, gambar, audio, video (Disarankan)", "Job sendiri, login yang ada (Disarankan)" and, for the amendments, "Setujui arah di issue (Disarankan)".
+
+An inbound handler gets the id of a file, not the file. Meta gives the file only to who holds the number's token, and that token is lent to senders only (ADR-0148).
+
+1. **A module asks for each file, and none is fetched by itself.** It declares a receiver (`whatsappMediaReceivers`) and calls `requestInboundMedia`, from its own job or when a member of staff opens the message. The platform declares no receiver.
+2. **This module keeps the request, never the file** (`awcms_whatsapp_media_requests`, `sql/1070`): Meta's id, the hash the webhook announced, the module's own reference, and a keyed hash of the sender. Id and hash go at every end, for every role. The row goes after eight days, one more than Meta keeps the file.
+3. **A job of its own fetches it, as the dispatcher's database role.** That role can already read these tokens, so nobody gets more access than before, and a one-time code never waits for a file. The module never sees the token or the address.
+4. **The token goes to two hosts only**: Meta's Graph host and its file host, compared as a whole name before the token is attached. Neither can be configured, and no redirect is followed.
+5. **Nothing of the file is opened here.** It is counted, hashed and compared with the announced hash. Its first bytes must be those of a PDF, JPEG, PNG, WebP, audio or video file. The receiver gets the type found there, never a claimed one. 16 MB is the limit.
+6. **Handed over once, or again under the same request id.** There is one request per receiver and reference, and a lease. If the job stops right after the hand-over, it happens again; without one transaction over both stores that cannot be excluded, so the receiver's contract says it.
+7. **An erasure cancels what waits and unlinks the rest**, by number or user id. A file already handed over is the module's to erase. A legal hold on the requests stops the erasure, as one on the queue does.
+
+Limits: documents over 16 MB and other types (Office files, stickers in motion, archives) end as `too_large` or `type_not_supported`. This module does not scan for malware; the module that stores the file must. Off by default (`WHATSAPP_MEDIA_FETCH_ENABLED`).
+
+Not proven: a fetch from the real Meta. Its documentation (read on 27 December 2026) shows the name of the file host only in an example, and does not say how an expired id is answered. Fetch one real file before the first use.
+
+Rejected: lending the token to a module; handing out the address (it needs the token); fetching inside `whatsapp:dispatch`, where one slow file would hold up texts; a database role of its own, which every receiving module would have to grant its tables to.
