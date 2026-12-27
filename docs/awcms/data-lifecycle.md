@@ -161,7 +161,7 @@ all others with their exact period, and nobody gets a message about them.
 | Erasure                                                             | Who is told                                                                  |
 | ------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | Profile without an account, 90 days after somebody deleted it       | The person, by e-mail, before and after (#2405)                              |
-| Account, 90 days after its deactivation and after a person approves | Not built yet: the same two e-mails follow (#2405)                           |
+| Account, 90 days after its deactivation and after a person approves | The holder of the account, by e-mail, before and after (#2405)               |
 | Lead: `crm_leads.leads` 365                                         | A product module sends both messages; `CrmLeadPort` names the people (#2378) |
 
 The number behind a name is the default period in days; a tenant can change it within the
@@ -213,6 +213,34 @@ days. No code deletes one like that today, so there is no notice for it.
   keyed hash of the address, with the row, until the queue is purged (90 days), and the
   notice record without name and address (2,555 days). A bounce that arrives after the
   address was removed is not matched to the e-mail any more.
+
+### The e-mails about an inactive account
+
+The rules above hold here too, with these differences:
+
+- `data-lifecycle:account-erasure-notices:queue` runs daily and writes to people from 7
+  days before the 90 days end. It is on by default, because the erasure needs a person who
+  approves it and the approval needs the notice.
+- **The approval waits, not a job.** Somebody can approve the proposal at the earliest 72
+  hours after the e-mail was queued. An earlier approval answers `409
+ERASURE_NOTICE_PENDING` and erases nothing; `/admin/subject-requests` shows from when
+  each proposal can be approved. The database holds this rule (`sql/1193`), so an older
+  release cannot approve without the notice either. The database guards the approval, not
+  the single writes of the erasure that follows it.
+- The second e-mail is queued in the transaction of the approval.
+- Somebody who could not be told can be approved without a wait. When an address works
+  again by then, the approval waits until the next run has told the person.
+- The e-mail goes to the login of the account. When that is no e-mail address, it goes to
+  the best e-mail address of the profile.
+- The language is the one the person chose for the admin screens, else that of the
+  organization.
+- Nobody is told while no erasure can follow: the last administrator, an account under a
+  legal hold that reaches the class, and an account whose proposal was rejected in the same
+  deactivation.
+- An account that is active again and deactivated later starts anew, with a new e-mail.
+- **A request of the person herself** (`origin` `manual`) is no automatic erasure. It sends
+  neither e-mail and does not wait.
+- `security:readiness` warns when an account is due and nobody tried to tell its holder.
 - A person who is restored after the first e-mail gets no second one, and no e-mail that
   says the erasure is off.
 - After a restore from a backup, somebody told after that backup is told again, and the
@@ -235,14 +263,14 @@ and tenant deletion remain a separate path. Dispatch, expiry and reconciliation
 jobs keep `fetchActiveTenants`: there is nothing to deliver for a tenant that is
 off.
 
-| Job                                                                                                                                                                    | Tenants                                                                  |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `audit-log:purge`, `comments:retention`, `email:queue:purge`, `form-drafts:purge`, `sync:objects:purge`, `push:queue:purge`                                            | All (was `active` only before Issue #1939)                               |
-| `visitor-analytics:purge`, `data-lifecycle:archive-purge`, media registry purge (step of `news-media:reconcile`)                                                       | All (was `active` only before Issue #1939)                               |
-| `data-lifecycle:retention-anonymization-propose`, `data-lifecycle:retained-profile-anonymization`, `data-lifecycle:erasure-notices:queue`, `crm-leads:retention-sweep` | All                                                                      |
-| `sync:retention:purge`, `domain-event-*:purge`, `crm-follow-up:retention-purge`, social/telegram/whatsapp queue purges                                                 | All (own `SELECT id FROM awcms_tenants`)                                 |
-| `workflow:purge` (dedicated role `awcms_workflow_purge`, off until the owner enables it)                                                                               | All (`fetchRetentionTenants`)                                            |
-| `edge-cache:purge`, the OAuth state sweep of `channel-accounts`                                                                                                        | `active` only, on purpose: delivery or handshake state, no personal data |
+| Job                                                                                                                                                                                                                    | Tenants                                                                  |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `audit-log:purge`, `comments:retention`, `email:queue:purge`, `form-drafts:purge`, `sync:objects:purge`, `push:queue:purge`                                                                                            | All (was `active` only before Issue #1939)                               |
+| `visitor-analytics:purge`, `data-lifecycle:archive-purge`, media registry purge (step of `news-media:reconcile`)                                                                                                       | All (was `active` only before Issue #1939)                               |
+| `data-lifecycle:retention-anonymization-propose`, `data-lifecycle:retained-profile-anonymization`, `data-lifecycle:erasure-notices:queue`, `data-lifecycle:account-erasure-notices:queue`, `crm-leads:retention-sweep` | All                                                                      |
+| `sync:retention:purge`, `domain-event-*:purge`, `crm-follow-up:retention-purge`, social/telegram/whatsapp queue purges                                                                                                 | All (own `SELECT id FROM awcms_tenants`)                                 |
+| `workflow:purge` (dedicated role `awcms_workflow_purge`, off until the owner enables it)                                                                                                                               | All (`fetchRetentionTenants`)                                            |
+| `edge-cache:purge`, the OAuth state sweep of `channel-accounts`                                                                                                                                                        | `active` only, on purpose: delivery or handshake state, no personal data |
 
 `tests/retention-tenant-coverage.test.ts` classifies every purge, retention,
 anonymisation and sweep entrypoint under `scripts/`: a new one that is not

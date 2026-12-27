@@ -806,7 +806,8 @@ paths:
             `NOT_CANCELLABLE`: the message is past a cancellable state.
             `ERASURE_NOTICE_NOT_CANCELLABLE`: the message tells a person about the
             erasure of their data (`system.erasure_notice_before`,
-            `system.erasure_notice_after`) and cannot be cancelled.
+            `system.erasure_notice_after`, `system.account_erasure_notice_before`,
+            `system.account_erasure_notice_after`) and cannot be cancelled.
           content:
             application/json:
               schema:

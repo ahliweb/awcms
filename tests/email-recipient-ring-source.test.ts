@@ -39,11 +39,12 @@ const INSTALL = "installEmailRecipientRingFromEnv";
 const COMPOSITION_ROOTS: readonly string[] = [
   "src/middleware.ts",
   "scripts/crm-follow-up-dispatch.ts",
+  "scripts/data-lifecycle-account-erasure-notices.ts",
   "scripts/data-lifecycle-erasure-notices.ts",
   "scripts/data-lifecycle-retained-profile-anonymization.ts",
   "scripts/domain-events-dispatch-email.ts",
   "scripts/omnichannel-inbox-sla.ts",
-  // Shared by the two erasure-notice jobs above: the preflight only.
+  // Shared by the three erasure-notice jobs above: the preflight only.
   "scripts/lib/erasure-notice-dependencies.ts",
   // Operator tooling that validates or inspects the ring; neither is a job.
   "scripts/security-readiness.ts",

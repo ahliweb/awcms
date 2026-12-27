@@ -72,7 +72,7 @@
 #                               below and by nothing else: keep it OUT of
 #                               worker.env, so the ring reaches the jobs that
 #                               enqueue e-mail (`domain-events:dispatch-email`
-#                               and the two profile erasure jobs) and not every
+#                               and the three erasure notice jobs) and not every
 #                               job (Issue #1869). Needed only when
 #                               EMAIL_ENABLED=true.
 #    Host must be `127.0.0.1` in the database ones, because of the shared network namespace.
@@ -271,6 +271,11 @@ AWCMS_LOG=/var/log/awcms
 
 # data_lifecycle — descriptor: "Daily".
 20 4 * * * $AWCMS_RUN data-lifecycle:archive-purge >> $AWCMS_LOG/data-lifecycle-archive-purge.log 2>&1
+
+# data_lifecycle — tells people by e-mail that their inactive account will be
+# erased (ADR-0184, Issue #2405). A person approves each erasure 72 hours later
+# at the earliest. Needs the ring.
+35 3 * * * $AWCMS_RUN_EMAIL_RING data-lifecycle:account-erasure-notices:queue >> $AWCMS_LOG/data-lifecycle-account-erasure-notices-queue.log 2>&1
 
 # data_lifecycle — erases deleted profiles after 90 days and tells the people by
 # e-mail, before and after (ADR-0188, Issue #2405). Read `--dry-run` of both

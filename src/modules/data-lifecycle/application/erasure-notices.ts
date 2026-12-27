@@ -62,26 +62,34 @@ export async function listProfileErasureNoticeCandidates(
   }));
 }
 
+/** What the port says about an address, with the hash the queue stores. */
+export async function checkNoticeAddress(
+  tx: Bun.SQL,
+  tenantId: string,
+  address: string | null,
+  { mail }: ErasureNoticeDependencies
+): Promise<{ outcome: ErasureNoticeOutcome; addressHash: string | null }> {
+  if (address === null) return { outcome: "no_address", addressHash: null };
+
+  const answer = await mail.checkAddress(tx, tenantId, address);
+
+  return {
+    outcome: answer.outcome,
+    addressHash: answer.outcome === "queued" ? answer.addressHash : null
+  };
+}
+
 /** What was stored, or `null` when the database wrote nothing (not due any more, or changed meanwhile). */
 export async function recordProfileErasureNotice(
   tx: Bun.SQL,
   tenantId: string,
   phase: ErasureNoticePhase,
   candidate: ErasureNoticeCandidate,
-  { mail }: ErasureNoticeDependencies
+  dependencies: ErasureNoticeDependencies
 ): Promise<ErasureNoticeOutcome | null> {
-  let outcome: ErasureNoticeOutcome;
-  let addressHash: string | null = null;
-
-  if (!candidate.person) {
-    outcome = "not_a_person";
-  } else if (candidate.address === null) {
-    outcome = "no_address";
-  } else {
-    const answer = await mail.checkAddress(tx, tenantId, candidate.address);
-    outcome = answer.outcome;
-    if (answer.outcome === "queued") addressHash = answer.addressHash;
-  }
+  const { outcome, addressHash } = candidate.person
+    ? await checkNoticeAddress(tx, tenantId, candidate.address, dependencies)
+    : { outcome: "not_a_person" as const, addressHash: null };
 
   const rows = (await tx`
     SELECT awcms_record_profile_erasure_notice(
@@ -91,6 +99,29 @@ export async function recordProfileErasureNotice(
   `) as { outcome: ErasureNoticeOutcome | null }[];
 
   return rows[0]?.outcome ?? null;
+}
+
+/** The words of the audit events: a profile without an account, or an account. */
+export type ErasureNoticeSubject = "profile" | "account";
+
+/** One audit row for the mails that lost their address: a count, never an address. */
+export async function auditClearedNoticeMail(
+  tx: Bun.SQL,
+  tenantId: string,
+  subject: ErasureNoticeSubject,
+  cleared: number
+): Promise<void> {
+  if (cleared === 0) return;
+
+  await recordAuditEvent(tx, {
+    tenantId,
+    moduleKey: "data_lifecycle",
+    action: "erasure_notice_mail.cleared",
+    resourceType: "email_message",
+    severity: "info",
+    message: `The address was removed from ${cleared} notice mail(s) of erased ${subject}s.`,
+    attributes: { messages: cleared }
+  });
 }
 
 /**
@@ -108,17 +139,7 @@ export async function clearErasureNoticeMail(
   `) as { cleared: number }[];
   const cleared = rows[0]?.cleared ?? 0;
 
-  if (cleared > 0) {
-    await recordAuditEvent(tx, {
-      tenantId,
-      moduleKey: "data_lifecycle",
-      action: "erasure_notice_mail.cleared",
-      resourceType: "email_message",
-      severity: "info",
-      message: `The address was removed from ${cleared} notice mail(s) of erased profiles.`,
-      attributes: { messages: cleared }
-    });
-  }
+  await auditClearedNoticeMail(tx, tenantId, "profile", cleared);
 
   return cleared;
 }
@@ -148,7 +169,8 @@ export async function auditNoticeCounts(
   tx: Bun.SQL,
   tenantId: string,
   before: ErasureNoticeCounts,
-  after: ErasureNoticeCounts
+  after: ErasureNoticeCounts,
+  subject: ErasureNoticeSubject = "profile"
 ): Promise<void> {
   const total = totalNoticeCount(before) + totalNoticeCount(after);
 
@@ -157,10 +179,10 @@ export async function auditNoticeCounts(
   await recordAuditEvent(tx, {
     tenantId,
     moduleKey: "data_lifecycle",
-    action: "profile_erasure_notice.recorded",
-    resourceType: "profile",
+    action: `${subject}_erasure_notice.recorded`,
+    resourceType: subject === "account" ? "tenant_user" : "profile",
     severity: "info",
-    message: `${total} notice(s) about the automatic erasure of a profile were recorded.`,
+    message: `${total} notice(s) about the automatic erasure of ${subject === "account" ? "an account" : "a profile"} were recorded.`,
     attributes: { before, after }
   });
 }

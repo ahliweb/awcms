@@ -53,6 +53,10 @@ import {
 import { readFileSync } from "node:fs";
 
 import {
+  accountToldHoursAgo,
+  accountToldNow
+} from "./account-erasure-notice-fixture";
+import {
   assertRejected,
   getAdminSql,
   getOwnerSql,
@@ -1125,7 +1129,14 @@ suite("90-day anonymisation sweep: clock and proposer (#1834)", () => {
     test("a sweep request cannot be completed or rejected without naming a checker, nor decided by the person it is about", async () => {
       const subject = await person(T1, "decided", { inactiveHours: 24 * 120 });
       const admin = getAdminSql();
+      // The notices of Issue #2405 are there, so that the CHECK is what refuses.
+      const decide = (statement: (tx: Bun.SQL) => Promise<unknown>) =>
+        admin.begin(async (tx) => {
+          await accountToldNow(tx, subject.tenantUserId);
+          await statement(tx);
+        });
 
+      await accountToldHoursAgo(admin, subject.tenantUserId);
       await admin`
         INSERT INTO awcms_subject_requests
           (tenant_id, subject_tenant_user_id, request_type, status, reason, origin, scope)
@@ -1135,31 +1146,37 @@ suite("90-day anonymisation sweep: clock and proposer (#1834)", () => {
 
       for (const status of ["completed", "rejected"]) {
         const error = await assertRejected(
-          admin`
-            UPDATE awcms_subject_requests SET status = ${status}
-            WHERE subject_tenant_user_id = ${subject.tenantUserId}
-          `,
+          decide(
+            (tx) => tx`
+              UPDATE awcms_subject_requests SET status = ${status}
+              WHERE subject_tenant_user_id = ${subject.tenantUserId}
+            `
+          ),
           `a sweep request moved to ${status} with no checker`
         );
         expect(error.message).toContain("sweep_decision_check");
       }
 
       const error = await assertRejected(
-        admin`
-          UPDATE awcms_subject_requests
-          SET status = 'completed', decided_by = ${subject.tenantUserId}, decided_at = now()
-          WHERE subject_tenant_user_id = ${subject.tenantUserId}
-        `,
+        decide(
+          (tx) => tx`
+            UPDATE awcms_subject_requests
+            SET status = 'completed', decided_by = ${subject.tenantUserId}, decided_at = now()
+            WHERE subject_tenant_user_id = ${subject.tenantUserId}
+          `
+        ),
         "a sweep request decided by the person it is about"
       );
       expect(error.message).toContain("sweep_decision_check");
 
       const checker = await person(T1, "decider");
-      await admin`
-        UPDATE awcms_subject_requests
-        SET status = 'completed', decided_by = ${checker.tenantUserId}, decided_at = now()
-        WHERE subject_tenant_user_id = ${subject.tenantUserId}
-      `;
+      await decide(
+        (tx) => tx`
+          UPDATE awcms_subject_requests
+          SET status = 'completed', decided_by = ${checker.tenantUserId}, decided_at = now()
+          WHERE subject_tenant_user_id = ${subject.tenantUserId}
+        `
+      );
     });
 
     test("two approvals in flight at once serialise on the membership row: no deadlock, both finish", async () => {

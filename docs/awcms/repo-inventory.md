@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 470   |
+| Migrations                          | 472   |
 | `awcms_*` tables                    | 309   |
 | Tables with `FORCE` RLS             | 287   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1489  |
+| Test files                          | 1490  |
 | Route files                         | 762   |
 | ADR                                 | 406   |
 
@@ -532,10 +532,12 @@
 | 464 | `sql/1181_awcms_executed_erasures_backfill.sql`                        |
 | 465 | `sql/1190_awcms_profile_erasure_notices.sql`                           |
 | 466 | `sql/1191_awcms_retained_profile_erasure_waits_for_the_notice.sql`     |
-| 467 | `sql/1200_awcms_blog_posts_schedule_held.sql`                          |
-| 468 | `sql/1201_awcms_media_switch_worker_read.sql`                          |
-| 469 | `sql/1202_awcms_edge_cache_purges_worker_enqueue.sql`                  |
-| 470 | `sql/1210_awcms_age_purge_spares_live_rows.sql`                        |
+| 467 | `sql/1192_awcms_account_erasure_notices.sql`                           |
+| 468 | `sql/1193_awcms_account_erasure_waits_for_the_notice.sql`              |
+| 469 | `sql/1200_awcms_blog_posts_schedule_held.sql`                          |
+| 470 | `sql/1201_awcms_media_switch_worker_read.sql`                          |
+| 471 | `sql/1202_awcms_edge_cache_purges_worker_enqueue.sql`                  |
+| 472 | `sql/1210_awcms_age_purge_spares_live_rows.sql`                        |
 
 ### Tables & Row-Level Security
 
@@ -857,7 +859,7 @@
 | ------------- | ---------- |
 | `(root)`      | 998        |
 | `e2e`         | 57         |
-| `integration` | 432        |
+| `integration` | 433        |
 | `unit`        | 2          |
 
 ### Routes

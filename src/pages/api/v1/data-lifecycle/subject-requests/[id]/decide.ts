@@ -42,6 +42,9 @@ import {
   listLiveCredentialsCreatedBy,
   type CreatedCredentialsReport
 } from "../../../../../../modules/identity-access/application/machine-credential-directory";
+import { recordAccountErasureNoticeAfter } from "../../../../../../modules/data-lifecycle/application/account-erasure-notices";
+import { createErasureNoticeMailAdapter } from "../../../../../../modules/email/application/erasure-notice-mail-adapter";
+import { isEmailRecipientRingAvailable } from "../../../../../../modules/email/domain/email-recipient-hash";
 import { isStillDueForRetentionAnonymization } from "../../../../../../modules/data-lifecycle/application/retention-anonymization";
 import {
   bodyTooLargeResponse,
@@ -70,6 +73,13 @@ import {
  * the request with its own reason and writes nothing, and both outcomes are
  * audited `critical` — a refusal to erase is as much a data-protection decision
  * as an erasure.
+ *
+ * ## The person is told first (Issue #2405)
+ *
+ * A retention proposal is an automatic erasure: its approval waits until 72 hours after
+ * the holder of the account was told by e-mail (`409 ERASURE_NOTICE_PENDING`), and queues
+ * the notice after, in this transaction. `sql/1193` refuses the claim without it. A
+ * person's own request needs no notice.
  *
  * ## What the erasure leaves live is REPORTED (Issue #1845, F-4)
  *
@@ -333,8 +343,47 @@ export const POST = defineTenantRoute<Prepared>({
       }
     }
 
+    const sweepApproval =
+      pending?.origin === "retention_sweep" && prepared.decision === "approve";
+    const emailEnabled = process.env.EMAIL_ENABLED?.trim() === "true";
+
+    // Asked first, like every admin route that queues mail: without the ring there is no
+    // hash for the notice after.
+    if (sweepApproval && emailEnabled && !isEmailRecipientRingAvailable()) {
+      return fail(
+        503,
+        "KEY_RING_UNAVAILABLE",
+        "Recipient hash keys are not configured on this deployment."
+      );
+    }
+
     // A hold found by the erasure itself takes the claim and every write back.
     await tx.unsafe("SAVEPOINT subject_erasure");
+
+    let noticeAfter: string | null = null;
+
+    // Before the claim: the database completes a proposal only with this record, and the
+    // address is gone after the erasure.
+    if (pending && sweepApproval) {
+      const notice = await recordAccountErasureNoticeAfter(
+        tx,
+        tenantId,
+        pending.subjectTenantUserId,
+        { mail: createErasureNoticeMailAdapter(emailEnabled) }
+      );
+
+      if (!notice.recorded) {
+        return fail(
+          409,
+          "ERASURE_NOTICE_PENDING",
+          "The holder of the account has to be told by e-mail at least 72 hours before the erasure. Nothing was erased and the request stays pending.",
+          {},
+          { approvableFrom: notice.approvableFrom?.toISOString() ?? null }
+        );
+      }
+
+      noticeAfter = notice.outcome;
+    }
 
     const claim = await claimPendingErasure(
       tx,
@@ -345,6 +394,9 @@ export const POST = defineTenantRoute<Prepared>({
     );
 
     if (!claim.claimed) {
+      // Decided by somebody else meanwhile: the notice after is taken back.
+      await tx.unsafe("ROLLBACK TO SAVEPOINT subject_erasure");
+
       if (claim.reason === "not_found") {
         return fail(
           404,
@@ -496,6 +548,8 @@ export const POST = defineTenantRoute<Prepared>({
         // decided by a person on a sweep's proposal.
         origin: claim.request.origin,
         scope: claim.request.scope,
+        // How the notice after the erasure ended (Issue #2405); null when none is due.
+        noticeAfter,
         reason: prepared.reason,
         rowsAffected,
         // Which tables were written and how many rows each (no value of any

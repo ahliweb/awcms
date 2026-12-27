@@ -1529,6 +1529,7 @@ suite("notices about the automatic erasure of a profile (#2405)", () => {
 
     expect(await readErasureNoticeState(getAdminSql())).toEqual({
       overdue: 1,
+      accountsNotTold: 0,
       tenantsWithoutContact: 1,
       mailsNotCleared: 0
     });
@@ -1557,6 +1558,7 @@ suite("notices about the automatic erasure of a profile (#2405)", () => {
     await profile(T1, "firm", 10 * DAY, "organization");
     expect(await readErasureNoticeState(getAdminSql())).toEqual({
       overdue: 0,
+      accountsNotTold: 0,
       tenantsWithoutContact: 0,
       mailsNotCleared: 1
     });

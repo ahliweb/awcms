@@ -21,3 +21,19 @@ export async function accountToldHoursAgo(
           before_message_id = excluded.before_message_id
   `;
 }
+
+/**
+ * For tests that complete a proposal with a statement of their own: the notice after the
+ * erasure, which the database wants in the same transaction.
+ */
+export async function accountToldNow(
+  tx: Bun.SQL,
+  tenantUserId: string
+): Promise<void> {
+  await tx`
+    UPDATE awcms_data_lifecycle_erasure_notices
+    SET after_outcome = 'queued', after_recorded_at = now(),
+        after_message_id = gen_random_uuid()
+    WHERE tenant_user_id = ${tenantUserId}
+  `;
+}

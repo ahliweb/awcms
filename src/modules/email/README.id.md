@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:eac4b29e46fb38ccb6db43764a0544f0984c1f3976cd0ebf6c906757ff27c659 -->
+<!-- i18n-source-hash: sha256:9184af81f5726c738cbf59e421c3de6a4501ec9fac399f5d4777486a307c8e31 -->
 
 # Email
 
@@ -202,21 +202,26 @@ sebagai `WORKER_COLUMN_GRANTS`).
 
 ## Pemberitahuan tentang penghapusan otomatis (Issue #2405)
 
-`domain/email-erasure-notice.ts` memuat dua teks tetap, dalam bahasa Inggris dan Indonesia,
-untuk kategori `system.erasure_notice_before` dan `system.erasure_notice_after`. Seperti
-surel uji, keduanya bukan kategori templat: tenant tidak dapat mengubahnya. Surelnya keluar
+`domain/email-erasure-notice.ts` memuat empat teks tetap, dalam bahasa Inggris dan
+Indonesia: untuk profil yang dihapus kategori `system.erasure_notice_before` dan
+`system.erasure_notice_after`, untuk akun yang tidak aktif
+`system.account_erasure_notice_before` dan `system.account_erasure_notice_after`. Seperti
+surel uji, semuanya bukan kategori templat: tenant tidak dapat mengubahnya. Surelnya keluar
 dari pengirim milik deployment sebagai surel `security`, jadi berhenti berlangganan tidak
 menghentikannya; pemblokiran oleh administrator, keluhan, atau hard bounce menghentikannya.
 
 Tidak ada kode yang memasukkan surel seperti itu ke antrean. Fungsi
-`awcms_record_profile_erasure_notice` (`sql/1190`, dipanggil `data_lifecycle`) yang
-melakukannya, dan sebuah trigger menolak kedua kategori itu dari pihak lain, juga sebagai
+`awcms_record_profile_erasure_notice` (`sql/1190`),
+`awcms_record_account_erasure_notice_before`, dan
+`awcms_record_account_erasure_notice_after` (`sql/1192`), dipanggil `data_lifecycle`, yang
+melakukannya, dan sebuah trigger menolak keempat kategori itu dari pihak lain, juga sebagai
 perubahan pada surel yang sudah mengantre. Adapter
 `application/erasure-notice-mail-adapter.ts` hanya menjawab apakah sebuah alamat boleh
-dipakai, beserta hash berkuncinya. Kedua surel tidak menyebut nama orangnya. Administrator
+dipakai, beserta hash berkuncinya. Surelnya tidak menyebut nama orangnya. Administrator
 tidak dapat membatalkannya (`409 ERASURE_NOTICE_NOT_CANCELLABLE`), karena masa tunggu sebelum
 penghapusan akan berjalan untuk orang yang tidak diberi tahu. Setelah orangnya dihapus dan
-surelnya mencapai status akhir, `awcms_clear_erasure_notice_mail` menimpa alamat dan
+surelnya mencapai status akhir, `awcms_clear_erasure_notice_mail` atau
+`awcms_clear_account_erasure_notice_mail` menimpa alamat dan
 variabelnya dengan `[erased]`; hash berkuncinya tetap sampai antrean dibersihkan.
 
 ## Observabilitas & operasional
@@ -289,9 +294,10 @@ penulisan suppression, dan callback provider menolak atau tidak mengantrekan
 apa pun (rincian di bawah). `config:validate` juga menolak cincin yang malformed
 atau berbagi kunci dengan rahasia APA PUN di aturan lingkungan (daftarnya
 diturunkan dari aturan bertanda `secret: true`). Cincin ini dipegang role request
-dan kelima job yang mengantrekan surel (`crm-follow-up:dispatch`,
+dan keenam job yang mengantrekan surel (`crm-follow-up:dispatch`,
 `omnichannel-inbox:sla`, `domain-events:dispatch-email`,
 `data-lifecycle:erasure-notices:queue`,
+`data-lifecycle:account-erasure-notices:queue`,
 `data-lifecycle:retained-profile-anonymization:run`), tidak pernah oleh
 `email:dispatch` maupun `domain-events:dispatch` (konsumer yang mengantrekan
 surel dideklarasikan `requiresEmailRing` dan berjalan di job `-email`, Issue

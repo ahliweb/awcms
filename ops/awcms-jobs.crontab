@@ -135,6 +135,12 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 # written.
 */15 * * * * AWCMS_JOB_INTERVAL_SECONDS=900 /usr/bin/flock -n -E 111 $AWCMS_LOCK/crm-leads-funnel-refresh.lock $AWCMS_RUN_JOB crm-leads:funnel:refresh >> $AWCMS_JOB_LOG/crm-leads-funnel-refresh.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED crm-leads:funnel:refresh: the previous run still holds the lock" >> $AWCMS_JOB_LOG/crm-leads-funnel-refresh.log; else exit $s; fi; }
 
+# data_lifecycle — Tells people by e-mail, from 7 days before the date, that
+# the data of their inactive account will be erased (Issue #2405). Records who
+# cannot be told. Erases nothing: a person approves each erasure, at the
+# earliest 72 hours after the notice.
+35 3 * * * AWCMS_JOB_INTERVAL_SECONDS=86400 /usr/bin/flock -n -E 111 $AWCMS_LOCK/data-lifecycle-account-erasure-notices-queue.lock $AWCMS_RUN_JOB data-lifecycle:account-erasure-notices:queue >> $AWCMS_JOB_LOG/data-lifecycle-account-erasure-notices-queue.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED data-lifecycle:account-erasure-notices:queue: the previous run still holds the lock" >> $AWCMS_JOB_LOG/data-lifecycle-account-erasure-notices-queue.log; else exit $s; fi; }
+
 # data_lifecycle — Archive (where applicable) and purge rows past retention
 # for every registered generic-execution descriptor; record a dry-run backlog
 # snapshot for every delegated (existing-adopter) descriptor.

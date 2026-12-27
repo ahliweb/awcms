@@ -73,6 +73,12 @@ import {
 } from "../../src/modules/email/domain/email-recipient-hash";
 import { renderEmailTemplate } from "../../src/modules/email/domain/email-template-render";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
+import {
+  ACCOUNT_ERASURE_NOTICE_FUNCTIONS,
+  ACCOUNT_ERASURE_NOTIFIER_FLOOR_POLICIES
+} from "../../scripts/lib/account-erasure-notice-readiness";
+import { readErasureNoticeState } from "../../scripts/lib/erasure-notice-readiness";
+import { findProfileErasureNoticeFindings } from "../../scripts/security-readiness";
 import { maskIdentifierValue } from "../../src/modules/profile-identity/domain/identifier";
 import { POST as decideRoute } from "../../src/pages/api/v1/data-lifecycle/subject-requests/[id]/decide";
 
@@ -714,6 +720,29 @@ suite("notices about the erasure of an account (#2405)", () => {
       expect(await mails()).toEqual([]);
     });
 
+    test("without the keys for the address hash the approval answers 503 and erases nothing", async () => {
+      const due = await account(T1, "keyless", 91 * DAY);
+      const requestId = await propose(T1, due.id);
+      await notify();
+      await toldHoursAgo(due.id, 80);
+      const ring = process.env.EMAIL_RECIPIENT_HASH_KEYS;
+
+      delete process.env.EMAIL_RECIPIENT_HASH_KEYS;
+
+      try {
+        expect((await answer(T1, requestId)).slice(0, 2)).toEqual([
+          503,
+          "KEY_RING_UNAVAILABLE"
+        ]);
+      } finally {
+        process.env.EMAIL_RECIPIENT_HASH_KEYS = ring;
+      }
+
+      expect(await isErased(due)).toBe(false);
+      expect(await requestStatus(requestId)).toBe("pending_approval");
+      expect(await answer(T1, requestId)).toEqual([200]);
+    });
+
     test("an address blocked after the notice before does not stop the erasure", async () => {
       const due = await account(T1, "bounced", 91 * DAY);
       const requestId = await propose(T1, due.id);
@@ -1345,6 +1374,123 @@ suite("notices about the erasure of an account (#2405)", () => {
       expect(
         JSON.stringify([audit, stored, early.body, done.body])
       ).not.toMatch(/secretname/i);
+    });
+  });
+
+  describe("security:readiness", () => {
+    test("notices a changed floor, function, gate or grant", async () => {
+      const admin = getAdminSql();
+
+      expect(await findProfileErasureNoticeFindings(admin)).toEqual([]);
+
+      for (const [damage, repair] of [
+        [
+          "ALTER TABLE awcms_subject_requests DISABLE TRIGGER awcms_subject_requests_erasure_notice_guard",
+          "ALTER TABLE awcms_subject_requests ENABLE TRIGGER awcms_subject_requests_erasure_notice_guard"
+        ],
+        [
+          "GRANT SELECT (password_hash) ON awcms_identities TO awcms_account_erasure_notifier",
+          "REVOKE SELECT (password_hash) ON awcms_identities FROM awcms_account_erasure_notifier"
+        ],
+        [
+          "GRANT awcms_account_erasure_notifier TO awcms_worker",
+          "REVOKE awcms_account_erasure_notifier FROM awcms_worker"
+        ],
+        ...ACCOUNT_ERASURE_NOTICE_FUNCTIONS.map(
+          ({ signature }) =>
+            [
+              `GRANT EXECUTE ON FUNCTION ${signature} TO PUBLIC`,
+              `REVOKE EXECUTE ON FUNCTION ${signature} FROM PUBLIC`
+            ] as const
+        )
+      ] as const) {
+        await admin.unsafe(damage);
+
+        try {
+          expect([
+            damage,
+            (await findProfileErasureNoticeFindings(admin)).length > 0
+          ]).toEqual([damage, true]);
+        } finally {
+          await admin.unsafe(repair);
+        }
+      }
+
+      for (const pin of ACCOUNT_ERASURE_NOTIFIER_FLOOR_POLICIES) {
+        const using = pin.expression ? "USING" : "WITH CHECK";
+
+        await admin.unsafe(
+          `ALTER POLICY ${pin.policy} ON ${pin.table} ${using} (true)`
+        );
+
+        try {
+          expect(
+            (await findProfileErasureNoticeFindings(admin)).join()
+          ).toContain(pin.policy);
+        } finally {
+          await admin.unsafe(
+            `ALTER POLICY ${pin.policy} ON ${pin.table} ${using} (${pin.expression || pin.withCheck})`
+          );
+        }
+      }
+
+      for (const { signature } of ACCOUNT_ERASURE_NOTICE_FUNCTIONS) {
+        const [{ source }] = (await admin`
+          SELECT pg_get_functiondef(${signature}::regprocedure) AS source
+        `) as [{ source: string }];
+
+        await admin.unsafe(source.replace("BEGIN", "BEGIN NULL;"));
+
+        try {
+          expect(await findProfileErasureNoticeFindings(admin)).toEqual([
+            expect.stringContaining("its body is no longer the reviewed one")
+          ]);
+        } finally {
+          await admin.unsafe(source);
+        }
+      }
+
+      expect(await findProfileErasureNoticeFindings(admin)).toEqual([]);
+    });
+
+    test("the warning counts accounts nobody tried to tell, and addresses that stayed", async () => {
+      const admin = getAdminSql();
+      const due = await account(T1, "forgotten", 91 * DAY);
+      await account(T1, "not yet", 85 * DAY);
+      const rejected = await account(T1, "rejected", 91 * DAY);
+
+      expect(
+        (await decide(T1, await propose(T1, rejected.id), "reject")).status
+      ).toBe(200);
+      expect(await readErasureNoticeState(admin)).toEqual({
+        overdue: 0,
+        accountsNotTold: 1,
+        tenantsWithoutContact: 1,
+        mailsNotCleared: 0
+      });
+
+      const requestId = await propose(T1, due.id);
+      await siteProfile(T1);
+      await notify();
+      await toldHoursAgo(due.id, 80);
+      await deliver(T1);
+      expect(await answer(T1, requestId)).toEqual([200]);
+      await admin`
+        UPDATE awcms_email_messages SET sent_at = now() - interval '8 days'
+        WHERE status = 'sent'
+      `;
+      // Erased only now: the job has not had its 7 days yet.
+      expect((await readErasureNoticeState(admin)).mailsNotCleared).toBe(0);
+      await admin`
+        UPDATE awcms_subject_requests SET decided_at = now() - interval '8 days'
+        WHERE id = ${requestId}
+      `;
+      expect(await readErasureNoticeState(admin)).toEqual({
+        overdue: 0,
+        accountsNotTold: 0,
+        tenantsWithoutContact: 0,
+        mailsNotCleared: 1
+      });
     });
   });
 });

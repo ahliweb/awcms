@@ -331,6 +331,11 @@ export const emailModule = defineModule({
               "queues the notice before the automatic erasure of a profile (Issue #2405) and checks the suppression list under every form; the queue row stores the keyed hash"
           },
           {
+            target: "data-lifecycle:account-erasure-notices:queue",
+            reason:
+              "queues the notice before the erasure of an inactive account (Issue #2405) and checks the suppression list under every form; the queue row stores the keyed hash"
+          },
+          {
             target: "data-lifecycle:retained-profile-anonymization:run",
             reason:
               "queues the notice after the erasure in the same transaction, and the notice before for somebody not told yet (Issue #2405)"

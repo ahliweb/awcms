@@ -46,3 +46,14 @@ The owner's retention table keeps the identity and profile records while the acc
 2. **Profiles and identifiers with no account** (a customer or supplier profile soft-deleted for 90 days, or one identifier soft-deleted on its own) are NOT covered here (the profile of an ACCOUNT is, through the account's approval). They are a separate sub-issue of #1397, created by the orchestrator; this ADR only refers to it.
 3. **Accounts inactive before the release start counting at the migration time**, not from `updated_at`.
 4. **Legal holds are per descriptor and fail closed**: any active hold that reaches the class pauses it for the whole tenant until a human releases it.
+
+## Amendment 2026-12-28 — the holder of the account is told before and after (#2405)
+
+- **Decision maker:** the owner, in the choice dialogue of 2026-12-27: somebody who cannot be told is erased on time ("Hapus tepat waktu"). The rest is the design of the build. This is the project's own reading of PP 33/2026 Pasal 87(3) and (5), in force from 16 January 2027, not legal advice.
+
+1. **The approval waits for the notice, in the database.** A daily job tells the holder from 7 days before the 90 days end. A trigger on `awcms_subject_requests` (`sql/1193`) lets a proposal become `completed` only when that e-mail was queued at least 72 hours ago, or when the person could not be told and still cannot, and when the notice after was recorded in the same transaction. The endpoint answers `409 ERASURE_NOTICE_PENDING` before it. The trigger also keeps the origin and the subject of a proposal, so that it cannot pass as a request of a person.
+2. **What the trigger does not hold.** It guards the decision. The writes of the erasure follow in the same transaction, as `awcms_app`, on tables that role writes every day. A floor there would stop ordinary work.
+3. **"Due" stays one rule** (Decision 3). It moves to `awcms_retention_anonymization_due` with the number of days as an argument: 7 days early for the notice, 0 for the proposal and the approval. `awcms_retention_anonymization_eligible` calls it and keeps its name, arguments and callers.
+4. **A second owner role.** `awcms_account_erasure_notifier` (NOLOGIN, memberless) owns the functions of `sql/1192`. Its floors show it only accounts that have been inactive for 83 days, with their login and e-mail addresses, and mail of the two account categories. The profile notices of ADR-0188 keep their own role: neither can read or queue what belongs to the other.
+5. **The notice after is queued by the approval**, so by `awcms_app` through a function, before the erasure removes the address. When the erasure fails, the notice is taken back with it.
+6. **A cost.** While the job does not run, no proposal of somebody with an e-mail address can be approved. `security:readiness` warns.

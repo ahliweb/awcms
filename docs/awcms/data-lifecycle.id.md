@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:355dacc6502653bc9553636085d1896b10fc4f283ac9905f77da691deef90e12 -->
+<!-- i18n-source-hash: sha256:d30492335dfe8cac145a5bd9d895d051498b2942eac89922e15a9c700effec58 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -163,7 +163,7 @@ tentangnya.
 | Penghapusan                                                         | Siapa yang diberi tahu                                                     |
 | ------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | Profil tanpa akun, 90 hari setelah seseorang menghapusnya           | Orangnya, lewat email, sebelum dan sesudah (#2405)                         |
-| Akun, 90 hari setelah dinonaktifkan dan setelah disetujui seseorang | Belum dibangun: dua email yang sama menyusul (#2405)                       |
+| Akun, 90 hari setelah dinonaktifkan dan setelah disetujui seseorang | Pemegang akun, lewat email, sebelum dan sesudah (#2405)                    |
 | Prospek: `crm_leads.leads` 365                                      | Modul produk mengirim kedua pesan; `CrmLeadPort` menyebut orangnya (#2378) |
 
 Angka di belakang nama adalah masa bawaan dalam hari; tenant boleh mengubahnya dalam batas
@@ -225,6 +225,36 @@ pemberitahuannya.
   dulu `--dry-run` masing-masing. Keduanya membutuhkan `EMAIL_RECIPIENT_HASH_KEYS` bila
   `EMAIL_ENABLED=true`.
 
+### Email tentang akun yang tidak aktif
+
+Aturan di atas berlaku juga di sini, dengan perbedaan berikut:
+
+- `data-lifecycle:account-erasure-notices:queue` berjalan setiap hari dan menulis kepada
+  orangnya mulai 7 hari sebelum masa 90 hari berakhir. Job ini menyala sejak awal, karena
+  penghapusannya membutuhkan orang yang menyetujui dan persetujuannya membutuhkan
+  pemberitahuan.
+- **Yang menunggu adalah persetujuannya, bukan job.** Usulan dapat disetujui paling cepat 72
+  jam setelah email masuk antrean. Persetujuan yang lebih awal dijawab `409
+ERASURE_NOTICE_PENDING` dan tidak menghapus apa pun; `/admin/subject-requests` menunjukkan
+  mulai kapan setiap usulan dapat disetujui. Basis data menjaga aturan ini (`sql/1193`),
+  jadi rilis yang lebih lama pun tidak dapat menyetujui tanpa pemberitahuan. Yang dijaga
+  basis data adalah persetujuannya, bukan setiap penulisan dari penghapusan sesudahnya.
+- Email kedua masuk antrean dalam transaksi persetujuan itu.
+- Usulan untuk orang yang tidak dapat diberi tahu bisa disetujui tanpa menunggu. Bila saat
+  itu ada alamat yang sudah berfungsi lagi, persetujuannya menunggu sampai run berikutnya
+  memberi tahu orangnya.
+- Emailnya dikirim ke nama masuk (login) akun. Bila itu bukan alamat email, emailnya dikirim
+  ke alamat email terbaik dari profilnya.
+- Bahasanya mengikuti pilihan orangnya untuk layar admin; tanpa pilihan, bahasa organisasi.
+- Tidak ada yang diberi tahu selama penghapusan tidak dapat terjadi: administrator terakhir,
+  akun di bawah legal hold yang menjangkau kelas ini, dan akun yang usulannya ditolak dalam
+  masa nonaktif yang sama.
+- Akun yang aktif lagi lalu dinonaktifkan kemudian mulai dari awal, dengan email baru.
+- **Permintaan orang itu sendiri** (`origin` `manual`) bukan penghapusan otomatis. Tidak ada
+  email untuknya dan tidak ada masa tunggu.
+- `security:readiness` memberi peringatan bila sebuah akun jatuh tempo dan tidak ada upaya
+  memberi tahu pemegangnya.
+
 ## Tenant mana yang dilewati job retensi (Issue #1939)
 
 Kebijakan retensi pemilik (epik #1397, keputusan 10 Desember 2026) tidak punya
@@ -239,14 +269,14 @@ dan penghapusan tenant tetap jalur terpisah. Job dispatch, kedaluwarsa, dan
 rekonsiliasi tetap memakai `fetchActiveTenants`: tidak ada yang perlu dikirim
 untuk tenant yang mati.
 
-| Job                                                                                                                                                                    | Tenant                                                                         |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `audit-log:purge`, `comments:retention`, `email:queue:purge`, `form-drafts:purge`, `sync:objects:purge`, `push:queue:purge`                                            | Semua (sebelum Issue #1939 hanya `active`)                                     |
-| `visitor-analytics:purge`, `data-lifecycle:archive-purge`, purge registri media (langkah `news-media:reconcile`)                                                       | Semua (sebelum Issue #1939 hanya `active`)                                     |
-| `data-lifecycle:retention-anonymization-propose`, `data-lifecycle:retained-profile-anonymization`, `data-lifecycle:erasure-notices:queue`, `crm-leads:retention-sweep` | Semua                                                                          |
-| `sync:retention:purge`, `domain-event-*:purge`, `crm-follow-up:retention-purge`, purge antrean social/telegram/whatsapp                                                | Semua (`SELECT id FROM awcms_tenants` sendiri)                                 |
-| `workflow:purge` (role dedicated `awcms_workflow_purge`, mati sampai pemilik mengaktifkannya)                                                                          | Semua (`fetchRetentionTenants`)                                                |
-| `edge-cache:purge`, sapuan state OAuth `channel-accounts`                                                                                                              | Hanya `active`, disengaja: state pengiriman atau handshake, bukan data pribadi |
+| Job                                                                                                                                                                                                                    | Tenant                                                                         |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `audit-log:purge`, `comments:retention`, `email:queue:purge`, `form-drafts:purge`, `sync:objects:purge`, `push:queue:purge`                                                                                            | Semua (sebelum Issue #1939 hanya `active`)                                     |
+| `visitor-analytics:purge`, `data-lifecycle:archive-purge`, purge registri media (langkah `news-media:reconcile`)                                                                                                       | Semua (sebelum Issue #1939 hanya `active`)                                     |
+| `data-lifecycle:retention-anonymization-propose`, `data-lifecycle:retained-profile-anonymization`, `data-lifecycle:erasure-notices:queue`, `data-lifecycle:account-erasure-notices:queue`, `crm-leads:retention-sweep` | Semua                                                                          |
+| `sync:retention:purge`, `domain-event-*:purge`, `crm-follow-up:retention-purge`, purge antrean social/telegram/whatsapp                                                                                                | Semua (`SELECT id FROM awcms_tenants` sendiri)                                 |
+| `workflow:purge` (role dedicated `awcms_workflow_purge`, mati sampai pemilik mengaktifkannya)                                                                                                                          | Semua (`fetchRetentionTenants`)                                                |
+| `edge-cache:purge`, sapuan state OAuth `channel-accounts`                                                                                                                                                              | Hanya `active`, disengaja: state pengiriman atau handshake, bukan data pribadi |
 
 `tests/retention-tenant-coverage.test.ts` mengklasifikasikan setiap entrypoint
 purge, retensi, anonimisasi, dan sapuan di `scripts/`: entrypoint baru yang tidak

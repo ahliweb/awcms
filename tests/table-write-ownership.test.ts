@@ -333,7 +333,7 @@ describe("scripts/** is scanned (Issue #1268)", () => {
       // Issue #2404: the same. Database triggers and one function write it; the
       // readiness check holds their pinned bodies.
       "awcms_executed_erasures",
-      // Issue #2405: the same, one function of sql/1190.
+      // Issue #2405: the same, functions of sql/1190 and sql/1192.
       "awcms_data_lifecycle_erasure_notices"
     ]);
 

@@ -4689,15 +4689,27 @@ Requires Idempotency-Key. email.notification.create for every request; email.ann
 
 **Responses**
 
-| Status | Description                                                                                                                                                                                                                                       | Schema                                 |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Message cancelled.                                                                                                                                                                                                                                | object                                 |
-| 400    | Validation error.                                                                                                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
-| 409    | `NOT_CANCELLABLE`: the message is past a cancellable state. `ERASURE_NOTICE_NOT_CANCELLABLE`: the message tells a person about the erasure of their data (`system.erasure_notice_before`, `system.erasure_notice_after`) and cannot be cancelled. | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+- **200**
+  - Description: Message cancelled.
+  - Schema: object
+- **400**
+  - Description: Validation error.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **401**
+  - Description: Missing or invalid session.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **403**
+  - Description: Access denied by RBAC/ABAC.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **404**
+  - Description: Resource not found.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **409**
+  - Description: `NOT_CANCELLABLE`: the message is past a cancellable state. `ERASURE_NOTICE_NOT_CANCELLABLE`: the message tells a person about the erasure of their data (`system.erasure_notice_before`, `system.erasure_notice_after`, `system.account_erasure_notice_before`, `system.account_erasure_notice_after`) and cannot be cancelled.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **429**
+  - Description: RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.
+  - Schema: [`ApiError`](#standard-error-envelope)
 
 ### `GET /api/v1/email/progress` — Snapshot of the tenant's email delivery progress (the stream's REST snapshot and polling fallback)
 
@@ -8925,7 +8937,7 @@ Gated by data_lifecycle.subject_request.read — a permission that discloses NO 
 - **operationId**: `dataLifecycleSubjectEraseDecide`
 - **Security**: bearerAuth + tenantHeader
 
-ADR-0094 Decision 3. Gated by data_lifecycle.subject_erasure.approve — a DIFFERENT permission from the maker's, and holding both is a critical SoD conflict (data_lifecycle.subject_erasure_maker_checker). Approving executes the erasure inside the SAME transaction as the status claim, so two simultaneous approvals cannot both run. Rejecting is a first-class outcome with its own reason. Both are audited critical. Requires Idempotency-Key. A request with origin retention_sweep (Issue #1834, the 90-day anonymisation sweep of epic #1397) is decided here like any other: the sweep only OPENS it. Approving one executes only the identity_access and profile_identity descriptors (scope account_class), and first asks, on the checker's transaction, whether the account is STILL due (inactive for 90 days, not the last administrator, no legal hold, not already erased); a request that is no longer due answers 409 SUBJECT_NOT_DUE and writes nothing, and the checker rejects it.
+ADR-0094 Decision 3. Gated by data_lifecycle.subject_erasure.approve — a DIFFERENT permission from the maker's, and holding both is a critical SoD conflict (data_lifecycle.subject_erasure_maker_checker). Approving executes the erasure inside the SAME transaction as the status claim, so two simultaneous approvals cannot both run. Rejecting is a first-class outcome with its own reason. Both are audited critical. Requires Idempotency-Key. A request with origin retention_sweep (Issue #1834, the 90-day anonymisation sweep of epic #1397) is decided here like any other: the sweep only OPENS it. Approving one executes only the identity_access and profile_identity descriptors (scope account_class), and first asks, on the checker's transaction, whether the account is STILL due (inactive for 90 days, not the last administrator, no legal hold, not already erased); a request that is no longer due answers 409 SUBJECT_NOT_DUE and writes nothing, and the checker rejects it. Such a proposal is an automatic erasure (Issue #2405): the holder of the account is told by e-mail at least 72 hours before, and an earlier approval answers 409 ERASURE_NOTICE_PENDING; the approval itself queues a second e-mail. A request of a person needs neither.
 
 **Parameters**
 
@@ -8955,10 +8967,13 @@ ADR-0094 Decision 3. Gated by data_lifecycle.subject_erasure.approve — a DIFFE
   - Description: Resource not found.
   - Schema: [`ApiError`](#standard-error-envelope)
 - **409**
-  - Description: The decision was attempted by the requester (SOD_MAKER_IS_CHECKER), or, for a retention proposal, by the person it is about (SOD_SUBJECT_IS_CHECKER), the request is no longer pending (REQUEST_NOT_PENDING), an approved retention proposal is no longer due (SUBJECT_NOT_DUE), a legal hold covers data the erasure would write, so nothing was erased and the request stays pending (ERASURE_BLOCKED; for a caller who also holds `data_lifecycle.legal_hold.read`, `error.details` carries `descriptorKeys`, the lifecycle descriptor keys under hold, and `tenantWide`, true when a hold that names no descriptor is active), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
+  - Description: The decision was attempted by the requester (SOD_MAKER_IS_CHECKER), or, for a retention proposal, by the person it is about (SOD_SUBJECT_IS_CHECKER), the request is no longer pending (REQUEST_NOT_PENDING), an approved retention proposal is no longer due (SUBJECT_NOT_DUE), the holder of the account was not told by e-mail at least 72 hours before, so nothing was erased and the proposal stays pending (ERASURE_NOTICE_PENDING; `error.details.approvableFrom` is the earliest time of an approval, or null when the person was not told yet), a legal hold covers data the erasure would write, so nothing was erased and the request stays pending (ERASURE_BLOCKED; for a caller who also holds `data_lifecycle.legal_hold.read`, `error.details` carries `descriptorKeys`, the lifecycle descriptor keys under hold, and `tenantWide`, true when a hold that names no descriptor is active), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
   - Schema: [`ApiError`](#standard-error-envelope)
 - **429**
   - Description: RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **503**
+  - Description: KEY_RING_UNAVAILABLE: `EMAIL_ENABLED` is true and `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so the e-mail after the erasure cannot be queued. Only for the approval of a retention proposal; nothing was erased and the proposal stays pending.
   - Schema: [`ApiError`](#standard-error-envelope)
 
 ### `POST /api/v1/data-lifecycle/subject-requests/erase` — Request erasure of a data subject (maker half)

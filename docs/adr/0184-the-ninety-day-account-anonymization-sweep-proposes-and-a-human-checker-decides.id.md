@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0184-the-ninety-day-account-anonymization-sweep-proposes-and-a-human-checker-decides.md)
 
-<!-- i18n-source-hash: sha256:ef5e25d49e668d66f0a27e91d007e1ebb4b4e09f906bba9164042ebcb460852c -->
+<!-- i18n-source-hash: sha256:c9c2e5269a87d48aab3bbd1307f511fab8e247cff167c3f1d97ee4d5aad1dda3 -->
 
 # ADR-0184 — Sapuan anonimisasi akun 90 hari MENGUSULKAN, dan checker manusia memutuskan
 
@@ -48,3 +48,14 @@ Tabel retensi pemilik menahan rekaman identitas dan profil selama akun aktif dan
 2. **Profil dan pengenal tanpa akun** (profil pelanggan atau pemasok yang soft delete selama 90 hari, atau satu pengenal yang soft delete sendiri) TIDAK dicakup di sini (profil sebuah AKUN dicakup, lewat persetujuan akunnya). Itu sub-isu terpisah dari #1397 yang dibuat orchestrator; ADR ini hanya merujuknya.
 3. **Akun nonaktif sebelum rilis mulai dihitung dari waktu migrasi**, bukan dari `updated_at`.
 4. **Legal hold per deskriptor dan fail-closed**: hold aktif apa pun yang menjangkau kelas ini menjeda kelas itu untuk seluruh tenant sampai manusia melepasnya.
+
+## Amandemen 2026-12-28 — pemegang akun diberi tahu sebelum dan sesudah (#2405)
+
+- **Pengambil keputusan:** pemilik, dalam dialog pilihan 2026-12-27: orang yang tidak dapat diberi tahu dihapus tepat waktu ("Hapus tepat waktu"). Selebihnya adalah rancangan pembangunannya. Ini bacaan proyek sendiri atas PP 33/2026 Pasal 87(3) dan (5), yang berlaku mulai 16 Januari 2027, bukan nasihat hukum.
+
+1. **Persetujuan menunggu pemberitahuan, di basis data.** Sebuah job harian memberi tahu pemegang akun mulai 7 hari sebelum masa 90 hari berakhir. Trigger pada `awcms_subject_requests` (`sql/1193`) hanya membiarkan usulan menjadi `completed` bila email itu masuk antrean paling sedikit 72 jam yang lalu, atau bila orangnya tidak dapat diberi tahu dan sekarang pun tidak, dan bila pemberitahuan sesudahnya dicatat dalam transaksi yang sama. Endpoint sudah menjawab `409 ERASURE_NOTICE_PENDING` sebelum itu. Trigger ini juga menjaga asal dan subjek usulan, supaya usulan tidak dapat menyamar sebagai permintaan seseorang.
+2. **Yang tidak dijaga trigger itu.** Yang dijaga adalah keputusannya. Penulisan penghapusan menyusul dalam transaksi yang sama, sebagai `awcms_app`, pada tabel yang setiap hari ditulis role itu. Sebuah batas di sana akan menghentikan pekerjaan biasa.
+3. **"Jatuh tempo" tetap satu aturan** (Keputusan 3). Aturannya pindah ke `awcms_retention_anonymization_due` dengan jumlah hari sebagai argumen: 7 hari lebih awal untuk pemberitahuan, 0 untuk usulan dan persetujuan. `awcms_retention_anonymization_eligible` memanggilnya dan tetap memakai nama, argumen, dan pemanggil yang sama.
+4. **Role pemilik kedua.** `awcms_account_erasure_notifier` (NOLOGIN, tanpa anggota) memiliki fungsi-fungsi `sql/1192`. Batasnya hanya memperlihatkan akun yang sudah 83 hari tidak aktif, dengan login dan alamat emailnya, serta surel dari dua kategori akun. Pemberitahuan profil di ADR-0188 tetap memakai role sendiri: tidak satu pun dapat membaca atau mengantrekan milik yang lain.
+5. **Pemberitahuan sesudahnya masuk antrean oleh persetujuan**, jadi oleh `awcms_app` lewat sebuah fungsi, sebelum penghapusan membuang alamatnya. Bila penghapusannya gagal, pemberitahuannya ikut dibatalkan.
+6. **Biayanya.** Selama job itu tidak berjalan, usulan untuk orang yang punya alamat email tidak dapat disetujui. `security:readiness` memberi peringatan.
