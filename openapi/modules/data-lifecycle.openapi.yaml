@@ -785,6 +785,33 @@ components:
         executionMode:
           type: string
           enum: [delegated, generic]
+        purgeableRows:
+          type: object
+          description: Which old rows the purge may delete. Present when executionMode is generic, absent when it is delegated.
+          required:
+            - rows
+            - reason
+          additionalProperties: false
+          properties:
+            rows:
+              type: string
+              enum: [all, only, none]
+              description: "all: every old row. only: an old row that meets every condition of at least one group in anyOf. none: age never deletes a row."
+            reason:
+              type: string
+            stateColumns:
+              type: array
+              description: With rows all, the columns that look like a state or an end and do not keep a row.
+              items:
+                type: string
+            anyOf:
+              type: array
+              description: With rows only, groups of conditions on a column of the row or on a row of another table of the same tenant.
+              items:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
     DataLifecycleInfrastructureDescriptor:
       type: object
       description: "Trusted code-declared metadata for a table with NO owning module — see src/modules/data-lifecycle/domain/infrastructure-lifecycle-registry.ts. Identical to DataLifecycleDescriptor except that ownerPath (a src/lib/ directory) replaces ownerModuleKey: naming a module here would be a false ownership claim, which is the defect this registry exists to make unstateable."

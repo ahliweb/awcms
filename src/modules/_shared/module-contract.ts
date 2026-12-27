@@ -1443,6 +1443,46 @@ export type LifecycleExistingAdopter = {
   description: string;
 };
 
+/** A condition on one column of a row. Values are bound, never pasted into SQL. */
+export type LifecycleColumnCondition =
+  | { column: string; in: readonly string[] }
+  /** The row's end lies before the retention cutoff. An empty value never does. */
+  | { column: string; before: "cutoff" }
+  | { column: string; isNull: true };
+
+/**
+ * A condition on a row, or on another table of the same tenant. `match` pairs a
+ * column of that table with a column of this one.
+ */
+export type LifecycleRowCondition =
+  | LifecycleColumnCondition
+  | { noRowIn: string; match: Readonly<Record<string, string>> }
+  | {
+      rowIn: string;
+      match: Readonly<Record<string, string>>;
+      where: readonly LifecycleColumnCondition[];
+    };
+
+/**
+ * Which rows of a `generic` table may be purged once they are old enough
+ * (Issue #2434). Always on top of the age: a statement never makes a row go
+ * earlier.
+ *
+ * - `"all"`: every old row may go. `stateColumns` names every column that looks
+ *   like a state or an end (`status`, `expires_at`...), so that a column added
+ *   later is a question for the gate and not a silent loss.
+ * - `"none"`: age never removes a row of this table.
+ * - `"only"`: a row may go when it meets every condition of at least one group.
+ */
+export type LifecyclePurgeableRows =
+  | { rows: "all"; stateColumns?: readonly string[]; reason: string }
+  | { rows: "none"; reason: string }
+  | {
+      rows: "only";
+      anyOf: readonly (readonly LifecycleRowCondition[])[];
+      reason: string;
+    };
+
 export type HighVolumeTableDescriptor = {
   /** Stable, unique across the whole registry, e.g. `"logging.audit_events"` (`<ownerModuleKey>.<table_shortname>`). */
   key: string;
@@ -1476,6 +1516,8 @@ export type HighVolumeTableDescriptor = {
   backupRestoreNotes: string;
   executionMode: LifecycleExecutionMode;
   existingAdopter?: LifecycleExistingAdopter;
+  /** Required when `executionMode` is `"generic"`, refused otherwise. */
+  purgeableRows?: LifecyclePurgeableRows;
 };
 
 /**
@@ -1807,7 +1849,7 @@ export type SubjectDataDescriptor = {
   /**
    * Issue #2341 (`4.27.0`). What the generic erasure cannot do for this table;
    * runs before it, never instead of it. Only with `erasure: "anonymize"`, or
-   * (Issue #2402, `4.30.0`) with `"hard_delete"` on a table that uses
+   * (Issue #2402, `4.31.0`) with `"hard_delete"` on a table that uses
    * `subjectVia`, where it is the deletion.
    */
   eraser?: SubjectDataEraser;
@@ -1956,10 +1998,16 @@ export type SubjectDataDescriptor = {
  * quantity (the first user is `booking`: unit-nights and seconds booked) through
  * the same `cursor_table` engine instead of a second one.
  *
- * `4.30.0` (Issue #2402, ADR-0142 and ADR-0108 amendments): a descriptor with
+ * `4.31.0` (Issue #2402, ADR-0142 and ADR-0108 amendments): a descriptor with
  * `subjectVia` may answer `erasure: "hard_delete"` when it has an `eraser`, which
  * then is the whole deletion. MINOR: no shape changed, and the registry gate
  * refused the combination before.
+ *
+ * `4.30.0` (Issue #2434, ADR-0037 addendum): added
+ * `HighVolumeTableDescriptor.purgeableRows`. MINOR like `4.22.0`: the field is
+ * optional in the type, but a module with a `generic` descriptor has to add it.
+ * The registry gate refuses the descriptor without it and the engine purges
+ * nothing from that table.
  *
  * `4.29.0` (Issue #2359, ADR-0133 addendum): added the optional
  * `ModuleDescriptor.whatsappMediaReceivers` (`whatsapp-media-contract.ts`).
@@ -2116,7 +2164,7 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  */
-export const MODULE_CONTRACT_VERSION = "4.30.0";
+export const MODULE_CONTRACT_VERSION = "4.31.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

@@ -71,7 +71,8 @@ function descriptor(batchLimit = 100): HighVolumeTableDescriptor {
     requiredIndexes: [{ columns: ["tenant_id", "day"], purpose: "test" }],
     batchLimit,
     backupRestoreNotes: "test",
-    executionMode: "generic"
+    executionMode: "generic",
+    purgeableRows: { rows: "all", reason: "test" }
   } as unknown as HighVolumeTableDescriptor;
 }
 

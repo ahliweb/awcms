@@ -182,12 +182,14 @@ describe("sql/108 — the grant the generic purge needs", () => {
     );
     // sql/304 (Issue #1078) narrowed the SELECT to (id, tenant_id, created_at):
     // the table holds `token_hash`, which no purge needs. The table-level matrix
-    // therefore lists DELETE only.
+    // therefore lists DELETE only. sql/1210 (Issue #2434) added `expires_at`,
+    // which says when the link of the row ended.
     expect(WORKER_ROLE_GRANTS.awcms_invitations).toEqual(["DELETE"]);
     expect(WORKER_COLUMN_GRANTS.awcms_invitations?.SELECT).toEqual([
       "id",
       "tenant_id",
-      "created_at"
+      "created_at",
+      "expires_at"
     ]);
   });
 

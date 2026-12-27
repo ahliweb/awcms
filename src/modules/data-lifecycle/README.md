@@ -86,14 +86,42 @@ itself duplicated into a mutable settings table.
   (safe, read-only) but never mutates it. Requires `existingAdopter`.
 - **`"generic"`** — no existing mechanism; the owning module opts the table into
   `data_lifecycle`'s own bounded archive/purge execution, using ONLY the metadata
-  declared right here (table/tenant/cursor column names, batch limit). Must NOT
-  also declare `existingAdopter`.
+  declared right here (table/tenant/cursor column names, batch limit, and which
+  rows may go). Must NOT also declare `existingAdopter`.
 
-**The one `"generic"` adopter is `data_lifecycle`'s own run-history table**
-(`data_lifecycle.data_lifecycle_runs`, declared in this module's own `module.ts`)
-— the module dogfoods its own generic engine on data it owns outright, the only
-way to prove real (non-delegated) archive/purge execution without reaching into
-another module's schema. Among the tables registered as `"delegated"`
+### `purgeableRows`: which old rows may go (Issue #2434)
+
+The engine finds rows by age. Age does not say whether a row is still in force: a
+confirmed newsletter subscriber and an active server are old and still count.
+Every `"generic"` descriptor therefore states which rows may go, always **on top
+of** the age:
+
+| `rows`   | Meaning                                                | Needs                                                           |
+| -------- | ------------------------------------------------------ | --------------------------------------------------------------- |
+| `"all"`  | Every old row may go.                                  | `stateColumns`: every column that looks like a state or an end. |
+| `"none"` | Age never removes a row. The worker needs no `DELETE`. |                                                                 |
+| `"only"` | A row goes when it meets all conditions of one group.  | `anyOf`: groups of conditions.                                  |
+
+A condition is typed, never SQL: a column with a list of values, a time that lies
+before the cutoff (`before: "cutoff"`), an empty column, or a row that does or does
+not exist in another table of the same tenant (`rowIn`, `noRowIn`).
+
+- **Count from the end.** Where a row has an end (`expires_at`, `decided_at`, the
+  `updated_at` of a finished job), the retention period counts from there. No
+  period gets shorter by it.
+- **One place.** `domain/purgeable-rows.ts` turns the statement into the `WHERE`
+  clause. The purge, the archive and the dry-run count all use it. The `DELETE`
+  carries the clause a second time on the row itself, so a row that changes while
+  the purge waits for its lock is asked again.
+- **Archivable tables** archive only up to the oldest row that may not go yet.
+  Otherwise that row could later be purged without an archive.
+- **Fail closed.** Without a statement the gate refuses the descriptor and the
+  engine deletes nothing from the table (`MissingPurgeableRowsError`).
+- **A second lock in the database** (`sql/1210`): RESTRICTIVE delete policies for
+  `awcms_worker` on newsletter subscribers, support access grants, OMES servers,
+  OMES worker enrollments and OMES jobs. They hold even when a job of an older release runs.
+
+Among the tables registered as `"delegated"`
 adopters (many more since) are `logging.audit_events`,
 `visitor_analytics.visit_events` and, since Issue #1686,
 `visitor_analytics.visitor_sessions` — the pilot of the PII retention review
@@ -110,7 +138,10 @@ policies present and internally consistent (in particular: `legalHold.applicable
 true` MUST pair with `precedence: "overrides_retention"` — this cannot be
 declared away), at least one required index (a tenant+cursor composite
 specifically for `"generic"` descriptors), a sane `batchLimit`, and
-`executionMode`/`existingAdopter` consistency.
+`executionMode`/`existingAdopter`/`purgeableRows` consistency. The script around it
+also reads `sql/`: the columns that `purgeableRows` names must exist, and
+`rows: "all"` must name every state-like column (`status`, `revoked_at`,
+`expires_at`…), so a state column added later fails the gate.
 
 Wired into `bun run check` via `bun run data-lifecycle:registry:check`
 (`scripts/data-lifecycle-registry-check.ts`). Also re-checked by
@@ -183,7 +214,8 @@ SIGTERM/SIGINT-aware cancellation, JSON telemetry.
   created mid-backlog takes effect on the very next pass).
 - `"generic"` descriptors: bounded archive pass (SELECT batch -> write via the
   archive port OUTSIDE any DB transaction -> record manifest + advance cursor in
-  a new transaction), then a bounded purge pass (single-transaction bounded
+  a new transaction), then a bounded purge pass over the rows that may go
+  (`purgeableRows`, above; single-transaction bounded
   `DELETE ... RETURNING`, purging only rows already covered by an archive manifest
   when `archive.archivable`). Only `deletion.mode === "hard_delete"` is executed.
 - `"delegated"` descriptors: a dry-run snapshot only, recorded to

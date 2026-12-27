@@ -8,7 +8,7 @@ A granted erasure request deletes the person's location verdicts, and location e
 - A legal hold on `hr_workforce.attendance_location_evidence` or on the whole tenant now answers the approval of a person with verdicts with `409 ERASURE_BLOCKED`: nothing is erased and the request stays pending. A hold covers the table, not one person.
 - **Every location evidence switch that is stored as on is turned off once at this upgrade (`sql/1161`).** The DPIA reference, the notice and the work sites are kept. An authorized person turns the switch on again.
 - The stored response of a clock-in holds no verdict. A replay of the same key answers with the same status and fields, and `locationVerdict` is what is on record at that moment: `null` once it is erased or aged out. `sql/1162` removes the verdict from the responses stored before the upgrade, so this also holds for their keys.
-- `subjectVia` with `erasure: "hard_delete"` is allowed when the module has its own `eraser` (module contract 4.30.0).
+- `subjectVia` with `erasure: "hard_delete"` is allowed when the module has its own `eraser` (module contract 4.31.0).
 - `security:readiness` has a new critical check of the two database functions and their owner roles.
 
 **Upgrade order.** Run `bun run db:migrate` before the new code starts. Otherwise a tenant whose switch is stored as on records verdicts again until the migration has run.

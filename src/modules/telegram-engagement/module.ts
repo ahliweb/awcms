@@ -41,6 +41,7 @@ function purged(input: {
   defaultDays: number;
   indexPurpose: string;
   why: string;
+  purgeableRows: HighVolumeTableDescriptor["purgeableRows"];
 }): HighVolumeTableDescriptor {
   return {
     key: input.key,
@@ -75,7 +76,8 @@ function purged(input: {
     batchLimit: 1000,
     backupRestoreNotes:
       "A restore without the TELEGRAM_ENGAGEMENT_KEYS ring keeps the rows but cannot decrypt a queued text or a chat id (fail closed). Back the ring up OUTSIDE the database. Run the retention purge after a restore so rows past their window are not resurrected.",
-    executionMode: "generic"
+    executionMode: "generic",
+    purgeableRows: input.purgeableRows
   };
 }
 
@@ -242,7 +244,13 @@ export const telegramEngagementModule = defineModule({
       defaultDays: 7,
       indexPurpose:
         "awcms_telegram_engagement_inbound_received_at_idx (sql/350) -- the (tenant, cursor) composite the generic purge filters and orders by.",
-      why: "A receipt is a replay key and an audit anchor for a few days of Telegram retries (ADR-0150 section 2). It holds no body and no sender; keeping it longer proves nothing the consent evidence does not."
+      why: "A receipt is a replay key and an audit anchor for a few days of Telegram retries (ADR-0150 section 2). It holds no body and no sender; keeping it longer proves nothing the consent evidence does not.",
+      purgeableRows: {
+        rows: "all",
+        stateColumns: ["outcome"],
+        reason:
+          "A receipt that guards against the same update arriving twice. Telegram stops trying again after hours."
+      }
     }),
     purged({
       key: "telegram_engagement.messages",
@@ -253,7 +261,19 @@ export const telegramEngagementModule = defineModule({
       defaultDays: 30,
       indexPurpose:
         "awcms_telegram_engagement_messages_created_at_idx (sql/350) -- the (tenant, cursor) composite the generic purge filters and orders by.",
-      why: "An outbound row's text is cleared at its terminal state; what is left is a delivery status the conversation authority downstream keeps if it needs it. Archiving would only keep a person's delivery history beyond the window."
+      why: "An outbound row's text is cleared at its terminal state; what is left is a delivery status the conversation authority downstream keeps if it needs it. Archiving would only keep a person's delivery history beyond the window.",
+      purgeableRows: {
+        rows: "all",
+        stateColumns: [
+          "status",
+          "lease_until",
+          "expires_at",
+          "finalized_at",
+          "sent_at"
+        ],
+        reason:
+          "A message is sent within hours or gives up at `expires_at`, long before the shortest period ends."
+      }
     }),
     retained({
       key: "telegram_engagement.endpoints",

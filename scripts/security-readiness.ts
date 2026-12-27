@@ -2388,7 +2388,8 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // `pending` rows nobody ever confirmed. SELECT to find them, DELETE to remove
   // them. No UPDATE: the job never changes a subscriber's STATE, and an
   // `active`, `unsubscribed` or `suppressed` row is never touched by it at all —
-  // an unsubscribe record is what answers a later complaint.
+  // an unsubscribe record is what answers a later complaint. Since sql/1210
+  // that is a RESTRICTIVE floor too (`AGE_PURGE_FLOOR_POLICIES`).
   // SELECT is column-only since sql/304: see WORKER_COLUMN_GRANTS.
   awcms_newsletter_subscribers: ["DELETE"],
   // ADR-0155 (Issue #1153) -- data-lifecycle:archive-purge (sql/325): the
@@ -2548,10 +2549,9 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   awcms_omes_hermes_orchestration_trees: ["SELECT", "DELETE"],
   awcms_omes_hermes_orchestration_events: ["SELECT", "DELETE"],
   // Issue ahliweb/omes#249 (ADR-0030). The poller reads the config table and
-  // reads+writes the projection table via `awcms_worker`; DELETE is granted
-  // on the config table too, for the generic data-lifecycle retention purge
-  // (sql/166's own header comment on why a hard_delete descriptor needs it).
-  awcms_omes_repository_progress_config: ["SELECT", "DELETE"],
+  // reads+writes the projection table via `awcms_worker`. No DELETE on the
+  // config table since sql/1210 (Issue #2434): a setting never goes by age.
+  awcms_omes_repository_progress_config: ["SELECT"],
   awcms_omes_repository_progress: ["SELECT", "INSERT", "UPDATE", "DELETE"],
   // Issue #887 (sql/169). SELECT only: the reporting engine's incremental
   // projection worker reads the low-stock transition log as `awcms_worker`
@@ -2956,8 +2956,11 @@ export const WORKER_COLUMN_GRANTS: Record<
       "created_at"
     ]
   },
-  // Generic hard_delete purge (data-lifecycle:archive-purge): id + tenant + cursor.
-  awcms_password_reset_tokens: { SELECT: ["id", "tenant_id", "created_at"] },
+  // Generic hard_delete purge (data-lifecycle:archive-purge): id + tenant +
+  // cursor, plus what its `purgeableRows` conditions read (sql/1210).
+  awcms_password_reset_tokens: {
+    SELECT: ["id", "tenant_id", "created_at", "expires_at"]
+  },
   // sql/472 (ADR-0168 S2b): the generic purge's cursor is `expires_at`.
   awcms_passkey_challenges: { SELECT: ["id", "tenant_id", "expires_at"] },
   // sql/860 (Issue #1833): the generic purge's cursor is `expires_at`; no
@@ -2967,10 +2970,27 @@ export const WORKER_COLUMN_GRANTS: Record<
   awcms_mfa_challenges: { SELECT: ["id", "tenant_id", "expires_at"] },
   awcms_session_handoff_codes: { SELECT: ["id", "tenant_id", "expires_at"] },
   awcms_oidc_auth_requests: { SELECT: ["id", "tenant_id", "expires_at"] },
-  awcms_invitations: { SELECT: ["id", "tenant_id", "created_at"] },
-  awcms_delegated_access_grants: { SELECT: ["id", "tenant_id", "created_at"] },
-  awcms_omes_enrollments: { SELECT: ["id", "tenant_id", "created_at"] },
-  awcms_newsletter_subscribers: { SELECT: ["id", "tenant_id", "created_at"] },
+  // The next four carry the columns of their `purgeableRows` (sql/1210).
+  awcms_invitations: {
+    SELECT: ["id", "tenant_id", "created_at", "expires_at"]
+  },
+  awcms_delegated_access_grants: {
+    SELECT: ["id", "tenant_id", "created_at", "expires_at"]
+  },
+  awcms_omes_enrollments: {
+    SELECT: [
+      "id",
+      "tenant_id",
+      "created_at",
+      "server_id",
+      "status",
+      "challenge_expires_at",
+      "updated_at"
+    ]
+  },
+  awcms_newsletter_subscribers: {
+    SELECT: ["id", "tenant_id", "created_at", "status", "confirmation_sent_at"]
+  },
   // sql/325 (Issue #1153): the generic purge's candidate selection and delete
   // subquery need the key, the tenant and the cursor, nothing about the person.
   // sql/1025 (Issue #2340): the withdrawal without a person reads the state and
@@ -4253,6 +4273,46 @@ export const TEMPORARY_CREDENTIAL_RETENTION_FLOOR_POLICIES: readonly PinnedPolic
     command: "d" as const,
     expression: "(expires_at < (now() - '30 days'::interval))"
   }));
+
+/**
+ * sql/1210 (Issue #2434): what the age purge may delete at most on the tables
+ * where a wrong delete costs most. The engine applies the descriptors'
+ * `purgeableRows`; these floors still hold when a job of an older release, which
+ * chose rows by age alone, runs against this schema. Each uses the shortest
+ * period its descriptor allows.
+ */
+export const AGE_PURGE_FLOOR_POLICIES: readonly PinnedPolicy[] = [
+  {
+    table: "awcms_newsletter_subscribers",
+    expression:
+      "((status = 'pending'::text) AND (COALESCE(confirmation_sent_at, created_at) < (now() - '7 days'::interval)))"
+  },
+  {
+    table: "awcms_delegated_access_grants",
+    expression: "(expires_at < (now() - '90 days'::interval))"
+  },
+  {
+    table: "awcms_omes_servers",
+    expression:
+      "((status = 'decommissioned'::text) AND (updated_at < (now() - '30 days'::interval)))"
+  },
+  {
+    table: "awcms_omes_enrollments",
+    expression:
+      "(((status = ANY (ARRAY['revoked'::text, 'expired'::text])) AND (updated_at < (now() - '7 days'::interval))) OR ((status = 'pending'::text) AND (COALESCE(challenge_expires_at, created_at) < (now() - '7 days'::interval))) OR (EXISTS ( SELECT 1 FROM awcms_omes_servers s WHERE ((s.tenant_id = awcms_omes_enrollments.tenant_id) AND (s.server_id = awcms_omes_enrollments.server_id) AND (s.status = 'decommissioned'::text) AND (s.updated_at < (now() - '7 days'::interval))))))"
+  },
+  {
+    table: "awcms_omes_jobs",
+    expression:
+      "((state = ANY (ARRAY['completed'::text, 'failed'::text, 'cancelled'::text])) AND (updated_at < (now() - '14 days'::interval)) AND (operation_request_id IS NULL) AND (NOT (EXISTS ( SELECT 1 FROM awcms_omes_worker_results r WHERE ((r.tenant_id = awcms_omes_jobs.tenant_id) AND (r.server_id = awcms_omes_jobs.server_id) AND (r.idempotency_key = awcms_omes_jobs.idempotency_key))))))"
+  }
+].map(({ table, expression }) => ({
+  table,
+  policy: `${table}_worker_retention_floor`,
+  role: WORKER_ROLE,
+  command: "d" as const,
+  expression
+}));
 
 /**
  * sql/880 (Issue #1834): the BEFORE INSERT OR UPDATE trigger that is the ONLY
@@ -11974,6 +12034,13 @@ export async function checkWorkerSetupRoleGrants(
       // requests), floored at 30 days after expiry. Pinned exactly, then PROBED
       // as the worker on back-dated rows, with a positive control.
       for (const pin of TEMPORARY_CREDENTIAL_RETENTION_FLOOR_POLICIES) {
+        const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      // sql/1210 (Issue #2434): the age purge never deletes a row in force.
+      for (const pin of AGE_PURGE_FLOOR_POLICIES) {
         const finding = await pinPolicyExpression(sql, pin);
 
         if (finding) findings.push(finding);

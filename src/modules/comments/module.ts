@@ -369,7 +369,11 @@ export const commentsModule = defineModule({
       batchLimit: 5000,
       backupRestoreNotes:
         "No special backup/restore implications: minimized, derived, purgeable telemetry. A restore that omits this table loses only historical abuse counters.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        reason: "A log of refused comments without any state."
+      }
     },
     {
       key: COMMENTS_REPLY_SUBSCRIPTIONS_LIFECYCLE_KEY,
@@ -407,7 +411,13 @@ export const commentsModule = defineModule({
       batchLimit: 5000,
       backupRestoreNotes:
         "No special implications: minimized, purgeable opt-in pointers. A restore that omits this table loses only pending reply-notify opt-ins.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        stateColumns: ["confirmed", "confirmed_at"],
+        reason:
+          "A subscription covers the replies to one comment. It ends after the retention period, confirmed or not, so that an address does not stay for ever."
+      }
     },
     {
       key: COMMENTS_CONTENT_LIFECYCLE_KEY,

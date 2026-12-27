@@ -142,6 +142,19 @@ describe("validateLifecycleRegistry — rejects bad descriptors", () => {
     ).toBe(true);
   });
 
+  test("a generic descriptor must say which rows may go (#2434)", () => {
+    const d: HighVolumeTableDescriptor = {
+      ...baseDescriptor(),
+      executionMode: "generic",
+      existingAdopter: undefined
+    };
+    const result = validateLifecycleRegistry([moduleWith([d])]);
+    expect(result.valid).toBe(false);
+    expect(result.issues.some((i) => /purgeableRows/.test(i.message))).toBe(
+      true
+    );
+  });
+
   test("generic must NOT also declare existingAdopter", () => {
     const d: HighVolumeTableDescriptor = {
       ...baseDescriptor(),

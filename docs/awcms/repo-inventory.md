@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 469   |
+| Migrations                          | 470   |
 | `awcms_*` tables                    | 308   |
 | Tables with `FORCE` RLS             | 286   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1483  |
+| Test files                          | 1485  |
 | Route files                         | 762   |
 | ADR                                 | 406   |
 
@@ -535,6 +535,7 @@
 | 467 | `sql/1181_awcms_executed_erasures_backfill.sql`                        |
 | 468 | `sql/1201_awcms_media_switch_worker_read.sql`                          |
 | 469 | `sql/1202_awcms_edge_cache_purges_worker_enqueue.sql`                  |
+| 470 | `sql/1210_awcms_age_purge_spares_live_rows.sql`                        |
 
 ### Tables & Row-Level Security
 
@@ -853,9 +854,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 995        |
+| `(root)`      | 996        |
 | `e2e`         | 56         |
-| `integration` | 430        |
+| `integration` | 431        |
 | `unit`        | 2          |
 
 ### Routes

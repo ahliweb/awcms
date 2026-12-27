@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0142-subject-data-reaches-a-table-through-its-parent-row.md)
 
-<!-- i18n-source-hash: sha256:e07f8fe2640eab747b6bd7089d3640090d6952cd3c9723551f0f92e30cb3bb7c -->
+<!-- i18n-source-hash: sha256:23efe42b231c04f2dec828cfc2ba8058908cb649d9602b2c2210cb9762cbb824 -->
 
 # ADR-0142 — Deskriptor data-subjek boleh menjangkau orangnya lewat SATU baris induk
 
@@ -102,7 +102,7 @@ Tiga pertanyaan yang dibiarkan terbuka oleh §Konsekuensi. Diputuskan sebagai be
 
 §3 menolak penghapusan lewat join sampai ada tabel yang membutuhkannya dan ada keputusan untuk itu. Tabel pertama adalah `awcms_hr_attendance_location_evidence`: tidak ditemukan hukum yang mewajibkan siapa pun menyimpan putusan lokasi, jadi permintaan penghapusan yang dikabulkan menghapusnya (ADR-0138, amandemen 2026-12-27).
 
-- Deskriptor dengan `subjectVia` kini boleh menjawab `erasure: "hard_delete"`, dan hanya bersama `eraser` milik modulnya sendiri (`MODULE_CONTRACT_VERSION` **4.30.0**). Eraser itulah seluruh penghapusannya.
+- Deskriptor dengan `subjectVia` kini boleh menjawab `erasure: "hard_delete"`, dan hanya bersama `eraser` milik modulnya sendiri (`MODULE_CONTRACT_VERSION` **4.31.0**). Eraser itulah seluruh penghapusannya.
 - **Mesin generik tetap tidak mengikuti join.** Ia tidak menulis apa pun ke tabel seperti itu dan melaporkan jumlah yang dikembalikan eraser. Deskriptor yang ditanam tanpa eraser bukan sasaran, dan eksekutor melempar galat bila menerimanya.
 - `subject-data:registry:check` menolak setiap kombinasi lain: `anonymize`, `severed_with_subject_row`, atau `status_transition_then_purge` dengan `subjectVia`; `hard_delete` tanpa eraser; dan eraser di samping `retain_under_obligation`. Ia juga menuntut kuncinya ada di `JOINED_ERASURE_KEYS`, daftar yang hari ini berisi satu entri, jadi tabel kedua butuh keputusannya sendiri. Di sini ia tidak menuntut DELETE untuk role aplikasi, karena barisnya dihapus fungsi milik modul yang memegang hak itu.
 - **Setiap tabel lain yang dijangkau lewat induk tetap pada jawabannya.** Terms, shift, absen, koreksi, pengakuan, dan akrual komisi dipertahankan.
