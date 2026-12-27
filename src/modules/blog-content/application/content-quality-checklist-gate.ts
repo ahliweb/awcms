@@ -18,7 +18,11 @@
  * acceptance criterion: "Checklist is available in admin post/page
  * editor").
  */
-import { collectGalleryImageReferences } from "../domain/content-block-media-references";
+import {
+  collectBodyMediaReferences,
+  type BodyFormats,
+  type GalleryImageReferences
+} from "../domain/content-block-media-references";
 import {
   evaluateContentQualityChecklist,
   notApplicableChecklistResult,
@@ -35,6 +39,8 @@ export type ChecklistEvaluableContent = {
   excerpt: string | null;
   metaDescription: string | null;
   contentText: string;
+  /** The canonical body, which readers see. The media rules read it next to `contentJson`. */
+  bodyPortableText: unknown;
   contentJson: Record<string, unknown>;
   featuredMediaId: string | null;
   /** Issue #649 — explicit "use this image for social/SEO preview" override. Optional/omittable — `awcms_blog_pages` has no such column, so the "page" content kind's caller simply never provides it (treated as `null`, same as not having one). */
@@ -72,6 +78,29 @@ export type ChecklistBatchItem<K> = {
    */
   termCount: number;
 };
+
+/**
+ * The gallery images of both formats of a stored body, the canonical body
+ * first. A save writes the same images to both, so an image that both refuse
+ * for the same reason, place and address is counted once.
+ */
+function collectGalleryImages(body: BodyFormats): GalleryImageReferences {
+  const [canonical, blocks] = collectBodyMediaReferences(body).map(
+    (one) => one.images
+  ) as [GalleryImageReferences, GalleryImageReferences];
+
+  return {
+    mediaObjectIds: [
+      ...new Set([...canonical.mediaObjectIds, ...blocks.mediaObjectIds])
+    ],
+    violations: [
+      ...canonical.violations,
+      ...blocks.violations.filter(
+        (one) => !canonical.violations.some((seen) => Bun.deepEquals(seen, one))
+      )
+    ]
+  };
+}
 
 /** The batch key the singular wrapper below uses; never leaves this file. */
 const SINGLE_ITEM_KEY = "single";
@@ -183,7 +212,7 @@ export async function evaluateContentQualityChecklistForBatch<K>(
   // one item evaluate against the OTHER's gallery — a wrong verdict rather than
   // a missing one. Position cannot collide.
   const galleryByIndex = items.map((item) =>
-    collectGalleryImageReferences(item.content.contentJson)
+    collectGalleryImages(item.content)
   );
 
   const idsToResolve = new Set<string>();

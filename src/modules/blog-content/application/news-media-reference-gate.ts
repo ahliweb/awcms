@@ -1,7 +1,8 @@
 /**
  * Application-layer enforcement of Issue #636 (epic `news_portal`): when
  * full-online R2-only mode is active for the tenant making a request,
- * `featuredMediaId` and every image-gallery block item must reference an
+ * `featuredMediaId` and every image of a gallery, in the canonical body and
+ * in the blocks of `contentJson`, must reference an
  * existing, same-tenant, `verified`/`attached` row in the news media
  * registry (Issue #633) — never a raw URL, never another tenant's object,
  * never an unverified/failed/orphaned/deleted one.
@@ -39,7 +40,9 @@
  * to add on top.
  */
 import {
-  collectGalleryImageReferences,
+  collectBodyMediaReferences,
+  type BodyFormats,
+  type BodyMediaReferences,
   type GalleryImageReferenceViolation
 } from "../domain/content-block-media-references";
 import type { MediaLibraryPort } from "../../_shared/ports/media-library-port";
@@ -53,8 +56,12 @@ export type NewsMediaReferenceValidationResult =
   | { valid: true }
   | { valid: false; errors: NewsMediaReferenceValidationError[] };
 
-function violationMessage(violation: GalleryImageReferenceViolation): string {
-  const prefix = `contentJson.blocks[].items[${violation.itemIndex}]`;
+function violationMessage(
+  field: BodyMediaReferences["field"],
+  violation: GalleryImageReferenceViolation
+): string {
+  const list = field === "contentJson" ? "contentJson.blocks" : field;
+  const prefix = `${list}[].items[${violation.itemIndex}]`;
 
   if (violation.reason === "raw_url_not_allowed") {
     return `${prefix}: image gallery items must use "mediaObjectId" (a verified R2 media object), not a raw "url", in full-online R2-only mode.`;
@@ -78,8 +85,7 @@ export async function validateNewsMediaReferencesForFullOnlineR2Mode(
     featuredMediaId: string | null | undefined;
     /** Issue #649 — same existence/ownership/verified-status check as `featuredMediaId`, for the explicit SEO/social preview image override. */
     seoImageMediaId?: string | null | undefined;
-    contentJson: Record<string, unknown> | undefined;
-  },
+  } & BodyFormats,
   mediaPort: MediaLibraryPort,
   env: NodeJS.ProcessEnv = process.env
 ): Promise<NewsMediaReferenceValidationResult> {
@@ -127,16 +133,11 @@ export async function validateNewsMediaReferencesForFullOnlineR2Mode(
     }
   }
 
-  if (input.contentJson) {
-    const { mediaObjectIds, violations } = collectGalleryImageReferences(
-      input.contentJson
-    );
+  for (const { field, images } of collectBodyMediaReferences(input)) {
+    const { mediaObjectIds, violations } = images;
 
     for (const violation of violations) {
-      errors.push({
-        field: "contentJson",
-        message: violationMessage(violation)
-      });
+      errors.push({ field, message: violationMessage(field, violation) });
     }
 
     for (const mediaObjectId of mediaObjectIds) {
@@ -148,8 +149,8 @@ export async function validateNewsMediaReferencesForFullOnlineR2Mode(
 
       if (!safe) {
         errors.push({
-          field: "contentJson",
-          message: `contentJson references mediaObjectId "${mediaObjectId}" which does not exist, does not belong to this tenant, or is not a verified R2 media object.`
+          field,
+          message: `${field} references mediaObjectId "${mediaObjectId}" which does not exist, does not belong to this tenant, or is not a verified R2 media object.`
         });
       }
     }

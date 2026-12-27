@@ -149,38 +149,8 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
       return fail(404, "RESOURCE_NOT_FOUND", "Revision not found.");
     }
 
-    // Issue #636 (security-auditor finding, PR #666 review): a revision can
-    // predate full-online R2-only mode being turned on for this tenant, or
-    // can reference a mediaObjectId that has since become unsafe (soft-
-    // deleted/orphaned) — restoring it must be re-validated exactly like a
-    // live PATCH would be, otherwise `revisions.restore` is a silent
-    // bypass of the very validation this issue exists to enforce. Revisions
-    // never snapshot `featuredMediaId` (see blog-post-directory.ts's
-    // revision-policy exclusion list), so only `contentJson` needs
-    // re-checking here.
-    const mediaReferenceValidation =
-      await validateNewsMediaReferencesForFullOnlineR2Mode(
-        tx,
-        tenantId,
-        {
-          featuredMediaId: undefined,
-          contentJson: revision.contentJson
-        },
-        mediaLibraryPortAdapter
-      );
-
-    if (!mediaReferenceValidation.valid) {
-      return fail(
-        422,
-        "NEWS_MEDIA_REFERENCE_INVALID",
-        "This revision references image(s) that are not valid R2 media objects in full-online R2-only mode and cannot be restored.",
-        {},
-        mediaReferenceValidation.errors
-      );
-    }
-
     // Issue #639 — same "restore must re-validate exactly like a live PATCH
-    // would" reasoning as the #636 comment above, extended to `video_news`
+    // would" reasoning as the #636 comment below, extended to `video_news`
     // blocks: (1) unconditional structural re-validation (a revision from
     // before this issue existed cannot contain a `video_news` block at all,
     // but this stays correct for any FUTURE revision that does), and (2)
@@ -200,24 +170,6 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
     }
 
     const normalizedContentJson = videoBlockValidation.value;
-
-    const videoThumbnailValidation =
-      await validateVideoNewsThumbnailReferencesForFullOnlineR2Mode(
-        tx,
-        tenantId,
-        normalizedContentJson,
-        mediaLibraryPortAdapter
-      );
-
-    if (!videoThumbnailValidation.valid) {
-      return fail(
-        422,
-        "NEWS_MEDIA_REFERENCE_INVALID",
-        "This revision references video thumbnail(s) that are not valid R2 media objects in full-online R2-only mode and cannot be restored.",
-        {},
-        videoThumbnailValidation.errors
-      );
-    }
 
     // ADR-0100 — a revision written BEFORE the cutover carries an empty
     // `bodyPortableText` and its real body in `contentJson.blocks`. Restoring it
@@ -247,6 +199,58 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
       if (legacy.kind === "converted") {
         restoredBody = legacy.document;
       }
+    }
+
+    // Issue #636 (security-auditor finding, PR #666 review): a revision can
+    // predate full-online R2-only mode being turned on for this tenant, or
+    // can reference a mediaObjectId that has since become unsafe (soft-
+    // deleted/orphaned) — restoring it must be re-validated exactly like a
+    // live PATCH would be, otherwise `revisions.restore` is a silent
+    // bypass of the very validation this issue exists to enforce. Revisions
+    // never snapshot `featuredMediaId` (see blog-post-directory.ts's
+    // revision-policy exclusion list), so only the body needs re-checking
+    // here, in both of its formats and as it will be stored.
+    const mediaReferenceValidation =
+      await validateNewsMediaReferencesForFullOnlineR2Mode(
+        tx,
+        tenantId,
+        {
+          featuredMediaId: undefined,
+          bodyPortableText: restoredBody,
+          contentJson: normalizedContentJson
+        },
+        mediaLibraryPortAdapter
+      );
+
+    if (!mediaReferenceValidation.valid) {
+      return fail(
+        422,
+        "NEWS_MEDIA_REFERENCE_INVALID",
+        "This revision references image(s) that are not valid R2 media objects in full-online R2-only mode and cannot be restored.",
+        {},
+        mediaReferenceValidation.errors
+      );
+    }
+
+    const videoThumbnailValidation =
+      await validateVideoNewsThumbnailReferencesForFullOnlineR2Mode(
+        tx,
+        tenantId,
+        {
+          bodyPortableText: restoredBody,
+          contentJson: normalizedContentJson
+        },
+        mediaLibraryPortAdapter
+      );
+
+    if (!videoThumbnailValidation.valid) {
+      return fail(
+        422,
+        "NEWS_MEDIA_REFERENCE_INVALID",
+        "This revision references video thumbnail(s) that are not valid R2 media objects in full-online R2-only mode and cannot be restored.",
+        {},
+        videoThumbnailValidation.errors
+      );
     }
 
     const updated = await updateBlogPost(tx, tenantId, postId, {
