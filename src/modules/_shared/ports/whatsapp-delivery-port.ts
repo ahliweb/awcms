@@ -429,5 +429,5 @@ export type EraseWhatsappRecipientResult =
   /** Port 1.7.0. Also when a number came with it. */
   | { outcome: "invalid_user_id" }
   | { outcome: "misconfigured" }
-  /** A legal hold covers the WhatsApp queue. Repeat after its release. */
+  /** A legal hold covers the WhatsApp queue or one of its registers. Repeat after its release. */
   | { outcome: "held" };

@@ -345,6 +345,8 @@ describe("who may consult the legal hold guard", () => {
     "src/modules/website-engagement/application/submission-directory.ts",
     // Not a sweep: one withdrawal asks, and erases in the same transaction (#2340).
     "src/modules/website-engagement/application/website-submission-withdrawal-port-adapter.ts",
+    // Not a sweep: removing one suppression by hand asks, and deletes in the same transaction.
+    "src/modules/whatsapp-delivery/application/whatsapp-consent-directory.ts",
     "src/modules/whatsapp-delivery/application/whatsapp-queue-purge.ts",
     // Not a sweep: an erasure asks, and writes in the same transaction (#2341).
     "src/modules/whatsapp-delivery/application/whatsapp-recipient-erasure.ts"
