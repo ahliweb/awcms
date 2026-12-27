@@ -48,6 +48,8 @@ import { grantRolePolicy } from "../../src/modules/identity-access/application/a
 import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize";
 import { POST as authLogin } from "../../src/pages/api/v1/auth/login";
 import { POST as exportSubject } from "../../src/pages/api/v1/data-lifecycle/subject-requests/export";
+import { POST as requestErasure } from "../../src/pages/api/v1/data-lifecycle/subject-requests/erase";
+import { POST as decideErasure } from "../../src/pages/api/v1/data-lifecycle/subject-requests/[id]/decide";
 
 // Built at runtime: GitGuardian scans every committed literal.
 const OWNER_PASSWORD = randomBytes(12).toString("hex") + "-Aa1!";
@@ -391,7 +393,7 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
     expect(storedBody).toHaveLength(1);
     expect(storedBody[0]!.body).not.toContain("19.425");
     expect(storedBody[0]!.body).not.toContain("subj-1");
-    expect(storedBody[0]!.body).toContain("payrollRowsStripped");
+    expect(storedBody[0]!.body).toContain("rowsStripped");
 
     // Revoke accruals.read: the same key must no longer replay the earnings.
     await admin()`
@@ -421,5 +423,115 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
     const result = await exportAs(caller.token);
 
     expect(result.status).toBe(403);
+  });
+
+  /** Everything the idempotency store holds for this tenant, as one text. */
+  async function storedText(): Promise<string> {
+    const rows = (await admin()`
+      SELECT response_body::text AS body FROM awcms_idempotency_keys
+      WHERE tenant_id = ${tenantId}
+    `) as { body: string }[];
+
+    return rows.map((row) => row.body).join("\n");
+  }
+
+  /** The strings of the subject that the export carries. */
+  async function subjectMarkers(): Promise<string[]> {
+    const rows = (await admin()`
+      SELECT p.display_name, i.login_identifier
+      FROM awcms_tenant_users tu
+      JOIN awcms_identities i ON i.id = tu.identity_id
+      JOIN awcms_profiles p ON p.id = i.profile_id
+      WHERE tu.id = ${subjectUserId}
+    `) as { display_name: string; login_identifier: string }[];
+
+    return [rows[0]!.display_name, rows[0]!.login_identifier];
+  }
+
+  async function eraseSubject(): Promise<void> {
+    const maker = await seedCaller("maker", [
+      "data_lifecycle.subject_erasure.create"
+    ]);
+    const checker = await seedCaller("checker", [
+      "data_lifecycle.subject_erasure.approve"
+    ]);
+    const headers = (token: string) => ({
+      "content-type": "application/json",
+      "x-awcms-tenant-id": tenantId,
+      authorization: `Bearer ${token}`,
+      "idempotency-key": nextKey()
+    });
+    const made = await invoke<Envelope<{ request: { id: string } }>>(
+      requestErasure,
+      {
+        method: "POST",
+        path: "/api/v1/data-lifecycle/subject-requests/erase",
+        headers: headers(maker.token),
+        body: {
+          tenantUserId: subjectUserId,
+          reason: "erasure request #2417"
+        }
+      }
+    );
+    expect(made.status).toBe(200);
+    const id = made.body.data!.request.id;
+    const decided = await invoke(decideErasure, {
+      method: "POST",
+      path: `/api/v1/data-lifecycle/subject-requests/${id}/decide`,
+      params: { id },
+      headers: headers(checker.token),
+      body: { decision: "approve", reason: "erasure request #2417" }
+    });
+    expect(decided.status).toBe(200);
+  }
+
+  test("#2417: the stored record of an export holds no row, and a replay reads the same rows again", async () => {
+    if (!handlerReady) return;
+    const caller = await seedCaller("receipt", [EXPORT]);
+    const key = nextKey();
+    // A table with no `id` column: it is read again as a whole.
+    await admin()`
+      INSERT INTO awcms_sensitive_read_windows
+        (tenant_id, actor_tenant_user_id, module_key, kind, window_start,
+         read_count, item_count, seen_ids)
+      VALUES (${tenantId}, ${subjectUserId}, 'hr_commission',
+              'sensitive_read.example', now(), 1, 1, '{}')
+    `;
+
+    const first = await exportAs(caller.token, key);
+    expect(first.status).toBe(200);
+    const markers = await subjectMarkers();
+    const stored = await storedText();
+
+    for (const marker of markers) {
+      expect(JSON.stringify(first.body)).toContain(marker);
+      expect(stored).not.toContain(marker);
+    }
+    expect(JSON.stringify(first.body)).toContain("sensitive_read.example");
+    expect(stored).not.toContain("sensitive_read.example");
+    expect(stored).not.toContain("subject access request #1018");
+
+    const replay = await exportAs(caller.token, key);
+    expect(replay.status).toBe(200);
+    expect(replay.body).toEqual(first.body);
+  });
+
+  test("#2417: after an erasure, neither the store nor a replay holds the erased values", async () => {
+    if (!handlerReady) return;
+    const caller = await seedCaller("erased", [EXPORT]);
+    const key = nextKey();
+    const markers = await subjectMarkers();
+
+    expect((await exportAs(caller.token, key)).status).toBe(200);
+    await eraseSubject();
+
+    const after = await storedText();
+    const replay = await exportAs(caller.token, key);
+    expect(replay.status).toBe(200);
+
+    for (const marker of markers) {
+      expect(after).not.toContain(marker);
+      expect(JSON.stringify(replay.body)).not.toContain(marker);
+    }
   });
 });

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:0678a492dd2fd24147879e6516550220c057ad02ce7398f32ea2cd7ca9b0e399 -->
+<!-- i18n-source-hash: sha256:610a3ef0a898c7e848a87481f3ea05328575435f5422c82b10702c28dbb11941 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -177,6 +177,15 @@ dikomentari. Pemilik mengaktifkannya per environment setelah membaca laporan
 dry run; sampai saat itu entri ledger retensi keenam tabel workflow tetap
 seperti semula. Lihat `src/modules/workflow-approval/README.id.md` untuk
 irisan-irisannya (S3 dan S4 dikirim di sini, S5 pengaktifan tersisa).
+
+## Ekspor data subjek dan penyimpanan idempotensi (Issue #2417)
+
+Ekspor data subjek (`POST /api/v1/data-lifecycle/subject-requests/export`)
+menyimpan tanda terima tanpa isi untuk `Idempotency-Key`-nya: id baris, bukan
+barisnya. Pengulangan membaca baris itu lagi dan menampilkan nilai saat ini, jadi
+nilai yang sudah dihapus tidak muncul lagi; lihat [ADR-0094](../adr/0094-a-data-subject-is-answered-per-tenant.id.md).
+Catatan yang disimpan sebelum perubahan ini tetap memuat isinya sampai retensi
+`awcms_idempotency_keys` menghapusnya.
 
 ## Legal hold
 

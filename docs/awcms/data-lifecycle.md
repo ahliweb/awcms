@@ -178,6 +178,15 @@ workflow tables stay where they are. See
 `src/modules/workflow-approval/README.md` for the slices (S3 and S4 shipped here,
 S5 enablement remains).
 
+## Subject-access export and the idempotency store (Issue #2417)
+
+The export of a data subject (`POST /api/v1/data-lifecycle/subject-requests/export`)
+stores a receipt without content for its `Idempotency-Key`: record ids, never a
+row. A replay reads the rows again and shows their current values, so an erased
+value does not come back; see [ADR-0094](../adr/0094-a-data-subject-is-answered-per-tenant.md).
+A record stored before this change keeps its content until the retention of
+`awcms_idempotency_keys` removes it.
+
 ## Legal hold
 
 `awcms_data_lifecycle_legal_holds` (RLS FORCE, tenant-scoped).

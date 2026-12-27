@@ -175,6 +175,28 @@ erasure does not reach it until the queue retention removes it, and the export
 does not return it. The erasure anonymises the account's own login address, not
 the queue.
 
+## Amendment — the replay of an export reads again (Issue #2417, 2026-12-27)
+
+The export used to be kept whole in `awcms_idempotency_keys` for the retention
+of that store (30 days by default, 7 to 90), with the payroll tables as the only
+exception (Issue #1018). An erasure does not reach that store, so a copy outlived
+the erasure of the person it describes.
+
+The stored record is now a receipt without content for every table: record ids,
+the table's metadata and the id of the disclosure record. A replay with the same
+key reads the rows again. It therefore answers with their **current** values: an
+erased or changed value is not repeated, a deleted row is absent, and a table
+whose rows carry no `id` is read again as a whole, which may include a row
+written since. The disclosure is recorded once, as before.
+
+Rejected: deleting the stored copies inside the erasure transaction. It needs the
+erasure to find every record that mentions the person, and a route that forgets
+it would leave a copy again.
+
+**Limit:** a record stored before this change keeps its content until its own
+retention removes it. A replay of it reads again and does not serve that
+content.
+
 ## Rejected
 
 - **One endpoint that knows everything.** A hand-written table list that drifts
