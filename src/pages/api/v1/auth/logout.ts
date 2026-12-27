@@ -1,8 +1,8 @@
 import type { APIRoute } from "astro";
 
-import { applyAfterCommit } from "../../../../lib/auth/after-commit";
 import { fail, ok } from "../../../../modules/_shared/api-response";
 import { getDatabaseClient } from "../../../../lib/database/client";
+import { log } from "../../../../lib/logging/logger";
 import {
   withTenant,
   normalizeTenantId
@@ -42,24 +42,35 @@ export const POST: APIRoute = async ({ request, cookies }) => {
   const tokenHash = hashSessionToken(token);
   const now = new Date();
 
-  const afterCommit: Array<() => void> = [];
+  let response: Response;
 
-  const response = await withTenant(sql, tenantId, async (tx) => {
-    const session = await resolveActiveSession(tx, tenantId, tokenHash, now);
+  try {
+    response = await withTenant(sql, tenantId, async (tx) => {
+      const session = await resolveActiveSession(tx, tenantId, tokenHash, now);
 
-    if (!session) {
-      return fail(401, "AUTH_REQUIRED", "Session is invalid or expired.");
-    }
+      if (!session) {
+        return fail(401, "AUTH_REQUIRED", "Session is invalid or expired.");
+      }
 
-    await tx`UPDATE awcms_sessions SET revoked_at = ${now} WHERE tenant_id = ${tenantId} AND id = ${session.id}`;
+      await tx`UPDATE awcms_sessions SET revoked_at = ${now} WHERE tenant_id = ${tenantId} AND id = ${session.id}`;
 
-    afterCommit.push(() => {
-      cookies.delete(SESSION_COOKIE_NAME, { path: "/" });
-      cookies.delete(TENANT_COOKIE_NAME, { path: "/" });
+      return ok({ loggedOut: true });
     });
+  } catch (error) {
+    // Name only: a database error message can carry the values of a query.
+    log("error", "auth.logout.failed", {
+      moduleKey: "identity_access",
+      tenantId,
+      errorName: error instanceof Error ? error.name : typeof error
+    });
+    response = fail(500, "INTERNAL_ERROR", "The session was not ended.");
+  }
 
-    return ok({ loggedOut: true });
-  });
+  // Deliberately whatever the database answered: a person who signed out must
+  // not stay signed in on this browser. The status still tells an API client
+  // that the session was not ended on the server.
+  cookies.delete(SESSION_COOKIE_NAME, { path: "/" });
+  cookies.delete(TENANT_COOKIE_NAME, { path: "/" });
 
-  return applyAfterCommit(response, afterCommit);
+  return response;
 };

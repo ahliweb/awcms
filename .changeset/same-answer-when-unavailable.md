@@ -10,3 +10,6 @@ fix(auth, ui, database): steadier answers when a tenant is unknown or the databa
 - A statement timeout, serialization failure, deadlock or lock timeout (SQLSTATE 57014, 40001, 40P01, 55P03) on a request is answered with `503 DATABASE_BUSY` and `Retry-After`. It still does not count in the circuit breaker, and for 57014 the wait is at least the statement timeout.
 - A session cookie is written only after the transaction committed, and a sign-in that is rolled back is still audited as `login_failed`.
 - A manual report export whose file is already written no longer answers "try again" when a later step fails.
+- Signing out clears both session cookies whatever the database answers; a 503 or 500 still says that the session was not ended on the server.
+
+Refs #2395
