@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "b0c34f08d8aa62d059459417a800fb875b469fe34af0b87a9d5bcbf1122016b2",
-  "contentSha256": "598e5de03e02cecbd5ec1110ac77ac9cbc3e48c0fab9a4043336e7f1b2b76816",
+  "contractSha256": "e091db60a31d96eb94effc1988e89d67642fc71115895d450a6458294534007b",
+  "contentSha256": "927a7e7b46b6836b3a36f22b3185519842707b25db1c27df7e0857d9b4d1933c",
   "summary": {
-    "operations": 806,
-    "fixtures": 2032,
-    "declared": 99,
-    "generated": 1933,
+    "operations": 813,
+    "fixtures": 2057,
+    "declared": 106,
+    "generated": 1951,
     "skipped": 9
   },
   "sharedResponses": {
@@ -14019,6 +14019,9 @@
             }
           }
         },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
         "401": {
           "$ref": "#/sharedResponses/Unauthorized"
         },
@@ -14044,7 +14047,14 @@
           }
         }
       },
-      "operationId": "archiveComment"
+      "operationId": "archiveComment",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "note": "example"
+        }
+      }
     },
     "POST /api/v1/comments/admin/{id}/delete": {
       "responses": {
@@ -14058,6 +14068,9 @@
               "status": "pending"
             }
           }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
         },
         "401": {
           "$ref": "#/sharedResponses/Unauthorized"
@@ -14087,7 +14100,14 @@
           "$ref": "#/sharedResponses/RateLimited"
         }
       },
-      "operationId": "deleteCommentAsModerator"
+      "operationId": "deleteCommentAsModerator",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "note": "example"
+        }
+      }
     },
     "POST /api/v1/comments/admin/{id}/moderate": {
       "responses": {
@@ -14154,6 +14174,9 @@
             }
           }
         },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
         "401": {
           "$ref": "#/sharedResponses/Unauthorized"
         },
@@ -14179,7 +14202,14 @@
           }
         }
       },
-      "operationId": "restoreComment"
+      "operationId": "restoreComment",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "note": "example"
+        }
+      }
     },
     "PATCH /api/v1/comments/{id}": {
       "responses": {
@@ -24953,6 +24983,301 @@
       },
       "operationId": "hrPayrollCompensationReject"
     },
+    "GET /api/v1/hr-payroll/deduction-types": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "deductionTypes": [
+                {
+                  "id": "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21",
+                  "code": "staff_loan",
+                  "version": 1,
+                  "legalGround": "Invented Act, article 1",
+                  "evidenceScope": "line",
+                  "evidenceRef": null,
+                  "status": "published",
+                  "createdAt": "2027-01-10T02:00:00.000Z",
+                  "createdBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14",
+                  "publishedAt": "2027-01-11T03:00:00.000Z",
+                  "publishedBy": "d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57",
+                  "retiredAt": null,
+                  "retiredBy": null
+                }
+              ],
+              "nextCursor": null
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "hrPayrollDeductionTypesList"
+    },
+    "POST /api/v1/hr-payroll/deduction-types": {
+      "responses": {
+        "201": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21",
+              "code": "staff_loan",
+              "version": 1,
+              "legalGround": "Invented Act, article 1",
+              "evidenceScope": "line",
+              "evidenceRef": null,
+              "status": "draft",
+              "createdAt": "2027-01-10T02:00:00.000Z",
+              "createdBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14",
+              "publishedAt": null,
+              "publishedBy": null,
+              "retiredAt": null,
+              "retiredBy": null
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "hrPayrollDeductionTypeCreate",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "code": "example",
+          "legalGround": "example",
+          "evidenceScope": "type",
+          "evidenceRef": "example"
+        }
+      }
+    },
+    "POST /api/v1/hr-payroll/deduction-types/{id}/publish": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21",
+              "code": "staff_loan",
+              "version": 1,
+              "legalGround": "Invented Act, article 1",
+              "evidenceScope": "line",
+              "evidenceRef": null,
+              "status": "published",
+              "createdAt": "2027-01-10T02:00:00.000Z",
+              "createdBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14",
+              "publishedAt": "2027-01-11T03:00:00.000Z",
+              "publishedBy": "d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57",
+              "retiredAt": null,
+              "retiredBy": null
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "hrPayrollDeductionTypePublish"
+    },
+    "POST /api/v1/hr-payroll/deduction-types/{id}/retire": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21",
+              "code": "staff_loan",
+              "version": 1,
+              "legalGround": "Invented Act, article 1",
+              "evidenceScope": "line",
+              "evidenceRef": null,
+              "status": "retired",
+              "createdAt": "2027-01-10T02:00:00.000Z",
+              "createdBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14",
+              "publishedAt": "2027-01-11T03:00:00.000Z",
+              "publishedBy": "d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57",
+              "retiredAt": "2027-03-01T03:00:00.000Z",
+              "retiredBy": "d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57"
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "hrPayrollDeductionTypeRetire"
+    },
     "GET /api/v1/hr-payroll/periods": {
       "responses": {
         "200": {
@@ -25153,6 +25478,227 @@
           "reasonCode": "example"
         }
       }
+    },
+    "GET /api/v1/hr-payroll/runs": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "runs": [
+                {
+                  "id": "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21",
+                  "periodId": "2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35",
+                  "runNo": 1,
+                  "kind": "regular",
+                  "currencyCode": "IDR",
+                  "status": "approved",
+                  "sodMode": "strict",
+                  "calculationRevision": 2,
+                  "lineCount": 2,
+                  "employeeCount": 1,
+                  "totals": {
+                    "gross": "1000000.0000",
+                    "deductions": "50000.0000",
+                    "withholding": "0.0000",
+                    "employerContributions": "0.0000",
+                    "net": "950000.0000"
+                  },
+                  "createdAt": "2027-02-20T02:00:00.000Z",
+                  "createdBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14",
+                  "calculatedAt": "2027-02-21T02:00:00.000Z",
+                  "calculatedBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14",
+                  "approvedAt": "2027-02-22T03:00:00.000Z",
+                  "approvedBy": "d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57",
+                  "finalizedAt": null,
+                  "finalizedBy": null,
+                  "paidAt": null,
+                  "paidBy": null,
+                  "cancelledAt": null,
+                  "cancelledBy": null,
+                  "cancelReasonCode": null
+                }
+              ],
+              "nextCursor": null
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "hrPayrollRunsList"
+    },
+    "GET /api/v1/hr-payroll/runs/{id}": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21",
+              "periodId": "2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35",
+              "runNo": 1,
+              "kind": "regular",
+              "currencyCode": "IDR",
+              "status": "approved",
+              "sodMode": "strict",
+              "calculationRevision": 2,
+              "lineCount": 2,
+              "employeeCount": 1,
+              "totals": {
+                "gross": "1000000.0000",
+                "deductions": "50000.0000",
+                "withholding": "0.0000",
+                "employerContributions": "0.0000",
+                "net": "950000.0000"
+              },
+              "createdAt": "2027-02-20T02:00:00.000Z",
+              "createdBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14",
+              "calculatedAt": "2027-02-21T02:00:00.000Z",
+              "calculatedBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14",
+              "approvedAt": "2027-02-22T03:00:00.000Z",
+              "approvedBy": "d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57",
+              "finalizedAt": null,
+              "finalizedBy": null,
+              "paidAt": null,
+              "paidBy": null,
+              "cancelledAt": null,
+              "cancelledBy": null,
+              "cancelReasonCode": null
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "hrPayrollRunGet"
+    },
+    "GET /api/v1/hr-payroll/runs/{id}/lines": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "lines": [
+                {
+                  "id": "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21",
+                  "employmentId": "2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35",
+                  "elementKind": "deduction",
+                  "elementCode": "staff_loan",
+                  "amount": "50000.0000",
+                  "basis": "fixed",
+                  "workedMinutes": null,
+                  "units": null,
+                  "deductionTypeId": "d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57",
+                  "evidenceRef": "doc:agreement-7",
+                  "compensationId": null,
+                  "createdAt": "2027-02-20T02:05:00.000Z",
+                  "createdBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                }
+              ],
+              "nextCursor": null
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "hrPayrollRunLinesList"
     },
     "GET /api/v1/hr-payroll/sod-policy": {
       "responses": {

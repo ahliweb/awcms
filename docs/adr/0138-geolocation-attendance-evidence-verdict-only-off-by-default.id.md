@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0138-geolocation-attendance-evidence-verdict-only-off-by-default.md)
 
-<!-- i18n-source-hash: sha256:4629dc49da4f566fbc98293b20f6c37b40ac6d5e3528602357c0eebd59413e73 -->
+<!-- i18n-source-hash: sha256:ac3a3ef8623a432192d31862800d9c7ae4d44101c07fc84eb4818bf7657ebd52 -->
 
 # ADR-0138 — Bukti absensi geolokasi: hanya putusan, mati secara bawaan, retensi singkat
 
@@ -116,7 +116,7 @@ Keputusan di sini adalah desainnya. **Mengaktifkan fitur di tenant mana pun** (�
 - **§7 retensi.** Descriptor bukti adalah `executionMode: "generic"`, `evaluated_at`, 30 / 90 / 180 hari, `hard_delete`, tanpa arsip, legal hold menimpa retensi; mesin berjalan sebagai `awcms_worker` dengan `SELECT, DELETE` pada tabel itu saja. Empat tabel baru lain bersifat retained (`delegated`) dan dihitung lewat penggantian `sql/306` atas fungsi hitung-saja milik `sql/303`. Data subjek: tabel bukti dan pengakuan dapat diekspor lewat employment (ADR-0142); karena ADR-0142 hanya mengizinkan `retain_under_obligation` untuk jalur tidak langsung dan tabel ini hanya-tambah bagi role aplikasi, permintaan penghapusan dipenuhi oleh batas retensi (paling lama 180 hari, tenant boleh memperpendek) dan legal hold, bukan penghapusan segera. **Terbuka untuk penasihat hukum:** apakah permintaan penghapusan harus menghapus putusan lebih cepat dari batas itu.
 - **§8-§9.** DPIA adalah prasyarat untuk mengaktifkan, bukan untuk membangun: pekerjaan ini lembam di setiap tenant. Tidak ada di jalur ini yang memanggil provider, menyimpan foto, biometrik, pengenal perangkat atau jaringan, atau menghalangi clock.
 
-**Penyimpangan dari §7 (H-1; pertanyaan hukumnya terjawab pada 2026-12-27, blokirnya tetap: lihat amandemen di akhir).** §7 menyatakan penghapusan menghapus baris bukti pegawai. Implementasi tidak melakukannya lewat executor permintaan subjek, dan ini dicatat sebagai penyimpangan, bukan desain yang sudah final:
+**Penyimpangan dari §7 (H-1; pertanyaan hukumnya terjawab pada 2026-12-27, dan ditutup pada hari yang sama oleh #2402: lihat dua amandemen di akhir).** §7 menyatakan penghapusan menghapus baris bukti pegawai. Implementasi tidak melakukannya lewat executor permintaan subjek, dan ini dicatat sebagai penyimpangan, bukan desain yang sudah final:
 
 - Gerbang registri ADR-0142 hanya mengizinkan `erasure: "retain_under_obligation"` untuk tabel yang dijangkau lewat jalur subjek tidak langsung (tabel bukti tidak punya kolom orang sendiri, dengan sengaja: ia memuat putusan dan rujukan employment). Kolom subjek langsung diperlukan untuk menyatakan `hard_delete`, dan executor menjalankan `DELETE` sebagai role request (`awcms_app`) yang tidak punya DELETE pada tabel hanya-tambah ini. Memberinya hak itu menghilangkan jaminan hanya-tambah yang dituntut ADR (§2). Jadi kerangka kerja melarang penghapusan-lewat-executor untuk tabel ini tanpa mengubah ADR-0142 atau §2 ADR-0138.
 - Yang ada sebagai gantinya: putusan keluar lewat retensi paling lama 180 hari setelah pemeriksaan (tenant hanya boleh memperpendek bawaan), legal hold menimpa retensi, dan `awcms_hr_erase_location_evidence(tenant, employment)` yang dijalankan operator (`sql/306`, EXECUTE hanya untuk `awcms_worker`, pemilik NOLOGIN dengan DELETE dan SELECT dua kolom, diaudit pada `critical` oleh `eraseLocationEvidenceForEmployment`) menghapus putusan satu employment seketika. Ia TIDAK terhubung ke executor permintaan subjek. **Penasihat hukum memutuskan apakah permintaan penghapusan mendapat penghapusan seketika (jalankan fungsi itu) atau menunggu batas retensi; sampai penasihat hukum menyetujui, mengaktifkan fitur di tenant mana pun diblokir** (ia juga digerbangi DPIA tenant, §3 dan §8).
@@ -155,3 +155,26 @@ Penyimpangan lain yang perlu diketahui pembaca: kelas retensi adalah `system_eve
 - **Catatan (27 Desember 2026, #2401):** blokir itu kini ada di kode. Kalimat di atas yang menyatakan belum ada kode yang menegakkannya menggambarkan keadaan saat amandemen ditulis.
 - **Pengakuan:** hukum meminta pemberitahuan sebelum pemrosesan. Hukum tidak meminta pengakuan.
 - **Transfer ke luar negeri:** tidak ada di rancangan ini yang memanggil penyedia. Aturan transfer ada di dokumen rujukan.
+
+## Amandemen 2026-12-27 (kedua) — permintaan penghapusan yang dikabulkan menghapus putusan (#2402)
+
+- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-27, tercatat di Issue #2402: penghapusan berjalan saat permintaan disetujui, dan setiap saklar tersimpan dimatikan sekali.
+- Ini menutup penyimpangan H-1 dan mencabut blokir pada amandemen di atas. §7 kini sama dengan yang dikerjakan kode.
+
+1. **Yang terjadi.** Menyetujui permintaan penghapusan `full` menghapus setiap putusan orang itu, untuk semua employment-nya (termasuk yang sudah berakhir dan yang dihapus lunak), di dalam transaksi persetujuan itu sendiri. Absensinya sendiri adalah catatan kerja dan tetap ada. Respons dan baris audit menyebut tabel dan jumlah barisnya, tidak pernah putusannya.
+2. **Caranya.** Role aplikasi tetap tidak punya DELETE pada tabel ini (§2). Ia boleh menjalankan satu fungsi, `awcms_hr_erase_subject_location_evidence` (`sql/1160`). Fungsi itu sendiri menuntut permintaan penghapusan penuh atas akun itu yang disetujui di transaksi yang sama, dan tidak adanya penahanan hukum. Role pemiliknya membaca lima tabel per kolom dan tidak menulis apa pun. `security:readiness` mengunci kedua fungsi, siapa yang boleh menjalankannya, dan hak pemiliknya.
+3. **Penahanan hukum didahulukan.** Persetujuan dijawab `409 ERASURE_BLOCKED`, tidak ada yang dihapus, dan permintaannya tetap menunggu. Penahanan mencakup tabelnya atau seluruh tenant, tidak pernah satu orang. Jadi satu sengketa menghentikan penghapusan setiap orang yang punya putusan, dan pemusnahan retensi untuk semua orang, sampai penahanannya dilepas. Orang tanpa putusan tidak terdampak penahanan atas tabel ini.
+4. **Saklar.** `sql/1161` mematikan setiap saklar tersimpan satu kali. Orang yang berwenang menyalakannya lagi. Semua syarat lain di §3 tetap: permission, rujukan dan tanggal DPIA, pemberitahuan, dan geofence. Kode tidak memeriksa isi DPIA, dan tidak memeriksa apakah uji keseimbangannya ada di dalamnya.
+5. **Blokirnya tetap tersedia.** Flag dari #2401 kini `true`. Mengubahnya menjadi `false` di kode memblokir fitur ini lagi di mana pun.
+
+**Salinan putusan di luar tabel**
+
+- **Respons absen yang tersimpan** (`awcms_idempotency_keys`) dulu memuat putusan. Sekarang tidak lagi: replay membaca putusan dari tabel bukti dan menjawab `null` bila putusannya sudah tidak ada. `sql/1162` menghapus salinan yang tersimpan sebelum upgrade.
+- **Respons ekspor subjek yang tersimpan** dulu juga memuat putusan. #2417 menutupnya pada hari yang sama: isinya kini hanya id baris, dan `sql/1170` menghapus salinan lama.
+- **Cadangan** menyimpan isinya sampai cadangan itu kedaluwarsa.
+
+**Batas**
+
+- `awcms_app` menulis buku permintaan, jadi kode yang bisa menjalankan SQL apa pun sebagai role itu bisa menulis permintaan lebih dulu, atau mencap ulang permintaan lama. Pemeriksaan di fungsi menghentikan kekeliruan aplikasi, bukan penyerang seperti itu.
+- Employment seseorang ditemukan lewat profil akunnya. Setelah dua profil digabung, putusan pada employment milik profil yang digabung tidak ditemukan. Ekspor punya batas yang sama (ADR-0142). Putusan itu keluar lewat retensi. Hari ini tidak ada kode yang menggabungkan profil.
+- Absen yang sedang dicatat ditunggu dan putusannya ikut dihapus. Absen yang mulai saat persetujuan berjalan dicatat sesudahnya, dengan putusan baru, yang keluar lewat retensi.

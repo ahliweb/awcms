@@ -110,6 +110,10 @@ export async function ownEmploymentGrant(context: {
  *   * unseen key                    -> `produce()`, and a SUCCESS is stored.
  *
  * Refusals are NOT stored: the caller fixes something and retries.
+ *
+ * `current` is for a field that must not outlive its own row (a location verdict,
+ * #2402). Its value is read from the database whenever a body is answered, on a
+ * replay too, and the stored body never carries it.
  */
 export async function runIdempotent(
   tx: Bun.SQL,
@@ -118,8 +122,25 @@ export async function runIdempotent(
   idempotencyKey: string,
   actorTenantUserId: string,
   requestPayload: unknown,
-  produce: () => Promise<{ status: number; body: unknown } | Response>
+  produce: () => Promise<{ status: number; body: unknown } | Response>,
+  current?: {
+    field: string;
+    read: (data: Record<string, unknown>) => Promise<unknown>;
+  }
 ): Promise<Response> {
+  const withCurrent = async (body: unknown): Promise<unknown> => {
+    if (!current) return body;
+
+    const stored = body as { data: Record<string, unknown> };
+
+    return {
+      ...stored,
+      data: {
+        ...stored.data,
+        [current.field]: await current.read(stored.data)
+      }
+    };
+  };
   // Binding the actor into the hash means a second user presenting the same key
   // does not get the first user's response replayed (it can carry HR data).
   const requestHash = computeRequestHash({
@@ -143,7 +164,7 @@ export async function runIdempotent(
       );
     }
 
-    return jsonResponse(existing.responseBody, {
+    return jsonResponse(await withCurrent(existing.responseBody), {
       status: existing.responseStatus
     });
   }
@@ -167,5 +188,5 @@ export async function runIdempotent(
     body
   );
 
-  return jsonResponse(body, { status: produced.status });
+  return jsonResponse(await withCurrent(body), { status: produced.status });
 }

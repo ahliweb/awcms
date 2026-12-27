@@ -48,6 +48,11 @@ import { readFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 
+import {
+  HR_LOCATION_ERASURE_FUNCTIONS,
+  HR_LOCATION_SUBJECT_ERASER_COLUMN_GRANTS,
+  checkHrLocationEraserRoles
+} from "./lib/hr-location-evidence-erasure-readiness";
 import { isGeolocationErasureLinked } from "../src/modules/hr-workforce/domain/hr-geolocation-availability";
 import { getDatabaseClient } from "../src/lib/database/client";
 import {
@@ -927,6 +932,12 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // second layer (they bind every role): no DELETE, born active, UPDATE only
   // to release.
   awcms_data_lifecycle_legal_holds: ["SELECT", "INSERT", "UPDATE"],
+  // Issue #957 / `sql/1153`. NOT retired -- payroll runs. Nothing writes them yet, so the
+  // runtime only reads them. Issue #960 brings the routes, grants what they need and moves
+  // these entries to the descriptor of `hr_payroll`.
+  awcms_hr_payroll_runs: ["SELECT"],
+  awcms_hr_payroll_run_lines: ["SELECT"],
+  awcms_hr_payroll_run_events: ["SELECT"],
   // Issue #1346 / `sql/409`. The remaining append-only ledgers, narrowed the same
   // way and for the same reason. Each was audited by call site: the runtime only
   // INSERTs and SELECTs them. The decision-log retention DELETE belongs to
@@ -1626,6 +1637,7 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     SESSION_CONTAINMENT_COLUMN_GRANTS,
     CRM_LEAD_RETAINER_COLUMN_GRANTS,
     CRM_LEAD_NOTICE_READER_COLUMN_GRANTS,
+    HR_LOCATION_SUBJECT_ERASER_COLUMN_GRANTS,
     CRM_LEAD_IDENTITY_ERASED_READER_COLUMN_GRANTS,
     CRM_LEAD_REKEY_COLUMN_GRANTS,
     WORKFLOW_PURGE_OWNER_COLUMN_GRANTS,
@@ -10321,6 +10333,16 @@ export type PinnedDefinerFunction = {
   searchPath?: string;
 };
 
+/**
+ * The same pin with the SHA-256 of the whitespace-normalized body. For a body
+ * that is one plain write: spelled out in a script it reads as a second writer
+ * of the table to `modules:table-writes:check` (#2402).
+ */
+export type DigestPinnedDefinerFunction = Omit<
+  PinnedDefinerFunction,
+  "body"
+> & { body: { sha256: string } };
+
 export const SOCIAL_SOURCE_CHECK_FUNCTIONS: readonly PinnedDefinerFunction[] = [
   {
     signature: "awcms_social_source_article_state(uuid,uuid)",
@@ -10956,7 +10978,7 @@ export const SOCIAL_TOKEN_REFERENCED_TRIGGER = {
 /** `null` when the function exists exactly as pinned; else a finding naming what differs. */
 export async function pinDefinerFunction(
   db: Bun.SQL,
-  pin: PinnedDefinerFunction
+  pin: PinnedDefinerFunction | DigestPinnedDefinerFunction
 ): Promise<string | null> {
   const rows = (await db`
     SELECT p.prosecdef AS definer,
@@ -11029,7 +11051,12 @@ export async function pinDefinerFunction(
     differences.push(`EXECUTE is held by ${heldExecutors.join(", ")}`);
   }
   if (
-    normalizePolicyExpression(row.body) !== normalizePolicyExpression(pin.body)
+    typeof pin.body === "string"
+      ? normalizePolicyExpression(row.body) !==
+        normalizePolicyExpression(pin.body)
+      : new Bun.CryptoHasher("sha256")
+          .update(normalizePolicyExpression(row.body))
+          .digest("hex") !== pin.body.sha256
   ) {
     differences.push("its body is no longer the reviewed one");
   }
@@ -13422,6 +13449,10 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // sql/306 (Issue #970): owns the operator-run erasure of one employment's
   // location-evidence verdicts; DELETE and a two-column SELECT on that table.
   "awcms_hr_geo_evidence_eraser",
+  // sql/1160 (Issue #2402): owns the erasure of one person's verdicts after a
+  // granted request; column SELECT on five tables and EXECUTE of the function
+  // above, nothing else, never a write of its own.
+  "awcms_hr_location_subject_eraser",
   // sql/316 (Issue #1189): the count-only owner for the commission intake
   // queue's retention backlog; column SELECT on (tenant_id, updated_at) only.
   "awcms_hr_commission_lifecycle_counter",
@@ -14048,6 +14079,51 @@ export async function checkGeolocationSwitchedOn(
       severity,
       status: "fail",
       evidence: `Not checked: the location evidence switch could not be read (${errorMessage(error)}).`
+    };
+  }
+}
+
+/**
+ * sql/1160 (Issue #2402): the one way the application role deletes location
+ * verdicts. Both functions, who may execute them and what their owners hold,
+ * pinned exactly.
+ */
+export async function checkHrLocationEvidenceErasure(
+  database?: Bun.SQL
+): Promise<SecurityCheckResult> {
+  const name =
+    "Erasure of location verdicts: functions, executors and owner roles pinned";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!database && !process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = database ?? getDatabaseClient();
+    const findings = await checkHrLocationEraserRoles(sql);
+
+    for (const pin of HR_LOCATION_ERASURE_FUNCTIONS) {
+      const finding = await pinDefinerFunction(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence:
+            "Both functions match their pins, awcms_app may execute only the one that asks for an approved request, and the owner roles hold exactly their reviewed privileges (sql/306, sql/1160)."
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the erasure of location verdicts: ${errorMessage(error)}`
     };
   }
 }
@@ -19360,6 +19436,7 @@ export async function runSecurityReadinessChecks(): Promise<
     checkEnvConfigValid(),
     await checkPayrollAddendumOnRecord(),
     await checkGeolocationSwitchedOn(),
+    await checkHrLocationEvidenceErasure(),
     checkSyncHmacSecretNotDefault(),
     checkSyncLegacySignaturesRefused(),
     checkMfaEncryptionKeyConfigured(),

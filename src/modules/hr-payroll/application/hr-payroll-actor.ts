@@ -1,6 +1,6 @@
 /**
- * Names the person who acts, for the triggers of `sql/1151` (Issue #957, finding
- * PS-05). The database writes every actor stamp from this setting and refuses a
+ * Names the person who acts, for the triggers of `sql/1151` and `sql/1153` (Issue
+ * #957, finding PS-05). The database writes every actor stamp from this setting and refuses a
  * write without it, so a store calls this before its first payroll write.
  *
  * Transaction-local: it ends with the transaction and cannot reach the next user
