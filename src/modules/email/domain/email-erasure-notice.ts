@@ -1,12 +1,12 @@
 /**
  * The notices about an automatic erasure (Issue #2405): one before it and one after it,
- * for a deleted profile and for an account that was deactivated. Fixed content owned by the code, like the test message, so a tenant
- * cannot edit, shadow or delete it.
+ * for a deleted profile and for an account that was deactivated. The content is fixed and
+ * owned by the code, like the test message, so a tenant cannot edit, shadow or delete it.
  *
  * The mail is queued by the database (`sql/1190`, `sql/1192`), which also writes the
- * subject and the variables; `tests/integration/profile-erasure-notices.integration.test.ts`
- * and `tests/integration/account-erasure-notices.integration.test.ts` compare both with
- * this file. The body is rendered by the dispatcher.
+ * subject and the variables. `profile-erasure-notices.integration.test.ts` and
+ * `account-erasure-notices.integration.test.ts` compare both with this file. The body is
+ * rendered by the dispatcher.
  *
  * What the text says, and does not say:
  *   - who holds the data, which kind of data, why, when, and whom to contact;
@@ -17,8 +17,8 @@
  *     reference are enough to find the record;
  *   - what happens to the address the mail itself was sent to: once the person is erased,
  *     the daily job overwrites it in the queue (`awcms_clear_erasure_notice_mail` and
- *     `awcms_clear_account_erasure_notice_mail`). The
- *     keyed hash of it stays with the mail until the queue is purged.
+ *     `awcms_clear_account_erasure_notice_mail`). The keyed hash of it stays with the mail
+ *     until the queue is purged.
  */
 import type { EmailTemplateSource } from "./email-template-render";
 
