@@ -14,6 +14,7 @@ import type { PortableTextBlock } from "../modules/blog-content/domain/portable-
 import { PORTABLE_TEXT_BLOCK_STYLES } from "../modules/blog-content/domain/portable-text";
 import {
   blockToEditableHtml,
+  galleryItemCount,
   type toEditorRows
 } from "../lib/ui/portable-text-editor";
 import { getTranslatorFor } from "../lib/i18n";
@@ -31,7 +32,7 @@ function cardLabel(node: Props["rows"][number]["node"]): string {
       name: node.title || `${node.provider}/${node.videoId}`
     });
 
-  const count = node._type === "gallery" ? node.items.length : 0;
+  const count = galleryItemCount(node);
   return tn(
     "Image gallery — {count} item",
     "Image gallery — {count} items",

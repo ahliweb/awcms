@@ -6,6 +6,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Locator, type Page } from "@playwright/test";
 
+import { actAndAwaitReload } from "./support/e2e-reload";
+
 const seeded = Boolean(
   process.env.E2E_TENANT_ID &&
   process.env.E2E_LOGIN_IDENTIFIER &&
@@ -99,7 +101,9 @@ async function send(
 
 /** Saves the edit form, reloads the screen and answers the stored page. */
 async function save(page: Page, id: string): Promise<StoredPage> {
-  expect(await send(page, "PATCH", "#page-edit-submit")).toBe(200);
+  await actAndAwaitReload(page, async () => {
+    expect(await send(page, "PATCH", "#page-edit-submit")).toBe(200);
+  });
   await page.goto(`/admin/blog-pages?edit=${id}`);
 
   return api<StoredPage>(page, "GET", `${PAGES}/${id}`);
@@ -114,6 +118,22 @@ async function selectLastWord(target: Locator, word: string): Promise<void> {
   await target.press("End");
   for (const _ of word) await target.press("Shift+ArrowLeft");
 }
+
+/** Moves the focus back to a toolbar control with the keyboard alone. */
+async function tabBackTo(page: Page, selector: string): Promise<void> {
+  const control = page.locator(selector);
+  for (let steps = 0; steps < 15; steps += 1) {
+    await page.keyboard.press("Shift+Tab");
+    if (await control.evaluate((node) => node === document.activeElement))
+      break;
+  }
+  await expect(control).toBeFocused();
+}
+
+const texts = (stored: StoredPage) =>
+  stored.bodyPortableText.map((node) =>
+    node.children!.map(({ text }) => text).join("|")
+  );
 
 test.describe("the body of a page", () => {
   test.skip(!seeded, "requires a seeded tenant");
@@ -185,12 +205,7 @@ test.describe("the body of a page", () => {
 
     await page.goto(`/admin/blog-pages?edit=${id}`);
     await selectLastWord(blocks(page).first(), "tebal");
-    const bold = page.locator('.pt-mark[data-mark="strong"]');
-    for (let steps = 0; steps < 15; steps += 1) {
-      await page.keyboard.press("Shift+Tab");
-      if (await bold.evaluate((node) => node === document.activeElement)) break;
-    }
-    await expect(bold).toBeFocused();
+    await tabBackTo(page, '.pt-mark[data-mark="strong"]');
     await page.keyboard.press("Enter");
 
     const stored = await save(page, id);
@@ -202,6 +217,105 @@ test.describe("the body of a page", () => {
     ).toEqual([
       ["Kata ", []],
       ["tebal", ["strong"]]
+    ]);
+  });
+
+  test("a link and a list are made with the keyboard alone", async ({
+    page
+  }) => {
+    const id = await createPage(page, "papan-ketik-2", [
+      block("p1", [["Kata tautan"]])
+    ]);
+
+    await page.goto(`/admin/blog-pages?edit=${id}`);
+    await selectLastWord(blocks(page).first(), "tautan");
+    await tabBackTo(page, ".pt-link");
+    page.once("dialog", (dialog) => dialog.accept("https://example.com/baru"));
+    await page.keyboard.press("Enter");
+    await tabBackTo(page, '.pt-list[data-list="bullet"]');
+    await page.keyboard.press("Space");
+
+    const [stored] = (await save(page, id)).bodyPortableText as (Block & {
+      listItem?: string;
+      markDefs: { _key: string; href: string }[];
+    })[];
+    expect(stored!.listItem).toBe("bullet");
+    expect(stored!.markDefs).toMatchObject([
+      { href: "https://example.com/baru" }
+    ]);
+    expect(stored!.children![1]).toMatchObject({
+      text: "tautan",
+      marks: [stored!.markDefs[0]!._key]
+    });
+  });
+
+  test("Enter starts a new block, also in the middle of a link", async ({
+    page
+  }) => {
+    const id = await createPage(page, "enter", [
+      block("h1", [["Judul"]], { style: "h2" }),
+      block("p1", [["awal "], ["dua kata", "k1"], [" akhir"]], {
+        listItem: "bullet",
+        level: 2,
+        markDefs: [link("k1", "https://example.com/a")]
+      })
+    ]);
+
+    await page.goto(`/admin/blog-pages?edit=${id}`);
+    await blocks(page).first().click();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Isi");
+    await blocks(page).nth(2).click();
+    await page.keyboard.press("End");
+    for (const _ of " kata akhir") await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Enter");
+
+    const stored = await save(page, id);
+    expect(texts(stored)).toEqual([
+      "Judul",
+      "Isi",
+      "awal |dua",
+      " kata| akhir"
+    ]);
+    expect(stored.bodyPortableText).toMatchObject([
+      { style: "h2" },
+      { style: "normal" },
+      { listItem: "bullet", level: 2, markDefs: [{ _key: "k1" }] },
+      { listItem: "bullet", level: 2, markDefs: [{ _key: "k1" }] }
+    ]);
+    expect(new Set(stored.bodyPortableText.map(({ _key }) => _key)).size).toBe(
+      4
+    );
+  });
+
+  test("a line break and pasted lines keep the words apart", async ({
+    page
+  }) => {
+    const id = await createPage(page, "baris", [block("p1", [["satu"]])]);
+
+    await page.goto(`/admin/blog-pages?edit=${id}`);
+    await blocks(page).first().click();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Shift+Enter");
+    await page.keyboard.type("dua");
+    await blocks(page)
+      .first()
+      .evaluate((element) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/plain", " tiga\nempat\n\nlima");
+        element.dispatchEvent(
+          new ClipboardEvent("paste", { clipboardData, bubbles: true })
+        );
+      });
+
+    const [line] = texts(await save(page, id));
+    expect(line!.split(/\s+/)).toEqual([
+      "satu",
+      "dua",
+      "tiga",
+      "empat",
+      "lima"
     ]);
   });
 
@@ -296,16 +410,21 @@ test.describe("the body of a page", () => {
     await blocks(page).first().click();
     await expect(blocks(page).first()).not.toHaveCSS("outline-style", "none");
 
-    for (const width of [320, 375, 768, 1024, 1440]) {
+    for (const width of [320, 375, 768, 1024, 1280, 1440]) {
       await page.setViewportSize({ width, height: 800 });
-      const { right, overflow } = await page
+      const { top, right, overflow } = await page
         .locator("#edit-body-editor")
         .evaluate((element) => ({
+          top: element.getBoundingClientRect().top,
           right: element.getBoundingClientRect().right,
           overflow: element.scrollWidth - element.clientWidth
         }));
       expect(right, `right edge at ${width}px`).toBeLessThanOrEqual(width);
       expect(overflow, `overflow at ${width}px`).toBeLessThanOrEqual(0);
+      const excerptEnds = await page
+        .locator("#edit-excerpt")
+        .evaluate((element) => element.getBoundingClientRect().bottom);
+      expect(top, `own row at ${width}px`).toBeGreaterThanOrEqual(excerptEnds);
     }
   });
 });

@@ -34,6 +34,56 @@ function readMarkDefs(row: HTMLElement): Block["markDefs"] {
   }
 }
 
+/** Adds an empty text block after `after`, or at the end. */
+function addRow(root: HTMLElement, after?: HTMLElement): HTMLElement | null {
+  const row = root
+    .querySelector("template")
+    ?.content.firstElementChild?.cloneNode(true) as HTMLElement | undefined;
+  if (!row) return null;
+  row.dataset.key = freshKey(root, "b");
+  if (after) after.after(row);
+  else root.querySelector(".pt-rows")?.append(row);
+  return row;
+}
+
+/**
+ * Enter starts a new block with what stands behind the caret: a block IS the
+ * paragraph. The browser would put a `<div>` into the block instead, and on
+ * save the two lines became one. Shift+Enter stays a line break of the browser.
+ */
+function splitOnEnter(root: HTMLElement): void {
+  root.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    const block = (event.target as HTMLElement).closest<HTMLElement>(
+      ".pt-block"
+    );
+    const row = block?.closest<HTMLElement>(".pt-row");
+    const selection = window.getSelection();
+    if (!block || !row || !selection?.rangeCount) return;
+    event.preventDefault();
+
+    const range = selection.getRangeAt(0);
+    range.deleteContents();
+    range.setEnd(block, block.childNodes.length);
+    const rest = range.extractContents();
+
+    const added = addRow(root, row);
+    const target = added?.querySelector<HTMLElement>(".pt-block");
+    if (!added || !target) {
+      block.append(rest);
+      return;
+    }
+    // What follows a heading is a paragraph, unless the heading was cut in two.
+    if (rest.textContent) added.dataset.style = row.dataset.style;
+    added.dataset.list = row.dataset.list;
+    if (row.dataset.level) added.dataset.level = row.dataset.level;
+    added.dataset.markdefs = row.dataset.markdefs;
+    target.append(rest);
+    target.focus();
+    selection.collapse(target, 0);
+  });
+}
+
 /** Skips the keys that are in use: a stored body can hold `b1` or `k1` already. */
 function freshKey(root: HTMLElement, prefix: string): string {
   const used = new Set<string | undefined>();
@@ -77,6 +127,7 @@ export function wirePortableTextEditor(
   let last: { block: HTMLElement; range: Range } | null = null;
 
   interceptPaste(root);
+  splitOnEnter(root);
 
   root.addEventListener("focusout", (event) => {
     const block = (event.target as HTMLElement).closest<HTMLElement>(
@@ -162,16 +213,11 @@ export function wirePortableTextEditor(
     row.dataset.list = row.dataset.list === wanted ? "" : wanted;
   });
 
-  root.querySelector(".pt-add")?.addEventListener("click", () => {
-    const rows = root.querySelector<HTMLElement>(".pt-rows");
-    const row = root
-      .querySelector("template")
-      ?.content.firstElementChild?.cloneNode(true) as HTMLElement | undefined;
-    if (!rows || !row) return;
-    row.dataset.key = freshKey(root, "b");
-    rows.append(row);
-    row.querySelector<HTMLElement>(".pt-block")?.focus();
-  });
+  root
+    .querySelector(".pt-add")
+    ?.addEventListener("click", () =>
+      addRow(root)?.querySelector<HTMLElement>(".pt-block")?.focus()
+    );
 
   return () => {
     const current = readDocument(root);
@@ -205,8 +251,10 @@ function readDocument(root: HTMLElement): unknown[] {
     const block = row.querySelector<HTMLElement>(".pt-block");
     if (!block) continue;
 
+    // Written back, so that a second read answers the same key.
+    row.dataset.key ||= freshKey(root, "b");
     const built = buildBlockFromEditable(
-      row.dataset.key || freshKey(root, "b"),
+      row.dataset.key,
       block.innerHTML.trim(),
       (row.dataset.style || "normal") as Block["style"],
       (row.dataset.list || undefined) as Block["listItem"],

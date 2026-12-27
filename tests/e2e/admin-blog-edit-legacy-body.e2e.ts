@@ -10,6 +10,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "@playwright/test";
 
+import { actAndAwaitReload } from "./support/e2e-reload";
+
 const seeded = Boolean(
   process.env.E2E_TENANT_ID &&
   process.env.E2E_LOGIN_IDENTIFIER &&
@@ -71,8 +73,10 @@ async function renameInForm(
       response.request().method() === "PATCH" && response.url().endsWith(path)
   );
   await page.locator("#edit-title-field").fill(title);
-  await page.locator("#post-edit-submit").click();
-  expect((await saved).status()).toBe(200);
+  await actAndAwaitReload(page, async () => {
+    await page.locator("#post-edit-submit").click();
+    expect((await saved).status()).toBe(200);
+  });
 
   return api<StoredPost>(page, "GET", path);
 }
@@ -105,6 +109,9 @@ test.describe("editing a post with a legacy body", () => {
     const edited = await renameInForm(page, id, "Judul baru");
     expect(edited.bodyPortableText.map((node) => node.children)).toMatchObject([
       [{ text: `${text} Tetap.` }]
+    ]);
+    expect(edited.contentJson.blocks).toEqual([
+      { type: "paragraph", text: `${text} Tetap.` }
     ]);
   });
 
