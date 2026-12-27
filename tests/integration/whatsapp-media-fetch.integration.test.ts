@@ -201,6 +201,20 @@ suite("whatsapp:media:fetch (#2359)", () => {
 
   const results = () => received.map(({ result }) => result);
 
+  /** On another connection than the job's. */
+  const erase = () =>
+    inTenant(TENANT_A, (tx) =>
+      eraseWhatsappRecipient(
+        tx,
+        {
+          tenantId: TENANT_A,
+          phone: PHONE,
+          legalHoldGuard: { isDescriptorHeld: async () => false }
+        } as never,
+        MEDIA_ENV
+      )
+    );
+
   /** One request, one run: how it ended, and what the module was told. */
   const endsAs = async (
     status: string,
@@ -656,17 +670,7 @@ suite("whatsapp:media:fetch (#2359)", () => {
       const id = await request();
 
       download = async () => {
-        await inTenant(TENANT_A, (tx) =>
-          eraseWhatsappRecipient(
-            tx,
-            {
-              tenantId: TENANT_A,
-              phone: PHONE,
-              legalHoldGuard: { isDescriptorHeld: async () => false }
-            } as never,
-            MEDIA_ENV
-          )
-        );
+        await erase();
 
         return { ok: true, status: 200, bytes: PHOTO };
       };
@@ -676,6 +680,85 @@ suite("whatsapp:media:fetch (#2359)", () => {
         status: "cancelled",
         reason: "sender_erased"
       });
+    });
+
+    test("erased while the module stores the bytes: it cannot record them, and is told so", async () => {
+      const id = await request();
+      let recorded = false;
+      let told: unknown;
+
+      onReceive = async ({ runInTenant }) => {
+        // Nothing holds the erasure up here: this is where the bytes are stored.
+        await erase();
+        await runInTenant(async () => {
+          recorded = true;
+        }).catch((error: Error) => {
+          told = error.name;
+          throw error;
+        });
+      };
+      expect(await run()).toMatchObject({ claimed: 1, lost: 1, retried: 0 });
+      expect([recorded, told]).toEqual([false, "WhatsappMediaWithdrawnError"]);
+      expect(await row(id)).toMatchObject({
+        status: "cancelled",
+        reason: "sender_erased"
+      });
+    });
+
+    test("an erasure waits while the module records the file, and then finds the record", async () => {
+      const id = await request();
+      const order: string[] = [];
+      let erasure: Promise<unknown> | undefined;
+
+      onReceive = async ({ runInTenant }) => {
+        await runInTenant(async (tx) => {
+          const [me] = (await tx`SELECT pg_backend_pid() AS pid`) as {
+            pid: number;
+          }[];
+
+          erasure = erase().then(() => order.push("erased"));
+          for (let i = 0; i < 200; i += 1) {
+            const [waits] = (await getAdminSql()`
+              SELECT count(*)::int AS n FROM pg_stat_activity
+              WHERE ${me!.pid} = ANY(pg_blocking_pids(pid))
+            `) as { n: number }[];
+
+            if (waits!.n > 0) break;
+            await Bun.sleep(10);
+          }
+          order.push("recorded");
+        });
+        await erasure;
+      };
+      expect(await run()).toMatchObject({ claimed: 1, delivered: 0, lost: 1 });
+      expect(order).toEqual(["recorded", "erased"]);
+      expect(await row(id)).toMatchObject({
+        status: "cancelled",
+        reason: "sender_erased"
+      });
+    });
+
+    test("another job took it over during the hand-over: it is recorded once", async () => {
+      const id = await request();
+      let recorded = false;
+
+      onReceive = async ({ runInTenant }) => {
+        await set("attempts = attempts + 1", id);
+        await runInTenant(async () => {
+          recorded = true;
+        });
+      };
+      expect(await run()).toMatchObject({ lost: 1 });
+      expect(recorded).toBe(false);
+    });
+
+    test("the module may open a transaction while another one of its own is open", async () => {
+      const id = await request();
+
+      onReceive = ({ runInTenant }) =>
+        runInTenant(() => runInTenant(async () => undefined));
+      expect(await run()).toMatchObject({ delivered: 1 });
+      expect(await row(id)).toMatchObject({ status: "delivered" });
     });
 
     test("another job took it over during the download: not handed over twice", async () => {
