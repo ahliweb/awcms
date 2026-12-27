@@ -282,7 +282,18 @@ export interface CrmLeadPort {
 
   /**
    * Of the given lead ids, the former customers whose name and contact points
-   * the retention sweep erased (Issue #2378, port 1.7.0).
+   * the retention sweep erased (`erase_identity`; Issue #2378, port 1.7.0): for
+   * the notice AFTER the erasure. READ-ONLY, ids only, no access check, and for
+   * the background role only: a request reads `readLeadState().identityErasedAt`.
+   *
+   * Such a lead stays `open`, so `listErasedLeadIds` does not name it. An
+   * anonymised one is named there and not here: ask both.
+   *
+   * No date is answered. Ask at least daily about the leads you told before the
+   * erasure: a new id was then erased since your last question. A lead drops out
+   * again when the relationship is reported active, so do not wait. A deleted
+   * lead is answered too. An id that is not a UUID is ignored. Order is not
+   * promised.
    */
   listIdentityErasedLeadIds(
     tx: Bun.SQL,
@@ -371,10 +382,9 @@ export interface CrmLeadPort {
    *   gone here): encrypted under your own keys, with your own retention and
    *   subject-data descriptors.
    * - **The notice after** the erasure (PP 33/2026, Pasal 87(3) and (5): no
-   *   later than 72 hours after it): ask `listErasedLeadIds` for an anonymised
-   *   lead. NOT POSSIBLE YET for a former customer (`erase_identity`): only
-   *   `readLeadState().identityErasedAt` tells, and a background job cannot read
-   *   it (request role only).
+   *   later than 72 hours after it): ask `listErasedLeadIds` for the anonymised
+   *   leads and `listIdentityErasedLeadIds` for the former customers, at least
+   *   daily.
    * - A lead whose `dueAt` is closer than your notice period, or past, is told
    *   late. The sweep does not wait for you.
    */

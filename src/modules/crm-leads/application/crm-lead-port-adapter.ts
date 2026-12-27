@@ -138,8 +138,20 @@ export function createCrmLeadPortAdapter(ring?: KeyRing): CrmLeadPort {
       return asked.filter((id) => !known.has(id));
     },
 
-    async listIdentityErasedLeadIds(): Promise<string[]> {
-      return [];
+    async listIdentityErasedLeadIds(tx, tenantId, leadIds): Promise<string[]> {
+      const asked = [
+        ...new Set(leadIds.filter(isUuid).map((id) => id.toLowerCase()))
+      ];
+
+      if (asked.length === 0) return [];
+
+      // The background role may ask yes or no for one lead (sql/1081).
+      const erased = (await tx`
+        SELECT a.id FROM unnest(${tx.array(asked, "uuid")}::uuid[]) AS a (id)
+        WHERE awcms_crm_lead_identity_erased(${tenantId}, a.id)
+      `) as { id: string }[];
+
+      return erased.map((lead) => lead.id);
     },
 
     async resolveContactDestination(

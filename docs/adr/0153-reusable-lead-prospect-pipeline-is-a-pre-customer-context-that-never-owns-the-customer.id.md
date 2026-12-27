@@ -322,7 +322,7 @@ Ia bekerja satu tenant sekali jalan, commit sebelum mengirim, dan menyimpan cata
 - **Positif:** nomor lead yang sisa waktunya lebih dari 7 hari, yang terkena hold, atau milik tenant lain tidak bisa dijangkau lewat jalan ini, dengan atau tanpa kunci.
 - **Negatif:** masa 7 hari membuka lebih banyak nomor pada satu waktu daripada 96 jam: penghapusan seminggu, bukan empat hari.
 - **Negatif:** setiap job yang berjalan sebagai `awcms_worker` bisa memanggil fungsi ini dan membaca ciphertext lead tersebut, tenant demi tenant. Tanpa kunci itu bukan nomor. Login tersendiri untuk job pemberitahuan ditawarkan dan tidak dipilih.
-- **Negatif:** job belum bisa mengetahui bahwa nama dan titik kontak seorang bekas pelanggan sudah dihapus, jadi pemberitahuan sesudah penghapusan belum mungkin untuk kelompok itu (ADR-0189, butir 8 adendumnya).
+- **Sesudahnya:** job mengetahui bahwa nama dan titik kontak seorang bekas pelanggan sudah dihapus lewat jawaban ya atau tidak untuk satu id lead (`sql/1081`, port 1.7.0; ADR-0189, butir 8 adendumnya). Tidak ada nilai dan tidak ada tanggal yang dijawab, jadi L6 tidak mendapat pengecualian baru.
 - **Negatif:** container job pemberitahuan memegang kunci yang membuka setiap nilai kontak tersimpan. Ia tidak boleh punya jalan lain ke ciphertext itu, misalnya salinan basis data.
 - **Rollback:** cabut kuncinya dari job itu, atau cabut EXECUTE lewat migrasi baru. Tidak ada yang disimpan di sini.
 

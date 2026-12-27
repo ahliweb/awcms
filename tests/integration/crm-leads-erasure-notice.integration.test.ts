@@ -1616,6 +1616,33 @@ suite("leads nearing erasure (Issue #2378)", () => {
           createCrmLeadPortAdapter().listIdentityErasedLeadIds(tx, tenant, ids),
         tenant
       );
+    /** With its live conversion, which the triggers ask for when the sweep runs. */
+    const customerOf = async (ahead: string | null, tenant = T1) => {
+      const id = await lead(
+        ahead === null
+          ? {
+              category: "converted",
+              entered: "now() - interval '3 years'",
+              tenant
+            }
+          : formerCustomer(ahead, { tenant })
+      );
+
+      await getAdminSql().begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`
+          INSERT INTO awcms_crm_lead_conversions
+            (tenant_id, lead_id, mode, external_customer_ref, evidence_ref,
+             occurred_at, recorded_by)
+          SELECT tenant_id, id, 'authority_confirmed', external_customer_ref,
+                 ${`evidence-${id}`},
+                 stage_entered_at, ${users[tenant]!}
+          FROM awcms_crm_leads WHERE id = ${id}
+        `;
+      });
+
+      return id;
+    };
     /** The text of the error, so that another failure is not taken for a refusal. */
     const refusal = (attempt: Promise<unknown>) =>
       attempt.then(
@@ -1630,13 +1657,10 @@ suite("leads nearing erasure (Issue #2378)", () => {
 
       await settings({ identity: 12 });
 
-      const customer = await lead(formerCustomer("-1 day"));
-      const removed = await lead(formerCustomer("-1 day"));
-      const later = await lead(formerCustomer("2 days"));
-      const current = await lead({
-        category: "converted",
-        entered: "now() - interval '3 years'"
-      });
+      const customer = await customerOf("-1 day");
+      const removed = await customerOf("-1 day");
+      const later = await customerOf("2 days");
+      const current = await customerOf(null);
       const prospect = await lead({ entered: endsIn("-1 day") });
       const asked = [
         customer.toUpperCase(),
@@ -1678,8 +1702,8 @@ suite("leads nearing erasure (Issue #2378)", () => {
 
       await settings({ identity: 12 });
 
-      const again = await lead(formerCustomer("-1 day"));
-      const gone = await lead(formerCustomer("-1 day"));
+      const again = await customerOf("-1 day");
+      const gone = await customerOf("-1 day");
 
       await sweep();
       expect(await erasedOf([again, gone])).toHaveLength(2);
@@ -1701,9 +1725,9 @@ suite("leads nearing erasure (Issue #2378)", () => {
       await settings({ identity: 12 });
       await settings({ identity: 12 }, T2);
 
-      const mine = await lead(formerCustomer("-1 day"));
-      const kept = await lead(formerCustomer("2 days"));
-      const other = await lead(formerCustomer("-1 day", { tenant: T2 }));
+      const mine = await customerOf("-1 day");
+      const kept = await customerOf("2 days");
+      const other = await customerOf("-1 day", T2);
 
       await sweep();
       await sweep(T2);

@@ -320,7 +320,7 @@ It tells one tenant at a time, commits before it sends, and keeps its own record
 - **Positive:** the number of a lead with more than 7 days left, under a hold or of another tenant cannot be reached this way, with the key or without it.
 - **Negative:** 7 days open more numbers at a time than 96 hours did: the erasures of a week instead of four days.
 - **Negative:** every job that runs as `awcms_worker` can call the function and read the ciphertext of those leads, tenant by tenant. Without the key it is no number. A login of its own for the notice job was offered and not chosen.
-- **Negative:** a job cannot learn yet that the name and the contact points of a former customer were erased, so the notice after the erasure is not possible for that group (ADR-0189, point 8 of its addendum).
+- **Afterwards:** a job learns that the name and the contact points of a former customer were erased by a yes or no for one lead id (`sql/1081`, port 1.7.0; ADR-0189, point 8 of its addendum). No value and no date is answered, so L6 gets no new exception.
 - **Negative:** the container of the notice job holds a key that opens every stored contact value. It must have no other way to that ciphertext, such as a copy of the database.
 - **Rollback:** take the key away from the job, or revoke EXECUTE in a new migration. Nothing is stored here.
 
