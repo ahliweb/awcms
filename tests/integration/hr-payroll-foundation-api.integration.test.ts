@@ -1001,12 +1001,15 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       expect(page.nextCursor).toBeNull();
       expect(
         (
-          (await periods(hr.token, { cursor: "2098-03-01" })).body.data!.periods as {
+          (await periods(hr.token, { cursor: "2098-03-01" })).body.data!
+            .periods as {
             periodKey: string;
           }[]
         ).map((row) => row.periodKey)
       ).toEqual(["2098-02"]);
-      expect((await periods(hr.token, { cursor: "2098-13-01" })).status).toBe(400);
+      expect((await periods(hr.token, { cursor: "2098-13-01" })).status).toBe(
+        400
+      );
 
       const [event] = await audits("hr_payroll.period.created");
 
