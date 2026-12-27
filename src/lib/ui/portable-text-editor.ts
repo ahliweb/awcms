@@ -61,6 +61,13 @@ const MARK_BY_DECORATOR_TAG: Readonly<Record<string, string>> = {
   CODE: "code"
 };
 
+/** An own property only: an annotation key can be a word such as `constructor`. */
+function decoratorTag(mark: string): string | undefined {
+  return Object.hasOwn(DECORATOR_TAG_BY_MARK, mark)
+    ? DECORATOR_TAG_BY_MARK[mark]
+    : undefined;
+}
+
 function escapeHtmlText(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -108,7 +115,7 @@ export function blockToEditableHtml(block: PortableTextBlock): string {
       let annotationKey: string | null = null;
 
       for (const mark of marks) {
-        const tag = DECORATOR_TAG_BY_MARK[mark];
+        const tag = decoratorTag(mark);
         if (tag) {
           html = `<${tag}>${html}</${tag}>`;
         } else {
@@ -154,7 +161,7 @@ export function blockToEditableNodes(
     let annotationKey: string | null = null;
 
     for (const mark of marks) {
-      const tag = DECORATOR_TAG_BY_MARK[mark];
+      const tag = decoratorTag(mark);
       if (tag) {
         const wrapper = factory.createElement(tag);
         wrapper.appendChild(node);
@@ -267,6 +274,12 @@ export function editableHtmlToSpans(html: string): ParsedSpan[] {
       continue;
     }
 
+    // A browser wraps a further line of a block in one of these.
+    if (name === "DIV" || name === "P") {
+      if (spans.length > 0 && !/\s$/.test(spans.at(-1)!.text)) push(" ");
+      continue;
+    }
+
     if (name === "A") {
       const keyMatch = raw.match(/data-mark="([^"]*)"/i);
       if (keyMatch?.[1]) {
@@ -363,20 +376,11 @@ export function isOpaqueEditorNode(node: PortableTextNode): boolean {
   return node._type === "gallery" || node._type === "videoNews";
 }
 
-/** A short, human-readable label for an opaque node, for its card in the editor. */
-export function describeOpaqueNode(node: PortableTextNode): string {
-  if (node._type === "gallery") {
-    const count = Array.isArray(node.items) ? node.items.length : 0;
-    return `Image gallery — ${count} item${count === 1 ? "" : "s"}`;
-  }
-
-  if (node._type === "videoNews") {
-    return node.title
-      ? `Video — ${node.title}`
-      : `Video — ${node.provider}/${node.videoId}`;
-  }
-
-  return "Content block";
+/** How many items a gallery holds. A stored one can lack the list. */
+export function galleryItemCount(node: PortableTextNode): number {
+  return node._type === "gallery" && Array.isArray(node.items)
+    ? node.items.length
+    : 0;
 }
 
 /**
