@@ -27,10 +27,7 @@ import {
   whatsappMediaBreakerKey,
   whatsappSenderBreakerKey
 } from "../domain/whatsapp-config";
-import {
-  WHATSAPP_MEDIA_RETRY_MINUTES,
-  detectWhatsappMediaType
-} from "../domain/whatsapp-media";
+import { detectWhatsappMediaType } from "../domain/whatsapp-media-type";
 import { classifySenderUnavailable } from "../domain/whatsapp-sender";
 import {
   META_MEDIA_FETCH_MAX_MS,
@@ -44,6 +41,12 @@ import {
   type DeclaredWhatsappMediaReceiver
 } from "./whatsapp-media-receivers";
 
+/**
+ * How long a request waits after each of its five attempts, in minutes: about 15
+ * hours, so that half a day without Meta loses no file. After the fifth, the
+ * next run tells the module `not_fetched`.
+ */
+const WHATSAPP_MEDIA_RETRY_MINUTES = [2, 20, 180, 720, 2] as const;
 /** No new file is started after this; one that has begun is finished. */
 export const WHATSAPP_MEDIA_RUN_BUDGET_MS = 60_000;
 const RECEIVE_TIMEOUT_MS = 60_000;

@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { detectWhatsappMediaType } from "../src/modules/whatsapp-delivery/domain/whatsapp-media";
+import { detectWhatsappMediaType } from "../src/modules/whatsapp-delivery/domain/whatsapp-media-type";
 import {
   fetchMetaMedia,
   isMetaFileAddress
