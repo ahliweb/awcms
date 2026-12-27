@@ -1,0 +1,160 @@
+/**
+ * The list of executed erasures that `deploy/backup/export-erasures.sh` writes
+ * (ADR-0202, Issue #2404), parsed with an allow-list: an unknown key, kind or
+ * form refuses the whole list, so nothing is ever replayed from a guess.
+ */
+export const ERASURE_KINDS = [
+  "subject_request",
+  "crm_lead",
+  "form_submission",
+  "telegram_contact",
+  "crm_lead_note",
+  "whatsapp_recipient"
+] as const;
+
+export type ErasureKind = (typeof ERASURE_KINDS)[number];
+
+export type ErasureEntry = {
+  /** 1-based line of the list: the only way the output names an entry. */
+  line: number;
+  tenantId: string;
+  kind: ErasureKind;
+  id: string | null;
+  scope: "full" | "account_class" | null;
+  subjectTenantUserId: string | null;
+  recipientHashes: string | null;
+  /** As written, with microseconds. */
+  executedAt: string;
+};
+
+export type ErasureList = {
+  generatedAt: Date;
+  coversFrom: Date;
+  entries: ErasureEntry[];
+};
+
+export class ErasureListError extends Error {}
+
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
+const HASHES = /^[^,:]+:[0-9a-f]{64}(,[^,:]+:[0-9a-f]{64})*$/;
+const HEADER_KEYS = [
+  "format",
+  "source_database",
+  "generated_at",
+  "covers_from"
+];
+const ENTRY_KEYS = [
+  "tenant_id",
+  "kind",
+  "id",
+  "scope",
+  "subject_tenant_user_id",
+  "recipient_hashes",
+  "executed_at"
+];
+const TRAILER_KEYS = ["count", "manual_repeat"];
+
+function object(
+  line: string,
+  number: number,
+  keys: readonly string[]
+): Record<string, unknown> {
+  let value: unknown;
+
+  try {
+    value = JSON.parse(line);
+  } catch {
+    throw new ErasureListError(`line ${number} is not JSON`);
+  }
+
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new ErasureListError(`line ${number} is not an object`);
+  }
+
+  const found = Object.keys(value);
+
+  if (found.length !== keys.length || !keys.every((k) => found.includes(k))) {
+    throw new ErasureListError(`line ${number} has unexpected fields`);
+  }
+
+  return value as Record<string, unknown>;
+}
+
+function instant(value: unknown, number: number): string {
+  if (typeof value !== "string" || !INSTANT.test(value)) {
+    throw new ErasureListError(`line ${number} has an unreadable time`);
+  }
+
+  return value;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const uuid = (value: unknown): value is string =>
+  typeof value === "string" && UUID.test(value);
+
+function entry(line: string, number: number): ErasureEntry {
+  const raw = object(line, number, ENTRY_KEYS);
+  const kind = raw.kind as ErasureKind;
+  const subject = kind === "subject_request";
+  const byNumber = kind === "whatsapp_recipient";
+  const valid =
+    ERASURE_KINDS.includes(kind) &&
+    uuid(raw.tenant_id) &&
+    (byNumber ? raw.id === null : uuid(raw.id)) &&
+    (subject
+      ? raw.scope === "full" || raw.scope === "account_class"
+      : raw.scope === null) &&
+    (subject
+      ? uuid(raw.subject_tenant_user_id)
+      : raw.subject_tenant_user_id === null) &&
+    (raw.recipient_hashes === null ||
+      (byNumber &&
+        typeof raw.recipient_hashes === "string" &&
+        HASHES.test(raw.recipient_hashes)));
+
+  if (!valid) throw new ErasureListError(`line ${number} is not an entry`);
+
+  return {
+    line: number,
+    tenantId: raw.tenant_id as string,
+    kind,
+    id: raw.id as string | null,
+    scope: raw.scope as ErasureEntry["scope"],
+    subjectTenantUserId: raw.subject_tenant_user_id as string | null,
+    recipientHashes: raw.recipient_hashes as string | null,
+    executedAt: instant(raw.executed_at, number)
+  };
+}
+
+export function parseErasureList(text: string): ErasureList {
+  const lines = text.split("\n").filter((line) => line !== "");
+
+  if (lines.length < 2) {
+    throw new ErasureListError("the list has no header and trailer");
+  }
+
+  const header = object(lines[0]!, 1, HEADER_KEYS);
+
+  if (header.format !== "awcms-erasures/1") {
+    throw new ErasureListError("the list has an unknown format");
+  }
+
+  const trailer = object(lines.at(-1)!, lines.length, TRAILER_KEYS);
+  const entries = lines
+    .slice(1, -1)
+    .map((line, index) => entry(line, index + 2));
+  const manual = entries.filter(
+    (e) => e.kind === "whatsapp_recipient" && e.recipientHashes === null
+  ).length;
+
+  if (trailer.count !== entries.length || trailer.manual_repeat !== manual) {
+    throw new ErasureListError("the trailer does not match the entries");
+  }
+
+  return {
+    generatedAt: new Date(instant(header.generated_at, 1)),
+    coversFrom: new Date(instant(header.covers_from, 1)),
+    entries
+  };
+}

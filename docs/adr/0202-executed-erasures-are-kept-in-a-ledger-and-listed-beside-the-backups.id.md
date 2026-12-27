@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0202-executed-erasures-are-kept-in-a-ledger-and-listed-beside-the-backups.md)
 
-<!-- i18n-source-hash: sha256:12c07d62edb58b6faa495b8fb98923d05fa309b1f587741799e1feae74968e12 -->
+<!-- i18n-source-hash: sha256:41b5e95721c099435cac3cee1c08e341e2d334b603391e8aa75cf4bf74ab261c -->
 
 # ADR-0202 — Penghapusan yang sudah dijalankan dicatat di buku catatan dan didaftar di samping cadangan
 
@@ -42,10 +42,34 @@ data itu pernah dihapus.
    tidak lagi disebut daftar mana pun. Daftar lokal dipangkas setelah 400 hari
    walaupun cadangan tidak pernah dipangkas; tujuan di host lain harus
    mengedaluwarsakan daftar setelah 400 hari sendiri.
-7. Tidak ada perintah yang memutar ulang daftar. Operator menghapus lagi data di
-   daftar secara manual sebelum basis data hasil pemulihan melayani siapa pun,
-   dan menghentikan ekspor terjadwal sampai itu selesai, karena buku catatan
-   hasil pemulihan hanya memuat isi cadangan.
+7. `bun run erasures:replay` mengulang daftar itu pada basis data hasil
+   pemulihan sebelum melayani siapa pun. Tanpa `--apply` hanya uji coba (dry
+   run), mencetak jumlah dan nomor baris daftar saja, dan tidak membaca apa pun
+   dari daftar yang checksum, manifest, atau baris penutupnya tidak cocok, atau
+   yang lebih tua daripada cadangannya. Setiap entri melewati penghapus yang sama
+   seperti pertama kali, satu transaksi masing-masing, sehingga penahanan hukum
+   di basis data hasil pemulihan tetap menang dan dilaporkan sebagai `held`.
+   Permintaan yang dibuat sesudah cadangan dijalankan menurut subjeknya, dengan
+   entri auditnya sendiri. Entri WhatsApp diulang hanya bila waktunya sesudah
+   cadangan, menurut hash berkuncinya. Perintah berakhir dengan kode gagal selama
+   masih ada yang terbuka. Ekspor terjadwal tetap dihentikan sampai perintah
+   berakhir tanpa kode gagal.
+8. Operator menyebut satu pelaku per tenant (`--actor`), yang harus pengguna
+   aktif tenant itu; tenant tanpa pelaku tetap terbuka. Ditolak: satu pelaku
+   untuk semua tenant (orang satu tenant akan bertindak di tenant lain); pemutus
+   asli (tidak ada di daftar, dan bisa tidak ada lagi sesudah pemulihan).
+9. Penghapus berjalan sebagai `awcms_app`. Hanya entri buku besar, dengan id dan
+   `executed_at` miliknya, yang ditulis lewat koneksi pemilik basis data,
+   sesudah penghapusan ter-commit, dengan `ON CONFLICT DO NOTHING`; bila gagal,
+   perintah menyebut jumlahnya dan berakhir dengan kode gagal. Entri yang
+   ditulis trigger saat pengulangan memakai waktu pengulangan. Ditolak: seluruh
+   pengulangan sebagai pemilik (row-level security tidak lagi membatasinya);
+   hak baru agar aplikasi menulis buku besar (aplikasi jadi bisa memalsukan
+   entri).
+10. Penarikan formulir yang diulang dicatat dengan alasan `controller_decision`,
+    dan entri auditnya menyebut bahwa itu pengulangan. Ditolak: nilai alasan baru
+    (migrasi dan perubahan kontrak untuk fakta yang sama); alasan pertama (tidak
+    ada di daftar).
 
 ## Kunci hash penerima yang dirotasi
 
@@ -73,8 +97,13 @@ kecocokan.
 - Bencana menghilangkan penghapusan sejak daftar terakhir yang sampai ke host
   lain: kira-kira satu jam dengan jadwal bawaan.
 - Opt-out dan pencabutan akses juga dihidupkan lagi oleh pemulihan. Keduanya
-  tidak ada di daftar; satu issue lanjutan mencakup keduanya.
+  tidak ada di daftar; langkah 8 runbook pemulihan meninjaunya manual (#2437).
 - Jenis penghapusan baru memerlukan trigger sendiri.
+- Baris yang hanya ditemukan lewat hash-nya (persetujuan, supresi, jendela
+  balasan) kini dihapus oleh pengulangan; nomor tidak diperlukan.
+- Penghapusan WhatsApp sebelum `sql/1180` yang tanpa hash tetap diulang manual.
+- Mengakhiri kontak Telegram tidak memeriksa penahanan hukum, baik di rutenya
+  maupun dalam pengulangan.
 - Tidak tercantum: bukti lokasi yang dihapus operator lewat
   `awcms_hr_erase_location_evidence` (`sql/306`). Pelaksana permintaan yang
   disetujui belum menjangkaunya (#2402).

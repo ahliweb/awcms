@@ -13,6 +13,7 @@
  * audit rows and domain events are the ones production produces and the
  * post-restore reconciliation has something true to prove.
  */
+import { materializeMembership } from "../../src/modules/identity-access/application/membership-materialization";
 import { createOffering } from "../../src/modules/booking/application/booking-offering-admin";
 import { createResource } from "../../src/modules/booking/application/booking-resource-admin";
 import { createSchedule } from "../../src/modules/booking/application/booking-schedule-directory";
@@ -60,6 +61,8 @@ export type TenantFixture = {
   slot: { resourceId: string; offeringId: string };
   stay: { resourceId: string; offeringId: string };
   employmentIds: string[];
+  /** A second person, whose erasure the drill replays on the restore. */
+  subjectId: string;
 };
 
 export type SeededDrill = {
@@ -114,7 +117,7 @@ async function seedStructure(
   admin: Sql,
   app: Sql,
   tag: string
-): Promise<Omit<TenantFixture, "employmentIds">> {
+): Promise<Omit<TenantFixture, "employmentIds" | "subjectId">> {
   // A throwaway: this database is created for the drill and dropped after it.
   const ownerPassword = `drill-owner-${crypto.randomUUID()}`;
   // Hashed before the transaction opens (Issue #1962).
@@ -491,6 +494,29 @@ async function recordAttendance(
   }
 }
 
+/** A member without a usable password. */
+async function seedSubject(
+  app: Sql,
+  tenantId: string,
+  tag: string
+): Promise<string> {
+  const created = await tenantTx(app, tenantId, (tx) =>
+    materializeMembership(tx as unknown as Sql, tenantId, {
+      loginIdentifier: `drill-${tag}-subject@example.com`,
+      displayName: "Drill subject",
+      emailVerified: false,
+      roleIds: [],
+      reason: "restore drill"
+    })
+  );
+
+  if (created.outcome !== "created") {
+    throw new Error(`drill seed: the subject was refused: ${created.outcome}`);
+  }
+
+  return created.tenantUserId;
+}
+
 export async function seedDrillData(
   admin: Sql,
   app: Sql,
@@ -502,7 +528,11 @@ export async function seedDrillData(
 
   for (const tag of ["a", "b"]) {
     const structure = await seedStructure(admin, app, tag);
-    const fixture: TenantFixture = { ...structure, employmentIds: [] };
+    const fixture: TenantFixture = {
+      ...structure,
+      employmentIds: [],
+      subjectId: await seedSubject(app, structure.tenantId, tag)
+    };
 
     reservations += await seedReservations(
       app,

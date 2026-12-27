@@ -81,7 +81,8 @@ docker rm -f -v drill-src drill-dst
 It creates and drops only databases named `awcms_drill_*`, refuses any
 non-loopback host, prints a JSON report and exits non-zero unless every
 **required** check is present and passing: removing a check from the pipeline
-fails the drill (`REQUIRED_CHECK_IDS`). Passwords are passed to `pg_dump` and
+fails the drill (`REQUIRED_CHECK_IDS`). One of them, `erasure_replay`, runs a data subject
+erasure recorded after the dump against the restore, as `awcms_app` and as a dry run. Passwords are passed to `pg_dump` and
 `pg_restore` through the environment, never argv.
 
 Tests: `tests/restore-drill-compare.test.ts` (each comparator fails on a
@@ -231,27 +232,62 @@ pg_class WHERE relrowsecurity` for FORCE.
    `.env`).
 7. **Replay the erasures.** A backup still holds people who were erased after it was made.
    Before the restored database serves anybody, erase them again (ADR-0202):
-   - stop the scheduled `export-erasures.sh` until this step is done: the restored ledger
-     holds only what the backup held;
+   - stop the scheduled `export-erasures.sh` until this step has ended without a failure
+     code: the restored ledger holds only what the backup held;
+   - enter the legal holds placed after the backup first: the restore removed them;
    - take the `*.erasures.jsonl.age` list named in the restore output, or the newest one
-     written BEFORE the restore (after a disaster, on the other host). Verify and decrypt it
-     as a dump (`manifest.sh verify`, then `age --decrypt`);
-   - for every entry, erase that record again through the application (data subject
-     request for `subject_tenant_user_id`, lead anonymization, lead note erase, form
-     withdrawal, Telegram contact erase). A
-     `whatsapp_recipient` entry holds no number, only its keyed hashes, and the request it
-     came from may be gone: take the number from a restored message whose
-     `recipient_hash` is listed and have it erased again by the module that asked
-     for it. A consent, suppression or reply window found only by its hash has no number,
-     and there is no command for it yet (#2404). Keep the old keys in
-     `WHATSAPP_RECIPIENT_HASH_KEYS` until the erasure is repeated, so that rows
-     restored under them are still matched (ADR-0202 explains a rotated key);
+     written BEFORE the restore (after a disaster, on the other host), with its `.sha256`
+     and manifest files;
+   - run the command as a dry run, read the counts, then run it again with `--apply`:
+
+     ```bash
+     DATABASE_URL=<restored database as awcms_app> \
+     ERASURE_REPLAY_OWNER_DATABASE_URL=<its owner> \
+     BACKUP_HMAC_KEY_FILE=<key> RESTORE_AGE_IDENTITY_FILE=<identity> \
+     bun run erasures:replay --list=<list> --backup=<restored dump> \
+       --actor=<tenant_code>:<tenant_user_id> --apply
+     ```
+
+     Name one `--actor` per tenant, an active user of that tenant who is not one of the
+     people being erased. Exit code `0` means nothing is left open, `2` that entries are
+     held, have no usable actor or have to be repeated by hand, `1` a refusal or a failure.
+     A second run changes nothing;
+
+   - repeat by hand what is counted as `manual` (a WhatsApp erasure with no hash). Keep the
+     old keys in `WHATSAPP_RECIPIENT_HASH_KEYS` (ADR-0202 explains a rotated key);
    - note the list's `generated_at`: erasures made after it are not listed, so check the
      requests received since then.
-     **Not built (#2404):** a command that replays the list; until then this step is by hand.
-     Enter legal holds placed after the backup first: the restore removed them.
-     Opt-outs and revoked access return with the restore too: review them by hand.
-8. **Record** in the drill log: date, artifact and `sha256`, backup age (the
+
+8. **Review opt-outs and access by hand (#2437).** The restore also brings back consents
+   that were withdrawn, suppressions, newsletter unsubscribes, revoked access, ended
+   sessions and changed passwords. No list holds them. Where the database that is about to
+   be overwritten can still be read, run these read-only queries on it BEFORE the restore,
+   with the role the backup uses, and apply the same changes afterwards:
+
+   ```sql
+   -- access-review: run with psql -v since="'<backup time>'"
+   SELECT tenant_id, module_key, action, resource_type, resource_id, created_at
+     FROM awcms_audit_events
+    WHERE created_at > :since
+      AND module_key IN ('identity_access', 'newsletter', 'whatsapp_delivery')
+    ORDER BY created_at;
+   SELECT tenant_id, id FROM awcms_whatsapp_consents WHERE withdrawn_at > :since;
+   SELECT tenant_id, id FROM awcms_whatsapp_suppressions WHERE created_at > :since;
+   SELECT tenant_id, id FROM awcms_newsletter_subscribers
+    WHERE unsubscribed_at > :since OR suppressed_at > :since;
+   SELECT tenant_id, identity_id FROM awcms_sessions WHERE revoked_at > :since;
+   SELECT tenant_id, id, status FROM awcms_tenant_users WHERE updated_at > :since;
+   SELECT tenant_id, id, status FROM awcms_identities WHERE updated_at > :since;
+   SELECT id FROM awcms_principals WHERE updated_at > :since;
+   SELECT tenant_id, identity_id FROM awcms_identity_mfa_factors
+    WHERE disabled_at > :since;
+   ```
+
+   The output holds ids only. Where that database is lost, this review is not possible from
+   the database: take what you can from the providers (WhatsApp, e-mail), and tell the
+   tenants which period is affected.
+
+9. **Record** in the drill log: date, artifact and `sha256`, backup age (the
    observed RPO of that backup) and the policy RPO, measured RTO by phase, the
    data volume, who ran it, and every discrepancy. Destroy the scratch cluster.
 
@@ -268,8 +304,8 @@ report until then, section 6):
 - run the payroll reconciliation (hr-payroll.md section 14) after attendance,
   commission and payroll are restored from the same point in time;
 - show that an erased person is still erased after the replay of step 7. Question L-P8 is
-  answered: encrypted backups age out, and erasures are repeated after a restore, by hand
-  until #2404 has a command.
+  answered: encrypted backups age out, and erasures are repeated after a restore
+  (`bun run erasures:replay`).
 
 ## 6. Payroll: deferred, with its hook
 
@@ -298,5 +334,4 @@ add the check ids to `REQUIRED_CHECK_IDS` and implement them in
 - The production drill (section 5) has not been run: it needs the operator's
   deployment and backups.
 - The target RPO is 24 hours (ADR-0197), which the daily schedule delivers; the RTO (provisional) of 4 hours is unmeasured until the first production drill.
-- The replay of erasures after a restore (section 5, step 7) is by hand: the list is exported, the replay command is not built (#2404).
 - The owner of `awcms_setup_state` decides whether it needs row-level security.

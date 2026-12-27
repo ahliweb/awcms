@@ -1,0 +1,81 @@
+/**
+ * Issue #2404: the list of executed erasures is read with an allow-list. One
+ * unexpected field or form refuses the whole list.
+ */
+import { describe, expect, test } from "bun:test";
+
+import {
+  ErasureListError,
+  parseErasureList
+} from "../src/lib/retention/erasure-list";
+
+const ID = "11111111-1111-4111-8111-111111111111";
+const AT = "2026-12-27T10:00:00.000000Z";
+const header = {
+  format: "awcms-erasures/1",
+  source_database: "awcms",
+  generated_at: AT,
+  covers_from: AT
+};
+const lead = {
+  tenant_id: ID,
+  kind: "crm_lead",
+  id: ID,
+  scope: null,
+  subject_tenant_user_id: null,
+  recipient_hashes: null,
+  executed_at: AT
+};
+const trailer = { count: 1, manual_repeat: 0 };
+
+const list = (...lines: unknown[]) =>
+  lines.map((line) => JSON.stringify(line)).join("\n") + "\n";
+
+describe("parseErasureList", () => {
+  test("reads a whole list", () => {
+    expect(parseErasureList(list(header, lead, trailer)).entries).toEqual([
+      {
+        line: 2,
+        tenantId: ID,
+        kind: "crm_lead",
+        id: ID,
+        scope: null,
+        subjectTenantUserId: null,
+        recipientHashes: null,
+        executedAt: AT
+      }
+    ]);
+  });
+
+  test.each([
+    ["no trailer", list(header, lead)],
+    ["a short count", list(header, trailer)],
+    ["an unknown format", list({ ...header, format: "x" }, lead, trailer)],
+    ["an extra field", list(header, { ...lead, name: "x" }, trailer)],
+    ["an unknown kind", list(header, { ...lead, kind: "tenant" }, trailer)],
+    ["a bad id", list(header, { ...lead, id: "1; DROP" }, trailer)],
+    ["a bad tenant", list(header, { ...lead, tenant_id: null }, trailer)],
+    ["a bad time", list(header, { ...lead, executed_at: "now" }, trailer)],
+    ["a scope on a lead", list(header, { ...lead, scope: "full" }, trailer)],
+    [
+      "a request without a subject",
+      list(header, { ...lead, kind: "subject_request", scope: "full" }, trailer)
+    ],
+    [
+      "a malformed hash",
+      list(
+        header,
+        {
+          ...lead,
+          kind: "whatsapp_recipient",
+          id: null,
+          recipient_hashes: "k1:zz"
+        },
+        trailer
+      )
+    ],
+    ["a line that is not JSON", `${JSON.stringify(header)}\nnope\n`]
+  ])("refuses %s", (_name, text) => {
+    expect(() => parseErasureList(text)).toThrow(ErasureListError);
+  });
+});

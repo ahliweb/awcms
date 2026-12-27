@@ -349,6 +349,64 @@ export async function eraseWhatsappRecipient(
   return { outcome: "erased", ...counts };
 }
 
+/**
+ * Repeats an erasure by number after a restore (Issue #2404), from the keyed
+ * hashes the ledger holds. No number is needed: a restored row carries the hash
+ * it was written with. A hold in the restored database wins.
+ */
+export async function replayWhatsappRecipientErasure(
+  tx: Bun.SQL,
+  tenantId: string,
+  hashes: string,
+  legalHoldGuard: LegalHoldGuardPort
+): Promise<"erased" | "nothing" | "held"> {
+  if (await isHeld(tx, tenantId, legalHoldGuard)) {
+    const [found] = (await tx`
+      SELECT EXISTS (
+        SELECT 1 FROM awcms_whatsapp_messages
+        WHERE tenant_id = ${tenantId} AND recipient <> ${ERASED_RECIPIENT}
+          AND recipient_hash = ANY(string_to_array(${hashes}, ','))
+      ) OR EXISTS (
+        SELECT 1 FROM awcms_whatsapp_service_windows
+        WHERE tenant_id = ${tenantId}
+          AND recipient_hash = ANY(string_to_array(${hashes}, ','))
+      ) OR EXISTS (
+        SELECT 1 FROM awcms_whatsapp_media_requests
+        WHERE tenant_id = ${tenantId}
+          AND sender_hash = ANY(string_to_array(${hashes}, ','))
+      ) OR EXISTS (
+        SELECT 1 FROM awcms_whatsapp_consents
+        WHERE tenant_id = ${tenantId}
+          AND recipient_hash = ANY(string_to_array(${hashes}, ','))
+          AND (status = 'granted' OR recipient_masked <> ${ERASED_RECIPIENT})
+      ) OR EXISTS (
+        SELECT 1 FROM awcms_whatsapp_suppressions
+        WHERE tenant_id = ${tenantId}
+          AND recipient_hash = ANY(string_to_array(${hashes}, ','))
+          AND recipient_masked <> ${ERASED_RECIPIENT}
+      ) AS any
+    `) as { any: boolean }[];
+
+    return found!.any ? "held" : "nothing";
+  }
+
+  const counts = await eraseTarget(tx, tenantId, {
+    profileId: null,
+    numbers: "",
+    hashes,
+    ownHashes: hashes
+  });
+  const touched =
+    counts.messages +
+    counts.attempts +
+    counts.consents +
+    counts.suppressions +
+    counts.serviceWindows +
+    counts.mediaRequests;
+
+  return touched > 0 ? "erased" : "nothing";
+}
+
 /** Rows that only the key ring can match to a number. Without any, a missing ring misses nothing. */
 async function hasHashedRows(tx: Bun.SQL, tenantId: string): Promise<boolean> {
   const [found] = (await tx`

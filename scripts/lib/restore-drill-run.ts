@@ -6,6 +6,7 @@
  */
 import { stat } from "node:fs/promises";
 
+import { replayErasures } from "../../src/lib/retention/erasure-replay";
 import {
   collectCatalogFacts,
   collectSequences,
@@ -70,6 +71,47 @@ async function timed<T>(
   }
 }
 
+/**
+ * An erasure the source records after the dump, repeated on the restore as
+ * `awcms_app`. A dry run: the whole erasure executes and is rolled back, so it
+ * proves the restored roles and grants can run it and leaves the restore as is.
+ */
+async function checkErasureReplay(
+  targetApp: Sql,
+  seeded: SeededDrill,
+  backupTakenAt: Date
+): Promise<DrillCheck> {
+  const tenant = seeded.tenants[0]!;
+  const report = await replayErasures({
+    sql: targetApp,
+    relist: null,
+    backupTakenAt,
+    actors: new Map([[tenant.tenantId, tenant.actorId]]),
+    entries: [
+      {
+        line: 1,
+        tenantId: tenant.tenantId,
+        kind: "subject_request",
+        id: crypto.randomUUID(),
+        scope: "full",
+        subjectTenantUserId: tenant.subjectId,
+        recipientHashes: null,
+        executedAt: new Date().toISOString().replace("Z", "000Z")
+      }
+    ]
+  });
+  const counts = JSON.stringify(report.counts.subject_request);
+
+  return {
+    id: "erasure_replay",
+    ok: report.counts.subject_request.erased === 1,
+    detail: `a data subject erasure made after the dump, dry run on the restore: ${[
+      counts,
+      ...report.notes
+    ].join("; ")}`
+  };
+}
+
 export async function runCycle(input: CycleInput): Promise<CycleResult> {
   const phasesMs: Record<string, number> = {};
   const witness: RestoreWitness = {
@@ -79,6 +121,8 @@ export async function runCycle(input: CycleInput): Promise<CycleResult> {
     tenants: await countWitness(input.sourceApp, input.seeded.tenants),
     postSnapshotReservationIds: []
   };
+
+  const backupTakenAt = new Date();
 
   // The snapshot transaction stays open while the writes land and the dump runs.
   await input.snapshotConnection.begin(async (tx) => {
@@ -116,9 +160,10 @@ export async function runCycle(input: CycleInput): Promise<CycleResult> {
 
   const targetAdmin = input.openTargetAdmin();
   const targetApp = input.openTargetApp();
-  const checks = await timed(phasesMs, "verifyMs", () =>
-    verifyRestore(targetAdmin, targetApp, witness)
-  );
+  const checks = await timed(phasesMs, "verifyMs", async () => [
+    ...(await verifyRestore(targetAdmin, targetApp, witness)),
+    await checkErasureReplay(targetApp, input.seeded, backupTakenAt)
+  ]);
 
   return { witness, phasesMs, dumpBytes, checks, targetAdmin, targetApp };
 }

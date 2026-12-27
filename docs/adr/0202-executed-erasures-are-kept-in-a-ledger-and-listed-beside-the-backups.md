@@ -39,10 +39,32 @@ and the restored database no longer says that it was erased.
    an older backup can hold erasures that no list names any more. Local lists are
    pruned after 400 days even where backups are never pruned; the off-site
    destination has to expire lists after 400 days itself.
-7. No command replays the list. An operator erases the listed records again by
-   hand before the restored database serves anybody, and stops the scheduled
-   export until that is done, because the restored ledger holds only what the
-   backup held.
+7. `bun run erasures:replay` repeats the list on a restored database before it
+   serves anybody. It is a dry run unless `--apply` is given, prints counts and
+   list line numbers only, and reads nothing from a list whose checksum,
+   manifest or trailer does not verify, or that is older than the backup. Every
+   entry goes through the same eraser as the first time, one transaction each, so
+   a legal hold in the restored database wins and is reported as `held`. A
+   request made after the backup is executed by its subject, with an audit entry
+   of its own. A WhatsApp entry is repeated only when it is later than the
+   backup, by its keyed hashes. The command ends with a failure code while
+   anything stays open. The scheduled export stays stopped until it has ended
+   without one.
+8. The operator names one actor per tenant (`--actor`), who has to be an active
+   user of that tenant; a tenant without one stays open. Rejected: one actor for
+   all tenants (a person of one tenant would act in another); the original
+   decider (not in the list, and may no longer exist after the restore).
+9. The erasers run as `awcms_app`. Only the ledger entry, with its own id and
+   `executed_at`, is written over the owner connection, after the erasure
+   committed, with `ON CONFLICT DO NOTHING`; when that fails the command names
+   the count and ends with a failure code. An entry that a trigger wrote during
+   the replay keeps the time of the replay. Rejected: the whole replay as the
+   owner (row-level security would no longer confine it); a new grant that lets
+   the application write the ledger (the application could then forge entries).
+10. A repeated form withdrawal is recorded with the reason `controller_decision`,
+    and the audit entry says that it is a replay. Rejected: a new reason value (a
+    migration and a contract change for the same fact); the first reason (not in
+    the list).
 
 ## A rotated recipient hash key
 
@@ -68,8 +90,14 @@ unchanged key id breaks the match.
 - A disaster loses the erasures made since the last list that reached the other
   host: about an hour with the shipped schedule.
 - Opt-outs and revoked access are also brought back by a restore. They are not in
-  the list; a follow-up issue covers them together.
+  the list; step 8 of the restore runbook reviews them by hand (#2437).
 - A new kind of erasure needs its own trigger.
+- A consent, suppression or reply window found only by its hash is now erased
+  by the replay; no number is needed.
+- Ending a Telegram contact does not ask about legal holds, on its route or in
+  the replay.
+- Rows of an entry that was erased before `sql/1180` without a hash are still
+  repeated by hand.
 - Not listed: location evidence deleted by an operator with
   `awcms_hr_erase_location_evidence` (`sql/306`). The executor for a granted
   request does not reach it yet (#2402).
