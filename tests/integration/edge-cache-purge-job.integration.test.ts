@@ -328,7 +328,7 @@ suite(
         expect(run.code).toBe(1);
         expect(run.summary).toContain("sent=0 failed=0 ");
         // The three claimed rows of one tenant; the fourth was never claimed.
-      expect(run.summary).toContain("varnishReleased=3 ");
+        expect(run.summary).toContain("varnishReleased=3 ");
         expect(run.summary).toContain("varnishHalt=unexpected");
       },
       TIMEOUT_MS
