@@ -23,6 +23,7 @@
  * resurrects a brand the person withdrew from: it records only the brand the
  * reinstating request names. Opt-out and suppression stay tenant-wide.
  */
+import type { LegalHoldGuardPort } from "../../_shared/ports/legal-hold-guard-port";
 import {
   buildRecipientHashes,
   hashListParam,
@@ -835,11 +836,33 @@ export async function recordHardFailureSuppression(
   `;
 }
 
+/**
+ * Removes an entry by hand. It is a hard delete, so a legal hold on the list or
+ * on the whole tenant refuses it. The guard takes the shared retention lock for
+ * the rest of `tx`. Adding an entry never asks for a hold.
+ */
 export async function deleteSuppression(
   tx: Bun.SQL,
   tenantId: string,
-  suppressionId: string
-): Promise<{ reason: SuppressionReason } | null> {
+  suppressionId: string,
+  legalHoldGuard: LegalHoldGuardPort
+): Promise<{ reason: SuppressionReason } | "held" | null> {
+  const found = (await tx`
+    SELECT 1 FROM awcms_whatsapp_suppressions
+    WHERE tenant_id = ${tenantId} AND id = ${suppressionId}
+  `) as unknown[];
+
+  if (found.length === 0) return null;
+  if (
+    await legalHoldGuard.isDescriptorHeld(
+      tx,
+      tenantId,
+      "whatsapp_delivery.whatsapp_suppressions"
+    )
+  ) {
+    return "held";
+  }
+
   const rows = (await tx`
     DELETE FROM awcms_whatsapp_suppressions
     WHERE tenant_id = ${tenantId} AND id = ${suppressionId}

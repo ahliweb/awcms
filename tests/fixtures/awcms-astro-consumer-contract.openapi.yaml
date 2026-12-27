@@ -752,10 +752,16 @@ paths:
                   type: string
                 bodyText:
                   type: string
+                  default: ""
+                  description: A value that is not a string is refused with 400 and named.
                 isActive:
                   type: boolean
+                  default: true
+                  description: A value that is not a boolean is refused with 400 and named.
                 sortOrder:
                   type: integer
+                  default: 0
+                  description: A value that is not an integer is refused with 400 and named.
       responses:
         "200":
           description: Widget created.
@@ -1435,6 +1441,7 @@ components:
       properties:
         blocks:
           type: array
+          description: On a write, a value that is not an array of objects is refused with 400 and named. So is a block type that is not a string, and in a gallery an items value that is not an array of objects or a mediaType or url that is not a string.
           items:
             $ref: "#/components/schemas/BlogContentBlock"
     BlogMenu:
@@ -1551,6 +1558,7 @@ components:
           description: Required for `url`. An absolute http(s) URL, validated at write time by the same check `canonicalUrl` uses.
         sortOrder:
           type: integer
+          description: On a write that leaves it out, the position in the list. A value that is not an integer is refused with 400 and named.
     BlogPost:
       type: object
       required:
@@ -2324,7 +2332,7 @@ components:
             - permission_granted
             - fair_use
             - null
-          description: 'Issue #782. Same verification gate as `creditLine`/`sourceName`: `null` unless the rights claim has been verified — including when the underlying object''s copyright status is the real, non-null `''unknown''` value (verification and "unknown" are different facts, and only one of them is nullability here).'
+          description: "Issue #782. Same verification gate as `creditLine`/`sourceName`: `null` unless the rights claim has been verified — including when the underlying object's copyright status is the real, non-null `'unknown'` value (verification and \"unknown\" are different facts, and only one of them is nullability here)."
     SessionIntrospection:
       type: object
       description: Safe claims for a live session (ADR-0049 §7). Deliberately excludes the raw login identifier that GET /api/v1/auth/me returns.

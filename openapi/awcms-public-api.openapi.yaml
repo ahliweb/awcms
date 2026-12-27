@@ -42240,7 +42240,7 @@ paths:
       tags:
         - WhatsApp Delivery
       summary: Remove a suppression entry.
-      description: "A hard delete: a suppression is a live operational flag, not master data with a restore workflow. High-risk because it RESUMES sending to a number that was stopped, so it is audited at warning severity with the original reason. Not idempotency-keyed: a second call finds nothing and answers 404. Requires `whatsapp_delivery.suppressions.delete`."
+      description: "A hard delete: a suppression is a live operational flag, not master data with a restore workflow. High-risk because it RESUMES sending to a number that was stopped, so it is audited at warning severity with the original reason. Not idempotency-keyed: a second call finds nothing and answers 404. Refused with 409 `LEGAL_HOLD_ACTIVE` while a legal hold on the tenant or on this list applies; the entry stays and the refusal is audited. Requires `whatsapp_delivery.suppressions.delete`."
       parameters:
         - name: id
           in: path
@@ -42281,6 +42281,12 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: "`LEGAL_HOLD_ACTIVE`: a legal hold on the tenant or on this list applies, and the entry stays."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "429":
           $ref: "#/components/responses/RateLimited"
   /api/v1/whatsapp/templates:
