@@ -259,7 +259,16 @@ describe("sql/304 (static)", () => {
     }
   });
 
-  test("every column list in the migration equals the pinned WORKER_COLUMN_GRANTS list", () => {
+  test("every column list in the migration, with what sql/1210 adds, equals the pinned WORKER_COLUMN_GRANTS list", () => {
+    // Issue #2434: the columns that say whether an old row is still in force.
+    const added = readFileSync(
+      path.join(repoRoot, "sql", "1210_awcms_age_purge_spares_live_rows.sql"),
+      "utf8"
+    );
+    const addedTo = (table: string): string[] =>
+      new RegExp(String.raw`GRANT\s+SELECT\s*\(([^)]*)\)\s+ON\s+${table}\s+TO`)
+        .exec(added)?.[1]
+        ?.split(",") ?? [];
     const grants = [
       ...statements.matchAll(
         /GRANT\s+SELECT\s*\(([^)]*)\)\s+ON\s+(\w+)\s+TO\s+awcms_worker;/g
@@ -268,8 +277,7 @@ describe("sql/304 (static)", () => {
 
     for (const grant of grants) {
       const table = grant[2]!;
-      const columns = grant[1]!
-        .split(",")
+      const columns = [...grant[1]!.split(","), ...addedTo(table)]
         .map((c) => c.trim())
         .filter(Boolean)
         .sort();

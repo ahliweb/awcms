@@ -439,7 +439,12 @@ export const omesControlModule = defineModule({
       batchLimit: 1000,
       backupRestoreNotes:
         "Included in ordinary database backups; historical telemetry is non-critical for disaster recovery.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        stateColumns: ["overall_status"],
+        reason: "A measurement at one point in time."
+      }
     },
     {
       key: OMES_JOBS_LIFECYCLE_KEY,
@@ -464,7 +469,7 @@ export const omesControlModule = defineModule({
       deletion: {
         mode: "hard_delete",
         rationale:
-          "Terminal completed, failed, or cancelled jobs past the retention window are deleted."
+          "Completed, failed and cancelled jobs are deleted after the retention period, but never before their operation request and their worker result. A result is kept for 730 days by default, so a job with a result stays that long, beyond retentionMaxDays."
       },
       legalHold: {
         applicable: true,
@@ -479,7 +484,26 @@ export const omesControlModule = defineModule({
       batchLimit: 500,
       backupRestoreNotes:
         "Active queued and leased jobs are preserved during backups; expired jobs are purged.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "only",
+        anyOf: [
+          [
+            { column: "state", in: ["completed", "failed", "cancelled"] },
+            { column: "updated_at", before: "cutoff" },
+            { column: "operation_request_id", isNull: true },
+            {
+              noRowIn: "awcms_omes_worker_results",
+              match: {
+                server_id: "server_id",
+                idempotency_key: "idempotency_key"
+              }
+            }
+          ]
+        ],
+        reason:
+          "Waiting and running work stays. A finished job stays while its request exists, because an approved request without a job is sent to the server again, and while its result exists, because the result would be deleted with it."
+      }
     },
     {
       key: OMES_AUDIT_PROJECTIONS_LIFECYCLE_KEY,
@@ -519,7 +543,11 @@ export const omesControlModule = defineModule({
       batchLimit: 500,
       backupRestoreNotes:
         "Included in ordinary tenant backups to retain host execution audit history.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        reason: "A copy of audit events of a server. No row is in force."
+      }
     },
     {
       key: OMES_SERVERS_LIFECYCLE_KEY,
@@ -544,7 +572,7 @@ export const omesControlModule = defineModule({
       deletion: {
         mode: "hard_delete",
         rationale:
-          "Decommissioned server records past retention window may be purged."
+          "A decommissioned server record is deleted once the retention period since then is over and none of its enrollments, deployments and posture rows is left."
       },
       legalHold: {
         applicable: true,
@@ -559,7 +587,30 @@ export const omesControlModule = defineModule({
       batchLimit: 500,
       backupRestoreNotes:
         "Included in ordinary database backups; primary fleet state.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "only",
+        anyOf: [
+          [
+            { column: "status", in: ["decommissioned"] },
+            { column: "updated_at", before: "cutoff" },
+            {
+              noRowIn: "awcms_omes_enrollments",
+              match: { server_id: "server_id" }
+            },
+            {
+              noRowIn: "awcms_omes_deployments",
+              match: { server_id: "server_id" }
+            },
+            {
+              noRowIn: "awcms_omes_ai_privacy_posture",
+              match: { server_id: "server_id" }
+            }
+          ]
+        ],
+        reason:
+          "A server that is still in use stays. The days count from the day it was decommissioned; a heartbeat after that does not move them. Its worker enrollments, deployments and AI privacy posture go first, because they are judged by this row. The posture is kept longest, so the server stays that long when it has one."
+      }
     },
     {
       key: OMES_ENROLLMENTS_LIFECYCLE_KEY,
@@ -597,7 +648,37 @@ export const omesControlModule = defineModule({
       ],
       batchLimit: 500,
       backupRestoreNotes: "Active enrollment tokens preserved during backups.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "only",
+        anyOf: [
+          [
+            { column: "status", in: ["revoked", "expired"] },
+            { column: "updated_at", before: "cutoff" }
+          ],
+          [
+            { column: "status", in: ["pending"] },
+            { column: "challenge_expires_at", before: "cutoff" }
+          ],
+          [
+            // Before sql/158 a challenge had no end, so its creation counts.
+            { column: "status", in: ["pending"] },
+            { column: "challenge_expires_at", isNull: true }
+          ],
+          [
+            {
+              rowIn: "awcms_omes_servers",
+              match: { server_id: "server_id" },
+              where: [
+                { column: "status", in: ["decommissioned"] },
+                { column: "updated_at", before: "cutoff" }
+              ]
+            }
+          ]
+        ],
+        reason:
+          "An enrolled worker signs in with this row, so it stays. A row goes when it was revoked or has expired, when its challenge was never answered, or when its server was taken out of use. A missing server record is no reason: an earlier purge may have deleted it by mistake."
+      }
     },
     {
       key: OMES_DEPLOYMENTS_LIFECYCLE_KEY,
@@ -620,7 +701,7 @@ export const omesControlModule = defineModule({
       deletion: {
         mode: "hard_delete",
         rationale:
-          "Old deployment reconciliation state is purged after retention window."
+          "The deployment rows of a server that was decommissioned longer ago than the retention period are deleted."
       },
       legalHold: {
         applicable: true,
@@ -635,7 +716,24 @@ export const omesControlModule = defineModule({
       batchLimit: 500,
       backupRestoreNotes:
         "Current desired state is preserved for disaster recovery.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "only",
+        anyOf: [
+          [
+            {
+              rowIn: "awcms_omes_servers",
+              match: { server_id: "server_id" },
+              where: [
+                { column: "status", in: ["decommissioned"] },
+                { column: "updated_at", before: "cutoff" }
+              ]
+            }
+          ]
+        ],
+        reason:
+          "One row holds the present state of a server, also when nothing changed for a long time. It goes once its server has been decommissioned for that long. A row whose server record is missing stays, because an earlier release could delete the record of an active server."
+      }
     },
     {
       key: OMES_OPERATION_REQUESTS_LIFECYCLE_KEY,
@@ -674,7 +772,29 @@ export const omesControlModule = defineModule({
       batchLimit: 500,
       backupRestoreNotes:
         "Active pending/approved requests preserved during backup.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "only",
+        anyOf: [
+          [
+            { column: "status", in: ["rejected", "completed", "failed"] },
+            { column: "updated_at", before: "cutoff" }
+          ],
+          [
+            { column: "status", in: ["approved", "dispatched"] },
+            {
+              rowIn: "awcms_omes_jobs",
+              match: { operation_request_id: "id" },
+              where: [
+                { column: "state", in: ["completed", "failed", "cancelled"] },
+                { column: "updated_at", before: "cutoff" }
+              ]
+            }
+          ]
+        ],
+        reason:
+          "A request that waits for a decision or for its job stays. The status of an approved request does not change when its job ends, so the days count from the end of the job."
+      }
     },
     {
       key: OMES_BACKUP_SNAPSHOTS_LIFECYCLE_KEY,
@@ -694,11 +814,12 @@ export const omesControlModule = defineModule({
       archive: {
         archivable: false,
         rationale:
-          "Rotated backup metadata can be removed once underlying physical backups expire."
+          "Only the catalog entry is deleted, by its own age. Nothing here knows whether the backup file still exists."
       },
       deletion: {
         mode: "hard_delete",
-        rationale: "Expired backup catalog entries are deleted after rotation."
+        rationale:
+          "Every catalog entry is deleted once the retention period since captured_at is over, also the last one of a server that stopped making backups."
       },
       legalHold: {
         applicable: true,
@@ -713,7 +834,13 @@ export const omesControlModule = defineModule({
       batchLimit: 500,
       backupRestoreNotes:
         "Backup catalog is vital metadata for DR verification.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        stateColumns: ["status"],
+        reason:
+          "Every entry goes by the age of its backup, also the last known one. A server that still makes backups adds newer entries."
+      }
     },
     {
       key: OMES_WORKER_NONCES_LIFECYCLE_KEY,
@@ -753,7 +880,13 @@ export const omesControlModule = defineModule({
       batchLimit: 1000,
       backupRestoreNotes:
         "Ephemeral replay-protection state; excluded from disaster-recovery significance.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        stateColumns: ["expires_at"],
+        reason:
+          "The cursor is the end of the nonce, so an old row is always over."
+      }
     },
     {
       key: OMES_WORKER_RESULTS_LIFECYCLE_KEY,
@@ -793,7 +926,12 @@ export const omesControlModule = defineModule({
       batchLimit: 500,
       backupRestoreNotes:
         "Worker-reported job evidence preserved during backups for audit continuity.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        stateColumns: ["reported_state", "reconciled", "completed_at"],
+        reason: "A report of work that is over."
+      }
     },
     {
       key: OMES_AI_PRIVACY_POSTURE_LIFECYCLE_KEY,
@@ -818,7 +956,7 @@ export const omesControlModule = defineModule({
       deletion: {
         mode: "hard_delete",
         rationale:
-          "Posture rows for a decommissioned/removed server past retention window are purged."
+          "The posture rows of a server that was decommissioned longer ago than the retention period are deleted."
       },
       legalHold: {
         applicable: true,
@@ -833,7 +971,24 @@ export const omesControlModule = defineModule({
       batchLimit: 500,
       backupRestoreNotes:
         "AI privacy posture evidence preserved during backups for governance continuity.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "only",
+        anyOf: [
+          [
+            {
+              rowIn: "awcms_omes_servers",
+              match: { server_id: "server_id" },
+              where: [
+                { column: "status", in: ["decommissioned"] },
+                { column: "updated_at", before: "cutoff" }
+              ]
+            }
+          ]
+        ],
+        reason:
+          "One row holds the present posture of a server, also when nothing changed for a long time. It goes once its server has been decommissioned for that long. A row whose server record is missing stays, because an earlier release could delete the record of an active server."
+      }
     },
     {
       key: OMES_AI_EGRESS_APPROVALS_LIFECYCLE_KEY,
@@ -872,7 +1027,18 @@ export const omesControlModule = defineModule({
       batchLimit: 500,
       backupRestoreNotes:
         "AI egress owner-approval decisions preserved during backups for governance continuity.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "only",
+        anyOf: [
+          [
+            { column: "decision", in: ["approved", "denied"] },
+            { column: "decided_at", before: "cutoff" }
+          ]
+        ],
+        reason:
+          "A request that still waits for a decision stays. The days count from the decision."
+      }
     },
     {
       key: OMES_HERMES_ORCHESTRATION_TREES_LIFECYCLE_KEY,
@@ -912,7 +1078,12 @@ export const omesControlModule = defineModule({
       batchLimit: 500,
       backupRestoreNotes:
         "Ephemeral live-orchestration telemetry; excluded from disaster-recovery significance.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        reason:
+          "A live view. The cursor is the last report, so a session that still reports stays."
+      }
     },
     {
       key: OMES_HERMES_ORCHESTRATION_EVENTS_LIFECYCLE_KEY,
@@ -952,7 +1123,12 @@ export const omesControlModule = defineModule({
       batchLimit: 500,
       backupRestoreNotes:
         "Recent orchestration activity preserved during backups for operational continuity; not a compliance record.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        stateColumns: ["state"],
+        reason: "A log of what happened in a session. No row is in force."
+      }
     },
     {
       key: OMES_REPOSITORY_PROGRESS_CONFIG_LIFECYCLE_KEY,
@@ -996,7 +1172,12 @@ export const omesControlModule = defineModule({
       batchLimit: 500,
       backupRestoreNotes:
         "Included in ordinary database backups; small, operator-set configuration.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "none",
+        reason:
+          "A setting of the tenant. It stays until an operator clears it or the tenant is deleted."
+      }
     },
     {
       key: OMES_REPOSITORY_PROGRESS_LIFECYCLE_KEY,
@@ -1040,7 +1221,13 @@ export const omesControlModule = defineModule({
       batchLimit: 500,
       backupRestoreNotes:
         "Disposable, re-fetchable GitHub observation; excluded from disaster-recovery significance.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        stateColumns: ["status"],
+        reason:
+          "A copy of data that the next poll writes again. The cursor is the last poll, so a repository that is still polled stays."
+      }
     }
   ]
 });

@@ -5,7 +5,7 @@ description: Modul data_lifecycle SUDAH di-port ke repo ini (ADR-0037, dari awcm
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:8c1ec4e12d81ea4b0cd1e1a3477dd0e27743194e7923b5d5eec356d956ec8b24 -->
+<!-- i18n-source-hash: sha256:1b66c85b78f1c7e8d54142ff0a266a75a88065fda58fe7d826a55882429ff559 -->
 
 # AWCMS — Data Lifecycle (Registry, Legal Hold, Dry-Run, Archive/Purge)
 
@@ -117,7 +117,16 @@ ownership matrix — "no shared-table write").
      global doc 04) dan index komposit tenant+cursor (dicek registry
      gate). Hanya `deletion.mode: "hard_delete"` yang dieksekusi mesin
      ini hari ini — mode lain ditolak (error jelas), bukan salah
-     eksekusi diam-diam.
+     eksekusi diam-diam. **`purgeableRows` WAJIB** (Issue #2434):
+     mesin mencari baris menurut umur, jadi nyatakan baris lama mana yang
+     boleh dihapus. `rows: "all"` menyebut setiap kolom yang tampak seperti
+     status di `stateColumns`; `rows: "only"` berisi syarat bertipe dan
+     menghitung dari AKHIR baris (`before: "cutoff"` pada `expires_at`,
+     `decided_at`…); `rows: "none"` menyimpan semuanya. Periksa foreign key
+     yang menunjuk ke tabel itu: `NO ACTION` menggagalkan seluruh batch
+     (pakai `noRowIn`), `CASCADE` menghapus baris anak yang mungkin punya
+     masa simpan lebih panjang. Beri `awcms_worker` SELECT pada setiap kolom
+     yang dibaca syarat.
 
 3. `bun run data-lifecycle:registry:check` — perbaiki error yang
    dilaporkan (menyebut field dan alasan persis).
@@ -368,3 +377,7 @@ registry gate — tidak pernah dari request/user input. Pola sama
 - `executionMode: "generic"` descriptor: test volume besar (>batchLimit)
   membuktikan multi-pass benar tanpa duplikasi/lompatan baris, dan
   manifest arsip yang dihasilkan lolos `ArchivePort.verify()`.
+- `purgeableRows` dengan `rows: "only"`: integration test sebagai
+  `awcms_worker` dengan satu baris yang masih berlaku dan satu yang boleh
+  dihapus, keduanya sudah melewati masa simpan
+  (`tests/integration/age-purge-live-rows.integration.test.ts`).

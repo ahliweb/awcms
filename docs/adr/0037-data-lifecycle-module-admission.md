@@ -65,3 +65,17 @@ The `form_drafts`/`newsletter`/`comments` consumers (not yet ported into this ba
 - **Building a second lifecycle engine alongside the existing purge jobs** — duplicates retention/legal-hold semantics, two sources of truth. Rejected; a module-contributed registry + a generic engine is awcms-micro's proven decision.
 - **Making `LegalHoldGuardPort` a capability-registry entry** (`capability-contract-versions.ts`) — overkill for a one-method seam wired at the composition root; awcms-micro also uses it as a plain source-level port. Rejected.
 - **Porting the `legalHoldGuard` param as optional in `logging`** — a gate that can be skipped silently is more dangerous than an honest absence; the file header demands MANDATORY. Rejected.
+
+## Addendum 2026-12-27: age alone no longer decides (Issue #2434)
+
+The generic engine deleted every row older than its period. That was right for the one table it began with, a run history. By the time 42 tables used it, several of them kept rows still in force beside finished ones, and those were deleted too.
+
+1. **Every `generic` descriptor states which old rows may go** (`purgeableRows`): all of them, only those that meet typed conditions, or none. The registry gate refuses a descriptor without the statement, one that names a column that does not exist, and one that says "all" and leaves out a column that looks like a state or an end.
+2. **The statement is typed, not SQL.** Free SQL in a descriptor could not be checked against the schema and would be a second place to write unsafe queries.
+3. **One builder** serves the purge, the archive and the dry-run count, so a preview cannot disagree with the deletion.
+4. **Periods count from the end of a row** where it has one. No period got shorter. Some rows are kept longer than before, which is the purpose.
+5. **The database holds a floor** for `awcms_worker` on five tables (`sql/1210`), because a job of an older release can run against a newer schema.
+
+Rejected: making each affected table `delegated` with a job of its own (four more jobs with the same batch, hold and audit code, and nothing that stops the next table from making the same mistake), and a status list in the engine (the knowledge belongs to the owning module).
+
+`delegated` stays right where one table is not enough to decide, such as trees of rows that must go together.

@@ -205,10 +205,17 @@ export function parseTableColumns(
       }
     }
 
-    for (const match of file.sql.matchAll(
-      /ALTER TABLE\s+(?:IF EXISTS\s+)?(awcms_[a-z0-9_]+)\s+ADD COLUMN(?:\s+IF NOT EXISTS)?\s+([a-z_][a-z0-9_]*)/gi
-    )) {
-      add(match[1]!.toLowerCase(), match[2]!.toLowerCase());
+    // One ALTER TABLE may add several columns, each in a clause of its own.
+    for (const match of file.sql
+      .replace(/--[^\n]*/g, " ")
+      .matchAll(
+        /ALTER TABLE\s+(?:IF EXISTS\s+)?(?:ONLY\s+)?(awcms_[a-z0-9_]+)\s+([^;]*)/gi
+      )) {
+      for (const added of match[2]!.matchAll(
+        /\bADD COLUMN(?:\s+IF NOT EXISTS)?\s+([a-z_][a-z0-9_]*)/gi
+      )) {
+        add(match[1]!.toLowerCase(), added[1]!.toLowerCase());
+      }
     }
   }
 

@@ -14741,5 +14741,71 @@ msgstr "Profil sosial {number}"
 msgid "Link (URL)"
 msgstr "Tautan (URL)"
 
+msgid "The title is missing"
+msgstr "Judulnya belum ada"
+
+msgid "The slug is not valid"
+msgstr "Slug-nya tidak sah"
+
+msgid "The content holds HTML that is not allowed"
+msgstr "Isinya memuat HTML yang tidak diizinkan"
+
+msgid "The excerpt is missing"
+msgstr "Kutipannya belum ada"
+
+msgid "The meta description is missing"
+msgstr "Deskripsi metanya belum ada"
+
+msgid "No category or tag is chosen"
+msgstr "Belum ada kategori atau tag yang dipilih"
+
+msgid "The scheduled time is not in the future"
+msgstr "Waktu jadwalnya sudah lewat"
+
+msgid "The featured image is missing"
+msgstr "Gambar utamanya belum ada"
+
+msgid "The featured image is not a verified image of the media library"
+msgstr "Gambar utamanya bukan gambar terverifikasi dari pustaka media"
+
+msgid "The featured image has no alternative text"
+msgstr "Gambar utamanya belum punya teks alternatif"
+
+msgid "The width and height of the featured image are not known"
+msgstr "Lebar dan tinggi gambar utamanya tidak diketahui"
+
+msgid "The file type of the featured image is not allowed"
+msgstr "Jenis berkas gambar utamanya tidak diizinkan"
+
+msgid "The file size of the featured image is not known"
+msgstr "Ukuran berkas gambar utamanya tidak diketahui"
+
+msgid "The featured image cannot be used when the article is shared"
+msgstr "Gambar utamanya tidak bisa dipakai saat artikel dibagikan"
+
+msgid "An image in the content is linked by address instead of chosen from the media library"
+msgstr "Ada gambar di isi yang ditautkan lewat alamat, bukan dipilih dari pustaka media"
+
+msgid "An image in the content is not a verified image of the media library"
+msgstr "Ada gambar di isi yang bukan gambar terverifikasi dari pustaka media"
+
+msgid "An image in the content uses a local file path"
+msgstr "Ada gambar di isi yang memakai lokasi berkas lokal"
+
+msgid "There is no image for sharing the article"
+msgstr "Belum ada gambar untuk membagikan artikel"
+
+msgid "The image for sharing the article has no alternative text"
+msgstr "Gambar untuk membagikan artikel belum punya teks alternatif"
+
+msgid "Held back, not published yet."
+msgstr "Tertahan, belum terbit."
+
+msgid "It is published after this is corrected."
+msgstr "Artikel terbit setelah hal ini diperbaiki."
+
+msgid "Last checked:"
+msgstr "Terakhir diperiksa:"
+
 msgid "A legal hold applies to this list, so the entry cannot be removed. Release the hold first."
 msgstr "Penahanan hukum berlaku untuk daftar ini, jadi entri tidak dapat dihapus. Lepaskan penahanannya dulu."

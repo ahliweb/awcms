@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0037-data-lifecycle-module-admission.md)
 
-<!-- i18n-source-hash: sha256:7e11a3888ebdada8837f3aeff6c3f470a681176f7643f7374635c6c19b29751b -->
+<!-- i18n-source-hash: sha256:11775746793e4e4592168bb97bf1795361af52c047bb631219d9fed03e2d711d -->
 
 # ADR-0037 — Admission `data_lifecycle` (governance retensi + legal-hold) sebagai modul System Foundation
 
@@ -67,3 +67,17 @@ Konsumen `form_drafts`/`newsletter`/`comments` (belum di-port ke basis ini) DITU
 - **Membangun mesin lifecycle kedua di samping job purge yang ada** — menduplikasi semantik retensi/legal-hold, dua sumber kebenaran. Ditolak; registry dikontribusikan modul + mesin generik adalah keputusan awcms-micro yang teruji.
 - **Menjadikan `LegalHoldGuardPort` capability-registry entry** (`capability-contract-versions.ts`) — berlebihan untuk seam satu-metode yang di-wire di composition root; awcms-micro pun memakainya sebagai port level-sumber biasa. Ditolak.
 - **Mem-port param `legalHoldGuard` sebagai opsional di `logging`** — gerbang yang bisa dilewati diam-diam lebih berbahaya daripada absen jujur; header berkas menuntut WAJIB. Ditolak.
+
+## Adendum 2026-12-27: umur saja tidak lagi menentukan (Issue #2434)
+
+Mesin generik menghapus setiap baris yang lebih tua dari masa simpannya. Itu benar untuk tabel pertamanya, sebuah riwayat run. Ketika 42 tabel sudah memakainya, beberapa di antaranya menyimpan baris yang masih berlaku di samping yang sudah selesai, dan baris itu ikut terhapus.
+
+1. **Setiap deskriptor `generic` menyatakan baris lama mana yang boleh dihapus** (`purgeableRows`): semua, hanya yang memenuhi syarat bertipe, atau tidak ada. Gerbang registry menolak deskriptor tanpa pernyataan itu, yang menyebut kolom yang tidak ada, dan yang mengatakan "semua" tetapi tidak menyebut kolom yang tampak seperti status atau akhir.
+2. **Pernyataannya bertipe, bukan SQL.** SQL bebas di deskriptor tidak bisa diperiksa terhadap skema dan menjadi tempat kedua untuk menulis kueri yang tidak aman.
+3. **Satu pembangun klausa** melayani purge, arsip, dan hitungan dry-run, sehingga pratinjau tidak bisa berbeda dari penghapusannya.
+4. **Masa simpan dihitung dari akhir baris** bila baris itu punya akhir. Tidak ada masa simpan yang menjadi lebih pendek. Sebagian baris disimpan lebih lama daripada sebelumnya, dan itu memang tujuannya.
+5. **Database memegang batas bawah** untuk `awcms_worker` pada lima tabel (`sql/1210`), karena job dari rilis lama bisa berjalan pada skema yang lebih baru.
+
+Ditolak: menjadikan setiap tabel yang terdampak `delegated` dengan job sendiri (empat job lagi dengan kode batch, penahanan, dan audit yang sama, dan tidak ada yang mencegah tabel berikutnya mengulang kesalahan itu), dan daftar status di dalam mesin (pengetahuan itu milik modul pemilik).
+
+`delegated` tetap tepat bila satu tabel tidak cukup untuk memutuskan, misalnya pohon baris yang harus dihapus bersama.

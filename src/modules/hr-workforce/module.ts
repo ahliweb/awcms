@@ -542,7 +542,11 @@ export const hrWorkforceModule = defineModule({
       batchLimit: 1000,
       backupRestoreNotes:
         "Included in ordinary full-database backup/restore. A restore brings back verdicts that already aged out of the live table; the next purge run removes them again. No coordinate is in any backup, by construction (ADR-0138 section 1).",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        reason: "The result of one check at one moment."
+      }
     },
     // Issue #1990: the closed-week aggregate cache. A DERIVED table (figures
     // after small-group suppression, no person), so a short, real purge is
@@ -583,7 +587,12 @@ export const hrWorkforceModule = defineModule({
       batchLimit: 1000,
       backupRestoreNotes:
         "Included in ordinary full-database backup/restore. A restore brings back rows that the next read re-validates against the source rows (a stale one is replaced), so a restore to an earlier point in time cannot serve an out-of-date aggregate.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        reason:
+          "A computed figure of a past week. It is computed again when needed."
+      }
     },
     retained({
       key: "hr_workforce.geofences",

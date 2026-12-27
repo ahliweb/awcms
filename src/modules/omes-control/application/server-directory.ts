@@ -240,7 +240,9 @@ export type DecommissionServerOutcome =
  * `decommissioned` rather than removing the row, since enrollment/job/audit
  * history keeps referencing this server's `server_id` by value, not by FK.
  * Naturally idempotent: decommissioning an already-decommissioned server
- * returns its current state rather than erroring.
+ * returns its current state rather than erroring. The row lock makes a second
+ * request at the same moment see that state too: writing it again would move
+ * `updated_at`, from which the retention period of the server counts.
  */
 export async function decommissionServer(
   tx: Bun.SQL,
@@ -253,6 +255,7 @@ export async function decommissionServer(
            last_heartbeat_at, created_at, updated_at
     FROM awcms_omes_servers
     WHERE tenant_id = ${tenantId} AND id = ${id}
+    FOR UPDATE
   `) as Omit<ServerRow, "created_at_cursor">[];
   const existing = existingRows[0];
 
