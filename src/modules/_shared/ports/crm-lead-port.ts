@@ -360,9 +360,11 @@ export interface CrmLeadPort {
    * - **If you STORE it** (for the notice after the erasure, when the number is
    *   gone here): encrypted under your own keys, with your own retention and
    *   subject-data descriptors.
-   * - **The notice after** the erasure: ask `listErasedLeadIds` for an
-   *   anonymised lead, and `readLeadState().identityErasedAt` (request role) for
-   *   a former customer.
+   * - **The notice after** the erasure (PP 33/2026, Pasal 87(3) and (5): no
+   *   later than 72 hours after it): ask `listErasedLeadIds` for an anonymised
+   *   lead. NOT POSSIBLE YET for a former customer (`erase_identity`): only
+   *   `readLeadState().identityErasedAt` tells, and a background job cannot read
+   *   it (request role only).
    * - A lead whose `dueAt` is closer than your notice period, or past, is told
    *   late. The sweep does not wait for you.
    */

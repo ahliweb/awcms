@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.md)
 
-<!-- i18n-source-hash: sha256:f8f53916ba56a5c19e80f11604e8a5d7ff242a11dd33355fe5a27fc66759d286 -->
+<!-- i18n-source-hash: sha256:efe7b2a7896c3165c9531fccb9e741ad9f05dbb48ab3a254d2556e895bb0e9b3 -->
 
 # ADR-0153 — Pipeline lead/prospek yang dapat dipakai ulang diadmisi sebagai konteks pra-pelanggan `crm_leads` dengan katalog tahap yang ditentukan tenant dan berversi; ia tidak pernah memiliki pelanggan, identitas, atau consent
 
@@ -322,6 +322,7 @@ Ia bekerja satu tenant sekali jalan, commit sebelum mengirim, dan menyimpan cata
 - **Positif:** nomor lead yang sisa waktunya lebih dari 7 hari, yang terkena hold, atau milik tenant lain tidak bisa dijangkau lewat jalan ini, dengan atau tanpa kunci.
 - **Negatif:** masa 7 hari membuka lebih banyak nomor pada satu waktu daripada 96 jam: penghapusan seminggu, bukan empat hari.
 - **Negatif:** setiap job yang berjalan sebagai `awcms_worker` bisa memanggil fungsi ini dan membaca ciphertext lead tersebut, tenant demi tenant. Tanpa kunci itu bukan nomor. Login tersendiri untuk job pemberitahuan ditawarkan dan tidak dipilih.
+- **Negatif:** job belum bisa mengetahui bahwa nama dan titik kontak seorang bekas pelanggan sudah dihapus, jadi pemberitahuan sesudah penghapusan belum mungkin untuk kelompok itu (ADR-0189, butir 8 adendumnya).
 - **Negatif:** container job pemberitahuan memegang kunci yang membuka setiap nilai kontak tersimpan. Ia tidak boleh punya jalan lain ke ciphertext itu, misalnya salinan basis data.
 - **Rollback:** cabut kuncinya dari job itu, atau cabut EXECUTE lewat migrasi baru. Tidak ada yang disimpan di sini.
 
