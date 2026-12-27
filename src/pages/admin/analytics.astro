@@ -78,6 +78,13 @@ const subjectContext = {
 const config = resolveVisitorAnalyticsConfig();
 const geoActive = config.geoEnabled && config.trustCloudflare;
 
+const RANGE_LABEL: Record<AnalyticsRange, string> = {
+  "24h": t("Last 24 hours"),
+  "7d": t("Last 7 days"),
+  "30d": t("Last 30 days"),
+  "12m": t("Last 12 months")
+};
+
 const rangeParam = Astro.url.searchParams.get("range");
 const range: AnalyticsRange = isKnownAnalyticsRange(rangeParam)
   ? rangeParam
@@ -185,8 +192,8 @@ const sessions: VisitorSessionDto[] =
 const sessionCells = sessions.map((s) =>
   buildSessionRowCells(s, {
     showRawDetailColumns: canRawDetail,
-    humanLabel: "Human",
-    botLabel: "Bot"
+    humanLabel: t("Human"),
+    botLabel: t("Bot")
   })
 );
 ---
@@ -265,7 +272,7 @@ const sessionCells = sessions.map((s) =>
           <select id="range-select" name="range">
             {RANGE_OPTIONS.map((value) => (
               <option value={value} selected={value === range}>
-                {value}
+                {RANGE_LABEL[value]}
               </option>
             ))}
           </select>

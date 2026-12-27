@@ -48,15 +48,25 @@ import AuthBrandPanel from "../components/AuthBrandPanel.astro";
 import { resolveProductIdentity } from "../lib/product-identity";
 import PublicFormChallengeWidget from "../components/PublicFormChallengeWidget.astro";
 import { PUBLIC_FORM_NAMES } from "../lib/security/public-form-challenge";
+import { getTranslatorFor } from "../lib/i18n";
+import {
+  resolveAuthPageLocale,
+  tenantForResetLocale
+} from "../lib/i18n/auth-page-locale";
 
 const sealed = Astro.url.searchParams.get("p")?.trim() ?? "";
 let token = "";
 let tenantId = "";
+// The tenant only from a sealed link whose token also opened: a plain
+// `tenantId` is chosen by whoever built the URL, so it must not decide the
+// language (`src/lib/i18n/auth-page-locale.ts`).
+let openedTenantId = "";
 
 if (sealed) {
   const opened = openUrlParams(sealed);
   token = opened?.token?.trim() ?? "";
   tenantId = opened?.tenantId?.trim() ?? "";
+  openedTenantId = tenantId;
 } else {
   token = Astro.url.searchParams.get("token")?.trim() ?? "";
   tenantId = Astro.url.searchParams.get("tenantId")?.trim() ?? "";
@@ -66,21 +76,32 @@ const hasToken = token.length > 0;
 
 // Issue #1352: deployment product identity (default = "AWCMS").
 const identity = resolveProductIdentity(process.env);
+
+const locale = await resolveAuthPageLocale({
+  cookies: Astro.cookies,
+  request: Astro.request,
+  tenantId: tenantForResetLocale({ sealed, hasToken, openedTenantId })
+});
+const { tx } = getTranslatorFor(locale);
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang={locale}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex, nofollow" />
-    <title>Accept your invitation · {identity.productName}</title>
+    <title>{tx("invitation", "Accept your invitation")} · {identity.productName}</title>
   </head>
   <body class="auth-body">
     <main class="auth">
       <AuthBrandPanel
-        headline="You have been invited to a workspace."
-        subline="Accepting creates your account and grants exactly the roles the person who invited you chose."
+        locale={locale}
+        headline={tx("invitation", "You have been invited to a workspace.")}
+        subline={tx(
+          "invitation",
+          "Accepting creates your account and grants exactly the roles the person who invited you chose."
+        )}
       />
       <div class="auth-form-panel">
         <div class="auth-card">
@@ -91,19 +112,30 @@ const identity = resolveProductIdentity(process.env);
               </span>
               <span class="auth-wordmark">{identity.wordmark}</span>
             </div>
-            <h1 class="auth-title">Accept your invitation</h1>
+            <h1 class="auth-title">
+              {tx("invitation", "Accept your invitation")}
+            </h1>
             <p class="auth-subtitle" id="invitation-summary">
-              Choose a password to finish setting up your account.
+              {tx(
+                "invitation",
+                "Choose a password to finish setting up your account."
+              )}
             </p>
           </div>
 
           {!hasToken ? (
             <>
               <p class="auth-error" role="alert">
-                This invitation link is invalid or has expired.
+                {tx(
+                  "invitation",
+                  "This invitation link is invalid or has expired."
+                )}
               </p>
-              <nav class="auth-links" aria-label="Account access">
-                <a href="/login">Back to sign in</a>
+              <nav
+                class="auth-links"
+                aria-label={tx("invitation", "Account access")}
+              >
+                <a href="/login">{tx("login", "Back to sign in")}</a>
               </nav>
             </>
           ) : (
@@ -137,7 +169,9 @@ const identity = resolveProductIdentity(process.env);
                   />
                 ) : (
                   <div class="auth-field">
-                    <label for="invitation-tenant">Tenant ID</label>
+                    <label for="invitation-tenant">
+                      {tx("invitation", "Tenant ID")}
+                    </label>
                     <input
                       id="invitation-tenant"
                       name="tenantId"
@@ -150,7 +184,9 @@ const identity = resolveProductIdentity(process.env);
                 )}
 
                 <div class="auth-field">
-                  <label for="invitation-display-name">Your name</label>
+                  <label for="invitation-display-name">
+                    {tx("invitation", "Your name")}
+                  </label>
                   <input
                     id="invitation-display-name"
                     name="displayName"
@@ -159,13 +195,17 @@ const identity = resolveProductIdentity(process.env);
                     maxlength={120}
                   />
                   <p class="auth-hint">
-                    Optional. Leave it blank to keep the name you were invited
-                    under.
+                    {tx(
+                      "invitation",
+                      "Optional. Leave it blank to keep the name you were invited under."
+                    )}
                   </p>
                 </div>
 
                 <div class="auth-field">
-                  <label for="invitation-password">Password</label>
+                  <label for="invitation-password">
+                    {tx("invitation", "Password")}
+                  </label>
                   <div class="auth-password">
                     <input
                       id="invitation-password"
@@ -180,18 +220,28 @@ const identity = resolveProductIdentity(process.env);
                       id="invitation-password-toggle"
                       class="auth-password-toggle"
                       aria-pressed="false"
-                      aria-label="Show password"
+                      aria-label={tx("login", "Show password")}
+                      data-msg-show={tx("login", "Show")}
+                      data-msg-hide={tx("login", "Hide")}
+                      data-msg-show-password={tx("login", "Show password")}
+                      data-msg-hide-password={tx("login", "Hide password")}
                     >
-                      <span class="auth-password-toggle-label">Show</span>
+                      <span class="auth-password-toggle-label">
+                        {tx("login", "Show")}
+                      </span>
                     </button>
                   </div>
                   <p class="auth-hint">
-                    At least {MIN_PASSWORD_LENGTH.withoutMfa} characters.
+                    {tx("invitation", "At least {count} characters.", {
+                      count: MIN_PASSWORD_LENGTH.withoutMfa
+                    })}
                   </p>
                 </div>
 
                 <div class="auth-field">
-                  <label for="invitation-confirm">Confirm password</label>
+                  <label for="invitation-confirm">
+                    {tx("invitation", "Confirm password")}
+                  </label>
                   <input
                     id="invitation-confirm"
                     name="confirmPassword"
@@ -213,7 +263,7 @@ const identity = resolveProductIdentity(process.env);
                   id="invitation-submit"
                   class="auth-submit"
                 >
-                  Accept invitation
+                  {tx("invitation", "Accept invitation")}
                 </button>
               </form>
 
@@ -227,16 +277,19 @@ const identity = resolveProductIdentity(process.env);
               <nav
                 class="auth-links"
                 id="invitation-login-link"
-                aria-label="Account access"
+                aria-label={tx("invitation", "Account access")}
                 hidden
               >
-                <a href="/login">Sign in to your new account</a>
+                <a href="/login">
+                  {tx("invitation", "Sign in to your new account")}
+                </a>
               </nav>
             </>
           )}
 
           <p class="auth-foot">
-            Secured workspace access · {identity.productName}
+            {tx("register", "Secured workspace access")} ·{" "}
+            {identity.productName}
           </p>
         </div>
       </div>
@@ -285,12 +338,15 @@ const identity = resolveProductIdentity(process.env);
         const show = passwordInput.type === "password";
         passwordInput.type = show ? "text" : "password";
         passwordToggle.setAttribute("aria-pressed", String(show));
+        // Server-translated, so the control stays in the page's language.
+        const words = passwordToggle.dataset;
         passwordToggle.setAttribute(
           "aria-label",
-          show ? "Hide password" : "Show password"
+          (show ? words.msgHidePassword : words.msgShowPassword) ?? ""
         );
         if (passwordToggleLabel) {
-          passwordToggleLabel.textContent = show ? "Hide" : "Show";
+          passwordToggleLabel.textContent =
+            (show ? words.msgHide : words.msgShow) ?? "";
         }
       });
 

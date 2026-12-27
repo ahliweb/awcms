@@ -204,6 +204,34 @@ describe("the auth pages — no tenant or account oracle through the language", 
     expect(call.match(/\btenantId:/g)?.length).toBe(1);
   });
 
+  test("register and accept-invitation name a tenant under the same two rules", () => {
+    const tenantArgument = (path: string): string => {
+      const source = read(path);
+      const start = source.indexOf("await resolveAuthPageLocale({");
+      const call = source.slice(start, source.indexOf("});", start));
+
+      expect(start).toBeGreaterThan(-1);
+      expect(call.match(/\btenantId:/g)?.length).toBe(1);
+
+      return call.slice(call.indexOf("tenantId:")).trim();
+    };
+
+    expect(tenantArgument("src/pages/register.astro")).toBe(
+      "tenantId: singleTenant?.id ?? null"
+    );
+
+    const invitation = "src/pages/accept-invitation.astro";
+    expect(tenantArgument(invitation)).toStartWith(
+      "tenantId: tenantForResetLocale({ sealed, hasToken, openedTenantId }"
+    );
+    // Assigned once empty and once in the sealed branch, nowhere else.
+    const source = read(invitation);
+    expect(source.match(/\bopenedTenantId = /g)?.length).toBe(2);
+    expect(source).toMatch(
+      /if \(sealed\) \{[^}]*openedTenantId = tenantId;\s*\} else/
+    );
+  });
+
   test("a client script reads nothing from a response body but `success`, and names no error text from it", () => {
     for (const path of Object.values(PAGES)) {
       const source = read(path);
@@ -285,6 +313,8 @@ describe("the auth pages stay out of every shared cache", () => {
       "/login",
       "/forgot-password",
       "/reset-password",
+      "/register",
+      "/accept-invitation",
       "/id/login",
       "/en/login"
     ]) {
@@ -297,6 +327,8 @@ describe("the auth pages stay out of every shared cache", () => {
       "/login",
       "/forgot-password",
       "/reset-password",
+      "/register",
+      "/accept-invitation",
       "/id/login",
       "/en/reset-password"
     ]) {

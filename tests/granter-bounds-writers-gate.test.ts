@@ -102,7 +102,9 @@ describe("access:granter-bounds:check", () => {
         const source = `export const q = (tx) => tx\`${verb} ${table} (a) VALUES (1)\`;`;
 
         expect(
-          findGrantWriterProblems(new Map([["src/a.ts", source]]), {})
+          findGrantWriterProblems(new Map([["src/a.ts", source]]), {}).filter(
+            (problem) => problem.message.includes("causes a grant")
+          )
         ).toHaveLength(1);
       }
     }
@@ -178,14 +180,34 @@ describe("access:granter-bounds:check", () => {
     }
   });
 
-  test("business-scope assignment is a named, visible follow-up (ADR-0191 Q5)", () => {
-    const entry =
+  test("business-scope assignment is bounded, not excepted (ADR-0191 amendment 4)", () => {
+    const file =
+      "src/modules/identity-access/application/business-scope-assignment-service.ts";
+
+    expect(WRITER_CLASSIFICATION[file]).toBeUndefined();
+
+    // The real source without its call is a finding.
+    const source = loadSources().get(file)!;
+    const unbounded = source.replaceAll(
+      "assertRolesWithinGranterBounds(",
+      "skipped("
+    );
+
+    expect(unbounded).not.toBe(source);
+    expect(
+      findGrantWriterProblems(new Map([[file, unbounded]]), {})
+    ).toHaveLength(1);
+  });
+
+  test("the expiry job stays excepted because it has no acting administrator", () => {
+    const { reason } =
       WRITER_CLASSIFICATION[
-        "src/modules/identity-access/application/business-scope-assignment-service.ts"
+        "src/modules/identity-access/application/business-scope-expiry-job.ts"
       ]!;
 
-    expect(entry.reason).toContain("Q5");
-    expect(entry.reason).toContain("not yet bounded");
+    expect(reason).toContain("no acting administrator");
+    expect(reason).toContain("separate owner decision");
+    expect(reason).not.toContain("not yet bounded");
   });
 
   test("a named exception passes, and a stale one fails", () => {
@@ -233,6 +255,44 @@ describe("access:granter-bounds:check", () => {
         classification
       )
     ).toEqual([]);
+  });
+
+  test("a file that writes a scope assignment must also call the scope rule", () => {
+    const writer = (calls: string) => `
+      export async function g(tx) {
+        ${calls}
+        await tx\`INSERT INTO awcms_business_scope_assignments (a) VALUES (1)\`;
+      }
+    `;
+    const problems = (calls: string) =>
+      findGrantWriterProblems(new Map([["src/a.ts", writer(calls)]]), {});
+
+    expect(
+      problems("await assertRolesWithinGranterBounds(tx, {});")[0]?.message
+    ).toContain("assertScopeWithinGranterBounds");
+    expect(
+      problems(
+        "await assertRolesWithinGranterBounds(tx, {}); // assertScopeWithinGranterBounds(tx)"
+      )
+    ).toHaveLength(1);
+    expect(
+      problems(
+        "await assertRolesWithinGranterBounds(tx, {}); await assertScopeWithinGranterBounds(tx, {});"
+      )
+    ).toEqual([]);
+  });
+
+  test("the gate fails when createBusinessScopeAssignment loses the scope rule", () => {
+    const file =
+      "src/modules/identity-access/application/business-scope-assignment-service.ts";
+    const sources = loadSources();
+    const source = sources.get(file)!;
+    const call =
+      "await assertScopeWithinGranterBounds(tx, { ...bounded, now });";
+
+    expect(source).toContain(call);
+    sources.set(file, source.replace(call, ""));
+    expect(findGrantWriterProblems(sources).map((p) => p.file)).toEqual([file]);
   });
 
   test("every recorded exception carries a reason", () => {
@@ -307,6 +367,11 @@ describe("each bounded function calls the helper by name", () => {
       "export async function restoreRole("
     ],
     [
+      "createBusinessScopeAssignment",
+      "src/modules/identity-access/application/business-scope-assignment-service.ts",
+      "export async function createBusinessScopeAssignment("
+    ],
+    [
       "delegated-grants POST",
       "src/pages/api/v1/access/delegated-grants/index.ts",
       "export const POST"
@@ -320,6 +385,15 @@ describe("each bounded function calls the helper by name", () => {
       );
     });
   }
+
+  test("createBusinessScopeAssignment also calls the scope rule", () => {
+    expect(
+      bodyOf(
+        "src/modules/identity-access/application/business-scope-assignment-service.ts",
+        "export async function createBusinessScopeAssignment("
+      )
+    ).toContain("assertScopeWithinGranterBounds(");
+  });
 
   test("the pin helper fails on a function that lacks the call", () => {
     // Negative case: `removeUserGroupMember` is in a wired file and does not

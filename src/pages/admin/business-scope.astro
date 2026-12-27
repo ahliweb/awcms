@@ -335,7 +335,7 @@ function day(value: Date): string {
 }
 
 function scopeLabel(scopeType: string | null, scopeId: string | null): string {
-  if (!scopeType) return "tenant-wide";
+  if (!scopeType) return t("tenant-wide");
   return scopeId ? `${scopeType} · ${scopeId}` : scopeType;
 }
 
@@ -512,7 +512,7 @@ const decidedColumns = canRevokeException ? 7 : 6;
                 class="quick-link"
                 href={linkWith({ status: option, conflictCursor: null })}
               >
-                {option}
+                {option === "all" ? t("All") : assignmentStatusLabel(option)}
               </a>
             ))}
           </div>
@@ -612,7 +612,17 @@ const decidedColumns = canRevokeException ? 7 : 6;
           {canCreateAssignment && (
             <>
               <h3>{t("Assign a scope")}</h3>
-              <form method="post" id="assign-scope-form" class="admin-form">
+              <form
+                method="post"
+                id="assign-scope-form"
+                class="admin-form"
+                data-msg-role-not-within-holdings={t(
+                  "That role gives more access than you hold. Choose a narrower role, or ask someone who holds more."
+                )}
+                data-msg-scope-not-within-holdings={t(
+                  "You can only assign a scope you hold yourself, or one under it. Ask someone who holds that scope."
+                )}
+              >
                 <p class="admin-card-hint">
                   {t(
                     "Ids, not pickers: a selectable list of every tenant user is a directory this module gates separately, and"
@@ -1016,6 +1026,7 @@ const decidedColumns = canRevokeException ? 7 : 6;
     reasonLabel={t("Reason")}
     reasonHint={t("Recorded in the audit trail.")}
     defaultSubmitLabel={t("Confirm")}
+    defaultBusyLabel={t("Please wait…")}
     defaultFailureMessage={t(
       "Could not complete this action. Please try again."
     )}
@@ -1083,6 +1094,10 @@ const decidedColumns = canRevokeException ? 7 : 6;
   ruleSelect?.addEventListener("change", syncExceptionCeiling);
   syncExceptionCeiling();
 
+  // ADR-0191 amendment 4: translated on the server, because a client script
+  // cannot translate.
+  const assignForm = document.getElementById("assign-scope-form");
+
   onSubmit("assign-scope-form", async ({ data, submit }) => {
     await mutateAndReload(
       submit,
@@ -1108,7 +1123,11 @@ const decidedColumns = canRevokeException ? 7 : 6;
             ? "No installed module can resolve that scope type, so the assignment would not restrict anything."
             : errorCode === "SELF_GRANT_DENIED"
               ? "You cannot assign a scope to yourself."
-              : "Could not create the assignment. Check the ids and try again.",
+              : errorCode === "ROLE_NOT_WITHIN_HOLDINGS"
+                ? (assignForm?.dataset.msgRoleNotWithinHoldings ?? "")
+                : errorCode === "SCOPE_NOT_WITHIN_HOLDINGS"
+                  ? (assignForm?.dataset.msgScopeNotWithinHoldings ?? "")
+                  : "Could not create the assignment. Check the ids and try again.",
       "Assigning…"
     );
   });

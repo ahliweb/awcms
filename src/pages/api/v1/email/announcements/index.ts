@@ -17,6 +17,7 @@ import {
   userIdempotencyActor
 } from "../../../../../modules/_shared/idempotency";
 import { enqueueAnnouncement } from "../../../../../modules/email/application/announcement-directory";
+import { fetchTenantMailLocale } from "../../../../../modules/email/application/tenant-mail-locale";
 import { isEmailRecipientRingAvailable } from "../../../../../modules/email/domain/email-recipient-hash";
 import {
   logEmailSenderRefusal,
@@ -295,7 +296,9 @@ export const POST = defineTenantRoute<AnnouncementPrepared>({
       input.variables,
       input.target,
       correlationId,
-      input.locale,
+      // Always explicit here, so the row keeps its language when the tenant
+      // changes its default before the mail is sent (Issue #2315).
+      input.locale ?? (await fetchTenantMailLocale(tx, tenantId)),
       senderDecision.snapshot
     );
 

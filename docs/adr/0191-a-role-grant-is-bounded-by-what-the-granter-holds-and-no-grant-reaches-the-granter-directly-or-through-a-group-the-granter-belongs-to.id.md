@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0191-a-role-grant-is-bounded-by-what-the-granter-holds-and-no-grant-reaches-the-granter-directly-or-through-a-group-the-granter-belongs-to.md)
 
-<!-- i18n-source-hash: sha256:83a5c7dad2f2019f8497436f0796f99f4924b8e2e67366a8418777aca1085dcb -->
+<!-- i18n-source-hash: sha256:29c0c19e351c8b7e3fec23b5205f7cef66a4af5e16fa967e52386875a166c67e -->
 
 # ADR-0191 — Pemberian peran dibatasi oleh apa yang dipegang pemberinya, dan tidak ada pemberian yang sampai ke pemberinya sendiri, langsung maupun lewat grup yang ia ikuti
 
@@ -129,7 +129,7 @@ Diputuskan pemilik pada 2026-12-17 lewat dialog pilihan baku, saat tinjauan inde
 
 - **(A) `restoreRole` dibatasi.** Memulihkan peran yang dihapus lunak menghidupkan kembali izinnya bagi setiap pemegang saat ini, termasuk anggota grup yang ditambahkan ketika peran itu terhapus. Maka pemulih harus memegang setiap izin peran yang dipulihkan: helper yang sama, saklar yang sama (`off` / `report` / `enforce`), aksi audit yang sama (`grant_bound_would_refuse` / `grant_bound_refused`, path `restore_role`), `409 ROLE_NOT_WITHIN_HOLDINGS` pada `POST /api/v1/roles/{id}/restore`, dan pengecualian `owner` yang sama. Bagian 1 mendapat jalur (h): memulihkan peran. Hanya peran yang benar-benar terhapus lunak yang diperiksa; percobaan ulang pada peran yang hidup atau tidak ada tetap 404 biasa.
 - **(B) Artefak yang tertunda tidak diperiksa ulang saat ditebus.** Undangan atau pemberian terdelegasi yang dibuat sebelum `enforce` diterapkan sebagaimana dipilih saat diterima atau ditebus (saat itu tidak ada administrator yang bertindak; bagian 4). Sebagai gantinya, laporan dampak langkah 4 WAJIB mendaftar undangan yang masih tertunda dan pemberian terdelegasi yang belum ditebus yang perannya melebihi pegangan pembuatnya, dan runbook enforce meminta mencabut serta menerbitkan ulang sebelum beralih ke `enforce`. Tidak ada perubahan runtime.
-- **Belum dibatasi:** assignment business scope (Pertanyaan 5, tindak lanjut). Gerbang statis mendaftarkannya sebagai pengecualian bernama agar tetap terlihat.
+- **Belum dibatasi:** assignment business scope (Pertanyaan 5, tindak lanjut). Gerbang statis mendaftarkannya sebagai pengecualian bernama agar tetap terlihat. (Dibatasi sejak Amandemen 4.)
 
 ## Amandemen 2 (2026-12-17): kirim ulang undangan adalah jalur pemberian, dan undangan tertunda yang kedaluwarsa didaftar
 
@@ -146,10 +146,25 @@ Diputuskan pemilik pada 2026-12-17 lewat dialog pilihan baku, saat tinjauan PR #
 - Flag `assignable` bersifat penasihat dan dihitung di setiap mode saklar. Pada `report` dan `off` server masih menerima pemberian yang ditandai false, sehingga pemilih mempertahankan peran itu TETAP AKTIF dan menampilkan catatan peringatan yang terlihat ("memberi akses lebih banyak daripada yang Anda pegang; akan ditolak setelah penegakan aktif", dan "tidak diberlakukan" untuk `off`). Hanya pada `enforce` peran itu dinonaktifkan (`aria-disabled` ditambah alasan yang terlihat). Penjaga tombol Assign di `/admin/users` dan keadaan kosong `/admin/partners` mengikuti aturan yang sama.
 - Peran sistem tidak ditawarkan di pemilih mana pun.
 
-## Tindak lanjut yang masih terbuka (2026-12-17)
+## Amandemen 4 (2026-12-27): penetapan business scope dibatasi, begitu juga cakupannya
+
+Diputuskan pemilik pada 2026-12-27 lewat dialog pilihan baku (issue #2176): cakupannya ikut dibatasi, di bawah saklar yang sama, dimulai pada `report`. Ini menutup Pertanyaan 5. Bagian 1 mendapat jalur (j): membuat penetapan business scope (`POST /api/v1/identity/business-scope/assignments`, path audit `assign_business_scope`). Pencabutan dan kedaluwarsa penetapan berada di luar batas ini. Keduanya tidak hanya mempersempit akses: saat sebuah pembatasan berakhir, seseorang dapat menjangkau lebih banyak daripada sebelumnya. Aturan untuk keduanya adalah keputusan pemilik yang terpisah.
+
+**Apa yang diberikan sebuah penetapan, apa adanya.** Perannya hari ini tidak memberi kunci permission apa pun: penetapan scope menyatakan DI MANA seseorang boleh bertindak, bukan APA yang boleh ia lakukan ([ADR-0080](0080-a-scoped-grant-covers-only-what-its-role-confers.id.md)). Perannya hanya dibaca sebagai fakta pemisahan tugas. Jadi aturan kunci di bawah melindungi maksud yang tercatat dan pembaca peran itu di kemudian hari; ia tidak menghapus akses yang ada sekarang. Yang benar-benar diperluas oleh penetapan hari ini adalah cakupannya, dan itulah yang dibatasi aturan cakupan.
+
+- **(A) Aturan kunci.** Kunci peran yang ditetapkan harus berada dalam kunci tenant-wide pemberi, digabung dengan kunci dari grant bercakupan milik pemberi ([ADR-0078](0078-a-grant-carries-its-own-scope.id.md)) pada scope yang ditetapkan atau leluhurnya. Grant bercakupan pada turunan atau saudaranya tidak dihitung, begitu juga peran pada penetapan scope milik pemberi sendiri. Helper yang sama, pengecualian `owner` yang sama, aturan lingkup platform yang sama, `409 ROLE_NOT_WITHIN_HOLDINGS`. Belum ada yang menulis grant bercakupan, jadi hari ini hasilnya sama dengan batas tenant-wide. Penetapan tanpa peran tidak menyebut kunci, jadi hanya aturan cakupan yang berlaku baginya.
+- **(B) Aturan cakupan.** Pemberi yang dibatasi pada beberapa scope hanya boleh memberikan scope yang ia pegang, atau yang berada di bawah scope yang ia pegang; bila tidak, `409 SCOPE_NOT_WITHIN_HOLDINGS`. Pemberi yang tidak dibatasi dan `owner` tenant-wide bebas. Arti dibatasi sama dengan yang sudah dipakai modul-modul pembatas baris: pemberi tidak dibatasi hanya bila ia tidak punya penetapan scope sendiri yang belum berakhir, dan memegang permission tindakan ini (`identity_access.business_scope_assignments.create`) lewat grant tenant-wide. Pembatasan yang belum mulai tetap membatasi dan tidak memegang apa pun. Hanya penetapan scope yang dihitung sebagai pegangan. Grant peran bercakupan tidak, karena ia hanya mencakup tindakan perannya, sedangkan penetapan mencakup setiap tindakan di scope-nya.
+- **Letak.** Kedua aturan berjalan setelah scope ter-resolve, sehingga scope yang tidak ter-resolve tetap `SCOPE_UNRESOLVED` dan hanya daftar leluhur yang ter-resolve yang dapat memperluas batas, dan sebelum evaluasi pemisahan tugas, yang menulis baris. Penolakan hanya meninggalkan baris auditnya; tidak ada catatan idempotensi yang disimpan.
+- **Saklar dan audit.** `off` tidak memeriksa apa pun, `report` mencatat dan tidak menolak siapa pun, `enforce` menolak. Aksi auditnya adalah dua yang sudah ada. Baris aturan cakupan memuat `rule: scope_not_within_holdings` dan tipe scope, tidak pernah id scope. Permintaan yang melanggar kedua aturan menulis dua baris pada `report`.
+- **Laporan dampak.** Percobaan pada jalur ini dihitung bersama yang lain dan memengaruhi verdict; yang dari aturan cakupan dicetak sebagai `assign_business_scope(scope)`. Bagian informasi yang baru mendaftar penetapan aktif yang perannya melebihi pegangan pemberinya saat ini. Bagian itu tidak memengaruhi verdict, karena `enforce` tidak mencabut apa pun.
+- **Id** dibandingkan dalam bentuk ternormalisasi.
+- **Meng-upgrade deployment yang sudah memakai `enforce`.** Aturan baru menolak sejak versi baru pertama kali berjalan. Untuk melihat dampaknya lebih dulu, setel `report` selama upgrade, baca laporan dampak setelah satu masa pemakaian normal, lalu kembali ke `enforce`. Ada biayanya: saklarnya satu untuk semua jalur, jadi selama `report` batas ini juga tidak menolak apa pun di sembilan jalur lain, (a) sampai (i). Operator yang tidak menerima itu tetap memakai `enforce` dan menangani penolakan saat muncul.
+- **Yang tidak dihentikannya.** Dua orang yang masing-masing memegang scope berbeda masih dapat saling menetapkan scope miliknya; kedua barisnya ada di jejak audit. Pemeriksaannya sesaat, seperti bagian lain ADR ini: ia tidak mengikuti perubahan scope pemberi sesudahnya, dan tidak membandingkan tanggal akhir penetapan dengan milik pemberi sendiri.
+
+## Tindak lanjut yang masih terbuka (2026-12-17, diperbarui 2026-12-27)
 
 Rencana bagian 5 sudah lengkap; yang tersisa berikut, tidak ada yang memblokir ADR ini:
 
 - **Menaikkan batas dari `report` ke `enforce`.** Keputusan pemilik. Baca dulu laporan dampak tiap tenant, selesaikan yang terdaftar, baru beralih; pertahankan `IDENTITY_ACCESS_GRANTER_BOUND_MODE` satu rilis lagi sebagai rollback.
-- **Penetapan business scope belum dibatasi** (Pertanyaan 5, issue #2176). Ia tetap menjadi pengecualian bernama di gerbang statis.
+- Ditutup 2026-12-27: penetapan business scope sudah dibatasi (Pertanyaan 5, issue #2176, Amandemen 4). Jalankan lagi laporan dampak sebelum `enforce`, karena kini ia mencakup jalur ini.
 - **Risiko sisa yang dicatat** (threat model, `docs/awcms/20_threat_model_security_architecture.md`): pemeriksaan bersifat sesaat, kondisi ABAC tidak dibandingkan, flag `assignable` tidak mencerminkan `SELF_ASSIGN_DENIED`. Setiap penolakan pemberian ke diri sendiri menulis event audit `grant_self_assign_refused` sejak PR #2178.
