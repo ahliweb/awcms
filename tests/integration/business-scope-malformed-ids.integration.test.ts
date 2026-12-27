@@ -159,6 +159,42 @@ suite("business-scope routes and an id that is not a UUID", () => {
     }
   );
 
+  test.each(["roleId", "scopeId"])(
+    "a new assignment: an empty %s",
+    async (field) => {
+      if (!ready) return;
+
+      expectRefused(
+        await call(createAssignment, `${BASE}/assignments`, {
+          body: {
+            tenantUserId: SOME_ID,
+            scopeType: "office",
+            scopeId: SOME_ID,
+            reason: "r",
+            [field]: ""
+          }
+        })
+      );
+    }
+  );
+
+  test("a new exception: an empty scopeId", async () => {
+    if (!ready) return;
+
+    expectRefused(
+      await call(createException, `${BASE}/exceptions`, {
+        body: {
+          ruleKey: "identity_access.scope_grant_vs_revoke",
+          subjectTenantUserId: SOME_ID,
+          scopeType: "office",
+          scopeId: "",
+          justification: "r",
+          effectiveTo: new Date(Date.now() + 86_400_000).toISOString()
+        }
+      })
+    );
+  });
+
   test.each(["subjectTenantUserId", "scopeId"])(
     "a new exception: %s",
     async (field) => {

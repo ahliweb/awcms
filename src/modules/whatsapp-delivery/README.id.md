@@ -132,13 +132,13 @@ Satu PDF (maksimal 16 MB), JPEG, atau PNG (maksimal 5 MB) dengan teks opsional m
 
 **Yang dikerjakan dispatcher**, sesudah teks semua tenant, satu berkas setiap kali (tidak ada yang baru dimulai sesudah 30 detik dari satu run): memeriksa pengirim, persetujuan, dan jendela; meminta berkas ke sumber (20 detik); membandingkan ukuran, jenis menurut isi, dan SHA-256; mengunggah ke Meta (60 detik); memeriksa pengirim, persetujuan, dan jendela **sekali lagi**; mengirim satu pesan. Pembacaan dan pengunggahan diulang setelah gagal, karena keduanya bukan pesan. Pesannya sendiri tidak pernah dikirim dua kali.
 
-| Kode kegagalan            | Artinya                                                                                                 |
-| ------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `attachment_unavailable`  | sumber menjawab `null`, tidak lagi dideklarasikan, atau modulnya dimatikan                              |
-| `attachment_mismatch`     | berkas bukan yang diantrekan                                                                            |
-| `attachment_rejected`     | Meta menolak berkas                                                                                     |
-| `attachment_unsupported`  | penyedia pengirim ini, atau kini templatenya, tidak menerima berkas                                     |
-| `attachment_source_error` | sumber melempar galat atau terlalu lama; dicoba lagi, tetapi tidak untuk tenant itu dalam run yang sama |
+| Kode kegagalan            | Artinya                                                                                                                                                                           |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `attachment_unavailable`  | sumber menjawab `null`, tidak lagi dideklarasikan, atau modulnya dimatikan                                                                                                        |
+| `attachment_mismatch`     | berkas bukan yang diantrekan                                                                                                                                                      |
+| `attachment_rejected`     | Meta menolak berkas                                                                                                                                                               |
+| `attachment_unsupported`  | penyedia pengirim ini, atau kini templatenya, tidak menerima berkas                                                                                                               |
+| `attachment_source_error` | sumber melempar galat atau terlalu lama; dicoba lagi. Dalam run yang sama, yang melempar galat tidak ditanya lagi untuk tenant itu, yang terlalu lama tidak untuk tenant mana pun |
 
 - **Yang disimpan:** referensi, hash, dan nama berkas hilang pada setiap akhir pesan, untuk setiap role (trigger, `sql/1004`). Sumber, jenis, dan ukuran tetap ada. Meta menerima nama berkas hanya bersama pesan, tidak saat unggahan.
 - **Di Meta:** berkas yang pesannya tidak jadi dikirim dihapus di sana, sejauh Meta menjawab. Selain itu Meta menghapusnya setelah 30 hari.

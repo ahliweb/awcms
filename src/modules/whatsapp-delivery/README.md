@@ -130,13 +130,13 @@ One PDF (up to 16 MB), JPEG or PNG (up to 5 MB) with an optional text of up to 1
 
 **What the dispatcher does**, after the texts of all tenants, one file at a time (no new one is started after 30 seconds of a run): check sender, consent and window; ask the source (20 seconds); compare size, type by content and SHA-256; upload to Meta (60 seconds); check sender, consent and window **again**; send one message. Reading and uploading are repeated after a failure, because neither is a message. The message itself is never sent twice.
 
-| Failure code              | Meaning                                                                                             |
-| ------------------------- | --------------------------------------------------------------------------------------------------- |
-| `attachment_unavailable`  | the source answered `null`, is not declared any more, or its module is switched off                 |
-| `attachment_mismatch`     | the file is not the one that was queued                                                             |
-| `attachment_rejected`     | Meta refused the file                                                                               |
-| `attachment_unsupported`  | the sender's provider, or by now the template, takes no files                                       |
-| `attachment_source_error` | the source threw or took too long; tried again, and not asked again for that tenant in the same run |
+| Failure code              | Meaning                                                                                                                                                  |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `attachment_unavailable`  | the source answered `null`, is not declared any more, or its module is switched off                                                                      |
+| `attachment_mismatch`     | the file is not the one that was queued                                                                                                                  |
+| `attachment_rejected`     | Meta refused the file                                                                                                                                    |
+| `attachment_unsupported`  | the sender's provider, or by now the template, takes no files                                                                                            |
+| `attachment_source_error` | the source threw or took too long; tried again. In the same run, one that threw is not asked again for that tenant, one that took too long for no tenant |
 
 - **What is kept:** reference, hash and file name go in every end of a message, for every role (a trigger, `sql/1004`). Source, type and size stay. Meta gets the name with the message only, not with the upload.
 - **At Meta:** a file whose message was not sent is deleted there, as far as Meta answers. Otherwise Meta deletes it after 30 days.

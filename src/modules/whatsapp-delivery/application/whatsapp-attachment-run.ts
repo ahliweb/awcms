@@ -53,11 +53,13 @@ export async function dispatchWhatsappAttachments(
   const attachments: Omit<WhatsappAttachmentPhase, "failedSources"> = {
     sources: attachmentSources ?? declaredWhatsappAttachmentSources(),
     fetchTimeoutMs,
+    hungSources: new Set(),
     pausedSenders: new Set(),
     isOver: () => performance.now() - began >= runBudgetMs
   };
-  // A source that failed is left alone for that tenant only: what one tenant's
-  // files do to it says nothing about another's (Issue #2395).
+  // A source that threw is left alone for that tenant only: what one tenant's
+  // files do to it says nothing about another's (Issue #2395). One that hangs is
+  // left alone by the whole run (`hungSources`), or two waits would use it up.
   const failedSources = new Map(
     tenantIds.map((tenantId) => [tenantId, new Set<string>()])
   );

@@ -233,6 +233,8 @@ export type WhatsappAttachmentPhase = {
   fetchTimeoutMs: number;
   /** Sources that threw or took too long for this tenant: not asked again in this run, their messages wait. */
   failedSources: Set<string>;
+  /** Sources that took too long for any tenant: not asked again in this run, since each more wait eats the time of the others. */
+  hungSources: Set<string>;
   /** Senders Meta answered with a rate limit or a refused credential: they wait for the next run. */
   pausedSenders: Set<string>;
   isOver: () => boolean;
@@ -308,7 +310,10 @@ function phaseFilter(
 
   // Neither value can hold a comma: a source key is checked at enqueue and by
   // the table, a sender id is a uuid.
-  const sources = [...attachments.failedSources].join(",");
+  const sources = [
+    ...attachments.failedSources,
+    ...attachments.hungSources
+  ].join(",");
   const paused = [...attachments.pausedSenders].join(",");
 
   return tx`(attachment_source IS NOT NULL
@@ -2221,7 +2226,10 @@ export async function dispatchWhatsappQueue(
       }
 
       if (fetched.kind === "error") {
-        phase.failedSources.add(sourceKey);
+        (fetched.errorName === "TimeoutError"
+          ? phase.hungSources
+          : phase.failedSources
+        ).add(sourceKey);
         log("warning", "whatsapp.dispatch.attachment_source_error", {
           correlationId: messageCorrelationId,
           tenantId,

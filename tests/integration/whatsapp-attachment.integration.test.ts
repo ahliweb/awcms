@@ -1007,6 +1007,66 @@ suite("whatsapp_delivery: a reply with one file (#2342)", () => {
       }
     );
 
+    workerTest(
+      "a source that hangs is asked once in the whole run, and a healthy one still serves (#2395)",
+      async () => {
+        const tenantB = "b2395000-0000-4000-8000-00000000000b";
+
+        await getAdminSql()`
+          INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
+          VALUES (${tenantB}, 'wa2395-b', 'wa2395-b')
+        `;
+        const b1 = await seedNumber(tenantB, "1110000000002", "2220000000002");
+        await openWindow(b1, 1, tenantB);
+        const forA = await queueOne();
+        const ofB = async () =>
+          messageId(
+            await enqueue({ tenantId: tenantB, senderAccountId: b1.id })
+          );
+        const hungForB = await ofB();
+        const healthyForB = await ofB();
+
+        await getAdminSql()`
+          UPDATE awcms_whatsapp_messages
+          SET attachment_source = 'it_file.other'
+          WHERE id = ${healthyForB}
+        `;
+
+        const hung = fakeSource(() => new Promise<null>(() => {}));
+        const healthy = fakeSource();
+        const random = spyOn(Math, "random").mockReturnValue(0);
+
+        try {
+          await dispatchWhatsappAttachments(
+            getWorkerRoleSql(),
+            [TENANT_A, tenantB],
+            {
+              ...dispatchOptions(fakeMeta()),
+              fetchTimeoutMs: 50,
+              attachmentSources: [
+                ...hung.declared,
+                {
+                  moduleKey: "it_file",
+                  source: {
+                    ...healthy.declared[0]!.source,
+                    key: "it_file.other"
+                  }
+                }
+              ]
+            }
+          );
+        } finally {
+          random.mockRestore();
+        }
+
+        expect(hung.asked.map((call) => call.tenantId)).toEqual([TENANT_A]);
+        expect(healthy.asked.map((call) => call.tenantId)).toEqual([tenantB]);
+        expect((await row(healthyForB)).status).toBe("sent");
+        expect((await row(hungForB)).status).toBe("queued");
+        expect((await row(forA)).status).toBe("retry_wait");
+      }
+    );
+
     workerTest("an upload that keeps failing ends the message", async () => {
       const id = await queueOne();
       const meta = fakeMeta({ upload: () => json(503, {}) });
