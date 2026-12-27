@@ -8,6 +8,7 @@ import {
   resolveLoginPolicyConfig,
   verifyPasswordOrDummy
 } from "../../../../modules/identity-access/application/login-policy";
+import { recordPublicAuthAuditEvent } from "../../../../modules/identity-access/application/public-auth-audit";
 import { recordAuditEvent } from "../../../../modules/logging/application/audit-log";
 import { getDatabaseClient } from "../../../../lib/database/client";
 import {
@@ -165,41 +166,25 @@ async function recordLoginFailure(
     correlationId?: string;
   }
 ): Promise<void> {
-  // `awcms_audit_events.tenant_id` is `NOT NULL REFERENCES awcms_tenants (id)`,
-  // so there is no tenant-scoped audit row to write for a tenant that does not
-  // exist — attempting it violates the FK, aborts the transaction, and turns
-  // this endpoint's intended 403 into a 500. A well-formed but unknown tenant
-  // header is reachable by any unauthenticated caller, so that would be a
-  // trivial way to force 500s.
-  //
-  // The attempt is not lost: it goes to the structured log instead, which is
-  // not tenant-scoped. Nothing tenant-scoped can be recorded here by
-  // definition — there is no tenant.
-  if (!input.tenantExists) {
-    log("warning", "identity_access.login_failed.unknown_tenant", {
+  await recordPublicAuthAuditEvent(
+    tx,
+    {
+      tenantId: input.tenantId,
       moduleKey: "identity_access",
-      reason: input.reason,
-      correlationId: input.correlationId,
-      ...input.audit
-    });
-    return;
-  }
-
-  await recordAuditEvent(tx, {
-    tenantId: input.tenantId,
-    moduleKey: "identity_access",
-    action: "login_failed",
-    resourceType: "identity",
-    resourceId: input.identityId,
-    severity: "warning",
-    message: `Password sign-in failed: ${input.reason}.`,
-    attributes: {
-      method: "password",
-      reason: input.reason,
-      ...input.audit
+      action: "login_failed",
+      resourceType: "identity",
+      resourceId: input.identityId,
+      severity: "warning",
+      message: `Password sign-in failed: ${input.reason}.`,
+      attributes: {
+        method: "password",
+        reason: input.reason,
+        ...input.audit
+      },
+      correlationId: input.correlationId
     },
-    correlationId: input.correlationId
-  });
+    input.tenantExists
+  );
 }
 
 /**

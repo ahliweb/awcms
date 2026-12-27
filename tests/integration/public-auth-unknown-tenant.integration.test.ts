@@ -143,7 +143,7 @@ suite("public auth routes with an unknown tenant", () => {
   for (const item of CASES) {
     test(`${item.name}: the answer is the same as for a known tenant`, async () => {
       const known = await answer(item, KNOWN_TENANT);
-      const warnings = spyOn(console, "warn");
+      const warnings = spyOn(console, "log");
       let logged: string;
       let unknown: Awaited<ReturnType<typeof answer>>;
 
