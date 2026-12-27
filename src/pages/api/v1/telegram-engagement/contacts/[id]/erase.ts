@@ -1,3 +1,8 @@
+import {
+  LEGAL_HOLD_ACTIVE_CODE,
+  legalHoldGuardPortAdapter
+} from "../../../../../../lib/retention/manual-erasure-legal-hold";
+import { fail } from "../../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import {
   endContact,
@@ -28,6 +33,11 @@ import { canUseBotAccount } from "../../../../../../modules/telegram-engagement/
  * Telegram id and a returning person starts an unrelated contact. Consent
  * evidence is kept for its proof window (ADR-0152 section 6.4). Terminal.
  * High-risk: `Idempotency-Key`, step-up, audited at warning.
+ *
+ * A legal hold wins over the erasure only: `409 LEGAL_HOLD_ACTIVE`, the chat
+ * id, label and key stay and the refusal is audited, while every purpose is
+ * still withdrawn and queued messages are cancelled. The refusal is not stored
+ * under the key, so the same request works after the release.
  */
 export const POST = defineTenantRoute<string>({
   workClass: "interactive",
@@ -86,7 +96,8 @@ export const POST = defineTenantRoute<string>({
           tenantId,
           id,
           actor,
-          context.locals.correlationId ?? null
+          context.locals.correlationId ?? null,
+          legalHoldGuardPortAdapter
         );
 
         if (result.outcome === "not_found") return notFound("Contact");
@@ -96,6 +107,27 @@ export const POST = defineTenantRoute<string>({
             status: 200,
             body: { id, state: "ended", alreadyEnded: true }
           };
+        }
+
+        if (result.outcome === "held") {
+          await auditTelegramEngagement(context, {
+            action: "telegram_engagement.contact.erase_refused_legal_hold",
+            resourceType: "telegram_engagement_contact",
+            resourceId: id,
+            severity: "warning",
+            message:
+              "Customer Telegram contact erasure refused: an active legal hold applies. Every purpose withdrawn.",
+            attributes: {
+              withdrawnPurposes: result.withdrawn,
+              cancelledMessages: result.cancelled
+            }
+          });
+
+          return fail(
+            409,
+            LEGAL_HOLD_ACTIVE_CODE,
+            "An active legal hold applies to this data, so it cannot be erased. Every purpose was withdrawn and queued messages were cancelled. Release the hold, then erase again."
+          );
         }
 
         await auditTelegramEngagement(context, {
