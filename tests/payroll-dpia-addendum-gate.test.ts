@@ -15,8 +15,11 @@ import {
   PAYROLL_ADDENDUM_DIRECTORY,
   PAYROLL_ADDENDUM_GATED_MODULE_KEYS,
   PAYROLL_ADDENDUM_REQUIRED_SECTIONS,
+  PAYROLL_DPIA_DOCUMENT,
+  PAYROLL_DPIA_VERSION,
   evaluatePayrollAddendumRequirement,
   parsePayrollAddendumGateRecord,
+  parsePayrollDpiaVersion,
   payrollAddendumArtifactProblems,
   readPayrollAddendumFromEnv
 } from "../src/modules/_shared/payroll-dpia-addendum-gate";
@@ -32,13 +35,20 @@ const SHA = "a".repeat(64);
 const goodEnv = {
   HR_PAYROLL_DPIA_ADDENDUM_REF: "acme-prod-2026",
   HR_PAYROLL_DPIA_ADDENDUM_APPROVED_ON: "2026-11-20",
-  HR_PAYROLL_DPIA_ADDENDUM_SHA256: SHA
+  HR_PAYROLL_DPIA_ADDENDUM_SHA256: SHA,
+  HR_PAYROLL_DPIA_ADOPTED_VERSION: PAYROLL_DPIA_VERSION
 };
 
 const TEMPLATE = readFileSync(
   "docs/awcms/dpia-addendum-hr-payroll-template.md",
   "utf8"
 );
+const DPIA = readFileSync(PAYROLL_DPIA_DOCUMENT, "utf8");
+const DPIA_ID = readFileSync(
+  PAYROLL_DPIA_DOCUMENT.replace(/\.md$/, ".id.md"),
+  "utf8"
+);
+
 const TEMPLATE_ID = readFileSync(
   "docs/awcms/dpia-addendum-hr-payroll-template.id.md",
   "utf8"
@@ -56,16 +66,37 @@ function completed(source: string, approvedOn = "2026-11-20"): string {
     )
     .replace(/- controller-signed-on: .*/, "- controller-signed-on: 2026-11-19")
     .replace(/- counsel-reviewed-on: .*/, "- counsel-reviewed-on: 2026-11-18")
+    .replace(/- dpia-version: .*/, `- dpia-version: ${PAYROLL_DPIA_VERSION}`)
+    .replace(/- dpia-adopted-on: .*/, "- dpia-adopted-on: 2026-11-17")
+    .replace(/- dpia-adopted-by-role: .*/, "- dpia-adopted-by-role: director")
     .replace(/\[\[[^\]]*\]\]/g, "filled");
 }
 
-function problemsFor(markdown: string, approvedOn = "2026-11-20"): string[] {
+const expected = {
+  ref: "acme-prod-2026",
+  approvedOn: "2026-11-20",
+  sha256: SHA,
+  dpiaVersion: PAYROLL_DPIA_VERSION
+};
+
+function problemsFor(
+  markdown: string,
+  dpiaMarkdown: string | null = DPIA
+): string[] {
   return payrollAddendumArtifactProblems({
     markdown,
     actualSha256: SHA,
-    expected: { ref: "acme-prod-2026", approvedOn, sha256: SHA }
+    expected,
+    dpiaMarkdown,
+    now: NOW
   });
 }
+
+const gateLine = (source: string, key: string, value: string | null) =>
+  source.replace(
+    new RegExp(`- ${key}: .*\n`),
+    value === null ? "" : `- ${key}: ${value}\n`
+  );
 
 describe("the gated module list", () => {
   test("hr_payroll is gated and an ordinary module is not", () => {
@@ -102,7 +133,7 @@ describe("env shape (runtime half)", () => {
     ).toBe("payroll_dpia_addendum_required");
   });
 
-  test("all three well formed: allowed", () => {
+  test("all four well formed: allowed", () => {
     expect(
       evaluatePayrollAddendumRequirement("hr_payroll", goodEnv, NOW)
     ).toBeNull();
@@ -118,7 +149,11 @@ describe("env shape (runtime half)", () => {
       { HR_PAYROLL_DPIA_ADDENDUM_APPROVED_ON: "2026-11-24" }
     ],
     ["digest too short", { HR_PAYROLL_DPIA_ADDENDUM_SHA256: "abc" }],
-    ["digest uppercase", { HR_PAYROLL_DPIA_ADDENDUM_SHA256: "A".repeat(64) }]
+    ["digest uppercase", { HR_PAYROLL_DPIA_ADDENDUM_SHA256: "A".repeat(64) }],
+    ["DPIA version missing", { HR_PAYROLL_DPIA_ADOPTED_VERSION: "" }],
+    ["DPIA version malformed", { HR_PAYROLL_DPIA_ADOPTED_VERSION: "v1" }],
+    ["DPIA version newer", { HR_PAYROLL_DPIA_ADOPTED_VERSION: "99.0" }],
+    ["DPIA version older", { HR_PAYROLL_DPIA_ADOPTED_VERSION: "0.9" }]
   ])("%s: refused", (_label, override) => {
     expect(
       evaluatePayrollAddendumRequirement(
@@ -127,6 +162,15 @@ describe("env shape (runtime half)", () => {
         NOW
       )
     ).not.toBeNull();
+  });
+
+  test("the adopted version alone counts as configured, not as off", () => {
+    const result = readPayrollAddendumFromEnv(
+      { HR_PAYROLL_DPIA_ADOPTED_VERSION: PAYROLL_DPIA_VERSION },
+      NOW
+    );
+
+    expect(result.ok === false && result.configured).toBe(true);
   });
 
   test("config:validate rejects a half-set group and accepts none or all", () => {
@@ -194,9 +238,16 @@ describe("artifact (deploy-time half)", () => {
         s.replace(/- controller-signed-by: .*/, "- controller-signed-by: TBD")
     ],
     [
-      "no counsel date",
-      (s: string) =>
-        s.replace(/- counsel-reviewed-on: .*/, "- counsel-reviewed-on: ")
+      "empty counsel date",
+      (s: string) => gateLine(s, "counsel-reviewed-on", "")
+    ],
+    [
+      "counsel date that is no date",
+      (s: string) => gateLine(s, "counsel-reviewed-on", "2026-13-40")
+    ],
+    [
+      "counsel date in the future",
+      (s: string) => gateLine(s, "counsel-reviewed-on", "2026-11-24")
     ],
     [
       "bad signed date",
@@ -220,11 +271,111 @@ describe("artifact (deploy-time half)", () => {
     expect(problemsFor(mutate(completed(TEMPLATE))).length).toBeGreaterThan(0);
   });
 
+  test.each([
+    ["absent", null],
+    ["none", "none"]
+  ])("counsel review %s: accepted", (_label, value) => {
+    expect(
+      problemsFor(gateLine(completed(TEMPLATE), "counsel-reviewed-on", value))
+    ).toEqual([]);
+  });
+
+  test.each([
+    ["dpia-version", null],
+    ["dpia-version", ""],
+    ["dpia-version", "two"],
+    ["dpia-version", "0.9"],
+    ["dpia-version", "99.0"],
+    ["dpia-adopted-on", null],
+    ["dpia-adopted-on", "yesterday"],
+    ["dpia-adopted-on", "2026-11-24"],
+    ["dpia-adopted-by-role", null],
+    ["dpia-adopted-by-role", ""],
+    ["dpia-adopted-by-role", "TBD"],
+    ["template-version", null],
+    ["template-version", "1"],
+    ["template-version", "3"]
+  ])("%s set to %p: refused, naming the key", (key, value) => {
+    const problems = problemsFor(gateLine(completed(TEMPLATE), key, value));
+
+    expect(problems.length).toBeGreaterThan(0);
+    expect(problems.join(" ")).toContain(`'${key}'`);
+  });
+
+  test("an addendum written for the old template says what to do", () => {
+    let old = gateLine(completed(TEMPLATE), "template-version", "1");
+
+    for (const key of [
+      "dpia-version",
+      "dpia-adopted-on",
+      "dpia-adopted-by-role"
+    ]) {
+      old = gateLine(old, key, null);
+    }
+
+    expect(problemsFor(old).join(" ")).toContain("current template");
+  });
+
+  test.each([
+    ["the DPIA document is missing", null],
+    ["the DPIA document states no version", "# DPIA\n"]
+  ])("%s: refused", (_label, dpiaMarkdown) => {
+    expect(problemsFor(completed(TEMPLATE), dpiaMarkdown).join(" ")).toContain(
+      "states no version"
+    );
+  });
+
+  test("a newer DPIA closes the gate for an earlier adoption", () => {
+    const newer = DPIA.replace(/\*\*\d+\.\d+\*\*/, "**99.0**");
+
+    expect(problemsFor(completed(TEMPLATE), newer).join(" ")).toContain(
+      "the controller must adopt that version"
+    );
+  });
+
+  test("the adopted version in the environment must be the record's", () => {
+    const problems = payrollAddendumArtifactProblems({
+      markdown: completed(TEMPLATE),
+      actualSha256: SHA,
+      expected: { ...expected, dpiaVersion: "99.0" },
+      dpiaMarkdown: DPIA,
+      now: NOW
+    });
+
+    expect(problems.join(" ")).toContain("HR_PAYROLL_DPIA_ADOPTED_VERSION");
+  });
+
+  test("the version the runtime accepts is the DPIA's own, in both languages", () => {
+    expect(parsePayrollDpiaVersion(DPIA)).toBe(PAYROLL_DPIA_VERSION);
+    expect(parsePayrollDpiaVersion(DPIA_ID)).toBe(PAYROLL_DPIA_VERSION);
+  });
+
+  test("no problem message repeats what a gate record value says", () => {
+    let markdown = completed(TEMPLATE);
+
+    for (const key of [
+      "status",
+      "controller-signed-by",
+      "dpia-adopted-by-role",
+      "dpia-version",
+      "dpia-adopted-on",
+      "counsel-reviewed-on"
+    ]) {
+      markdown = gateLine(markdown, key, "Zed Example");
+    }
+
+    markdown += "\nnote [[Zed Example]]\n";
+
+    expect(problemsFor(markdown).join(" ")).not.toContain("Zed Example");
+  });
+
   test("a changed file no longer matches the recorded digest", () => {
     const problems = payrollAddendumArtifactProblems({
       markdown: completed(TEMPLATE),
       actualSha256: "b".repeat(64),
-      expected: { ref: "acme-prod-2026", approvedOn: "2026-11-20", sha256: SHA }
+      expected,
+      dpiaMarkdown: DPIA,
+      now: NOW
     });
 
     expect(problems.some((p) => p.includes("changed after approval"))).toBe(
@@ -253,6 +404,7 @@ describe("artifact (deploy-time half)", () => {
       join(root, PAYROLL_ADDENDUM_DIRECTORY, "acme-prod-2026.md"),
       text
     );
+    writeFileSync(join(root, PAYROLL_DPIA_DOCUMENT), DPIA);
 
     const digest = sha256Hex(new TextEncoder().encode(text));
     const env = { ...goodEnv, HR_PAYROLL_DPIA_ADDENDUM_SHA256: digest };
