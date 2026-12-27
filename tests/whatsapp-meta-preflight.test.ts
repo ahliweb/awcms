@@ -154,7 +154,11 @@ describe("evaluateMetaEnablement", () => {
     });
 
     expect(report.findings).toMatchObject([
-      { templateKey: "t.two_codes", reason: "TEMPLATE_NOT_APPROVED" },
+      {
+        templateKey: "t.two_codes",
+        reason: "TEMPLATE_NOT_APPROVED",
+        providerTemplate: null
+      },
       { templateKey: "t.otp_text", reason: "TEMPLATE_NOT_APPROVED" }
     ]);
     expect(report.blockedSecurityRows).toBe(6);

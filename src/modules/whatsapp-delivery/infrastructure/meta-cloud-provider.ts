@@ -24,6 +24,7 @@ import type {
   WhatsappSendResult,
   WhatsappUploadResult
 } from "../domain/whatsapp-provider-contract";
+import { META_AUTHENTICATION_CODE_MAX_LENGTH } from "../domain/whatsapp-templates";
 import {
   defaultWhatsappHttpClient,
   defaultWhatsappMediaHttpClient,
@@ -54,12 +55,50 @@ export type MetaCloudProviderOptions = {
 /** A file may take this long to reach Meta. Part of the row's lease in the dispatcher. */
 export const META_MEDIA_UPLOAD_TIMEOUT_MS = 60_000;
 
-/** Undeliverable / not a WhatsApp user / number reassigned. */
-const RECIPIENT_INVALID_CODES = new Set([131026, 131021, 131009]);
+/**
+ * Undeliverable / not a WhatsApp user / number reassigned. Not 131009: that is
+ * "one or more parameter values are invalid", a mistake in OUR request, and a
+ * ban for it would lock the person out of their codes (Issue #2254).
+ */
+const RECIPIENT_INVALID_CODES = new Set([131026, 131021]);
 /** Throughput and pair rate limits: transient. */
 const RATE_LIMIT_CODES = new Set([4, 80007, 130429, 131056]);
 /** Token expired/invalid, permission or account problems: configuration, not retryable per message. */
 const AUTH_CODES = new Set([0, 190, 10, 200]);
+
+/**
+ * What a template request carries besides its name. A one-time code goes in
+ * twice, in the text and in the button that copies it, and nothing else does:
+ * the wording is Meta's (Issue #2254, "Copy code" page read on 27 December 2026).
+ */
+function templateComponents(request: WhatsappSendRequest) {
+  const code = request.authenticationCode;
+
+  if (code !== undefined) {
+    const parameters = [{ type: "text", text: code }];
+
+    return {
+      components: [
+        { type: "body", parameters },
+        { type: "button", sub_type: "url", index: "0", parameters }
+      ]
+    };
+  }
+
+  return request.parameters.length > 0
+    ? {
+        components: [
+          {
+            type: "body",
+            parameters: request.parameters.map((text) => ({
+              type: "text",
+              text
+            }))
+          }
+        ]
+      }
+    : {};
+}
 
 function readError(text: string): { code?: number; message: string } {
   try {
@@ -137,6 +176,21 @@ export function createMetaCloudWhatsappProvider(
           };
         }
 
+        const codeLength = request.authenticationCode?.length;
+
+        if (
+          codeLength === 0 ||
+          (codeLength ?? 0) > META_AUTHENTICATION_CODE_MAX_LENGTH
+        ) {
+          return {
+            ok: false,
+            error: `A one-time code through Meta has 1 to ${META_AUTHENTICATION_CODE_MAX_LENGTH} characters.`,
+            retryable: false,
+            failureCode: "authentication_code_invalid",
+            outcome: "not_sent"
+          };
+        }
+
         const to = request.to.replace(/^\+/, "");
         const payload = request.providerTemplate
           ? {
@@ -146,19 +200,7 @@ export function createMetaCloudWhatsappProvider(
               template: {
                 name: request.providerTemplate.name,
                 language: { code: request.providerTemplate.language },
-                ...(request.parameters.length > 0
-                  ? {
-                      components: [
-                        {
-                          type: "body",
-                          parameters: request.parameters.map((text) => ({
-                            type: "text",
-                            text
-                          }))
-                        }
-                      ]
-                    }
-                  : {})
+                ...templateComponents(request)
               }
             }
           : request.media

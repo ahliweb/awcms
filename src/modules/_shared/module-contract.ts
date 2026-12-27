@@ -581,6 +581,7 @@ export type ModuleWhatsappTemplate = {
   body: string;
   variables: readonly string[];
   secretVariables?: readonly string[];
+  /** Meta's name for it. With purpose `security`, exactly one secret variable: Meta sends the code and nothing else (Issue #2254). */
   providerTemplate?: { name: string; language: string };
   /**
    * Issue #2324. `at_most_once`: a message the provider MAY have taken is never

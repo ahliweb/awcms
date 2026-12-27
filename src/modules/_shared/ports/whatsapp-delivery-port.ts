@@ -187,8 +187,8 @@ export type EnqueueWhatsappRefusalReason =
    * Port 1.3.0 (Issue #1143). The message goes through a tenant-owned Meta
    * Cloud API number, and its template has no APPROVED (or REINSTATED)
    * approval of the category the purpose requires on THAT number's WABA; or
-   * it is marketing without a provider template. Nothing is queued, never sent
-   * as free text, never through another number.
+   * it is marketing or a one-time code without a provider template. Nothing is
+   * queued, never sent as free text, never through another number.
    */
   | "TEMPLATE_NOT_APPROVED"
   /**
@@ -198,8 +198,9 @@ export type EnqueueWhatsappRefusalReason =
    */
   | "OUTSIDE_SERVICE_WINDOW"
   /**
-   * Port 1.4.0 (Issue #2324). A variable or the whole text is over its limit.
-   * Nothing is queued and nothing is cut.
+   * Port 1.4.0 (Issue #2324). A variable or the whole text is over its limit,
+   * or a one-time code has more than the 15 characters a tenant-owned Meta
+   * number can carry. Nothing is queued and nothing is cut.
    */
   | "TEXT_TOO_LONG"
   /**
