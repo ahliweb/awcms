@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0037-data-lifecycle-module-admission.md)
 
-<!-- i18n-source-hash: sha256:b0e589a3a1be28bde7b4a6183d060b2a508a6de6b4b31e6c1d180ec599b5b7df -->
+<!-- i18n-source-hash: sha256:11775746793e4e4592168bb97bf1795361af52c047bb631219d9fed03e2d711d -->
 
 # ADR-0037 — Admission `data_lifecycle` (governance retensi + legal-hold) sebagai modul System Foundation
 
