@@ -11,6 +11,10 @@
 > All of those are facts about the **deployment and the organisation using it**,
 > not about the code. A template that pretends to answer them would
 > give the operator a sense of safety it bought them nothing.
+>
+> What the text of the law says for every deployment is in
+> [`legal-basis-and-retention.md`](legal-basis-and-retention.md). **It is the
+> project's reading of the law, not legal advice.**
 
 - **Flow step:** 3 ([`alur-pengembangan.md`](alur-pengembangan.md)).
 - **Its counterpart:** [`20_threat_model_security_architecture.md`](20_threat_model_security_architecture.md)
@@ -103,12 +107,16 @@ This is what step 3 amounts to for a change, and the answers go into its PR:
 
 ## 4. Data subject rights — the template's position, stated honestly
 
-| Right                 | What this base provides                                                                                                         | What is missing         |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| access / portability  | per-table `subjectData` descriptor + two gates, **and the export endpoint** (`POST …/subject-requests/export`, ADR-0094 wave 2) | —                       |
-| erasure               | a **maker/checker** "erase this person" flow (`…/erase` + `…/{id}/decide`), five per-table erasure modes                        | —                       |
-| rectification         | admin surfaces for profiles and identities                                                                                      | —                       |
-| restriction/objection | deactivating a tenant user + revoking sessions                                                                                  | no per-purpose flagging |
+| Right                 | What this base provides                                                                                                         | What is missing                                                                                |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| access / portability  | per-table `subjectData` descriptor + two gates, **and the export endpoint** (`POST …/subject-requests/export`, ADR-0094 wave 2) | —                                                                                              |
+| erasure               | a **maker/checker** "erase this person" flow (`…/erase` + `…/{id}/decide`), five per-table erasure modes                        | —                                                                                              |
+| rectification         | admin surfaces for profiles and identities                                                                                      | —                                                                                              |
+| restriction/objection | deactivating a tenant user + revoking sessions                                                                                  | no per-purpose flagging, and no switch that pauses payroll for one person (decided, not built) |
+
+**Time limit.** Correction, access, withdrawal of consent and restriction are each answered
+within 3 x 24 hours (UU PDP Pasal 30, 32, 40, 41), a refusal with its reason included. The
+[runbook template](templates/data-subject-rights-runbook-template.md) carries that limit.
 
 **CORRECTION 13 August 2026.** The first two rows of this table previously read
 "the export endpoint does not exist yet" and "there is no erase-this-person flow yet". Both
@@ -143,12 +151,31 @@ The subject is a **tenant user, answered per tenant**. There is no single
 "forget me everywhere" button, and that is not a simplification: each tenant is a
 separate data controller, and FORCE RLS models the correct thing.
 
-## 5. What only the operator can answer
+## 5. Retention: the position of the project
 
-- The legal basis for each processing activity.
-- Whether that organisation is a controller or a processor, and the agreements that come with it.
+- **Short periods stay short.** Leads, visitor data and similar rows are erased when they are
+  no longer needed (UU PDP Pasal 43). An older ministerial rule asks for five years
+  (Permenkominfo 20/2016); the project follows the later and higher law (UU PDP Pasal 75).
+  This was decided by the owner on 27 December 2026. A small risk remains while the older
+  rule is still listed as valid.
+- **Records with a legal minimum stay long.** Tax, accounting and payroll records have a
+  minimum of 10 years. The list is in
+  [ADR-0201 section 3](../adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md#3-retention-periods).
+- **The retention policy document.** From 16 January 2027 the controller needs one (PP
+  33/2026 Pasal 75(1)). The descriptors, that list and the choices of the deployment are its
+  content; the controller adopts it.
+
+## 6. What only the operator can answer
+
+- The legal basis for each processing activity. The reference document names the usual
+  basis per topic; the controller chooses.
+- The agreements between controller and processor. The usual reading: the tenant is the
+  controller and the operator its processor.
 - Storage location and cross-jurisdiction transfers — a deployment fact
   ([`environments.md`](environments.md)), not a code fact.
-- Breach notification obligations and their deadlines.
+- The name of the data protection officer, and the address of the authority.
 - The **actual** retention chosen: the descriptor has `retentionMinDays`/`MaxDays`
   and a default; the number in force is the one the deployment sets.
+
+A failure of personal-data protection is notified within 3 x 24 hours: see
+[`incident-postmortem.md`](incident-postmortem.md) section 8.

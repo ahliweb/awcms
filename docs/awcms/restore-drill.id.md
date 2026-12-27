@@ -1,13 +1,14 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:efbd5e31b8b2179ac33683c0584d78649fee98681dbf3584a488bf0417b84879 -->
+<!-- i18n-source-hash: sha256:2594b3c1af20637ee184b8e1082c661097fde5e216105470cb94103635a09785 -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
 > **Status:** separuh otomatis dan sintetis sudah dibangun (Issue #968, keputusan
-> pemilik K13 22 Nov 2026). **Separuh payroll belum**: `hr_payroll` terblokir
-> DPIA (#976) dan tabelnya (#957) belum ada, sehingga pemeriksaannya dicatat
-> `deferred` di setiap laporan (bagian 6) dan isu tetap terbuka. Gladi
+> pemilik K13 22 Nov 2026). **Separuh payroll belum**: tabel
+> `hr_payroll` (#957) belum ada, sehingga pemeriksaannya dicatat `deferred` di setiap
+> laporan (bagian 6). Tabelnya boleh dibangun dengan modul mati; gladi yang mencakup
+> payroll adalah syarat untuk mengaktifkan modulnya, bukan untuk membangunnya. Gladi
 > **terhadap deployment produksi dijalankan operator** (bagian 5), tidak
 > diotomasi di sini.
 
@@ -225,7 +226,14 @@ WHERE relrowsecurity` untuk FORCE.
    kembali dari titik waktu yang sama, `drift` 0. Setelah restore apa pun jalankan
    juga `bun run security:readiness` dengan environment produksi (bukan `.env`
    lokal).
-7. **Catat** di log gladi: tanggal, artefak dan `sha256`, umur backup (RPO yang
+7. **Putar ulang penghapusan.** Backup masih memuat orang yang dihapus setelah backup itu
+   dibuat. Sebelum database hasil restore melayani siapa pun, ambil daftar penghapusan yang
+   dijalankan dan lebih baru daripada backup, lalu hapus mereka lagi. **Diputuskan, belum
+   dibangun:** belum ada perintah untuk ini, dan daftarnya harus berasal dari tempat yang
+   tidak ditimpa restore. Lihat
+   [`legal-basis-and-retention.id.md`](legal-basis-and-retention.id.md) P8 (pembacaan proyek
+   atas hukum, bukan nasihat hukum).
+8. **Catat** di log gladi: tanggal, artefak dan `sha256`, umur backup (RPO yang
    teramati pada backup itu) dan RPO kebijakan, RTO terukur per fase, volume data,
    siapa yang menjalankan, dan setiap selisih. Hancurkan klaster scratch.
 
@@ -241,8 +249,9 @@ laporan sampai saat itu, bagian 6):
   yang terikat AAD terautentikasi);
 - jalankan rekonsiliasi payroll (hr-payroll.md bagian 14) setelah kehadiran,
   komisi dan payroll dipulihkan dari titik waktu yang sama;
-- pertanyaan penasihat L-P8 (backup yang masih memuat subjek data yang sudah
-  dipurge) bergantung pada bukti gladi ini.
+- tunjukkan bahwa orang yang sudah dihapus tetap terhapus setelah putar ulang langkah 7.
+  Pertanyaan L-P8 sudah dijawab: backup terenkripsi kedaluwarsa sendiri, dan penghapusan
+  diputar ulang setelah restore.
 
 ## 6. Payroll: ditunda, dengan titik kaitnya
 
@@ -264,11 +273,12 @@ absen dan tidak pernah dihitung lulus (`PAYROLL_DEFERRED_CHECKS` di
 `REQUIRED_CHECK_IDS` dan implementasikan di `scripts/lib/restore-drill-verify.ts`,
 lalu pindahkan entri dari `PAYROLL_DEFERRED_CHECKS`. Daftar gangguan pada tes
 integrasi adalah tempat gangguan "key ring hilang" dan "key id salah". Sampai
-saat itu isu tetap terbuka.
+saat itu pemeriksaannya tetap `deferred`.
 
 ## 7. Hal terbuka
 
 - Gladi produksi (bagian 5) belum dijalankan: ia memerlukan deployment dan backup
   operator.
 - Target RPO 24 jam (ADR-0197) diberikan jadwal harian; RTO (sementara) 4 jam belum terukur sampai drill produksi pertama.
+- Putar ulang penghapusan setelah restore (bagian 5, langkah 7) belum dibangun.
 - Pemilik `awcms_setup_state` memutuskan apakah ia memerlukan row-level security.

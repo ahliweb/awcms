@@ -247,8 +247,10 @@ employer must have completed, and recorded outside this system:
 
 1. **A purpose statement** naming the decision and why attendance facts are
    relevant and proportionate to it.
-2. **A data-protection assessment** where the law requires one (Indonesian
-   PDP Law / the employer's counsel decides), covering retention and access.
+2. **A data-protection impact assessment by the employer.** It is required when the figures
+   are used to evaluate people systematically (UU 27/2022 Pasal 34(2)(a) and (d)). It covers
+   retention and access. This is the project's reading of the law, not legal advice:
+   [`legal-basis-and-retention.md`](legal-basis-and-retention.md) WF-1.
 3. **A human review step**: a person looks at the context behind the figure
    (unrecorded clock-ins, pending corrections, approved leave, system outages)
    before it is acted on. No automated adverse decision is based on these facts.

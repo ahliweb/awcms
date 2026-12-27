@@ -407,6 +407,23 @@ pioneered directly here after the ADR-0047 freeze.)
 
 ## 4. Backlog / next steps
 
+- **ADR-0201 — 27 December 2026: THE PROJECT READS THE APPLICABLE LAW ITSELF (owner
+  decisions, choice dialogue). Documents only; nothing below is built by it.** It is the
+  project's reading, not legal advice, and no lawyer reviewed it. Answers per topic, with
+  article and status:
+  [`awcms/legal-basis-and-retention.md`](awcms/legal-basis-and-retention.md); decisions and
+  the one list of retention periods:
+  [ADR-0201](adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md).
+  (1) #957 to #961 may be built with the module off and without real data; the module must
+  refuse to be enabled before the controller has adopted the DPIA and the addendum, and a
+  review by counsel is optional. The gate in code still demands the counsel date and does
+  not yet check the adoption of the DPIA (#1449). (2) Payroll records are kept until 10
+  years after the end of the financial year in which the employment ended (#1447).
+  (3) Notices of #2378 stay at 96 hours. (4) Names, signatures, adoption of a DPIA,
+  registrations and facts of a deployment stay with people. **Older entries in this
+  section that wait for counsel (#976, #1142, #1150, ADR-0158 Q4, O5 of ADR-0153) are
+  superseded on that point.** PP 33/2026 applies from 16 January 2027.
+
 - **ROUND OF 7-8 DECEMBER 2026 (orchestrator session).** Merged PRs (each
   verified `MERGED` before this entry was written): #1817 #1814 #1821 #1824
   #1822 #1823 #1846 #1847 #1849 (replaces the dependabot PRs #1801-#1805, which
@@ -790,7 +807,7 @@ exceptions` (`intake.read`). The payroll boundary did not move:
   **Owner decisions (answered 2026-10-10 in the awcms-one DoR).** Recorded in
   the packs where they bind: booking O8 and O12 (holds excluded from occupancy;
   commerce stays the customer authority, so no `customer_profile_id`); hr O4
-  (Indonesian profile consumer-owned), O6 (geolocation only, off by default; decided by ADR-0138 as verdict-only evidence, implementation #970) and O7 (SoD configurable per tenant, decided by ADR-0136 including sub-question O7a, enforcement in #957; payroll is additionally gated on payout-account encryption, decided by ADR-0137, plus the security and legal review of #956). Delivery O10/O11: the Telegram adapter is admitted for ops/staff alerts only by ADR-0140 (#964; implemented by #965 as the `telegram_delivery` module, inert behind `TELEGRAM_ENABLED`, on the ADR-0137 field-encryption helper); cross-channel orchestration is not admitted (ADR-0139, with reopening triggers). Booking O2 (first vertical hotel / villa / rental) is answered and admits day-granularity stays into v1 through ADR-0135 (Issue #931); O1, O3, O5 and
+  (Indonesian profile consumer-owned), O6 (geolocation only, off by default; decided by ADR-0138 as verdict-only evidence, implementation #970) and O7 (SoD configurable per tenant, decided by ADR-0136 including sub-question O7a, enforcement in #957; payroll is additionally gated on payout-account encryption, decided by ADR-0137, plus the security review of #956; the legal questions are answered by ADR-0201). Delivery O10/O11: the Telegram adapter is admitted for ops/staff alerts only by ADR-0140 (#964; implemented by #965 as the `telegram_delivery` module, inert behind `TELEGRAM_ENABLED`, on the ADR-0137 field-encryption helper); cross-channel orchestration is not admitted (ADR-0139, with reopening triggers). Booking O2 (first vertical hotel / villa / rental) is answered and admits day-granularity stays into v1 through ADR-0135 (Issue #931); O1, O3, O5 and
   O9 are not yet reconciled into the packs. Read the pack's open-questions table
   before writing a migration.
 

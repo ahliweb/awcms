@@ -254,6 +254,20 @@ FROM pg_available_extensions WHERE name = 'btree_gist';
 If the extension cannot be created, stop and record the exception (booking.md
 §8.2) — do not apply, and do not edit `sql/180`.
 
+### Legal items before the first go-live
+
+A person confirms these; no command checks them. They follow the project's reading of the
+law, which is not legal advice ([`legal-basis-and-retention.md`](legal-basis-and-retention.md)).
+
+- [ ] The operator, and each organization that runs the system in its own name, is
+      registered as an electronic system operator (PSE) **before** people use it (PP 71/2019
+      Pasal 6).
+- [ ] The processing agreement between each tenant and the operator is signed.
+- [ ] The data protection officer is named when the law requires one (UU PDP Pasal 53).
+- [ ] The channel to the authority for a breach notice was asked for.
+- [ ] A public body keeps its data and backups in Indonesia (PP 71/2019 Pasal 20).
+- [ ] The DPIA of each high-risk module that will be on is adopted by the controller.
+
 ## Stage 4 — Apply (production)
 
 Only after Stage 3 reports `GO-LIVE DIIZINKAN`:
@@ -316,8 +330,7 @@ Keep, per production apply: the backup dump + checksum (per
 restore-test confirmation, the `--json-output` preflight report, and a
 one-line record of the rollback decision if the apply was ever reversed.
 For ERP financial/payroll modules, evidence retention should also account
-for statutory/tax retention periods (see
-[`data-lifecycle.md`](data-lifecycle.md)) rather than only operational
+for the legal minimum of 10 years for financial and payroll records (see [`data-lifecycle.md`](data-lifecycle.md)) rather than only operational
 convenience.
 
 **Gate records and drill records** (flow v2.1.0,

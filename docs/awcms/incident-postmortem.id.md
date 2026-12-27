@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](incident-postmortem.md)
 
-<!-- i18n-source-hash: sha256:ba44c8dbddb8afbb6edff56868cdc79f2a14e08b09074179315278508f62d9ca -->
+<!-- i18n-source-hash: sha256:94be1ebcfdb9e645bcbc0b279e863fe4366ad5594bd3858fab3c86fb1410997b -->
 
 # Standar insiden dan postmortem
 
@@ -11,7 +11,7 @@
 > ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §3).
 
 - **Versi alur:** v2.1.2.
-- **Angka.** Tenggat dan lama retensi berasal dari [ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md): tinjauan setelah-fakta 2 hari kerja setelah merge; postmortem 5 hari kerja (SEV-1) atau 10 (SEV-2), tanpa tenggat untuk SEV-3; berita acara gerbang dan insiden paling sedikit 24 bulan. Tenggat hukum pelanggaran data pribadi **tidak ditetapkan** (butuh penasihat hukum).
+- **Angka.** Tenggat dan lama retensi berasal dari [ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md): tinjauan setelah-fakta 2 hari kerja setelah merge; postmortem 5 hari kerja (SEV-1) atau 10 (SEV-2), tanpa tenggat untuk SEV-3; berita acara gerbang dan insiden paling sedikit 24 bulan. Tenggat menurut hukum untuk kegagalan pelindungan data pribadi adalah **3 x 24 jam** (bagian 8) dan mendahului semuanya.
 - **Tanpa rahasia, alamat IP, atau data pribadi** di issue insiden, komentar, atau
   postmortem. Sebut nama variabel dan hitungannya, tidak pernah nilainya.
 
@@ -140,15 +140,30 @@ lain**.
 ## 8. Data pribadi bocor
 
 Insiden yang memaparkan data pribadi berkeparahan setidaknya SEV-2 dan berpostmortem.
-Kewajiban hukum memberi tahu otoritas dan subjek data **belum diverifikasi ke
-penasihat hukum**, sehingga dokumen ini tidak menyebut tenggat dan tidak mengutip
-pasal. Komandan melaporkan insiden semacam itu kepada pemilik segera agar pemilik
-bertanya ke penasihat hukum. Lihat [`privacy-analysis.md`](privacy-analysis.id.md).
+Komandan melaporkannya kepada pemilik **dan kepada tenant yang terdampak** segera,
+paling lambat 24 jam setelah terdeteksi.
+
+- **Siapa yang memberi tahu:** pengendali, biasanya tenant. Ia memberi pemberitahuan tertulis
+  kepada orang yang terdampak dan kepada otoritas **dalam 3 x 24 jam** (UU 27/2022 Pasal 46).
+  Operator adalah prosesornya dan memasok faktanya.
+- **Isinya:** data apa, kapan dan bagaimana terjadinya, dan apa yang sedang dilakukan.
+  Pemberitahuan pertama boleh ditandai "awal" dan dilengkapi kemudian.
+- **Tanpa ambang:** teksnya tidak menyebut risiko minimum, jadi setiap kegagalan yang pasti
+  diberitahukan, termasuk hilangnya integritas atau ketersediaan.
+- **Pemberitahuan kepada masyarakat** bila pelayanan publik terganggu atau kepentingan
+  masyarakat terdampak serius.
+- Tenggat postmortem tidak menggantikan yang ini. Simpan berkas insiden semacam itu 5 tahun
+  (saran proyek; tidak ada teks yang menetapkan masanya).
+
+Ini pembacaan proyek atas hukum, bukan nasihat hukum:
+[`legal-basis-and-retention.id.md`](legal-basis-and-retention.id.md) bagian 5.3. Untuk data
+penggajian pakai
+[`payroll-breach-notification-runbook.id.md`](payroll-breach-notification-runbook.id.md).
+Alamat otoritas masih butuh orang.
 
 ## 9. Belum diputuskan pemilik
 
-1. Angka: tenggat postmortem, tenggat tindakan, tenggat tinjauan manusia
-   setelah-fakta, dan lama retensi.
+1. Angka: hanya tenggat tindakan. Yang lain ditetapkan ADR-0197.
 2. Apakah `self-review` setelah-fakta pemilik tunggal harus dilakukan di hari atau
    sesi yang berbeda dari penulisan perbaikan.
 3. Apakah jumlah review wajib dinaikkan di atas 0 (alur §15, ADR-0196). `awcms`
@@ -157,7 +172,8 @@ bertanya ke penasihat hukum. Lihat [`privacy-analysis.md`](privacy-analysis.id.m
 
 ## Status dokumen
 
-- **Versi:** 1.0.0 (21 Desember 2026).
-- **Changeset (dokumen):** dokumen baru untuk PR 2 ADR-0195: bentuk issue insiden,
+- **Versi:** 1.1.0 (27 Desember 2026).
+- **Changeset (dokumen):** 1.1.0: bagian 8 menyatakan 3 x 24 jam dan siapa yang memberi tahu
+  (ADR-0201). 1.0.0: dokumen baru untuk PR 2 ADR-0195: bentuk issue insiden,
   keparahan, peran, templat postmortem singkat tanpa menyalahkan, dan tautan ke jalur
   darurat serta register post-release. Angka: ADR-0197.

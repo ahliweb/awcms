@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](workforce-metrics.md)
 
-<!-- i18n-source-hash: sha256:e63f36f5d2a394629fcd2f330ef44e863b4d5d4e89109248177163c226db2da7 -->
+<!-- i18n-source-hash: sha256:85512d997a783db0e1313b0a6c9ab46e82067cdb55bc2b1f9ad4a0b4e1388324 -->
 
 # Metrik tenaga kerja — fakta kehadiran, jam kerja, cakupan shift, dan produktivitas
 
@@ -256,8 +256,10 @@ kerja harus telah menyelesaikan dan mencatat, di luar sistem ini:
 
 1. **Pernyataan tujuan** yang menyebut keputusannya dan mengapa fakta kehadiran
    relevan dan proporsional untuknya.
-2. **Penilaian pelindungan data** bila hukum mewajibkan (UU PDP / penasihat hukum
-   pemberi kerja yang menentukan), mencakup retensi dan akses.
+2. **Penilaian dampak pelindungan data oleh pemberi kerja.** Ini wajib bila angkanya dipakai
+   untuk mengevaluasi orang secara sistematis (UU 27/2022 Pasal 34(2)(a) dan (d)), mencakup
+   retensi dan akses. Ini pembacaan proyek atas hukum, bukan nasihat hukum:
+   [`legal-basis-and-retention.id.md`](legal-basis-and-retention.id.md) WF-1.
 3. **Langkah tinjauan manusia**: seseorang melihat konteks di balik angka
    (clock-in tidak tercatat, koreksi tertunda, cuti yang disetujui, gangguan
    sistem) sebelum bertindak. Tidak ada keputusan merugikan otomatis berdasarkan

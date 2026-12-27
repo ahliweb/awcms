@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](PROJECT_STATE.md)
 
-<!-- i18n-source-hash: sha256:2485c670c6046bec97c5ed1baa08ac56c0127fe1e4c540da334df42f318852f3 -->
+<!-- i18n-source-hash: sha256:48424a0d7579096821883edbb2e0b0128bf2cea62fe2861db678fe7c36dd2821 -->
 
 # AWCMS — Project State & Continuation
 
@@ -411,6 +411,22 @@ knowledge:check` (`graph:artifacts:check` + dry run `--check` sync wrapper)
 
 ## 4. Backlog / langkah berikutnya
 
+- **ADR-0201 — 27 Desember 2026: PROYEK MEMBACA SENDIRI HUKUM YANG BERLAKU (keputusan
+  pemilik, dialog pilihan). Hanya dokumen; tidak ada yang di bawah ini dibangun olehnya.**
+  Ini pembacaan proyek, bukan nasihat hukum, dan tidak ditinjau ahli hukum. Jawaban per
+  topik, dengan pasal dan statusnya:
+  [`awcms/legal-basis-and-retention.id.md`](awcms/legal-basis-and-retention.id.md);
+  keputusan dan satu daftar masa retensi:
+  [ADR-0201](adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md).
+  (1) #957 sampai #961 boleh dibangun dengan modul mati dan tanpa data nyata; modul harus
+  menolak diaktifkan sebelum pengendali mengadopsi DPIA dan adendumnya, dan tinjauan
+  penasihat hukum opsional. Gerbang di kode masih menuntut tanggal penasihat hukum dan belum
+  memeriksa adopsi DPIA (#1449). (2) Catatan penggajian disimpan sampai 10 tahun setelah
+  akhir tahun buku saat hubungan kerja berakhir (#1447). (3) Pemberitahuan #2378 tetap 96
+  jam. (4) Nama, tanda tangan, adopsi DPIA, pendaftaran, dan fakta deployment tetap pada
+  orang. **Entri lama di bagian ini yang menunggu penasihat hukum (#976, #1142, #1150,
+  ADR-0158 Q4, O5 ADR-0153) digantikan untuk hal itu.** PP 33/2026 berlaku mulai 16 Januari 2027.
+
 - **PUTARAN 7-8 DESEMBER 2026 (sesi orchestrator).** PR yang di-merge (tiap
   nomor diverifikasi `MERGED` sebelum entri ini ditulis): #1817 #1814 #1821
   #1824 #1822 #1823 #1846 #1847 #1849 (menggantikan PR dependabot #1801-#1805
@@ -797,7 +813,7 @@ exceptions` (`intake.read`). Batas payroll tidak bergeser:
   **Keputusan pemilik (dijawab 2026-10-10 di DoR awcms-one).** Dicatat di
   pack tempat ia mengikat: booking O8 dan O12 (hold tidak dihitung dalam
   occupancy; commerce tetap otoritas pelanggan, sehingga tanpa
-  `customer_profile_id`); hr O4 (profil Indonesia milik konsumen), O6 (geolokasi saja, mati secara default; diputuskan ADR-0138 sebagai bukti berupa verdict saja, implementasi #970) dan O7 (SoD dapat dikonfigurasi per tenant, diputuskan ADR-0136 termasuk sub-pertanyaan O7a, penegakan di #957; payroll juga digerbangi enkripsi rekening payout, diputuskan ADR-0137, serta review keamanan dan hukum #956). Delivery O10/O11: adaptor Telegram diterima hanya untuk notifikasi ops/staf oleh ADR-0140 (#964; diimplementasikan #965 sebagai modul `telegram_delivery`, tidak aktif di balik `TELEGRAM_ENABLED`, di atas helper enkripsi field ADR-0137); orkestrasi lintas kanal tidak diterima (ADR-0139, dengan pemicu pembukaan ulang). O2 booking (vertikal pertama hotel / vila / rental) terjawab dan memasukkan menginap berbasis hari ke v1 lewat ADR-0135 (Issue #931); O1, O3, O5, dan O9 belum direkonsiliasi ke pack. Baca tabel
+  `customer_profile_id`); hr O4 (profil Indonesia milik konsumen), O6 (geolokasi saja, mati secara default; diputuskan ADR-0138 sebagai bukti berupa verdict saja, implementasi #970) dan O7 (SoD dapat dikonfigurasi per tenant, diputuskan ADR-0136 termasuk sub-pertanyaan O7a, penegakan di #957; payroll juga digerbangi enkripsi rekening payout, diputuskan ADR-0137, serta review keamanan #956; pertanyaan hukumnya dijawab ADR-0201). Delivery O10/O11: adaptor Telegram diterima hanya untuk notifikasi ops/staf oleh ADR-0140 (#964; diimplementasikan #965 sebagai modul `telegram_delivery`, tidak aktif di balik `TELEGRAM_ENABLED`, di atas helper enkripsi field ADR-0137); orkestrasi lintas kanal tidak diterima (ADR-0139, dengan pemicu pembukaan ulang). O2 booking (vertikal pertama hotel / vila / rental) terjawab dan memasukkan menginap berbasis hari ke v1 lewat ADR-0135 (Issue #931); O1, O3, O5, dan O9 belum direkonsiliasi ke pack. Baca tabel
   pertanyaan terbuka pack sebelum menulis migrasi.
 
   **Dua hal sebelum menyentuh registry consumer (#926).** Consumer berjalan
