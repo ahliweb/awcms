@@ -876,8 +876,18 @@ export async function runSubjectErasure(
       eraser.run.erase(tx, eraser.subject)
     );
 
+    const erased = result.rowsAffected[entry.key];
+
+    // This eraser is the whole deletion (#2402). Without a count there is no
+    // proof that it ran, so the approval fails.
+    if (entry.via && erased === undefined) {
+      throw new Error(
+        `The eraser of ${entry.key} did not report how many rows it deleted.`
+      );
+    }
+
     skipped.push(...result.notReached);
-    erasedByModule.set(entry.key, result.rowsAffected[entry.key] ?? 0);
+    erasedByModule.set(entry.key, erased ?? 0);
     for (const other of eraser.alsoWrites) {
       outcomes.push({
         ...other,
@@ -889,9 +899,22 @@ export async function runSubjectErasure(
 
   for (const entry of erasureTargets(plan)) {
     if (entry.via) {
-      throw new Error(
-        `Subject-data entry ${entry.key} reaches the subject through a join; erasure does not follow a join (ADR-0142).`
-      );
+      const erased = erasedByModule.get(entry.key);
+
+      if (erased === undefined) {
+        throw new Error(
+          `Subject-data entry ${entry.key} reaches the subject through a join; erasure does not follow a join (ADR-0142).`
+        );
+      }
+
+      // The module's own eraser was the whole deletion (#2402).
+      outcomes.push({
+        key: entry.key,
+        tableName: entry.tableName,
+        erasure: entry.erasure,
+        rowsAffected: erased
+      });
+      continue;
     }
 
     const table = quoted(entry.tableName);

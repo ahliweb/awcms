@@ -19,10 +19,10 @@ and **never** a photo, biometric or device-fingerprint field (owner decision O6)
 and is **off for every tenant** until a person holding
 `hr_workforce.geolocation_evidence.configure` (granted to nobody by default, not
 even the tenant owner) enables it with a DPIA reference, a published notice and a
-geofence. **It cannot be enabled yet:** the executor for a granted
-erasure request is not linked (ADR-0138, amendment of 27 December 2026), so the
-switch answers `409 GEOLOCATION_ERASURE_NOT_LINKED` and a switch already stored as
-on records nothing (#2401; #2402 opens it). A `self` clock-in/out may then carry one `positionSample`
+geofence. A constant in code can block it everywhere
+(`409 GEOLOCATION_ERASURE_NOT_LINKED`, #2401); it is open since a granted erasure
+request deletes the verdicts (#2402), and `sql/1161` turned every stored switch
+off once. A `self` clock-in/out may then carry one `positionSample`
 (`latitude`, `longitude`, `accuracyMeters`); the server evaluates it in the request
 against the office's geofences and **discards it**. Only a verdict (`inside`,
 `outside`, `not_provided`), a coarse distance band, a coarse accuracy band, the
@@ -42,8 +42,11 @@ nothing unless HR assigns the permission (and then reads every employee's
 verdicts). A geofence is a 50 m-5 km circle or a simple polygon (at least 2,500
 m2, at most 10 km), at most 10 live per office, and the last live one cannot be
 deleted while the switch is on. Before a tenant enables it, the tenant
-needs its own DPIA and a recorded balancing test (ADR-0138, amended by ADR-0201). Erasure follows retention (ADR-0094 + ADR-0142); a granted erasure request about a location verdict is run by the operator with
-`awcms_hr_erase_location_evidence`, unless the verdict is on hold. For a person whose
+needs its own DPIA and a recorded balancing test (ADR-0138, amended by ADR-0201). Approving an erasure
+request deletes every verdict of the person in the same transaction
+(`application/hr-location-evidence-erasure.ts`, `sql/1160`); a legal hold on the table
+or the tenant stops the approval (`409 ERASURE_BLOCKED`). The stored response of a
+clock-in holds no verdict: a replay reads it from the evidence table. For a person whose
 processing is restricted no verdict is made, the clock-in is still recorded, and old verdicts
 stay until the restriction ends (Issue #2403). The legal answers are the
 project's reading of the law, not legal advice:

@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 470   |
+| Migrations                          | 473   |
 | `awcms_*` tables                    | 309   |
 | Tables with `FORCE` RLS             | 287   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1490  |
+| Test files                          | 1491  |
 | Route files                         | 766   |
 | ADR                                 | 408   |
 
@@ -525,17 +525,20 @@
 | 457 | `sql/1140_awcms_end_webhook_subscriptions_of_revoked_accounts.sql`     |
 | 458 | `sql/1150_awcms_hr_payroll_permissions.sql`                            |
 | 459 | `sql/1151_awcms_hr_payroll_foundation_schema.sql`                      |
-| 460 | `sql/1170_awcms_subject_export_stored_answers_removed.sql`             |
-| 461 | `sql/1171_awcms_tenant_service_end.sql`                                |
-| 462 | `sql/1172_awcms_tenant_service_end_permission.sql`                     |
-| 463 | `sql/1180_awcms_executed_erasures.sql`                                 |
-| 464 | `sql/1181_awcms_executed_erasures_backfill.sql`                        |
-| 465 | `sql/1200_awcms_blog_posts_schedule_held.sql`                          |
-| 466 | `sql/1201_awcms_media_switch_worker_read.sql`                          |
-| 467 | `sql/1202_awcms_edge_cache_purges_worker_enqueue.sql`                  |
-| 468 | `sql/1210_awcms_age_purge_spares_live_rows.sql`                        |
-| 469 | `sql/1220_awcms_processing_restrictions.sql`                           |
-| 470 | `sql/1221_awcms_processing_restriction_permissions.sql`                |
+| 460 | `sql/1160_awcms_hr_location_evidence_subject_erasure.sql`              |
+| 461 | `sql/1161_awcms_hr_geolocation_switch_off_once.sql`                    |
+| 462 | `sql/1162_awcms_hr_clock_in_answers_without_verdict.sql`               |
+| 463 | `sql/1170_awcms_subject_export_stored_answers_removed.sql`             |
+| 464 | `sql/1171_awcms_tenant_service_end.sql`                                |
+| 465 | `sql/1172_awcms_tenant_service_end_permission.sql`                     |
+| 466 | `sql/1180_awcms_executed_erasures.sql`                                 |
+| 467 | `sql/1181_awcms_executed_erasures_backfill.sql`                        |
+| 468 | `sql/1200_awcms_blog_posts_schedule_held.sql`                          |
+| 469 | `sql/1201_awcms_media_switch_worker_read.sql`                          |
+| 470 | `sql/1202_awcms_edge_cache_purges_worker_enqueue.sql`                  |
+| 471 | `sql/1210_awcms_age_purge_spares_live_rows.sql`                        |
+| 472 | `sql/1220_awcms_processing_restrictions.sql`                           |
+| 473 | `sql/1221_awcms_processing_restriction_permissions.sql`                |
 
 ### Tables & Row-Level Security
 
@@ -857,7 +860,7 @@
 | ------------- | ---------- |
 | `(root)`      | 999        |
 | `e2e`         | 57         |
-| `integration` | 432        |
+| `integration` | 433        |
 | `unit`        | 2          |
 
 ### Routes

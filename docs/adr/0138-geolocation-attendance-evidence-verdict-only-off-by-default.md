@@ -114,7 +114,7 @@ The decision here is the design. **Enabling the feature in any tenant** (§3 ite
 - **§7 retention.** The evidence descriptor is `executionMode: "generic"`, `evaluated_at`, 30 / 90 / 180 days, `hard_delete`, no archive, legal hold overrides; the engine runs as `awcms_worker` with `SELECT, DELETE` on that table only. The four other new tables are retained (`delegated`) and counted through the `sql/306` replacement of the count-only function of `sql/303`. Subject data: the evidence and acknowledgement tables are exportable through the employment (ADR-0142); because ADR-0142 allows only `retain_under_obligation` for an indirect path and the table is append-only for the application role, an erasure request is satisfied by the retention bound (at most 180 days, a tenant may shorten it) and a legal hold, not by an immediate delete. **Open for counsel:** whether an erasure request must delete the verdicts sooner than the bound.
 - **§8-§9.** The DPIA is a precondition to enabling, not to building: the work is inert in every tenant. Nothing in the path calls a provider, stores a photo, biometric, device or network identifier, or blocks clocking.
 
-**Deviation from §7 (H-1; legal question answered on 2026-12-27, the block stays: see the amendment at the end).** §7 says an erasure deletes the employee's evidence rows. The implementation does not do that through the subject-request executor, and this is recorded as a deviation, not a settled design:
+**Deviation from §7 (H-1; legal question answered on 2026-12-27, and closed the same day by #2402: see the two amendments at the end).** §7 says an erasure deletes the employee's evidence rows. The implementation does not do that through the subject-request executor, and this is recorded as a deviation, not a settled design:
 
 - The ADR-0142 registry gate allows only `erasure: "retain_under_obligation"` for a table reached through an indirect subject path (the evidence table has no person column of its own, by design: it holds a verdict and an employment reference). A direct subject column would be needed to declare `hard_delete`, and the executor runs `DELETE` as the request role (`awcms_app`), which has no DELETE on this append-only table. Granting it would remove the append-only guarantee the ADR requires (§2). So the framework forbids erasure-through-the-executor for this table without changing ADR-0142 or ADR-0138 §2.
 - What exists instead: the verdicts leave by retention at most 180 days after the check (a tenant may only shorten the default), a legal hold overrides retention, and an operator-run `awcms_hr_erase_location_evidence(tenant, employment)` (`sql/306`, EXECUTE to `awcms_worker` only, a NOLOGIN owner holding DELETE and a two-column SELECT, audited at `critical` by `eraseLocationEvidenceForEmployment`) deletes one employment's verdicts immediately. It is NOT wired to the subject-request executor. **Counsel decides whether an erasure request gets immediate deletion (run that function) or waits for the retention bound; until counsel signs off, enabling the feature in any tenant is blocked** (it is also gated by the tenant's DPIA, §3 and §8).
@@ -153,3 +153,26 @@ Other deviations a reader should know about: the retention class is `system_even
 - **Note (27 December 2026, #2401):** the block is now in the code. The sentence above that says no code enforces it describes the state when the amendment was written.
 - **Acknowledgment:** the law asks for a notice before processing. It does not ask for an acknowledgment.
 - **Transfer abroad:** nothing in this design calls a provider. The rules for a transfer are in the reference document.
+
+## Amendment 2026-12-27 (second) — a granted erasure request deletes the verdicts (#2402)
+
+- **Decision maker:** the owner, in the choice dialogue of 2026-12-27, recorded on Issue #2402: the deletion runs when the request is approved, and every stored switch is turned off once.
+- This closes deviation H-1 and lifts the block of the amendment above. §7 is now what the code does.
+
+1. **What happens.** Approving a `full` erasure request deletes every verdict of the person, for all their employments (ended and soft-deleted ones included), in the approval's own transaction. The clock-ins themselves are work records and stay. The response and the audit row name the table and the number of rows, never a verdict.
+2. **How.** The application role still has no DELETE on this table (§2). It may execute one function, `awcms_hr_erase_subject_location_evidence` (`sql/1160`). The function itself asks for a full erasure request about that account that was approved in the same transaction, and for the absence of a legal hold. Its owner role reads five tables by column and writes nothing. `security:readiness` pins both functions, who may execute them and what their owners hold.
+3. **A legal hold comes first.** The approval answers `409 ERASURE_BLOCKED`, nothing is erased and the request stays pending. A hold covers the table or the whole tenant, never one person. So one dispute stops the erasure of every person who has verdicts, and the retention purge for all, until it is released. A person without verdicts is not affected by a hold on this table.
+4. **The switches.** `sql/1161` turns every stored switch off once. An authorized person turns it on again. Every other condition of §3 stays: the permission, the DPIA reference and date, the notice and a geofence. The code does not check what the DPIA says, nor that it holds the balancing test.
+5. **The block stays available.** The flag of #2401 is now `true`. Setting it to `false` in code blocks the feature again everywhere.
+
+**Copies of a verdict outside the table**
+
+- **The stored response of a clock-in** (`awcms_idempotency_keys`) held the verdict. It no longer does: a replay reads the verdict from the evidence table and answers `null` when it is gone. `sql/1162` removed the copies stored before the upgrade.
+- **The stored response of a subject export** held the verdicts too. #2417 closed that on the same day: it holds record ids only, and `sql/1170` deleted the old copies.
+- **Backups** keep what they held until they age out.
+
+**Limits**
+
+- `awcms_app` writes the request ledger, so code that can run any SQL as that role can write a request first, or stamp an old one again. The check of the function stops a mistake of the application, not such an attacker.
+- The person's employments are found by the profile of the account. After a merge of two profiles, verdicts on an employment of the merged profile are not found. The export has the same limit (ADR-0142). Those verdicts leave by retention. No code merges profiles today.
+- A clock-in that is still being recorded is waited for and its verdict is deleted. One that starts while the approval runs is recorded after it, with a new verdict, which leaves by retention.

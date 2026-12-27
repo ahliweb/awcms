@@ -12200,6 +12200,7 @@ paths:
                     - abuse
                     - offensive
                     - other
+                  description: Another value is refused with 400.
                 detail:
                   type: string
                   nullable: true
@@ -12234,6 +12235,17 @@ paths:
             type: string
             format: uuid
         - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+                  nullable: true
+                  description: Kept in the moderation history, cut to 2,000 characters. A value that is not a string is refused with 400 and named.
       responses:
         "200":
           description: The comment was archived.
@@ -12248,6 +12260,8 @@ paths:
                       - true
                   data:
                     $ref: "#/components/schemas/ModerationResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -12278,6 +12292,17 @@ paths:
             type: string
             format: uuid
         - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+                  nullable: true
+                  description: Kept in the moderation history, cut to 2,000 characters. A value that is not a string is refused with 400 and named.
       responses:
         "200":
           description: The comment was soft-deleted.
@@ -12292,6 +12317,8 @@ paths:
                       - true
                   data:
                     $ref: "#/components/schemas/ModerationResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -12387,6 +12414,17 @@ paths:
             type: string
             format: uuid
         - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+                  nullable: true
+                  description: Kept in the moderation history, cut to 2,000 characters. A value that is not a string is refused with 400 and named.
       responses:
         "200":
           description: The comment was returned to pending.
@@ -12401,6 +12439,8 @@ paths:
                       - true
                   data:
                     $ref: "#/components/schemas/ModerationResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -24107,7 +24147,7 @@ paths:
       tags:
         - HR Workforce
       summary: Switch geolocation attendance evidence on or off
-      description: 'ENABLING is refused with 409 `GEOLOCATION_ERASURE_NOT_LINKED` until a granted erasure request reaches the evidence (ADR-0138; Issues #2401, #2402); a switch already stored as on records nothing meanwhile. Behind that block, ENABLING needs `hr_workforce.geolocation_evidence.configure` (403 otherwise) and, in the resulting state, a DPIA reference + date (409 `GEOLOCATION_DPIA_REQUIRED`), a published notice (409 `GEOLOCATION_NOTICE_REQUIRED`) and at least one live geofence (409 `GEOLOCATION_GEOFENCE_REQUIRED`). DISABLING has no precondition, and a holder of `hr_workforce.settings.configure` may send a bare `{ "enabled": false }`; anything else needs the dedicated permission. An omitted field keeps its value; `null` clears `dpiaReference`, `dpiaRecordedOn` or `noticeId`. Requires an Idempotency-Key. Audited at CRITICAL severity when the switch flips (warning otherwise) with the before/after STATE and the actor, never a location. Pointing `noticeId` at a newer version re-requests every employee''s acknowledgement.'
+      description: 'ENABLING needs `hr_workforce.geolocation_evidence.configure` (403 otherwise) and, in the resulting state, a DPIA reference + date (409 `GEOLOCATION_DPIA_REQUIRED`), a published notice (409 `GEOLOCATION_NOTICE_REQUIRED`) and at least one live geofence (409 `GEOLOCATION_GEOFENCE_REQUIRED`). DISABLING has no precondition, and a holder of `hr_workforce.settings.configure` may send a bare `{ "enabled": false }`; anything else needs the dedicated permission. An omitted field keeps its value; `null` clears `dpiaReference`, `dpiaRecordedOn` or `noticeId`. Requires an Idempotency-Key. 409 `GEOLOCATION_ERASURE_NOT_LINKED` answers only a build in which the feature is blocked in code (ADR-0138, Issue #2401); a switch stored as on then records nothing. Audited at CRITICAL severity when the switch flips (warning otherwise) with the before/after STATE and the actor, never a location. Pointing `noticeId` at a newer version re-requests every employee''s acknowledgement.'
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CorrelationId"
@@ -53351,7 +53391,7 @@ components:
                 - outside
                 - not_provided
                 - null
-              description: Null while the tenant's geolocation switch is off (the default). Otherwise the verdict of the position sample for a self clock_in / clock_out. A supporting indicator, never proof.
+              description: Null while the tenant's geolocation switch is off (the default). Otherwise the verdict of the position sample for a self clock_in / clock_out. A supporting indicator, never proof. A replay answers the verdict that is on record at that moment, which is null once it is erased or aged out.
     HrCommissionAccrual:
       description: One commission earned by one employment from one source event. The monetary facts are immutable by trigger; only `status` and its stamps advance. `amount` is a fixed-scale decimal string.
       type: object
@@ -60187,6 +60227,7 @@ components:
           format: date-time
     SubmitCommentRequest:
       type: object
+      description: "A value of another type is refused with 400 `VALIDATION_ERROR`, and the message names the field. `website` is the exception: a value of any type counts as filled."
       required:
         - body
       properties:

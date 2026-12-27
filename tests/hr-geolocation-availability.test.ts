@@ -1,15 +1,16 @@
 /**
- * Issue #2401 — location evidence cannot run before a granted erasure request
+ * Issue #2401 — location evidence cannot run unless a granted erasure request
  * reaches its rows (ADR-0138). The block is a flag in code, checked wherever the
- * switch takes effect.
+ * switch takes effect. Issue #2402 linked the erasure and opened it; the block
+ * itself stays, so that setting the flag to `false` is a complete rollback.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import {
   isGeolocationErasureLinked,
-  linkGeolocationErasureForTesting
+  setGeolocationErasureLinkedForTesting
 } from "../src/modules/hr-workforce/domain/hr-geolocation-availability";
 import {
   acknowledgeNotice,
@@ -18,6 +19,7 @@ import {
   writeGeolocationSettings
 } from "../src/modules/hr-workforce/application/hr-location-evidence";
 import { checkGeolocationSwitchedOn } from "../scripts/security-readiness";
+import { listModules } from "../src/modules";
 
 const NOTICE = "00000000-0000-4000-8000-000000000001";
 const storedOn = {
@@ -56,11 +58,40 @@ afterEach(() => {
   restore = undefined;
 });
 
+describe("the flag that says erasure on request is linked", () => {
+  test("it is on, and restoring a test override turns it on again", () => {
+    expect(isGeolocationErasureLinked()).toBe(true);
+    const undo = setGeolocationErasureLinkedForTesting(false);
+    expect(isGeolocationErasureLinked()).toBe(false);
+    undo();
+    expect(isGeolocationErasureLinked()).toBe(true);
+  });
+
+  test("it is on only while the evidence has an eraser that deletes it", () => {
+    const evidence = listModules()
+      .flatMap((module) => module.subjectData ?? [])
+      .find(
+        (entry) => entry.key === "hr_workforce.attendance_location_evidence"
+      );
+
+    expect({
+      erasure: evidence?.erasure,
+      eraser: evidence?.eraser !== undefined
+    }).toEqual({ erasure: "hard_delete", eraser: true });
+  });
+
+  test("the stored switch is in effect", async () => {
+    const { tx } = fakeTransaction();
+
+    expect(await readNoticeStatus(tx, "tenant", "employment")).toMatchObject({
+      enabled: true
+    });
+  });
+});
+
 describe("location evidence while erasure on request is not linked", () => {
-  test("the flag is off, and restoring a test override turns it off again", () => {
-    expect(isGeolocationErasureLinked()).toBe(false);
-    linkGeolocationErasureForTesting()();
-    expect(isGeolocationErasureLinked()).toBe(false);
+  beforeEach(() => {
+    restore = setGeolocationErasureLinkedForTesting(false);
   });
 
   test("turning the switch on is refused and nothing is written", async () => {
@@ -119,23 +150,14 @@ describe("location evidence while erasure on request is not linked", () => {
     expect(statements.join("\n")).not.toContain("INSERT");
   });
 
-  test("with the flag on, the stored switch is in effect", async () => {
-    restore = linkGeolocationErasureForTesting();
-    const { tx } = fakeTransaction();
-
-    expect(await readNoticeStatus(tx, "tenant", "employment")).toMatchObject({
-      enabled: true
-    });
-  });
-
-  test("only tests can turn the flag on", () => {
+  test("only tests can change the flag", () => {
     const callers = ["src", "scripts"].flatMap((root) =>
       (readdirSync(root, { recursive: true }) as string[])
         .filter((file) => /\.(ts|tsx|mjs|js|astro)$/.test(file))
         .map((file) => join(root, file))
         .filter((file) =>
           readFileSync(file, "utf8").includes(
-            "linkGeolocationErasureForTesting"
+            "setGeolocationErasureLinkedForTesting"
           )
         )
     );
@@ -146,7 +168,11 @@ describe("location evidence while erasure on request is not linked", () => {
   });
 });
 
-describe("security:readiness on a switch that is stored as on", () => {
+describe("security:readiness on a switch that is stored as on while it is blocked", () => {
+  beforeEach(() => {
+    restore = setGeolocationErasureLinkedForTesting(false);
+  });
+
   const check = (countTenants: () => Promise<number>) =>
     checkGeolocationSwitchedOn({ countTenants });
 

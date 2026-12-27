@@ -558,14 +558,17 @@ suite(
       expect(theirs.get("awcms_hr_commission_accruals")).toHaveLength(2);
     });
 
-    test("erasure does NOT follow the join: the rows survive, and the executor is never handed them", async () => {
+    test("erasure does NOT follow the join: the retained rows survive, and the executor is handed only the location verdicts", async () => {
       const admin = getAdminSql();
 
       await withTenantOrThrow(getRuntimeSql(), TENANT_A, async (tx) => {
         const plan = planFor(TENANT_A, employee);
+        // Only the location verdicts, deleted by the module's own eraser (#2402).
         expect(
-          erasureTargets(plan).some((entry) => entry.via !== undefined)
-        ).toBe(false);
+          erasureTargets(plan)
+            .filter((entry) => entry.via !== undefined)
+            .map((entry) => entry.tableName)
+        ).toEqual(["awcms_hr_attendance_location_evidence"]);
         const tables = plan.entries.map((entry) => entry.tableName);
         await runSubjectErasure(
           tx,

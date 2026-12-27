@@ -10536,11 +10536,14 @@ Requires `comments.moderation.archive`. Only an APPROVED comment can be archived
 | `id`              | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
 | `Idempotency-Key` | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
 
+**Request body** (optional): object
+
 **Responses**
 
 | Status | Description                                                                                | Schema                                 |
 | ------ | ------------------------------------------------------------------------------------------ | -------------------------------------- |
 | 200    | The comment was archived.                                                                  | object                                 |
+| 400    | Validation error.                                                                          | [`ApiError`](#standard-error-envelope) |
 | 401    | Missing or invalid session.                                                                | [`ApiError`](#standard-error-envelope) |
 | 403    | Access denied by RBAC/ABAC.                                                                | [`ApiError`](#standard-error-envelope) |
 | 404    | Resource not found.                                                                        | [`ApiError`](#standard-error-envelope) |
@@ -10562,11 +10565,14 @@ This is the only moderator transition with no way back through the API: `deleted
 | `id`              | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
 | `Idempotency-Key` | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
 
+**Request body** (optional): object
+
 **Responses**
 
 | Status | Description                                                                                                    | Schema                                 |
 | ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
 | 200    | The comment was soft-deleted.                                                                                  | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
 | 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
 | 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
 | 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
@@ -10614,11 +10620,14 @@ Requires `comments.moderation.restore`. Moves the comment back to `pending` for 
 | `id`              | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
 | `Idempotency-Key` | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
 
+**Request body** (optional): object
+
 **Responses**
 
 | Status | Description                                                                                  | Schema                                 |
 | ------ | -------------------------------------------------------------------------------------------- | -------------------------------------- |
 | 200    | The comment was returned to pending.                                                         | object                                 |
+| 400    | Validation error.                                                                            | [`ApiError`](#standard-error-envelope) |
 | 401    | Missing or invalid session.                                                                  | [`ApiError`](#standard-error-envelope) |
 | 403    | Access denied by RBAC/ABAC.                                                                  | [`ApiError`](#standard-error-envelope) |
 | 404    | Resource not found.                                                                          | [`ApiError`](#standard-error-envelope) |
@@ -13646,7 +13655,7 @@ Gated by `hr_workforce.geolocation_evidence.configure` (not granted to the tenan
 - **operationId**: `hrWorkforceGeolocationSettingsSet`
 - **Security**: bearerAuth + tenantHeader
 
-ENABLING is refused with 409 `GEOLOCATION_ERASURE_NOT_LINKED` until a granted erasure request reaches the evidence (ADR-0138; Issues #2401, #2402); a switch already stored as on records nothing meanwhile. Behind that block, ENABLING needs `hr_workforce.geolocation_evidence.configure` (403 otherwise) and, in the resulting state, a DPIA reference + date (409 `GEOLOCATION_DPIA_REQUIRED`), a published notice (409 `GEOLOCATION_NOTICE_REQUIRED`) and at least one live geofence (409 `GEOLOCATION_GEOFENCE_REQUIRED`). DISABLING has no precondition, and a holder of `hr_workforce.settings.configure` may send a bare `{ "enabled": false }`; anything else needs the dedicated permission. An omitted field keeps its value; `null` clears `dpiaReference`, `dpiaRecordedOn` or `noticeId`. Requires an Idempotency-Key. Audited at CRITICAL severity when the switch flips (warning otherwise) with the before/after STATE and the actor, never a location. Pointing `noticeId` at a newer version re-requests every employee's acknowledgement.
+ENABLING needs `hr_workforce.geolocation_evidence.configure` (403 otherwise) and, in the resulting state, a DPIA reference + date (409 `GEOLOCATION_DPIA_REQUIRED`), a published notice (409 `GEOLOCATION_NOTICE_REQUIRED`) and at least one live geofence (409 `GEOLOCATION_GEOFENCE_REQUIRED`). DISABLING has no precondition, and a holder of `hr_workforce.settings.configure` may send a bare `{ "enabled": false }`; anything else needs the dedicated permission. An omitted field keeps its value; `null` clears `dpiaReference`, `dpiaRecordedOn` or `noticeId`. Requires an Idempotency-Key. 409 `GEOLOCATION_ERASURE_NOT_LINKED` answers only a build in which the feature is blocked in code (ADR-0138, Issue #2401); a switch stored as on then records nothing. Audited at CRITICAL severity when the switch flips (warning otherwise) with the before/after STATE and the actor, never a location. Pointing `noticeId` at a newer version re-requests every employee's acknowledgement.
 
 **Parameters**
 
@@ -26052,6 +26061,8 @@ Enum values: `post_published`, `scheduled_published`, `manual_editor_action`.
 ```
 
 ### Schema: SubmitCommentRequest
+
+A value of another type is refused with 400 `VALIDATION_ERROR`, and the message names the field. `website` is the exception: a value of any type counts as filled.
 
 | Field                | Type          | Required | Nullable | Description                                                                                                                                                               |
 | -------------------- | ------------- | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

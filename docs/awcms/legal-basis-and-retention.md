@@ -741,10 +741,9 @@ This section gives the reasons. A legal hold always stops a purge.
   hold.
 - **Erasure on request:** UU PDP Pasal 43(1)(c): "terdapat permintaan dari Subjek Data
   Pribadi". No duty to keep a verdict was found, so a granted request erases it at once,
-  unless it is on hold (Inference). The code cannot do that from the request yet, so **the
-  feature stays blocked in every tenant until the executor for a granted erasure request
-  is linked** (#2402). The code refuses to switch it on, and a switch already on records nothing (#2401).
-- **Status:** answered; the basis is decided by the owner. The link is not built.
+  unless it is on hold (Inference). Approving the request does this in the same transaction
+  (#2402). A hold covers the table, not one person.
+- **Status:** answered; the basis is decided by the owner. Built.
 
 #### WF-1. Metrics used to judge people
 

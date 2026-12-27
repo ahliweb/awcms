@@ -725,9 +725,27 @@ export const hrWorkforceModule = defineModule({
         parentColumns: ["profile_id"]
       },
       exportable: true,
-      erasure: "retain_under_obligation",
+      // The rows are append-only for the application role, and the generic
+      // erasure does not follow a join: the eraser below is the deletion
+      // (#2402, sql/1160).
+      erasure: "hard_delete",
+      eraser: {
+        alsoWrites: [],
+        blockedBy: async (tx, subject, legalHoldGuard) => {
+          const { locationEvidenceErasureBlockedBy } =
+            await import("./application/hr-location-evidence-erasure");
+
+          return locationEvidenceErasureBlockedBy(tx, subject, legalHoldGuard);
+        },
+        erase: async (tx, subject) => {
+          const { eraseSubjectLocationEvidence } =
+            await import("./application/hr-location-evidence-erasure");
+
+          return eraseSubjectLocationEvidence(tx, subject);
+        }
+      },
       rationale:
-        "Whether a person's own clock-in or clock-out was at an authorised site: a verdict (inside / outside / not_provided), two coarse bands, the geofence and the rule version. The row reaches the person through `employment_id` -> `awcms_hr_employments` (`profile_id` ONLY, ADR-0142), so the employee's own verdicts are part of their export and another person's are not; every column is exported because the row holds NO coordinate, raw accuracy, address, device or network value (ADR-0138 section 1). The registry's value `retain_under_obligation` is a REGISTRY LABEL here, not a claim that any law obliges the employer to keep these rows: nothing does, and they are kept only for the purpose they were collected for (checking a check-in during the correction and dispute window) and for the bounded retention below. Erasure does NOT follow the join: the registry gate allows only that value for an indirect path, and the table is append-only for the application role, so the subject-request executor cannot delete them. The rows leave through the retention engine at most 180 days after the check (30 / 90 / 180, hard delete, no archive; a tenant may only shorten the default), a legal hold overrides retention, and the anonymised profile makes a row resolve to nobody meanwhile. An operator-run immediate erasure exists but is not wired to the executor (awcms_hr_erase_location_evidence, sql/306). WHICH of the two an erasure request gets is PENDING counsel's decision and enabling the feature in any tenant is blocked until counsel signs off (ADR-0138, Deviations)."
+        "Whether a person's own clock-in or clock-out was at an authorised site: a verdict (inside / outside / not_provided), two coarse bands, the geofence and the rule version. The row reaches the person through `employment_id` -> `awcms_hr_employments` (`profile_id` ONLY, ADR-0142), so the employee's own verdicts are part of their export and another person's are not; every column is exported because the row holds NO coordinate, raw accuracy, address, device or network value (ADR-0138 section 1). No law was found that obliges the employer to keep these rows, so a granted erasure request deletes them, for every employment of the person, in the transaction that approves it (ADR-0138, ADR-0142 and ADR-0108 amendments of 2026-12-27; owner decision). The database function that deletes them checks the approved request and the legal hold itself (sql/1160). The clock-ins they describe are work records and stay. Without a request the rows leave through the retention engine at most 180 days after the check (30 / 90 / 180, hard delete, no archive; a tenant may only shorten the default); a legal hold overrides both."
     },
     {
       key: "hr_workforce.geolocation_notice_acknowledgements",

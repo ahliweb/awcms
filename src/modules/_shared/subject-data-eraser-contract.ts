@@ -7,10 +7,16 @@
  * value their profile holds (a phone number), or where a row must stop its work
  * as well as lose its content (a message still waiting to be sent).
  *
- * A module declares an eraser beside the ordinary answers, never instead of
- * them: the generic erasure of the same table still runs afterwards, so
+ * With `anonymize`, an eraser stands beside the ordinary answer, never instead
+ * of it: the generic erasure of the same table still runs afterwards, so
  * `anonymizedColumns` stays true. Every eraser runs BEFORE every generic write,
  * while the person's own values can still be read.
+ *
+ * With `hard_delete` on a table that reaches the person through a parent
+ * (`subjectVia`), the eraser IS the deletion (Issue #2402, ADR-0142 amendment of
+ * 2026-12-27). The generic erasure does not follow a join and writes nothing
+ * there; the outcome is the count this eraser returns. No other answer may
+ * declare one.
  */
 import type { LegalHoldGuardPort } from "./ports/legal-hold-guard-port";
 

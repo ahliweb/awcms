@@ -114,4 +114,23 @@ describe("public beacon per-IP rate limit (FIX 1)", () => {
 
     expect(res.status).toBe(202);
   });
+
+  test("a referrer that is not text is refused by name, null is not", async () => {
+    const visit = { tenantCode: "any-public-code", path: "/admin/dashboard" };
+
+    for (const referrer of [7, ["https://example.com"], { url: "x" }]) {
+      const res = await callCollect({
+        clientAddress: CLIENT_IP,
+        body: { ...visit, referrer }
+      });
+
+      expect(res.status).toBe(400);
+      expect(await res.text()).toContain("referrer must be a string or null.");
+    }
+    const res = await callCollect({
+      clientAddress: CLIENT_IP,
+      body: { ...visit, referrer: null }
+    });
+    expect(res.status).toBe(202);
+  });
 });

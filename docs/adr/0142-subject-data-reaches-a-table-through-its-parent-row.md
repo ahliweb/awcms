@@ -5,7 +5,7 @@
 - **Status:** Accepted
 - **Date:** 2026-10-15
 - **Decision maker:** @ahliweb
-- **Amended:** 2026-12-27 by [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md), see the amendment at the end.
+- **Amended:** 2026-12-27 by [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md), see the amendment at the end; and by Issue #2402, see the last amendment.
 - **Related:** Issue #985 (this ADR and its implementation; follow-up of #945 and #946); [ADR-0094](0094-a-data-subject-is-answered-per-tenant.md) (the subject-data model this extends); [ADR-0108](0108-what-an-export-withholds-and-what-an-erasure-destroys-are-different-questions.md) (the erasure semantics this must not weaken); [ADR-0132](0132-hr-payroll-module-family-admission.md) §13.2 (the employer's retention obligations over HR rows)
 
 ## Context
@@ -93,3 +93,14 @@ Three questions §Consequences left open. Decided as follows; the first two are 
 - **(a) Yes.** A person has a right to their own commission data (UU PDP Pasal 7), so the table stays exportable. If the caller does not hold `accruals.read`, a holder must finish the request within 72 hours (Pasal 32).
 - **(b) Yes, after a check.** The `reason` of a correction is data about the person. It is released after somebody has checked that it reveals nobody else. Decided, not built (#2407).
 - The rows of a legal retention duty stay after an erasure request, and the person is told why (Pasal 16(2)(g)).
+
+## Amendment 2026-12-27 (second) — a module's own eraser may delete rows found through the parent (#2402)
+
+- **Decision maker:** the owner, in the choice dialogue of 2026-12-27, recorded on Issue #2402.
+
+§3 rejected erasure through the join until a table needs it and a decision is made for it. The first table is `awcms_hr_attendance_location_evidence`: no law was found that obliges anybody to keep a location verdict, so a granted erasure request deletes it (ADR-0138, amendments of 2026-12-27).
+
+- A descriptor with `subjectVia` may now answer `erasure: "hard_delete"`, and only together with an `eraser` of its own module (`MODULE_CONTRACT_VERSION` **4.31.0**). The eraser is the whole deletion.
+- **The generic engine still does not follow a join.** It writes nothing to such a table and reports the count that the eraser returns. A planted descriptor without an eraser is not a target, and the executor throws if it is handed one.
+- `subject-data:registry:check` refuses every other combination: `anonymize`, `severed_with_subject_row` or `status_transition_then_purge` with `subjectVia`; `hard_delete` without an eraser; and an eraser beside `retain_under_obligation`. It also asks for the key in `JOINED_ERASURE_KEYS`, a list with one entry today, so a second table needs a decision of its own. It does not demand DELETE for the application role here, because the rows are deleted by a function of the module that holds the right.
+- **Every other table that is reached through a parent keeps its answer.** Terms, shifts, clock-ins, corrections, acknowledgments and commission accruals are retained.
