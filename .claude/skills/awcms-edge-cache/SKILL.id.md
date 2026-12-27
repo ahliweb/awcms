@@ -5,7 +5,7 @@ description: Lapisan cache tepi Varnish SUDAH ADA di repo ini (ADR-0042; `src/li
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:e28122e59c5da09e30ee6c4722609ecf9f0b9e24a3e99b68151128b886c24786 -->
+<!-- i18n-source-hash: sha256:16630de8f31a6880910b53dc80adc78b2f6288507f31031fdffcfa9b5f86f07a -->
 
 # AWCMS — Edge cache (Varnish)
 
@@ -144,8 +144,9 @@ deployment menunjuk langsung ke Varnish lewat jaringan internal (`http://<varnis
   tenant, dan hanya baris yang sudah dicoba yang kehilangan satu percobaan. Token
   atau alamat pemanggil yang ditolak (401, 403) juga menghentikan run, tidak
   memakai percobaan, dan membuat job keluar dengan kode 1 (Issue #2248), karena
-  itu tidak menyangkut key-nya. 4xx lain tetap langsung menghentikan barisnya di
-  `failed`. Saat menambah langkah yang bisa gagal, pisahkan kegagalan yang
+  itu tidak menyangkut key-nya. Hanya 400 yang langsung menghentikan barisnya di `failed`: itu satu-satunya
+  jawaban VCL tentang key. Status lain di bawah 500, misalnya 404 dari endpoint
+  yang keliru, juga menahan antrean dan keluar dengan kode 1 (Issue #2270). Saat menambah langkah yang bisa gagal, pisahkan kegagalan yang
   menyangkut barisnya dari kegagalan layanan di belakangnya, dan hentikan run
   untuk jenis kedua. Dijaga
   `tests/integration/edge-cache-purge-job.integration.test.ts`, yang menjalankan
