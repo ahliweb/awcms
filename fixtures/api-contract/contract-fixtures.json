@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "bcd2a781ccaa078f16eba765637b02e6d5779305e82aaf6db2a5cf891d3ce7a8",
-  "contentSha256": "f7737dc20e76e9b6633bd6e98cccab8726cc15a176868ce1f13663292d3a62df",
+  "contractSha256": "db7b91290a88d2af2431b285b7fb253d6897419dbed5291e494a8b372eab0084",
+  "contentSha256": "b00a2899f62082ee63517cbdf31dcfbe917c2de23ffc687709d4d807f73a4d52",
   "summary": {
     "operations": 813,
-    "fixtures": 2057,
+    "fixtures": 2058,
     "declared": 106,
-    "generated": 1951,
+    "generated": 1952,
     "skipped": 9
   },
   "sharedResponses": {
@@ -20919,6 +20919,21 @@
         },
         "429": {
           "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         }
       },
       "operationId": "dataLifecycleSubjectEraseDecide",

@@ -1294,6 +1294,27 @@ suite("notices about the erasure of an account (#2405)", () => {
       });
     });
 
+    test("a dispatcher that takes the notice before at the same moment keeps it", async () => {
+      const [, requestId] = await told("claimed");
+      let approval: ReturnType<typeof answer> | undefined;
+
+      await getAdminSql().begin(async (tx) => {
+        await tx`
+          UPDATE awcms_email_messages
+          SET status = 'sending', next_attempt_at = now() + interval '2 minutes'
+          WHERE category = ${BEFORE}
+        `;
+        approval = answer(T1, requestId);
+        await Bun.sleep(2500);
+      });
+
+      expect(await approval!).toEqual([200]);
+      expect(await only(BEFORE)).toMatchObject({
+        status: "sending",
+        to_address: "claimed@example.test"
+      });
+    });
+
     test("an approval touches the mail of its own account only", async () => {
       const [, first] = await told("first");
       expect(await answer(T1, first)).toEqual([200]);

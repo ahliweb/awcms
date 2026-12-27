@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0184-the-ninety-day-account-anonymization-sweep-proposes-and-a-human-checker-decides.md)
 
-<!-- i18n-source-hash: sha256:c9c2e5269a87d48aab3bbd1307f511fab8e247cff167c3f1d97ee4d5aad1dda3 -->
+<!-- i18n-source-hash: sha256:076233f57b3ca30b27502ee7ac922a7f86117a2180fd6691a9b61d38e067e8db -->
 
 # ADR-0184 — Sapuan anonimisasi akun 90 hari MENGUSULKAN, dan checker manusia memutuskan
 
