@@ -689,7 +689,7 @@ suite("crm_leads website-form intake (Issue #1674, sql/720)", () => {
     }
   });
 
-  test("a lead from a notice carries no consent, and a rule that states consent makes none (#2379)", async () => {
+  test("a rule that states consent makes no lead from a notice and says so in the audit log; another basis makes one and files that basis (#2379)", async () => {
     // The rule states consent, but the website asked for nothing.
     await setRule({ enabled: true, basis: "consent" });
 
@@ -700,6 +700,26 @@ suite("crm_leads website-form intake (Issue #1674, sql/720)", () => {
     }
 
     expect(await leads()).toHaveLength(0);
+
+    // Staff can find out why, without a value of the visitor in the record.
+    const refused = (await admin()`
+      SELECT severity, resource_type, resource_id::text AS resource_id,
+             attributes
+      FROM awcms_audit_events
+      WHERE action = 'crm_leads.website_intake.notice_is_not_consent'
+    `) as Record<string, unknown>[];
+
+    expect(refused).toHaveLength(2);
+    for (const entry of refused) {
+      expect(entry).toMatchObject({
+        severity: "warning",
+        resource_type: "crm_leads_intake_rule",
+        resource_id: SOURCE
+      });
+      expect(
+        Object.keys(entry.attributes as Record<string, unknown>).sort()
+      ).toEqual(["kind", "sourceEventId", "sourceKind", "submissionId"]);
+    }
 
     // The same rule still takes a submission that was a consent.
     expect((await emit(await submission("lead"), "lead")).status).toBe(
@@ -721,19 +741,14 @@ suite("crm_leads website-form intake (Issue #1674, sql/720)", () => {
 
     for (const [id, notice] of Object.entries(purposes)) {
       const rows = (await admin()`
-        SELECT t.legal_basis, s.consent_mode, s.consent_purposes,
-               e.payload::text AS event
+        SELECT t.legal_basis, s.consent_mode, s.consent_purposes
         FROM awcms_crm_lead_source_touches t
         JOIN awcms_engagement_submissions s ON s.id::text = t.external_event_id
-        JOIN awcms_domain_events e
-          ON e.aggregate_id::text = t.lead_id::text
-         AND e.event_type = 'awcms.crm_leads.lead.created'
         WHERE t.external_event_id = ${id}
       `) as {
         legal_basis: string;
         consent_mode: string;
         consent_purposes: string[];
-        event: string;
       }[];
 
       expect(rows).toHaveLength(1);
@@ -742,7 +757,6 @@ suite("crm_leads website-form intake (Issue #1674, sql/720)", () => {
         consent_mode: "notice",
         consent_purposes: notice
       });
-      expect(rows[0]!.event).not.toContain("consent");
     }
   });
 

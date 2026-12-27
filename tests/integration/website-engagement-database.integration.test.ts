@@ -830,20 +830,23 @@ suite("website_engagement against PostgreSQL (Issue #1153)", () => {
 
       test("a source without the setting still asks for consent, and a later change of the setting leaves older records as they were", async () => {
         const source = await newSource(T1, U1, "asks", [fx.domainIds.shop!]);
-        const noPurpose = () =>
-          submit(body(source.token, { consent: { copyVersion: "v1" } }));
+        const noPurpose = (copyVersion: string) =>
+          submit(body(source.token, { consent: { copyVersion } }));
 
-        const refused = await noPurpose();
+        const refused = await noPurpose("v1");
 
         expect(refused.status).toBe(422);
         expect(refused.json?.error.code).toBe("CONSENT_REQUIRED");
         expect((await submit(body(source.token))).status).toBe(200);
 
         await inTenant(T1, (tx) =>
-          updateSource(tx, T1, U1, source.id, { consentMode: "notice" })
+          updateSource(tx, T1, U1, source.id, {
+            consentMode: "notice",
+            consentCopyVersion: "v2"
+          })
         );
 
-        expect((await noPurpose()).status).toBe(200);
+        expect((await noPurpose("v2")).status).toBe(200);
         expect(
           (await stored()).map((row) => [
             row.consent_mode,
@@ -853,6 +856,93 @@ suite("website_engagement against PostgreSQL (Issue #1153)", () => {
           ["consent", ["respond_to_inquiry"]],
           ["notice", []]
         ]);
+      });
+
+      test("changing between consent and notice needs a new text version, so a form that is still open is refused in both directions", async () => {
+        for (const [from, to] of [
+          ["consent", "notice"],
+          ["notice", "consent"]
+        ] as const) {
+          const source = await newSource(
+            T1,
+            U1,
+            `from-${from}`,
+            [fx.domainIds.shop!],
+            { consentMode: from }
+          );
+          const change = (patch: Parameters<typeof updateSource>[4]) =>
+            inTenant(T1, (tx) => updateSource(tx, T1, U1, source.id, patch));
+
+          for (const patch of [
+            { consentMode: to },
+            { consentMode: to, consentCopyVersion: "v1" },
+            { consentMode: to, name: "Not stored" }
+          ]) {
+            expect((await change(patch)).outcome).toBe(
+              "copy_version_unchanged"
+            );
+          }
+
+          // Nothing of a refused change was stored, and naming the mode the
+          // source already has is no change.
+          const same = await change({ consentMode: from });
+
+          expect(same.outcome === "updated" && same.source).toMatchObject({
+            consentMode: from,
+            consentCopyVersion: "v1",
+            name: `Source from-${from}`
+          });
+
+          const changed = await change({
+            consentMode: to,
+            consentCopyVersion: "v2"
+          });
+
+          expect(changed.outcome === "updated" && changed.source).toMatchObject(
+            { consentMode: to, consentCopyVersion: "v2" }
+          );
+
+          // The page that was open before the change still sends the box.
+          const stale = await submit(
+            body(source.token, {
+              consent: { purposes: ["respond_to_inquiry"], copyVersion: "v1" }
+            })
+          );
+
+          expect(stale.status).toBe(409);
+          expect(stale.json?.error.code).toBe("CONSENT_COPY_MISMATCH");
+        }
+
+        expect(await stored()).toHaveLength(0);
+      });
+
+      test("a notice submission can be withdrawn: the contact is erased and the record still says what was shown", async () => {
+        const source = await noticeSource();
+
+        expect(
+          (await submit(body(source.token, { consent: { copyVersion: "v1" } })))
+            .status
+        ).toBe(200);
+
+        const id = (await stored())[0]!.id as string;
+        const result = await inTenant(T1, (tx) =>
+          withdrawSubmission(tx, T1, U1, id, "data_subject_request", "corr-n")
+        );
+
+        expect(result.outcome).toBe("withdrawn");
+        expect(
+          await inTenant(T1, (tx) => fetchSubmission(tx, T1, id))
+        ).toMatchObject({
+          status: "withdrawn",
+          emailMasked: null,
+          consent: { mode: "notice", purposes: [], copyVersion: "v1" }
+        });
+        expect(
+          (await getAdminSql()`
+            SELECT contact_encrypted, email_hash
+            FROM awcms_engagement_submissions WHERE id = ${id}
+          `) as unknown[]
+        ).toEqual([{ contact_encrypted: null, email_hash: null }]);
       });
 
       test("the database refuses a notice record that claims the inquiry consent, one without a version, and a contact with neither", async () => {
@@ -933,6 +1023,17 @@ suite("website_engagement against PostgreSQL (Issue #1153)", () => {
         // The control: the same INSERT is accepted when the record is honest.
         await insert("notice", [], "v1", false);
         await insert(null, ["respond_to_inquiry"], "v1", true);
+
+        // A row from before the setting reads as the consent it was.
+        const unset = (await stored()).find((row) => row.consent_mode === null);
+
+        expect(
+          (
+            await inTenant(T1, (tx) =>
+              fetchSubmission(tx, T1, unset!.id as string)
+            )
+          )?.consent.mode
+        ).toBe("consent");
 
         const id = (await stored())[0]!.id as string;
 

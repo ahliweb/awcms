@@ -255,6 +255,15 @@ describe("the actions", () => {
     expect(script).toContain('"website-engagement-source-consent-mode"');
     expect(detail).toContain("consentModeLabel(t, submission.consent.mode)");
     expect(detail).toContain('t("None: the website showed a notice")');
+    expect(list).toContain('t("Notice")');
+    // A mode change without a new text version has its own sentence.
+    expect(sources).toContain("data-text-version-unchanged={t(");
+    expect(script).toContain('case "CONSENT_COPY_VERSION_UNCHANGED":');
+    // A notice has no consent text, so no shared label calls it one.
+    for (const page of [list, detail, sources]) {
+      expect(page).not.toContain('t("Consent copy version")');
+      expect(page).not.toContain('t("Consent")');
+    }
   });
 
   test("create, edit, pause and rotate drive the existing endpoints, behind sources.manage (#1477)", () => {

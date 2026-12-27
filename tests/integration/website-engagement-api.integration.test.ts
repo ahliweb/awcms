@@ -976,7 +976,24 @@ suite("website_engagement HTTP surface (Issue #1153)", () => {
 
     expect((await publicPost(source.token)).status).toBe(200);
 
-    const changed = await patch({ consentMode: "notice" });
+    // Only the mode: a page that is still open would send the old version.
+    for (const body of [
+      { consentMode: "notice" },
+      { consentMode: "notice", consentCopyVersion: "v1" }
+    ]) {
+      const refused = await patch(body);
+
+      expect(refused.status).toBe(422);
+      expect(refused.body.error).toMatchObject({
+        code: "CONSENT_COPY_VERSION_UNCHANGED",
+        details: [{ field: "consentCopyVersion" }]
+      });
+    }
+
+    const changed = await patch({
+      consentMode: "notice",
+      consentCopyVersion: "v2"
+    });
 
     expect(changed.status).toBe(200);
     expect(changed.body.data.consentMode).toBe("notice");
@@ -986,7 +1003,7 @@ suite("website_engagement HTTP surface (Issue #1153)", () => {
       "notice"
     );
     expect(
-      (await publicPost(source.token, { consent: { copyVersion: "v1" } }))
+      (await publicPost(source.token, { consent: { copyVersion: "v2" } }))
         .status
     ).toBe(200);
 
@@ -998,7 +1015,7 @@ suite("website_engagement HTTP surface (Issue #1153)", () => {
 
     expect(audit[0]!.severity).toBe("warning");
     expect(audit[0]!.attributes).toMatchObject({
-      fields: ["consentMode"],
+      fields: ["consentCopyVersion", "consentMode"],
       consentModeFrom: "consent",
       consentModeTo: "notice"
     });
