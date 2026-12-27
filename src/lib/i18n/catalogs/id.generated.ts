@@ -3736,6 +3736,7 @@ export const ID_CATALOG: CompiledCatalog = {
   "This account already has a callback address. Issuing a new one stops the current one at once. Continue?": ["Akun ini sudah punya alamat callback. Menerbitkan yang baru menghentikan yang sekarang seketika. Lanjutkan?"],
   "This account has more assigned people than this screen loads. The API lists the rest.": ["Akun ini punya lebih banyak orang yang ditugaskan daripada yang dimuat layar ini. API mencantumkan sisanya."],
   "This account has no credential of its own.": ["Akun ini tidak memiliki kredensial sendiri."],
+  "This account is no longer due for anonymization: it was reactivated, is the last administrator, is under a legal hold, or has not been inactive for 90 days. Nothing was erased. Reject this request.": ["Akun ini tidak lagi jatuh tempo untuk dianonimkan: akunnya diaktifkan kembali, menjadi administrator terakhir, berada dalam penahanan hukum, atau belum 90 hari tidak aktif. Tidak ada yang dihapus. Tolak permintaan ini."],
   "This account is not the default WhatsApp sender for its scope.": ["Akun ini bukan pengirim WhatsApp default untuk cakupannya."],
   "This account is now the default sender. It applies to messages queued from now on.": ["Akun ini sekarang menjadi pengirim default. Berlaku untuk pesan yang diantrekan mulai sekarang."],
   "This account is the default WhatsApp sender for its scope.": ["Akun ini adalah pengirim WhatsApp default untuk cakupannya."],

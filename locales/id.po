@@ -3707,6 +3707,9 @@ msgstr "Ini PATCH, bukan penggantian. Kunci yang Anda tulis di sini digabungkan 
 msgid ": this page covers what THIS tenant holds, and a person who belongs to several tenants has a separate request in each."
 msgstr ": halaman ini mencakup apa yang dipegang tenant INI, dan orang yang tergabung di beberapa tenant punya permintaan terpisah di masing-masing."
 
+msgid "This account is no longer due for anonymization: it was reactivated, is the last administrator, is under a legal hold, or has not been inactive for 90 days. Nothing was erased. Reject this request."
+msgstr "Akun ini tidak lagi jatuh tempo untuk dianonimkan: akunnya diaktifkan kembali, menjadi administrator terakhir, berada dalam penahanan hukum, atau belum 90 hari tidak aktif. Tidak ada yang dihapus. Tolak permintaan ini."
+
 msgid "This person's data is under a legal hold. Nothing was erased and the request stays pending. Approve it again after the hold is released."
 msgstr "Data orang ini berada dalam penahanan hukum. Tidak ada yang dihapus dan permintaannya tetap menunggu. Setujui lagi setelah penahanan dilepas."
 

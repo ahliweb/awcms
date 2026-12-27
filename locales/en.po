@@ -3717,6 +3717,9 @@ msgstr ""
 msgid ": this page covers what THIS tenant holds, and a person who belongs to several tenants has a separate request in each."
 msgstr ""
 
+msgid "This account is no longer due for anonymization: it was reactivated, is the last administrator, is under a legal hold, or has not been inactive for 90 days. Nothing was erased. Reject this request."
+msgstr ""
+
 msgid "This person's data is under a legal hold. Nothing was erased and the request stays pending. Approve it again after the hold is released."
 msgstr ""
 

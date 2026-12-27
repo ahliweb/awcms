@@ -10,6 +10,7 @@
  *
  * The refusals never repeat the submitted value.
  */
+import { canonicalTimeZone } from "../../../lib/time/zoned-formatter";
 import { normalizeNameAllowingAt } from "../../_shared/display-name-normalizer";
 
 export type ValidationError = { field: string; message: string };
@@ -129,6 +130,12 @@ export function validateUpdateTenantSettingsInput(
       errors.push({
         field: "timezone",
         message: "timezone must be a non-empty string."
+      });
+    } else if (canonicalTimeZone(record.timezone.trim()) === null) {
+      errors.push({
+        field: "timezone",
+        message:
+          "timezone must be a known IANA time zone, such as Asia/Jakarta."
       });
     } else {
       value.timezone = record.timezone.trim();
