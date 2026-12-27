@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0191-a-role-grant-is-bounded-by-what-the-granter-holds-and-no-grant-reaches-the-granter-directly-or-through-a-group-the-granter-belongs-to.md)
 
-<!-- i18n-source-hash: sha256:3df8127ee5a2d7c3fa4cfd3dc069e71e5fcbfbd26899a6baa7082ca990a85674 -->
+<!-- i18n-source-hash: sha256:47062ca581f8f434f58a84060ce060937e077faf0842d288a4be06c2a67add6d -->
 
 # ADR-0191 — Pemberian peran dibatasi oleh apa yang dipegang pemberinya, dan tidak ada pemberian yang sampai ke pemberinya sendiri, langsung maupun lewat grup yang ia ikuti
 
@@ -163,17 +163,17 @@ Diputuskan pemilik pada 2026-12-27 lewat dialog pilihan baku (issue #2176): caku
 
 ## Amandemen 5 (2026-12-27): orang yang dibatasi tidak mengakhiri pembatasan terakhir seseorang
 
-Disetujui pemilik pada 2026-12-27 (issue #2176). Penetapan business scope juga membatasi: selama seseorang memilikinya, modul-modul pembatas baris hanya menampilkan baris dari scope miliknya. Mengakhiri yang terakhir mengangkat batas itu. Karena itu pencabutan (`POST /api/v1/identity/business-scope/assignments/{id}/revoke`, path audit `revoke_business_scope`) mendapat aturan, di bawah saklar yang sama dan dimulai pada `report`.
+Diputuskan pemilik pada 2026-12-27 (issue #2176); bahwa `owner` tenant-wide bebas diputuskan pada hari yang sama lewat dialog pilihan baku. Penetapan business scope juga membatasi: selama seseorang memilikinya, modul-modul pembatas baris hanya menampilkan baris dari scope miliknya. Mengakhiri yang terakhir mengangkat batas itu. Karena itu pencabutan (`POST /api/v1/identity/business-scope/assignments/{id}/revoke`, path audit `revoke_business_scope`) mendapat aturan, di bawah saklar yang sama dan dimulai pada `report`.
 
-- **Aturan.** Orang yang dibatasi tidak boleh mencabut pembatasan berlaku terakhir miliknya sendiri, begitu juga pembatasan berlaku terakhir milik orang lain; bila tidak, `409 LAST_SCOPE_ASSIGNMENT`. Orang yang tidak dibatasi boleh mencabut yang mana pun.
-- **Dibatasi** berarti sama seperti di Amandemen 4, dengan permission tindakan ini (`identity_access.business_scope_assignments.revoke`). Memegang peran `owner` tidak membuat perbedaan di sini.
+- **Aturan.** Orang yang dibatasi tidak boleh mencabut pembatasan berlaku terakhir miliknya sendiri, begitu juga pembatasan berlaku terakhir milik orang lain; bila tidak, `409 LAST_SCOPE_ASSIGNMENT`. Orang yang tidak dibatasi dan `owner` tenant-wide bebas.
+- **Satu definisi.** Siapa yang dibatasi, dan bahwa `owner` tenant-wide bebas, memakai definisi yang sama dengan aturan cakupan di Amandemen 4, dan satu fungsi menjawabnya untuk kedua aturan. Yang berbeda hanya permission-nya: di sini permission tindakan ini (`identity_access.business_scope_assignments.revoke`).
 - **Pembatasan berlaku.** Penetapan aktif yang tidak tenant-wide dan belum berakhir. Yang belum mulai ikut dihitung, begitu juga yang scope-nya sudah tidak ada. Penetapan yang tidak membatasi siapa pun, karena sudah berakhir atau tenant-wide, selalu dapat dicabut.
 - **Kedaluwarsa bukan pencabutan.** Tanggal akhir ditentukan saat penetapan dibuat, di bawah aturan pembuatannya. Job yang menandai penetapan yang sudah berakhir sebagai kedaluwarsa tidak bertindak atas nama siapa pun dan tetap menjadi pengecualian bernama.
 - **Tidak ada jalur lain yang mengakhirinya.** Tidak ada endpoint yang mengubah tanggal, scope, atau orang pada penetapan yang sudah ada, atau menghapusnya; gerbang statis gagal bila sebuah berkas mulai melakukannya. Menonaktifkan seseorang, dan menutup atau menghapus kantor, membiarkan penetapannya aktif, sehingga orang itu tetap dibatasi.
 - **Letak.** Setelah pemeriksaan penetapan yang tidak dikenal dan yang tidak aktif, sebelum tulis pertama. Pembatasan berlaku milik orang itu dikunci selama dihitung, sehingga dua pencabutan pada saat yang sama tidak dapat mengambil dua yang terakhir.
 - **Saklar dan audit.** Seperti Amandemen 4: `off` tidak memeriksa apa pun, `report` mencatat dan tidak menolak siapa pun, `enforce` menolak dan tidak menyimpan catatan idempotensi. Satu baris audit, `rule: last_confinement`, tentang orang pemilik pembatasan itu, dengan tipe scope dan tidak pernah id scope.
-- **Laporan dampak.** Percobaan pada jalur ini memengaruhi verdict. Baris informasi yang baru memuat jumlah orang yang punya pembatasan berlaku, berapa yang punya tepat satu, dan berapa orang yang dapat mengakhiri yang terakhir itu pada `enforce`. Bila angka terakhir 0, beri permission revoke kepada orang yang tidak dibatasi sebelum beralih.
-- **Memperbaiki kekeliruan.** Penetapan yang keliru diberikan kepada orang yang sebelumnya tidak punya satu pun adalah yang terakhir bagi orang itu. Pada `enforce` pemberi yang dibatasi tidak dapat menariknya kembali; orang yang tidak dibatasi yang melakukannya.
+- **Laporan dampak.** Percobaan pada jalur ini memengaruhi verdict. Baris informasi yang baru memuat jumlah orang yang punya pembatasan berlaku, berapa yang punya tepat satu, dan berapa orang yang dapat mengakhiri yang terakhir itu pada `enforce`. Bila angka terakhir 0, beri permission revoke kepada owner atau orang yang tidak dibatasi sebelum beralih.
+- **Memperbaiki kekeliruan.** Penetapan yang keliru diberikan kepada orang yang sebelumnya tidak punya satu pun adalah yang terakhir bagi orang itu. Pada `enforce` pemberi yang dibatasi tidak dapat menariknya kembali; owner, atau orang yang tidak dibatasi, yang melakukannya.
 - **Yang tidak dilakukannya.** Aturan ini menghitung pembatasan dan tidak membandingkan tanggal akhirnya. Saran upgrade di Amandemen 4 berlaku juga di sini.
 
 ## Tindak lanjut yang masih terbuka (2026-12-17, diperbarui 2026-12-27)

@@ -61,9 +61,10 @@
  *
  * An assignment also confines, so ending a person's LAST live confinement lifts
  * the limit on them. Somebody who is confined may not do that, for anybody,
- * themselves included ({@link assertLastConfinementKept}). A holder of `owner`
- * is not excepted here. An end date is set when the assignment is made and is
- * not a revocation, so the expiry job is outside the rule.
+ * themselves included ({@link assertLastConfinementKept}). Who is confined, and
+ * that a tenant-wide `owner` is free, is one definition for this rule and the
+ * scope rule above. An end date is set when the assignment is made and is not a
+ * revocation, so the expiry job is outside the rule.
  *
  * ## What the audit row carries
  *
@@ -304,6 +305,22 @@ export async function fetchScopedPermissionKeySet(
   return new Set(rows.map(keyOf));
 }
 
+/**
+ * Everybody who holds the `owner` system role through a tenant-wide grant in
+ * force: a fragment for `FROM (...)`, never awaited alone.
+ */
+export function tenantWideOwners(tx: Bun.SQL, tenantId: string) {
+  return tx`
+    SELECT grants.tenant_user_id
+    FROM (${activeRoleGrants(tx, tenantId)}) grants
+    JOIN awcms_roles r ON r.id = grants.role_id AND r.tenant_id = ${tenantId}
+    WHERE grants.scope_type = 'tenant'
+      AND r.deleted_at IS NULL
+      AND r.is_system = true
+      AND r.role_code = 'owner'
+  `;
+}
+
 /** Whether the granter holds the `owner` system role through a tenant-wide grant in force. */
 export async function holdsOwnerRoleTenantWide(
   tx: Bun.SQL,
@@ -311,14 +328,8 @@ export async function holdsOwnerRoleTenantWide(
   tenantUserId: string
 ): Promise<boolean> {
   const rows = (await tx`
-    SELECT 1
-    FROM (${activeRoleGrants(tx, tenantId)}) grants
-    JOIN awcms_roles r ON r.id = grants.role_id AND r.tenant_id = ${tenantId}
-    WHERE grants.tenant_user_id = ${tenantUserId}
-      AND grants.scope_type = 'tenant'
-      AND r.deleted_at IS NULL
-      AND r.is_system = true
-      AND r.role_code = 'owner'
+    SELECT 1 FROM (${tenantWideOwners(tx, tenantId)}) owners
+    WHERE owners.tenant_user_id = ${tenantUserId}
     LIMIT 1
   `) as unknown[];
 
@@ -627,26 +638,31 @@ export type GranterScopeBoundInput = {
 };
 
 /**
- * Whether the actor is confined, asked as the row-confining modules ask it: a
+ * Whether the scope rule and the last-confinement rule limit the actor: the one
+ * definition for both. Confined is asked as the row-confining modules ask it: a
  * scope assignment of their own that has not ended (one that has not started yet
  * confines and holds nothing), OR `actionKey` not held through a tenant-wide
- * grant.
+ * grant. A tenant-wide `owner` is free all the same.
  */
-async function isActorConfined(
+async function isLimitedByConfinement(
   tx: Bun.SQL,
   tenantId: string,
   actorTenantUserId: string,
   actionKey: string,
   now: Date
 ): Promise<boolean> {
-  return (
+  const confined =
     (await queryCallerScopeConfined(tx, tenantId, actorTenantUserId, now)) ||
     !(await holdsTenantWidePermissionKey(
       tx,
       tenantId,
       actorTenantUserId,
       actionKey
-    ))
+    ));
+
+  return (
+    confined &&
+    !(await holdsOwnerRoleTenantWide(tx, tenantId, actorTenantUserId))
   );
 }
 
@@ -674,7 +690,7 @@ export async function assertScopeWithinGranterBounds(
   const { tenantId, granterTenantUserId, now } = input;
 
   if (
-    !(await isActorConfined(
+    !(await isLimitedByConfinement(
       tx,
       tenantId,
       granterTenantUserId,
@@ -684,8 +700,6 @@ export async function assertScopeWithinGranterBounds(
   ) {
     return;
   }
-
-  if (await holdsOwnerRoleTenantWide(tx, tenantId, granterTenantUserId)) return;
 
   if (
     await holdsAssignmentAtAny(
@@ -742,7 +756,7 @@ export type LastConfinementInput = {
  * live confinement by an actor who is confined (ADR-0191 amendment 5). Run
  * inside the transaction, before the first write. A no-op in `off`.
  *
- * Free: an actor who is not confined; an assignment that confines nobody (ended,
+ * Free: an actor who is not confined; a tenant-wide `owner`; an assignment that confines nobody (ended,
  * or tenant-wide); and one that leaves another live confinement in place, which
  * may be one that has not started yet or one with an end date.
  *
@@ -758,7 +772,7 @@ export async function assertLastConfinementKept(
   const { tenantId, actorTenantUserId, assignment, now } = input;
 
   if (
-    !(await isActorConfined(
+    !(await isLimitedByConfinement(
       tx,
       tenantId,
       actorTenantUserId,

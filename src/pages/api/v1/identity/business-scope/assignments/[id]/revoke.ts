@@ -43,8 +43,9 @@ type RevokePrepared = {
  *
  * ADR-0191 amendment 5: a caller who is confined to some scopes does not end a
  * person's last live confinement, their own included (409
- * `LAST_SCOPE_ASSIGNMENT`, behind `IDENTITY_ACCESS_GRANTER_BOUND_MODE`). The
- * refusal keeps its audit row and stores no idempotency record.
+ * `LAST_SCOPE_ASSIGNMENT`, behind `IDENTITY_ACCESS_GRANTER_BOUND_MODE`). A
+ * tenant-wide `owner` is free. The refusal keeps its audit row and stores no
+ * idempotency record.
  *
  * NOTE (SoD seam, #181): mini pre-fetched the target's scope and passed
  * `sodScopeType`/`sodScopeId` + a hierarchy port to `authorizeInTransaction`
@@ -154,7 +155,7 @@ export const POST = defineTenantRoute<RevokePrepared>({
         return fail(
           409,
           "LAST_SCOPE_ASSIGNMENT",
-          "This is the person's last scope assignment. Only someone who is not confined to a scope can revoke it."
+          "This is the person's last scope assignment. Only an owner, or someone who is not confined to a scope, can revoke it."
         );
       }
       return fail(

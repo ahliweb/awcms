@@ -53,8 +53,8 @@ msgstr "Peran itu memberi akses lebih banyak daripada yang Anda pegang. Pilih pe
 msgid "You can only assign a scope you hold yourself, or one under it. Ask someone who holds that scope."
 msgstr "Anda hanya dapat menetapkan cakupan yang Anda pegang sendiri, atau yang ada di bawahnya. Minta orang yang memegang cakupan itu."
 
-msgid "This is the last scope assignment that limits this person. Only someone who is not limited to a scope can end it."
-msgstr "Ini penetapan cakupan terakhir yang membatasi orang ini. Hanya orang yang tidak dibatasi pada suatu cakupan yang dapat mengakhirinya."
+msgid "This is the last scope assignment that limits this person. Only an owner, or someone who is not limited to a scope, can end it."
+msgstr "Ini penetapan cakupan terakhir yang membatasi orang ini. Hanya owner, atau orang yang tidak dibatasi pada suatu cakupan, yang dapat mengakhirinya."
 
 msgid "Notifications are blocked for this site. This page cannot ask again — allow them in the browser or iOS Settings for this site or app, then reload. No notification will be sent until you do."
 msgstr "Notifikasi diblokir untuk situs ini. Halaman ini tidak dapat meminta lagi — izinkan di pengaturan peramban atau Pengaturan iOS untuk situs atau aplikasi ini, lalu muat ulang. Tidak ada notifikasi yang dikirim sampai Anda melakukannya."

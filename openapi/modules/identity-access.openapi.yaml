@@ -2465,12 +2465,13 @@ paths:
                     caller has a scope assignment of their own, or holds the
                     revoke permission only within a scope, and this is the last
                     active assignment that confines the person, who may be the
-                    caller. A caller who is not confined can revoke it.
+                    caller. A caller who is not confined, or who holds the `owner`
+                    system role, can revoke it.
                   value:
                     success: false
                     error:
                       code: LAST_SCOPE_ASSIGNMENT
-                      message: This is the person's last scope assignment. Only someone who is not confined to a scope can revoke it.
+                      message: This is the person's last scope assignment. Only an owner, or someone who is not confined to a scope, can revoke it.
         "429":
           $ref: "#/components/responses/RateLimited"
   /api/v1/identity/business-scope/conflicts:

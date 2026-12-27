@@ -22,8 +22,8 @@
  *      verdict. Assignments that break the SCOPE rule are not listed.
  *   4. Informational (ADR-0191 amendment 5): how many people have a live
  *      confinement, how many have exactly one, and how many people could end
- *      such a last one under `enforce` (active, not confined, holding the revoke
- *      key tenant-wide).
+ *      such a last one under `enforce` (active, holding the revoke key
+ *      tenant-wide, and not confined or a tenant-wide `owner`).
  *   5. A verdict: whether it is safe to switch to `enforce`.
  *
  * In `report` one business-scope request can break two rules and then has one
@@ -57,6 +57,7 @@ import {
   resolveGranterBoundMode,
   REVOKE_SCOPE_KEY,
   SCOPE_BOUND_RULE,
+  tenantWideOwners,
   type GranterBoundMode
 } from "./granter-bounds";
 
@@ -331,7 +332,7 @@ export function formatReport(report: GranterBoundsImpactReport): string[] {
   lines.push(
     `  liveConfinements: people=${live.people} withOne=${live.withOne} canEndLast=${live.canEndLast} (informational: ${
       live.canEndLast > 0
-        ? "under enforce only people who are not confined end a last one"
+        ? "under enforce only an owner, or somebody who is not confined, ends a last one"
         : "NOBODY can end a last one under enforce"
     })`
   );
@@ -522,8 +523,12 @@ async function countLiveConfinements(
          JOIN awcms_tenant_users tu
            ON tu.tenant_id = ${tenantId} AND tu.id = holders.tenant_user_id
          WHERE tu.status = 'active'
-           AND NOT EXISTS (
-             SELECT 1 FROM live WHERE live.tenant_user_id = tu.id
+           AND (
+             NOT EXISTS (SELECT 1 FROM live WHERE live.tenant_user_id = tu.id)
+             OR EXISTS (
+               SELECT 1 FROM (${tenantWideOwners(tx, tenantId)}) owners
+               WHERE owners.tenant_user_id = tu.id
+             )
            )) AS can_end_last
   `) as Array<{ people: number; with_one: number; can_end_last: number }>;
   const row = rows[0]!;

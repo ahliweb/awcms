@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:bcc6c7b7f052e19724745e79d007b6f581bc3c5d998fe15772ca7c226b4f5df9 -->
+<!-- i18n-source-hash: sha256:10272f849ef236ec24383ddb266b7fb497a214943c106331a97b5ab711336e34 -->
 
 # Identity & Access
 
@@ -115,7 +115,7 @@ Orang yang boleh membagikan peran tidak dapat membagikan lebih dari yang ia pega
 - **Penetapan business scope (ADR-0191 Amandemen 4).** `createBusinessScopeAssignment` menerapkan dua aturan, setelah scope ter-resolve dan sebelum evaluasi pemisahan tugas:
   - Aturan kunci (`409 ROLE_NOT_WITHIN_HOLDINGS`): kunci peran harus berada dalam kunci tenant-wide pemberi ditambah kunci grant bercakupan miliknya pada scope itu atau leluhurnya. Peran pada penetapan hari ini tidak memberi kunci apa pun (ADR-0080). Peran kosong tidak punya kunci untuk dibandingkan.
   - Aturan cakupan (`409 SCOPE_NOT_WITHIN_HOLDINGS`, `assertScopeWithinGranterBounds`): pemberi yang dibatasi pada beberapa scope hanya memberikan scope yang ia pegang, atau yang ada di bawahnya. Pemberi tanpa penetapan scope sendiri yang belum berakhir, yang memegang permission create secara tenant-wide, tidak dibatasi; ia dan `owner` tenant-wide bebas. Pembatasan yang belum mulai tetap membatasi dan tidak memegang apa pun. Baris auditnya memuat `rule: scope_not_within_holdings` dan tipe scope, tidak pernah id scope.
-  - Pencabutan (`409 LAST_SCOPE_ASSIGNMENT`, `assertLastConfinementKept`, ADR-0191 Amandemen 5): orang yang dibatasi, termasuk `owner`, tidak mengakhiri pembatasan berlaku terakhir seseorang, miliknya sendiri maupun orang lain, karena itu mengangkat batasnya. Orang yang tidak dibatasi yang melakukannya. Pembatasan berlaku milik orang itu dikunci selama dihitung. Baris auditnya memuat `rule: last_confinement`.
+  - Pencabutan (`409 LAST_SCOPE_ASSIGNMENT`, `assertLastConfinementKept`, ADR-0191 Amandemen 5): orang yang dibatasi tidak mengakhiri pembatasan berlaku terakhir seseorang, miliknya sendiri maupun orang lain, karena itu mengangkat batasnya. Orang yang tidak dibatasi dan `owner` tenant-wide bebas, dengan definisi yang sama seperti pada aturan cakupan (`isLimitedByConfinement`). Pembatasan berlaku milik orang itu dikunci selama dihitung. Baris auditnya memuat `rule: last_confinement`.
   - Kedaluwarsa bukan pencabutan: tanggal akhir ditentukan saat penetapan dibuat. Tidak ada jalur yang mengubah tanggal, scope, atau orang pada penetapan yang sudah ada, atau menghapusnya. Menonaktifkan seseorang atau menghapus kantor membiarkannya aktif.
   - Id dibandingkan dalam bentuk ternormalisasi (`_shared/uuid-text.ts`).
 - **Saklar.** `IDENTITY_ACCESS_GRANTER_BOUND_MODE` = `off` / `report` (bawaan) / `enforce`. Pada `report` event audit `grant_bound_would_refuse` dicatat (severity `warning`) dan pemberian dilanjutkan; pada `enforce` event audit `grant_bound_refused` dicatat dan permintaan ditolak. Nilai tak dikenal yang tidak kosong jatuh tertutup ke `enforce` (dicatat sekali). Penolakan pemberian ke diri sendiri tidak berada di balik saklar. Pemeriksaan memakai beberapa query di jalur administratif, bukan di otorisasi permintaan.
