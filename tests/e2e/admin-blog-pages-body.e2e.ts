@@ -289,6 +289,44 @@ test.describe("the body of a page", () => {
     );
   });
 
+  test("Enter leaves the blocks alone while a word is composed or two blocks are selected", async ({
+    page
+  }) => {
+    const id = await createPage(page, "ime", [
+      block("p1", [["satu"]]),
+      block("p2", [["dua"]])
+    ]);
+
+    await page.goto(`/admin/blog-pages?edit=${id}`);
+    await blocks(page).first().click();
+    // Safari reports the Enter that confirms a composition only by this code.
+    await blocks(page)
+      .first()
+      .evaluate((element) => {
+        element.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Enter",
+            keyCode: 229,
+            bubbles: true
+          })
+        );
+      });
+    await expect(blocks(page)).toHaveText(["satu", "dua"]);
+
+    await blocks(page)
+      .first()
+      .evaluate((element) => {
+        const other = document.querySelectorAll(".pt-block")[1]!;
+        window
+          .getSelection()!
+          .setBaseAndExtent(element.firstChild!, 2, other.firstChild!, 1);
+        element.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+        );
+      });
+    await expect(blocks(page)).toHaveText(["satu", "dua"]);
+  });
+
   test("a line break and pasted lines keep the words apart", async ({
     page
   }) => {
