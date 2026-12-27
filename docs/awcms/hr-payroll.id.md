@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:0302dd0df5433cbff8dc608adcf58348f270914c6845648b90884076fd671691 -->
+<!-- i18n-source-hash: sha256:8536337087c894e52c9d0db7eafd512e97e92f1a96be737fcfdbcf718c99c7c8 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -1026,7 +1026,7 @@ fasenya, diberikan ke **tidak ada** peran, dan sampai ke tenant yang sudah ada l
 | · accruals                   | read (**own**, scope), create (port/adapter), **approve** (tinggi), **cancel**=void (tinggi), **release** (tinggi), **pay** (tinggi, aksi baru), **reverse** (tinggi) | penerima manfaat tak dapat menyetujui sendiri (guard persetujuan-diri) |
 | `hr_payroll` · compensation  | read, create, **approve** (tinggi)                                                                                                                                    | gaji; tak ada daftar yang menampilkan jumlah tanpa `read`              |
 | · payout_accounts            | read (ter-mask), update, **reveal** (tinggi)                                                                                                                          | `no-store`, diaudit, step-up sesuai keputusan fase 3                   |
-| · periods                    | read, create, **lock** (tinggi)                                                                                                                                       | tanpa unlock                                                           |
+| · periods                    | read, create (juga membatalkan), **lock** (tinggi)                                                                                                                    | tanpa unlock                                                           |
 | · runs                       | read (scope), create, **calculate** (tinggi, baru), **approve** (tinggi), **finalise** (tinggi), **pay** (tinggi, baru), **reverse** (tinggi), cancel (tinggi)        | §7.5                                                                   |
 | · payslips                   | read (**own**), **release** (tinggi)                                                                                                                                  | pegawai melihat miliknya hanya setelah rilis                           |
 | · rules                      | read, create, **publish** (tinggi), **retire** (tinggi)                                                                                                               |                                                                        |
