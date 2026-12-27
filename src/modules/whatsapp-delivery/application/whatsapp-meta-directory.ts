@@ -123,6 +123,26 @@ export async function readMetaRestriction(
   return rows[0]?.restriction_reason ?? null;
 }
 
+let templateIdentityTableSeen = false;
+
+/**
+ * Whether `sql/1060` has run. This code may start before it, and a query on a
+ * missing table would end the caller's transaction and with it every send. Asked
+ * until the answer is yes, so no restart is needed after the migration.
+ */
+async function hasTemplateIdentityTable(tx: Bun.SQL): Promise<boolean> {
+  if (!templateIdentityTableSeen) {
+    const rows = (await tx`
+      SELECT to_regclass('awcms_whatsapp_meta_template_identities') IS NOT NULL
+        AS present
+    `) as { present: boolean }[];
+
+    templateIdentityTableSeen = rows[0]?.present === true;
+  }
+
+  return templateIdentityTableSeen;
+}
+
 /**
  * The name this template has at Meta on ONE WABA (Issue #2254): what an operator
  * set there, else what its module declares. `undefined`: none.
@@ -136,6 +156,10 @@ export async function resolveMetaTemplateIdentity(
     template: WhatsappTemplateDefinition;
   }
 ): Promise<MetaTemplateIdentity | undefined> {
+  if (!(await hasTemplateIdentityTable(tx))) {
+    return metaTemplateIdentity(input.template, input.purpose);
+  }
+
   const rows = (await tx`
     SELECT template_name AS name, language
     FROM awcms_whatsapp_meta_template_identities
