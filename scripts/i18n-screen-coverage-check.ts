@@ -31,8 +31,8 @@
  * leaves out: attributes, and a text that reaches the template under a name (a
  * label map in the frontmatter, the argument of a helper).
  *
- * So a screen that passes may still have an untranslated `aria-label` or
- * `placeholder`. Claiming otherwise would be the "green while every answer is
+ * So a screen that passes may still have an untranslated `placeholder` or a
+ * stored value in an option list. `aria-label` is read since Issue #2247. Claiming otherwise would be the "green while every answer is
  * wrong" failure this gate was written to avoid, and it has had it once: until
  * Issue #2233 it reported every screen as translated while 143 texts, nearly all
  * of them inside an expression, were English for every reader.

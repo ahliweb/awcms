@@ -63,6 +63,7 @@ import SettingsSaveBar from "../../components/SettingsSaveBar.astro";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
 import { getTranslatorFor } from "../../lib/i18n";
+import { blogContentVisibilityLabel } from "../../lib/i18n/labels/blog-content";
 import {
   fetchBlogSettings,
   type BlogSettingsView
@@ -216,7 +217,7 @@ const VISIBILITY_OPTIONS = ["public", "private"] as const;
                   value={option}
                   selected={settings!.defaultVisibility === option}
                 >
-                  {option}
+                  {blogContentVisibilityLabel(t, option)}
                 </option>
               ))}
             </select>

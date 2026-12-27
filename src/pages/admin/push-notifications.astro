@@ -449,7 +449,7 @@ const messageColumns = canCancel ? 8 : 7;
               <option value="">{t("All")}</option>
               {PUSH_MESSAGE_STATUSES.map((status) => (
                 <option value={status} selected={statusFilter === status}>
-                  {status}
+                  {MESSAGE_STATUS_LABEL[status]}
                 </option>
               ))}
             </select>
