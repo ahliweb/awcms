@@ -81,14 +81,20 @@ suite("worker e-mail category allow-list is data (#1277)", () => {
     `;
   });
 
-  test("the migrations seed the six categories of the sql/371 guard and the two erasure notices", async () => {
+  test("the migrations seed the six categories of the sql/371 guard and the erasure notices a job queues", async () => {
     const rows = (await getAdminSql()`
       SELECT category FROM awcms_email_worker_categories ORDER BY category
     `) as { category: string }[];
 
     // The notices (#2405) are on the list, and a trigger keeps them for their function.
+    // Not the one after the erasure of an account: the approval queues it, not a job.
     expect(rows.map((row) => row.category)).toEqual(
-      [...PRE_410_CATEGORIES, ...ERASURE_NOTICE_CATEGORIES].sort()
+      [
+        ...PRE_410_CATEGORIES,
+        ...ERASURE_NOTICE_CATEGORIES.filter(
+          (category) => category !== "system.account_erasure_notice_after"
+        )
+      ].sort()
     );
   });
 
