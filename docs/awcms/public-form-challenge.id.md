@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](public-form-challenge.md)
 
-<!-- i18n-source-hash: sha256:32a0910e4a937b9777a517d373bfc0a3045f1a246046120d0e90416c9e744aaf -->
+<!-- i18n-source-hash: sha256:d461cffc1cbdc3ea9f467d0e9be893143979b211b423aa100641465b23b7e652 -->
 
 # Seam challenge (captcha) form publik
 
@@ -31,7 +31,7 @@ _Kolom:_ Properti — Perilaku
 - **Sekali pakai:** Token yang disajikan dibakar (di-hash, dibatasi 10 000 entri, 15 menit, per proses) **sebelum** verifier ditanya, sehingga replay ditolak walau permintaan berpacu, dan percobaan yang ditolak tak bisa diulang dengan token sama. `verify` provider adalah sumber kebenaran lintas proses; ini pertahanan berlapis. Provider yang `verify`-nya **tidak** menolak pemakaian kedua mendeklarasikan `sharedBurnLedger: true` dan token juga di-klaim di ledger basis data sebelum `verify` (bagian 7).
 - **Terikat form dan tenant:** `verify` menerima nama form dan tenant (`x-awcms-tenant-id`, atau opsi `tenantId`, atau `null` untuk form tanpa tenant) dan wajib menolak token yang diterbitkan untuk yang lain. Turnstile mengikat form (`action`-nya) dan hostname; ia tak punya konsep tenant, jadi ikatan tenantnya adalah host deployment.
 - **Tanpa oracle:** Semua selain "tidak ada yang disajikan" adalah satu respons: form salah, tenant salah, replay, kedaluwarsa, error verifier dan timeout tak terbedakan. "Tidak ada yang disajikan" adalah `CHALLENGE_REQUIRED` agar klien tahu harus menampilkan widget-nya.
-- **Masukan terbatas:** Field lebih dari 4 096 karakter ditolak tanpa menjangkau verifier; field non-string dianggap tidak ada.
+- **Masukan terbatas:** Field lebih dari 4 096 karakter ditolak tanpa menjangkau verifier; field yang bukan string ditolak dengan 400 `VALIDATION_ERROR` dan disebut namanya, juga bila tidak ada provider yang aktif. Ini berlaku untuk `challengeId`, `challengeAnswer`, `challengeToken`, dan field lama setiap provider yang dideklarasikan.
 
 ## 3. Kontrak provider
 

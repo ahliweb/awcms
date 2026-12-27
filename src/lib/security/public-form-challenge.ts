@@ -16,6 +16,8 @@
  * per-route call sites now go through this seam, so there is ONE path.
  *
  * Contract, in the order it is enforced:
+ *  - TYPED. A challenge field is a text or is left out. Any other value is
+ *    refused with 400 VALIDATION_ERROR and named, also with no provider on.
  *  - OFF by default. No declared provider switched on by its own
  *    `isEnabled(env)` means "return null", behaviour exactly as before.
  *  - More than one enabled provider is a configuration error: REFUSE.
@@ -35,7 +37,7 @@
  *    verifier; a ledger that cannot answer REFUSES (fail-closed).
  *  - BOUND to form + tenant: both are passed to `verify`, which must refuse a
  *    token issued for another form or tenant.
- *  - NO ORACLE. Every refusal other than "nothing presented" is ONE response
+ *  - NO ORACLE. Every other refusal except "nothing presented" is ONE response
  *    (same code, same message): wrong form, wrong tenant, replay, expired,
  *    verifier error and timeout are indistinguishable to the caller.
  *
@@ -46,6 +48,7 @@
 import "./public-form-challenge-bindings";
 import { log } from "../logging/logger";
 import { fail } from "../../modules/_shared/api-response";
+import { textFieldProblem } from "../../modules/_shared/body-fields";
 import { challengeRoutePatternToRegExp } from "../../modules/_shared/extension-point-declarations";
 import { requireExtensionPointModules } from "../../modules/_shared/extension-point-source";
 import type {
@@ -222,6 +225,27 @@ function readString(source: unknown, name: string): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
+/** What is wrong with the challenge fields, or null. The older field of every declared provider is one of them, also when that provider is off. */
+function challengeFieldProblem(body: unknown): string | null {
+  const problem = textFieldProblem(body, [
+    "challengeId",
+    "challengeAnswer",
+    "challengeToken"
+  ]);
+
+  if (problem) return problem;
+
+  for (const { legacyTokenField } of declaredProviders()) {
+    const legacyProblem = legacyTokenField
+      ? textFieldProblem(body, [legacyTokenField])
+      : null;
+
+    if (legacyProblem) return legacyProblem;
+  }
+
+  return null;
+}
+
 function normaliseTenant(raw: string | null | undefined): string | null {
   const trimmed = raw?.trim();
 
@@ -290,6 +314,14 @@ export async function enforcePublicFormCaptcha(
     // fail closed. Which provider would have applied is unknowable here.
     log("error", "public_form_challenge.source_not_installed", { formName });
     return refusal(null, "invalid");
+  }
+
+  // Before the provider is looked at, so the answer to a value that is no text
+  // does not tell whether a challenge is switched on.
+  const fieldProblem = challengeFieldProblem(body);
+
+  if (fieldProblem) {
+    return fail(400, "VALIDATION_ERROR", fieldProblem);
   }
 
   if (active.kind === "none") {

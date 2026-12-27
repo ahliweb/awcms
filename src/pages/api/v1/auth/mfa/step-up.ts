@@ -2,6 +2,7 @@ import type { APIRoute } from "astro";
 
 import { applyAfterCommit } from "../../../../../lib/auth/after-commit";
 import { fail, ok } from "../../../../../modules/_shared/api-response";
+import { textFieldProblem } from "../../../../../modules/_shared/body-fields";
 import { getDatabaseClient } from "../../../../../lib/database/client";
 import { withTenant } from "../../../../../lib/database/tenant-context";
 import { hashSessionToken } from "../../../../../lib/auth/session-token";
@@ -84,10 +85,11 @@ export const POST: APIRoute = async ({
   // caller which of its guesses was closer.
   const body = bodyRead.value;
 
-  if (
-    !body ||
-    (typeof body.code !== "string" && typeof body.recoveryCode !== "string")
-  ) {
+  const fieldProblem = textFieldProblem(body, ["code", "recoveryCode"]);
+
+  if (fieldProblem) return fail(400, "VALIDATION_ERROR", fieldProblem);
+
+  if (!body || (body.code === undefined && body.recoveryCode === undefined)) {
     return fail(400, "VALIDATION_ERROR", "code or recoveryCode is required.");
   }
 
@@ -110,9 +112,8 @@ export const POST: APIRoute = async ({
       tenantId,
       session.identityId,
       {
-        code: typeof body.code === "string" ? body.code : undefined,
-        recoveryCode:
-          typeof body.recoveryCode === "string" ? body.recoveryCode : undefined
+        code: body.code as string | undefined,
+        recoveryCode: body.recoveryCode as string | undefined
       },
       process.env,
       now

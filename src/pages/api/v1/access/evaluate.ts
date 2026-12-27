@@ -21,9 +21,42 @@ import {
   type AccessRequest
 } from "../../../../modules/identity-access/domain/access-control";
 import { MFA_ENROLMENT_REQUIRED_POLICY } from "../../../../modules/identity-access/domain/mfa-enrolment-refusal";
+import { malformedIdProblem } from "../../../../modules/identity-access/domain/business-scope-id";
 import { checkMfaEnrolmentRequirement } from "../../../../modules/identity-access/application/mfa-enrolment-gate";
 
 type EvaluateBody = Partial<AccessRequest>;
+
+/** What is wrong with a field that may be left out. Null when nothing is. */
+function optionalFieldProblem(body: EvaluateBody): string | null {
+  const { resourceType, resourceId, resourceAttributes } = body as Record<
+    string,
+    unknown
+  >;
+
+  if (resourceType !== undefined && typeof resourceType !== "string") {
+    return "resourceType must be a string.";
+  }
+  // PostgreSQL has no text with U+0000, and the decision log keeps this one.
+  if (resourceType?.includes("\u0000")) {
+    return "resourceType must not contain U+0000.";
+  }
+  if (
+    resourceId !== undefined &&
+    (typeof resourceId !== "string" || malformedIdProblem({ resourceId }))
+  ) {
+    return "resourceId must be a UUID.";
+  }
+  if (
+    resourceAttributes !== undefined &&
+    (typeof resourceAttributes !== "object" ||
+      resourceAttributes === null ||
+      Array.isArray(resourceAttributes))
+  ) {
+    return "resourceAttributes must be an object.";
+  }
+
+  return null;
+}
 
 /**
  * `POST /api/v1/access/evaluate` (Issue #179) — reflect what `evaluateAccess`
@@ -61,6 +94,10 @@ export const POST: APIRoute = async ({ request, cookies }) => {
       "moduleKey, activityCode, and action are required."
     );
   }
+
+  const fieldProblem = optionalFieldProblem(body);
+
+  if (fieldProblem) return fail(400, "VALIDATION_ERROR", fieldProblem);
 
   const accessRequest: AccessRequest = {
     moduleKey: body.moduleKey,

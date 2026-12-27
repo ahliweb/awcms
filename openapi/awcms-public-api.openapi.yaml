@@ -1829,7 +1829,7 @@ paths:
                 challengeId:
                   type: string
                   maxLength: 4096
-                  description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default); absent and ignored otherwise. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
+                  description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default). A value that is not a string is refused with 400 `VALIDATION_ERROR`, also when no provider is on. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
                 challengeAnswer:
                   type: string
                   maxLength: 4096
@@ -1919,7 +1919,7 @@ paths:
                 challengeId:
                   type: string
                   maxLength: 4096
-                  description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default); absent and ignored otherwise. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
+                  description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default). A value that is not a string is refused with 400 `VALIDATION_ERROR`, also when no provider is on. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
                 challengeAnswer:
                   type: string
                   maxLength: 4096
@@ -2676,7 +2676,7 @@ paths:
                 challengeId:
                   type: string
                   maxLength: 4096
-                  description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default); absent and ignored otherwise. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
+                  description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default). A value that is not a string is refused with 400 `VALIDATION_ERROR`, also when no provider is on. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
                 challengeAnswer:
                   type: string
                   maxLength: 4096
@@ -2754,7 +2754,7 @@ paths:
                 challengeId:
                   type: string
                   maxLength: 4096
-                  description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default); absent and ignored otherwise. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
+                  description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default). A value that is not a string is refused with 400 `VALIDATION_ERROR`, also when no provider is on. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
                 challengeAnswer:
                   type: string
                   maxLength: 4096
@@ -3175,7 +3175,7 @@ paths:
                 challengeId:
                   type: string
                   maxLength: 4096
-                  description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default); absent and ignored otherwise. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
+                  description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default). A value that is not a string is refused with 400 `VALIDATION_ERROR`, also when no provider is on. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
                 challengeAnswer:
                   type: string
                   maxLength: 4096
@@ -32319,6 +32319,7 @@ paths:
                   description: The identifier value. After trimming it must be 1 to 512 bytes in UTF-8 (the limit is in bytes, not characters); a longer value is a 400 VALIDATION_ERROR.
                 isPrimary:
                   type: boolean
+                  default: false
       responses:
         "200":
           description: Identifier attached (masked value returned).
@@ -34957,7 +34958,7 @@ paths:
                 challengeId:
                   type: string
                   maxLength: 4096
-                  description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default); absent and ignored otherwise. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
+                  description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default). A value that is not a string is refused with 400 `VALIDATION_ERROR`, also when no provider is on. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
                 challengeAnswer:
                   type: string
                   maxLength: 4096
@@ -39348,8 +39349,11 @@ paths:
                         nullable: true
                       position:
                         type: integer
+                        format: int32
+                        default: 0
                       hidden:
                         type: boolean
+                        default: false
                 items:
                   type: array
                   items:
@@ -39362,11 +39366,14 @@ paths:
                         nullable: true
                       position:
                         type: integer
+                        format: int32
+                        default: 0
                       labelOverride:
                         type: string
                         nullable: true
                       hidden:
                         type: boolean
+                        default: false
       responses:
         "200":
           description: Arrangement saved.
@@ -54271,7 +54278,7 @@ components:
         challengeId:
           type: string
           maxLength: 4096
-          description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default); absent and ignored otherwise. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
+          description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default). A value that is not a string is refused with 400 `VALIDATION_ERROR`, also when no provider is on. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
         challengeAnswer:
           type: string
           maxLength: 4096
@@ -58065,7 +58072,7 @@ components:
             challengeId:
               type: string
               maxLength: 4096
-              description: Sent only when a challenge provider is switched on (off by default); absent and ignored otherwise. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract.
+              description: Sent only when a challenge provider is switched on (off by default). A value that is not a string is refused with 400 `VALIDATION_ERROR`, also when no provider is on. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract.
             challengeAnswer:
               type: string
               maxLength: 4096

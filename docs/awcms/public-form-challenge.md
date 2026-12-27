@@ -29,7 +29,7 @@ _Columns:_ Property — Behaviour
 - **Single use:** A presented token is burned (hashed, bounded to 10 000 entries, 15 minutes, per process) **before** the verifier is asked, so a replay is refused even when requests race, and a refused attempt cannot be retried with the same token. The provider's own `verify` is the source of truth across processes; this is defence in depth. A provider whose `verify` does **not** refuse a second use declares `sharedBurnLedger: true` and the token is also claimed in the database ledger before `verify` (section 7).
 - **Bound to form and tenant:** `verify` receives the form name and the tenant (`x-awcms-tenant-id`, or the `tenantId` option, or `null` for a tenant-less form) and must refuse a token issued for another. Turnstile binds the form (its `action`) and the hostname; it has no tenant concept, so its tenant binding is the deployment's host.
 - **No oracle:** Everything except "nothing presented" is one response: wrong form, wrong tenant, replay, expired, verifier error and timeout are indistinguishable. "Nothing presented" is `CHALLENGE_REQUIRED` so a client knows to render its widget.
-- **Bounded input:** A field over 4 096 characters is refused without reaching the verifier; a non-string field counts as absent.
+- **Bounded input:** A field over 4 096 characters is refused without reaching the verifier; a field that is not a string is refused with 400 `VALIDATION_ERROR` and named, also when no provider is on. This holds for `challengeId`, `challengeAnswer`, `challengeToken` and the older field of every declared provider.
 
 ## 3. Provider contract
 
