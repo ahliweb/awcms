@@ -11435,6 +11435,9 @@ msgstr ""
 msgid "Enter the reference to your analysis of the legitimate interest. Nothing was saved."
 msgstr ""
 
+msgid "The legal basis or its reference does not fit the setting this source has now. Reload the page and try again. Nothing was saved."
+msgstr ""
+
 msgid "The basis on which you process what visitors send. It is stored with every submission. A request before a contract fits only when an agreement is in view, such as a question about a price or an order; a general question needs another basis."
 msgstr ""
 
@@ -12488,7 +12491,7 @@ msgstr ""
 msgid "Saving needs a signed-in person; a machine credential cannot do it."
 msgstr ""
 
-msgid "Enter a new text version when you change between consent and notice. Nothing was saved."
+msgid "Enter a new text version when you change between consent and notice or choose another legal basis. Nothing was saved."
 msgstr ""
 
 msgid "That source code is already in use."
@@ -12503,7 +12506,7 @@ msgstr ""
 msgid "Choose the notice when the website only tells visitors how their data is used and has no required box. Its submissions then record no consent to be answered, and a lead rule whose legal basis is consent makes no lead from them. Marketing follow-up needs its own box in both cases."
 msgstr ""
 
-msgid "The version label of the consent or notice text this website shows next to its form. It is stored with every submission. Give it a new label whenever the text changes or you change between consent and notice, and put the new label on the website too."
+msgid "The version label of the consent or notice text this website shows next to its form. It is stored with every submission. Give it a new label whenever the text changes, you change between consent and notice, or you choose another legal basis. Put the new label on the website too."
 msgstr ""
 
 msgid "This is the only time the token is shown. It cannot be read back later: if it is lost, rotate the source to get a new one."

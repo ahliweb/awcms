@@ -55,9 +55,10 @@ const PATCH_SCOPE = "website_engagement_source_downgrade_challenge";
  * source, audit L6) REQUIRES an `Idempotency-Key` (`400 IDEMPOTENCY_REQUIRED`
  * without it), and any change of the mode writes a warning audit row naming the
  * old and the new mode. No secret is involved. A change of `consentMode` (Issue
- * #2379) is audited the same way and needs no key, but it needs a new
- * `consentCopyVersion` (`422 CONSENT_COPY_VERSION_UNCHANGED`), and `notice` needs
- * a stated lawful basis (`422 NOTICE_LAWFUL_BASIS_REQUIRED`).
+ * #2379) is audited the same way and needs no key. It needs a new
+ * `consentCopyVersion`, and so does another lawful basis (`422
+ * CONSENT_COPY_VERSION_UNCHANGED`). `notice` needs a stated lawful basis (`422
+ * NOTICE_LAWFUL_BASIS_REQUIRED`).
  */
 export const PATCH = defineTenantRoute<PatchPrepared>({
   workClass: "interactive",
@@ -92,7 +93,6 @@ export const PATCH = defineTenantRoute<PatchPrepared>({
     const apply = async (): Promise<
       { status: number; body: Record<string, unknown> } | Response
     > => {
-      const before = await fetchSource(tx, tenantId, id);
       const result = await updateSource(
         tx,
         tenantId,
@@ -123,12 +123,13 @@ export const PATCH = defineTenantRoute<PatchPrepared>({
         return fail(
           422,
           "CONSENT_COPY_VERSION_UNCHANGED",
-          "Changing consentMode requires a new consentCopyVersion.",
+          "Changing consentMode or noticeLawfulBasis requires a new consentCopyVersion.",
           {},
           [
             {
               field: "consentCopyVersion",
-              message: "Give a new version when consentMode changes."
+              message:
+                "Give a new version when consentMode or noticeLawfulBasis changes."
             }
           ]
         );
@@ -138,7 +139,7 @@ export const PATCH = defineTenantRoute<PatchPrepared>({
         return noticeBasisRefused(result);
       }
 
-      const { source } = result;
+      const { source, previous } = result;
 
       await auditWebsiteEngagement(context, {
         action: "website_engagement.source.update",
@@ -151,27 +152,26 @@ export const PATCH = defineTenantRoute<PatchPrepared>({
           // two modes, which are fixed codes, and the stated lawful basis with
           // its reference, which the controller must be able to account for.
           fields: Object.keys(prepared.input).sort(),
-          ...(prepared.input.challengeMode !== undefined && before
+          ...(prepared.input.challengeMode !== undefined
             ? {
-                challengeModeFrom: before.challengeMode,
+                challengeModeFrom: previous.challengeMode,
                 challengeModeTo: prepared.input.challengeMode
               }
             : {}),
-          ...(prepared.input.consentMode !== undefined && before
+          ...(prepared.input.consentMode !== undefined
             ? {
-                consentModeFrom: before.consentMode,
+                consentModeFrom: previous.consentMode,
                 consentModeTo: prepared.input.consentMode
               }
             : {}),
-          ...(before &&
-          (before.noticeLawfulBasis !== source.noticeLawfulBasis ||
-            before.noticeLawfulBasisReference !==
-              source.noticeLawfulBasisReference)
+          ...(previous.noticeLawfulBasis !== source.noticeLawfulBasis ||
+          previous.noticeLawfulBasisReference !==
+            source.noticeLawfulBasisReference
             ? {
-                noticeLawfulBasisFrom: before.noticeLawfulBasis,
+                noticeLawfulBasisFrom: previous.noticeLawfulBasis,
                 noticeLawfulBasisTo: source.noticeLawfulBasis,
                 noticeLawfulBasisReferenceFrom:
-                  before.noticeLawfulBasisReference,
+                  previous.noticeLawfulBasisReference,
                 noticeLawfulBasisReferenceTo: source.noticeLawfulBasisReference
               }
             : {})

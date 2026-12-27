@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](website-engagement.md)
 
-<!-- i18n-source-hash: sha256:b1cc7bffc69af214ff52408a5c177558b0b9b21a71458bcc43acd459190a9535 -->
+<!-- i18n-source-hash: sha256:0bcec035eba614024a883dc33bf21f4db2ae16697a165c40e185bf69b4a2257b -->
 
 # Website engagement — intake lead dan kontak (Issue #1153, ADR-0155)
 
@@ -81,7 +81,7 @@ Token yang tak bisa di-parse, tenant atau source tak dikenal, secret salah, sour
 | `notice`           | `copyVersion` yang berlaku, yaitu versi pemberitahuan | mode `notice`, versinya, dan `marketing_follow_up` dengan `consentAt` bila dicentang |
 
 - `respond_to_inquiry` tidak pernah disimpan untuk kiriman `notice`, juga bila formulirnya masih mengirimnya. Database menolaknya.
-- Perubahan mode butuh `consentCopyVersion` baru di permintaan yang sama, di kedua arah (`422 CONSENT_COPY_VERSION_UNCHANGED`). Pasang juga versi baru itu di situs webnya: sebelum itu formulirnya mendapat `409 CONSENT_COPY_MISMATCH`. Jangan memakai lagi label versi yang lama.
+- Perubahan mode, di kedua arah, atau perubahan dasar hukum butuh `consentCopyVersion` baru di permintaan yang sama (`422 CONSENT_COPY_VERSION_UNCHANGED`). Pasang juga versi baru itu di situs webnya: sebelum itu formulirnya mendapat `409 CONSENT_COPY_MISMATCH`. Jangan memakai lagi label versi yang lama.
 - **Perbarui konsumen lebih dulu.** Event contact atau lead dari source `notice` bisa membawa `purposes: []` dan `consentAt: null`. Konsumen `submission.received` yang dibuat sebelum `consent.mode` harus diperbarui sebelum tenant-nya mengubah sebuah source ke `notice`.
 - Kiriman menyimpan salinan modenya sendiri. Perubahan source diaudit pada tingkat warning dan tidak menyentuh catatan lama.
 - Aturan intake lead di `crm_leads` yang dasar hukumnya `consent` tidak membuat lead dari kiriman `notice`. Peringatannya dicatat di log dan di log audit. Beri aturan itu dasar yang berlaku sebelum mengubah source yang memasoknya: membetulkan aturannya kemudian tidak mengembalikan kiriman itu sebagai lead.
@@ -89,7 +89,7 @@ Token yang tak bisa di-parse, tenant atau source tak dikenal, secret salah, sour
   - `pre_contract_request`: pengunjung bertanya tentang sesuatu yang bisa Anda sepakati, misalnya harga atau pesanan. Pasal 42 PP 33/2026, yang berlaku mulai 16 Januari 2027, mencakup permintaan hanya bila ada perjanjian yang dituju, jadi pertanyaan umum butuh dasar lain.
   - `legitimate_interest`: juga butuh `noticeLawfulBasisReference`, nomor atau judul analisis Anda sendiri (paling panjang 200 karakter, tanpa data pribadi).
   - `public_task`: untuk badan publik yang menjawab sebagai bagian dari tugasnya.
-- Setiap kiriman menyimpan dasar dan rujukan pada saatnya. Perubahan salah satunya diaudit dengan nilai lama dan baru. Ubah juga pemberitahuan di situs webnya, supaya keduanya menyebut dasar yang sama.
+- Setiap kiriman menyimpan dasar dan rujukan pada saatnya. Perubahan salah satunya diaudit dengan nilai lama dan baru. Pemberitahuan di situs web harus menyebut dasar yang dinyatakan source. Perubahan rujukan saja tidak butuh versi baru.
 
 ## Sambungan keluar: event CRM
 

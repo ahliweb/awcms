@@ -234,13 +234,16 @@ const noticeBases = [
               "Check the form: a code of 2 to 40 lower-case letters, digits, dashes or underscores starting with a letter, a name, a text version, and at least one accepted kind."
             )}
             data-text-version-unchanged={t(
-              "Enter a new text version when you change between consent and notice. Nothing was saved."
+              "Enter a new text version when you change between consent and notice or choose another legal basis. Nothing was saved."
             )}
             data-basis-required={t(
               "Choose a legal basis for the notice. Nothing was saved."
             )}
             data-basis-reference-required={t(
               "Enter the reference to your analysis of the legitimate interest. Nothing was saved."
+            )}
+            data-basis-not-applicable={t(
+              "The legal basis or its reference does not fit the setting this source has now. Reload the page and try again. Nothing was saved."
             )}
             data-code-taken={t("That source code is already in use.")}
             data-domain-missing={t(
@@ -390,7 +393,7 @@ const noticeBases = [
                 id="website-engagement-source-consent-hint"
               >
                 {t(
-                  "The version label of the consent or notice text this website shows next to its form. It is stored with every submission. Give it a new label whenever the text changes or you change between consent and notice, and put the new label on the website too."
+                  "The version label of the consent or notice text this website shows next to its form. It is stored with every submission. Give it a new label whenever the text changes, you change between consent and notice, or you choose another legal basis. Put the new label on the website too."
                 )}
               </p>
             </div>
@@ -768,6 +771,8 @@ const noticeBases = [
         return say("basisRequired");
       case "NOTICE_LAWFUL_BASIS_REFERENCE_REQUIRED":
         return say("basisReferenceRequired");
+      case "NOTICE_LAWFUL_BASIS_NOT_APPLICABLE":
+        return say("basisNotApplicable");
       case "DOMAIN_NOT_FOUND":
         return say("domainMissing");
       case "VALIDATION_ERROR":

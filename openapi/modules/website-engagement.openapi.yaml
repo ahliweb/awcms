@@ -559,9 +559,9 @@ paths:
         Requires `website_engagement.sources.manage` and a signed-in person.
         Rename, pause or resume, change `consentMode`, the consent copy version, the
         challenge mode, the accepted kinds or the host list. A change of
-        `consentMode` must also change `consentCopyVersion` (`422
-        CONSENT_COPY_VERSION_UNCHANGED` otherwise), so a form that is still open is
-        refused instead of being stored under the new mode. A `notice` source must state
+        `consentMode` or `noticeLawfulBasis` must also change `consentCopyVersion`
+        (`422 CONSENT_COPY_VERSION_UNCHANGED` otherwise), so a form that is still open
+        is refused instead of being stored under a text that its visitor did not see. A `notice` source must state
         a `noticeLawfulBasis`. Audited at warning (the changed field NAMES, never
         values, plus the old and new `challengeMode` or `consentMode` when it is
         sent, and the old and new lawful basis with its reference when they
@@ -1131,8 +1131,8 @@ components:
           enum: [pre_contract_request, legitimate_interest, public_task]
           description: >-
             Required when the source changes to `notice`. A change applies to new
-            submissions; older ones keep the basis they came in with. A change back
-            to `consent` removes it.
+            submissions; older ones keep the basis they came in with. A change needs a
+            new `consentCopyVersion`. A change back to `consent` removes it.
         noticeLawfulBasisReference:
           type: string
           minLength: 1

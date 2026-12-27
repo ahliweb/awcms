@@ -16,7 +16,9 @@
 -- A `notice` source states its lawful basis: `pre_contract_request`,
 -- `legitimate_interest` with a short reference to the controller's analysis, or
 -- `public_task`. There is no default, and the CHECK refuses a notice without one.
--- A source that asks for consent has neither column.
+-- A source that asks for consent has neither column. The reference is one line of
+-- at most 200 characters. The pattern is a plain string: the regular expression
+-- reads `\n` and `\u2028`, not the string.
 --
 -- ## 2. What a submission keeps
 --
@@ -72,7 +74,9 @@ ALTER TABLE awcms_engagement_sources
       AND (notice_lawful_basis IS NOT DISTINCT FROM 'legitimate_interest')
           = (notice_lawful_basis_reference IS NOT NULL)
       AND (notice_lawful_basis_reference IS NULL
-           OR char_length(btrim(notice_lawful_basis_reference)) BETWEEN 1 AND 200)
+           OR (char_length(notice_lawful_basis_reference) BETWEEN 1 AND 200
+               AND notice_lawful_basis_reference = btrim(notice_lawful_basis_reference)
+               AND notice_lawful_basis_reference !~ '[\n\r\u2028\u2029]'))
     );
 
 ALTER TABLE awcms_engagement_submissions
@@ -96,7 +100,9 @@ ALTER TABLE awcms_engagement_submissions
       AND (notice_lawful_basis IS NOT DISTINCT FROM 'legitimate_interest')
           = (notice_lawful_basis_reference IS NOT NULL)
       AND (notice_lawful_basis_reference IS NULL
-           OR char_length(btrim(notice_lawful_basis_reference)) BETWEEN 1 AND 200)
+           OR (char_length(notice_lawful_basis_reference) BETWEEN 1 AND 200
+               AND notice_lawful_basis_reference = btrim(notice_lawful_basis_reference)
+               AND notice_lawful_basis_reference !~ '[\n\r\u2028\u2029]'))
     )
     NOT VALID;
 

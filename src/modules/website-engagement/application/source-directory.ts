@@ -308,7 +308,8 @@ export async function createSource(
 }
 
 export type UpdateSourceResult =
-  | { outcome: "updated"; source: SourceView }
+  /** `previous` is the locked row that this change replaced. */
+  | { outcome: "updated"; source: SourceView; previous: SourceView }
   | { outcome: "not_found" }
   | { outcome: "revoked" }
   | { outcome: "domain_not_found" }
@@ -316,11 +317,12 @@ export type UpdateSourceResult =
   | ({ outcome: "notice_basis_refused" } & NoticeBasisRefusal);
 
 /**
- * A change between `consent` and `notice` needs a new copy version (Issue
- * #2379). A page that was open before the change still sends the old version,
- * so it is refused. Without this, a page that showed a notice and still sends
- * `respond_to_inquiry` would be stored as a consent after the change to
- * `consent`.
+ * A change between `consent` and `notice`, or to another lawful basis, needs a
+ * new copy version (Issue #2379). A page that was open before the change still
+ * sends the old version, so it is refused. Without this, a page that showed a
+ * notice and still sends `respond_to_inquiry` would be stored as a consent after
+ * the change to `consent`, and a record could name a basis that its visitor never
+ * read. The reference to the analysis is not in the notice, so it changes freely.
  */
 export async function updateSource(
   tx: Sql,
@@ -329,8 +331,8 @@ export async function updateSource(
   sourceId: string,
   patch: UpdateSourceInput
 ): Promise<UpdateSourceResult> {
-  // Locked first, so the mode and the version are compared with what is stored
-  // and not with a value that another change is about to replace.
+  // Locked first, so the mode, the basis and the version are compared with what
+  // is stored, and the caller's audit row names what this change replaced.
   await tx`
     SELECT 1 FROM awcms_engagement_sources
     WHERE tenant_id = ${tenantId} AND id = ${sourceId}
@@ -343,20 +345,19 @@ export async function updateSource(
 
   if (current.status === "revoked") return { outcome: "revoked" };
 
+  const consentMode = patch.consentMode ?? current.consentMode;
+  const basis = checkNoticeBasis(consentMode, current, patch);
+  const needsNewText =
+    consentMode !== current.consentMode ||
+    (basis.ok && basis.value.noticeLawfulBasis !== current.noticeLawfulBasis);
+
   if (
-    patch.consentMode !== undefined &&
-    patch.consentMode !== current.consentMode &&
+    needsNewText &&
     (patch.consentCopyVersion ?? current.consentCopyVersion) ===
       current.consentCopyVersion
   ) {
     return { outcome: "copy_version_unchanged" };
   }
-
-  const basis = checkNoticeBasis(
-    patch.consentMode ?? current.consentMode,
-    current,
-    patch
-  );
 
   if (!basis.ok) {
     return {
@@ -378,7 +379,7 @@ export async function updateSource(
     UPDATE awcms_engagement_sources
     SET name = ${patch.name ?? current.name},
         consent_copy_version = ${patch.consentCopyVersion ?? current.consentCopyVersion},
-        consent_mode = ${patch.consentMode ?? current.consentMode},
+        consent_mode = ${consentMode},
         notice_lawful_basis = ${basis.value.noticeLawfulBasis},
         notice_lawful_basis_reference = ${basis.value.noticeLawfulBasisReference},
         challenge_mode = ${patch.challengeMode ?? current.challengeMode},
@@ -391,7 +392,8 @@ export async function updateSource(
 
   return {
     outcome: "updated",
-    source: (await fetchSource(tx, tenantId, sourceId))!
+    source: (await fetchSource(tx, tenantId, sourceId))!,
+    previous: current
   };
 }
 
