@@ -100,7 +100,7 @@ Three questions §Consequences left open. Decided as follows; the first two are 
 
 §3 rejected erasure through the join until a table needs it and a decision is made for it. The first table is `awcms_hr_attendance_location_evidence`: no law was found that obliges anybody to keep a location verdict, so a granted erasure request deletes it (ADR-0138, amendments of 2026-12-27).
 
-- A descriptor with `subjectVia` may now answer `erasure: "hard_delete"`, and only together with an `eraser` of its own module (`MODULE_CONTRACT_VERSION` **4.29.0**). The eraser is the whole deletion.
+- A descriptor with `subjectVia` may now answer `erasure: "hard_delete"`, and only together with an `eraser` of its own module (`MODULE_CONTRACT_VERSION` **4.30.0**). The eraser is the whole deletion.
 - **The generic engine still does not follow a join.** It writes nothing to such a table and reports the count that the eraser returns. A planted descriptor without an eraser is not a target, and the executor throws if it is handed one.
 - `subject-data:registry:check` refuses every other combination: `anonymize`, `severed_with_subject_row` or `status_transition_then_purge` with `subjectVia`; `hard_delete` without an eraser; and an eraser beside `retain_under_obligation`. It does not demand DELETE for the application role here, because the rows are deleted by a function of the module that holds the right.
 - **Every other table that is reached through a parent keeps its answer.** Terms, shifts, clock-ins, corrections, acknowledgments and commission accruals are retained.

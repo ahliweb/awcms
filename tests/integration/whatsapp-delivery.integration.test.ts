@@ -1739,7 +1739,8 @@ suite("whatsapp_delivery against PostgreSQL", () => {
           expiredMessages: 0,
           outcomeUnknownMessages: 0,
           purgedServiceWindows: 0,
-          purgedWebhookReceipts: 0
+          purgedWebhookReceipts: 0,
+          purgedMediaRequests: 0
         });
         expect(
           await purgeWhatsappQueue(getWorkerRoleSql(), TENANT_A, guard)
@@ -1749,7 +1750,8 @@ suite("whatsapp_delivery against PostgreSQL", () => {
           expiredMessages: 0,
           outcomeUnknownMessages: 0,
           purgedServiceWindows: 0,
-          purgedWebhookReceipts: 0
+          purgedWebhookReceipts: 0,
+          purgedMediaRequests: 0
         });
       }
     );

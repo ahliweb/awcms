@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:d0d88f108649883e370992d844caf8ef153f1c4e4d3d935b70ff00b4060b0393 -->
+<!-- i18n-source-hash: sha256:373faec91d5f965bf7d40521e7994b021c81b33f81203e94aa81785ba5f20217 -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -99,9 +99,8 @@ pemusnahan.
   memeriksanya ke kantor pajaknya.
 - **Status:** dijawab.
 - **Akibat pada kode:** baris 1 Januari butuh sampai 4.018 hari dengan tahun buku
-  kalender. Descriptor `hr_workforce` mengizinkan 2.555 sampai 3.650 hari, dan itu
-  kurang; `inventory` dan `procurement` memakai angka yang sama. Diputuskan, belum
-  dibangun (#1447).
+  kalender. Descriptor keuangan `hr_workforce`, `inventory`, `procurement`, dan `tax`
+  membawa lantai itu (#1447).
 
 #### P5b. Berapa lama setelah 10 tahun itu
 
@@ -127,7 +126,8 @@ pemusnahan.
   itu), bukan masa yang lebih panjang untuk catatan penggajian, karena dapat membuktikan
   lembur. Sesudah itu tuntutan lembur bertumpu pada jumlah di baris run. Baris audit
   umum tetap 730 hari. Baris audit pembukaan (reveal) atau ekspor gaji: 5 tahun.
-- **Status:** diputuskan pemilik. Belum dibangun (#1447).
+- **Status:** diputuskan pemilik. Lantai untuk baris kehadiran sudah dibangun (#1447);
+  5 tahun untuk baris audit gaji belum.
 
 #### P6. "Selama umur tenant" bukan masa simpan
 

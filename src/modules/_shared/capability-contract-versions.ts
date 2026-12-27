@@ -156,7 +156,9 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // `1.7.0` (Issue #2347) ADDS the recipient kind `user_id`, the refusal
     // `RECIPIENT_NOT_SUPPORTED`, and `userId` in place of `phone` for
     // `eraseRecipient`.
-    whatsapp_delivery: "1.7.0",
+    // `1.8.0` (Issue #2359) ADDS the methods `requestInboundMedia` and
+    // `getInboundMediaStatus`, and a count in the answer of `eraseRecipient`.
+    whatsapp_delivery: "1.8.0",
     // channel_account is provided by the base `channel_accounts` module (Issue
     // #1141, ADR-0148 capability C1) and consumed, optionally, by
     // `whatsapp_delivery`. `1.0.0` was the first assigned number. `1.1.0` ADDS

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0108-what-an-export-withholds-and-what-an-erasure-destroys-are-different-questions.md)
 
-<!-- i18n-source-hash: sha256:d18110c6db81207c5487eb3bc96e22275a121d5a27de51a904bdc3b397178cb7 -->
+<!-- i18n-source-hash: sha256:b52b6aa3b7aead29ac9f1c01e1bcb31384e7d8271d7b661d2cf3dcdaff123d10 -->
 
 # ADR-0108 — Apa yang DITAHAN sebuah ekspor dan apa yang DIHANCURKAN sebuah penghapusan adalah dua pertanyaan berbeda
 
@@ -96,7 +96,7 @@ Ditolak: memanggil `whatsapp_delivery` dari `data_lifecycle` (mesin harus mengen
 
 Diterima pemilik lewat dialog pilihan 2026-12-27.
 
-Butir 1 di atas hanya mengizinkan `eraser` di samping `anonymize`, saat penulisan generik tetap berjalan. Satu bentuk lagi diizinkan: `erasure: "hard_delete"` pada tabel yang menjangkau orangnya lewat baris induk (`subjectVia`, ADR-0142). Penghapusan generik tidak mengikuti join, jadi di sana eraser adalah seluruh penghapusannya (kontrak modul 4.29.0).
+Butir 1 di atas hanya mengizinkan `eraser` di samping `anonymize`, saat penulisan generik tetap berjalan. Satu bentuk lagi diizinkan: `erasure: "hard_delete"` pada tabel yang menjangkau orangnya lewat baris induk (`subjectVia`, ADR-0142). Penghapusan generik tidak mengikuti join, jadi di sana eraser adalah seluruh penghapusannya (kontrak modul 4.30.0).
 
 Butir 2 sampai 5 berlaku tanpa perubahan. Alasan menolak eraser yang mengganti penulisan generik adalah kolom yang ditambah kemudian dan tidak dihapus siapa pun. Alasan itu tidak berlaku di sini, karena seluruh barisnya dihapus.
 

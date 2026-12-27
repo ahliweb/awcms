@@ -42,6 +42,7 @@ import {
   defineModule,
   type HighVolumeTableDescriptor
 } from "../_shared/module-contract";
+import { FINANCIAL_RECORD_WINDOW } from "../_shared/financial-record-retention";
 import { HR_WORKFORCE_MODULE_KEY } from "./domain/hr-workforce-permissions";
 import { HR_WORKFORCE_REPORTING_PROJECTIONS } from "./domain/hr-workforce-reporting";
 
@@ -52,6 +53,9 @@ import { HR_WORKFORCE_REPORTING_PROJECTIONS } from "./domain/hr-workforce-report
  * employer must keep for its own legal periods (ADR-0132 section 13.2), and the
  * settings row is live state.
  */
+/** 100 years: no ceiling counted from the row would be right. */
+const NO_CEILING_FROM_THE_ROW_DAYS = 36500;
+
 function retained(input: {
   key: string;
   tableName: string;
@@ -65,6 +69,8 @@ function retained(input: {
   /** The employer's own record (`financial_tax`: labour, tax, social security) vs. live configuration. */
   retentionClass: "financial_tax" | "system_event";
   deletionMode: "status_transition_then_purge" | "hard_delete";
+  /** The period starts when the employment ends, not when the row is written. */
+  countedFromEndOfEmployment?: boolean;
 }): HighVolumeTableDescriptor {
   return {
     key: input.key,
@@ -73,9 +79,16 @@ function retained(input: {
     scope: "tenant",
     cursorColumn: input.cursorColumn ?? "created_at",
     retentionClass: input.retentionClass,
-    retentionMinDays: 2555,
-    retentionMaxDays: 3650,
-    defaultRetentionDays: 3650,
+    ...(input.retentionClass === "financial_tax"
+      ? FINANCIAL_RECORD_WINDOW
+      : {
+          retentionMinDays: 2555,
+          retentionMaxDays: 3650,
+          defaultRetentionDays: 3650
+        }),
+    ...(input.countedFromEndOfEmployment
+      ? { retentionMaxDays: NO_CEILING_FROM_THE_ROW_DAYS }
+      : {}),
     partition: { eligible: false, rationale: input.why },
     archive: {
       archivable: false,
@@ -410,7 +423,8 @@ export const hrWorkforceModule = defineModule({
       personal: true,
       retentionClass: "financial_tax",
       deletionMode: "status_transition_then_purge",
-      why: "One row per employment, authored by an administrator, so its ceiling is the number of people a tenant has employed. It is the employer's record of a relationship and a trigger refuses DELETE.",
+      why: "One row per employment, authored by an administrator, so its ceiling is the number of people a tenant has employed. It is the employer's record of a relationship and a trigger refuses DELETE. Its retention period starts at the end of the employment, which a window counted from the row cannot express: the minimum is a floor only, and a future purge must compute the period.",
+      countedFromEndOfEmployment: true,
       deletionWhy:
         "The lifecycle is soft delete (a mistaken entry) and, eventually, a purge once the employer's retention period has run; NO purge exists yet (recorded follow-up), so nothing is removed today. awcms_app is denied DELETE and a trigger rejects it, so a future purge must be a reviewed, privileged job. An employment ends by a terminated term, not by deletion.",
       indexColumns: ["tenant_id", "created_at"],
@@ -423,7 +437,8 @@ export const hrWorkforceModule = defineModule({
       personal: true,
       retentionClass: "financial_tax",
       deletionMode: "status_transition_then_purge",
-      why: "One row per change of terms, authored by an administrator, so its ceiling is employments times changes. Append-only: the only UPDATE closes the open row.",
+      why: "One row per change of terms, authored by an administrator, so its ceiling is employments times changes. Append-only: the only UPDATE closes the open row. Its retention period starts at the end of the employment, not at the row, so the minimum is a floor only.",
+      countedFromEndOfEmployment: true,
       deletionWhy:
         "Removed only together with its employment, by the same future purge (none exists yet; recorded follow-up). Until then nothing is removed: history is append-only, awcms_app is denied DELETE and a trigger rejects it.",
       indexColumns: ["tenant_id", "employment_id", "effective_from"],
@@ -450,7 +465,7 @@ export const hrWorkforceModule = defineModule({
       retentionClass: "financial_tax",
       deletionMode: "status_transition_then_purge",
       cursorColumn: "starts_at",
-      why: "One row per scheduled shift or time-off interval, so its ceiling is employments times days worked. Rosters can support the employer's pay and working-hours records, so they follow the same retention class as the employment history; the actual period is the employer's counsel's, not asserted here.",
+      why: "One row per scheduled shift or time-off interval, so its ceiling is employments times days worked. Rosters can support the employer's pay and working-hours records, so they follow the same retention class as the employment history; the floor is 10 years after the financial year of the row (Issue #1447).",
       deletionWhy:
         "The lifecycle is draft, published, then cancelled (terminal); a row is never deleted. NO purge exists yet (recorded follow-up, with the other HR rows), so nothing is removed today. awcms_app is denied DELETE and a trigger rejects it, so a future purge must be a reviewed, privileged job.",
       indexColumns: ["tenant_id", "starts_at"],
@@ -464,7 +479,7 @@ export const hrWorkforceModule = defineModule({
       retentionClass: "financial_tax",
       deletionMode: "status_transition_then_purge",
       cursorColumn: "occurred_at",
-      why: "One row per clock-in, clock-out or break event, so its ceiling is employments times events per day times days worked: the busiest HR table. Attendance can support the employer's pay and working-hours records, so it follows the same retention class as the employment history; the actual period is the employer's counsel's, not asserted here.",
+      why: "One row per clock-in, clock-out or break event, so its ceiling is employments times events per day times days worked: the busiest HR table. Attendance can support the employer's pay and working-hours records, so it follows the same retention class as the employment history; the floor is 10 years after the financial year of the row (Issue #1447).",
       deletionWhy:
         "Append-only: awcms_app holds no UPDATE or DELETE and a trigger refuses both. NO purge exists yet (recorded follow-up with the other HR rows; the keyset list is bounded by LIMIT and a cursor in the meantime), so nothing is removed today. A future purge must be a reviewed, privileged job.",
       indexColumns: ["tenant_id", "occurred_at"],
@@ -603,7 +618,7 @@ export const hrWorkforceModule = defineModule({
       retentionClass: "financial_tax",
       deletionMode: "status_transition_then_purge",
       cursorColumn: "acknowledged_at",
-      why: "One row per (employment, notice version), so its ceiling is employments times notice versions. It is evidence that the employer gave the notice, kept with the employment record; the actual period is the employer's counsel's, not asserted here.",
+      why: "One row per (employment, notice version), so its ceiling is employments times notice versions. It is evidence that the employer gave the notice, kept with the employment record. The floor counts from the row (Issue #1447).",
       deletionWhy:
         "Append-only: awcms_app holds no UPDATE or DELETE and triggers refuse both. NO purge exists yet (recorded follow-up with the other HR rows), so nothing is removed today.",
       indexColumns: ["tenant_id", "acknowledged_at"],

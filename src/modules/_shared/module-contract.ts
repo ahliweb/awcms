@@ -8,6 +8,7 @@ import type { SubjectDataEraser } from "./subject-data-eraser-contract";
 import type { ModuleDomainEventConsumer } from "./domain-event-consumer-contract";
 import type { ModuleWhatsappAttachmentSource } from "./whatsapp-attachment-contract";
 import type { ModuleWhatsappInboundHandler } from "./whatsapp-inbound-contract";
+import type { ModuleWhatsappMediaReceiver } from "./whatsapp-media-contract";
 import type {
   ModulePublicFormChallengeForm,
   ModulePublicFormChallengeProvider
@@ -813,6 +814,14 @@ export type ModuleDescriptor = {
    * not do: `ModuleWhatsappAttachmentSource`.
    */
   whatsappAttachmentSources?: ModuleWhatsappAttachmentSource[];
+  /**
+   * Receivers of the files people sent over WhatsApp, for a module that asks for
+   * them (Issue #2359, ADR-0133 addendum). `whatsapp:media:fetch` calls them; the
+   * platform declares none. A declaring module must list `whatsapp_delivery` in
+   * `dependencies` or in `capabilities.consumes`. What a receiver must and must
+   * not do: `ModuleWhatsappMediaReceiver`.
+   */
+  whatsappMediaReceivers?: ModuleWhatsappMediaReceiver[];
   /**
    * Public-form challenge (captcha) providers this module OWNS (Issue #1353,
    * ADR-0164's model). `enforcePublicFormCaptcha`
@@ -1798,7 +1807,7 @@ export type SubjectDataDescriptor = {
   /**
    * Issue #2341 (`4.27.0`). What the generic erasure cannot do for this table;
    * runs before it, never instead of it. Only with `erasure: "anonymize"`, or
-   * (Issue #2402, `4.29.0`) with `"hard_delete"` on a table that uses
+   * (Issue #2402, `4.30.0`) with `"hard_delete"` on a table that uses
    * `subjectVia`, where it is the deletion.
    */
   eraser?: SubjectDataEraser;
@@ -1947,10 +1956,14 @@ export type SubjectDataDescriptor = {
  * quantity (the first user is `booking`: unit-nights and seconds booked) through
  * the same `cursor_table` engine instead of a second one.
  *
- * `4.29.0` (Issue #2402, ADR-0142 and ADR-0108 amendments): a descriptor with
+ * `4.30.0` (Issue #2402, ADR-0142 and ADR-0108 amendments): a descriptor with
  * `subjectVia` may answer `erasure: "hard_delete"` when it has an `eraser`, which
  * then is the whole deletion. MINOR: no shape changed, and the registry gate
  * refused the combination before.
+ *
+ * `4.29.0` (Issue #2359, ADR-0133 addendum): added the optional
+ * `ModuleDescriptor.whatsappMediaReceivers` (`whatsapp-media-contract.ts`).
+ * MINOR: omitting it means what every existing descriptor meant.
  *
  * `4.28.0` (Issue #2342, ADR-0133 addendum): added the optional
  * `ModuleDescriptor.whatsappAttachmentSources`
@@ -2103,7 +2116,7 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  */
-export const MODULE_CONTRACT_VERSION = "4.29.0";
+export const MODULE_CONTRACT_VERSION = "4.30.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

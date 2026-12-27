@@ -33,9 +33,7 @@ export const GET = defineTenantRoute({
   }
 });
 
-type PatchPrepared = {
-  validation: ReturnType<typeof validateUpdateTenantSettingsInput>;
-};
+type PatchPrepared = { body: unknown };
 
 /**
  * `PATCH /api/v1/settings` — update this tenant's settings.
@@ -52,11 +50,17 @@ export const PATCH = defineTenantRoute<PatchPrepared>({
 
     if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
 
-    return { validation: validateUpdateTenantSettingsInput(bodyRead.value) };
+    return { body: bodyRead.value };
   },
   authorize: UPDATE_GUARD,
   handler: async ({ tx, tenantId, auth, prepared }) => {
-    const { validation } = prepared;
+    // Validated here and not in `prepare`: the stored time zone is accepted as
+    // it is, so it has to be read first.
+    const current = await fetchTenantSettings(tx, tenantId);
+    const validation = validateUpdateTenantSettingsInput(
+      prepared.body,
+      current?.timezone
+    );
 
     if (!validation.valid) {
       return fail(

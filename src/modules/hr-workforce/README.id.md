@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:79af16e1ab41936c18e2fc77e2024f0e52d668ecfa9ff85b0442c02823c26dad -->
+<!-- i18n-source-hash: sha256:653cc705c9e6c1dfc38b6b774d932e842b3c5a1c17ea3776a65c6dfc345d9ffb -->
 
 # `hr_workforce`
 
@@ -364,8 +364,8 @@ Tujuh dari delapan tabel didaftarkan ke `data_lifecycle` sebagai `delegated`, ta
 dipertahankan sampai 10 tahun setelah akhir tahun bukunya sendiri, riwayat HR lain sampai
 10 tahun setelah akhir tahun buku saat hubungan kerja berakhir
 ([ADR-0201](../../../docs/adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md)
-bagian 3; diputuskan, belum dibangun: descriptor sekarang membolehkan lebih sedikit hari,
-#1447).
+bagian 3). Descriptor membawa lantai 4.018 hari (#1447); masa yang dihitung dari akhir
+hubungan kerja sudah diputuskan, belum dibangun.
 
 ## Tata letak
 

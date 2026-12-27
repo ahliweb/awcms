@@ -454,7 +454,8 @@ describe("the contract version records the addition", () => {
     // 4.26.0 (Issue #2324) adds two optional fields to `whatsappTemplates`; likewise nothing here.
     // 4.27.0 (Issue #2341) adds `SubjectDataDescriptor.eraser`, which adds to `anonymize` and never replaces it.
     // 4.28.0 (Issue #2342) adds `ModuleDescriptor.whatsappAttachmentSources`; likewise nothing here.
-    // 4.29.0 (Issue #2402): with `subjectVia`, `hard_delete` plus an `eraser` is allowed, and the eraser is the deletion.
-    expect(MODULE_CONTRACT_VERSION).toBe("4.29.0");
+    // 4.29.0 (Issue #2359) adds `ModuleDescriptor.whatsappMediaReceivers`; likewise nothing here.
+    // 4.30.0 (Issue #2402): with `subjectVia`, `hard_delete` plus an `eraser` is allowed, and the eraser is the deletion.
+    expect(MODULE_CONTRACT_VERSION).toBe("4.30.0");
   });
 });

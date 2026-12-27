@@ -94,7 +94,7 @@ Rejected: calling `whatsapp_delivery` from `data_lifecycle` (the engine would le
 
 Accepted by the owner in the choice dialogue of 2026-12-27.
 
-Point 1 above allows an `eraser` only beside `anonymize`, where the generic write still runs. One more shape is allowed: `erasure: "hard_delete"` on a table that reaches the person through a parent row (`subjectVia`, ADR-0142). The generic erasure does not follow a join, so there the eraser is the whole deletion (module contract 4.29.0).
+Point 1 above allows an `eraser` only beside `anonymize`, where the generic write still runs. One more shape is allowed: `erasure: "hard_delete"` on a table that reaches the person through a parent row (`subjectVia`, ADR-0142). The generic erasure does not follow a join, so there the eraser is the whole deletion (module contract 4.30.0).
 
 Points 2 to 5 apply unchanged. The reason for rejecting an eraser that replaces the generic write was a column added later that nobody erases. It does not apply here, because the whole row is deleted.
 

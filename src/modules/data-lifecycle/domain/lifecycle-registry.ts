@@ -20,6 +20,7 @@ import type {
   HighVolumeTableDescriptor,
   ModuleDescriptor
 } from "../../_shared/module-contract";
+import { FINANCIAL_RECORD_RETENTION_DAYS } from "../../_shared/financial-record-retention";
 
 const TABLE_NAME_PATTERN = /^awcms_[a-z][a-z0-9_]*$/;
 const COLUMN_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
@@ -181,6 +182,20 @@ export function validateLifecycleDescriptorShape(
   )) {
     push(
       `retention bounds must satisfy retentionMinDays (${retentionMinDays}) <= defaultRetentionDays (${defaultRetentionDays}) <= retentionMaxDays (${retentionMaxDays}).`
+    );
+  }
+
+  // Issue #1447: no financial record may be given a shorter period than the
+  // floor, whichever module declares it. The maximum is at least the default.
+  if (
+    descriptor.retentionClass === "financial_tax" &&
+    !(
+      retentionMinDays >= FINANCIAL_RECORD_RETENTION_DAYS &&
+      defaultRetentionDays >= FINANCIAL_RECORD_RETENTION_DAYS
+    )
+  ) {
+    push(
+      `a financial_tax descriptor needs retentionMinDays and defaultRetentionDays of at least ${FINANCIAL_RECORD_RETENTION_DAYS}.`
     );
   }
 
