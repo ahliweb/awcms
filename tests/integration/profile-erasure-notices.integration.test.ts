@@ -1354,6 +1354,23 @@ suite("notices about the automatic erasure of a profile (#2405)", () => {
       expect(await stored(AFTER)).toMatchObject({ ...cleared, status: "sent" });
     });
 
+    test("the sweep reaches every mail when a page is smaller than the backlog", async () => {
+      if (!workerReady()) return;
+
+      for (const label of ["first", "second", "third"]) {
+        await erased(`${label}@example.test`);
+      }
+      await deliver(T1);
+      await sweep();
+      await deliver(T1);
+
+      expect(await sweep(MAIL_ON, { batchLimit: 1 })).toMatchObject({
+        profilesAnonymized: 0,
+        mailsCleared: 3,
+        tenantsHitPassLimit: []
+      });
+    });
+
     /** Puts the only mail of a category into a state of the dispatcher. */
     async function waiting(
       category: string,
@@ -1567,7 +1584,8 @@ suite("notices about the automatic erasure of a profile (#2405)", () => {
       const text = `to_address = '[erased]', to_address_masked = '[erased]', variables = '{}'::jsonb`;
 
       await erased("floor@example.test");
-      // Not erased yet.
+      // Not erased yet: it cannot even be read.
+      expect(await attempt("SELECT id FROM awcms_email_messages")).toBe(0);
       expect(await attempt(set("status = 'cancelled'"))).toBe(0);
 
       await hold(T1, "email.messages");
@@ -1575,6 +1593,7 @@ suite("notices about the automatic erasure of a profile (#2405)", () => {
         UPDATE awcms_profiles SET display_name = '[erased]', legal_name = '[erased]'
         WHERE tenant_id = ${T1} AND deleted_at IS NOT NULL
       `;
+      expect(await attempt("SELECT id FROM awcms_email_messages")).toBe(1);
       expect(await attempt(set("status = 'sent'"))).toBe("42501");
       expect(await attempt(set(`status = 'sent', ${text}`))).toBe("42501");
       expect(await attempt(set(text))).toBe("42501");
