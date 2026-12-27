@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 447   |
-| `awcms_*` tables                    | 303   |
-| Tables with `FORCE` RLS             | 281   |
+| Migrations                          | 448   |
+| `awcms_*` tables                    | 304   |
+| Tables with `FORCE` RLS             | 282   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1433  |
+| Test files                          | 1434  |
 | Route files                         | 754   |
 | ADR                                 | 400   |
 
@@ -512,6 +512,7 @@
 | 445 | `sql/1055_awcms_email_message_locale.sql`                              |
 | 446 | `sql/1060_awcms_whatsapp_meta_template_identities.sql`                 |
 | 447 | `sql/1065_awcms_whatsapp_recipient_kind.sql`                           |
+| 448 | `sql/1070_awcms_whatsapp_media_requests.sql`                           |
 
 ### Tables & Row-Level Security
 
@@ -803,6 +804,7 @@
 | `awcms_visitor_sessions`                       | `sql/050_awcms_visitor_analytics_schema.sql`               | yes | yes   |
 | `awcms_whatsapp_consents`                      | `sql/178_awcms_whatsapp_delivery_schema.sql`               | yes | yes   |
 | `awcms_whatsapp_delivery_attempts`             | `sql/178_awcms_whatsapp_delivery_schema.sql`               | yes | yes   |
+| `awcms_whatsapp_media_requests`                | `sql/1070_awcms_whatsapp_media_requests.sql`               | yes | yes   |
 | `awcms_whatsapp_messages`                      | `sql/178_awcms_whatsapp_delivery_schema.sql`               | yes | yes   |
 | `awcms_whatsapp_meta_sender_signals`           | `sql/365_awcms_whatsapp_meta_sender_binding.sql`           | yes | yes   |
 | `awcms_whatsapp_meta_template_identities`      | `sql/1060_awcms_whatsapp_meta_template_identities.sql`     | yes | yes   |
@@ -827,7 +829,7 @@
 | ------------- | ---------- |
 | `(root)`      | 979        |
 | `e2e`         | 52         |
-| `integration` | 400        |
+| `integration` | 401        |
 | `unit`        | 2          |
 
 ### Routes
