@@ -233,6 +233,56 @@ function lockPeriod(tenantId: string, actor: string, id: string) {
   );
 }
 
+function voidPeriod(
+  tenantId: string,
+  actor: string | null,
+  id: string,
+  reason: string | null = "typed_wrong_dates"
+) {
+  return asActor(
+    tenantId,
+    actor,
+    async (tx) =>
+      await tx`UPDATE awcms_hr_payroll_periods
+               SET status = 'voided', void_reason_code = ${reason}
+               WHERE id = ${id} RETURNING id`
+  );
+}
+
+/** The calendar day in a zone, as the application would compute it. */
+const dayIn = (timeZone: string) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date());
+
+async function setTimeZone(tenantId: string, zone: string): Promise<void> {
+  await getAdminSql()`
+    INSERT INTO awcms_tenant_settings (tenant_id, timezone)
+    VALUES (${tenantId}, ${zone})
+    ON CONFLICT (tenant_id) DO UPDATE SET timezone = EXCLUDED.timezone
+  `;
+}
+
+/** A proposal whose date passed while it waited; nobody can insert one directly. */
+async function seedWaitingProposal(
+  employmentId: string,
+  proposer: string,
+  from: string,
+  reason: string | null = null
+): Promise<string> {
+  return await getAdminSql().begin(async (tx) => {
+    await tx`SET LOCAL session_replication_role = replica`;
+    const rows = (await tx`
+      INSERT INTO awcms_hr_compensation
+        (tenant_id, employment_id, version, effective_from, pay_basis,
+         base_amount, currency_code, reason_code, proposed_by)
+      VALUES (${TENANT_A}, ${employmentId}, 1, ${from}::date, 'monthly', 1,
+              'XTS', ${reason}, ${proposer})
+      RETURNING id
+    `) as { id: string }[];
+
+    return rows[0]!.id;
+  });
+}
+
 async function modeOf(tenantId: string): Promise<string> {
   return asActor(tenantId, null, async (tx) => {
     const rows = (await tx`
@@ -691,9 +741,153 @@ suite("hr_payroll database invariants (Issue #957)", () => {
       const rows = (await getAdminSql()`
         SELECT id FROM awcms_hr_compensation
         WHERE employment_id = ${employment} AND status = 'approved'
-        ORDER BY effective_from DESC, approved_at DESC
+        ORDER BY effective_from DESC, version DESC
       `) as { id: string }[];
       expect(rows.map((row) => row.id)).toEqual([second, first]);
+    });
+
+    test("versions are numbered per employment, so the order of approval has no tie", async () => {
+      const employment = await seedEmployment(TENANT_A);
+      const other = await seedEmployment(TENANT_A);
+      // One transaction: now() would give all four stamps the same value.
+      await asActor(TENANT_A, null, async (tx) => {
+        for (const amount of ["1", "2"]) {
+          await tx`SELECT set_config(${ACTOR_SETTING}, ${maker.userId}, true)`;
+          await tx`
+            INSERT INTO awcms_hr_compensation
+              (tenant_id, employment_id, effective_from, pay_basis, base_amount,
+               currency_code)
+            VALUES (${TENANT_A}, ${employment}, '2099-01-01', 'monthly',
+                    ${amount}::numeric, 'XTS')`;
+          await tx`SELECT set_config(${ACTOR_SETTING}, ${checker.userId}, true)`;
+          await tx`
+            UPDATE awcms_hr_compensation SET status = 'approved'
+            WHERE employment_id = ${employment} AND status = 'proposed'`;
+        }
+      });
+      await propose(TENANT_A, maker.userId, other);
+      const rows = (await getAdminSql()`
+        SELECT employment_id = ${employment} AS mine, version,
+               base_amount::int AS amount,
+               approved_at > lag(approved_at) OVER (
+                 PARTITION BY employment_id ORDER BY version) AS later,
+               proposed_at <= approved_at AS ordered
+        FROM awcms_hr_compensation ORDER BY mine DESC, version
+      `) as Record<string, unknown>[];
+
+      expect(rows).toEqual([
+        { mine: true, version: 1, amount: 1, later: null, ordered: true },
+        { mine: true, version: 2, amount: 2, later: true, ordered: true },
+        { mine: false, version: 1, amount: 1234, later: null, ordered: null }
+      ]);
+    });
+
+    test("a version number is never the caller's, and never changes", async () => {
+      const employment = await seedEmployment(TENANT_A);
+
+      await assertRejected(
+        asActor(
+          TENANT_A,
+          maker.userId,
+          async (tx) =>
+            await tx`
+            INSERT INTO awcms_hr_compensation
+              (tenant_id, employment_id, version, effective_from, pay_basis,
+               base_amount, currency_code)
+            VALUES (${TENANT_A}, ${employment}, 7, '2099-01-01', 'monthly', 1, 'XTS')
+          `
+        ),
+        /version number/
+      );
+      const id = await propose(TENANT_A, maker.userId, employment);
+      await assertRejected(
+        asActor(
+          TENANT_A,
+          checker.userId,
+          async (tx) =>
+            await tx`UPDATE awcms_hr_compensation SET version = 9 WHERE id = ${id}`
+        ),
+        /immutable/
+      );
+    });
+
+    test("two proposals at the same moment get two numbers", async () => {
+      const employment = await seedEmployment(TENANT_A);
+      let release: () => void = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let inserted: () => void = () => {};
+      const isInserted = new Promise<void>((resolve) => {
+        inserted = resolve;
+      });
+      const first = asActor(TENANT_A, maker.userId, async (tx) => {
+        await tx`
+          INSERT INTO awcms_hr_compensation
+            (tenant_id, employment_id, effective_from, pay_basis, base_amount,
+             currency_code)
+          VALUES (${TENANT_A}, ${employment}, '2099-01-01', 'monthly', 1, 'XTS')`;
+        inserted();
+        await gate;
+      });
+
+      await isInserted;
+      const second = propose(TENANT_A, checker.userId, employment, {
+        from: "2099-02-01"
+      });
+      await Bun.sleep(300);
+      release();
+      await Promise.all([first, second]);
+      const rows = (await getAdminSql()`
+        SELECT version FROM awcms_hr_compensation ORDER BY effective_from
+      `) as { version: number }[];
+
+      expect(rows.map((row) => row.version)).toEqual([1, 2]);
+    });
+
+    test("a date that passed while the proposal waited is not approved without a reason", async () => {
+      const employment = await seedEmployment(TENANT_A);
+      const silent = await seedWaitingProposal(
+        employment,
+        maker.userId,
+        "2025-02-01"
+      );
+      await assertRejected(
+        decide(TENANT_A, checker.userId, silent, "approved"),
+        /reason/
+      );
+      await decide(TENANT_A, checker.userId, silent, "rejected");
+
+      const explained = await seedWaitingProposal(
+        await seedEmployment(TENANT_A),
+        maker.userId,
+        "2025-02-01",
+        "late_contract"
+      );
+      await decide(TENANT_A, checker.userId, explained, "approved");
+    });
+
+    test("the past begins at midnight of the tenant, not of UTC", async () => {
+      // 26 hours apart: the two zones never share a calendar day.
+      const west = "Etc/GMT+12";
+      const day = dayIn(west);
+
+      await setTimeZone(TENANT_A, "Pacific/Kiritimati");
+      await assertRejected(
+        propose(TENANT_A, maker.userId, await seedEmployment(TENANT_A), {
+          from: day
+        }),
+        /reason/
+      );
+      await setTimeZone(TENANT_A, west);
+      await propose(TENANT_A, maker.userId, await seedEmployment(TENANT_A), {
+        from: day
+      });
+      // The settings API stores any text; an unknown zone reads as Jakarta.
+      await setTimeZone(TENANT_A, "Nowhere/Invented");
+      await propose(TENANT_A, maker.userId, await seedEmployment(TENANT_A), {
+        from: dayIn("Asia/Jakarta")
+      });
     });
 
     test("a date in the past needs a reason code", async () => {
@@ -765,7 +959,7 @@ suite("hr_payroll database invariants (Issue #957)", () => {
           "2099-02-01",
           "2099-02-27"
         ),
-        /awcms_hr_payroll_periods_(?:tenant_key_key|key_month_check)/
+        /awcms_hr_payroll_periods_(?:live_key|key_month_check)/
       );
       await assertRejected(
         createPeriod(
@@ -868,6 +1062,129 @@ suite("hr_payroll database invariants (Issue #957)", () => {
         ),
         /not a permitted transition/
       );
+    });
+
+    test("a mistyped open period is voided with a reason; its month and days are free again", async () => {
+      const wrong = await createPeriod(
+        TENANT_A,
+        maker.userId,
+        "2099-01",
+        "2099-01-01",
+        "2099-02-20"
+      );
+
+      await assertRejected(voidPeriod(TENANT_A, null, wrong), /no actor/);
+      await assertRejected(
+        voidPeriod(TENANT_A, checker.userId, wrong, null),
+        /lifecycle_check/
+      );
+      await assertRejected(
+        voidPeriod(TENANT_A, checker.userId, wrong, "Wrong end date"),
+        /void_reason_check/
+      );
+      await assertRejected(
+        asActor(
+          TENANT_A,
+          checker.userId,
+          async (tx) =>
+            await tx`UPDATE awcms_hr_payroll_periods
+                     SET status = 'voided', void_reason_code = 'x',
+                         voided_by = ${maker.userId} WHERE id = ${wrong}`
+        ),
+        /stamp/
+      );
+      await assertRejected(
+        asActor(
+          TENANT_A,
+          checker.userId,
+          async (tx) =>
+            await tx`UPDATE awcms_hr_payroll_periods
+                     SET status = 'locked', void_reason_code = 'x' WHERE id = ${wrong}`
+        ),
+        /lifecycle_check/
+      );
+      await voidPeriod(TENANT_A, checker.userId, wrong);
+
+      for (const [key, from, to] of [
+        ["2099-01", "2099-01-01", "2099-01-31"],
+        ["2099-02", "2099-02-01", "2099-02-28"]
+      ] as const) {
+        await createPeriod(TENANT_A, maker.userId, key, from, to);
+      }
+
+      const rows = (await getAdminSql()`
+        SELECT period_key, status, void_reason_code, voided_by,
+               voided_at IS NOT NULL AS stamped, locked_by
+        FROM awcms_hr_payroll_periods WHERE id = ${wrong}
+      `) as Record<string, unknown>[];
+      expect(rows).toEqual([
+        {
+          period_key: "2099-01",
+          status: "voided",
+          void_reason_code: "typed_wrong_dates",
+          voided_by: checker.userId,
+          stamped: true,
+          locked_by: null
+        }
+      ]);
+    });
+
+    test("voiding is final and a locked period cannot be voided", async () => {
+      const id = await createPeriod(
+        TENANT_A,
+        maker.userId,
+        "2099-01",
+        "2099-01-01",
+        "2099-01-31"
+      );
+      await voidPeriod(TENANT_A, checker.userId, id);
+
+      for (const change of [
+        "status = 'open', void_reason_code = NULL",
+        "status = 'locked', void_reason_code = NULL",
+        "void_reason_code = 'other'"
+      ]) {
+        await assertRejected(
+          asActor(
+            TENANT_A,
+            checker.userId,
+            async (tx) =>
+              await tx.unsafe(
+                `UPDATE awcms_hr_payroll_periods SET ${change} WHERE id = '${id}'`
+              )
+          ),
+          /not a permitted transition/
+        );
+      }
+
+      const locked = await createPeriod(
+        TENANT_A,
+        maker.userId,
+        "2099-01",
+        "2099-01-01",
+        "2099-01-31"
+      );
+      await lockPeriod(TENANT_A, checker.userId, locked);
+      await assertRejected(
+        voidPeriod(TENANT_A, checker.userId, locked),
+        /not a permitted transition/
+      );
+    });
+
+    test("a voided period closes no date", async () => {
+      const employment = await seedEmployment(TENANT_A);
+      const id = await createPeriod(
+        TENANT_A,
+        maker.userId,
+        "2099-06",
+        "2099-06-01",
+        "2099-06-30"
+      );
+      await voidPeriod(TENANT_A, checker.userId, id);
+      const version = await propose(TENANT_A, maker.userId, employment, {
+        from: "2099-06-15"
+      });
+      await decide(TENANT_A, checker.userId, version, "approved");
     });
 
     test("pay in force in a locked period cannot be proposed or approved afterwards", async () => {

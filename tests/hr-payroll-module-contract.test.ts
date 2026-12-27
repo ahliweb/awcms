@@ -19,6 +19,7 @@ import {
 } from "../src/modules/hr-payroll/application/hr-payroll-compensation-receipt";
 import { HR_PAYROLL_GUARDS } from "../src/modules/hr-payroll/domain/hr-payroll-permissions";
 import { hrPayrollModule } from "../src/modules/hr-payroll/module";
+import { isDelegatedPayrollForbidden } from "../src/modules/identity-access/domain/delegated-access";
 import { listModules } from "../src/modules";
 
 const permissions = (hrPayrollModule.permissions ?? []).map(
@@ -118,12 +119,44 @@ describe("permissions", () => {
     ).toEqual(["compensation.approve", "sod_policy.configure"]);
   });
 
-  test("no machine credential may propose pay or add a period", () => {
-    // Every other mutation has an action a write-class credential never gets.
-    for (const file of ["compensation/index.ts", "periods.ts"]) {
+  test("every route of the module refuses a machine credential, reads included", () => {
+    const root = "src/pages/api/v1/hr-payroll";
+    const routes = listFilesRecursive(root, {
+      extensions: [".ts"],
+      relativeTo: `${REPO_ROOT}/${root}`
+    }).map((file) => {
+      const source = readFileSync(`${REPO_ROOT}/${root}/${file}`, "utf8");
+
+      return {
+        file,
+        handlers: source.match(/^export const [A-Z]+\b/gm)?.length ?? 0,
+        guarded: source.match(/= defineTenantRoute\b/g)?.length ?? 0,
+        refusing: source.match(/^ {2}machineWrite: "refuse",$/gm)?.length ?? 0
+      };
+    });
+
+    expect(routes.length).toBeGreaterThan(0);
+
+    for (const route of routes) {
+      expect(route.handlers).toBeGreaterThan(0);
+      expect(route).toEqual({
+        ...route,
+        guarded: route.handlers,
+        refusing: route.handlers
+      });
+    }
+  });
+
+  test("every guard of the module refuses a support session", () => {
+    for (const guard of Object.values(HR_PAYROLL_GUARDS).flatMap((activity) =>
+      Object.values(activity)
+    )) {
       expect(
-        readFileSync(`${REPO_ROOT}/src/pages/api/v1/hr-payroll/${file}`, "utf8")
-      ).toContain('machineWrite: "refuse"');
+        isDelegatedPayrollForbidden({
+          principalKind: "delegated",
+          moduleKey: guard.moduleKey
+        })
+      ).toBe(true);
     }
   });
 
@@ -192,5 +225,22 @@ describe("the compensation receipt", () => {
         meta: {}
       });
     }
+  });
+});
+
+describe("retention", () => {
+  const descriptor = (key: string) =>
+    (hrPayrollModule.dataLifecycle ?? []).find((entry) => entry.key === key)!;
+
+  test("a period has no ceiling of its own: it lives as long as its runs", () => {
+    for (const key of ["hr_payroll.compensation", "hr_payroll.periods"]) {
+      expect(descriptor(key).retentionMaxDays).toBe(36500);
+    }
+  });
+
+  test("the live configuration says that age never purges it", () => {
+    expect(descriptor("hr_payroll.settings").deletion.rationale).toContain(
+      "No purge by age"
+    );
   });
 });

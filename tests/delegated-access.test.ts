@@ -17,6 +17,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   DELEGATED_ACCESS_MAX_TTL_DAYS,
+  isDelegatedPayrollForbidden,
   isDelegatedWriteForbidden,
   validateDelegatedGrantTtl
 } from "../src/modules/identity-access/domain/delegated-access";
@@ -167,6 +168,32 @@ describe("kode penebusan adalah bearer yang gerbangnya TOLAK", () => {
     expect(result.allowed).toBe(false);
     if (result.allowed) return;
     expect(result.denied.status).toBe(401);
+  });
+});
+
+describe("payroll is closed to a delegated actor (owner decision, Issue #957)", () => {
+  test("every payroll module, whatever the role grants; nobody else is touched", () => {
+    const forbidden = (
+      principalKind: "user" | "delegated",
+      moduleKey: string
+    ) => isDelegatedPayrollForbidden({ principalKind, moduleKey });
+
+    expect(forbidden("delegated", "hr_payroll")).toBe(true);
+    expect(forbidden("user", "hr_payroll")).toBe(false);
+    expect(forbidden("delegated", "hr_workforce")).toBe(false);
+    expect(forbidden("delegated", "blog_content")).toBe(false);
+  });
+
+  test("the refusal is above the permission lookup, so no grant can lift it", async () => {
+    const source = await Bun.file(GUARD_SOURCE).text();
+    const body = source.slice(
+      source.indexOf("export async function authorizeInTransaction")
+    );
+    const gateAt = body.indexOf("delegated_payroll_forbidden");
+    const fetchAt = body.indexOf("const accountPermissionKeys =");
+
+    expect(gateAt).toBeGreaterThan(-1);
+    expect(fetchAt).toBeGreaterThan(gateAt);
   });
 });
 

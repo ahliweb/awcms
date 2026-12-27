@@ -14,8 +14,10 @@
  *     replay, no stored idempotency body, no audit row and no log line;
  *   * every read of compensation is audited, and when the audit row cannot be
  *     written nothing is returned;
- *   * relaxing the segregation mode needs a fresh step-up, tightening does not,
- *     and a support session can do neither.
+ *   * relaxing the segregation mode needs a fresh step-up, tightening does not;
+ *   * a support session and a machine credential get nothing from any route,
+ *     whatever role they were given;
+ *   * an amount in a row that a constraint refuses does not reach the server log.
  *
  * Every person, amount and addendum is invented. Gated on `DATABASE_URL`.
  */
@@ -40,15 +42,18 @@ import {
   resetHandlerDatabase,
   teardownHandlerDatabase
 } from "./harness";
+import { seedLiveSupportGrant } from "./support-grant-fixture";
 import { REPO_ROOT, listFilesRecursive } from "../../scripts/lib/repo-files";
 import {
   generateSessionToken,
   hashSessionToken
 } from "../../src/lib/auth/session-token";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import { sanitizeErrorForLog } from "../../src/lib/logging/error-sanitizer";
 import * as addendumGate from "../../src/modules/_shared/payroll-dpia-addendum-gate";
 import { hrPayrollModule } from "../../src/modules/hr-payroll/module";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
+import { issueMachineCredential } from "../../src/modules/identity-access/application/machine-credential-directory";
 import { linkIdentityToPrincipal } from "../../src/modules/identity-access/application/principal-store";
 import { POST as authLogin } from "../../src/pages/api/v1/auth/login";
 import {
@@ -62,6 +67,7 @@ import {
   GET as listPeriods,
   POST as createPeriod
 } from "../../src/pages/api/v1/hr-payroll/periods";
+import { POST as voidPeriodRoute } from "../../src/pages/api/v1/hr-payroll/periods/[id]/void";
 import {
   GET as readPolicy,
   PUT as writePolicy
@@ -221,37 +227,6 @@ async function seedPerson(
   return { token, userId, profileId };
 }
 
-/**
- * The grant behind a support session. Without it the general guard refuses the
- * session first, and a test of a payroll rule would pass without that rule.
- */
-async function seedLiveSupportGrant(supportUserId: string): Promise<void> {
-  const sql = admin();
-  const approver = await seedPerson([]);
-  const tag = `partner-${(counter += 1)}`;
-  const partner = (await sql`
-    INSERT INTO awcms_tenants (tenant_code, tenant_name)
-    VALUES (${tag}, 'Invented Partner') RETURNING id`) as { id: string }[];
-  const role = (await sql`
-    INSERT INTO awcms_roles (tenant_id, role_code, role_name)
-    VALUES (${tenantId}, ${tag}, 'Support') RETURNING id`) as { id: string }[];
-
-  await sql`
-    INSERT INTO awcms_partners
-      (tenant_id, partner_tenant_id, partner_code, display_name)
-    VALUES (${tenantId}, ${partner[0]!.id}, ${tag}, 'Invented Partner')`;
-  await sql`
-    INSERT INTO awcms_partner_managed_tenants
-      (tenant_id, partner_tenant_id, engaged_by_tenant_user_id)
-    VALUES (${tenantId}, ${partner[0]!.id}, ${approver.userId})`;
-  await sql`
-    INSERT INTO awcms_delegated_access_grants
-      (tenant_id, partner_tenant_id, role_id, approved_by_tenant_user_id,
-       purpose, granted_tenant_user_id, redeemed_at, expires_at)
-    VALUES (${tenantId}, ${partner[0]!.id}, ${role[0]!.id}, ${approver.userId},
-            'support', ${supportUserId}, now(), now() + interval '7 days')`;
-}
-
 async function seedEmployment(
   values: { profileId?: string; terminatedOn?: string } = {}
 ): Promise<string> {
@@ -273,6 +248,53 @@ async function seedEmployment(
     RETURNING id`) as { id: string }[];
 
   return rows[0]!.id;
+}
+
+/** An open period outside the months the tests name, so it counts nowhere. */
+async function seedPeriod(): Promise<string> {
+  const actor = await seedPerson([]);
+  const month = `${2200 + (counter += 1)}-01`;
+
+  return await admin().begin(async (tx) => {
+    await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${actor.userId}, true)`;
+    const rows = (await tx`
+      INSERT INTO awcms_hr_payroll_periods
+        (tenant_id, period_key, starts_on, ends_on, pay_date)
+      VALUES (${tenantId}, ${month}, ${`${month}-01`}::date,
+              ${`${month}-28`}::date, ${`${month}-28`}::date)
+      RETURNING id`) as { id: string }[];
+
+    return rows[0]!.id;
+  });
+}
+
+/** A real credential of a service account that holds every payroll permission. */
+async function seedMachineCredential(): Promise<string> {
+  const account = await seedPerson(ALL);
+  const issuer = await seedPerson([]);
+  const issued = await withTenantOrThrow(
+    getHandlerDatabaseClient(),
+    tenantId,
+    (tx) =>
+      issueMachineCredential(
+        tx,
+        tenantId,
+        issuer.userId,
+        {
+          name: "invented integration",
+          tenantUserId: account.userId,
+          allowedPermissionKeys: ALL,
+          allowedWriteActions: ["create"],
+          allowedIpCidrs: ["127.0.0.1/32"],
+          expiresAt: new Date(Date.now() + 3_600_000)
+        },
+        new Date()
+      )
+  );
+
+  if (issued.outcome !== "issued") throw new Error(issued.outcome);
+
+  return issued.token;
 }
 
 type CallOptions = {
@@ -355,8 +377,15 @@ const addPeriod = (
   });
 const periods = (token: string | null, from?: { cursor: string }) =>
   call(listPeriods, "GET", "periods", token, {
-    query: from && `cursor=${from.cursor}`
+    query: from && `cursor=${encodeURIComponent(from.cursor)}`
   });
+const voidPeriod = (
+  token: string | null,
+  id: string,
+  body: unknown = { reasonCode: "typed_wrong_dates" },
+  key?: string | null
+) =>
+  call(voidPeriodRoute, "POST", `periods/${id}/void`, token, { id, key, body });
 const policy = (token: string | null) =>
   call(readPolicy, "GET", "sod-policy", token);
 const setPolicy = (
@@ -420,6 +449,12 @@ const SURFACE: {
     run: (token) => addPeriod(token, "2098-02")
   },
   {
+    route: "periods/[id]/void POST",
+    permission: "hr_payroll.periods.create",
+    success: 200,
+    run: async (token) => voidPeriod(token, await seedPeriod())
+  },
+  {
     route: "sod-policy GET",
     permission: "hr_payroll.sod_policy.read",
     success: 200,
@@ -439,7 +474,8 @@ async function rowCounts(): Promise<unknown> {
       SELECT (SELECT count(*)::int FROM awcms_hr_compensation) AS versions,
              (SELECT count(*)::int FROM awcms_hr_compensation
               WHERE status <> 'proposed') AS decided,
-             (SELECT count(*)::int FROM awcms_hr_payroll_periods) AS periods,
+             (SELECT count(*)::int FROM awcms_hr_payroll_periods
+              WHERE period_key < '2200' OR status <> 'open') AS periods,
              (SELECT count(*)::int FROM awcms_hr_payroll_settings) AS settings
     `) as unknown[]
   )[0];
@@ -462,11 +498,51 @@ async function audits(
   }[];
 }
 
+/** Nobody can insert this: the date was in the future when it was proposed. */
+async function seedWaitingProposal(
+  employmentId: string,
+  proposer: string
+): Promise<string> {
+  return await admin().begin(async (tx) => {
+    await tx`SET LOCAL session_replication_role = replica`;
+    const rows = (await tx`
+      INSERT INTO awcms_hr_compensation
+        (tenant_id, employment_id, version, effective_from, pay_basis,
+         base_amount, currency_code, proposed_by)
+      VALUES (${tenantId}, ${employmentId}, 1, '2025-02-01', 'monthly', 1,
+              'XTS', ${proposer})
+      RETURNING id`) as { id: string }[];
+
+    return rows[0]!.id;
+  });
+}
+
 async function lockPeriod(id: string, actor: string): Promise<void> {
   await admin().begin(async (tx) => {
     await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${actor}, true)`;
     await tx`UPDATE awcms_hr_payroll_periods SET status = 'locked' WHERE id = ${id}`;
   });
+}
+
+function captureConsole(): { lines: string[]; restore: () => void } {
+  const lines: string[] = [];
+  const methods = ["log", "info", "warn", "error", "debug"] as const;
+  const originals = methods.map((name) => console[name]);
+
+  for (const name of methods) {
+    console[name] = (...parts: unknown[]) => {
+      lines.push(parts.map((part) => Bun.inspect(part)).join(" "));
+    };
+  }
+
+  return {
+    lines,
+    restore: () => {
+      methods.forEach((name, index) => {
+        console[name] = originals[index]!;
+      });
+    }
+  };
 }
 
 const suite = integrationEnabled ? describe : describe.skip;
@@ -579,6 +655,57 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
     });
   }
 
+  test("a support session with a live grant and every permission gets nothing, from any handler", async () => {
+    if (!handlerReady) return;
+    const hr = await seedPerson(ALL);
+    const support = await seedPerson(ALL, { delegated: true });
+    await seedLiveSupportGrant(admin(), tenantId, {
+      support: support.userId,
+      approver: hr.userId
+    });
+    const proposal = (await propose(hr.token, await seedEmployment())).body
+      .data!.id as string;
+    const before = await rowCounts();
+
+    for (const entry of SURFACE) {
+      const answer = await entry.run(support.token, proposal);
+
+      expect([entry.route, answer.status, answer.body.error?.code]).toEqual([
+        entry.route,
+        403,
+        "SUPPORT_SESSION_FORBIDDEN"
+      ]);
+      expect(answer.body.data).toBeUndefined();
+    }
+
+    expect(await rowCounts()).toEqual(before);
+    const logged = (await admin()`
+      SELECT DISTINCT decision, matched_policy FROM awcms_abac_decision_logs
+      WHERE tenant_id = ${tenantId} AND tenant_user_id = ${support.userId}
+    `) as unknown[];
+    expect(logged).toEqual([
+      { decision: "deny", matched_policy: "delegated_payroll_forbidden" }
+    ]);
+  });
+
+  test("a machine credential that names every permission gets nothing, from any handler", async () => {
+    if (!handlerReady) return;
+    const hr = await seedPerson(ALL);
+    const machine = await seedMachineCredential();
+    const proposal = (await propose(hr.token, await seedEmployment())).body
+      .data!.id as string;
+    const before = await rowCounts();
+
+    for (const entry of SURFACE) {
+      const answer = await entry.run(machine, proposal);
+
+      expect([entry.route, answer.status]).toEqual([entry.route, 403]);
+      expect(answer.body.data).toBeUndefined();
+    }
+
+    expect(await rowCounts()).toEqual(before);
+  });
+
   test("deciding on pay and changing the mode need an enrolled factor", async () => {
     if (!handlerReady) return;
     const hr = await seedPerson(ALL);
@@ -614,9 +741,11 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
         "payBasis",
         "proposedAt",
         "rejectedAt",
-        "status"
+        "status",
+        "version"
       ]);
       expect(proposed.body.data!.status).toBe("proposed");
+      expect(proposed.body.data!.version).toBe(1);
 
       const id = proposed.body.data!.id as string;
       const approved = await approve(boss.token, id);
@@ -772,6 +901,20 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       expect((await reject(boss.token, id)).status).toBe(200);
     });
 
+    test("a proposal whose date passed while it waited is rejected, not approved", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const boss = await seedPerson(ALL);
+      const id = await seedWaitingProposal(await seedEmployment(), hr.userId);
+      const answer = await approve(boss.token, id);
+
+      expect([answer.status, answer.body.error?.code]).toEqual([
+        409,
+        "COMPENSATION_DATE_PASSED"
+      ]);
+      expect((await reject(boss.token, id)).status).toBe(200);
+    });
+
     test("filters and pages the list", async () => {
       if (!handlerReady) return;
       const hr = await seedPerson(ALL);
@@ -805,10 +948,10 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
         await tx`SET LOCAL session_replication_role = replica`;
         await tx`
           INSERT INTO awcms_hr_compensation
-            (tenant_id, employment_id, effective_from, pay_basis, base_amount,
-             currency_code, status, proposed_at, proposed_by, rejected_at,
-             rejected_by)
-          SELECT ${tenantId}, ${one}, DATE '2099-03-01' + n, 'monthly', 1,
+            (tenant_id, employment_id, version, effective_from, pay_basis,
+             base_amount, currency_code, status, proposed_at, proposed_by,
+             rejected_at, rejected_by)
+          SELECT ${tenantId}, ${one}, 1 + n, DATE '2099-03-01' + n, 'monthly', 1,
                  'XTS', 'rejected', now() - n * interval '1 minute',
                  ${hr.userId}, now(), ${boss.userId}
           FROM generate_series(1, 60) AS n`;
@@ -872,6 +1015,7 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
         await approve(hr.token, crypto.randomUUID(), null),
         await reject(hr.token, crypto.randomUUID(), null),
         await addPeriod(hr.token, "2098-02", {}, null),
+        await voidPeriod(hr.token, crypto.randomUUID(), undefined, null),
         await setPolicy(hr.token, "relaxed", null)
       ]) {
         expect([answer.status, answer.body.error?.code]).toEqual([
@@ -894,15 +1038,7 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
   describe("what is recorded", () => {
     test("no amount and no name in an audit row, a stored body or a log line", async () => {
       if (!handlerReady) return;
-      const lines: string[] = [];
-      const methods = ["log", "info", "warn", "error", "debug"] as const;
-      const originals = methods.map((name) => console[name]);
-
-      for (const name of methods) {
-        console[name] = (...parts: unknown[]) => {
-          lines.push(parts.map((part) => Bun.inspect(part)).join(" "));
-        };
-      }
+      const { lines, restore } = captureConsole();
 
       try {
         const hr = await seedPerson(ALL);
@@ -917,9 +1053,7 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
         await list(hr.token);
         await propose(hr.token, employmentId, { effectiveFrom: "2024-01-01" });
       } finally {
-        methods.forEach((name, index) => {
-          console[name] = originals[index]!;
-        });
+        restore();
       }
 
       const stored = (await admin()`
@@ -948,6 +1082,52 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
           "effectiveFrom",
           "employmentId"
         ]);
+      }
+    });
+
+    test("an amount in a row the database refuses unexpectedly does not reach a log", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const employmentId = await seedEmployment();
+      const { lines, restore } = captureConsole();
+      let thrown: unknown = null;
+
+      // A rule the store does not know, so its error is an unexpected 500.
+      await admin()`
+        ALTER TABLE awcms_hr_compensation ADD CONSTRAINT hr_payroll_test_probe
+        CHECK (base_amount <> ${admin().unsafe(AMOUNT)}) NOT VALID`;
+
+      try {
+        const answer = await propose(hr.token, employmentId).catch(
+          (error: unknown) => {
+            thrown = error;
+            return null;
+          }
+        );
+
+        expect(answer).toBeNull();
+      } finally {
+        restore();
+        await admin()`
+          ALTER TABLE awcms_hr_compensation DROP CONSTRAINT hr_payroll_test_probe`;
+      }
+
+      const error = thrown as Error & { detail?: string; constraint?: string };
+
+      // The canary is really there: PostgreSQL prints the row in DETAIL.
+      expect(error.constraint).toBe("hr_payroll_test_probe");
+      expect(error.detail).toContain(AMOUNT);
+
+      // What the server prints for a handler that throws (Astro logs the stack,
+      // else the message), what log() prints for a caught one, and our own lines.
+      for (const text of [
+        error.stack ?? "",
+        error.message,
+        String(error),
+        JSON.stringify(sanitizeErrorForLog(error)),
+        lines.join("\n")
+      ]) {
+        expect(text).not.toContain("98765");
       }
     });
 
@@ -1027,15 +1207,7 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
         (page.periods as { periodKey: string }[]).map((row) => row.periodKey)
       ).toEqual(["2098-03", "2098-02"]);
       expect(page.nextCursor).toBeNull();
-      expect(
-        (
-          (await periods(hr.token, { cursor: "2098-03-01" })).body.data!
-            .periods as {
-            periodKey: string;
-          }[]
-        ).map((row) => row.periodKey)
-      ).toEqual(["2098-02"]);
-      expect((await periods(hr.token, { cursor: "2098-13-01" })).status).toBe(
+      expect((await periods(hr.token, { cursor: "2098-03-01" })).status).toBe(
         400
       );
 
@@ -1043,6 +1215,114 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
 
       expect(event!.severity).toBe("info");
       expect(event!.attributes).toEqual({ periodKey: "2098-02" });
+    });
+  });
+
+  describe("voiding a period", () => {
+    test("a mistyped period is voided with a reason and entered again; both stay in the list", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const wrong = (
+        await addPeriod(hr.token, "2098-02", { payDate: "2098-03-25" })
+      ).body.data!.id as string;
+      const key = nextKey();
+      const voided = await voidPeriod(hr.token, wrong, undefined, key);
+
+      expect(voided.status).toBe(200);
+      expect(voided.body.data).toMatchObject({
+        id: wrong,
+        status: "voided",
+        voidReasonCode: "typed_wrong_dates",
+        lockedAt: null
+      });
+      expect(voided.body.data!.voidedAt).toEqual(expect.any(String));
+      expect((await voidPeriod(hr.token, wrong, undefined, key)).body).toEqual(
+        voided.body
+      );
+      expect((await addPeriod(hr.token, "2098-02")).status).toBe(201);
+      expect(
+        ((await periods(hr.token)).body.data!.periods as { status: string }[])
+          .map((row) => row.status)
+          .sort()
+      ).toEqual(["open", "voided"]);
+
+      const events = await audits("hr_payroll.period.voided");
+
+      expect(events).toHaveLength(1);
+      expect(events[0]!.severity).toBe("warning");
+      expect(events[0]!.attributes).toEqual({
+        periodKey: "2098-02",
+        reasonCode: "typed_wrong_dates"
+      });
+    });
+
+    test("each refusal has its own answer", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const boss = await seedPerson(ALL);
+      const id = (await addPeriod(hr.token, "2098-02")).body.data!.id as string;
+
+      for (const body of [
+        null,
+        {},
+        { reasonCode: "Wrong pay date" },
+        { reasonCode: "typo", note: "x" }
+      ]) {
+        const answer = await voidPeriod(hr.token, id, body);
+
+        expect([answer.status, answer.body.error?.code]).toEqual([
+          400,
+          "VALIDATION_ERROR"
+        ]);
+      }
+
+      expect(
+        (await voidPeriod(hr.token, crypto.randomUUID())).body.error?.code
+      ).toBe("RESOURCE_NOT_FOUND");
+      expect((await voidPeriod(hr.token, "nope")).status).toBe(400);
+      await lockPeriod(id, boss.userId);
+      const locked = await voidPeriod(hr.token, id);
+
+      expect([locked.status, locked.body.error?.code]).toEqual([
+        409,
+        "PERIOD_INVALID_STATE"
+      ]);
+      expect(await audits("hr_payroll.period.voided")).toHaveLength(0);
+    });
+
+    test("pages through periods that share a first day", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+
+      await admin().begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`
+          INSERT INTO awcms_hr_payroll_periods
+            (tenant_id, period_key, starts_on, ends_on, pay_date, status,
+             created_by, voided_at, voided_by, void_reason_code)
+          SELECT ${tenantId}, '2098-02', '2098-02-01', '2098-02-28',
+                 '2098-02-28', 'voided', ${hr.userId}, now(), ${hr.userId},
+                 'typo'
+          FROM generate_series(1, 60)`;
+      });
+      await addPeriod(hr.token, "2098-01");
+      await addPeriod(hr.token, "2098-03");
+      const page = (await periods(hr.token)).body.data!;
+      const next = (
+        await periods(hr.token, { cursor: page.nextCursor as string })
+      ).body.data!;
+      const seen = [page, next].flatMap(
+        (part) => part.periods as { id: string; periodKey: string }[]
+      );
+
+      expect((page.periods as unknown[]).length).toBe(50);
+      expect(next.nextCursor).toBeNull();
+      expect(new Set(seen.map((row) => row.id)).size).toBe(62);
+      expect(seen).toHaveLength(62);
+      expect([seen[0]!.periodKey, seen[61]!.periodKey]).toEqual([
+        "2098-03",
+        "2098-01"
+      ]);
     });
   });
 
@@ -1091,19 +1371,6 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       expect((await setPolicy(fresh.token, "relaxed")).status).toBe(200);
       expect((await setPolicy(stale.token, "strict")).status).toBe(200);
       expect((await policy(fresh.token)).body.data!.mode).toBe("strict");
-    });
-
-    test("a support session with a live grant may read it, not change it", async () => {
-      if (!handlerReady) return;
-      const support = await seedPerson(ALL, { delegated: true });
-      await seedLiveSupportGrant(support.userId);
-
-      expect((await policy(support.token)).status).toBe(200);
-      const answer = await setPolicy(support.token, "relaxed");
-
-      expect(answer.status).toBe(403);
-      expect(answer.body.error?.code).toBe("SUPPORT_SESSION_FORBIDDEN");
-      expect(await rowCounts()).toMatchObject({ settings: 0 });
     });
   });
 });

@@ -42,6 +42,7 @@ import {
   resetHandlerDatabase,
   teardownHandlerDatabase
 } from "./harness";
+import { seedLiveSupportGrant } from "./support-grant-fixture";
 import {
   generateSessionToken,
   hashSessionToken
@@ -459,9 +460,9 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
           await tx`SET LOCAL session_replication_role = replica`;
           const rows = (await tx`
             INSERT INTO awcms_hr_compensation
-              (tenant_id, employment_id, effective_from, pay_basis,
+              (tenant_id, employment_id, version, effective_from, pay_basis,
                base_amount, currency_code, status, proposed_at, proposed_by)
-            VALUES (${tenantId}, ${employmentId}, '2099-01-01', 'monthly',
+            VALUES (${tenantId}, ${employmentId}, 1, '2099-01-01', 'monthly',
                     ${amount}::numeric, 'XTS', 'proposed', now(),
                     ${subjectUserId})
             RETURNING id`) as { id: string }[];
@@ -537,6 +538,27 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
       `) as { read_count: number }[];
 
       expect(Number(reads[0]!.read_count)).toBe(2);
+    });
+
+    test("is withheld from a support session that holds every permission for it", async () => {
+      if (!handlerReady) return;
+      const caller = await seedCaller("support", [EXPORT, PAY_READ]);
+      await admin()`
+        UPDATE awcms_tenant_users SET principal_kind = 'delegated'
+        WHERE id = ${caller.tenantUserId}`;
+      await seedLiveSupportGrant(admin(), tenantId, {
+        support: caller.tenantUserId,
+        approver: subjectUserId
+      });
+      const result = await exportAs(caller.token);
+
+      expect(result.status).toBe(200);
+      expect(payTable(result)).toBeUndefined();
+      expect(result.body.data!.withheld.map((entry) => entry.key)).toContain(
+        "hr_payroll.compensation"
+      );
+      expect(JSON.stringify(result.body)).not.toContain("43210");
+      expect(await payAudits()).toHaveLength(0);
     });
 
     test("is withheld from everybody while payroll is switched off, also on a replay", async () => {

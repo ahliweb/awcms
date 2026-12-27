@@ -275,12 +275,17 @@ describe("PAYROLL_NOT_COUNTED_DELEGATED_TABLES", () => {
       tenantsHitPassLimit: [],
       descriptorFailures: [],
       knownUnreadableDelegated: [],
-      notCountedPayrollDelegated: ["t1:hr_payroll.compensation"]
+      notCountedPayrollDelegated: {
+        "hr_payroll.compensation": 250,
+        "hr_payroll.periods": 250
+      }
     });
 
     expect(outcome.status).toBe("success");
-    expect(outcome.detail).toContain("not counted");
-    expect(outcome.detail).toContain("t1:hr_payroll.compensation");
+    // One line whatever the number of tenants, and no tenant id in it.
+    expect(outcome.detail).toBe(
+      "2 payroll table(s) not counted, by design (descriptor: tenants): hr_payroll.compensation: 250, hr_payroll.periods: 250"
+    );
   });
 
   test("a failure still makes the job partial", () => {
@@ -295,7 +300,7 @@ describe("PAYROLL_NOT_COUNTED_DELEGATED_TABLES", () => {
         tenantsHitPassLimit: [],
         descriptorFailures: ["t1:other.table"],
         knownUnreadableDelegated: [],
-        notCountedPayrollDelegated: ["t1:hr_payroll.compensation"]
+        notCountedPayrollDelegated: { "hr_payroll.compensation": 1 }
       }).status
     ).toBe("partial");
   });
