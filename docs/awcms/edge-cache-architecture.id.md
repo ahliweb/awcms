@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](edge-cache-architecture.md)
 
-<!-- i18n-source-hash: sha256:0b474db9d90167e5dd4087406af13f89d40210592dfb880daa9c1266ded99745 -->
+<!-- i18n-source-hash: sha256:f0ebc5220f945f06bcba28b2201d2f404aab5ca376ca1ee71a88865707e3f958 -->
 
 # Arsitektur cache tepi (Varnish)
 

@@ -5,7 +5,7 @@ description: Lapisan cache tepi Varnish SUDAH ADA di repo ini (ADR-0042; `src/li
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:e28122e59c5da09e30ee6c4722609ecf9f0b9e24a3e99b68151128b886c24786 -->
+<!-- i18n-source-hash: sha256:16630de8f31a6880910b53dc80adc78b2f6288507f31031fdffcfa9b5f86f07a -->
 
 # AWCMS — Edge cache (Varnish)
 
