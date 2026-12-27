@@ -1,3 +1,4 @@
+import { textFieldProblem } from "../../../../../../modules/_shared/body-fields";
 import { fail, ok } from "../../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import {
@@ -59,15 +60,28 @@ export const POST = defineTenantRoute<PreviewPrepared>({
       return fail(400, "VALIDATION_ERROR", "Template id is required.");
     }
 
+    const problem = textFieldProblem(body, ["locale"]);
+
+    if (problem) return fail(400, "VALIDATION_ERROR", problem);
+
+    if (
+      body?.variables !== undefined &&
+      (typeof body.variables !== "object" ||
+        body.variables === null ||
+        Array.isArray(body.variables))
+    ) {
+      return fail(400, "VALIDATION_ERROR", "variables must be an object.");
+    }
+
     const requestedLocale =
       typeof body?.locale === "string" && body.locale.trim().length > 0
         ? body.locale.trim()
         : "en";
 
-    const overrideVariables =
-      body?.variables && typeof body.variables === "object"
-        ? (body.variables as Record<string, unknown>)
-        : {};
+    const overrideVariables = (body?.variables ?? {}) as Record<
+      string,
+      unknown
+    >;
 
     const template = await fetchActiveEmailTemplate(tx, tenantId, templateId);
 

@@ -1,3 +1,4 @@
+import { factDescriptionErrors } from "../../../../../../modules/workflow-approval/domain/workflow-definition-lifecycle";
 import type { APIRoute } from "astro";
 import { fail, ok } from "../../../../../../modules/_shared/api-response";
 import { getDatabaseClient } from "../../../../../../lib/database/client";
@@ -82,10 +83,13 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
         getWorkflowConditionResolverNames()
       );
 
+      const errors = [
+        ...(result.valid ? [] : result.errors),
+        ...factDescriptionErrors(bodyRead.value?.factsSchema)
+      ];
+
       return ok(
-        result.valid
-          ? { valid: true }
-          : { valid: false, errors: result.errors },
+        errors.length === 0 ? { valid: true } : { valid: false, errors },
         { correlationId: locals.correlationId }
       );
     },

@@ -147,7 +147,7 @@ paths:
                   type: integer
                   minimum: 1
                   maximum: 120
-                  description: "Preview lifetime in minutes (default 30, hard cap 120)."
+                  description: "Preview lifetime in minutes (default 30, hard cap 120). A greater integer is lowered to 120. A value that is not a positive integer is refused with 400."
       responses:
         "200":
           description: The preview session URL + expiry.

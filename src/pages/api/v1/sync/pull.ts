@@ -70,11 +70,25 @@ export const POST: APIRoute = async ({ request }) => {
     }
   }
 
-  const requestedLimit = Number(parsedBody?.limit);
-  const limit =
-    Number.isInteger(requestedLimit) && requestedLimit > 0
-      ? Math.min(requestedLimit, MAX_LIMIT)
-      : DEFAULT_LIMIT;
+  // Older nodes may send the number as a text of digits. A refused pull would
+  // stop their synchronization, so that one form is read as the number.
+  const sentLimit = parsedBody?.limit;
+  const requestedLimit =
+    typeof sentLimit === "string" && /^[0-9]+$/.test(sentLimit)
+      ? Number(sentLimit)
+      : sentLimit;
+
+  if (
+    requestedLimit !== undefined &&
+    (typeof requestedLimit !== "number" ||
+      !Number.isInteger(requestedLimit) ||
+      requestedLimit < 1)
+  ) {
+    return fail(400, "VALIDATION_ERROR", "limit must be a positive integer.");
+  }
+
+  // More than the maximum is lowered to it, as before.
+  const limit = Math.min(requestedLimit ?? DEFAULT_LIMIT, MAX_LIMIT);
 
   const sql = getDatabaseClient();
 

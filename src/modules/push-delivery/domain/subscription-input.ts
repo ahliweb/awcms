@@ -135,12 +135,29 @@ export function validateSubscriptionInput(
     });
   }
 
-  const keys =
-    typeof source.keys === "object" &&
-    source.keys !== null &&
-    !Array.isArray(source.keys)
-      ? (source.keys as Record<string, unknown>)
-      : {};
+  let keys: Record<string, unknown> = {};
+
+  if (source.keys !== undefined) {
+    if (
+      typeof source.keys !== "object" ||
+      source.keys === null ||
+      Array.isArray(source.keys)
+    ) {
+      errors.push({ field: "keys", message: "keys must be an object." });
+    } else {
+      keys = source.keys as Record<string, unknown>;
+    }
+  }
+
+  for (const key of ["p256dh", "auth"]) {
+    if (keys[key] !== undefined && typeof keys[key] !== "string") {
+      errors.push({
+        field: `keys.${key}`,
+        message: `keys.${key} must be a string.`
+      });
+    }
+  }
+
   const p256dhKey = readString(keys, "p256dh");
   const authSecret = readString(keys, "auth");
 

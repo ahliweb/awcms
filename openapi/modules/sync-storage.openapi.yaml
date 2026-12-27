@@ -436,6 +436,7 @@ paths:
                   type: integer
                   minimum: 1
                   maximum: 500
+                  description: 'A greater integer is lowered to 500. Send an integer. The same number as a text of digits (`"50"`) is tolerated for older nodes. Every other value is refused with 400.'
       responses:
         "200":
           description: Events since the node's last checkpoint, and the new checkpoint.
