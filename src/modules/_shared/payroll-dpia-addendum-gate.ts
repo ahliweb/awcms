@@ -29,7 +29,10 @@
  *
  * The adopted version must equal `PAYROLL_DPIA_VERSION`, the version of the DPIA
  * this build ships with. A new version of the DPIA closes the gate until the
- * controller adopts it.
+ * controller adopts it: an upgrade that raises it turns payroll off in a running
+ * deployment. So only a change that alters risk, purposes, data, recipients or
+ * measures raises the version; an editorial change does not. A test pins the
+ * digest of the document, so every edit is decided one way or the other.
  *
  * Two layers, because the process that serves requests has no `docs/`
  * directory (the production image carries `dist/` only):
@@ -44,7 +47,9 @@
  *    `status: approved`, follows the current template, names a controller
  *    signatory and the O5 outcome, and records the adoption of document A: its
  *    version (equal to the version the DPIA document states), the adoption date
- *    and the adopter's role. No unfilled `[[...]]` placeholder may be left. A
+ *    (not before the date of that version, not after the approval) and the
+ *    adopter's role. A key given twice or a second gate record heading is
+ *    refused; lines in a code fence or an HTML comment are not read. No unfilled `[[...]]` placeholder may be left. A
  *    counsel review is optional; a date given for it must be a real date that is
  *    not in the future. Editing the file after approval changes the digest, so
  *    the gate goes red until the controller re-approves and the digest is
@@ -62,6 +67,12 @@
  * that arrives enabled-by-default, a gate only on the enable endpoint would be
  * decorative: the tenant never enables anything. The chokepoint refusal does
  * not depend on any row.
+ *
+ * A job or an event consumer of a gated module does not pass the chokepoint, so
+ * it has to call `evaluatePayrollAddendumRequirement` itself
+ * (`tests/payroll-dpia-addendum-gate.test.ts`). When the first such job exists,
+ * the job environment allowlist has to carry the four variables; until then it
+ * does not.
  *
  * Zero imports: `access-guard`, `module-management`, and the two gate scripts
  * all import this without a cycle.
@@ -94,7 +105,10 @@ export const PAYROLL_DPIA_DOCUMENT = "docs/awcms/dpia-hr-payroll-phase-3.md";
  * `tests/payroll-dpia-addendum-gate.test.ts` fails when it differs from the
  * version the DPIA states.
  */
-export const PAYROLL_DPIA_VERSION = "1.0";
+export const PAYROLL_DPIA_VERSION = "2.0";
+
+/** The date of that version, as the DPIA's header states it. */
+export const PAYROLL_DPIA_VERSION_DATE = "2026-12-27";
 
 /** The `template-version` of the current addendum template. */
 export const PAYROLL_ADDENDUM_TEMPLATE_VERSION = "2";
@@ -214,7 +228,7 @@ export function readPayrollAddendumFromEnv(
 
   if (dpiaVersion !== PAYROLL_DPIA_VERSION) {
     problems.push(
-      `${PAYROLL_ADDENDUM_ENV_DPIA_VERSION} must be ${PAYROLL_DPIA_VERSION}, the current version of ${PAYROLL_DPIA_DOCUMENT}, as adopted by the controller.`
+      `${PAYROLL_ADDENDUM_ENV_DPIA_VERSION} must be ${PAYROLL_DPIA_VERSION}, the current version of ${PAYROLL_DPIA_DOCUMENT}. Either the controller has to adopt version ${PAYROLL_DPIA_VERSION}, or unset the four variables (payroll off).`
     );
   }
 
@@ -257,21 +271,63 @@ export function evaluatePayrollAddendumRequirement(
 
 export type PayrollAddendumGateRecord = Record<string, string>;
 
-/**
- * The `## Gate record` section is a list of `- key: value` lines. Keys are
- * lowercased. Parsing stops at the next heading.
- */
-export function parsePayrollAddendumGateRecord(
-  markdown: string
-): PayrollAddendumGateRecord {
-  const record: PayrollAddendumGateRecord = {};
+const GATE_HEADING = /^##\s+(?:gate record|catatan gerbang)\b/i;
+
+/** The lines a reader sees as text: no code fence, no HTML comment. */
+function proseLines(markdown: string): string[] {
+  const lines: string[] = [];
+  let fence: string | null = null;
+  let comment = false;
+
+  for (let line of markdown.split("\n")) {
+    if (fence !== null) {
+      const closing = /^\s{0,3}(`{3,}|~{3,})\s*$/.exec(line)?.[1];
+
+      if (closing?.startsWith(fence)) {
+        fence = null;
+      }
+      continue;
+    }
+
+    if (comment) {
+      const end = line.indexOf("-->");
+
+      if (end === -1) {
+        continue;
+      }
+      comment = false;
+      line = line.slice(end + 3);
+    }
+
+    line = line.replace(/<!--.*?-->/g, "");
+
+    const start = line.indexOf("<!--");
+
+    if (start !== -1) {
+      comment = true;
+      line = line.slice(0, start);
+    }
+
+    const opening = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+
+    if (opening) {
+      fence = opening;
+      continue;
+    }
+
+    lines.push(line);
+  }
+
+  return lines;
+}
+
+/** The `- key: value` entries of the gate record, up to the next heading. */
+function gateRecordEntries(lines: readonly string[]): [string, string][] {
+  const entries: [string, string][] = [];
   let inside = false;
 
-  for (const line of markdown.split("\n")) {
-    if (
-      /^##\s+gate record\b/i.test(line) ||
-      /^##\s+catatan gerbang\b/i.test(line)
-    ) {
+  for (const line of lines) {
+    if (GATE_HEADING.test(line)) {
       inside = true;
       continue;
     }
@@ -283,11 +339,35 @@ export function parsePayrollAddendumGateRecord(
     const match = /^-\s+([a-z0-9-]+):\s*(.*?)\s*$/i.exec(line);
 
     if (inside && match) {
-      record[match[1]!.toLowerCase()] = match[2]!;
+      entries.push([match[1]!.toLowerCase(), match[2]!]);
     }
   }
 
-  return record;
+  return entries;
+}
+
+/** The `## Gate record` section as a map. Keys are lowercased. */
+export function parsePayrollAddendumGateRecord(
+  markdown: string
+): PayrollAddendumGateRecord {
+  return Object.fromEntries(gateRecordEntries(proseLines(markdown)));
+}
+
+/** A record that can be read two ways is refused. No key or value is echoed. */
+function gateRecordStructureProblems(markdown: string): string[] {
+  const lines = proseLines(markdown);
+  const keys = gateRecordEntries(lines).map(([key]) => key);
+  const problems: string[] = [];
+
+  if (lines.filter((line) => GATE_HEADING.test(line)).length > 1) {
+    problems.push("The gate record heading appears more than once.");
+  }
+
+  if (new Set(keys).size !== keys.length) {
+    problems.push("A gate record key is given more than once.");
+  }
+
+  return problems;
 }
 
 const PLACEHOLDER = /^(?:|tbd|todo|n\/a|-|<.*>|\[\[.*\]\])$/i;
@@ -331,6 +411,8 @@ export function payrollAddendumArtifactProblems(input: {
 
   const gate = parsePayrollAddendumGateRecord(markdown);
 
+  problems.push(...gateRecordStructureProblems(markdown));
+
   if (gate["template-version"] !== PAYROLL_ADDENDUM_TEMPLATE_VERSION) {
     problems.push(
       `Gate record 'template-version' is not ${PAYROLL_ADDENDUM_TEMPLATE_VERSION}: copy the current template and have the controller adopt and approve the addendum again.`
@@ -364,11 +446,23 @@ export function payrollAddendumArtifactProblems(input: {
   }
 
   const adoptedOn = gate["dpia-adopted-on"] ?? "";
+  const approved = gate["approved-on"] ?? "";
 
-  if (!isRealIsoDate(adoptedOn) || adoptedOn > today) {
+  if (
+    !isRealIsoDate(adoptedOn) ||
+    adoptedOn > today ||
+    adoptedOn < PAYROLL_DPIA_VERSION_DATE ||
+    (isRealIsoDate(approved) && adoptedOn > approved)
+  ) {
     problems.push(
-      "Gate record 'dpia-adopted-on' must be the ISO date (YYYY-MM-DD) on which the controller adopted the DPIA, not in the future."
+      `Gate record 'dpia-adopted-on' must be the ISO date (YYYY-MM-DD) on which the controller adopted the DPIA: not before ${PAYROLL_DPIA_VERSION_DATE} (the date of version ${PAYROLL_DPIA_VERSION}), not after 'approved-on' and not in the future.`
     );
+  }
+
+  const signedOn = gate["controller-signed-on"] ?? "";
+
+  if (isRealIsoDate(signedOn) && signedOn > today) {
+    problems.push("Gate record 'controller-signed-on' is in the future.");
   }
 
   // Optional: absent or "none". A date that is given has to be a possible one.
