@@ -18,8 +18,11 @@
  *
  * Gated on `DATABASE_URL` (harness section Gating).
  */
+import { linkGeolocationErasureForTesting } from "../../src/modules/hr-workforce/domain/hr-geolocation-availability";
+import { checkGeolocationSwitchedOn } from "../../scripts/security-readiness";
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -453,6 +456,9 @@ const suite = integrationEnabled ? describe : describe.skip;
 let handlerReady = false;
 
 suite("hr_workforce geolocation evidence (Issue #970, ADR-0138)", () => {
+  // These cases cover the feature behind the block of #2401, so they open it.
+  let restoreBlock: (() => void) | undefined;
+
   beforeAll(async () => {
     handlerReady = await ensureHandlerDatabaseReady();
   });
@@ -463,8 +469,87 @@ suite("hr_workforce geolocation evidence (Issue #970, ADR-0138)", () => {
 
   beforeEach(async () => {
     if (!handlerReady) return;
+    restoreBlock = linkGeolocationErasureForTesting();
     await resetHandlerDatabase();
     env = await bootstrap();
+  });
+
+  afterEach(() => {
+    restoreBlock?.();
+  });
+
+  test("#2401: the switch cannot be turned on; one stored as on records nothing and can be turned off", async () => {
+    if (!handlerReady) return;
+    const emp = await employee("emp", [CLOCK]);
+    const hr = await configurer();
+    const noticeId = await enable(hr.token);
+    restoreBlock!();
+
+    const put = (body: unknown) =>
+      call<{ enabled: boolean }>(putSettings, {
+        method: "PUT",
+        path: "/api/v1/hr-workforce/geolocation/settings",
+        token: hr.token,
+        body
+      });
+    const refused = await put({ enabled: true });
+
+    expect([refused.status, refused.body.error?.code]).toEqual([
+      409,
+      "GEOLOCATION_ERASURE_NOT_LINKED"
+    ]);
+
+    // The operator still reads the stored value; the employee is told "off".
+    const stored = await call<{ enabled: boolean }>(getSettings, {
+      path: "/api/v1/hr-workforce/geolocation/settings",
+      token: hr.token
+    });
+
+    expect(stored.body.data!.enabled).toBe(true);
+    expect(
+      (await acknowledgeNotice(emp.employmentId, noticeId, emp.token)).status
+    ).not.toBe(200);
+
+    const clocked = await clock(
+      emp.employmentId,
+      { positionSample: SAMPLE },
+      emp.token
+    );
+
+    expect(clocked.status).toBe(201);
+    expect(clocked.body.data!.locationVerdict).toBeNull();
+    expect(await evidenceRows()).toHaveLength(0);
+
+    // Readiness runs as the application role, which sees a FORCE RLS table only
+    // inside a tenant: a count without one would read as "none".
+    const app = new Bun.SQL(process.env.DATABASE_URL!, {
+      max: 2,
+      // The role, and the setting `sql/019` gives its own login.
+      connection: {
+        role: "awcms_app",
+        "app.current_tenant_id": "00000000-0000-0000-0000-000000000000"
+      }
+    });
+    const whoAmI = (await app`SELECT current_user::text AS role`) as {
+      role: string;
+    }[];
+    const unscoped = (await app`
+      SELECT count(*)::int AS n FROM awcms_hr_geolocation_settings
+    `) as { n: number }[];
+
+    expect(whoAmI[0]!.role).toBe("awcms_app");
+    expect(unscoped[0]!.n).toBe(0);
+
+    const readiness = await checkGeolocationSwitchedOn({ client: app });
+
+    expect(readiness.status).toBe("fail");
+    expect(readiness.evidence).toContain("1 tenant(s)");
+
+    expect((await put({ enabled: false })).status).toBe(200);
+    expect((await checkGeolocationSwitchedOn({ client: app })).status).toBe(
+      "pass"
+    );
+    await app.close();
   });
 
   test("1. OFF by default: a sample records nothing; enabling needs the dedicated permission, and a DPIA, a notice and a geofence", async () => {

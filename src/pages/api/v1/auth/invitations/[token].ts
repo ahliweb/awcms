@@ -12,7 +12,7 @@ import { resolveInvitationRateLimit } from "../../../../../lib/auth/invitation-c
 import { fail, ok } from "../../../../../modules/_shared/api-response";
 import { previewInvitation } from "../../../../../modules/identity-access/application/invitation-acceptance";
 import { withPublicAuthTenant } from "../../../../../modules/identity-access/application/public-auth-tenant";
-import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
+import { recordPublicAuthAuditEvent } from "../../../../../modules/identity-access/application/public-auth-audit";
 
 /**
  * `GET /api/v1/auth/invitations/{token}` — preview (ADR-0082, Gelombang 4 PR
@@ -89,7 +89,7 @@ export const GET: APIRoute = async ({ request, params, clientAddress }) => {
       const result = await previewInvitation(tx, tenantId, token, now);
 
       if (result.outcome === "invalid") {
-        await recordAuditEvent(tx, {
+        await recordPublicAuthAuditEvent(tx, {
           tenantId,
           moduleKey: "identity_access",
           action: "invitation_preview_failed",

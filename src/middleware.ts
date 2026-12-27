@@ -480,7 +480,11 @@ const handleRequest: MiddlewareHandler = async (context, nextHandler) => {
     return finalize(response);
   }
 
-  const ssrContext = await resolveSsrContext(context.cookies, new Date());
+  const ssrContext = await resolveSsrContext(
+    context.cookies,
+    new Date(),
+    context.locals.locale
+  );
 
   if (!ssrContext) {
     return context.redirect("/login");

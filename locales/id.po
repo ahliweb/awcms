@@ -8849,6 +8849,9 @@ msgstr "Ruangan, kursi, lapangan, atau kendaraan yang dapat dipesan, unit yang d
 msgid "The rules every booking follows. A blank field uses the built-in default shown beside it, which is not the same as unlimited."
 msgstr "Aturan yang diikuti setiap pemesanan. Isian kosong memakai bawaan yang ditampilkan di sebelahnya, yang tidak sama dengan tanpa batas."
 
+msgid "The session could not be checked. Try again in a moment."
+msgstr "Sesi tidak dapat diperiksa. Coba lagi sebentar lagi."
+
 msgid "The server could not be reached. Please try again."
 msgstr "Server tidak dapat dihubungi. Silakan coba lagi."
 
