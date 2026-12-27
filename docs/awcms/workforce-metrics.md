@@ -11,6 +11,8 @@
 > bumping `WORKFORCE_METRICS_CONTRACT_VERSION`, never by letting two definitions
 > coexist.
 
+**Its legal statements are the project's reading of the law, not legal advice:** [`legal-basis-and-retention.md`](legal-basis-and-retention.md).
+
 ## 1. What this is, and what it refuses to be
 
 Metrics about people's working time are the most easily misused numbers a
@@ -249,8 +251,7 @@ employer must have completed, and recorded outside this system:
    relevant and proportionate to it.
 2. **A data-protection impact assessment by the employer.** It is required when the figures
    are used to evaluate people systematically (UU 27/2022 Pasal 34(2)(a) and (d)). It covers
-   retention and access. This is the project's reading of the law, not legal advice:
-   [`legal-basis-and-retention.md`](legal-basis-and-retention.md) WF-1.
+   retention and access. See WF-1 in the reference document.
 3. **A human review step**: a person looks at the context behind the figure
    (unrecorded clock-ins, pending corrections, approved leave, system outages)
    before it is acted on. No automated adverse decision is based on these facts.

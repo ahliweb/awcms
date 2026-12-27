@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](incident-postmortem.md)
 
-<!-- i18n-source-hash: sha256:94be1ebcfdb9e645bcbc0b279e863fe4366ad5594bd3858fab3c86fb1410997b -->
+<!-- i18n-source-hash: sha256:1725bc2ec031c17718bdb1abcc2a80d2d03c39ba5081c0235609cc61380b81a7 -->
 
 # Standar insiden dan postmortem
 
@@ -14,6 +14,8 @@
 - **Angka.** Tenggat dan lama retensi berasal dari [ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md): tinjauan setelah-fakta 2 hari kerja setelah merge; postmortem 5 hari kerja (SEV-1) atau 10 (SEV-2), tanpa tenggat untuk SEV-3; berita acara gerbang dan insiden paling sedikit 24 bulan. Tenggat menurut hukum untuk kegagalan pelindungan data pribadi adalah **3 x 24 jam** (bagian 8) dan mendahului semuanya.
 - **Tanpa rahasia, alamat IP, atau data pribadi** di issue insiden, komentar, atau
   postmortem. Sebut nama variabel dan hitungannya, tidak pernah nilainya.
+
+- **Pernyataan hukumnya adalah pembacaan proyek atas hukum, bukan nasihat hukum:** [`legal-basis-and-retention.id.md`](legal-basis-and-retention.id.md).
 
 ## 1. Definisi
 
@@ -155,8 +157,7 @@ paling lambat 24 jam setelah terdeteksi.
 - Tenggat postmortem tidak menggantikan yang ini. Simpan berkas insiden semacam itu 5 tahun
   (saran proyek; tidak ada teks yang menetapkan masanya).
 
-Ini pembacaan proyek atas hukum, bukan nasihat hukum:
-[`legal-basis-and-retention.id.md`](legal-basis-and-retention.id.md) bagian 5.3. Untuk data
+Pasalnya ada di dokumen rujukan, bagian 5.3. Untuk data
 penggajian pakai
 [`payroll-breach-notification-runbook.id.md`](payroll-breach-notification-runbook.id.md).
 Alamat otoritas masih butuh orang.

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:2594b3c1af20637ee184b8e1082c661097fde5e216105470cb94103635a09785 -->
+<!-- i18n-source-hash: sha256:3a7157222858a0928b124a34fc2f6ab6162e4e6e915bb52be1430dd49999373b -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -16,6 +16,8 @@ Pendamping [`deploy/backup/README.md`](../../deploy/backup/README.md) (skrip
 backup dan restore serta rancangan enkripsi/manifes, ADR-0123),
 [`resilience-dr-verification.md`](resilience-dr-verification.md) dan
 [`production-preflight-runbook.md`](production-preflight-runbook.md).
+
+**Pernyataan hukumnya adalah pembacaan proyek atas hukum, bukan nasihat hukum:** [`legal-basis-and-retention.id.md`](legal-basis-and-retention.id.md).
 
 ## 1. Apa yang dibuktikan gladi ini
 
@@ -230,9 +232,7 @@ WHERE relrowsecurity` untuk FORCE.
    dibuat. Sebelum database hasil restore melayani siapa pun, ambil daftar penghapusan yang
    dijalankan dan lebih baru daripada backup, lalu hapus mereka lagi. **Diputuskan, belum
    dibangun:** belum ada perintah untuk ini, dan daftarnya harus berasal dari tempat yang
-   tidak ditimpa restore. Lihat
-   [`legal-basis-and-retention.id.md`](legal-basis-and-retention.id.md) P8 (pembacaan proyek
-   atas hukum, bukan nasihat hukum).
+   tidak ditimpa restore. Lihat P8 di dokumen rujukan.
 8. **Catat** di log gladi: tanggal, artefak dan `sha256`, umur backup (RPO yang
    teramati pada backup itu) dan RPO kebijakan, RTO terukur per fase, volume data,
    siapa yang menjalankan, dan setiap selisih. Hancurkan klaster scratch.

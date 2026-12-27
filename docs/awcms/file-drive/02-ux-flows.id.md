@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](02-ux-flows.md)
 
-<!-- i18n-source-hash: sha256:ea9649c9f20151175dde7a4fd88a1243147e4defb7a8c7f17c86843c098ed48e -->
+<!-- i18n-source-hash: sha256:227e29c7189f9b793be8d6ceb23941225bbaea3fcd033e58acda3bb23d4bb1e2 -->
 
 # 02. Alur UX — File drive (`file_drive`), irisan pertama
 
@@ -9,7 +9,8 @@ Langkah alur 4 (UX sebelum model data, ADR-0156). Aturan dan token:
 halaman, empat belas aturan layar, pola state wajib, WCAG 2.2 AA). Contoh kerja
 dengan format yang sama: [`../billing-payments/02-ux-flows.md`](../billing-payments/02-ux-flows.md).
 Kebutuhan: [01-prd.md](01-prd.id.md). Ancaman: [05-threat-model.md](05-threat-model.id.md).
-Indeks: [README](README.id.md).
+Indeks: [README](README.id.md). Jawaban hukum di sana adalah pembacaan proyek atas hukum,
+bukan nasihat hukum.
 
 > **Status validasi: BELUM DIVALIDASI. Belum ada sesi yang berlangsung.** Ini
 > adalah **sketsa tertulis** (fidelitas terendah). Tidak ada prototipe yang bisa
@@ -606,8 +607,7 @@ ditetapkan bersama pemilik sebelum putaran dan dicatat di temuan, bukan di sini.
 - **Persetujuan tertulis yang diinformasikan** sebelum sesi apa pun: tujuan, apa
   yang diamati, bahwa yang diuji adalah desain bukan orangnya, bahwa partisipasi
   sukarela dan dapat dihentikan kapan saja tanpa konsekuensi, dan siapa yang akan
-  membaca catatan. Pengendali sesi menyetujui teksnya (OQ-45, diputuskan). Ini mengikuti pembacaan proyek atas hukum, bukan
-  nasihat hukum ([README](README.id.md)).
+  membaca catatan. Pengendali sesi menyetujui teksnya (OQ-45, diputuskan).
 - **Data minimal.** Catatan memakai kode peran dan urutan saja; tanpa nama, tanpa
   jabatan yang mengidentifikasi orang, tanpa nama instansi di temuan yang keluar
   dari instansi pilot. **Tanpa rekaman layar atau suara** (OQ-45).

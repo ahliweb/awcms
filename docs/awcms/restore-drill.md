@@ -15,6 +15,8 @@ backup and restore scripts and the encryption/manifest design, ADR-0123),
 [`resilience-dr-verification.md`](resilience-dr-verification.md) and
 [`production-preflight-runbook.md`](production-preflight-runbook.md).
 
+**Its legal statements are the project's reading of the law, not legal advice:** [`legal-basis-and-retention.md`](legal-basis-and-retention.md).
+
 ## 1. What the drill proves
 
 `bun run ops:restore-drill` takes a dump of a database holding synthetic data,
@@ -228,8 +230,7 @@ pg_class WHERE relrowsecurity` for FORCE.
    Before the restored database serves anybody, take the list of executed erasures that are
    newer than the backup and erase them again. **Decided, not built:** there is no command
    for this yet, and the list must come from a place that the restore does not overwrite.
-   See [`legal-basis-and-retention.md`](legal-basis-and-retention.md) P8 (the project's
-   reading of the law, not legal advice).
+   See P8 in the reference document.
 8. **Record** in the drill log: date, artifact and `sha256`, backup age (the
    observed RPO of that backup) and the policy RPO, measured RTO by phase, the
    data volume, who ran it, and every discrepancy. Destroy the scratch cluster.

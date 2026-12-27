@@ -4,6 +4,8 @@
 
 Audience: the operator who turns the optional StarSender WhatsApp adapter on for a deployment, and the on-call person who finds a StarSender device misbehaving. Decision record: [ADR-0148](../adr/0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.md) sections 4 and 7, plus the [ADR-0158](../adr/0158-starsender-adapter-conditions-that-differ-from-adr-0148-operator-attested-device-state-held-lanes-and-an-unapproved-acknowledgement-text.md), which records where this adapter goes beyond ADR-0148 (operator-attested device state, held lanes, unknown outcomes) and was accepted as a condition on 22 November 2026 (Q4, the acknowledgement text, stays open for the owner). Until Q4 is approved nothing here can send: the acknowledgement text is unapproved and the flag is off. Module: [`whatsapp_delivery`](../../src/modules/whatsapp-delivery/README.md) (adapter) and [`channel_accounts`](../../src/modules/channel-accounts/README.md) (accounts, acknowledgement, attestation).
 
+**Its legal statements are the project's reading of the law, not legal advice:** [`legal-basis-and-retention.md`](legal-basis-and-retention.md).
+
 ## 0. What you are switching on
 
 StarSender is an **unofficial** WhatsApp gateway. It is not a Meta-authorised interface. Using it may breach WhatsApp's terms and the number can be restricted or banned; AWCMS cannot prevent or reverse that and makes **no claim** of Meta approval, ban-free sending or reliable delivery status. A `success` answer from StarSender means only that **StarSender accepted the request**: AWCMS records the message as `sent` (accepted), never as delivered or read, and stores no provider message id (the documentation shows none).
@@ -28,7 +30,7 @@ Every one must hold for a message to reach StarSender. They are independent on p
 
 **The shipped acknowledgement text is a DRAFT.** `src/modules/channel-accounts/domain/risk-acknowledgements.ts` ships it with `approval: null`, so gate 2 is closed until the business owner approves the wording and a reviewed change fills `approval` (and bumps `textVersion` if the wording changed; a new version invalidates every earlier acknowledgement). That is a human step this repository cannot perform.
 
-**One line is still missing from the draft** (owner choice of 27 December 2026; decided, not built, #1142): recipient numbers and message content are sent to StarSender, and the operator confirms a legal basis, that recipients were told, and that it approves StarSender as a processor (UU PDP Pasal 51(5)). This follows the project's reading of the law, not legal advice: [`legal-basis-and-retention.md`](legal-basis-and-retention.md), section 5.9.
+**One line is still missing from the draft** (owner choice of 27 December 2026; decided, not built, #1142): recipient numbers and message content are sent to StarSender, and the operator confirms a legal basis, that recipients were told, and that it approves StarSender as a processor (UU PDP Pasal 51(5)).
 
 ## 2. Enabling it for a tenant
 

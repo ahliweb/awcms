@@ -13,6 +13,8 @@
 - **No secrets, IP addresses or personal data** in an incident issue, a comment or
   a post-mortem. Name the variable and the count, never the value.
 
+- **Its legal statements are the project's reading of the law, not legal advice:** [`legal-basis-and-retention.md`](legal-basis-and-retention.md).
+
 ## 1. Definitions
 
 - **Incident:** an event that is affecting, or has affected, the availability,
@@ -155,8 +157,7 @@ after detection.
 - The deadlines of the post-mortem do not replace this one. Keep the file of such an incident
   5 years (advice of the project; no text sets a period).
 
-This is the project's reading of the law, not legal advice:
-[`legal-basis-and-retention.md`](legal-basis-and-retention.md) section 5.3. For payroll data
+The articles are in the reference document, section 5.3. For payroll data
 use [`payroll-breach-notification-runbook.md`](payroll-breach-notification-runbook.md). The
 address of the authority still needs a person.
 

@@ -10,6 +10,8 @@ is in here". Index: [README](README.md). A security review by
 `awcms-security-auditor` of the payments core and of each adapter is required
 before merge (ADR-0190 section 11); this document is its input, not its result.
 
+**Its legal statements are the project's reading of the law, not legal advice:** [`legal-basis-and-retention.md`](../legal-basis-and-retention.md).
+
 ## 1. Assets
 
 | Asset                                           | Why it matters                                                     |

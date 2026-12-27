@@ -35,6 +35,8 @@ rollback), a complementary but distinct tool: preflight checks readiness
 to migrate/deploy; the DR drill proves recovery behavior actually works
 under a controlled failure.
 
+**Its legal statements are the project's reading of the law, not legal advice:** [`legal-basis-and-retention.md`](legal-basis-and-retention.md).
+
 ## Why this exists
 
 Before the underlying issue was fixed in the base, `bun run
@@ -256,8 +258,7 @@ If the extension cannot be created, stop and record the exception (booking.md
 
 ### Legal items before the first go-live
 
-A person confirms these; no command checks them. They follow the project's reading of the
-law, which is not legal advice ([`legal-basis-and-retention.md`](legal-basis-and-retention.md)).
+A person confirms these; no command checks them.
 
 - [ ] The operator, and each organization that runs the system in its own name, is
       registered as an electronic system operator (PSE) **before** people use it (PP 71/2019

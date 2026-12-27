@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](production-preflight-runbook.md)
 
-<!-- i18n-source-hash: sha256:2691eb9189a80c91402f683e9df3310a1977705af818afa94279538f5f4b55ff -->
+<!-- i18n-source-hash: sha256:2065e62b50274cbc3a9539d0933b60767f5d3d95a312bd9247299366a91ee594 -->
 
 # Preflight Produksi — Runbook Gladi, Apply, dan Rollback
 
@@ -36,6 +36,8 @@ verifikasi DR (interupsi worker, outage provider, backup/restore/
 rollback), perkakas yang saling melengkapi tapi berbeda: preflight
 memeriksa kesiapan untuk migrasi/deploy; gladi DR membuktikan perilaku
 pemulihan benar-benar bekerja di bawah kegagalan terkendali.
+
+**Pernyataan hukumnya adalah pembacaan proyek atas hukum, bukan nasihat hukum:** [`legal-basis-and-retention.id.md`](legal-basis-and-retention.id.md).
 
 ## Kenapa ini ada
 
@@ -269,9 +271,7 @@ Bila ekstensi tidak bisa dibuat, berhenti dan catat pengecualiannya (booking.md
 
 ### Butir hukum sebelum go-live pertama
 
-Seseorang memastikan butir ini; tidak ada perintah yang memeriksanya. Butirnya mengikuti
-pembacaan proyek atas hukum, dan itu bukan nasihat hukum
-([`legal-basis-and-retention.id.md`](legal-basis-and-retention.id.md)).
+Seseorang memastikan butir ini; tidak ada perintah yang memeriksanya.
 
 - [ ] Operator, dan tiap organisasi yang menjalankan sistem atas namanya sendiri, terdaftar
       sebagai penyelenggara sistem elektronik (PSE) **sebelum** orang memakainya (PP 71/2019

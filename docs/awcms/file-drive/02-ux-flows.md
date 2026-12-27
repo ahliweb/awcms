@@ -7,7 +7,8 @@ Flow step 4 (UX before the data model, ADR-0156). Rules and tokens:
 templates, fourteen screen rules, mandatory state pattern, WCAG 2.2 AA). A worked
 example of the same format: [`../billing-payments/02-ux-flows.md`](../billing-payments/02-ux-flows.md).
 Requirements: [01-prd.md](01-prd.md). Threats: [05-threat-model.md](05-threat-model.md).
-Index: [README](README.md).
+Index: [README](README.md). Its legal answers are the project's reading of the law, not
+legal advice.
 
 > **Validation status: NOT VALIDATED. No session has happened.** This is a
 > **written sketch** (lowest fidelity). No clickable prototype exists, no
@@ -579,8 +580,7 @@ before the round and recorded in the findings, not here.
 - **Informed, written consent** before any session: purpose, what is observed,
   that it tests the design and not the person, that participation is voluntary and
   can stop at any time without consequence, and who will read the notes. The
-  controller of the session approves the text (OQ-45, decided). This follows the project's reading of the law, not
-  legal advice ([README](README.md)).
+  controller of the session approves the text (OQ-45, decided).
 - **Minimal data.** Notes use the role code and sequence only; no names, no job
   titles that identify a person, no agency name in findings that leave the
   pilot agency. **No screen or audio recording** (OQ-45).

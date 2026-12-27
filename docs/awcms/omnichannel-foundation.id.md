@@ -1,12 +1,14 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](omnichannel-foundation.md)
 
-<!-- i18n-source-hash: sha256:40a441489922621b0323255baadfb9b46d205f4135273f7a92dceb0843977828 -->
+<!-- i18n-source-hash: sha256:0a785d91d52316eb11906dd5e5474ba7e672a797150e7d7ff86ec1e2b5b6abeb -->
 
 # Fondasi omnichannel — paket kesiapan (v1, 24 Oktober 2026)
 
 **Hanya desain.** Paket ini menyertai [ADR-0148](../adr/0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.id.md) (Issue #1139). Isinya kamus data logis, matriks kapabilitas provider, semantik multi-pengirim, model ancaman, pembacaan kepatuhan, garis besar kontrak, rencana rollout, dan matriks tes. **Tidak ada yang diimplementasi**: tidak ada modul `channel_accounts`, tabel, rute, kunci pengirim pada antrean WhatsApp, maupun konektor sosial. Kata status di dokumen ini hanya tentang desain, tidak pernah tentang kode. Bila kode saat ini dijelaskan, ia dijelaskan sebagaimana adanya di `main`, dan dokumen yang tetap berwenang untuknya adalah README modul.
 
 Sumber fakta provider adalah dokumen resmi yang ditautkan dari Issue #1139 dan anak-anaknya, per 24 Oktober 2026. API, tier, dan ketentuan provider berubah; matriks **berversi**, setiap sel yang belum diverifikasi diperlakukan ditolak, dan setiap baris diverifikasi ulang terhadap dokumentasi resmi yang berlaku saat itu oleh issue yang mengimplementasikannya.
+
+**Pernyataan hukumnya adalah pembacaan proyek atas hukum, bukan nasihat hukum:** [`legal-basis-and-retention.id.md`](legal-basis-and-retention.id.md).
 
 ## 1. Lingkup dan otoritas
 
@@ -335,7 +337,7 @@ _Kolom:_ # — Ancaman (STRIDE) — Kontrol — Diverifikasi oleh
 
 ## 7. Consent, kebijakan platform, dan pembacaan hukum
 
-**Baris hukumnya adalah pembacaan proyek atas hukum, bukan nasihat hukum** (27 Desember 2026; pasal dan kutipannya di [`legal-basis-and-retention.id.md`](legal-basis-and-retention.id.md)). Perjanjian provider adalah kontrak: teksnya sendiri yang menjawab, bukan undang-undang.
+Baris hukumnya dibaca pada 27 Desember 2026. Perjanjian provider adalah kontrak: teksnya sendiri yang menjawab, bukan undang-undang.
 
 _Kolom:_ Topik — Aturan dalam desain ini — Siapa yang harus mengonfirmasi (di luar repositori ini)
 

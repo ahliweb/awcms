@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](workforce-metrics.md)
 
-<!-- i18n-source-hash: sha256:85512d997a783db0e1313b0a6c9ab46e82067cdb55bc2b1f9ad4a0b4e1388324 -->
+<!-- i18n-source-hash: sha256:e7d6145e61db509117f842aa981122090bbc821f1dde95d67f8048f7e14282c0 -->
 
 # Metrik tenaga kerja — fakta kehadiran, jam kerja, cakupan shift, dan produktivitas
 
@@ -12,6 +12,8 @@
 > sana sebuah metrik tenaga kerja didefinisikan berbeda, samakan dengan mengubah
 > kontrak ini dan menaikkan `WORKFORCE_METRICS_CONTRACT_VERSION`, bukan dengan
 > membiarkan dua definisi berdampingan.
+
+**Pernyataan hukumnya adalah pembacaan proyek atas hukum, bukan nasihat hukum:** [`legal-basis-and-retention.id.md`](legal-basis-and-retention.id.md).
 
 ## 1. Apa ini, dan apa yang sengaja ditolaknya
 
@@ -258,8 +260,7 @@ kerja harus telah menyelesaikan dan mencatat, di luar sistem ini:
    relevan dan proporsional untuknya.
 2. **Penilaian dampak pelindungan data oleh pemberi kerja.** Ini wajib bila angkanya dipakai
    untuk mengevaluasi orang secara sistematis (UU 27/2022 Pasal 34(2)(a) dan (d)), mencakup
-   retensi dan akses. Ini pembacaan proyek atas hukum, bukan nasihat hukum:
-   [`legal-basis-and-retention.id.md`](legal-basis-and-retention.id.md) WF-1.
+   retensi dan akses. Lihat WF-1 di dokumen rujukan.
 3. **Langkah tinjauan manusia**: seseorang melihat konteks di balik angka
    (clock-in tidak tercatat, koreksi tertunda, cuti yang disetujui, gangguan
    sistem) sebelum bertindak. Tidak ada keputusan merugikan otomatis berdasarkan

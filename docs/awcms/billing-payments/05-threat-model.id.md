@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](05-threat-model.md)
 
-<!-- i18n-source-hash: sha256:c23f6e51a3489738e372f078fc1fafe8642a552a9b1d21f3418f58772bf5a0c6 -->
+<!-- i18n-source-hash: sha256:ac66eb3c266a3607e24651bfb2837891f0e3377d08cb57feeeaf3b4b4ad3f692 -->
 
 # 05. Model ancaman — billing dan pembayaran (irisan pertama)
 
@@ -11,6 +11,8 @@ Ia menjawab "siapa penyerangnya"; [berkas 06](06-dpia-draft.id.md) menjawab
 "data siapa yang ada di sini". Indeks: [README](README.id.md). Review keamanan
 oleh `awcms-security-auditor` atas inti payments dan tiap adapter wajib sebelum
 merge (ADR-0190 bagian 11); dokumen ini adalah masukannya, bukan hasilnya.
+
+**Pernyataan hukumnya adalah pembacaan proyek atas hukum, bukan nasihat hukum:** [`legal-basis-and-retention.id.md`](../legal-basis-and-retention.id.md).
 
 ## 1. Aset
 

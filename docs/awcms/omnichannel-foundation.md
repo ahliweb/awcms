@@ -6,6 +6,8 @@
 
 Sources of the provider facts are the official documents linked from Issue #1139 and its children, as of 24 October 2026. Provider APIs, tiers and terms change; the matrix is **versioned**, every cell that is not verified is treated as denied, and any row is re-verified against the then-current official documentation by the issue that implements it.
 
+**Its legal statements are the project's reading of the law, not legal advice:** [`legal-basis-and-retention.md`](legal-basis-and-retention.md).
+
 ## 1. Scope and authority
 
 | Layer                          | Today on `main`                                                                                                                                                                                                                  | Owner of the decision                                                            |
@@ -333,7 +335,7 @@ _Columns:_ # — Threat (STRIDE) — Control — Verified by
 
 ## 7. Consent, platform policy and legal reading
 
-**The legal rows are the project's reading of the law, not legal advice** (27 December 2026; articles and quotes in [`legal-basis-and-retention.md`](legal-basis-and-retention.md)). A provider agreement is a contract: its own text answers, not a law.
+The legal rows were read on 27 December 2026. A provider agreement is a contract: its own text answers, not a law.
 
 _Columns:_ Topic — Rule in this design — Who must confirm (outside this repository)
 
