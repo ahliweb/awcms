@@ -68,7 +68,7 @@ memungkinkan mesinnya digerakkan dari registry fixture di dalam pengujian.
 5. **PII diminimalkan.** Hanya bentuk TERMASKER email penulis yang disimpan,
    tidak pernah alamatnya, dan sejak ADR-0179 irisan 3 (Issue #1663) hash-nya pun
    tidak: tak ada yang pernah membaca `author_email_hash`, sehingga baris baru
-   membiarkannya `NULL` (kolom dihapus pada langkah kontrak v11.0.0; sweep
+   membiarkannya `NULL` (kolom masih akan dihapus pada langkah kontrak berikutnya, Issue #1663; sweep
    retensi dan penghapusan subjek tetap meng-NULL-kan nilai lama). Fingerprint
    duplikat tidak lagi memuat alamat yang diketik: kuncinya akun, atau hash IP
    komentator anonim. IP dan user-agent adalah hash ber-salt-tenant. Alamat
@@ -181,8 +181,7 @@ NULL` dan bagian dari indeks unik dedup, sehingga tiap baris teranonimkan
   sama.
 
 `reporter_email_hash` selalu `NULL` (tak ada penulis yang mengirim nilai lagi:
-parameternya dihapus oleh ADR-0179 irisan 3) dan kolomnya dihapus pada langkah
-kontrak v11.0.0.
+parameternya dihapus oleh ADR-0179 irisan 3) dan kolomnya masih akan dihapus pada langkah kontrak berikutnya (Issue #1663).
 
 ## Konfigurasi
 
