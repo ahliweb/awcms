@@ -81,8 +81,8 @@ export type ChecklistBatchItem<K> = {
 
 /**
  * The gallery images of both formats of a stored body, the canonical body
- * first. A save writes the same images to both, so a list that says the same
- * twice is counted once.
+ * first. A save writes the same images to both, so an image that both refuse
+ * for the same reason, place and address is counted once.
  */
 function collectGalleryImages(body: BodyFormats): GalleryImageReferences {
   const [canonical, blocks] = collectBodyMediaReferences(body).map(
@@ -93,9 +93,12 @@ function collectGalleryImages(body: BodyFormats): GalleryImageReferences {
     mediaObjectIds: [
       ...new Set([...canonical.mediaObjectIds, ...blocks.mediaObjectIds])
     ],
-    violations: Bun.deepEquals(canonical.violations, blocks.violations)
-      ? canonical.violations
-      : [...canonical.violations, ...blocks.violations]
+    violations: [
+      ...canonical.violations,
+      ...blocks.violations.filter(
+        (one) => !canonical.violations.some((seen) => Bun.deepEquals(seen, one))
+      )
+    ]
   };
 }
 
