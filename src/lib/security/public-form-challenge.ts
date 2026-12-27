@@ -231,18 +231,23 @@ function readString(source: unknown, name: string): string | undefined {
  * is `null` counts as not sent: a client without a widget may send it.
  */
 function challengeFieldProblem(body: unknown): string | null {
-  return textFieldProblem(
+  const problem = textFieldProblem(
     body,
     [],
-    [
-      "challengeId",
-      "challengeAnswer",
-      "challengeToken",
-      ...declaredProviders().flatMap(
-        ({ legacyTokenField }) => legacyTokenField ?? []
-      )
-    ]
+    ["challengeId", "challengeAnswer", "challengeToken"]
   );
+
+  if (problem) return problem;
+
+  for (const { legacyTokenField } of declaredProviders()) {
+    const legacyProblem = legacyTokenField
+      ? textFieldProblem(body, [], [legacyTokenField])
+      : null;
+
+    if (legacyProblem) return legacyProblem;
+  }
+
+  return null;
 }
 
 function normaliseTenant(raw: string | null | undefined): string | null {
