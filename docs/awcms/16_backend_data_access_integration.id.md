@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](16_backend_data_access_integration.md)
 
-<!-- i18n-source-hash: sha256:661000c223e68a4a2512a8ba27c273f4ed0cbac8df5a56a4d2d90dea12d8c1be -->
+<!-- i18n-source-hash: sha256:a123cd455885c9db8c9cc6a559c75dfc5d2a8f26a06fab615b3a03aafd7b1f52 -->
 
 # Bagian 16 — Backend Data Access dan Integrasi Database
 
