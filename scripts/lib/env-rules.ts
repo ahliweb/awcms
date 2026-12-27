@@ -580,6 +580,8 @@ export const RULES: readonly Rule[] = [
     required: false,
     type: "bool"
   },
+  // Issue #2359: files people sent, for a module that asks. Off by default.
+  { name: "WHATSAPP_MEDIA_FETCH_ENABLED", required: false, type: "bool" },
   {
     name: "WHATSAPP_PROVIDER",
     required: false,

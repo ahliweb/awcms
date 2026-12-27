@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](cross-domain-contracts.md)
 
-<!-- i18n-source-hash: sha256:ffff2e18c37c09be64a305114d31425c87a57a4616c8aad01543df0de3bad9a3 -->
+<!-- i18n-source-hash: sha256:940ee26aa098aff05f3a72a897d27309ac90ae988ea4c96259687145d6f85ef1 -->
 
 # Kontrak lintas-domain — capability port, event provisional, dan idempotensi consumer
 
@@ -519,6 +519,14 @@ hanya untuk template `transactional`, dan hanya dengan
 menerima `userId` sebagai ganti `phone` (`invalid_user_id` bila bentuknya salah).
 Pesan kini dapat berakhir `failed` dengan kode kegagalan
 `recipient_not_supported`. `whatsapp_delivery` didaftarkan pada `1.7.0`.
+
+**Versi 1.8.0 (Issue #2359) bersifat aditif.** `requestInboundMedia` meminta satu
+berkas yang dikirim seseorang, dan `getInboundMediaStatus` menyebut sudah sampai
+mana. Berkasnya datang belakangan, ke penerima yang dideklarasikan modul di
+descriptor-nya (`whatsappMediaReceivers`, kontrak modul 4.29.0). Modul tidak
+pernah melihat token atau alamat berkasnya. Bawaan mati. `eraseRecipient` juga
+membatalkan permintaan seperti itu dan menghitungnya (`mediaRequests`).
+`whatsapp_delivery` didaftarkan pada `1.8.0`.
 
 ### 5.1 Port pengiriman Telegram (live, #965)
 

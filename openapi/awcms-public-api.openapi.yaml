@@ -34874,6 +34874,7 @@ paths:
                     - system
                 timezone:
                   type: string
+                  description: A known IANA time zone, such as `Asia/Jakarta`. An unknown name is answered with `400`, unless it is the value already stored.
                 featureFlags:
                   type: object
       responses:

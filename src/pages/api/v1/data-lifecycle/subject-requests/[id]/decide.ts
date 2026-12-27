@@ -233,7 +233,9 @@ export const POST = defineTenantRoute<Prepared>({
       // account due can stop being true meanwhile: it can be reactivated, a legal
       // hold can reach the class, it can become the last administrator. Ask the
       // same function the sweep asked, for this account, now. A proposal that is
-      // no longer due is refused (the checker rejects it), never executed.
+      // no longer due is refused, never executed. Rejecting it is not always
+      // right: the sweep does not propose an account again in the same
+      // deactivation episode, so a request held up by a legal hold stays pending.
       if (
         pending.scope === "account_class" &&
         !(await isStillDueForRetentionAnonymization(
@@ -245,7 +247,7 @@ export const POST = defineTenantRoute<Prepared>({
         return fail(
           409,
           "SUBJECT_NOT_DUE",
-          "The account is no longer due for retention anonymisation (it was reactivated, is the last administrator, is under a legal hold, or has not been inactive for 90 days). Reject this request."
+          "The account is no longer due for retention anonymization. It was reactivated, is the last administrator, is under a legal hold, was already erased through another request, or has not been inactive for 90 days. If a legal hold is the cause, leave this request pending and approve it after the hold is released. Otherwise, reject it."
         );
       }
 

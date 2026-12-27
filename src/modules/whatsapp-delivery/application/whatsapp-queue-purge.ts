@@ -38,6 +38,7 @@ import { emitWhatsappMessageEvent } from "./whatsapp-event-emit";
 import type { LegalHoldGuardPort } from "../../_shared/ports/legal-hold-guard-port";
 import {
   WHATSAPP_ATTEMPTS_LIFECYCLE_KEY,
+  WHATSAPP_MEDIA_REQUESTS_LIFECYCLE_KEY,
   WHATSAPP_MESSAGES_LIFECYCLE_KEY,
   WHATSAPP_SERVICE_WINDOWS_LIFECYCLE_KEY,
   WHATSAPP_WEBHOOK_RECEIPTS_LIFECYCLE_KEY
@@ -75,11 +76,15 @@ export type PurgeWhatsappQueueResult = {
   purgedServiceWindows: number;
   /** Issue #1143: webhook body hashes older than Meta's retry period plus a day. */
   purgedWebhookReceipts: number;
+  /** Issue #2359: requests for files people sent, a day after Meta deleted the file. */
+  purgedMediaRequests: number;
 };
 
 /** Issue #1143. */
 export const WHATSAPP_SERVICE_WINDOW_RETENTION_DAYS = 2;
 export const WHATSAPP_WEBHOOK_RECEIPT_RETENTION_DAYS = 8;
+/** Issue #2359. */
+export const WHATSAPP_MEDIA_REQUEST_RETENTION_DAYS = 8;
 
 type IdRow = { id: string };
 
@@ -108,6 +113,10 @@ export async function purgeWhatsappQueue(
     now,
     WHATSAPP_WEBHOOK_RECEIPT_RETENTION_DAYS
   );
+  const mediaRequestCutoff = resolveWhatsappRetentionCutoff(
+    now,
+    WHATSAPP_MEDIA_REQUEST_RETENTION_DAYS
+  );
 
   return withTenantOrThrow(
     sql,
@@ -119,7 +128,8 @@ export async function purgeWhatsappQueue(
         expiredMessages: 0,
         outcomeUnknownMessages: 0,
         purgedServiceWindows: 0,
-        purgedWebhookReceipts: 0
+        purgedWebhookReceipts: 0,
+        purgedMediaRequests: 0
       };
 
       // Issue #1938: the SHARED tenant retention lock goes FIRST in this
@@ -300,13 +310,37 @@ export async function purgeWhatsappQueue(
         result.purgedWebhookReceipts = deleted.length;
       }
 
+      // Issue #2359: whatever its status. Even one that still waits is over by
+      // now, because Meta keeps a file for seven days.
+      if (
+        !(await legalHoldGuard.isDescriptorHeld(
+          tx,
+          tenantId,
+          WHATSAPP_MEDIA_REQUESTS_LIFECYCLE_KEY
+        ))
+      ) {
+        const deleted = (await tx`
+          DELETE FROM awcms_whatsapp_media_requests
+          WHERE id IN (
+            SELECT id FROM awcms_whatsapp_media_requests
+            WHERE tenant_id = ${tenantId} AND created_at < ${mediaRequestCutoff}
+            ORDER BY created_at ASC
+            LIMIT ${batchLimit}
+          )
+          RETURNING id
+        `) as IdRow[];
+
+        result.purgedMediaRequests = deleted.length;
+      }
+
       const total =
         result.purgedAttempts +
         result.purgedMessages +
         result.expiredMessages +
         result.outcomeUnknownMessages +
         result.purgedServiceWindows +
-        result.purgedWebhookReceipts;
+        result.purgedWebhookReceipts +
+        result.purgedMediaRequests;
 
       if (total > 0) {
         await recordAuditEvent(tx, {
@@ -323,6 +357,7 @@ export async function purgeWhatsappQueue(
             outcomeUnknownMessages: result.outcomeUnknownMessages,
             purgedServiceWindows: result.purgedServiceWindows,
             purgedWebhookReceipts: result.purgedWebhookReceipts,
+            purgedMediaRequests: result.purgedMediaRequests,
             messageCutoffIso: messageCutoff.toISOString(),
             attemptCutoffIso: attemptCutoff.toISOString()
           },
