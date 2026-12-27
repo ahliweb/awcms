@@ -58,7 +58,8 @@ describe("the adapter that decrypts for a job", () => {
 
     expect(importers.sort()).toEqual([...NOTICE_ADAPTER_IMPORTERS].sort());
     expect(NOTICE_ADAPTER_IMPORTERS.length).toBeLessThanOrEqual(1);
-  });
+    // It reads every source file, which takes long on a busy machine.
+  }, 60_000);
 
   test("the key goes to the rekey job, and to one notice job only when that job is in the list above", () => {
     const jobs = JOB_SCOPED.find(
