@@ -52,6 +52,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS awcms_executed_erasures_target_key
 CREATE INDEX IF NOT EXISTS awcms_executed_erasures_tenant_executed_idx
   ON awcms_executed_erasures (tenant_id, executed_at);
 
+-- The subject-data export reads the ledger by subject (the sql/145 pattern).
+CREATE INDEX IF NOT EXISTS awcms_executed_erasures_tenant_subject_idx
+  ON awcms_executed_erasures (tenant_id, subject_tenant_user_id)
+  WHERE subject_tenant_user_id IS NOT NULL;
+
 ALTER TABLE awcms_executed_erasures ENABLE ROW LEVEL SECURITY;
 ALTER TABLE awcms_executed_erasures FORCE ROW LEVEL SECURITY;
 

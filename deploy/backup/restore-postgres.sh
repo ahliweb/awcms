@@ -366,14 +366,24 @@ export_erasures_before_overwrite() {
   local script_dir
   script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-  local status=0
+  local backup_dir="${BACKUP_DIR:-/var/backups/awcms}"
+  local status=0 started
+  started="$(mktemp)"
   env -u DATABASE_URL -u BACKUP_DATABASE_URL \
     "${script_dir}/export-erasures.sh" "--database=${target}" || status=$?
+
+  local fresh=""
+  if [ "$status" -eq 3 ] && [ -d "$backup_dir" ]; then
+    fresh="$(find "$backup_dir" -maxdepth 1 -type f -newer "$started" \
+      \( -name "${BACKUP_LABEL:-awcms}_${target}_*.erasures.jsonl" \
+      -o -name "${BACKUP_LABEL:-awcms}_${target}_*.erasures.jsonl.age" \))"
+  fi
+  rm -f -- "$started"
 
   if [ "$status" -eq 0 ]; then
     return 0
   fi
-  if [ "$status" -eq 3 ]; then
+  if [ -n "$fresh" ]; then
     info "WARNING: the list is written on this host but not copied off-site. Copy it before this host is at risk."
     return 0
   fi

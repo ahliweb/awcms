@@ -52,8 +52,8 @@ protects a number only as well as the weakest key in the ring.
 
 The entry holds the hash of the number under **every** key that was in
 `WHATSAPP_RECIPIENT_HASH_KEYS` at the erasure, each with its key id. A restored
-row carries the hash it was written with, so it is found by equality, with no
-key and no number, when that key was in the ring at the erasure. This covers a
+row carries the hash it was written with, so it can be matched by equality, with
+no key and no number, when that key was in the ring at the erasure. This covers a
 rotation between the backup and the erasure, and between the erasure and the
 restore, including the removal of an old key afterwards.
 

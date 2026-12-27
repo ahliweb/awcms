@@ -218,6 +218,37 @@ suite("the ledger of executed erasures (Issue #2404)", () => {
     } finally {
       await admin()`ALTER TABLE awcms_subject_requests ENABLE TRIGGER awcms_subject_requests_record_erasure`;
     }
+
+    // A trigger that would drop entries, and a wider grant or executor.
+    const planted: [string, string][] = [
+      [
+        `CREATE FUNCTION planted_drop() RETURNS trigger LANGUAGE plpgsql
+           AS 'BEGIN RETURN NULL; END';
+         CREATE TRIGGER planted_drop BEFORE INSERT ON awcms_executed_erasures
+           FOR EACH ROW EXECUTE FUNCTION planted_drop()`,
+        "DROP FUNCTION planted_drop() CASCADE"
+      ],
+      [
+        "GRANT SELECT ON awcms_executed_erasures TO awcms_erasure_recorder",
+        "REVOKE SELECT ON awcms_executed_erasures FROM awcms_erasure_recorder"
+      ],
+      [
+        "GRANT EXECUTE ON FUNCTION awcms_record_erased_whatsapp_recipient(uuid, text) TO awcms_worker",
+        "REVOKE EXECUTE ON FUNCTION awcms_record_erased_whatsapp_recipient(uuid, text) FROM awcms_worker"
+      ]
+    ];
+
+    for (const [plant, undo] of planted) {
+      await admin().unsafe(plant);
+
+      try {
+        expect((await checkErasureRecorders()).status).toBe("fail");
+      } finally {
+        await admin().unsafe(undo);
+      }
+    }
+
+    expect((await checkErasureRecorders()).status).toBe("pass");
   });
 
   test("the backfill lists what the database still knows, and only once", async () => {
@@ -381,6 +412,9 @@ suite("the ledger of executed erasures (Issue #2404)", () => {
 
         expect(without.exitCode).not.toBe(0);
         expect(without.stdout.toString()).toContain("there is no erasure list");
+        expect(without.stdout.toString()).toContain(
+          "export-erasures.sh hourly"
+        );
 
         expect(run(script("export-erasures.sh")).exitCode).toBe(0);
         expect(run(script("restore-drill.sh")).exitCode).toBe(0);
@@ -389,6 +423,117 @@ suite("the ledger of executed erasures (Issue #2404)", () => {
       }
     },
     120_000
+  );
+
+  const runScript = (
+    script: string,
+    args: string[],
+    env: Record<string, string>
+  ) =>
+    Bun.spawnSync(["bash", script, ...args], {
+      env: {
+        HOME: process.env.HOME ?? "/tmp",
+        PATH: process.env.PATH ?? "/usr/bin:/bin",
+        DATABASE_URL: process.env.DATABASE_URL!,
+        ...env
+      }
+    });
+  /** A PATH on which `name` only exits with `code`: no network, no tool. */
+  const stubbed = (directory: string, names: string[], code: number) => {
+    for (const name of names) {
+      writeFileSync(path.join(directory, name), `#!/bin/sh\nexit ${code}\n`, {
+        mode: 0o755
+      });
+    }
+    return `${directory}:${process.env.PATH ?? "/usr/bin:/bin"}`;
+  };
+
+  exportTest("exit code 3 means only that the off-site copy failed", () => {
+    if (!world) return;
+    const directory = mkdtempSync(path.join(tmpdir(), "codes-"));
+    const stubs = mkdtempSync(path.join(tmpdir(), "stubs-"));
+    const script = path.join(ROOT, "deploy", "backup", "export-erasures.sh");
+    const key = path.join(stubs, "key");
+
+    try {
+      writeFileSync(key, "a fixture key, not a secret, of some length\n");
+      const offsite = runScript(script, [], {
+        BACKUP_DIR: directory,
+        BACKUP_ALLOW_PLAINTEXT: "1",
+        OFFSITE_SSH_TARGET: "backup@host.invalid:/lists",
+        OFFSITE_RETRIES: "1",
+        PATH: stubbed(stubs, ["ssh", "rsync", "scp", "sftp"], 1)
+      });
+
+      expect(offsite.exitCode).toBe(3);
+
+      // The manifest tool fails with 3 itself: that is not the off-site code.
+      const manifest = runScript(script, [], {
+        BACKUP_DIR: mkdtempSync(path.join(directory, "sealed-")),
+        BACKUP_AGE_RECIPIENTS_FILE: key,
+        BACKUP_HMAC_KEY_FILE: key,
+        PATH: stubbed(stubs, ["age", "perl"], 3)
+      });
+
+      expect(manifest.exitCode).toBe(1);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+      rmSync(stubs, { recursive: true, force: true });
+    }
+  });
+
+  restoreTest(
+    "a restore does not go on with exit code 3 and no new list",
+    () => {
+      if (!world) return;
+      const directory = mkdtempSync(path.join(tmpdir(), "no-list-"));
+      const restore = path.join(directory, "restore-postgres.sh");
+      const dump = path.join(directory, "any.dump");
+
+      try {
+        writeFileSync(
+          restore,
+          readFileSync(
+            path.join(ROOT, "deploy", "backup", "restore-postgres.sh")
+          ),
+          { mode: 0o755 }
+        );
+        writeFileSync(
+          path.join(directory, "export-erasures.sh"),
+          "#!/bin/sh\nexit 3\n",
+          { mode: 0o755 }
+        );
+        const url = process.env.DATABASE_URL!;
+        const current = new URL(url).pathname.slice(1);
+        // The target is the database under test, reached through `template1`.
+        // The script stops before it writes anything.
+        expect(
+          Bun.spawnSync([
+            "pg_dump",
+            "--format=custom",
+            "--schema-only",
+            "--table=awcms_executed_erasures",
+            `--file=${dump}`,
+            `--dbname=${url}`
+          ]).exitCode
+        ).toBe(0);
+        const result = runScript(
+          restore,
+          [dump, `--target=${current}`, "--yes"],
+          {
+            BACKUP_DIR: directory,
+            DATABASE_URL: Object.assign(new URL(url), {
+              pathname: "/template1"
+            }).toString()
+          }
+        );
+
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr.toString()).toContain("could not be exported");
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    }
   );
 
   const ageTest =

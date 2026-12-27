@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:c98c18698f6db4a2ab4ae1308e45785a13a78971bfa23ab499db4bf9458d689b -->
+<!-- i18n-source-hash: sha256:e8369fdb4e987c82376b90f58d6aeedf4628c6afa858d6bcec8e01bcc809e934 -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -241,8 +241,10 @@ WHERE relrowsecurity` untuk FORCE.
    - untuk tiap entri, hapus lagi data itu lewat aplikasi (permintaan subjek data untuk
      `subject_tenant_user_id`, anonimisasi lead, hapus catatan lead, penarikan formulir, hapus
      kontak Telegram). Entri `whatsapp_recipient` tidak
-     memuat nomor, hanya hash berkuncinya: hapus nomor itu lagi berdasarkan permintaan
-     yang diarsipkan. Pertahankan kunci lama di `WHATSAPP_RECIPIENT_HASH_KEYS` sampai
+     memuat nomor, hanya hash berkuncinya, dan permintaan asalnya bisa sudah tidak ada: ambil
+     nomor dari pesan hasil pemulihan yang `recipient_hash`-nya tercantum dan minta modul yang
+     memintanya menghapus lagi. Persetujuan, supresi, atau jendela balasan yang hanya ditemukan
+     lewat hash tidak punya nomor, dan belum ada perintah untuknya (#2404). Pertahankan kunci lama di `WHATSAPP_RECIPIENT_HASH_KEYS` sampai
      penghapusan diulang, supaya baris yang dipulihkan dengan kunci itu tetap cocok
      (ADR-0202 menjelaskan kunci yang dirotasi);
    - catat `generated_at` daftar itu: penghapusan sesudahnya tidak tercantum, jadi periksa

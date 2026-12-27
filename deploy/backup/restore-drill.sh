@@ -107,7 +107,7 @@ erasure_list_problem() {
   done < <(find "$backup_dir" -maxdepth 1 -type f \( -name "${label}_*.erasures.jsonl" -o -name "${label}_*.erasures.jsonl.age" \) -print0)
 
   if [ -z "$newest" ]; then
-    printf 'there is no erasure list in %s' "$backup_dir"
+    printf 'there is no erasure list in %s: schedule export-erasures.sh hourly, or set DRILL_ERASURE_LIST_MAX_AGE_HOURS=0' "$backup_dir"
     return 1
   fi
   if [ "$(($(date -u +%s) - newest_mtime))" -gt "$((max_age_hours * 3600))" ]; then
@@ -120,6 +120,10 @@ erasure_list_problem() {
   fi
   case "$newest" in
     *.age)
+      if [ -z "${BACKUP_HMAC_KEY_FILE-}" ]; then
+        printf 'the erasure list is encrypted and BACKUP_HMAC_KEY_FILE is not set: %s' "$(basename "$newest")"
+        return 1
+      fi
       if ! "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/manifest.sh" verify \
         --artifact="$newest" --manifest="${newest}.manifest.json" \
         --hmac-key-file="${BACKUP_HMAC_KEY_FILE-}" >/dev/null 2>&1; then
@@ -175,8 +179,13 @@ main() {
   esac
   if [ "$max_age" -gt 0 ] &&
     ! problem="$(erasure_list_problem "$backup_dir" "$label" "$max_age")"; then
+    # A failed restore keeps its own detail.
+    if [ "$status" = "pass" ]; then
+      detail="$problem"
+    else
+      detail="${detail}; ${problem}"
+    fi
     status="fail"
-    detail="$problem"
     info "$problem"
   fi
 

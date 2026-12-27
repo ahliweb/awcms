@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0202-executed-erasures-are-kept-in-a-ledger-and-listed-beside-the-backups.md)
 
-<!-- i18n-source-hash: sha256:84be1f5155a4ea978556b9456e7e01ff6ea16b06caf417295a53922c3e523664 -->
+<!-- i18n-source-hash: sha256:12c07d62edb58b6faa495b8fb98923d05fa309b1f587741799e1feae74968e12 -->
 
 # ADR-0202 — Penghapusan yang sudah dijalankan dicatat di buku catatan dan didaftar di samping cadangan
 
@@ -56,7 +56,7 @@ daftar melindungi sebuah nomor hanya sebaik kunci terlemah di ring.
 Entri memuat hash nomor di bawah **setiap** kunci yang ada di
 `WHATSAPP_RECIPIENT_HASH_KEYS` saat penghapusan, masing-masing dengan id
 kuncinya. Baris hasil pemulihan membawa hash yang dipakai saat ditulis, jadi ia
-ditemukan lewat kesamaan, tanpa kunci dan tanpa nomor, bila kunci itu ada di
+dapat dicocokkan lewat kesamaan, tanpa kunci dan tanpa nomor, bila kunci itu ada di
 ring saat penghapusan. Ini mencakup rotasi antara cadangan dan penghapusan,
 serta antara penghapusan dan pemulihan, termasuk bila kunci lama dibuang
 sesudahnya.

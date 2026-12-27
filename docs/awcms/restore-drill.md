@@ -239,8 +239,11 @@ pg_class WHERE relrowsecurity` for FORCE.
    - for every entry, erase that record again through the application (data subject
      request for `subject_tenant_user_id`, lead anonymization, lead note erase, form
      withdrawal, Telegram contact erase). A
-     `whatsapp_recipient` entry holds no number, only its keyed hashes: erase that
-     number again from the request on file. Keep the old keys in
+     `whatsapp_recipient` entry holds no number, only its keyed hashes, and the request it
+     came from may be gone: take the number from a restored message whose
+     `recipient_hash` is listed and have it erased again by the module that asked
+     for it. A consent, suppression or reply window found only by its hash has no number,
+     and there is no command for it yet (#2404). Keep the old keys in
      `WHATSAPP_RECIPIENT_HASH_KEYS` until the erasure is repeated, so that rows
      restored under them are still matched (ADR-0202 explains a rotated key);
    - note the list's `generated_at`: erasures made after it are not listed, so check the

@@ -17,7 +17,8 @@
 # longer; the newest is never removed. The off-site destination is not pruned:
 # it has to expire lists after 400 days itself.
 #
-# Exit code 3: the list is written here but was not copied off-site.
+# Exit code 3, and only then: the list is written here but was not copied
+# off-site.
 #
 # Usage: export-erasures.sh [--database=<name>]
 #
@@ -295,6 +296,12 @@ main() {
   [ ! -e "$list_path" ] && [ ! -e "${list_path}.age" ] ||
     die "refusing to overwrite an existing list: $list_path"
 
+  # A killed run leaves its partial file or staging directory behind, the
+  # partial one in plain text. No run takes an hour, so older ones are removed.
+  find "$backup_dir" -mindepth 1 -maxdepth 1 -mmin +60 \
+    \( -name "${label}_*.erasures.jsonl.partial" -o -name '.erasures.??????' \) \
+    -exec rm -rf -- {} +
+
   PARTIAL_PATH="${list_path}.partial"
   trap 'rm -f -- "$PARTIAL_PATH"' EXIT
 
@@ -345,7 +352,8 @@ main() {
       --out="${staged}.manifest.json" \
       --source-db="$SOURCE_DATABASE" \
       --pg-dump-version="$(psql --version)" \
-      --recipients-file="$BACKUP_AGE_RECIPIENTS_FILE"
+      --recipients-file="$BACKUP_AGE_RECIPIENTS_FILE" ||
+      die "the manifest could not be made. No list was written."
     [ -s "${staged}.manifest.json" ] && [ -s "${staged}.manifest.json.hmac" ] ||
       die "the manifest is missing or empty. No list was written."
     (cd "$STAGING_DIR" && sha256sum "$name" >"${name}.sha256")

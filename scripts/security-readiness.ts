@@ -4941,6 +4941,11 @@ export const DOMAIN_EVENTS_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
 
 export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
   {
+    // sql/1180 (Issue #2404): no trigger may drop or rewrite a ledger entry.
+    table: "awcms_executed_erasures",
+    triggers: []
+  },
+  {
     // sql/1008 (Issue #2338): the relationship-end stamp decides when the
     // identity of a converted lead may be erased; nothing may rewrite it later.
     table: "awcms_crm_leads",
@@ -18348,7 +18353,7 @@ export async function checkErasureRecorders(): Promise<SecurityCheckResult> {
       const [row] = (await sql`
         SELECT prosecdef AS definer, pg_get_userbyid(proowner) AS owner,
                array_to_string(proconfig, ';') AS config, prosrc AS body
-        FROM pg_proc WHERE oid = to_regproc(${"public." + fn})
+        FROM pg_proc WHERE oid = to_regproc(${fn})
       `) as {
         definer: boolean;
         owner: string;
@@ -18365,6 +18370,53 @@ export async function checkErasureRecorders(): Promise<SecurityCheckResult> {
       ) {
         findings.push(`function ${fn} is missing or was changed`);
       }
+    }
+
+    // Who may append a row without a trigger, and what the recorder may do.
+    const executors = (await sql`
+      SELECT r.rolname AS role
+      FROM pg_proc p
+      CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
+      LEFT JOIN pg_roles r ON r.oid = a.grantee
+      WHERE p.oid = to_regproc('awcms_record_erased_whatsapp_recipient')
+        AND a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner
+    `) as { role: string | null }[];
+
+    if (executors.map((row) => row.role ?? "PUBLIC").join() !== "awcms_app") {
+      findings.push(
+        "awcms_record_erased_whatsapp_recipient must be executable by awcms_app only"
+      );
+    }
+
+    const grants = (await sql`
+      SELECT c.relname || ':' || a.privilege_type AS grant
+      FROM pg_class c
+      CROSS JOIN LATERAL aclexplode(c.relacl) a
+      JOIN pg_roles r ON r.oid = a.grantee
+      WHERE r.rolname = 'awcms_erasure_recorder'
+      UNION ALL
+      SELECT c.relname || '.' || x.attname || ':' || a.privilege_type
+      FROM pg_attribute x
+      JOIN pg_class c ON c.oid = x.attrelid
+      CROSS JOIN LATERAL aclexplode(x.attacl) a
+      JOIN pg_roles r ON r.oid = a.grantee
+      WHERE r.rolname = 'awcms_erasure_recorder'
+    `) as { grant: string }[];
+
+    if (
+      grants.map((row) => row.grant).join() !== "awcms_executed_erasures:INSERT"
+    ) {
+      findings.push(
+        "awcms_erasure_recorder must hold INSERT on awcms_executed_erasures and nothing else"
+      );
+    }
+
+    for (const pin of GUARDED_TABLE_TRIGGER_SETS.filter(
+      (set) => set.table === "awcms_executed_erasures"
+    )) {
+      const finding = await pinTriggerSet(sql, pin);
+
+      if (finding) findings.push(finding);
     }
 
     return findings.length === 0
