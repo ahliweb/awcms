@@ -1,5 +1,6 @@
 import { fail, ok } from "../../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
+import { sameUuid } from "../../../../../../modules/_shared/uuid-text";
 import { requireStepUp } from "../../../../../../modules/identity-access/application/mfa-session-assurance";
 import { adminResetMfa } from "../../../../../../modules/identity-access/application/mfa";
 import {
@@ -80,7 +81,7 @@ export const POST = defineTenantRoute<AdminResetBody | null>({
     const stepUp = await requireStepUp(tx, tenantId, tokenHash, checkedAt);
     if (!stepUp.ok) return stepUp.denied;
 
-    if (auth.context.identityId === targetIdentityId) {
+    if (sameUuid(auth.context.identityId, targetIdentityId)) {
       return fail(
         403,
         "MFA_SELF_RESET_FORBIDDEN",
