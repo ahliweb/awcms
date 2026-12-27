@@ -1,13 +1,13 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md)
 
-<!-- i18n-source-hash: sha256:5b1372d140893c5f6aa91172f81ded0d91ba5e57ec1f967b5acc11ffb90d71d8 -->
+<!-- i18n-source-hash: sha256:bb1c45a66c51cd4bdd536b9d91fb3f220676c4822aef719ca4c150a4538e012c -->
 
 # ADR-0201 — Proyek membaca sendiri hukum yang berlaku, dan catatan penggajian disimpan sampai sepuluh tahun setelah hubungan kerja berakhir
 
 - **Status:** Diterima
 - **Tanggal:** 2026-12-27
 - **Pengambil keputusan:** ahliweb (pemilik), diputuskan 27 Desember 2026 lewat dialog pilihan baku.
-- **Mengamandemen:** [ADR-0132](0132-hr-payroll-module-family-admission.id.md), [ADR-0136](0136-configurable-payroll-segregation-of-duties-mode.id.md), [ADR-0138](0138-geolocation-attendance-evidence-verdict-only-off-by-default.id.md), [ADR-0142](0142-subject-data-reaches-a-table-through-its-parent-row.id.md), [ADR-0153](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.id.md), [ADR-0158](0158-starsender-adapter-conditions-that-differ-from-adr-0148-operator-attested-device-state-held-lanes-and-an-unapproved-acknowledgement-text.id.md), [ADR-0189](0189-leads-past-their-retention-window-are-anonymised-autonomously-by-a-definer-function-floored-in-the-database-and-a-converted-lead-only-loses-its-free-text.id.md), dan [ADR-0197](0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md), masing-masing hanya pada butir di bagian 4.
+- **Mengamandemen:** [ADR-0128](0128-generic-procurement-supplier-receiving-transfer-module-admission.id.md), [ADR-0132](0132-hr-payroll-module-family-admission.id.md), [ADR-0136](0136-configurable-payroll-segregation-of-duties-mode.id.md), [ADR-0138](0138-geolocation-attendance-evidence-verdict-only-off-by-default.id.md), [ADR-0142](0142-subject-data-reaches-a-table-through-its-parent-row.id.md), [ADR-0148](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.id.md), [ADR-0153](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.id.md), [ADR-0158](0158-starsender-adapter-conditions-that-differ-from-adr-0148-operator-attested-device-state-held-lanes-and-an-unapproved-acknowledgement-text.id.md), [ADR-0188](0188-profiles-and-identifiers-no-account-owns-are-anonymised-autonomously-90-days-after-a-soft-delete-by-a-definer-function-floored-in-the-database.id.md), [ADR-0189](0189-leads-past-their-retention-window-are-anonymised-autonomously-by-a-definer-function-floored-in-the-database-and-a-converted-lead-only-loses-its-free-text.id.md), dan [ADR-0197](0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md), masing-masing hanya pada butir di bagian 4.
 - **Terkait:** Issue #957 sampai #961, #976, #1142, #1397, #1445, #1447 sampai #1450, #1477, #1635, #1675, #1698, #1857, #2378, dan #2379; [`docs/awcms/legal-basis-and-retention.id.md`](../awcms/legal-basis-and-retention.id.md) (jawabannya, dengan pasal dan kutipan).
 
 > **Ini pembacaan proyek sendiri atas hukum. Ini bukan nasihat hukum dan bukan
@@ -92,12 +92,15 @@ ditulis. Batas atas sekarang, 3.650 hari di `hr_workforce`, `inventory`, dan
 
 | ADR  | Perubahan                                                                                                                                       |
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0128 | Retensi dokumen pembelian punya minimum 10 tahun menurut hukum; diputuskan, belum dibangun                                                      |
 | 0132 | Kode penggajian tidak lagi menunggu tinjauan penasihat hukum; gerbang go-live dan tanda tangan pengendali tetap                                 |
 | 0136 | Sisi hukum Amandemen A1 terjawab: pemotongan boleh, paling banyak 50 persen dari tiap pembayaran. A1 tetap Usulan sampai pemelihara menerimanya |
 | 0138 | Lokasi bukan data "spesifik"; dasarnya kepentingan yang sah dengan uji keseimbangan yang dicatat; 90 hari tetap                                 |
 | 0142 | Seseorang boleh menerima data komisinya sendiri; alasan koreksi dibuka setelah diperiksa terhadap data orang lain                               |
+| 0148 | Perjanjian provider dan teks StarSender butuh pemilik; tinjauan penasihat hukum opsional                                                        |
 | 0153 | O5 diputuskan: tenant = pengendali; impor menyebut dasarnya, `not_stated` ditolak di sana                                                       |
 | 0158 | Q4 hanya butuh pemilik; satu baris tentang data pribadi ditambahkan ke teksnya                                                                  |
+| 0188 | Orang yang dapat dihubungi mendapat pemberitahuan sebelum dan sesudah penghapusan; diputuskan, belum dibangun                                   |
 | 0189 | Kewajiban pemberitahuan dikonfirmasi; #2378 tetap 96 jam                                                                                        |
 | 0197 | Tenggat dan masa menurut hukum bukan lagi "butuh penasihat hukum": jawabannya di dokumen rujukan                                                |
 

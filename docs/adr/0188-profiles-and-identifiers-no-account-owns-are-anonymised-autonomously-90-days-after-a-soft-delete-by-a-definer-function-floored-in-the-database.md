@@ -8,6 +8,7 @@
 - **Builds on:** [ADR-0184](0184-the-ninety-day-account-anonymization-sweep-proposes-and-a-human-checker-decides.md) (§Owner decisions 2 left profiles and identifiers with no account to a sub-issue; the clock, the "due" function and the role pattern are reused), [ADR-0094](0094-a-data-subject-is-answered-per-tenant.md) and [ADR-0108](0108-what-an-export-withholds-and-what-an-erasure-destroys-are-different-questions.md) (the columns and the sentinel an erasure writes), [ADR-0182](0182-national-and-tax-identifiers-are-stored-as-ciphertext-plus-a-keyed-hash-plus-a-mask-migrated-in-four-releases.md) (five value columns on the identifier table).
 - **Does not amend** ADR-0184: the account class still PROPOSES and a human checker decides. This ADR records the one class the owner chose to run without a checker, and why the difference is safe.
 - **Related:** Issue [#1843](https://github.com/ahliweb/awcms/issues/1843), epic [#1397](https://github.com/ahliweb/awcms/issues/1397).
+- **Amended:** 2026-12-27 by [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md), see the amendment at the end.
 
 ## Context
 
@@ -63,3 +64,11 @@ The release-day backlog question is decided: the job ships REGISTERED BUT NOT AC
 ## Open decisions
 
 None. (Recommendation recorded and implemented: the 90-day rule applies to an identifier soft-deleted on its own even when its profile belongs to an account, as the policy text reads.)
+
+## Amendment 2026-12-27 — people who can be reached are told (ADR-0201)
+
+- **Decision maker:** the owner, in the choice dialogue of 2026-12-27 (ADR-0201).
+- This is the project's own reading of the law, not legal advice: [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.md).
+
+- From 16 January 2027, PP 33/2026 Pasal 87(3) and (5) ask for a notice before **and** after an erasure at the end of a retention period. The sweep of this ADR sends none.
+- A profile here belongs to no account. When it has a usable address, the person gets a notice before and after; when it has none, the permanent privacy notice names the 90 days. The second half is an inference. **Decided, not built** (new issue, follow-up of #1397). The 90 days do not change.

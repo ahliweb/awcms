@@ -5,7 +5,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-27
 - **Decision maker:** ahliweb (owner), decided 27 December 2026 through the standard choice dialog.
-- **Amends:** [ADR-0132](0132-hr-payroll-module-family-admission.md), [ADR-0136](0136-configurable-payroll-segregation-of-duties-mode.md), [ADR-0138](0138-geolocation-attendance-evidence-verdict-only-off-by-default.md), [ADR-0142](0142-subject-data-reaches-a-table-through-its-parent-row.md), [ADR-0153](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.md), [ADR-0158](0158-starsender-adapter-conditions-that-differ-from-adr-0148-operator-attested-device-state-held-lanes-and-an-unapproved-acknowledgement-text.md), [ADR-0189](0189-leads-past-their-retention-window-are-anonymised-autonomously-by-a-definer-function-floored-in-the-database-and-a-converted-lead-only-loses-its-free-text.md) and [ADR-0197](0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.md), each only on the points in section 4.
+- **Amends:** [ADR-0128](0128-generic-procurement-supplier-receiving-transfer-module-admission.md), [ADR-0132](0132-hr-payroll-module-family-admission.md), [ADR-0136](0136-configurable-payroll-segregation-of-duties-mode.md), [ADR-0138](0138-geolocation-attendance-evidence-verdict-only-off-by-default.md), [ADR-0142](0142-subject-data-reaches-a-table-through-its-parent-row.md), [ADR-0148](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.md), [ADR-0153](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.md), [ADR-0158](0158-starsender-adapter-conditions-that-differ-from-adr-0148-operator-attested-device-state-held-lanes-and-an-unapproved-acknowledgement-text.md), [ADR-0188](0188-profiles-and-identifiers-no-account-owns-are-anonymised-autonomously-90-days-after-a-soft-delete-by-a-definer-function-floored-in-the-database.md), [ADR-0189](0189-leads-past-their-retention-window-are-anonymised-autonomously-by-a-definer-function-floored-in-the-database-and-a-converted-lead-only-loses-its-free-text.md) and [ADR-0197](0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.md), each only on the points in section 4.
 - **Related:** Issues #957 to #961, #976, #1142, #1397, #1445, #1447 to #1450, #1477, #1635, #1675, #1698, #1857, #2378 and #2379; [`docs/awcms/legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.md) (the answers, with articles and quotes).
 
 > **This is the project's own reading of the law. It is not legal advice and not
@@ -90,12 +90,15 @@ written. The present maximum of 3,650 days in `hr_workforce`, `inventory` and
 
 | ADR  | Change                                                                                                                                            |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0128 | The retention of purchase documents has a legal minimum of 10 years; decided, not built                                                           |
 | 0132 | Payroll code no longer waits for a counsel review; the go-live gate and the controller's signature stay                                           |
 | 0136 | The legal half of Amendment A1 is answered: deduction allowed, at most 50 percent of each payment. A1 stays Proposed until the maintainer accepts |
 | 0138 | Location is not "specific" data; the basis is a legitimate interest with a recorded balancing test; 90 days stays                                 |
 | 0142 | A person may receive their own commission; the reason of a correction is released after a check for other people                                  |
+| 0148 | Provider agreements and the StarSender text need the owner; a review by counsel is optional                                                       |
 | 0153 | O5 is decided: tenant = controller; an import states its basis, `not_stated` is refused there                                                     |
 | 0158 | Q4 needs the owner only; one line about personal data is added to the text                                                                        |
+| 0188 | People who can be reached get a notice before and after the erasure; decided, not built                                                           |
 | 0189 | The notice duty is confirmed; #2378 stays at 96 hours                                                                                             |
 | 0197 | Statutory deadlines and periods are no longer "needs legal counsel": they are answered in the reference document                                  |
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.md)
 
-<!-- i18n-source-hash: sha256:019de38528433ea9d745c0531536aba07502c2f0cdd01a565db2b6feb2de1b8b -->
+<!-- i18n-source-hash: sha256:e07873c45f1e3bc172255905d4b55b63235ab95426e52b95c51c191e2ab30cdd -->
 
 # ADR-0148 — Fondasi omnichannel adalah lima kapabilitas yang digerbangi terpisah, bukan satu modul; kapabilitas provider bersifat fail-closed per akun
 
@@ -12,6 +12,7 @@
 - **Mengamendemen:** [ADR-0133](0133-generic-delivery-capability-whatsapp-promotion.id.md) §5 aturan 1 dan [ADR-0074](0074-push-delivery-is-a-second-outbox.id.md) §5 (kredensial), **hanya** sebagaimana dinyatakan di §5 di bawah. Semua aturan ADR-0133 lainnya (satu antrean per kanal, kelas tujuan, persetujuan terlepas dari segmen, tanpa fallback) tetap berlaku.
 - **Memperluas:** [ADR-0006](0006-offline-first-sync-outbox.id.md), [ADR-0011](0011-capability-ports-for-cross-module-collaboration.id.md), [ADR-0055](0055-development-confined-to-awcms-and-awcms-astro.id.md) (hulu dahulu), [ADR-0094](0094-a-data-subject-is-answered-per-tenant.id.md), [ADR-0122](0122-omes-control-center-domain-module-admission.id.md), [ADR-0134](0134-descriptor-declared-domain-event-consumers.id.md), [ADR-0137](0137-payout-account-encryption-at-rest-and-keyed-hashing.id.md) (helper enkripsi field bersama), [ADR-0139](0139-cross-channel-notification-orchestration-not-admitted.id.md) (tanpa fasad, tanpa fallback), [ADR-0140](0140-telegram-delivery-adapter-ops-staff-alerts-only.id.md) (Telegram staf tidak berubah)
 - **Terkait:** Issue #1140 sampai #1162, #1167, #1168; hilir `ahliweb/awcms-one` ADR-0024, ADR-0040 dan ADR-0047 (router mode `legacy`/`upstream` per tenant), serta issue #458, #459, #460, #461, #466; paket kesiapan [`docs/awcms/omnichannel-foundation.id.md`](../awcms/omnichannel-foundation.id.md) (kamus data, matriks kapabilitas provider, model ancaman, matriks tes, rollout), [`docs/awcms/omnichannel-ui-ux-screen-contracts.id.md`](../awcms/omnichannel-ui-ux-screen-contracts.id.md), [`docs/awcms/bun-delivery-realtime-runtime.id.md`](../awcms/bun-delivery-realtime-runtime.id.md)
+- **Diamandemen:** 2026-12-27 oleh [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md), lihat amandemen di akhir.
 
 **Hanya dokumen dan tata kelola.** ADR ini dan paketnya tidak menambah modul, tabel, migrasi, rute, path OpenAPI, kanal AsyncAPI, dependensi, atau panggilan provider, dan tidak ada di dalamnya yang menjadi bukti bahwa konektor apa pun berfungsi. Penerimaan berarti **desain diadmisi**: setiap issue implementasi tetap melewati Definition of Ready-nya sendiri dan dibangun, ditinjau, serta digerbangi sebagai perubahan biasa.
 
@@ -153,3 +154,11 @@ Setiap issue implementasi membutuhkan: Definition of Ready-nya sendiri; `bun run
 - **Token yang disuplai tenant di JSON pengaturan.** Jalur yang terlihat browser, tidak terenkripsi, dan tidak diaudit yang dilarang I3.
 - **Vault eksternal sekarang.** Benar pada waktunya; prematur selama profil offline/LAN ada. `SecretStorePort` menjaga pintunya terbuka.
 - **Failover pengirim atau provider otomatis, rotasi nomor, pencocokan kontak lintas platform, scraping.** Masing-masing adalah pelanggaran kebijakan atau kontrak sebelum menjadi pilihan rekayasa.
+
+## Amandemen 2026-12-27 — persetujuannya tidak lagi menunggu penasihat hukum (ADR-0201)
+
+- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-27 (ADR-0201).
+- Ini pembacaan proyek sendiri atas hukum, bukan nasihat hukum: [`legal-basis-and-retention.id.md`](../awcms/legal-basis-and-retention.id.md).
+
+- Teks StarSender dan perjanjian provider butuh **pemilik bisnis**, yang merupakan pihak yang berkontrak. Tinjauan penasihat hukum opsional. DPIA dan teks consent butuh pengendali.
+- LinkedIn: seseorang menyetujui tiap posting, dan tiap deployment mendaftarkan aplikasinya sendiri. Operator adalah prosesor tenant (O5).

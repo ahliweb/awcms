@@ -10,6 +10,7 @@
 - **Amends:** [ADR-0133](0133-generic-delivery-capability-whatsapp-promotion.md) §5 rule 1 and [ADR-0074](0074-push-delivery-is-a-second-outbox.md) §5 (credentials), **only** as stated in §5 below. Every other rule of ADR-0133 (one queue per channel, purpose classes, consent independent of segments, no fallback) stands.
 - **Extends:** [ADR-0006](0006-offline-first-sync-outbox.md), [ADR-0011](0011-capability-ports-for-cross-module-collaboration.md), [ADR-0055](0055-development-confined-to-awcms-and-awcms-astro.md) (upstream first), [ADR-0094](0094-a-data-subject-is-answered-per-tenant.md), [ADR-0122](0122-omes-control-center-domain-module-admission.md), [ADR-0134](0134-descriptor-declared-domain-event-consumers.md), [ADR-0137](0137-payout-account-encryption-at-rest-and-keyed-hashing.md) (the shared field-encryption helper), [ADR-0139](0139-cross-channel-notification-orchestration-not-admitted.md) (no facade, no fallback), [ADR-0140](0140-telegram-delivery-adapter-ops-staff-alerts-only.md) (staff Telegram stays unchanged)
 - **Related:** Issues #1140 to #1162, #1167, #1168; downstream `ahliweb/awcms-one` ADR-0024, ADR-0040 and ADR-0047 (the per-tenant `legacy`/`upstream` mode router), and issues #458, #459, #460, #461, #466; the readiness pack [`docs/awcms/omnichannel-foundation.md`](../awcms/omnichannel-foundation.md) (data dictionary, provider capability matrix, threat model, test matrix, rollout), [`docs/awcms/omnichannel-ui-ux-screen-contracts.md`](../awcms/omnichannel-ui-ux-screen-contracts.md), [`docs/awcms/bun-delivery-realtime-runtime.md`](../awcms/bun-delivery-realtime-runtime.md)
+- **Amended:** 2026-12-27 by [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md), see the amendment at the end.
 
 **Docs and governance only.** This ADR and its pack add no module, table, migration, route, OpenAPI path, AsyncAPI channel, dependency or provider call, and nothing in them is evidence that any connector works. Acceptance means the **design is admitted**: each implementation issue still passes its own Definition of Ready and is built, reviewed and gated as a normal change.
 
@@ -151,3 +152,11 @@ Every implementation issue needs: its own Definition of Ready; `bun run check` c
 - **A tenant-supplied token in settings JSON.** The browser-visible, unencrypted, unaudited path I3 forbids.
 - **An external vault now.** Right eventually; premature while the offline/LAN profile exists. The `SecretStorePort` keeps the door open.
 - **Automatic sender or provider failover, number rotation, cross-platform contact matching, scraping.** Each is a policy or contract violation before it is an engineering choice.
+
+## Amendment 2026-12-27 — the sign-offs no longer wait for counsel (ADR-0201)
+
+- **Decision maker:** the owner, in the choice dialogue of 2026-12-27 (ADR-0201).
+- This is the project's own reading of the law, not legal advice: [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.md).
+
+- The StarSender text and the provider agreements need the **business owner**, who is the contracting party. A review by counsel is optional. The DPIA and the consent copy need the controller.
+- LinkedIn: a person approves each post, and each deployment registers its own app. The operator is the processor of the tenant (O5).
