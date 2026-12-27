@@ -7,6 +7,7 @@ import {
   BETTERLEAKS_VERSION,
   formatRingkasan,
   parseArgs,
+  readReport,
   ringkaskan,
   sha256Hex
 } from "./betterleaks-pilot.ts";
@@ -91,5 +92,24 @@ describe("keamanan.yml — pilot Betterleaks tidak menjadi gerbang", () => {
     expect(bagian).not.toMatch(/latest|go install|curl [^\n]*\| *sh/);
     expect(bagian).not.toContain("secrets.");
     expect(bagian).toContain("persist-credentials: false");
+  });
+});
+
+describe("readReport", () => {
+  test("a missing report fails, whatever the exit code", () => {
+    expect(() => readReport(0, null)).toThrow("no report");
+    expect(() => readReport(1, null)).toThrow("no report");
+  });
+
+  test("exit 1 with an empty report fails", () => {
+    for (const text of ["", " \n", "[]", "null", "{}"]) {
+      expect(() => readReport(1, text)).toThrow("empty report");
+    }
+  });
+
+  test("a clean run and a run with findings are read", () => {
+    expect(readReport(0, "[]")).toEqual([]);
+    expect(readReport(0, "")).toEqual([]);
+    expect(readReport(1, '[{"RuleID":"a"}]')).toEqual([{ RuleID: "a" }]);
   });
 });

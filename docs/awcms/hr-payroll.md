@@ -1158,9 +1158,9 @@ deployment records what differs there.
   after the end of the financial year in which the employment ended, then purged with a
   record of destruction (ADR-0201). The quantities a run used are stored in its lines and
   follow them. Raw attendance rows are kept for 10 years after the end of their own
-  financial year. **Decided, not built (#1447):** the descriptors of
-  phase 1 allow at most 3,650 days, which is shorter than the law asks for; no purge
-  exists. The written period must exist before the first real run; the purge itself may
+  financial year. The `financial_tax` descriptors carry a floor of 4,018 days (#1447).
+  **Decided, not built:** the period counted from the end of the employment, the purge and
+  the record of destruction. The written period must exist before the first real run; the purge itself may
   follow later, because no row is due for about ten years.
 - **Security safeguards.** Encryption in transit; access control above; payout
   accounts encrypted at rest (design in ADR-0137, to be implemented before phase 3 ships); audit of reveals; backup handling

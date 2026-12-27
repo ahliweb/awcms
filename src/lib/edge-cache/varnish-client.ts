@@ -70,7 +70,8 @@ const PURGE_TIMEOUT_MS = 5_000;
  * `rejected` is about this key, so only its row is given up. The others hold
  * for the next row as well: `auth` means that Varnish refused the token or the
  * caller's address, `unavailable` that it answered 5xx or not at all, and
- * `unexpected` that the answer is one the bundled VCL never gives to a purge.
+ * `unexpected` that the answer is one the bundled VCL never gives to a purge,
+ * a redirect or a 2xx other than 200 included.
  */
 export type PurgeOutcome =
   | { ok: true }
@@ -144,10 +145,13 @@ export async function sendEdgeCachePurge(
           ? { [PURGE_TOKEN_HEADER]: config.purgeToken }
           : {})
       },
+      // A purge endpoint never redirects. Following one would send the token
+      // and the key to another address and judge its answer instead.
+      redirect: "manual",
       signal: controller.signal
     });
 
-    if (response.ok) {
+    if (response.status === 200) {
       return { ok: true };
     }
 

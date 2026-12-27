@@ -42,6 +42,7 @@ import {
   type HighVolumeTableDescriptor,
   type ProjectionCursorStream
 } from "../_shared/module-contract";
+import { FINANCIAL_RECORD_WINDOW } from "../_shared/financial-record-retention";
 import {
   PROCUREMENT_DOCUMENT_FINALISED_EVENT_TYPE,
   PROCUREMENT_DOCUMENT_REVERSED_EVENT_TYPE
@@ -164,9 +165,13 @@ function retained(input: {
     scope: "tenant",
     cursorColumn: "created_at",
     retentionClass: input.retentionClass,
-    retentionMinDays: 2555,
-    retentionMaxDays: 3650,
-    defaultRetentionDays: 3650,
+    ...(input.retentionClass === "financial_tax"
+      ? FINANCIAL_RECORD_WINDOW
+      : {
+          retentionMinDays: 2555,
+          retentionMaxDays: 3650,
+          defaultRetentionDays: 3650
+        }),
     partition: { eligible: false, rationale: input.why },
     archive: {
       archivable: false,
