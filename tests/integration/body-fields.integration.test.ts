@@ -23,6 +23,7 @@ import {
   generateSessionToken,
   hashSessionToken
 } from "../../src/lib/auth/session-token";
+import { POST as evaluateAccess } from "../../src/pages/api/v1/access/evaluate";
 import { PUT as replacePolicy } from "../../src/pages/api/v1/access/policies/[id]";
 import { POST as createPolicy } from "../../src/pages/api/v1/access/policies/index";
 import { POST as simulatePolicy } from "../../src/pages/api/v1/access/policies/simulate";
@@ -31,9 +32,16 @@ import { PATCH as changeProvider } from "../../src/pages/api/v1/auth/sso-provide
 import { POST as createProvider } from "../../src/pages/api/v1/auth/sso-providers/index";
 import { POST as createHold } from "../../src/pages/api/v1/data-lifecycle/legal-holds";
 import { POST as createAssignment } from "../../src/pages/api/v1/identity/business-scope/assignments/index";
+import { POST as approveException } from "../../src/pages/api/v1/identity/business-scope/exceptions/[id]/approve";
+import { POST as rejectException } from "../../src/pages/api/v1/identity/business-scope/exceptions/[id]/reject";
 import { POST as createException } from "../../src/pages/api/v1/identity/business-scope/exceptions/index";
+import { POST as addIdentifier } from "../../src/pages/api/v1/profiles/[id]/identifiers";
 import { POST as importRedirects } from "../../src/pages/api/v1/seo/redirects/import";
 import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize";
+import {
+  GET as readSidebar,
+  PUT as saveSidebar
+} from "../../src/pages/api/v1/tenant/navigation/sidebar";
 
 // Built at runtime: GitGuardian scans every committed literal.
 const OWNER_PASSWORD = randomBytes(12).toString("hex") + "-Aa1!";
@@ -444,6 +452,285 @@ suite("the fields of a body", () => {
     expect(response.status).toBe(200);
     expect(created(response.body as Reply)).toMatchObject({ isActive: true });
     expect(await policyRow(id)).toMatchObject({ is_active: true });
+  });
+
+  // Issue #2430: the optional fields of the other access and tenant routes.
+  const evaluate = (fields: object) =>
+    invoke<{ data: { allowed: boolean } }>(evaluateAccess, {
+      method: "POST",
+      path: "/api/v1/access/evaluate",
+      headers: owner,
+      body: {
+        moduleKey: "module_management",
+        activityCode: "navigation",
+        action: "read",
+        ...fields
+      }
+    });
+  const evaluations = async () => {
+    const [row] = await getHandlerAdminSql()`
+      SELECT count(*)::int AS rows FROM awcms_abac_decision_logs
+    `;
+
+    return row.rows as number;
+  };
+
+  test.each<[object, string]>([
+    [{ resourceType: 7 }, "resourceType must be a string."],
+    [{ resourceType: null }, "resourceType must be a string."],
+    [{ resourceType: { a: "b" } }, "resourceType must be a string."],
+    [{ resourceType: "a\0b" }, "resourceType must not contain U+0000."],
+    [{ resourceId: 7 }, "resourceId must be a UUID."],
+    [{ resourceId: "invoice-7" }, "resourceId must be a UUID."],
+    [{ resourceAttributes: "all" }, "resourceAttributes must be an object."],
+    [{ resourceAttributes: ["all"] }, "resourceAttributes must be an object."]
+  ])("an evaluation refuses %j", async (fields, message) => {
+    const before = await evaluations();
+    const response = await evaluate(fields);
+
+    expect(response.status).toBe(400);
+    expect(JSON.stringify(response.body)).toContain(message);
+    expect(await evaluations()).toBe(before);
+  });
+
+  test("an evaluation needs none of its optional fields and takes all of them", async () => {
+    for (const fields of [
+      {},
+      {
+        resourceType: "sidebar",
+        resourceId: crypto.randomUUID(),
+        resourceAttributes: { status: 7 }
+      }
+    ]) {
+      const response = await evaluate(fields);
+
+      expect(response.status).toBe(200);
+      expect(response.body.data.allowed).toBe(true);
+    }
+  });
+
+  const decide = (
+    decision: "approve" | "reject",
+    id: string,
+    body: object | undefined,
+    caller = owner,
+    key = crypto.randomUUID()
+  ) => {
+    const path = "/api/v1/identity/business-scope/exceptions";
+
+    return invoke(
+      (decision === "approve" ? approveException : rejectException) as APIRoute,
+      {
+        method: "POST",
+        path: `${path}/${id}/${decision}`,
+        routePattern: `${path}/[id]/${decision}`,
+        params: { id },
+        headers: { ...caller, "idempotency-key": key },
+        body,
+        locals: { correlationId: crypto.randomUUID() }
+      }
+    );
+  };
+  /** Requested by somebody else: nobody approves their own request. */
+  const pendingException = async () => {
+    const { id } = created((await post("exception", {})).body) as {
+      id: string;
+    };
+    await getHandlerAdminSql()`
+      UPDATE awcms_sod_conflict_exceptions
+      SET requested_by_tenant_user_id = subject_tenant_user_id WHERE id = ${id}
+    `;
+    return id;
+  };
+  /** The reason is kept in the audit entry only. */
+  const exceptionRow = async (id: string) => {
+    const [row] = await getHandlerAdminSql()`
+      SELECT status, (
+        SELECT attributes->>'decisionReason' FROM awcms_audit_events
+        WHERE resource_id = ${id} AND action IN ('approve', 'reject')
+      ) AS reason
+      FROM awcms_sod_conflict_exceptions WHERE id = ${id}
+    `;
+
+    return { status: row.status, reason: row.reason } as {
+      status: string;
+      reason: string | null;
+    };
+  };
+
+  describe.each(["approve", "reject"] as const)(
+    "%s an exception",
+    (decision) => {
+      test.each([7, true, [["late"]], { a: "b" }])(
+        "refuses the reason %j",
+        async (decisionReason) => {
+          const id = await pendingException();
+          const key = crypto.randomUUID();
+          const response = await decide(
+            decision,
+            id,
+            { decisionReason },
+            owner,
+            key
+          );
+
+          expect(response.status).toBe(400);
+          expect(JSON.stringify(response.body)).toContain(
+            "decisionReason must be a string or null."
+          );
+          expect(await exceptionRow(id)).toEqual({
+            status: "pending",
+            reason: null
+          });
+
+          // The key is not used up: the corrected request goes through.
+          const corrected = { decisionReason: "Agreed." };
+          expect(
+            (await decide(decision, id, corrected, owner, key)).status
+          ).toBe(200);
+          expect((await exceptionRow(id)).reason).toBe("Agreed.");
+        }
+      );
+
+      test.each<[object | undefined]>([
+        [undefined],
+        [{}],
+        [{ decisionReason: null }]
+      ])("needs no reason: %j", async (body) => {
+        const id = await pendingException();
+
+        expect((await decide(decision, id, body)).status).toBe(200);
+        expect((await exceptionRow(id)).reason).toBeNull();
+      });
+
+      test("does not tell a caller without the permission which field is wrong", async () => {
+        const id = await pendingException();
+        const response = await decide(
+          decision,
+          id,
+          { decisionReason: 7 },
+          colleague
+        );
+
+        expect(response.status).toBe(403);
+        expect(JSON.stringify(response.body)).not.toContain("decisionReason");
+      });
+    }
+  );
+
+  test.each(["true", 1, null])(
+    "an identifier is not added with isPrimary %j",
+    async (isPrimary) => {
+      const [profile] = await getHandlerAdminSql()`
+        SELECT id FROM awcms_profiles WHERE display_name = 'Colleague'
+      `;
+      const path = "/api/v1/profiles";
+      const response = await invoke(addIdentifier, {
+        method: "POST",
+        path: `${path}/${profile.id}/identifiers`,
+        params: { id: profile.id },
+        headers: owner,
+        body: {
+          identifierType: "email",
+          value: "second@example.com",
+          isPrimary
+        },
+        locals: { correlationId: crypto.randomUUID() }
+      });
+      const [row] = await getHandlerAdminSql()`
+        SELECT count(*)::int AS rows FROM awcms_profile_identifiers
+        WHERE profile_id = ${profile.id}
+      `;
+
+      expect(response.status).toBe(400);
+      expect(JSON.stringify(response.body)).toContain(
+        "isPrimary must be a boolean."
+      );
+      expect(row.rows).toBe(0);
+    }
+  );
+
+  const sidebar = "/api/v1/tenant/navigation/sidebar";
+  const arrange = (body: object) =>
+    invoke(saveSidebar as APIRoute, {
+      method: "PUT",
+      path: sidebar,
+      routePattern: sidebar,
+      headers: owner,
+      body,
+      locals: { correlationId: crypto.randomUUID() }
+    });
+  const arrangement = async () => {
+    const response = await invoke<{
+      data: { arrangement: { types: object[]; items: object[] } };
+    }>(readSidebar as APIRoute, {
+      path: sidebar,
+      routePattern: sidebar,
+      headers: owner,
+      locals: { correlationId: crypto.randomUUID() }
+    });
+
+    return response.body.data.arrangement;
+  };
+
+  test.each<[string, object | string | null, string]>([
+    ["types", { labelOverride: 7 }, "labelOverride must be a string or null."],
+    ["types", { position: "1" }, "position must be an integer"],
+    ["types", { position: null }, "position must be an integer"],
+    ["types", { position: 1.5 }, "position must be an integer"],
+    ["types", { position: 2 ** 31 }, "position must be an integer"],
+    ["types", { hidden: "true" }, "hidden must be a boolean."],
+    ["types", { hidden: null }, "hidden must be a boolean."],
+    ["types", { typeKey: 7 }, "typeKey must be a string."],
+    ["types", "content", "types[0] must be an object."],
+    ["types", null, "types[0] must be an object."],
+    ["items", { entryKey: 7 }, "entryKey must be a string."],
+    ["items", { typeKey: 7 }, "typeKey must be a string or null."],
+    ["items", { labelOverride: 7 }, "labelOverride must be a string or null."],
+    ["items", { position: "1" }, "position must be an integer"],
+    ["items", { position: null }, "position must be an integer"],
+    ["items", { hidden: 1 }, "hidden must be a boolean."],
+    ["items", ["entry"], "items[0] must be an object."]
+  ])("the sidebar is not saved with %s %j", async (list, row, message) => {
+    const key = list === "types" ? { typeKey: "content" } : { entryKey: "x" };
+    const saved = { types: [], items: [], [list]: [{ ...key, position: 3 }] };
+    expect((await arrange(saved)).status).toBe(200);
+    const before = await arrangement();
+
+    const wrong =
+      typeof row === "object" && row !== null && !Array.isArray(row)
+        ? { ...key, ...row }
+        : row;
+    const response = await arrange({ types: [], items: [], [list]: [wrong] });
+
+    expect(response.status).toBe(400);
+    const text = JSON.stringify(response.body);
+    expect(text).toContain(message);
+    expect(text).toContain(`"field":"${list}[0]`);
+    expect(await arrangement()).toEqual(before);
+  });
+
+  test("a sidebar row keeps the defaults of the fields that it leaves out", async () => {
+    const response = await arrange({
+      types: [{ typeKey: "content" }],
+      items: [{ entryKey: "x", typeKey: null, labelOverride: null }]
+    });
+
+    expect(response.status).toBe(200);
+    expect(await arrangement()).toEqual({
+      types: [
+        { typeKey: "content", labelOverride: null, position: 0, hidden: false }
+      ],
+      items: [
+        {
+          entryKey: "x",
+          typeKey: null,
+          labelOverride: null,
+          position: 0,
+          hidden: false
+        }
+      ]
+    });
   });
 
   const providers = "/api/v1/auth/sso-providers";
