@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0189-leads-past-their-retention-window-are-anonymised-autonomously-by-a-definer-function-floored-in-the-database-and-a-converted-lead-only-loses-its-free-text.md)
 
-<!-- i18n-source-hash: sha256:5faaa379fc4b2ef2acdd5432f6317bf35aea96a7411ad95a989e8a0b71545235 -->
+<!-- i18n-source-hash: sha256:d15eab140420a86d6b47a013b68d04dfd77c79a6169a8d2cf01a9b19f4c85c08 -->
 
 # ADR-0189 — Lead yang melewati jendela retensinya dianonimkan SECARA OTONOM oleh fungsi definer yang dilantai di basis data, dan lead terkonversi hanya kehilangan teks bebasnya
 

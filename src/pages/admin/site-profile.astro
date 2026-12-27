@@ -270,6 +270,10 @@ const profile: SiteProfileView | null =
             id="profile-social-links"
             data-links={JSON.stringify(profile.socialLinks)}
             data-msg-remove={t("Remove")}
+            data-msg-remove-name={t("Remove social profile {number}")}
+            data-msg-row={t("Social profile {number}")}
+            data-msg-platform={t("Platform")}
+            data-msg-url={t("Link (URL)")}
           />
           <button
             type="button"
@@ -318,6 +322,7 @@ const profile: SiteProfileView | null =
 
     const row = document.createElement("div");
     row.className = "social-link-row";
+    row.setAttribute("role", "group");
 
     const platformInput = document.createElement("input");
     platformInput.type = "text";
@@ -335,10 +340,50 @@ const profile: SiteProfileView | null =
     remove.type = "button";
     remove.className = "btn btn-secondary";
     remove.textContent = socialHost.dataset.msgRemove ?? "";
-    remove.addEventListener("click", () => row.remove());
+    remove.addEventListener("click", () => {
+      row.remove();
+      numberSocialRows();
+    });
 
-    row.append(platformInput, urlInput, remove);
+    row.append(
+      labelled(socialHost.dataset.msgPlatform, platformInput),
+      labelled(socialHost.dataset.msgUrl, urlInput),
+      remove
+    );
     socialHost.append(row);
+    numberSocialRows();
+  }
+
+  /** A visible label that wraps its input, so the two are connected. */
+  function labelled(
+    text: string | undefined,
+    input: HTMLInputElement
+  ): HTMLLabelElement {
+    const label = document.createElement("label");
+    const caption = document.createElement("span");
+    caption.textContent = text ?? "";
+    label.append(caption, input);
+
+    return label;
+  }
+
+  /**
+   * Names each row and its "Remove" button by position, so two rows never have
+   * the same name. The button's name starts with its visible text (WCAG 2.5.3).
+   */
+  function numberSocialRows(): void {
+    if (!(socialHost instanceof HTMLElement)) return;
+
+    socialHost.querySelectorAll(".social-link-row").forEach((row, index) => {
+      const number = String(index + 1);
+      const named = (text: string | undefined) =>
+        (text ?? "").replace("{number}", number);
+
+      row.setAttribute("aria-label", named(socialHost.dataset.msgRow));
+      row
+        .querySelector("button")
+        ?.setAttribute("aria-label", named(socialHost.dataset.msgRemoveName));
+    });
   }
 
   if (socialHost instanceof HTMLElement) {

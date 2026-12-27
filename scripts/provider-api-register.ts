@@ -138,13 +138,13 @@ export const PROVIDER_REGISTER: readonly ProviderEntry[] = [
     surface: "Message send (`/{phone-number-id}/messages`) and webhooks",
     status: "active",
     usedVersion:
-      "Graph API v21.0 (default; WHATSAPP_META_API_VERSION overrides)",
+      "Graph API v27.0 (default; WHATSAPP_META_API_VERSION overrides)",
     changelogUrl:
       "https://developers.facebook.com/docs/whatsapp/cloud-api/changelog",
     pins: [
       {
         file: "src/modules/whatsapp-delivery/domain/whatsapp-config.ts",
-        literal: 'WHATSAPP_META_DEFAULT_API_VERSION = "v21.0"'
+        literal: 'WHATSAPP_META_DEFAULT_API_VERSION = "v27.0"'
       }
     ],
     files: [
@@ -154,7 +154,7 @@ export const PROVIDER_REGISTER: readonly ProviderEntry[] = [
     lastReview: null,
     maxAgeDays: 90,
     owner: "maintainer",
-    note: "The pin is the code default only: a deployment may override it with `WHATSAPP_META_API_VERSION`, which the gate cannot see, so at review also ask what the deployed value is. The default here (v21.0) is older than the Graph version the Facebook Pages connector uses (v27.0). Whether that gap is intended is a question for the first review."
+    note: "The pin is the code default only: a deployment may override it with `WHATSAPP_META_API_VERSION`, which the gate cannot see, so at review also ask what the deployed value is. Raised from v21.0, which Meta ends on 2027-01-21, to v27.0 on 2026-12-27 (Issue #2380) after comparing the changelogs v22.0 to v27.0 with the endpoints used here; the README of the module lists the result. No real Meta account was called."
   },
   {
     id: "telegram-bot-api",
