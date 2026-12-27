@@ -542,6 +542,17 @@ suite("a request for a file somebody sent (#2359)", () => {
       });
       expect((await row(other)).status).toBe("cancelled");
       expect(await erase()).toMatchObject({ mediaRequests: 0 });
+
+      // Issue #2404: each erasure is listed by the keyed hashes of the number
+      // or user id, never by the number.
+      const listed = (await getAdminSql()`
+        SELECT count(*)::int AS n,
+               count(recipient_hashes)::int AS hashed,
+               bool_or(recipient_hashes LIKE ${`%${PHONE.slice(1)}%`}) AS raw
+        FROM awcms_executed_erasures WHERE kind = 'whatsapp_recipient'
+      `) as { n: number; hashed: number; raw: boolean }[];
+
+      expect(listed[0]).toEqual({ n: 3, hashed: 3, raw: false });
     });
 
     test("waits for the end of a legal hold on the requests", async () => {

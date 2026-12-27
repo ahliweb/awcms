@@ -141,6 +141,42 @@ describe("collectGalleryImageReferences (Issue #636)", () => {
       })
     ).toEqual({ mediaObjectIds: [], violations: [] });
   });
+
+  test("an item that is not a video counts as an image", () => {
+    const result = collectGalleryImageReferences({
+      blocks: [
+        {
+          type: "gallery",
+          items: [
+            { mediaType: "photo", url: "https://cdn.example.com/a.jpg" },
+            { mediaObjectId: VALID_ID }
+          ]
+        }
+      ]
+    });
+
+    expect(result.violations.map((one) => one.itemIndex)).toEqual([0]);
+    expect(result.mediaObjectIds).toEqual([VALID_ID]);
+  });
+
+  test("reads every entry that is an object, also next to one that is not", () => {
+    const result = collectGalleryImageReferences({
+      blocks: [
+        "text",
+        {
+          type: "gallery",
+          items: [
+            null,
+            { mediaType: "image", url: "https://cdn.example.com/a.jpg" },
+            { mediaType: "image", mediaObjectId: VALID_ID }
+          ]
+        }
+      ]
+    });
+
+    expect(result.violations.map((one) => one.itemIndex)).toEqual([1]);
+    expect(result.mediaObjectIds).toEqual([VALID_ID]);
+  });
 });
 
 describe("collectVideoNewsThumbnailReferences (Issue #639)", () => {
@@ -257,5 +293,18 @@ describe("collectVideoNewsThumbnailReferences (Issue #639)", () => {
       mediaObjectIds: [],
       violations: []
     });
+  });
+
+  test("reads every block that is an object, also next to one that is not", () => {
+    const result = collectVideoNewsThumbnailReferences({
+      blocks: [
+        null,
+        { type: "video_news", thumbnailMediaObjectId: "harbour" },
+        { type: "video_news", thumbnailMediaObjectId: VALID_ID }
+      ]
+    });
+
+    expect(result.violations.map((one) => one.blockIndex)).toEqual([1]);
+    expect(result.mediaObjectIds).toEqual([VALID_ID]);
   });
 });

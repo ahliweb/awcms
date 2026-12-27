@@ -44921,6 +44921,7 @@ components:
             caption:
               type: string
             thumbnailMediaObjectId:
+              description: On a write, a value that is not a string is refused with 400 and named.
               type: string
               format: uuid
             durationSeconds:
@@ -56587,6 +56588,7 @@ components:
           description: Gallery items — present when _type is gallery.
           items:
             type: object
+            description: While managed media is on for the tenant, an item that is not a video must name a verified image with mediaObjectId. A save with another item is refused with 422, and the answer names the field.
         provider:
           type: string
           description: Present when _type is videoNews.
