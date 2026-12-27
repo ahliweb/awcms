@@ -34,6 +34,7 @@
  * | `data-reason-danger`      | no       | absent     | Presence (any value) styles the submit button as destructive.          |
  * | `data-reason-busy-label`  | no       | panel's `defaultBusyLabel` prop | Shown on the submit button while the request is in flight (fetch mode only). |
  * | `data-reason-failure`     | no       | panel's `defaultFailureMessage` prop | Shown in the panel if the request fails (fetch mode only).      |
+ * | `data-reason-refusal-code` with `data-reason-refusal` | no | absent | One error code of the endpoint, and the text to show for it instead of `data-reason-failure` (fetch mode only). |
  * | `data-reason-idempotent`  | no       | absent     | Fetch mode only. Presence (any value) sends an `Idempotency-Key: <uuid>` header alongside the JSON body — see `reason-panel-client.ts` for exactly when the key is (re)drawn. |
  *
  * ## Why `<dialog>`
@@ -62,7 +63,7 @@
  * | `reasonLabel`           | `string` | yes      | Label above the textarea (e.g. `t("Reason")`).                 |
  * | `reasonHint`            | `string` | no       | Hint under the textarea.                                        |
  * | `defaultSubmitLabel`    | `string` | yes      | Fallback submit label when an opener omits `data-reason-label`.|
- * | `defaultBusyLabel`      | `string` | no       | Fallback busy label. Default `"Please wait…"`.                 |
+ * | `defaultBusyLabel`      | `string` | yes      | Fallback busy label. No default: a default would be English.   |
  * | `defaultFailureMessage` | `string` | yes      | Fallback error text when an opener omits `data-reason-failure`.|
  *
  * ## Demo
@@ -94,7 +95,7 @@ interface Props {
   reasonLabel: string;
   reasonHint?: string;
   defaultSubmitLabel: string;
-  defaultBusyLabel?: string;
+  defaultBusyLabel: string;
   defaultFailureMessage: string;
 }
 
@@ -104,7 +105,7 @@ const {
   reasonLabel,
   reasonHint,
   defaultSubmitLabel,
-  defaultBusyLabel = "Please wait…",
+  defaultBusyLabel,
   defaultFailureMessage
 } = Astro.props;
 ---

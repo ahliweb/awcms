@@ -37,6 +37,7 @@ import {
   defineModule,
   type HighVolumeTableDescriptor
 } from "../_shared/module-contract";
+import { FINANCIAL_RECORD_WINDOW } from "../_shared/financial-record-retention";
 import {
   INVENTORY_MOVEMENT_POSTED_EVENT_TYPE,
   INVENTORY_STOCK_LOW_EVENT_TYPE
@@ -101,9 +102,13 @@ function retainedWithTenant(input: {
     scope: "tenant",
     cursorColumn: "created_at",
     retentionClass: input.retentionClass,
-    retentionMinDays: 2555,
-    retentionMaxDays: 3650,
-    defaultRetentionDays: 3650,
+    ...(input.retentionClass === "financial_tax"
+      ? FINANCIAL_RECORD_WINDOW
+      : {
+          retentionMinDays: 2555,
+          retentionMaxDays: 3650,
+          defaultRetentionDays: 3650
+        }),
     partition: { eligible: false, rationale: input.why },
     archive: {
       archivable: false,
@@ -308,9 +313,7 @@ export const inventoryModule = defineModule({
       scope: "tenant",
       cursorColumn: "created_at",
       retentionClass: "financial_tax",
-      retentionMinDays: 2555,
-      retentionMaxDays: 3650,
-      defaultRetentionDays: 3650,
+      ...FINANCIAL_RECORD_WINDOW,
       partition: {
         eligible: true,
         granularity: "monthly",

@@ -18,6 +18,11 @@ export const OUTCOME_UNKNOWN_FAILURE_CODE = "outcome_unknown";
  */
 export type WhatsappSendRequest = {
   to: string;
+  /**
+   * Issue #2347. `user_id`: `to` is Meta's business-scoped user id. Any other
+   * provider ends the message without a call. Omitted: a number.
+   */
+  recipientKind?: "phone" | "user_id";
   toMasked: string;
   /** Rendered free text. Used by adapters that send free text. */
   body: string;
@@ -26,6 +31,12 @@ export type WhatsappSendRequest = {
   providerTemplate?: { name: string; language: string };
   /** The allow-listed variables in the template's declared order, for template parameters. */
   parameters: readonly string[];
+  /**
+   * Issue #2254. The one-time code of a `security` message, for a provider whose
+   * template for codes takes the code and nothing else (Meta). `parameters` is
+   * then not used. Never logged.
+   */
+  authenticationCode?: string;
   /** Propagated to provider requests and logs. Never a dedupe key. */
   correlationId?: string;
   /**
@@ -87,6 +98,22 @@ export type WhatsappUploadResult =
       /** As in {@link WhatsappSendResult}: the breaker refused, nothing was tried. */
       skipped?: true;
     };
+
+/**
+ * What a provider that knows only phone numbers answers for a user id (Issue
+ * #2347). The enqueue refuses it before; this is for a row that reaches the
+ * wrong adapter all the same.
+ */
+export const RECIPIENT_NOT_SUPPORTED: Extract<
+  WhatsappSendResult,
+  { ok: false }
+> = {
+  ok: false,
+  error: "This provider sends to phone numbers only.",
+  retryable: false,
+  failureCode: "recipient_not_supported",
+  outcome: "not_sent"
+};
 
 export type WhatsappHealthResult = { ok: true } | { ok: false; error: string };
 

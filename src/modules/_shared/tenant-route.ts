@@ -860,8 +860,9 @@ export function defineSseTenantRoute<TSnapshot>(
     > => {
       try {
         // `withTenant` — not `withTenantOrThrow` — RETURNS a `Response` when
-        // the pool or the circuit breaker refuses, rather than throwing. The
-        // `catch` below therefore covers only a read that threw; the refusal
+        // the pool or the circuit breaker refuses, or the database rolls the
+        // read back, rather than throwing. The `catch` below therefore covers
+        // only another read that threw; the refusal
         // path is the `instanceof Response` narrowing further down, and missing
         // it would have made a busy database indistinguishable from a snapshot.
         const outcome = await withTenant<SseTickOutcome<TSnapshot>>(

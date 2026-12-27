@@ -319,7 +319,7 @@ function linkWith(overrides: Record<string, string | null>): string {
             </option>
             {STATUS_OPTIONS.map((value) => (
               <option value={value} selected={statusFilter === value}>
-                {value}
+                {omesEnrollmentStatusLabel(t, value)}
               </option>
             ))}
           </select>

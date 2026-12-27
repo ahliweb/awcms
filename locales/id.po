@@ -53,6 +53,9 @@ msgstr "Peran itu memberi akses lebih banyak daripada yang Anda pegang. Pilih pe
 msgid "You can only assign a scope you hold yourself, or one under it. Ask someone who holds that scope."
 msgstr "Anda hanya dapat menetapkan cakupan yang Anda pegang sendiri, atau yang ada di bawahnya. Minta orang yang memegang cakupan itu."
 
+msgid "Ending this scope assignment would leave this person without a scope limit, now or later. Only an owner, or someone who is not limited to a scope, can end it."
+msgstr "Bila penetapan cakupan ini diakhiri, orang ini tidak lagi dibatasi pada suatu cakupan, sekarang atau nanti. Hanya owner, atau orang yang tidak dibatasi pada suatu cakupan, yang dapat mengakhirinya."
+
 msgid "Notifications are blocked for this site. This page cannot ask again — allow them in the browser or iOS Settings for this site or app, then reload. No notification will be sent until you do."
 msgstr "Notifikasi diblokir untuk situs ini. Halaman ini tidak dapat meminta lagi — izinkan di pengaturan peramban atau Pengaturan iOS untuk situs atau aplikasi ini, lalu muat ulang. Tidak ada notifikasi yang dikirim sampai Anda melakukannya."
 
@@ -4294,7 +4297,7 @@ msgid "Loading vocabularies…"
 msgstr "Memuat kosakata…"
 
 msgid "Loading institutions…"
-msgstr "Memuat institusi…"
+msgstr "Memuat lembaga…"
 
 msgid "None defined yet."
 msgstr "Belum ada yang dibuat."
@@ -8849,6 +8852,9 @@ msgstr "Ruangan, kursi, lapangan, atau kendaraan yang dapat dipesan, unit yang d
 msgid "The rules every booking follows. A blank field uses the built-in default shown beside it, which is not the same as unlimited."
 msgstr "Aturan yang diikuti setiap pemesanan. Isian kosong memakai bawaan yang ditampilkan di sebelahnya, yang tidak sama dengan tanpa batas."
 
+msgid "The session could not be checked. Try again in a moment."
+msgstr "Sesi tidak dapat diperiksa. Coba lagi sebentar lagi."
+
 msgid "The server could not be reached. Please try again."
 msgstr "Server tidak dapat dihubungi. Silakan coba lagi."
 
@@ -11111,8 +11117,8 @@ msgstr "Kiriman tidak dapat dimuat saat ini. Silakan coba lagi nanti."
 msgid "Submissions"
 msgstr "Kiriman"
 
-msgid "Newest first. Contact details are masked here: reading them in full is a separate, audited permission that this screen does not offer. A submission is evidence of what a visitor consented to, so it cannot be edited."
-msgstr "Terbaru lebih dulu. Detail kontak disamarkan di sini: membacanya utuh adalah izin terpisah yang diaudit dan tidak ditawarkan layar ini. Kiriman adalah bukti atas apa yang disetujui pengunjung, sehingga tidak dapat diubah."
+msgid "Newest first. Contact details are masked here: reading them in full is a separate, audited permission that this screen does not offer. A submission is evidence of what a visitor agreed to or was told, so it cannot be edited."
+msgstr "Terbaru lebih dulu. Detail kontak disamarkan di sini: membacanya utuh adalah izin terpisah yang diaudit dan tidak ditawarkan layar ini. Kiriman adalah bukti atas apa yang disetujui pengunjung atau diberitahukan kepadanya, sehingga tidak dapat diubah."
 
 msgid "Websites and their access tokens"
 msgstr "Situs web dan token aksesnya"
@@ -11141,8 +11147,8 @@ msgstr "Kiriman muncul di sini ketika situs web terdaftar mengirim permintaan ko
 msgid "Website submission"
 msgstr "Kiriman situs web"
 
-msgid "One submission with its consent record and provenance. Contact details are masked."
-msgstr "Satu kiriman beserta catatan persetujuan dan asal-usulnya. Detail kontak disamarkan."
+msgid "One submission with its consent or notice and its provenance. Contact details are masked."
+msgstr "Satu kiriman beserta persetujuan atau pemberitahuannya dan asal-usulnya. Detail kontak disamarkan."
 
 msgid "Back to submissions"
 msgstr "Kembali ke kiriman"
@@ -11171,8 +11177,17 @@ msgstr "Detail kontak disamarkan di sini. Membacanya secara lengkap memerlukan i
 msgid "Purposes"
 msgstr "Tujuan"
 
-msgid "Consent copy version"
-msgstr "Versi teks persetujuan"
+msgid "Consent or notice"
+msgstr "Persetujuan atau pemberitahuan"
+
+msgid "None: the website showed a notice"
+msgstr "Tidak ada: situs web menampilkan pemberitahuan"
+
+msgid "What the form does"
+msgstr "Yang dilakukan formulir"
+
+msgid "Text version"
+msgstr "Versi teks"
 
 msgid "Shown on page"
 msgstr "Ditampilkan di halaman"
@@ -11213,8 +11228,8 @@ msgstr "Konten kampanye"
 msgid "Withdraw this submission"
 msgstr "Tarik kiriman ini"
 
-msgid "Withdrawing is permanent. The contact details are erased and downstream consumers are told to stop using this submission. The consent record and attribution are kept."
-msgstr "Penarikan bersifat permanen. Detail kontak dihapus dan konsumen hilir diberi tahu untuk berhenti menggunakan kiriman ini. Catatan persetujuan dan atribusi tetap disimpan."
+msgid "Withdrawing is permanent. The contact details are erased and downstream consumers are told to stop using this submission. The record of the consent or notice and the attribution are kept."
+msgstr "Penarikan bersifat permanen. Detail kontak dihapus dan konsumen hilir diberi tahu untuk berhenti menggunakan kiriman ini. Catatan persetujuan atau pemberitahuan dan atribusi tetap disimpan."
 
 msgid "Withdraw this submission? The contact details are erased and this cannot be undone."
 msgstr "Tarik kiriman ini? Detail kontak dihapus dan ini tidak dapat dibatalkan."
@@ -11360,6 +11375,42 @@ msgstr "Tautan peta diklik"
 
 msgid "Download clicked"
 msgstr "Unduhan diklik"
+
+msgid "Asks for consent"
+msgstr "Meminta persetujuan"
+
+msgid "Shows a notice only"
+msgstr "Hanya menampilkan pemberitahuan"
+
+msgid "Request before a contract"
+msgstr "Permintaan sebelum perjanjian"
+
+msgid "Public task"
+msgstr "Tugas publik"
+
+msgid "Legal basis"
+msgstr "Dasar hukum"
+
+msgid "Choose a legal basis"
+msgstr "Pilih dasar hukum"
+
+msgid "Reference to your analysis"
+msgstr "Rujukan ke analisis Anda"
+
+msgid "Choose a legal basis for the notice. Nothing was saved."
+msgstr "Pilih dasar hukum untuk pemberitahuan. Tidak ada yang disimpan."
+
+msgid "Enter the reference to your analysis of the legitimate interest. Nothing was saved."
+msgstr "Isi rujukan ke analisis kepentingan sah Anda. Tidak ada yang disimpan."
+
+msgid "The legal basis or its reference does not fit the setting this source has now. Reload the page and try again. Nothing was saved."
+msgstr "Dasar hukum atau rujukannya tidak cocok dengan pengaturan sumber ini saat ini. Muat ulang halaman, lalu coba lagi. Tidak ada yang disimpan."
+
+msgid "The basis on which you process what visitors send. It is stored with every submission. A request before a contract fits only when an agreement is in view, such as a question about a price or an order; a general question needs another basis."
+msgstr "Dasar Anda memproses apa yang dikirim pengunjung. Dasar ini disimpan bersama setiap kiriman. Permintaan sebelum perjanjian hanya cocok bila ada perjanjian yang dituju, misalnya pertanyaan tentang harga atau pesanan; pertanyaan umum butuh dasar lain."
+
+msgid "The number or title of the document in which you weighed your interest against the visitor's. Do not enter personal data."
+msgstr "Nomor atau judul dokumen tempat Anda menimbang kepentingan Anda terhadap kepentingan pengunjung. Jangan memasukkan data pribadi."
 
 msgid "Turnstile challenge"
 msgstr "Tantangan Turnstile"
@@ -12342,8 +12393,8 @@ msgstr "Sumber yang sudah dicabut tidak dapat diubah."
 msgid "Cancel editing"
 msgstr "Batal mengubah"
 
-msgid "Check the form: a code of 2 to 40 lower-case letters, digits, dashes or underscores starting with a letter, a name, a consent copy version, and at least one accepted kind."
-msgstr "Periksa formulir: kode 2 sampai 40 huruf kecil, angka, tanda hubung atau garis bawah yang diawali huruf, sebuah nama, versi teks persetujuan, dan sedikitnya satu jenis yang diterima."
+msgid "Check the form: a code of 2 to 40 lower-case letters, digits, dashes or underscores starting with a letter, a name, a text version, and at least one accepted kind."
+msgstr "Periksa formulir: kode 2 sampai 40 huruf kecil, angka, tanda hubung atau garis bawah yang diawali huruf, sebuah nama, versi teks, dan sedikitnya satu jenis yang diterima."
 
 msgid "Copied."
 msgstr "Tersalin."
@@ -12393,6 +12444,9 @@ msgstr "Simpan sumber"
 msgid "Saving needs a signed-in person; a machine credential cannot do it."
 msgstr "Penyimpanan memerlukan orang yang masuk; kredensial mesin tidak dapat melakukannya."
 
+msgid "Enter a new text version when you change between consent and notice or choose another legal basis. Nothing was saved."
+msgstr "Isi versi teks yang baru saat berganti antara persetujuan dan pemberitahuan atau memilih dasar hukum lain. Tidak ada yang disimpan."
+
 msgid "That source code is already in use."
 msgstr "Kode sumber itu sudah dipakai."
 
@@ -12402,8 +12456,11 @@ msgstr "Tindakan gagal. Silakan coba lagi."
 msgid "The key configuration for website engagement is not valid on this deployment, so a token cannot be issued."
 msgstr "Konfigurasi kunci untuk interaksi situs web tidak valid pada deployment ini, sehingga token tidak dapat diterbitkan."
 
-msgid "The version label of the consent text this website shows next to its form. It is stored with every submission."
-msgstr "Label versi teks persetujuan yang ditampilkan situs web ini di samping formulirnya. Disimpan bersama setiap kiriman."
+msgid "Choose the notice when the website only tells visitors how their data is used and has no required box. Its submissions then record no consent to be answered, and a lead rule whose legal basis is consent makes no lead from them. Marketing follow-up needs its own box in both cases."
+msgstr "Pilih pemberitahuan bila situs web hanya memberi tahu pengunjung bagaimana datanya dipakai dan tidak punya kotak wajib. Kirimannya lalu tidak mencatat persetujuan untuk dijawab, dan aturan lead yang dasar hukumnya persetujuan tidak membuat lead dari kiriman itu. Tindak lanjut pemasaran tetap butuh kotaknya sendiri dalam kedua hal."
+
+msgid "The version label of the consent or notice text this website shows next to its form. It is stored with every submission. Give it a new label whenever the text changes, you change between consent and notice, or you choose another legal basis. Put the new label on the website too."
+msgstr "Label versi teks persetujuan atau pemberitahuan yang ditampilkan situs web ini di samping formulirnya. Disimpan bersama setiap kiriman. Beri label baru setiap kali teksnya berubah, Anda berganti antara persetujuan dan pemberitahuan, atau Anda memilih dasar hukum lain. Pasang juga label baru itu di situs web."
 
 msgid "This is the only time the token is shown. It cannot be read back later: if it is lost, rotate the source to get a new one."
 msgstr "Token hanya ditampilkan sekali ini. Tidak dapat dibaca kembali nanti: bila hilang, putar sumber untuk mendapatkan yang baru."
@@ -14247,6 +14304,405 @@ msgstr "Waktu setempat Anda. Harus di masa depan dan paling lama satu tahun lagi
 
 msgid "Add task"
 msgstr "Tambah tugas"
+
+msgid "Active (profile: {profile})"
+msgstr "Aktif (profil: {profile})"
+
+msgid "Advertorial"
+msgstr "Advertorial"
+
+msgid "After the content"
+msgstr "Sesudah konten"
+
+msgid "Anyone holding a non-read permission must have a factor to sign in."
+msgstr "Siapa pun yang memegang izin selain baca wajib punya faktor untuk masuk."
+
+msgid "Available to users"
+msgstr "Tersedia bagi pengguna"
+
+msgid "Before the content"
+msgstr "Sebelum konten"
+
+msgid "By priority"
+msgstr "Menurut prioritas"
+
+msgid "Canonical"
+msgstr "Kanonis"
+
+msgid "Closed — an existing factor is still honoured at sign-in"
+msgstr "Ditutup — faktor yang sudah ada tetap diperiksa saat masuk"
+
+msgid "Converged"
+msgstr "Selaras"
+
+msgid "Create the redirect"
+msgstr "Buat pengalihan"
+
+msgid "Custom domain"
+msgstr "Domain kustom"
+
+msgid "Do nothing"
+msgstr "Tidak melakukan apa pun"
+
+msgid "Drifted"
+msgstr "Menyimpang"
+
+msgid "Editor's picks"
+msgstr "Pilihan redaksi"
+
+msgid "Enforced on login, setup and password recovery"
+msgstr "Ditegakkan saat masuk, penyiapan awal, dan pemulihan kata sandi"
+
+msgid "Every user in this tenant must have a factor to sign in."
+msgstr "Setiap pengguna di tenant ini wajib punya faktor untuk masuk."
+
+msgid "Fair use"
+msgstr "Penggunaan wajar"
+
+msgid "Featured posts"
+msgstr "Artikel unggulan"
+
+msgid "Footer"
+msgstr "Kaki halaman"
+
+msgid "Header"
+msgstr "Kepala halaman"
+
+msgid "Heading {level}"
+msgstr "Judul {level}"
+
+msgid "Hide section {section}"
+msgstr "Sembunyikan bagian {section}"
+
+msgid "Hide {path}"
+msgstr "Sembunyikan {path}"
+
+msgid "Human"
+msgstr "Manusia"
+
+msgid "Inactive (profile: {profile})"
+msgstr "Tidak aktif (profil: {profile})"
+
+msgid "Label override for section {section}"
+msgstr "Label pengganti untuk bagian {section}"
+
+msgid "Label override for {path}"
+msgstr "Label pengganti untuk {path}"
+
+msgid "Last 12 months"
+msgstr "12 bulan terakhir"
+
+msgid "Last 24 hours"
+msgstr "24 jam terakhir"
+
+msgid "Latest first"
+msgstr "Terbaru dulu"
+
+msgid "Latest posts"
+msgstr "Artikel terbaru"
+
+msgid "Legacy blog"
+msgstr "Blog lama"
+
+msgid "Legal"
+msgstr "Hukum"
+
+msgid "Licensed"
+msgstr "Berlisensi"
+
+msgid "MFA enrolment"
+msgstr "Pendaftaran MFA"
+
+msgid "Media summary"
+msgstr "Ringkasan media"
+
+msgid "Normal text"
+msgstr "Teks biasa"
+
+msgid "Not deleted"
+msgstr "Tidak dihapus"
+
+msgid "OIDC / SSO sign-in"
+msgstr "Masuk dengan OIDC / SSO"
+
+msgid "OMES backup summary"
+msgstr "Ringkasan cadangan OMES"
+
+msgid "OMES deployment summary"
+msgstr "Ringkasan deployment OMES"
+
+msgid "OMES fleet summary"
+msgstr "Ringkasan armada OMES"
+
+msgid "OMES health history"
+msgstr "Riwayat kesehatan OMES"
+
+msgid "OMES health summary"
+msgstr "Ringkasan kesehatan OMES"
+
+msgid "OMES job summary"
+msgstr "Ringkasan job OMES"
+
+msgid "OMES screens"
+msgstr "Layar OMES"
+
+msgid "OMES server summary"
+msgstr "Ringkasan server OMES"
+
+msgid "Off — provider configuration is still reachable"
+msgstr "Mati — konfigurasi penyedia tetap bisa dibuka"
+
+msgid "Office name for {code}"
+msgstr "Nama kantor untuk {code}"
+
+msgid "Online security gate"
+msgstr "Gerbang keamanan daring"
+
+msgid "Optional"
+msgstr "Opsional"
+
+msgid "Owned"
+msgstr "Milik sendiri"
+
+msgid "Path on this site"
+msgstr "Jalur di situs ini"
+
+msgid "Permission granted"
+msgstr "Sudah diizinkan"
+
+msgid "Position for section {section}"
+msgstr "Posisi untuk bagian {section}"
+
+msgid "Position for {path}"
+msgstr "Posisi untuk {path}"
+
+msgid "Presentation sections"
+msgstr "Bagian presentasi"
+
+msgid "Preserve query for {path}"
+msgstr "Pertahankan kueri untuk {path}"
+
+msgid "Propose a redirect"
+msgstr "Usulkan pengalihan"
+
+msgid "Public domain"
+msgstr "Domain publik"
+
+msgid "Quote"
+msgstr "Kutipan"
+
+msgid "Random"
+msgstr "Acak"
+
+msgid "Read-only"
+msgstr "Hanya baca"
+
+msgid "Required for everyone"
+msgstr "Wajib bagi semua"
+
+msgid "Required for privileged users"
+msgstr "Wajib bagi pengguna berhak istimewa"
+
+msgid "Role to grant on approval (optional)"
+msgstr "Peran yang diberikan saat disetujui (opsional)"
+
+msgid "Section for {path}"
+msgstr "Bagian untuk {path}"
+
+msgid "Side"
+msgstr "Samping"
+
+msgid "Sponsored"
+msgstr "Bersponsor"
+
+msgid "Standard"
+msgstr "Standar"
+
+msgid "Status code for {path}"
+msgstr "Kode status untuk {path}"
+
+msgid "Status for {code}"
+msgstr "Status untuk {code}"
+
+msgid "Subdomain"
+msgstr "Subdomain"
+
+msgid "Subscriber summary"
+msgstr "Ringkasan pelanggan buletin"
+
+msgid "Suggested redirect rule id for {path}"
+msgstr "ID aturan pengalihan yang disarankan untuk {path}"
+
+msgid "Switched on, but inert — the online security gate is not active"
+msgstr "Dinyalakan, tetapi belum berlaku — gerbang keamanan daring tidak aktif"
+
+msgid "Sync summary"
+msgstr "Ringkasan sinkronisasi"
+
+msgid "Target for {path}"
+msgstr "Tujuan untuk {path}"
+
+msgid "Top"
+msgstr "Atas"
+
+msgid "Turnstile bot protection"
+msgstr "Perlindungan bot Turnstile"
+
+msgid "Users may enrol a factor. Nothing is required."
+msgstr "Pengguna boleh mendaftarkan faktor. Tidak ada yang diwajibkan."
+
+msgid "Verified external address"
+msgstr "Alamat eksternal terverifikasi"
+
+msgid "Weighted"
+msgstr "Berbobot"
+
+msgid "Whole site"
+msgstr "Seluruh situs"
+
+msgid "Widget"
+msgstr "Widget"
+
+msgid "Write: {actions}"
+msgstr "Tulis: {actions}"
+
+msgid "empty payload"
+msgstr "muatan kosong"
+
+msgid "tenant-wide"
+msgstr "selingkup tenant"
+
+msgid "{count} field"
+msgid_plural "{count} fields"
+msgstr[0] "{count} bidang"
+
+msgctxt "assignee"
+msgid "Person"
+msgstr "Orang"
+
+msgctxt "invitation"
+msgid "Accept invitation"
+msgstr "Terima undangan"
+
+msgctxt "invitation"
+msgid "Accept your invitation"
+msgstr "Terima undangan Anda"
+
+msgctxt "invitation"
+msgid "Accepting creates your account and grants exactly the roles the person who invited you chose."
+msgstr "Menerima undangan membuat akun Anda dan memberikan tepat peran yang dipilih pengundang."
+
+msgctxt "invitation"
+msgid "Account access"
+msgstr "Akses akun"
+
+msgctxt "invitation"
+msgid "At least {count} characters."
+msgstr "Minimal {count} karakter."
+
+msgctxt "invitation"
+msgid "Choose a password to finish setting up your account."
+msgstr "Buat kata sandi untuk menyelesaikan penyiapan akun Anda."
+
+msgctxt "invitation"
+msgid "Confirm password"
+msgstr "Konfirmasi kata sandi"
+
+msgctxt "invitation"
+msgid "Optional. Leave it blank to keep the name you were invited under."
+msgstr "Opsional. Kosongkan untuk memakai nama yang tertulis pada undangan."
+
+msgctxt "invitation"
+msgid "Password"
+msgstr "Kata sandi"
+
+msgctxt "invitation"
+msgid "Sign in to your new account"
+msgstr "Masuk ke akun baru Anda"
+
+msgctxt "invitation"
+msgid "Tenant ID"
+msgstr "ID tenant"
+
+msgctxt "invitation"
+msgid "This invitation link is invalid or has expired."
+msgstr "Tautan undangan ini tidak valid atau sudah kedaluwarsa."
+
+msgctxt "invitation"
+msgid "You have been invited to a workspace."
+msgstr "Anda diundang ke sebuah ruang kerja."
+
+msgctxt "invitation"
+msgid "Your name"
+msgstr "Nama Anda"
+
+msgctxt "omnichannel"
+msgid "Tags"
+msgstr "Label"
+
+msgctxt "register"
+msgid "A dot may only stand between other characters, and the part after the @ must contain one, as in name@example.com."
+msgstr "Titik hanya boleh berada di antara karakter lain, dan bagian setelah @ harus memuat titik, seperti nama@contoh.com."
+
+msgctxt "register"
+msgid "Account"
+msgstr "Akun"
+
+msgctxt "register"
+msgid "Choose your organization"
+msgstr "Pilih organisasi Anda"
+
+msgctxt "register"
+msgid "Create your account on a governed workspace."
+msgstr "Buat akun Anda di ruang kerja yang terkelola."
+
+msgctxt "register"
+msgid "Email address"
+msgstr "Alamat email"
+
+msgctxt "register"
+msgid "Organization"
+msgstr "Organisasi"
+
+msgctxt "register"
+msgid "Registration requests are reviewed by a tenant administrator before access is granted."
+msgstr "Permintaan pendaftaran ditinjau administrator tenant sebelum akses diberikan."
+
+msgctxt "register"
+msgid "Request access"
+msgstr "Minta akses"
+
+msgctxt "register"
+msgid "Requesting for"
+msgstr "Meminta akses ke"
+
+msgctxt "register"
+msgid "Secured workspace access"
+msgstr "Akses ruang kerja yang aman"
+
+msgctxt "register"
+msgid "Self-registration is not available on this site."
+msgstr "Pendaftaran mandiri tidak tersedia di situs ini."
+
+msgctxt "register"
+msgid "Send request"
+msgstr "Kirim permintaan"
+
+msgctxt "register"
+msgid "Tell us who you are. An administrator reviews every request; you'll get an email to set your password once you're approved."
+msgstr "Beri tahu kami siapa Anda. Administrator meninjau setiap permintaan; setelah disetujui, Anda akan menerima email untuk membuat kata sandi."
+
+msgctxt "register"
+msgid "Tenant ID"
+msgstr "ID tenant"
+
+msgctxt "register"
+msgid "This becomes your sign-in identifier, and where the approval email goes."
+msgstr "Alamat ini menjadi pengenal masuk Anda, dan tujuan email persetujuan."
+
+msgctxt "register"
+msgid "Your name"
+msgstr "Nama Anda"
 
 msgid "Remove social profile {number}"
 msgstr "Hapus profil sosial {number}"

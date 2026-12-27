@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0133-generic-delivery-capability-whatsapp-promotion.md)
 
-<!-- i18n-source-hash: sha256:4d8bb916b62e9958cc7db66ec5888559c74d0e332cc415b721c7f20eeaba329d -->
+<!-- i18n-source-hash: sha256:1db5fbeafd901aa8f484dc637e07a304d19b6012819c80c3656a72474e51eabc -->
 
 # ADR-0133 — Pengiriman WhatsApp dipromosikan menjadi kapabilitas upstream generik (`whatsapp_delivery`); Telegram dan orkestrasi ditunda
 
@@ -280,3 +280,51 @@ Adendum ini memperluas bagian 4 dan 5 serta port pada bagian 8 (kini 1.6.0). Kep
 Yang tidak dilakukan: memindai malware (`scannedClean: true` adalah pernyataan pemanggil); mengirim template dengan berkas di header; menerima berkas untuk Fonnte, StarSender, atau pengirim deployment. Batas 16 MB untuk PDF adalah batas kita, karena dispatcher menampung berkas di memori; Meta mengizinkan 100 MB. Meta menyimpan berkas unggahan sampai 30 hari; berkas yang pesannya tidak jadi dikirim dihapus di sana sebisanya. Sumber yang membutuhkan kredensial penyimpanan di job memerlukan keputusan keamanan tersendiri.
 
 Ditolak: tautan yang diunduh Meta (berkas privat menjadi terjangkau tanpa login); menyimpan berkas di antrean (salinan kedua dokumen pelanggan, di setiap cadangan); menyimpan id media Meta untuk percobaan berikutnya (tidak berguna sesudah pesan, dan menambah satu hal yang harus dihapus).
+
+## Adendum 2026-12-27: kode sekali pakai lewat Meta adalah template dengan tombol, tidak pernah teks bebas (Issue #2254)
+
+Adendum ini memperluas bagian 4 dan 5 dan menjawab pertanyaan 4 pada bagian 10 untuk `security`. Keputusan pemilik, dialog baku, 27 Desember 2026: "Setujui arah di issue (Disarankan)" untuk amendemen Issue #2254, #2347, dan #2359.
+
+1. **Kode masuk ke permintaan dua kali**, di body dan di tombol yang menyalinnya, seperti diminta halaman Meta untuk template copy code (dibaca 27 Desember 2026). Meta menulis sisa teksnya, jadi tidak ada variabel lain yang dikirim. Ini berlaku untuk nomor milik tenant dan untuk nomor Meta milik deployment.
+2. **Kode adalah satu-satunya variabel rahasia template itu.** Bila ada beberapa, tidak ada yang menyebut yang mana: pesannya diperlakukan seperti pesan tanpa identitas template, dan `extension-points:check` melaporkan templatenya. Ini bukan galat saat start-up, karena template yang sama bisa berfungsi lewat provider yang mengirim teksnya.
+3. **Pesan `security` tidak pernah menjadi teks bebas lewat Meta**, juga tidak di dalam jendela 24 jam yang terbuka. Sebelumnya template tanpa identitas dikirim sebagai pesan obrolan di sana. Identitas yang tidak ada harus menghentikan kode, bukan mengubah bentuknya.
+4. **Kode di atas 15 karakter ditolak, tidak pernah dipotong**: `TEXT_TOO_LONG` saat enqueue untuk nomor milik tenant, `authentication_code_invalid` tanpa panggilan untuk nomor deployment.
+5. **Galat Meta 131009 tidak lagi melarang siapa pun.** Artinya sebuah parameter pada permintaan kita tidak valid. Ketika dibaca sebagai "nomor ini tidak bisa menerima WhatsApp", ia menulis larangan tetap yang juga dipatuhi pesan `security`, sehingga satu kode yang salah bentuk akan mengunci orangnya. Pesannya tetap gagal secara final. 131026 dan 131021 tetap pada artinya.
+
+Belum terbukti: permintaan ke akun Meta yang nyata. Bentuknya berasal dari dokumentasi Meta.
+
+Ditolak: field pada template yang menyebut kodenya (variabel rahasia sudah menyebutnya); menolak template semacam itu saat start-up (deployment dengan provider lain akan ikut berhenti).
+
+## Adendum 2026-12-27: nama template di Meta ditetapkan per WABA (Issue #2254)
+
+Adendum ini memperluas bagian 4 dan 5. Keputusan pemilik, dialog baku, 27 Desember 2026: arahnya seperti pada adendum sebelum ini, dan untuk tempat orang menetapkan namanya: "API saja dulu (Disarankan)".
+
+1. **Operator boleh memberi template nama dan bahasa lain pada satu WABA** (`awcms_whatsapp_meta_template_identities`, `sql/1060`). Modul menyatakan satu nama untuk semua tenant, tetapi Meta menyetujui per WABA dan setiap bisnis memilih namanya sendiri. Tanpa baris, nama yang dinyatakan modul berlaku.
+2. **Nama tidak menyetujui apa pun.** Ia perlu baris persetujuannya sendiri pada WABA yang sama dengan kategori pesannya, diperiksa saat enqueue dan sekali lagi sebelum dikirim. Bila tidak ada, pesannya ditolak. Nama yang dinyatakan modul tidak dicoba sebagai gantinya, karena pesan akan keluar dengan teks yang sudah diganti operator.
+3. **Satu fungsi menjawab untuk enqueue, dispatcher, dan preflight**, dan dispatcher mengirim nama yang persetujuannya baru saja ia baca. Baris antrean tidak menyimpan salinan, jadi nama yang diperbaiki menolong pesan yang menunggu.
+4. **Pagar yang sama dengan persetujuan:** `whatsapp_delivery.meta_templates.configure`, penugasan `operator` pada akun WABA, `Idempotency-Key`, audit `warning`. `awcms_worker` hanya boleh membaca.
+5. **Tidak untuk setiap template.** Yang membawa berkas atau teks multi-baris, atau template kode tanpa tepat satu variabel rahasia, tidak mendapat nama. Nomor Meta milik deployment tetap memakai nama yang dinyatakan modul: ia punya satu WABA untuk semua tenant dan tidak ada akun tempat menempelkan nama.
+
+Batas: satu bahasa per template dan WABA. Tidak ada layar, sama seperti persetujuan.
+
+Ditolak: nama per tenant (dua WABA milik satu tenant bisa berbeda); salinan pada baris antrean; kembali ke nama yang dinyatakan modul bila nama yang ditetapkan tidak disetujui.
+
+## Adendum 2026-12-27: pesan boleh dikirim ke business-scoped user id (Issue #2347)
+
+Adendum ini memperluas bagian 5 dan 8. Keputusan pemilik, dialog baku, 27 Desember 2026: "Setujui arah di issue (Disarankan)" untuk amendemen Issue #2254, #2347, dan #2359.
+
+Orang yang memakai username bisa menulis ke bisnis tanpa nomornya. Meta lalu menyebutnya dengan business-scoped user id. Jendela balasannya sudah disimpan (Issue #2323), tetapi tidak ada yang bisa membalasnya.
+
+1. **Id-nya menempati tempat nomor**, di `awcms_whatsapp_messages.recipient`; `recipient_kind` menyebut yang mana dari keduanya (`sql/1065`). Penghapusan, purge, ekspor, dan penyamaran sudah mencakup kolom itu. `awcms_worker` tidak bisa mengubah jenisnya.
+2. **Satu fungsi memilih hash menurut jenisnya.** Larangan, jendela balasan, batas laju, dan utas lalu bekerja seperti untuk nomor. User id tidak pernah di-hash sebagai nomor.
+3. **Hanya lewat nomor Meta milik tenant, dan hanya template `transactional`.** Meta tidak menerima kode sekali pakai untuk sebuah id, dan opt-in pemasaran tidak bisa dicatat di bawahnya. Selain itu ditolak saat enqueue (`RECIPIENT_NOT_SUPPORTED`), oleh tabelnya, dan oleh setiap adapter lain. Pengirim lain tidak dicoba. Parent id juga ditolak: ia mewakili orang itu di beberapa portofolio bisnis.
+4. **Permintaan membawa `recipient` dan tanpa `to`.** Bila ada keduanya, Meta akan mengirim ke nomor. Galat Meta `131062` (pesan ini tidak bisa dikirim ke user id) mengakhiri pesan dan tidak melarang siapa pun.
+5. **Status dibandingkan menurut jenis barisnya.** Meta bisa menyebut orangnya dengan id, dengan nomor, atau keduanya. Untuk pesan ke id hanya id-nya yang dihitung; nomor di sampingnya tidak dibandingkan dan tidak disimpan. Tanpa aturan ini pesan yang jawabannya hilang tidak akan pernah bisa diselesaikan.
+6. **Larangan dan penghapusan menerima satu nomor atau satu id.** Keduanya tidak menjangkau dari yang satu ke yang lain, karena tidak ada tautan yang disimpan (ADR-0150, N7 dan I7). Modul yang mengetahui keduanya memanggil untuk keduanya, dan modul yang mengirim ke sebuah id wajib menghapus dengan id itu.
+7. **Bawaan mati** (`WHATSAPP_USER_ID_RECIPIENTS_ENABLED`), dibaca saat enqueue: dispatcher versi lama akan menganggap id itu nomor. Nyalakan setelah `sql/1065` dijalankan dan aplikasi web serta job menjalankan versi ini. Mematikannya adalah jalan mundurnya: pesan baru ditolak, yang menunggu tetap dikirim, larangan dan penghapusan tetap bekerja.
+
+Batas: bila seseorang mengganti nomornya, Meta memberinya id baru, dan larangan lama tidak ikut (N8). Permintaan subjek data tidak menemukan pesan ke sebuah id; modul yang mengenal orangnya yang menghapusnya.
+
+Belum terbukti: permintaan ke akun Meta yang nyata. Bentuknya berasal dari dokumentasi Meta (dibaca 27 Desember 2026).
+
+Ditolak: kolom mentah kedua (setiap aturan untuk `recipient` akan dibutuhkan dua kali); mencari nomor dari sebuah id; menyalin larangan ketika Meta melaporkan id yang berubah.

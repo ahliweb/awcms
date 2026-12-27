@@ -131,7 +131,8 @@ export type MetaSendDecision =
  *   recipient writing to THIS number. Outside it: `OUTSIDE_SERVICE_WINDOW`.
  *   Marketing is never sent as free text (`TEMPLATE_NOT_APPROVED`): an opt-in
  *   is necessary for marketing but the content still has to be an approved
- *   marketing template.
+ *   marketing template. Neither is a one-time code (Issue #2254): a missing
+ *   identity must not turn it into a chat message.
  */
 export function decideMetaSend(input: {
   purpose: WhatsappPurpose;
@@ -154,7 +155,7 @@ export function decideMetaSend(input: {
     return { ok: true, mode: "template" };
   }
 
-  if (input.purpose === "marketing") {
+  if (input.purpose === "marketing" || input.purpose === "security") {
     return { ok: false, reason: "TEMPLATE_NOT_APPROVED" };
   }
 
@@ -356,6 +357,16 @@ const WAMID = /^[A-Za-z0-9._=:+/-]{1,200}$/;
 const PHONE_DIGITS = /^[1-9][0-9]{6,14}$/;
 /** Meta's business-scoped user id: country code, period, up to 128 letters and digits. */
 const BUSINESS_SCOPED_USER_ID = /^[A-Z]{2}\.[A-Za-z0-9]{1,128}$/;
+
+/**
+ * The only form a message, a ban or an erasure accepts (Issue #2347). Not a
+ * parent id (`US.ENT.…`): webhooks give the plain one, and a parent id stands
+ * for the person in several business portfolios.
+ */
+export function isBusinessScopedUserId(value: unknown): value is string {
+  return typeof value === "string" && BUSINESS_SCOPED_USER_ID.test(value);
+}
+
 const TEMPLATE_NAME = /^[a-z0-9_]{1,512}$/;
 const LANGUAGE = /^[A-Za-z]{2,3}([_-][A-Za-z0-9]{2,8}){0,2}$/;
 
@@ -368,6 +379,8 @@ export type MetaWebhookAction =
       status: MetaDeliveryStatus;
       /** Digits without `+`, when Meta sent one. */
       recipientDigits: string | null;
+      /** The business-scoped user id, when Meta sent one (Issue #2347). */
+      recipientUserId: string | null;
       /** `meta_<code>` of the first error of a failed status. */
       failureCode: string | null;
     }
@@ -416,8 +429,7 @@ function inboundSender(
     return { fromDigits: message.from };
   }
 
-  return typeof message.from_user_id === "string" &&
-    BUSINESS_SCOPED_USER_ID.test(message.from_user_id)
+  return isBusinessScopedUserId(message.from_user_id)
     ? { fromUserId: message.from_user_id }
     : null;
 }
@@ -569,6 +581,9 @@ export function parseMetaWebhook(
               messageId: isWhatsappRecordId(rowId) ? rowId.toLowerCase() : null,
               status: parsedStatus,
               recipientDigits: recipient,
+              recipientUserId: isBusinessScopedUserId(status.recipient_user_id)
+                ? status.recipient_user_id
+                : null,
               failureCode: parsedStatus === "failed" ? code : null
             });
           }

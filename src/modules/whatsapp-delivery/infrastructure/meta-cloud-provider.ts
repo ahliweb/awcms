@@ -17,13 +17,15 @@ import {
   WHATSAPP_CIRCUIT_BREAKER_KEY,
   whatsappMediaBreakerKey
 } from "../domain/whatsapp-config";
-import type {
-  WhatsappHealthResult,
-  WhatsappProvider,
-  WhatsappSendRequest,
-  WhatsappSendResult,
-  WhatsappUploadResult
+import {
+  RECIPIENT_NOT_SUPPORTED,
+  type WhatsappHealthResult,
+  type WhatsappProvider,
+  type WhatsappSendRequest,
+  type WhatsappSendResult,
+  type WhatsappUploadResult
 } from "../domain/whatsapp-provider-contract";
+import { META_AUTHENTICATION_CODE_MAX_LENGTH } from "../domain/whatsapp-templates";
 import {
   defaultWhatsappHttpClient,
   defaultWhatsappMediaHttpClient,
@@ -54,12 +56,52 @@ export type MetaCloudProviderOptions = {
 /** A file may take this long to reach Meta. Part of the row's lease in the dispatcher. */
 export const META_MEDIA_UPLOAD_TIMEOUT_MS = 60_000;
 
-/** Undeliverable / not a WhatsApp user / number reassigned. */
-const RECIPIENT_INVALID_CODES = new Set([131026, 131021, 131009]);
+/**
+ * Undeliverable / not a WhatsApp user / number reassigned. Not 131009: that is
+ * "one or more parameter values are invalid", a mistake in OUR request, and a
+ * ban for it would lock the person out of their codes (Issue #2254).
+ */
+const RECIPIENT_INVALID_CODES = new Set([131026, 131021]);
+/** This message cannot go to a business-scoped user id (Issue #2347). Says nothing about the person: no ban. */
+const RECIPIENT_NOT_SUPPORTED_CODE = 131062;
 /** Throughput and pair rate limits: transient. */
 const RATE_LIMIT_CODES = new Set([4, 80007, 130429, 131056]);
 /** Token expired/invalid, permission or account problems: configuration, not retryable per message. */
 const AUTH_CODES = new Set([0, 190, 10, 200]);
+
+/**
+ * What a template request carries besides its name. A one-time code goes in
+ * twice, in the text and in the button that copies it, and nothing else does:
+ * the wording is Meta's (Issue #2254, "Copy code" page read on 27 December 2026).
+ */
+function templateComponents(request: WhatsappSendRequest) {
+  const code = request.authenticationCode;
+
+  if (code !== undefined) {
+    const parameters = [{ type: "text", text: code }];
+
+    return {
+      components: [
+        { type: "body", parameters },
+        { type: "button", sub_type: "url", index: "0", parameters }
+      ]
+    };
+  }
+
+  return request.parameters.length > 0
+    ? {
+        components: [
+          {
+            type: "body",
+            parameters: request.parameters.map((text) => ({
+              type: "text",
+              text
+            }))
+          }
+        ]
+      }
+    : {};
+}
 
 function readError(text: string): { code?: number; message: string } {
   try {
@@ -125,8 +167,11 @@ export function createMetaCloudWhatsappProvider(
       try {
         // A free-text service message only when the dispatcher verified the
         // 24-hour window (Issue #1143); otherwise templates only, as before.
+        // Never for a one-time code (Issue #2254).
         const sessionText =
-          !request.providerTemplate && request.serviceWindowOpen === true;
+          !request.providerTemplate &&
+          request.serviceWindowOpen === true &&
+          request.authenticationCode === undefined;
 
         if (!request.providerTemplate && !sessionText) {
           return {
@@ -137,34 +182,41 @@ export function createMetaCloudWhatsappProvider(
           };
         }
 
-        const to = request.to.replace(/^\+/, "");
+        const codeLength = request.authenticationCode?.length;
+
+        if (
+          codeLength === 0 ||
+          (codeLength ?? 0) > META_AUTHENTICATION_CODE_MAX_LENGTH
+        ) {
+          return {
+            ok: false,
+            error: `A one-time code through Meta has 1 to ${META_AUTHENTICATION_CODE_MAX_LENGTH} characters.`,
+            retryable: false,
+            failureCode: "authentication_code_invalid",
+            outcome: "not_sent"
+          };
+        }
+
+        // One of the two, never both: Meta would send to the number then.
+        const to =
+          request.recipientKind === "user_id"
+            ? { recipient: request.to }
+            : { to: request.to.replace(/^\+/, "") };
         const payload = request.providerTemplate
           ? {
               messaging_product: "whatsapp",
-              to,
+              ...to,
               type: "template",
               template: {
                 name: request.providerTemplate.name,
                 language: { code: request.providerTemplate.language },
-                ...(request.parameters.length > 0
-                  ? {
-                      components: [
-                        {
-                          type: "body",
-                          parameters: request.parameters.map((text) => ({
-                            type: "text",
-                            text
-                          }))
-                        }
-                      ]
-                    }
-                  : {})
+                ...templateComponents(request)
               }
             }
           : request.media
             ? {
                 messaging_product: "whatsapp",
-                to,
+                ...to,
                 type: request.media.kind,
                 [request.media.kind]: {
                   id: request.media.id,
@@ -176,7 +228,7 @@ export function createMetaCloudWhatsappProvider(
               }
             : {
                 messaging_product: "whatsapp",
-                to,
+                ...to,
                 type: "text",
                 text: { preview_url: false, body: request.body }
               };
@@ -255,6 +307,13 @@ export function createMetaCloudWhatsappProvider(
               response.status >= 500
                 ? httpFailureOutcome(response.status)
                 : httpFailureOutcome(429)
+          };
+        }
+
+        if (code === RECIPIENT_NOT_SUPPORTED_CODE) {
+          return {
+            ...RECIPIENT_NOT_SUPPORTED,
+            error: message || "Meta cannot send this message to a user id."
           };
         }
 

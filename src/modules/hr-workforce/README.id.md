@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:049f4246dd629272f97916d227ce02aa7109804cc582e51bd24a020a35687ada -->
+<!-- i18n-source-hash: sha256:8a09f30cd0172044747eaee953069660c6dab7f45f1d865230c123c363117722 -->
 
 # `hr_workforce`
 
@@ -21,7 +21,10 @@ dan **tidak akan pernah** ada field foto, biometrik, atau sidik-jari perangkat
 kehadiran dan **mati untuk setiap tenant** sampai seseorang yang memegang
 `hr_workforce.geolocation_evidence.configure` (tidak diberikan ke siapa pun secara
 bawaan, termasuk owner tenant) mengaktifkannya dengan rujukan DPIA, pemberitahuan
-terbit, dan geofence. Clock-in/out `self` lalu boleh membawa satu `positionSample`
+terbit, dan geofence. **Fitur ini belum bisa diaktifkan:** executor untuk permintaan
+penghapusan yang dikabulkan belum tersambung (ADR-0138, amandemen 27 Desember 2026),
+jadi saklarnya menjawab `409 GEOLOCATION_ERASURE_NOT_LINKED` dan saklar yang sudah
+tersimpan menyala tidak mencatat apa pun (#2401; #2402 membukanya). Clock-in/out `self` lalu boleh membawa satu `positionSample`
 (`latitude`, `longitude`, `accuracyMeters`); server mengevaluasinya di dalam request
 terhadap geofence kantor dan **membuangnya**. Yang disimpan hanya putusan (`inside`,
 `outside`, `not_provided`), pita jarak kasar, pita akurasi kasar, geofence, versi
@@ -40,9 +43,13 @@ tenant dan khusus HR: belum ada scope atasan atau baca rantai atasan, sehingga
 atasan tidak membaca apa pun kecuali HR menugaskan permission itu (lalu membaca
 putusan semua pegawai). Geofence adalah lingkaran 50 m-5 km atau poligon sederhana
 (minimal 2.500 m2, maksimal 10 km), paling banyak 10 hidup per kantor, dan yang
-hidup terakhir tidak bisa dihapus selama saklar menyala. Mengaktifkan di tenant
-mana pun menunggu persetujuan penasihat hukum soal penghapusan (ADR-0138). Penghapusan mengikuti retensi (ADR-0094 + ADR-0142); lihat "Status
-implementasi" ADR-0138 untuk pertanyaan hukum yang masih terbuka.
+hidup terakhir tidak bisa dihapus selama saklar menyala. Sebelum sebuah tenant
+mengaktifkannya, tenant itu butuh DPIA-nya sendiri dan uji keseimbangan tercatat (ADR-0138,
+diamandemen ADR-0201). Penghapusan mengikuti retensi (ADR-0094 + ADR-0142); permintaan
+penghapusan putusan lokasi yang dikabulkan dijalankan operator dengan
+`awcms_hr_erase_location_evidence`, kecuali putusannya sedang ditahan. Jawaban hukumnya
+adalah pembacaan proyek atas hukum, bukan nasihat hukum:
+[`legal-basis-and-retention.id.md`](../../../docs/awcms/legal-basis-and-retention.id.md).
 
 Agregat grup untuk minggu ISO yang sudah tutup dan mapan di-cache (Issue #1990)
 di `awcms_hr_workforce_group_aggregates`: angka agregat setelah supresi grup
@@ -351,10 +358,12 @@ dihitung langsung (`domain/hr-workforce-reporting.ts` menjelaskan pemisahannya).
 | `awcms_hr_workforce_settings`         | `NO_SUBJECT_DATA` (alasan tercatat)                                                      | Baris konfigurasi tenant; hanya stempel `updated_by`.                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 Tujuh dari delapan tabel didaftarkan ke `data_lifecycle` sebagai `delegated`, tanpa purge
-(yang kedelapan, cache agregat turunan, punya purge nyata 90 hari):
-riwayat HR dipertahankan selama masa hukum pemberi kerja (menurut penasihat
-hukum, tidak ditegaskan di sini); archive-then-purge untuk baris HR adalah tindak
-lanjut tercatat.
+(yang kedelapan, cache agregat turunan, punya purge nyata 90 hari): baris kehadiran
+dipertahankan sampai 10 tahun setelah akhir tahun bukunya sendiri, riwayat HR lain sampai
+10 tahun setelah akhir tahun buku saat hubungan kerja berakhir
+([ADR-0201](../../../docs/adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md)
+bagian 3). Descriptor membawa lantai 4.018 hari (#1447); masa yang dihitung dari akhir
+hubungan kerja sudah diputuskan, belum dibangun.
 
 ## Tata letak
 
@@ -402,11 +411,10 @@ Terbuka (dilacak, tidak disembunyikan):
   tanpa layar admin; penyetuju workflow koreksi adalah assignee tetap definisi,
   bukan "atasan pemohon" (engine tidak punya tipe assignee seperti itu).
 - **Tidak ada purge `data_lifecycle` untuk kehadiran** (dinyatakan `delegated`,
-  kelas `financial_tax`, periodenya milik penasihat hukum pemberi kerja); daftar
+  kelas `financial_tax`, periodenya di ADR-0201 bagian 3); daftar
   event dipaginasi keyset 100 per halaman sementara itu.
 - **Tidak ada purge `data_lifecycle` untuk baris shift** (dinyatakan `delegated`,
-  kelas retensi `financial_tax` seperti baris HR lain; periodenya milik penasihat
-  hukum pemberi kerja). **Tidak ada domain event** (`awcms.hr.shift.assigned` tetap
+  kelas retensi `financial_tax` seperti baris HR lain; periodenya di ADR-0201 bagian 3). **Tidak ada domain event** (`awcms.hr.shift.assigned` tetap
   provisional sampai Booking memakainya), **tidak ada layar admin**, **tidak ada
   restore template** (template yang dihapus membebaskan kodenya; buat ulang), dan
   **penugasan pada atau setelah terminasi tidak ditolak** (port cukup mengabaikan

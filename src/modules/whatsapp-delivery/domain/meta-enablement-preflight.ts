@@ -14,7 +14,11 @@ import {
   type MetaTemplateCategory,
   type MetaTemplateStatus
 } from "./meta-cloud-policy";
-import type { WhatsappTemplateDefinition } from "./whatsapp-templates";
+import {
+  metaTemplateIdentity,
+  type MetaTemplateIdentity,
+  type WhatsappTemplateDefinition
+} from "./whatsapp-templates";
 
 export type MetaPreflightNumber = {
   accountId: string;
@@ -49,6 +53,12 @@ export type MetaPreflightApproval = {
   category: MetaTemplateCategory;
 };
 
+/** The name an operator set for a template on one WABA (Issue #2254). */
+export type MetaPreflightIdentity = MetaTemplateIdentity & {
+  wabaId: string;
+  templateKey: string;
+};
+
 export type MetaPreflightFinding =
   | {
       kind: "number_unusable";
@@ -76,7 +86,7 @@ export type MetaPreflightFinding =
         | "TEMPLATE_UNREGISTERED";
       templateKey: string;
       purpose: WhatsappPurpose;
-      /** The template identity Meta must have approved on this WABA, when the registration names one. */
+      /** The template identity Meta must have approved on this WABA. `null`: the registration names none it could be sent under. */
       providerTemplate: { name: string; language: string } | null;
       rows: number;
     };
@@ -98,6 +108,8 @@ export function evaluateMetaEnablement(input: {
   numbers: readonly MetaPreflightNumber[];
   groups: readonly MetaPreflightGroup[];
   approvals: readonly MetaPreflightApproval[];
+  /** Omitted: every template has the name its module declares. */
+  identities?: readonly MetaPreflightIdentity[];
   lookupTemplate: (key: string) => WhatsappTemplateDefinition | undefined;
 }): MetaPreflightReport {
   const byNumber = new Map(
@@ -153,6 +165,16 @@ export function evaluateMetaEnablement(input: {
     }
 
     const template = input.lookupTemplate(group.templateKey);
+    const identity =
+      template &&
+      metaTemplateIdentity(
+        template,
+        group.purpose,
+        input.identities?.find(
+          ({ wabaId, templateKey }) =>
+            wabaId === number.wabaId && templateKey === group.templateKey
+        )
+      );
     let reason:
       | "TEMPLATE_NOT_APPROVED"
       | "OUTSIDE_SERVICE_WINDOW"
@@ -164,14 +186,10 @@ export function evaluateMetaEnablement(input: {
     } else {
       const decision = decideMetaSend({
         purpose: group.purpose,
-        hasProviderTemplate: Boolean(template.providerTemplate),
-        approval: template.providerTemplate
+        hasProviderTemplate: Boolean(identity),
+        approval: identity
           ? (approvals.get(
-              approvalKey(
-                number.wabaId,
-                template.providerTemplate.name,
-                template.providerTemplate.language
-              )
+              approvalKey(number.wabaId, identity.name, identity.language)
             ) ?? null)
           : null,
         windowOpen: group.windowOpen
@@ -191,7 +209,9 @@ export function evaluateMetaEnablement(input: {
       reason,
       templateKey: group.templateKey,
       purpose: group.purpose,
-      providerTemplate: template?.providerTemplate ?? null,
+      providerTemplate: identity
+        ? { name: identity.name, language: identity.language }
+        : null,
       rows: group.rows
     });
   }

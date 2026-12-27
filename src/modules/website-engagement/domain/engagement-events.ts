@@ -24,6 +24,7 @@
 import type { SubmissionAttribution } from "./submission-request";
 import type {
   ChallengeOutcome,
+  ConsentMode,
   ConsentPurpose,
   InteractionType,
   SubmissionKind,
@@ -47,6 +48,8 @@ export type SubmissionReceivedFacts = {
   originVia: "origin" | "referer";
   challenge: ChallengeOutcome;
   consent: {
+    /** `notice`: the visitor was told, not asked. NULL for an interaction. */
+    mode: ConsentMode | null;
     purposes: ConsentPurpose[];
     copyVersion: string | null;
     pagePath: string | null;
@@ -92,6 +95,7 @@ export function buildSubmissionReceivedPayload(
       challenge: facts.challenge
     },
     consent: {
+      mode: facts.consent.mode,
       purposes: facts.consent.purposes,
       copyVersion: facts.consent.copyVersion,
       pagePath: facts.consent.pagePath,

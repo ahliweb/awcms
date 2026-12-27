@@ -57,9 +57,11 @@ export type WhatsappTemplateDefinition = {
   /** Variables that are secrets (an OTP code). The row is cleared at a terminal state. */
   secretVariables?: readonly string[];
   /**
-   * Meta pre-approved template identity. Without it, a provider that requires
+   * Meta pre-approved template identity; an operator may set another one per
+   * WABA (Issue #2254). Without either, a provider that requires
    * one fails the message terminally — it never falls back to free text for
-   * `transactional`/`marketing` (ADR-0133 section 10, Q4).
+   * `transactional`/`marketing` (ADR-0133 section 10, Q4). A `security` template
+   * with one has exactly one secret variable, the code (Issue #2254).
    */
   providerTemplate?: { name: string; language: string };
   /** Omitted: `at_least_once`. Copied to the row at enqueue. */
@@ -214,6 +216,55 @@ export function registerWhatsappTemplate(
   }
 
   registry.set(definition.key, Object.freeze({ ...definition }));
+}
+
+/** "Maximum 15 characters": Meta's limit for the code of an authentication template (read on 27 December 2026). */
+export const META_AUTHENTICATION_CODE_MAX_LENGTH = 15;
+
+/**
+ * The variable that holds the one-time code: the template's ONLY secret one.
+ * `null`: there is none, or nothing says which of several it is.
+ */
+export function authenticationCodeVariable(
+  template: Pick<WhatsappTemplateDefinition, "secretVariables">
+): string | null {
+  const secrets = new Set(template.secretVariables ?? []);
+
+  return secrets.size === 1 ? [...secrets][0]! : null;
+}
+
+export type MetaTemplateIdentity = { name: string; language: string };
+
+/**
+ * Whether a message of this template can be a Meta template at all. A template
+ * parameter is one line and carries no file, and Meta's template for a code
+ * takes the code and nothing else, so a `security` template must say which
+ * variable that is (Issue #2254).
+ */
+export function acceptsMetaTemplateIdentity(
+  template: WhatsappTemplateDefinition,
+  purpose: WhatsappPurpose = template.purpose
+): boolean {
+  return (
+    template.attachment === undefined &&
+    (template.multilineVariables ?? []).length === 0 &&
+    (purpose !== "security" || authenticationCodeVariable(template) !== null)
+  );
+}
+
+/**
+ * The template name Meta gets for this message, or `undefined` when there is
+ * none it could be sent under. `configured` is what an operator set for the
+ * sender's WABA; it replaces the declared name.
+ */
+export function metaTemplateIdentity(
+  template: WhatsappTemplateDefinition,
+  purpose: WhatsappPurpose,
+  configured?: MetaTemplateIdentity
+): MetaTemplateIdentity | undefined {
+  return acceptsMetaTemplateIdentity(template, purpose)
+    ? (configured ?? template.providerTemplate)
+    : undefined;
 }
 
 let loadedDescriptors = new WeakSet<ModuleDescriptor>();

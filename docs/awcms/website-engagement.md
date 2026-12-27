@@ -6,7 +6,7 @@ Implements [ADR-0155](../adr/0155-website-engagement-is-an-intake-only-system-mo
 
 ## What it is, and is not
 
-A tenant's website posts a **contact request**, a **lead** or an **interaction** to one public endpoint. The module stores it with its **provenance** (which source, which verified host, what challenge protected it) and its **consent** (what the visitor explicitly ticked, against which exact copy version, on which page), and announces it with an outbox event. A downstream CRM adapter (`awcms-one`) consumes that event.
+A tenant's website posts a **contact request**, a **lead** or an **interaction** to one public endpoint. The module stores it with its **provenance** (which source, which verified host, what challenge protected it) and its **consent** (what the visitor explicitly ticked, or that the website only showed a notice, against which exact copy version, on which page), and announces it with an outbox event. A downstream CRM adapter (`awcms-one`) consumes that event.
 
 It is **intake only**. It is not a CRM, a lead pipeline, a forms engine or a chat widget. It creates, matches and merges **no person** (ADR-0148 I7), infers **no visitor identity** (no fingerprint, cookie, IP or user agent is stored), does **no CRM conversion**, accepts **no HTML and no upload**, and makes **no outbound request while ingesting** (so it has no SSRF surface). Stages, owners, scoring and deduplication belong downstream (ADR-0153).
 
@@ -61,13 +61,33 @@ An unparseable token, an unknown tenant or source, a wrong secret, a paused or r
 
 ## Consent, opt-out and minimisation (UU PDP)
 
-- A stored `contact`/`lead` requires `respond_to_inquiry` **and** a `copyVersion` equal to the source's current one; `marketing_follow_up` is a separate purpose, never implied. An `interaction` carries no contact details and no consent. The database refuses the other combinations (`awcms_engagement_submissions_shape_check`).
+- A stored `contact`/`lead` requires a `copyVersion` equal to the source's current one **and**, unless the source shows a notice (below), `respond_to_inquiry`; `marketing_follow_up` is a separate purpose, never implied. An `interaction` carries no contact details and no consent. The database refuses the other combinations (`awcms_engagement_submissions_shape_check`).
 - **Withdrawal** is the controller's audited act (`submissions.withdraw`): mark, **erase** (the encrypted contact blob, the keyed hashes and the masked projections are set to NULL in the same statement and can never be written back; only the consent evidence and the attribution remain; **M3**), one `submission.withdrawn` event (idempotent under concurrency), reveal refused thereafter. While a legal hold covers the submissions, a live one is refused with `409 LEGAL_HOLD_ACTIVE`, nothing is erased and the refusal is audited (Issue #2355). The visitor's own channel is a later subject-rights issue (ADR-0094) and is a recorded limitation.
 - **Withdrawal without a person** (Issue #2340, ADR-0155 addendum of 26 December 2026): another module may withdraw ONE submission by id through the port `website_submission`, for `consent_not_confirmed` or `erasure_request_executed`. The same erasure and the same event; the audit row names the module. A legal hold wins (`held`).
 - **Finding by contact** (same port): the ids of the submissions that carry one of up to ten addresses or numbers. It compares keyed hashes and decrypts nothing. The caller passes every written form of a number. `found_incomplete` means there may be more; only `found` with an empty list means none. The audit row holds numbers, never a value or an id.
 - **Encrypted at rest**: name, email, phone, company, subject and message are one AES-256-GCM envelope bound to purpose, tenant and row id; keyed hashes of email and phone exist for lookup; lists show masked values. Nothing decrypts except the audited **reveal** endpoint under its own permission.
 - **Retention** is declared on day one through `data_lifecycle` (`awcms_engagement_submissions`, cursor `received_at`, **default 180 days**, bounds 30-730, hard delete, legal-hold aware). The default is the maintainer's to confirm and the tenant sets the final window. The worker role can find and delete aged rows, and withdraw one live row for a reason of the system (column grants and a RESTRICTIVE policy, `sql/1025`). It reads **no** identifier, hash or ciphertext, so a job cannot search by contact.
 - The **DPIA**, the consent copy and the retention window are human sign-offs this change cannot give.
+
+### Consent or notice (Issue #2379)
+
+`consentMode` of a source says what the website shows.
+
+| `consentMode`       | What a contact or lead needs                                  | What is stored                                                                          |
+| ------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `consent` (default) | `respond_to_inquiry` and the current `copyVersion`            | mode `consent`, the ticked purposes, the version and `consentAt`                        |
+| `notice`            | the current `copyVersion`, which is the version of the notice | mode `notice`, the version, and `marketing_follow_up` with `consentAt` if it was ticked |
+
+- `respond_to_inquiry` is never stored for a `notice` submission, also when the form still sends it. The database refuses it.
+- A change of the mode, in both directions, or of the lawful basis needs a new `consentCopyVersion` in the same request (`422 CONSENT_COPY_VERSION_UNCHANGED`). Put the new version on the website too: until then its forms get `409 CONSENT_COPY_MISMATCH`. Never use an old version label again.
+- **Update your consumers first.** A contact or lead event of a `notice` source can carry `purposes: []` and `consentAt: null`. A consumer of `submission.received` that predates `consent.mode` must be updated before its tenant switches a source to `notice`.
+- The submission keeps its own copy of the mode. A change of the source is audited at warning and does not touch older records.
+- A lead intake rule of `crm_leads` whose legal basis is `consent` makes no lead from a `notice` submission. It writes a warning to the log and to the audit log. Give that rule the basis that applies before you switch a source that feeds it: correcting the rule later does not bring those submissions back as leads.
+- **A `notice` source must state its lawful basis** in `noticeLawfulBasis`. There is no default: without one the change is refused (`422 NOTICE_LAWFUL_BASIS_REQUIRED`).
+  - `pre_contract_request`: the visitor asks about something you may agree on, such as a price or an order. Article 42 of Government Regulation (PP) 33/2026, in force from 16 January 2027, covers a request only when an agreement is in view, so a general question needs another basis.
+  - `legitimate_interest`: also needs `noticeLawfulBasisReference`, the number or title of your own analysis (at most 200 characters, no personal data).
+  - `public_task`: for a public body that answers as part of its task.
+- Each submission keeps the basis and the reference of its time. A change of either is audited with the old and the new value. The notice on the website must name the basis that the source states. A change of only the reference needs no new version.
 
 ## The outward seam: the CRM event
 

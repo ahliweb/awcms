@@ -938,6 +938,129 @@ describe("Meta Cloud adapter", () => {
     ]);
   });
 
+  test("a one-time code goes into the body and the button, and only the code (#2254)", async () => {
+    const { http, calls } = fakeHttp(async () => ({
+      ok: true,
+      status: 200,
+      body: "{}"
+    }));
+    const template = {
+      messaging_product: "whatsapp",
+      to: "6281234567890",
+      type: "template"
+    };
+
+    await build(http).send({
+      ...approved,
+      parameters: ["5", "493817"],
+      authenticationCode: "493817"
+    });
+    await build(http).send({ ...approved, parameters: ["5", "493817"] });
+
+    expect(JSON.parse(calls[0]!.body)).toEqual({
+      ...template,
+      template: {
+        name: "order_paid",
+        language: { code: "id" },
+        components: [
+          { type: "body", parameters: [{ type: "text", text: "493817" }] },
+          {
+            type: "button",
+            sub_type: "url",
+            index: "0",
+            parameters: [{ type: "text", text: "493817" }]
+          }
+        ]
+      }
+    });
+    // Without a code the request is what it always was.
+    expect(calls[1]!.body).toBe(
+      JSON.stringify({
+        ...template,
+        template: {
+          name: "order_paid",
+          language: { code: "id" },
+          components: [
+            {
+              type: "body",
+              parameters: [
+                { type: "text", text: "5" },
+                { type: "text", text: "493817" }
+              ]
+            }
+          ]
+        }
+      })
+    );
+  });
+
+  test("a code that is empty or over 15 characters is never cut and never reaches Meta (#2254)", async () => {
+    const { http, calls } = fakeHttp(async () => ({
+      ok: true,
+      status: 200,
+      body: "{}"
+    }));
+
+    for (const authenticationCode of ["", "1".repeat(16)]) {
+      const result = await build(http).send({
+        ...approved,
+        authenticationCode
+      });
+
+      expect(result).toMatchObject({
+        ok: false,
+        retryable: false,
+        failureCode: "authentication_code_invalid",
+        outcome: "not_sent"
+      });
+    }
+
+    expect(calls).toHaveLength(0);
+    expect(
+      await build(http).send({
+        ...approved,
+        authenticationCode: "1".repeat(15)
+      })
+    ).toMatchObject({ ok: true });
+  });
+
+  test("a one-time code without a template is never free text, whatever the window says (#2254)", async () => {
+    const { http, calls } = fakeHttp(async () => ({
+      ok: true,
+      status: 200,
+      body: "{}"
+    }));
+
+    expect(
+      await build(http).send({
+        ...REQUEST,
+        authenticationCode: "493817",
+        serviceWindowOpen: true
+      })
+    ).toMatchObject({
+      ok: false,
+      retryable: false,
+      failureCode: "template_not_approved"
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  test("a refused parameter (131009) says nothing about the recipient (#2254)", async () => {
+    const { http } = fakeHttp(async () => ({
+      ok: true,
+      status: 400,
+      body: JSON.stringify({ error: { code: 131009, message: "invalid" } })
+    }));
+    const result = await build(http).send(approved);
+
+    expect(result).toMatchObject({
+      ok: false,
+      retryable: false,
+      failureCode: "rejected"
+    });
+    expect(result).not.toHaveProperty("recipientInvalid");
+  });
+
   test("no approved template fails terminally and never falls back to free text", async () => {
     const { http, calls } = fakeHttp(async () => ({
       ok: true,
@@ -1211,6 +1334,7 @@ describe("module descriptor", () => {
         ...purged,
         "awcms_whatsapp_sender_policies",
         "awcms_whatsapp_meta_templates",
+        "awcms_whatsapp_meta_template_identities",
         "awcms_whatsapp_meta_sender_signals"
       ].sort()
     );

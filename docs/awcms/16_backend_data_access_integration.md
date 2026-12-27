@@ -97,7 +97,15 @@ value that may masquerade as a result. Hence there are two forms:
 
 - **`withTenant(...)` → `Promise<T | Response>`** for the request path. The
   rejection arrives as a `503 DATABASE_BUSY` + `Retry-After` that you simply pass
-  through (`if (result instanceof Response) return result;`).
+  through (`if (result instanceof Response) return result;`). A statement timeout,
+  serialization failure, deadlock or lock timeout (SQLSTATE `57014`, `40001`,
+  `40P01`, `55P03`) is answered the same way, and does not count in the circuit
+  breaker. For `57014` the `Retry-After` is at least the statement timeout, and
+  each of these writes one `database.request.rolled_back` warning with the
+  SQLSTATE only. A cookie or another effect that must not outlive a rolled-back
+  transaction is applied after `withTenant` returns (`lib/auth/after-commit.ts`),
+  and a request that has already committed part of its work uses
+  `withTenantOrThrow` for the rest.
 - **`withTenantOrThrow<T>(...)` → `Promise<T>`** for everything that is not an
   HTTP handler — workers, scheduled jobs, SSR frontmatter, tenant resolvers, test
   fixtures. It throws `DatabaseBusyError` (carrying an identical `503` response),

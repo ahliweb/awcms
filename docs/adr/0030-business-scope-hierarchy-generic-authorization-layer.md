@@ -53,4 +53,4 @@ Port **only the generic business-scope foundation** from mini and leave a clean 
 
 ## Addendum (2026-12-27): an assignment is bounded by what the granter holds
 
-Besides the self-grant refusal, creating an assignment is bounded by the granter's own permission keys and scopes, behind `IDENTITY_ACCESS_GRANTER_BOUND_MODE` (default `report`, which refuses nobody): [ADR-0191 Amendment 4](0191-a-role-grant-is-bounded-by-what-the-granter-holds-and-no-grant-reaches-the-granter-directly-or-through-a-group-the-granter-belongs-to.md), issue #2176.
+Besides the self-grant refusal, creating an assignment is bounded by the granter's own permission keys and scopes, behind `IDENTITY_ACCESS_GRANTER_BOUND_MODE` (default `report`, which refuses nobody): [ADR-0191 Amendment 4](0191-a-role-grant-is-bounded-by-what-the-granter-holds-and-no-grant-reaches-the-granter-directly-or-through-a-group-the-granter-belongs-to.md), issue #2176. Somebody who is confined does not end a person's last confinement either (Amendment 5, same switch).

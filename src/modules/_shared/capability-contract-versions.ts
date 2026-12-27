@@ -149,8 +149,14 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // limit used to be cut without a word. No signature changed.
     // `1.5.0` (Issue #2341) ADDS the method `eraseRecipient`. No signature changed.
     // `1.6.0` (Issue #2342) ADDS the optional input `attachment` and the
-    // refusals `ATTACHMENT_INVALID` and `ATTACHMENT_NOT_SUPPORTED`.
-    whatsapp_delivery: "1.6.0",
+    // refusals `ATTACHMENT_INVALID` and `ATTACHMENT_NOT_SUPPORTED`. Issue #2254
+    // keeps `1.6.0`: `TEMPLATE_NOT_APPROVED` and `TEXT_TOO_LONG` now also answer a
+    // one-time code through Meta, and a message can end with the failure code
+    // `authentication_code_invalid`. No type changed.
+    // `1.7.0` (Issue #2347) ADDS the recipient kind `user_id`, the refusal
+    // `RECIPIENT_NOT_SUPPORTED`, and `userId` in place of `phone` for
+    // `eraseRecipient`.
+    whatsapp_delivery: "1.7.0",
     // channel_account is provided by the base `channel_accounts` module (Issue
     // #1141, ADR-0148 capability C1) and consumed, optionally, by
     // `whatsapp_delivery`. `1.0.0` was the first assigned number. `1.1.0` ADDS
@@ -213,7 +219,12 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // empty its own free text about a lead whose data was erased.
     // 1.5.0 (Issue #2338, ADR-0189 amendment of 26 December 2026) ADDS
     // `recordRelationshipEnd` and `identityErasedAt` in the lead state.
-    crm_lead: "1.5.0",
+    // 1.6.0 (Issue #2378, ADR-0153 addendum of 27 December 2026) ADDS
+    // `listLeadsNearingErasure`: for the one job of a product module that tells
+    // people before their data is erased, it carries a contact value too.
+    // 1.7.0 (Issue #2378) ADDS `listIdentityErasedLeadIds` (read-only, ids only,
+    // background role), for the notice after the erasure of a former customer.
+    crm_lead: "1.7.0",
     // lead_consent_reference is provided by the base `crm_leads` module (Issue
     // #1676, ADR-0153 N3, owner decision of 6 December 2026), port
     // `_shared/ports/lead-consent-reference-port.ts`: the consent authority

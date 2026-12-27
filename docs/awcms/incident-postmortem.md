@@ -9,9 +9,11 @@
 > ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §3).
 
 - **Flow version:** v2.1.2.
-- **Numbers.** The deadlines and the retention length come from [ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.md): after-the-fact review 2 business days after the merge; post-mortem 5 business days (SEV-1) or 10 (SEV-2), none for SEV-3; gate and incident records at least 24 months. A statutory deadline for personal-data breaches is **not set** (needs legal counsel).
+- **Numbers.** The deadlines and the retention length come from [ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.md): after-the-fact review 2 business days after the merge; post-mortem 5 business days (SEV-1) or 10 (SEV-2), none for SEV-3; gate and incident records at least 24 months. The legal deadline for a failure of personal-data protection is **3 x 24 hours** (section 8) and comes before all of them.
 - **No secrets, IP addresses or personal data** in an incident issue, a comment or
   a post-mortem. Name the variable and the count, never the value.
+
+- **Its legal statements are the project's reading of the law, not legal advice:** [`legal-basis-and-retention.md`](legal-basis-and-retention.md).
 
 ## 1. Definitions
 
@@ -139,16 +141,30 @@ Treat a secret that was exposed in the repo, a log, an issue or an artifact as
 
 ## 8. Leaked personal data
 
-An incident that exposes personal data is at least SEV-2 and has a post-mortem. The
-legal duty to notify the authority and the data subjects has **not been verified
-with legal counsel**, so this document states no deadline and quotes no article.
-The lead reports such an incident to the owner at once so that the owner can ask
-counsel. See [`privacy-analysis.md`](privacy-analysis.md).
+An incident that exposes personal data is at least SEV-2 and has a post-mortem. The lead
+reports it to the owner **and to the affected tenant** at once, at the latest 24 hours
+after T0, the first credible indication ([breach
+runbook](payroll-breach-notification-runbook.md), section 5).
+
+- **Who notifies:** the controller, usually the tenant. It gives written notice to the
+  people concerned and to the authority **within 3 x 24 hours** (UU 27/2022 Pasal 46). The
+  operator is its processor and supplies the facts.
+- **What it says:** which data, when and how it happened, and what is being done. The first
+  notice may be marked "awal" and is completed later.
+- **No threshold:** the texts name no minimum risk, so every confirmed failure is notified,
+  a loss of integrity or availability included.
+- **Public notice** when a public service is disrupted or the public interest is seriously
+  affected.
+- The deadlines of the post-mortem do not replace this one. Keep the file of such an incident
+  5 years (advice of the project; no text sets a period).
+
+The articles are in the reference document, section 5.3. For payroll data
+use [`payroll-breach-notification-runbook.md`](payroll-breach-notification-runbook.md). The
+address of the authority still needs a person.
 
 ## 9. Not yet decided by the owner
 
-1. Numbers: the post-mortem deadline, the action deadline, the deadline of the
-   human review after the fact, and the retention length.
+1. Numbers: only the action deadline. The others are set by ADR-0197.
 2. Whether a sole owner's `self-review` after the fact must happen on another day
    or in another session than the one that wrote the fix.
 3. Whether to raise the required review count above 0 (flow §15, ADR-0196). `awcms`
@@ -157,7 +173,8 @@ counsel. See [`privacy-analysis.md`](privacy-analysis.md).
 
 ## Document status
 
-- **Version:** 1.0.0 (21 December 2026).
-- **Changeset (document):** new document for ADR-0195 PR 2: incident issue shape,
+- **Version:** 1.1.0 (27 December 2026).
+- **Changeset (document):** 1.1.0: section 8 states the 3 x 24 hours and who notifies
+  (ADR-0201). 1.0.0: new document for ADR-0195 PR 2: incident issue shape,
   severity, roles, a short blameless post-mortem template, and links to the
   emergency path and the post-release register. Numbers: ADR-0197.

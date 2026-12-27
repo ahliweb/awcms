@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:80906b3fa081322882f4a1448fe981ec89c542519c9aa08f1c2345c9495808c6 -->
+<!-- i18n-source-hash: sha256:ebfa1e42494a1b8a4c1343856dad837af7c5b4b4141fbb1c29a668d271503f4b -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -23,9 +23,11 @@
 > perpajakan terkait, umumnya bertahun-tahun, seringkali melebihi retensi
 > tipikal 1-5 tahun untuk log audit keamanan). Setiap descriptor untuk
 > tabel finance/payroll (ledger entries, payroll records, tax invoice)
-> WAJIB meninjau kebutuhan retensi legal/kontraktual aktualnya sendiri
-> sebelum menetapkan `retentionMinDays`/`retentionMaxDays` — jangan
-> mewarisi begitu saja angka retensi CMS/telemetry generik dari base.
+> punya minimum menurut hukum **10 tahun sejak akhir tahun buku** (4.018 hari bila
+> dinyatakan dalam hari). Jangan mewarisi angka CMS/telemetry generik dari base. Masanya
+> ada di [ADR-0201 bagian 3](../adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md#3-masa-retensi),
+> alasannya di [`legal-basis-and-retention.id.md`](legal-basis-and-retention.id.md);
+> keduanya pembacaan proyek atas hukum, bukan nasihat hukum.
 
 Modul `data_lifecycle` (`type: "system"`) — registry tabel
 bervolume tinggi kontribusi-modul dan mesin lifecycle aman (retensi,
@@ -87,13 +89,13 @@ Purge-nya dijalankan `bun run edge-cache:purge` dan menghormati legal hold atas
 Descriptor di bawah adalah **contoh target ERP** (belum terdaftar di
 kode — belum ada modul finance/inventory/HR-payroll):
 
-| Descriptor key                        | Tabel                           | Owner            | Mode        | Kelas retensi           |
-| ------------------------------------- | ------------------------------- | ---------------- | ----------- | ----------------------- |
-| `logging.audit_events`                | `awcms_audit_events`            | `logging`        | `delegated` | `audit_security`        |
-| `finance.ledger_entries`              | `awcms_ledger_entries`          | `finance`        | `delegated` | `financial_record`      |
-| `hr_payroll.payroll_records`          | `awcms_payroll_records`         | `hr_payroll`     | `delegated` | `payroll_record`        |
-| `integration.webhook_delivery_events` | `awcms_webhook_delivery_events` | `integration`    | `delegated` | `operational_telemetry` |
-| `data_lifecycle.data_lifecycle_runs`  | `awcms_data_lifecycle_runs`     | `data_lifecycle` | `generic`   | `operational_queue`     |
+| Descriptor key                               | Tabel                           | Owner            | Mode        | Kelas retensi           |
+| -------------------------------------------- | ------------------------------- | ---------------- | ----------- | ----------------------- |
+| `logging.audit_events`                       | `awcms_audit_events`            | `logging`        | `delegated` | `audit_security`        |
+| `finance.ledger_entries`                     | `awcms_ledger_entries`          | `finance`        | `delegated` | `financial_record`      |
+| `hr_payroll.*` (namanya datang bersama #957) | belum dibuat                    | `hr_payroll`     | `delegated` | `payroll_record`        |
+| `integration.webhook_delivery_events`        | `awcms_webhook_delivery_events` | `integration`    | `delegated` | `operational_telemetry` |
+| `data_lifecycle.data_lifecycle_runs`         | `awcms_data_lifecycle_runs`     | `data_lifecycle` | `generic`   | `operational_queue`     |
 
 ## Retensi data (per descriptor)
 
@@ -101,23 +103,38 @@ Prinsip: **tidak ada satu periode retensi legal universal** — setiap
 descriptor mendeklarasikan kelas retensi dan batas amannya sendiri,
 dipetakan ke kebutuhan bisnis/kepatuhan tabel itu spesifik, bukan angka
 generik yang dipaksakan ke semua data. Untuk AWCMS, ini berarti kelas
-`financial_record`/`payroll_record` HARUS ditinjau terhadap kewajiban
-retensi pajak/pembukuan aktual (lihat catatan di atas), bukan sekadar
+`financial_record`/`payroll_record` memakai minimum menurut hukum di catatan atas dan tidak
 disalin dari kelas `audit_security`/`analytics_telemetry` warisan base.
 
-| Descriptor                            | Default (ilustratif) | Batas aman (min–max, ilustratif)       | Rasional                                                                                                                                         |
-| ------------------------------------- | -------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `logging.audit_events`                | 730 hari             | 365–1825 hari                          | Security/audit log: 1–5 tahun sesuai kebutuhan — titik tengah rentang                                                                            |
-| `finance.ledger_entries`              | **belum ditetapkan** | **wajib review legal/pajak**           | Kewajiban penyimpanan bukti pembukuan/transaksi finansial biasanya jauh melebihi retensi audit log teknis — jangan default ke angka generik base |
-| `hr_payroll.payroll_records`          | **belum ditetapkan** | **wajib review legal/ketenagakerjaan** | Kewajiban retensi data gaji/ketenagakerjaan bervariasi per yurisdiksi/kontrak — perlu keputusan eksplisit, bukan warisan default                 |
-| `integration.webhook_delivery_events` | 90 hari              | 7–730 hari                             | Telemetry integrasi eksternal (payment gateway/marketplace/logistik) — retensi jauh lebih pendek dari data finansial itu sendiri                 |
-| `data_lifecycle.data_lifecycle_runs`  | 180 hari             | 30–1825 hari                           | Riwayat eksekusi lifecycle ITU SENDIRI adalah bukti kepatuhan (ISO 27001/22301) — retensi menengah, diarsipkan sebelum purge fisik               |
+| Descriptor                            | Default (ilustratif)                                                  | Batas aman (min–max, ilustratif) | Rasional                                                                                                                           |
+| ------------------------------------- | --------------------------------------------------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `logging.audit_events`                | 730 hari                                                              | 365–1825 hari                    | Security/audit log: 1–5 tahun sesuai kebutuhan — titik tengah rentang                                                              |
+| `finance.ledger_entries`              | 10 tahun sejak akhir tahun buku                                       | minimum 4.018 hari               | UU 8/1997 Pasal 11(1), KUP Pasal 28(11). Diputuskan, belum dibangun                                                                |
+| `hr_payroll.*`                        | sampai 10 tahun setelah akhir tahun buku saat hubungan kerja berakhir | minimum 4.018 hari               | Keputusan pemilik 27 Desember 2026. Diputuskan, belum dibangun (#1447)                                                             |
+| `integration.webhook_delivery_events` | 90 hari                                                               | 7–730 hari                       | Telemetry integrasi eksternal (payment gateway/marketplace/logistik) — retensi jauh lebih pendek dari data finansial itu sendiri   |
+| `data_lifecycle.data_lifecycle_runs`  | 180 hari                                                              | 30–1825 hari                     | Riwayat eksekusi lifecycle ITU SENDIRI adalah bukti kepatuhan (ISO 27001/22301) — retensi menengah, diarsipkan sebelum purge fisik |
 
 `retentionDaysOverride` (dry-run on-demand, `POST
 /api/v1/data-lifecycle/dry-run`) selalu di-clamp ke `[retentionMinDays,
 retentionMaxDays]` descriptor — operator tidak bisa memaksa retensi di
 luar batas aman yang dideklarasikan pemilik tabel, dan **legal hold
 tetap menang** di atas override apa pun (lihat §Legal hold).
+
+### Catatan keuangan: 4018 hari (Issue #1447)
+
+Menurut keputusan pemilik 27 Desember 2026 (bacaan proyek atas undang-undang,
+bukan nasihat hukum), catatan keuangan disimpan 10 tahun dihitung dari akhir
+tahun buku barisnya, yaitu sampai 4018 hari. Deskriptor `financial_tax` milik
+`hr_workforce`, `inventory`, dan `procurement` memakai angka itu sebagai minimum,
+bawaan, dan maksimum; tidak ada yang menghapusnya. `tax.snapshots`, yang memang
+dihapus oleh purge generik, memakainya sebagai minimum, dengan bawaan dua hari
+lebih lambat (4020) dan maksimum 4383; `sql/1130` menolak penghapusan kecuali
+`created_at` dan `tax_date` keduanya cukup tua. Registry menolak deskriptor
+`financial_tax` modul mana pun yang minimum atau bawaannya lebih rendah. Periode
+yang dimulai dari peristiwa lain, seperti berakhirnya hubungan kerja, tidak
+dinyatakan oleh angka ini: `hr_workforce.employments` dan `.employment_terms`
+tidak punya batas atas 4018 hari, dan purge di kemudian hari harus menghitung
+periodenya sendiri.
 
 ### Tabel warisan tanpa descriptor: urutan peninjauan (keputusan pemilik, 2026-11-20)
 
@@ -403,9 +420,8 @@ keputusan per data class yang dideklarasikan pemilik tabel** (lihat
 §Retensi data), bukan satu angka legal universal yang diklaim benar
 untuk semua yurisdiksi/jenis data. Modul ini menyediakan MEKANISME
 (registry, dry-run, legal hold, archive, purge aman) — organisasi
-pengguna AWCMS tetap wajib menetapkan periode retensi aktual sesuai
-regulasi perpajakan, ketenagakerjaan, dan kebijakan internalnya sendiri
-untuk data finance/payroll — ini adalah tanggung jawab tambahan
+pengguna AWCMS tetap wajib mengadopsi kebijakan retensinya, dalam minimum menurut hukum di
+catatan atas, — ini adalah tanggung jawab tambahan
 dibanding base CMS generik, bukan sesuatu yang otomatis benar begitu
 kode diporting.
 
@@ -446,14 +462,14 @@ eksplisit per descriptor (`hard_delete`/`anonymize`/
 
 ### ISO/IEC 27005:2023 (manajemen risiko)
 
-| Risiko                                                  | Mitigasi (target)                                                                                                                                                                                        |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Purge tak terbatas mengunci tabel lama                  | `batchLimit` wajib per descriptor (divalidasi registry gate, maksimum absolut 50.000), statement bounded, tidak pernah `DELETE` tanpa `LIMIT`                                                            |
-| Legal hold dilewati diam-diam                           | Precedence dicek unconditional sebelum cabang purge mana pun; `legalHold.applicable` bukan gerbang teknis (lihat §Legal hold)                                                                            |
-| Purge lintas-tenant tak sengaja                         | RLS FORCE + filter `tenant_id` eksplisit di setiap query; job iterasi tenant SATU PER SATU via transaksi tenant-scoped terpisah, tidak pernah satu query lintas-tenant                                   |
-| Artefak arsip korup/tidak bisa dipulihkan               | Checksum SHA-256 wajib per manifest, `verify()` sebelum pemakaian, diuji end-to-end                                                                                                                      |
-| Kredensial bocor lewat log/arsip                        | `artifactLocation` selalu path/URI, tidak pernah kredensial; tidak ada mekanisme baru yang menulis raw secret ke log                                                                                     |
-| Purge dini data finance/payroll melanggar retensi hukum | Descriptor `finance.*`/`hr_payroll.*` wajib review legal sebelum `retentionMinDays`/`retentionMaxDays` ditetapkan (lihat catatan di awal dokumen) — risiko yang tidak ada padanannya di base CMS generik |
+| Risiko                                                  | Mitigasi (target)                                                                                                                                                                                             |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Purge tak terbatas mengunci tabel lama                  | `batchLimit` wajib per descriptor (divalidasi registry gate, maksimum absolut 50.000), statement bounded, tidak pernah `DELETE` tanpa `LIMIT`                                                                 |
+| Legal hold dilewati diam-diam                           | Precedence dicek unconditional sebelum cabang purge mana pun; `legalHold.applicable` bukan gerbang teknis (lihat §Legal hold)                                                                                 |
+| Purge lintas-tenant tak sengaja                         | RLS FORCE + filter `tenant_id` eksplisit di setiap query; job iterasi tenant SATU PER SATU via transaksi tenant-scoped terpisah, tidak pernah satu query lintas-tenant                                        |
+| Artefak arsip korup/tidak bisa dipulihkan               | Checksum SHA-256 wajib per manifest, `verify()` sebelum pemakaian, diuji end-to-end                                                                                                                           |
+| Kredensial bocor lewat log/arsip                        | `artifactLocation` selalu path/URI, tidak pernah kredensial; tidak ada mekanisme baru yang menulis raw secret ke log                                                                                          |
+| Purge dini data finance/payroll melanggar retensi hukum | Descriptor `finance.*`/`hr_payroll.*` butuh `retentionMinDays` sekurangnya 4.018 (lihat catatan di awal dokumen); registri menolak yang kurang (#1447) — risiko yang tidak ada padanannya di base CMS generik |
 
 ### ISO/IEC 27701:2025 (ekstensi privasi untuk ISO 27001, PIMS)
 

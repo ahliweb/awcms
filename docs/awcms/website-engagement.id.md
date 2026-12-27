@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](website-engagement.md)
 
-<!-- i18n-source-hash: sha256:a2f800db7d71fab6ad3c1d5a783c61ea0f36e8bc6fec7ffd74cb0568e491572f -->
+<!-- i18n-source-hash: sha256:0bcec035eba614024a883dc33bf21f4db2ae16697a165c40e185bf69b4a2257b -->
 
 # Website engagement — intake lead dan kontak (Issue #1153, ADR-0155)
 
@@ -63,13 +63,33 @@ Token yang tak bisa di-parse, tenant atau source tak dikenal, secret salah, sour
 
 ## Persetujuan, opt-out, dan minimisasi (UU PDP)
 
-- `contact`/`lead` yang disimpan butuh `respond_to_inquiry` **dan** `copyVersion` yang sama dengan versi source saat ini; `marketing_follow_up` adalah tujuan terpisah, tidak pernah tersirat. `interaction` tidak membawa detail kontak dan tidak ada persetujuan. Database menolak kombinasi lain (`awcms_engagement_submissions_shape_check`).
+- `contact`/`lead` yang disimpan butuh `copyVersion` yang sama dengan versi source saat ini **dan**, kecuali source-nya menampilkan pemberitahuan (di bawah), `respond_to_inquiry`; `marketing_follow_up` adalah tujuan terpisah, tidak pernah tersirat. `interaction` tidak membawa detail kontak dan tidak ada persetujuan. Database menolak kombinasi lain (`awcms_engagement_submissions_shape_check`).
 - **Penarikan** adalah tindakan terkontrol-audit oleh pengendali (`submissions.withdraw`): menandai, **menghapus** (blob kontak terenkripsi, hash berkunci, dan nilai tersamar di-NULL-kan dalam pernyataan yang sama dan tidak pernah dapat ditulis kembali; hanya bukti persetujuan dan atribusi yang tersisa; **M3**), satu event `submission.withdrawn` (idempoten saat konkuren), dan reveal ditolak sesudahnya. Selama legal hold mencakup kiriman, kiriman yang masih hidup ditolak dengan `409 LEGAL_HOLD_ACTIVE`, tidak ada yang dihapus, dan penolakannya diaudit (Issue #2355). Kanal milik pengunjung sendiri adalah issue hak subjek data berikutnya (ADR-0094) dan merupakan keterbatasan tercatat.
 - **Penarikan tanpa orang** (Issue #2340, adendum ADR-0155 tanggal 26 Desember 2026): modul lain boleh menarik SATU kiriman menurut id lewat port `website_submission`, dengan alasan `consent_not_confirmed` atau `erasure_request_executed`. Penghapusan dan event-nya sama; baris audit menyebut modulnya. Legal hold menang (`held`).
 - **Pencarian menurut kontak** (port yang sama): id kiriman yang memuat salah satu dari paling banyak sepuluh alamat atau nomor. Yang dibandingkan hash berkunci; tidak ada yang didekripsi. Pemanggil memberikan setiap bentuk tulisan sebuah nomor. `found_incomplete` berarti mungkin masih ada yang lain; hanya `found` dengan daftar kosong yang berarti tidak ada. Baris audit memuat jumlah, tidak pernah nilai atau id.
 - **Terenkripsi saat disimpan**: nama, email, telepon, perusahaan, subjek, dan pesan adalah satu amplop AES-256-GCM yang terikat pada tujuan, tenant, dan id baris; hash berkunci email dan telepon tersedia untuk pencarian; daftar menampilkan nilai tersamar. Tidak ada yang mendekripsi kecuali endpoint **reveal** teraudit di bawah izinnya sendiri.
 - **Retensi** dideklarasikan sejak hari pertama lewat `data_lifecycle` (`awcms_engagement_submissions`, kursor `received_at`, **bawaan 180 hari**, batas 30-730, hard delete, sadar legal hold). Bawaan itu untuk dikonfirmasi maintainer dan tenant menentukan jendela akhir. Role worker dapat menemukan dan menghapus baris usang, dan menarik satu baris yang masih hidup dengan alasan milik sistem (hak per kolom dan policy RESTRICTIVE, `sql/1025`). Ia **tidak** dapat membaca identifier, hash, atau ciphertext apa pun, jadi job tidak bisa mencari menurut kontak.
 - **DPIA**, teks persetujuan, dan jendela retensi adalah persetujuan manusia yang tidak dapat diberikan perubahan ini.
+
+### Persetujuan atau pemberitahuan (Issue #2379)
+
+`consentMode` sebuah source menyatakan apa yang ditampilkan situs web.
+
+| `consentMode`      | Yang wajib ada pada contact atau lead                 | Yang disimpan                                                                        |
+| ------------------ | ----------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `consent` (bawaan) | `respond_to_inquiry` dan `copyVersion` yang berlaku   | mode `consent`, tujuan yang dicentang, versinya, dan `consentAt`                     |
+| `notice`           | `copyVersion` yang berlaku, yaitu versi pemberitahuan | mode `notice`, versinya, dan `marketing_follow_up` dengan `consentAt` bila dicentang |
+
+- `respond_to_inquiry` tidak pernah disimpan untuk kiriman `notice`, juga bila formulirnya masih mengirimnya. Database menolaknya.
+- Perubahan mode, di kedua arah, atau perubahan dasar hukum butuh `consentCopyVersion` baru di permintaan yang sama (`422 CONSENT_COPY_VERSION_UNCHANGED`). Pasang juga versi baru itu di situs webnya: sebelum itu formulirnya mendapat `409 CONSENT_COPY_MISMATCH`. Jangan memakai lagi label versi yang lama.
+- **Perbarui konsumen lebih dulu.** Event contact atau lead dari source `notice` bisa membawa `purposes: []` dan `consentAt: null`. Konsumen `submission.received` yang dibuat sebelum `consent.mode` harus diperbarui sebelum tenant-nya mengubah sebuah source ke `notice`.
+- Kiriman menyimpan salinan modenya sendiri. Perubahan source diaudit pada tingkat warning dan tidak menyentuh catatan lama.
+- Aturan intake lead di `crm_leads` yang dasar hukumnya `consent` tidak membuat lead dari kiriman `notice`. Peringatannya dicatat di log dan di log audit. Beri aturan itu dasar yang berlaku sebelum mengubah source yang memasoknya: membetulkan aturannya kemudian tidak mengembalikan kiriman itu sebagai lead.
+- **Source `notice` wajib menyatakan dasar hukumnya** di `noticeLawfulBasis`. Tidak ada nilai bawaan: tanpa dasar, perubahannya ditolak (`422 NOTICE_LAWFUL_BASIS_REQUIRED`).
+  - `pre_contract_request`: pengunjung bertanya tentang sesuatu yang bisa Anda sepakati, misalnya harga atau pesanan. Pasal 42 PP 33/2026, yang berlaku mulai 16 Januari 2027, mencakup permintaan hanya bila ada perjanjian yang dituju, jadi pertanyaan umum butuh dasar lain.
+  - `legitimate_interest`: juga butuh `noticeLawfulBasisReference`, nomor atau judul analisis Anda sendiri (paling panjang 200 karakter, tanpa data pribadi).
+  - `public_task`: untuk badan publik yang menjawab sebagai bagian dari tugasnya.
+- Setiap kiriman menyimpan dasar dan rujukan pada saatnya. Perubahan salah satunya diaudit dengan nilai lama dan baru. Pemberitahuan di situs web harus menyebut dasar yang dinyatakan source. Perubahan rujukan saja tidak butuh versi baru.
 
 ## Sambungan keluar: event CRM
 
