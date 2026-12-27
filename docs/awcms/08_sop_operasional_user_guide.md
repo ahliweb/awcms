@@ -604,6 +604,7 @@ The first domain module registered directly in this base repo rather than in a d
 1. `bun run blog:publish:scheduled` (`scripts/blog-scheduled-publish.ts`) — an internal worker, **not** an HTTP endpoint and **not** triggered by any UI button. It publishes every post with `status='scheduled'` whose `scheduled_at` has passed, per active tenant.
 2. Schedule it via cron/a systemd timer every 1-5 minutes (see `docs/awcms/deployment-profiles.md` §Other job registry, the same pattern as `sync:objects:dispatch`/`logs:audit:purge`) — this job also appears in `GET /api/v1/modules/blog_content/jobs` (the Module Management job registry, pure documentation, Issue #519) for operators who inspect through the API.
 3. Idempotent by construction — running it repeatedly at the same moment is a pure no-op (a post that is already `published` or whose `scheduled_at` is still in the future does not match the job's condition).
+4. An article that the content check refuses stays `scheduled`. `/admin/blog` shows on its row that it is held back, with the reasons. Correct it and save: the next run publishes it, no matter how many other articles are waiting. When the cause lies outside the article, such as an image in the media library, nothing has to be saved; the job checks held articles again in turn, each at most once in 15 minutes.
 
 ### Limitations operators/editors need to know
 

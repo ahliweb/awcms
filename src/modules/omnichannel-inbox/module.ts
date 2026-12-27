@@ -332,7 +332,13 @@ export const omnichannelInboxModule = defineModule({
       batchLimit: 1000,
       backupRestoreNotes:
         "Included in ordinary backups. After a restore, the projected columns can be refreshed with the rebuild endpoint; staff work state comes back only from the backup.",
-      executionMode: "generic"
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        stateColumns: ["status", "customer_state", "sla_breached_at"],
+        reason:
+          "The cursor is the last message of the customer. The conversation goes with its notes after the retention period, also when nobody closed it, because it holds personal data."
+      }
     },
     delegated({
       key: "omnichannel_inbox.activity",

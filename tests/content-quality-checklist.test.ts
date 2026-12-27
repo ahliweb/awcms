@@ -13,6 +13,7 @@ import {
   OVERRIDABLE_RULE_IDS,
   isOverridableChecklistRuleId,
   isValidChecklistSeverity,
+  type ChecklistRuleId,
   type ContentQualityChecklistInput
 } from "../src/modules/blog-content/domain/content-quality-checklist";
 
@@ -420,5 +421,73 @@ describe("isOverridableChecklistRuleId / isValidChecklistSeverity (Issue #640)",
     expect(isValidChecklistSeverity("info")).toBe(true);
     expect(isValidChecklistSeverity("critical")).toBe(false);
     expect(isValidChecklistSeverity(undefined)).toBe(false);
+  });
+});
+
+describe("rule codes that are stored on a held article (Issue #2428)", () => {
+  // Typed by the union, so a new rule has to be added here to compile.
+  const CODES: Record<ChecklistRuleId, true> = {
+    title_present: true,
+    slug_valid: true,
+    excerpt_present: true,
+    meta_description_present: true,
+    featured_image_exists: true,
+    featured_image_verified_r2: true,
+    featured_image_alt_text: true,
+    featured_image_dimensions: true,
+    featured_image_mime_allowed: true,
+    featured_image_size_within_policy: true,
+    og_image_trusted: true,
+    no_local_image_path: true,
+    no_external_image_url: true,
+    gallery_images_verified: true,
+    taxonomy_exists: true,
+    unsafe_html_rejected: true,
+    scheduled_publish_time_valid: true,
+    social_preview_image_ready: true,
+    social_preview_image_alt_text: true
+  };
+
+  test("the column accepts every code, also all of them at once", async () => {
+    const migration = await Bun.file(
+      new URL("../sql/1200_awcms_blog_posts_schedule_held.sql", import.meta.url)
+    ).text();
+    const pattern = new RegExp(migration.match(/~ '(\^[^']+\$)'/)![1]!);
+    const codes = Object.keys(CODES);
+
+    for (const code of codes) expect(code).toMatch(pattern);
+    expect(codes.join(",")).toMatch(pattern);
+  });
+
+  test("one evaluation names a rule at most once", () => {
+    for (const contentKind of ["post", "page"] as const) {
+      const ruleIds = evaluateContentQualityChecklist(
+        baseInput({
+          contentKind,
+          title: "",
+          slug: "Not a slug",
+          excerpt: null,
+          metaDescription: null,
+          contentText: "<script>alert(1)</script>",
+          featuredMediaId: "11111111-1111-1111-1111-111111111111",
+          galleryViolations: [
+            {
+              itemIndex: 0,
+              reason: "raw_url_not_allowed",
+              rawUrl: "/uploads/a.jpg"
+            },
+            {
+              itemIndex: 1,
+              reason: "raw_url_not_allowed",
+              rawUrl: "https://example.test/a.jpg"
+            },
+            { itemIndex: 2, reason: "media_object_id_missing_or_malformed" }
+          ],
+          termCount: 0
+        })
+      ).rules.map((rule) => rule.ruleId);
+
+      expect(new Set(ruleIds).size).toBe(ruleIds.length);
+    }
   });
 });

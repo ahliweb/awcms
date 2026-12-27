@@ -14816,3 +14816,72 @@ msgstr ""
 
 msgid "Link (URL)"
 msgstr ""
+
+msgid "The title is missing"
+msgstr ""
+
+msgid "The slug is not valid"
+msgstr ""
+
+msgid "The content holds HTML that is not allowed"
+msgstr ""
+
+msgid "The excerpt is missing"
+msgstr ""
+
+msgid "The meta description is missing"
+msgstr ""
+
+msgid "No category or tag is chosen"
+msgstr ""
+
+msgid "The scheduled time is not in the future"
+msgstr ""
+
+msgid "The featured image is missing"
+msgstr ""
+
+msgid "The featured image is not a verified image of the media library"
+msgstr ""
+
+msgid "The featured image has no alternative text"
+msgstr ""
+
+msgid "The width and height of the featured image are not known"
+msgstr ""
+
+msgid "The file type of the featured image is not allowed"
+msgstr ""
+
+msgid "The file size of the featured image is not known"
+msgstr ""
+
+msgid "The featured image cannot be used when the article is shared"
+msgstr ""
+
+msgid "An image in the content is linked by address instead of chosen from the media library"
+msgstr ""
+
+msgid "An image in the content is not a verified image of the media library"
+msgstr ""
+
+msgid "An image in the content uses a local file path"
+msgstr ""
+
+msgid "There is no image for sharing the article"
+msgstr ""
+
+msgid "The image for sharing the article has no alternative text"
+msgstr ""
+
+msgid "Held back, not published yet."
+msgstr ""
+
+msgid "It is published after this is corrected."
+msgstr ""
+
+msgid "Last checked:"
+msgstr ""
+
+msgid "A legal hold applies to this list, so the entry cannot be removed. Release the hold first."
+msgstr ""

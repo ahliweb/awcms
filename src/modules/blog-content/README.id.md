@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:b352563d42d6d7c29e1a34480e749adf76e7ee1916f9d85d0cfc51621240404c -->
+<!-- i18n-source-hash: sha256:10348758016e2ae9b7d62a71abe9729063e97c7a77a86225ae237fe171829599 -->
 
 # Blog Content
 
@@ -486,22 +486,19 @@ Outcome `rejected` (konflik/loop/chain-terlalu-panjang dari `checkRedirectSafety
 
 `bun run blog:publish:scheduled` (`scripts/blog-scheduled-publish.ts`) — worker internal, bukan endpoint HTTP, dijadwalkan cron/systemd timer (pola sama `scripts/form-draft-purge.ts`). Untuk setiap tenant aktif, memanggil `blog-scheduled-publish.ts`'s `publishDueScheduledPosts(sql, tenantId, mediaPort, options?)`.
 
-**Issue #640 mengubah signature** (`mediaPort: MediaLibraryPort` — semula `NewsMediaPort`, di-rename oleh ADR-0036 — sekarang parameter wajib, disuntik `scripts/blog-scheduled-publish.ts` sebagai composition root, pola port yang sama ADR-0011 tetapkan) **dan** merestrukturisasi dari satu `UPDATE` set-based per tenant menjadi `SELECT ... FOR UPDATE` diikuti loop per-post:
-
-```sql
-SELECT id, slug, title, excerpt, content_json, content_text,
-       featured_media_id, meta_description
-FROM awcms_blog_posts
-WHERE tenant_id = $1 AND status = 'scheduled'
-  AND scheduled_at IS NOT NULL AND scheduled_at <= now() AND deleted_at IS NULL
-FOR UPDATE
-```
+**Issue #640 mengubah signature** (`mediaPort: MediaLibraryPort` — semula `NewsMediaPort`, di-rename oleh ADR-0036 — sekarang parameter wajib, disuntik `scripts/blog-scheduled-publish.ts` sebagai composition root, pola port yang sama ADR-0011 tetapkan) **dan** merestrukturisasi dari satu `UPDATE` set-based per tenant menjadi `SELECT ... FOR UPDATE` diikuti loop per-post.
 
 Setiap post due dievaluasi lewat `content-quality-checklist-gate.ts`'s `evaluateContentQualityChecklistForContent` (lihat `.claude/skills/awcms-news-portal/SKILL.md` §640) sebelum ditransisikan — kalau checklist gagal (blocking rule, hanya relevan bila tenant mengaktifkan mode full-online R2-only), post itu **dibiarkan `scheduled`** (bukan silently published, bukan di-unschedule) dan diaudit `blog.post.scheduled_publish_blocked`; job lanjut ke post due berikutnya. Post yang lolos baru di-`UPDATE` satu-per-satu ke `published`. Alasan restrukturisasi: tanpa ini, tenant bisa bypass checklist sepenuhnya dengan men-schedule post SEBELUM mengaktifkan mode R2-only (atau sebelum sebuah media diverifikasi ulang), lalu menunggu due — celah kelas yang sama dengan Issue #636's revision-restore bypass. `FOR UPDATE` menjaga job ini tetap aman terhadap dua run konkuren (mis. dua worker instance) untuk tenant yang sama.
 
-Idempoten by construction: post yang sudah `published`, `scheduled_at`-nya masih di masa depan, atau ditinggalkan `scheduled` karena checklist gagal sebelumnya tidak menghasilkan efek baru pada run berikutnya di `now` yang sama. `COALESCE(published_at, now())` memastikan post yang **pernah** published sebelumnya (`published_at` sudah terisi dari histori lama, lalu di-set balik ke `draft`/`scheduled` lewat SQL manual atau endpoint masa depan) tidak kehilangan `published_at` aslinya — doc issue #541 §Scheduled Publishing Rules: "sets published_at=now() only if not already set".
+Idempoten by construction: post yang sudah `published`, atau yang `scheduled_at`-nya masih di masa depan, tidak disentuh, dan post yang masih tertahan karena alasan yang sama tidak dilaporkan lagi. `COALESCE(published_at, now())` memastikan post yang **pernah** published sebelumnya (`published_at` sudah terisi dari histori lama, lalu di-set balik ke `draft`/`scheduled` lewat SQL manual atau endpoint masa depan) tidak kehilangan `published_at` aslinya — doc issue #541 §Scheduled Publishing Rules: "sets published_at=now() only if not already set".
 
-Audit per post yang dipublish: `blog.post.published` (reuse action yang sama dengan `POST .../publish` manual — pembeda `trigger: "scheduled_publish"` hanya ada di structured log, bukan di audit `attributes`). Plus satu event ringkasan per pemanggilan tenant: `blog.post.scheduled_publish_executed` (`attributes.publishedCount`/`blockedCount`) atau `blog.post.scheduled_publish_skipped` (kalau tidak ada yang due sama sekali).
+**Penolakan diingat (Issue #2428, `sql/1200`).** Job menulis `schedule_held_at`, `schedule_held_version`, dan `schedule_held_rules` (hanya kode aturan) pada post. Penolakan berlaku hanya selama `schedule_held_version` sama dengan `version`, jadi setiap penyuntingan mengakhirinya. Pencatatannya tidak mengubah `version` maupun `updated_at` dan tidak membersihkan cache, sehingga editor yang sedang membuka post itu tetap bisa menyimpan.
+
+- **Urutan satu run.** Pertama paling banyak 200 post yang versinya sekarang belum dinilai: yang pernah ditolak lalu disunting, kemudian sisanya menurut `scheduled_at`. Sesudahnya post yang tertahan, dimulai dari yang paling lama tidak diperiksa: sampai 50, lebih banyak bila kelompok pertama lebih kecil, dan masing-masing paling sering sekali dalam 15 menit. Dengan begitu gambar atau pengaturan yang diperbaiki tanpa menyunting post tetap ditemukan.
+- **Dilaporkan sekali.** `blog.post.scheduled_publish_blocked` ditulis saat sebuah versi ditolak pertama kali atau karena alasan yang berbeda dari sebelumnya, bukan di setiap run.
+- **Di layar.** `/admin/blog` menunjukkan pada barisnya bahwa post tertahan, beserta alasan dan waktu pemeriksaan terakhir (`fetchHeldSchedules`). API tidak mengembalikan data ini.
+
+Audit per post yang dipublish: `blog.post.published` (reuse action yang sama dengan `POST .../publish` manual — pembeda `trigger: "scheduled_publish"` hanya ada di structured log, bukan di audit `attributes`). Plus satu event ringkasan per pemanggilan tenant: `blog.post.scheduled_publish_executed` (`attributes.publishedCount`/`blockedCount`) atau `blog.post.scheduled_publish_skipped` (kalau tidak ada post yang perlu diperiksa).
 
 Tidak ada pemanggilan provider eksternal sama sekali di job ini (ADR-0006 tidak relevan di sini — job murni transisi database, tidak ada dispatcher/provider yang perlu dijaga di luar transaction). `mediaPort` bukan provider eksternal — implementasinya (`mediaLibraryPortAdapter`, ADR-0036 — semula `newsMediaPortAdapter`) hanya membaca dari Postgres yang sama, bukan Cloudflare R2.
 

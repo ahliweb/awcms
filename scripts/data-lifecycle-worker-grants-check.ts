@@ -87,7 +87,10 @@ export function deriveRequiredGrants(
       let reason = "candidate selection";
 
       const mode = descriptor.deletion?.mode;
-      if (mode === "hard_delete") {
+      if (descriptor.purgeableRows?.rows === "none") {
+        // Counted, never deleted (Issue #2434): a DELETE would be unused.
+        reason += ", no row goes by age";
+      } else if (mode === "hard_delete") {
         privileges.push("DELETE");
         reason += " + hard_delete";
       } else if (mode === "anonymize") {

@@ -1827,17 +1827,26 @@ paths:
                   maxLength: 120
                   description: "Lets the invitee correct the name the inviter typed for them. Omitted, the inviter's version stands. Issue #1922 — held to the shared display-name rule: invisible and bidirectional characters are removed, a letter or digit must remain, and a value containing `@` (or a lookalike) is a `400 VALIDATION_ERROR` that never echoes the value."
                 turnstileToken:
-                  type: string
+                  type:
+                    - string
+                    - "null"
+                  description: "Cloudflare Turnstile response token (Issue #186). Required only on a full-online deployment where Turnstile is enabled. Leave it out, or send null or a text; a value of any other type is refused with 400, also when Turnstile is off."
                 challengeId:
-                  type: string
+                  type:
+                    - string
+                    - "null"
                   maxLength: 4096
-                  description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default); absent and ignored otherwise. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
+                  description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default). Null counts as not sent. A value of any other type is refused with 400 `VALIDATION_ERROR`, also when no provider is on. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
                 challengeAnswer:
-                  type: string
+                  type:
+                    - string
+                    - "null"
                   maxLength: 4096
                   description: "Public-form challenge field (Issue #1353); see `challengeId`."
                 challengeToken:
-                  type: string
+                  type:
+                    - string
+                    - "null"
                   maxLength: 4096
                   description: "Public-form challenge field (Issue #1353); see `challengeId`. Cloudflare Turnstile reads this field, and still accepts the older `turnstileToken`."
       responses:
@@ -1916,18 +1925,26 @@ paths:
                 password:
                   type: string
                 turnstileToken:
-                  type: string
-                  description: "Cloudflare Turnstile response token (Issue #186). Required only on a full-online deployment where Turnstile is enabled; absent and ignored on every LAN/offline deployment. Verified server-side before password verification."
+                  type:
+                    - string
+                    - "null"
+                  description: "Cloudflare Turnstile response token (Issue #186). Required only on a full-online deployment where Turnstile is enabled. Verified server-side before password verification. Leave it out, or send null or a text; a value of any other type is refused with 400, also when Turnstile is off."
                 challengeId:
-                  type: string
+                  type:
+                    - string
+                    - "null"
                   maxLength: 4096
-                  description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default); absent and ignored otherwise. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
+                  description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default). Null counts as not sent. A value of any other type is refused with 400 `VALIDATION_ERROR`, also when no provider is on. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
                 challengeAnswer:
-                  type: string
+                  type:
+                    - string
+                    - "null"
                   maxLength: 4096
                   description: "Public-form challenge field (Issue #1353); see `challengeId`."
                 challengeToken:
-                  type: string
+                  type:
+                    - string
+                    - "null"
                   maxLength: 4096
                   description: "Public-form challenge field (Issue #1353); see `challengeId`. Cloudflare Turnstile reads this field, and still accepts the older `turnstileToken`."
       responses:
@@ -2673,18 +2690,26 @@ paths:
                 loginIdentifier:
                   type: string
                 turnstileToken:
-                  type: string
-                  description: "Cloudflare Turnstile response token (Issue #186), solved for the `password_reset` action. Required only on a full-online deployment where Turnstile is enabled; absent and ignored on every LAN/offline deployment."
+                  type:
+                    - string
+                    - "null"
+                  description: "Cloudflare Turnstile response token (Issue #186), solved for the `password_reset` action. Required only on a full-online deployment where Turnstile is enabled. Leave it out, or send null or a text; a value of any other type is refused with 400, also when Turnstile is off."
                 challengeId:
-                  type: string
+                  type:
+                    - string
+                    - "null"
                   maxLength: 4096
-                  description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default); absent and ignored otherwise. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
+                  description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default). Null counts as not sent. A value of any other type is refused with 400 `VALIDATION_ERROR`, also when no provider is on. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
                 challengeAnswer:
-                  type: string
+                  type:
+                    - string
+                    - "null"
                   maxLength: 4096
                   description: "Public-form challenge field (Issue #1353); see `challengeId`."
                 challengeToken:
-                  type: string
+                  type:
+                    - string
+                    - "null"
                   maxLength: 4096
                   description: "Public-form challenge field (Issue #1353); see `challengeId`. Cloudflare Turnstile reads this field, and still accepts the older `turnstileToken`."
       responses:
@@ -2751,18 +2776,26 @@ paths:
                   maxLength: 128
                   description: "Issue #1961 — at most 128 characters, refused before anything is hashed. The minimum is 12 characters unless the account has multi-factor authentication enrolled, in which case it is 8; the account is known only once the token is redeemed, so the schema states the lower bound and the server applies the one that fits. Also refused: a password equal to the account's login identifier (case-insensitive) and one in the bundled list of common passwords (local, no external lookup). A refusal answers `400 VALIDATION_ERROR` with a `details` entry for `newPassword`, never echoes the value, and does NOT spend the token."
                 turnstileToken:
-                  type: string
-                  description: "Cloudflare Turnstile response token (Issue #186), solved for the `password_reset` action. Required only on a full-online deployment where Turnstile is enabled."
+                  type:
+                    - string
+                    - "null"
+                  description: "Cloudflare Turnstile response token (Issue #186), solved for the `password_reset` action. Required only on a full-online deployment where Turnstile is enabled. Leave it out, or send null or a text; a value of any other type is refused with 400, also when Turnstile is off."
                 challengeId:
-                  type: string
+                  type:
+                    - string
+                    - "null"
                   maxLength: 4096
-                  description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default); absent and ignored otherwise. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
+                  description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default). Null counts as not sent. A value of any other type is refused with 400 `VALIDATION_ERROR`, also when no provider is on. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
                 challengeAnswer:
-                  type: string
+                  type:
+                    - string
+                    - "null"
                   maxLength: 4096
                   description: "Public-form challenge field (Issue #1353); see `challengeId`."
                 challengeToken:
-                  type: string
+                  type:
+                    - string
+                    - "null"
                   maxLength: 4096
                   description: "Public-form challenge field (Issue #1353); see `challengeId`. Cloudflare Turnstile reads this field, and still accepts the older `turnstileToken`."
       responses:
@@ -3172,18 +3205,26 @@ paths:
                   maxLength: 320
                   description: 'Must be an email address — the approval link is sent to it. Checked like the value of an HTML `<input type="email">`, and stricter in two ways (Issue #2260): a dot before the `@` only stands between other characters, and the domain contains a dot.'
                 turnstileToken:
-                  type: string
-                  description: "Cloudflare Turnstile response token (Issue #186), solved for the `register` action. Required only on a full-online deployment where Turnstile is enabled."
+                  type:
+                    - string
+                    - "null"
+                  description: "Cloudflare Turnstile response token (Issue #186), solved for the `register` action. Required only on a full-online deployment where Turnstile is enabled. Leave it out, or send null or a text; a value of any other type is refused with 400, also when Turnstile is off."
                 challengeId:
-                  type: string
+                  type:
+                    - string
+                    - "null"
                   maxLength: 4096
-                  description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default); absent and ignored otherwise. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
+                  description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default). Null counts as not sent. A value of any other type is refused with 400 `VALIDATION_ERROR`, also when no provider is on. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
                 challengeAnswer:
-                  type: string
+                  type:
+                    - string
+                    - "null"
                   maxLength: 4096
                   description: "Public-form challenge field (Issue #1353); see `challengeId`."
                 challengeToken:
-                  type: string
+                  type:
+                    - string
+                    - "null"
                   maxLength: 4096
                   description: "Public-form challenge field (Issue #1353); see `challengeId`. Cloudflare Turnstile reads this field, and still accepts the older `turnstileToken`."
       responses:
@@ -17773,7 +17814,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The decision was attempted by the requester (SOD_MAKER_IS_CHECKER), or, for a retention proposal, by the person it is about (SOD_SUBJECT_IS_CHECKER), the request is no longer pending (REQUEST_NOT_PENDING), an approved retention proposal is no longer due (SUBJECT_NOT_DUE), data of the person is under a legal hold, so nothing was erased and the request stays pending (ERASURE_BLOCKED), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
+          description: The decision was attempted by the requester (SOD_MAKER_IS_CHECKER), or, for a retention proposal, by the person it is about (SOD_SUBJECT_IS_CHECKER), the request is no longer pending (REQUEST_NOT_PENDING), an approved retention proposal is no longer due (SUBJECT_NOT_DUE), a legal hold covers data the erasure would write, so nothing was erased and the request stays pending (ERASURE_BLOCKED; for a caller who also holds `data_lifecycle.legal_hold.read`, `error.details` carries `descriptorKeys`, the lifecycle descriptor keys under hold, and `tenantWide`, true when a hold that names no descriptor is active), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
           content:
             application/json:
               schema:
@@ -33092,6 +33133,7 @@ paths:
                   description: The identifier value. After trimming it must be 1 to 512 bytes in UTF-8 (the limit is in bytes, not characters); a longer value is a 400 VALIDATION_ERROR.
                 isPrimary:
                   type: boolean
+                  default: false
       responses:
         "200":
           description: Identifier attached (masked value returned).
@@ -35725,18 +35767,26 @@ paths:
                   maxLength: 200
                   description: "Issue #1940 — control, bidirectional and other invisible characters are removed, at least one visible character must remain, and a value shaped like an email address (also with a Unicode lookalike of `@`) is rejected with `400 VALIDATION_ERROR` (one fixed message, the value is never echoed). An `@` elsewhere is accepted."
                 turnstileToken:
-                  type: string
-                  description: "Cloudflare Turnstile response token (Issue #186). Required only on a full-online deployment where Turnstile is enabled; absent and ignored on every LAN/offline deployment. Verified server-side before the tenant/owner bootstrap."
+                  type:
+                    - string
+                    - "null"
+                  description: "Cloudflare Turnstile response token (Issue #186). Required only on a full-online deployment where Turnstile is enabled. Verified server-side before the tenant/owner bootstrap. Leave it out, or send null or a text; a value of any other type is refused with 400, also when Turnstile is off."
                 challengeId:
-                  type: string
+                  type:
+                    - string
+                    - "null"
                   maxLength: 4096
-                  description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default); absent and ignored otherwise. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
+                  description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default). Null counts as not sent. A value of any other type is refused with 400 `VALIDATION_ERROR`, also when no provider is on. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
                 challengeAnswer:
-                  type: string
+                  type:
+                    - string
+                    - "null"
                   maxLength: 4096
                   description: "Public-form challenge field (Issue #1353); see `challengeId`."
                 challengeToken:
-                  type: string
+                  type:
+                    - string
+                    - "null"
                   maxLength: 4096
                   description: "Public-form challenge field (Issue #1353); see `challengeId`. Cloudflare Turnstile reads this field, and still accepts the older `turnstileToken`."
       responses:
@@ -40121,8 +40171,11 @@ paths:
                         nullable: true
                       position:
                         type: integer
+                        format: int32
+                        default: 0
                       hidden:
                         type: boolean
+                        default: false
                 items:
                   type: array
                   items:
@@ -40135,11 +40188,14 @@ paths:
                         nullable: true
                       position:
                         type: integer
+                        format: int32
+                        default: 0
                       labelOverride:
                         type: string
                         nullable: true
                       hidden:
                         type: boolean
+                        default: false
       responses:
         "200":
           description: Arrangement saved.
@@ -43013,7 +43069,7 @@ paths:
       tags:
         - WhatsApp Delivery
       summary: Remove a suppression entry.
-      description: "A hard delete: a suppression is a live operational flag, not master data with a restore workflow. High-risk because it RESUMES sending to a number that was stopped, so it is audited at warning severity with the original reason. Not idempotency-keyed: a second call finds nothing and answers 404. Requires `whatsapp_delivery.suppressions.delete`."
+      description: "A hard delete: a suppression is a live operational flag, not master data with a restore workflow. High-risk because it RESUMES sending to a number that was stopped, so it is audited at warning severity with the original reason. Not idempotency-keyed: a second call finds nothing and answers 404. Refused with 409 `LEGAL_HOLD_ACTIVE` while a legal hold on the tenant or on this list applies; the entry stays and the refusal is audited. Requires `whatsapp_delivery.suppressions.delete`."
       parameters:
         - name: id
           in: path
@@ -43054,6 +43110,12 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: "`LEGAL_HOLD_ACTIVE`: a legal hold on the tenant or on this list applies, and the entry stays."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "429":
           $ref: "#/components/responses/RateLimited"
   /api/v1/whatsapp/templates:
@@ -51153,6 +51215,36 @@ components:
           enum:
             - delegated
             - generic
+        purgeableRows:
+          type: object
+          description: Which old rows the purge may delete. Present when executionMode is generic, absent when it is delegated.
+          required:
+            - rows
+            - reason
+          additionalProperties: false
+          properties:
+            rows:
+              type: string
+              enum:
+                - all
+                - only
+                - none
+              description: "all: every old row. only: an old row that meets every condition of at least one group in anyOf. none: age never deletes a row."
+            reason:
+              type: string
+            stateColumns:
+              type: array
+              description: With rows all, the columns that look like a state or an end and do not keep a row.
+              items:
+                type: string
+            anyOf:
+              type: array
+              description: With rows only, groups of conditions on a column of the row or on a row of another table of the same tenant.
+              items:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
     DataLifecycleDryRunPlan:
       type: object
       required:
@@ -55497,21 +55589,29 @@ components:
           pattern: ^[a-z]{2}(-[A-Z]{2})?$
           description: Language for the title and the body of the confirmation mail. Default is the tenant's default language.
         challengeId:
-          type: string
+          type:
+            - string
+            - "null"
           maxLength: 4096
-          description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default); absent and ignored otherwise. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
+          description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default). Null counts as not sent. A value of any other type is refused with 400 `VALIDATION_ERROR`, also when no provider is on. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
         challengeAnswer:
-          type: string
+          type:
+            - string
+            - "null"
           maxLength: 4096
           description: "Public-form challenge field (Issue #1353); see `challengeId`."
         challengeToken:
-          type: string
+          type:
+            - string
+            - "null"
           maxLength: 4096
           description: "Public-form challenge field (Issue #1353); see `challengeId`. Cloudflare Turnstile reads this field, and still accepts the older `turnstileToken`."
         turnstileToken:
-          type: string
+          type:
+            - string
+            - "null"
           maxLength: 4096
-          description: "Legacy spelling of `challengeToken` for the Cloudflare Turnstile provider (Issue #186). Ignored when no provider is switched on."
+          description: "Legacy spelling of `challengeToken` for the Cloudflare Turnstile provider (Issue #186). Leave it out, or send null or a text; a value of any other type is refused with 400, also when Turnstile is off."
       description: There is deliberately no consent field. PRD §30 forbids a pre-ticked consent, and having no field at all is stronger than defaulting one to false — consent is recorded when the confirmation link is followed, so it cannot be defaulted, pre-ticked, or inferred from a submission.
     NewsletterTokenRequest:
       type: object
@@ -59292,21 +59392,29 @@ components:
         - type: object
           properties:
             challengeId:
-              type: string
+              type:
+                - string
+                - "null"
               maxLength: 4096
-              description: Sent only when a challenge provider is switched on (off by default); absent and ignored otherwise. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract.
+              description: Sent only when a challenge provider is switched on (off by default). Null counts as not sent. A value of any other type is refused with 400 `VALIDATION_ERROR`, also when no provider is on. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract.
             challengeAnswer:
-              type: string
+              type:
+                - string
+                - "null"
               maxLength: 4096
               description: See `challengeId`.
             challengeToken:
-              type: string
+              type:
+                - string
+                - "null"
               maxLength: 4096
               description: See `challengeId`. Cloudflare Turnstile reads this field, and still accepts the older `turnstileToken`.
             turnstileToken:
-              type: string
+              type:
+                - string
+                - "null"
               maxLength: 4096
-              description: "Legacy spelling of `challengeToken` for the Cloudflare Turnstile provider (Issue #186)."
+              description: "Legacy spelling of `challengeToken` for the Cloudflare Turnstile provider (Issue #186). Leave it out, or send null or a text; a value of any other type is refused with 400, also when Turnstile is off."
     TaxComponentResult:
       type: object
       properties:
@@ -61806,7 +61914,9 @@ components:
               type: string
               maxLength: 100
         challengeToken:
-          type: string
+          type:
+            - string
+            - "null"
           maxLength: 2048
           description: The Turnstile response, where the deployment runs the challenge. Never logged.
         honeypot:
