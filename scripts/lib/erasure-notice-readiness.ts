@@ -13,6 +13,7 @@
  * `tests/integration/profile-erasure-notices.integration.test.ts`.
  */
 import type {
+  DigestPinnedDefinerFunction,
   PinnedDefinerFunction,
   PinnedPolicy,
   PinnedTrigger
@@ -21,7 +22,9 @@ import { checkDefinerOwner } from "./crm-lead-erasure-notice-readiness";
 
 export const ERASURE_NOTIFIER_ROLE = "awcms_erasure_notifier";
 
-export const ERASURE_NOTICE_FUNCTIONS: readonly PinnedDefinerFunction[] = [
+export const ERASURE_NOTICE_FUNCTIONS: readonly (
+  PinnedDefinerFunction | DigestPinnedDefinerFunction
+)[] = [
   {
     signature: "awcms_profile_erasure_notice_candidates(uuid,text,integer)",
     owner: ERASURE_NOTIFIER_ROLE,
@@ -37,7 +40,9 @@ export const ERASURE_NOTICE_FUNCTIONS: readonly PinnedDefinerFunction[] = [
     volatility: "v",
     returns: "text",
     // Reviewed in sql/1190.
-    body: "sha256:c1affcf3eeacfe20e582759aafca4b1a99bd451f1d9f394ed1d94f397178a8a2"
+    body: {
+      sha256: "c1affcf3eeacfe20e582759aafca4b1a99bd451f1d9f394ed1d94f397178a8a2"
+    }
   },
   {
     signature: "awcms_clear_erasure_notice_mail(uuid,integer)",
@@ -46,7 +51,9 @@ export const ERASURE_NOTICE_FUNCTIONS: readonly PinnedDefinerFunction[] = [
     volatility: "v",
     returns: "integer",
     // Reviewed in sql/1190.
-    body: "sha256:382a15881ae13390e95b62fbe561b631d97ed055a7089a29395305df035a75a0"
+    body: {
+      sha256: "382a15881ae13390e95b62fbe561b631d97ed055a7089a29395305df035a75a0"
+    }
   }
 ];
 

@@ -18,29 +18,6 @@
  * `items[].name` is a field of every element, and `*` is a key of any name.
  */
 export const SILENT_DEFAULTS: Readonly<Record<string, readonly string[]>> = {
-  "POST /api/v1/analytics/collect": ["referrer"],
-  "POST /api/v1/comments": [
-    "authorDisplayName",
-    "authorEmail",
-    "body",
-    "locale",
-    "parentId",
-    "resourceType",
-    "subscribeToReplies",
-    "timingToken"
-  ],
-  "POST /api/v1/comments/admin/bulk-moderate": ["reasonCode"],
-  "POST /api/v1/comments/admin/{id}/archive": ["note"],
-  "POST /api/v1/comments/admin/{id}/delete": ["note"],
-  "POST /api/v1/comments/admin/{id}/moderate": ["note", "reasonCode"],
-  "POST /api/v1/comments/admin/{id}/restore": ["note"],
-  "POST /api/v1/comments/{id}/replies": [
-    "authorDisplayName",
-    "authorEmail",
-    "body",
-    "timingToken"
-  ],
-  "POST /api/v1/comments/{id}/report": ["detail", "reason"],
   "POST /api/v1/data-lifecycle/dry-run": ["retentionDaysOverride"],
   "POST /api/v1/email/templates/{id}/preview": ["locale", "variables"],
   "DELETE /api/v1/form-drafts/{id}": ["reason"],

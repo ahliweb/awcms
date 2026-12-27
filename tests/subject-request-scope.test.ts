@@ -120,6 +120,8 @@ const FULL_TARGETS = [
   "comments.comments|anonymize|author_user_id",
   "crm_leads.lead_contact_reveal_budgets|anonymize|tenant_user_id",
   "form_drafts.form_drafts|hard_delete|created_by",
+  // No column of its own: reached through the employment, deleted by its eraser (#2402).
+  "hr_workforce.attendance_location_evidence|hard_delete|",
   "identity_access.external_identities|hard_delete|identity_id",
   "identity_access.identities|anonymize|id",
   "identity_access.invitations|anonymize|accepted_tenant_user_id",

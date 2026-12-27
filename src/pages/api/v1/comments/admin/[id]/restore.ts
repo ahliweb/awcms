@@ -13,6 +13,7 @@ import {
   jsonResponse,
   ok
 } from "../../../../../../modules/_shared/api-response";
+import { textFieldProblem } from "../../../../../../modules/_shared/body-fields";
 import {
   computeRequestHash,
   findIdempotencyRecord,
@@ -90,6 +91,9 @@ export const POST: APIRoute = async ({ request, cookies, params, locals }) => {
         "Idempotency-Key header is required."
       );
     }
+
+    const fieldProblem = textFieldProblem(body, [], ["note"]);
+    if (fieldProblem) return fail(400, "VALIDATION_ERROR", fieldProblem);
 
     const existing = await findIdempotencyRecord(
       tx,
