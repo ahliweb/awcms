@@ -319,6 +319,7 @@ async function notices(id: string): Promise<Notice[]> {
 type Mail = {
   id: string;
   category: string;
+  status: string;
   template_key: string;
   to_address: string;
   to_address_hash: string;
@@ -331,7 +332,7 @@ type Mail = {
 
 async function mails(category?: string): Promise<Mail[]> {
   const rows = (await getAdminSql()`
-    SELECT id, category, template_key, to_address, to_address_hash, to_address_masked,
+    SELECT id, category, status, template_key, to_address, to_address_hash, to_address_masked,
            subject, variables, purpose, locale
     FROM awcms_email_messages ORDER BY created_at, id
   `) as Mail[];
@@ -1191,45 +1192,253 @@ suite("notices about the erasure of an account (#2405)", () => {
   });
 
   describe("the address of an erased person leaves the mail queue", () => {
-    async function addressOf(category: string): Promise<string> {
-      return (await mails(category))[0]!.to_address;
-    }
+    const cleared = {
+      to_address: "[erased]",
+      to_address_masked: "[erased]",
+      variables: {}
+    };
+    const only = async (category: string): Promise<Mail> => {
+      const rows = await mails(category);
+      expect(rows).toHaveLength(1);
 
-    async function erased(label: string): Promise<Account> {
+      return rows[0]!;
+    };
+
+    /** An account whose approval can pass; its notice before still waits. */
+    async function told(label: string): Promise<[Account, string]> {
       const due = await account(T1, label, 91 * DAY);
       const requestId = await propose(T1, due.id);
       await notify();
       await toldHoursAgo(due.id, 80);
-      await deliver(T1);
-      expect((await notify()).mailsCleared).toBe(0);
-      expect(await answer(T1, requestId)).toEqual([200]);
 
-      return due;
+      return [due, requestId];
     }
 
-    test("on the next run after each mail was sent and the account is erased", async () => {
-      await erased("leaves");
-      expect((await notify()).mailsCleared).toBe(1);
-      expect((await mails(BEFORE))[0]).toMatchObject({
-        to_address: "[erased]",
-        to_address_masked: "[erased]",
-        variables: {}
-      });
-      expect(await addressOf(AFTER)).toBe("leaves@example.test");
+    /** Puts the only mail of a category into a state of the dispatcher. */
+    async function waiting(
+      category: string,
+      status: string,
+      leaseMinutes: number | null
+    ): Promise<void> {
+      await getAdminSql()`
+        UPDATE awcms_email_messages
+        SET status = ${status},
+            next_attempt_at = now() + make_interval(mins => ${leaseMinutes}::int)
+        WHERE category = ${category}
+      `;
+    }
+
+    const cleanups = async () =>
+      [
+        ...((await getAdminSql()`
+          SELECT attributes FROM awcms_audit_events
+          WHERE action = 'erasure_notice_mail.cleared' ORDER BY created_at
+        `) as { attributes: unknown }[])
+      ].map((row) => row.attributes);
+
+    test("the first mail with the approval, the second on the next run after it was sent", async () => {
+      const [, requestId] = await told("leaves");
+      await deliver(T1);
+      expect((await notify()).mailsCleared).toBe(0);
+
+      expect(await answer(T1, requestId)).toEqual([200]);
+      expect(await only(BEFORE)).toMatchObject({ ...cleared, status: "sent" });
+      expect((await only(AFTER)).to_address).toBe("leaves@example.test");
       expect(await deliver(T1)).toHaveLength(1);
-      expect((await notify()).mailsCleared).toBe(1);
-      expect(await addressOf(AFTER)).toBe("[erased]");
+      expect(await notify()).toMatchObject({
+        mailsCancelled: 0,
+        mailsCleared: 1
+      });
+      expect(await only(AFTER)).toMatchObject({ ...cleared, status: "sent" });
+      expect(await cleanups()).toEqual([
+        { cancelled: 0, cleared: 1 },
+        { cancelled: 0, cleared: 1 }
+      ]);
     });
 
-    test("not while a legal hold reaches the mail", async () => {
+    test.each([
+      ["queued", null],
+      ["retry_wait", 30],
+      ["sending", -1]
+    ] as const)(
+      "a notice before that still waits (%s, %p minutes) is cancelled and cleared with the approval, and never sent",
+      async (status, lease) => {
+        const [, requestId] = await told("waits");
+        await waiting(BEFORE, status, lease);
+
+        expect(await answer(T1, requestId)).toEqual([200]);
+        expect(await only(BEFORE)).toMatchObject({
+          ...cleared,
+          status: "cancelled"
+        });
+        expect((await deliver(T1)).map((mail) => mail.subject)).toEqual([
+          "Example One: we erased your account data"
+        ]);
+        expect(await cleanups()).toEqual([{ cancelled: 1, cleared: 1 }]);
+      }
+    );
+
+    test("a notice before in the hands of a dispatcher is left to it, and taken when the lease is over", async () => {
+      const [, requestId] = await told("leased");
+      await waiting(BEFORE, "sending", 2);
+
+      expect(await answer(T1, requestId)).toEqual([200]);
+      expect(await only(BEFORE)).toMatchObject({
+        status: "sending",
+        to_address: "leased@example.test"
+      });
+      await waiting(BEFORE, "sending", -1);
+      expect(await notify()).toMatchObject({
+        mailsCancelled: 1,
+        mailsCleared: 1
+      });
+    });
+
+    test("an approval touches the mail of its own account only", async () => {
+      const [, first] = await told("first");
+      expect(await answer(T1, first)).toEqual([200]);
+      const [, second] = await told("second");
+      // The backlog of somebody else, which the daily job would take.
+      await getAdminSql()`
+        UPDATE awcms_email_messages
+        SET status = 'queued', to_address = 'backlog@example.test'
+        WHERE category = ${BEFORE} AND to_address = '[erased]'
+      `;
+
+      expect(await answer(T1, second)).toEqual([200]);
+      expect(
+        (await mails(BEFORE)).map(({ status, to_address }) => [
+          status,
+          to_address
+        ])
+      ).toEqual([
+        ["queued", "backlog@example.test"],
+        ["cancelled", "[erased]"]
+      ]);
+    });
+
+    test("a request of the person cancels a notice before that waits", async () => {
+      const subject = await account(T1, "asked", 84 * DAY);
+      const maker = await account(T1, "maker", null);
+      await notify();
+      const request = await withTenantOrThrow(getRuntimeSql(), T1, (tx) =>
+        createErasureRequest(tx, T1, {
+          subjectTenantUserId: subject.id,
+          requestedBy: maker.id,
+          reason: "the person asked for erasure",
+          correlationId: null
+        })
+      );
+
+      expect(await answer(T1, request.id)).toEqual([200]);
+      expect(await only(BEFORE)).toMatchObject({
+        ...cleared,
+        status: "cancelled"
+      });
+    });
+
+    test("a refused or rejected erasure cancels nothing", async () => {
+      const [, requestId] = await told("stays");
       const staff = await account(T1, "staff", null);
-      await erased("keptmail");
+      const holdId = await placeHold(
+        T1,
+        staff.id,
+        "identity_access.identities"
+      );
+      expect((await answer(T1, requestId))[0]).toBe(409);
+      await endHold(T1, staff.id, holdId);
+      expect((await decide(T1, requestId, "reject")).status).toBe(200);
+      expect(await notify()).toMatchObject({ mailsCancelled: 0 });
+      expect((await only(BEFORE)).status).toBe("queued");
+    });
+
+    test("a notice after that still waits 7 days after the erasure is cancelled and cleared, not earlier", async () => {
+      const [, requestId] = await told("stuck");
+      await deliver(T1);
+      expect(await answer(T1, requestId)).toEqual([200]);
+      await waiting(AFTER, "retry_wait", 30);
+      const erasedDaysAgo = (days: number) => getAdminSql()`
+        UPDATE awcms_data_lifecycle_erasure_notices
+        SET after_recorded_at = now() - make_interval(hours => ${days * DAY}::int)
+      `;
+
+      await erasedDaysAgo(6.5);
+      expect(await notify(MAIL_OFF)).toMatchObject({
+        mailsCancelled: 0,
+        mailsCleared: 0
+      });
+      await erasedDaysAgo(7);
+      expect(await notify(MAIL_OFF)).toMatchObject({
+        mailsCancelled: 1,
+        mailsCleared: 1
+      });
+      expect(await only(AFTER)).toMatchObject({
+        ...cleared,
+        status: "cancelled"
+      });
+    });
+
+    test("under a legal hold on the mail the notice before is cancelled, and keeps its text until the hold ends", async () => {
+      const staff = await account(T1, "staff", null);
+      const [, requestId] = await told("keptmail");
       const holdId = await placeHold(T1, staff.id, "email.messages");
 
+      expect(await answer(T1, requestId)).toEqual([200]);
+      expect(await only(BEFORE)).toMatchObject({
+        status: "cancelled",
+        to_address: "keptmail@example.test"
+      });
       expect((await notify()).mailsCleared).toBe(0);
-      expect(await addressOf(BEFORE)).toBe("keptmail@example.test");
       await endHold(T1, staff.id, holdId);
-      expect((await notify()).mailsCleared).toBe(1);
+      expect(await notify()).toMatchObject({
+        mailsCancelled: 0,
+        mailsCleared: 1
+      });
+    });
+
+    test("the owner role can only cancel, only for an erased account, never under a live lease", async () => {
+      const attempt = async (statement: string): Promise<string | number> => {
+        try {
+          return await getAdminSql().begin(async (tx) => {
+            await tx`SELECT set_config('app.current_tenant_id', ${T1}, true)`;
+            await tx.unsafe("SET LOCAL ROLE awcms_account_erasure_notifier");
+            const done = await tx.unsafe(statement);
+            await tx.unsafe("RESET ROLE");
+
+            return done.count as number;
+          });
+        } catch (error) {
+          return String((error as { errno?: string }).errno);
+        }
+      };
+      const set = (values: string, category = BEFORE) =>
+        `UPDATE awcms_email_messages SET ${values}
+         WHERE category = '${category}' AND tenant_id = '${T1}'`;
+      const text = `to_address = '[erased]', to_address_masked = '[erased]', variables = '{}'::jsonb`;
+      const [, requestId] = await told("floor");
+
+      // Not erased yet.
+      expect(await attempt(set("status = 'cancelled'"))).toBe(0);
+      expect(await answer(T1, requestId)).toEqual([200]);
+
+      // The second mail waits.
+      expect(await attempt(set("status = 'sent'", AFTER))).toBe("42501");
+      expect(await attempt(set(text, AFTER))).toBe("42501");
+      expect(await attempt(set(`status = 'cancelled', ${text}`, AFTER))).toBe(
+        "42501"
+      );
+      await waiting(AFTER, "sending", 2);
+      expect(await attempt(set("status = 'cancelled'", AFTER))).toBe(0);
+      expect(
+        await attempt(set("status = 'cancelled'", "auth.password_reset"))
+      ).toBe(0);
+
+      await waiting(AFTER, "sent", null);
+      expect(await attempt(set("status = 'cancelled'", AFTER))).toBe("42501");
+      expect(await attempt(set("to_address = 'x@example.test'", AFTER))).toBe(
+        "42501"
+      );
+      expect(await attempt(set(text, AFTER))).toBe(1);
     });
   });
 
@@ -1265,6 +1474,12 @@ suite("notices about the erasure of an account (#2405)", () => {
     expect(await answer(T1, requestId)).toEqual([200]);
     expect(await notices(due.id)).toEqual([first!]);
     expect(await mails(AFTER)).toHaveLength(1);
+    // The approval queued no mail, and its audit event says so.
+    const [approval] = (await getAdminSql()`
+      SELECT attributes->>'noticeAfter' AS notice_after FROM awcms_audit_events
+      WHERE action = 'subject_erasure.approved'
+    `) as { notice_after: string }[];
+    expect(approval!.notice_after).toBe("already_queued");
   });
 
   describe("the text", () => {
@@ -1466,15 +1681,16 @@ suite("notices about the erasure of an account (#2405)", () => {
         overdue: 0,
         accountsNotTold: 1,
         tenantsWithoutContact: 1,
-        mailsNotCleared: 0
+        mailsNotCleared: 0,
+        mailsWaiting: 0
       });
 
       const requestId = await propose(T1, due.id);
       await siteProfile(T1);
       await notify();
       await toldHoursAgo(due.id, 80);
-      await deliver(T1);
       expect(await answer(T1, requestId)).toEqual([200]);
+      await deliver(T1);
       await admin`
         UPDATE awcms_email_messages SET sent_at = now() - interval '8 days'
         WHERE status = 'sent'
@@ -1489,8 +1705,24 @@ suite("notices about the erasure of an account (#2405)", () => {
         overdue: 0,
         accountsNotTold: 0,
         tenantsWithoutContact: 0,
-        mailsNotCleared: 1
+        mailsNotCleared: 1,
+        mailsWaiting: 0
       });
+
+      // Not sent for more than 7 days after the erasure.
+      await admin`
+        UPDATE awcms_email_messages SET status = 'retry_wait', sent_at = NULL
+        WHERE status = 'sent'
+      `;
+      expect(await readErasureNoticeState(admin)).toMatchObject({
+        mailsNotCleared: 0,
+        mailsWaiting: 1
+      });
+      await admin`
+        UPDATE awcms_subject_requests SET decided_at = now() - interval '6 days'
+        WHERE id = ${requestId}
+      `;
+      expect((await readErasureNoticeState(admin)).mailsWaiting).toBe(0);
     });
   });
 });
