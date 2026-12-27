@@ -281,8 +281,8 @@ at most one fallback; component codes are unique within a rule.
 | `reason`                                                                                                                       | text              | reversals                                                                               |
 | `created_at`, `created_by`                                                                                                     | timestamptz, uuid |                                                                                         |
 
-Triggers: `awcms_tax_snapshots_immutable` (no update; no delete younger than 1826
-days), `awcms_tax_snapshots_guard` (a reversal must name a real sale in this
+Triggers: `awcms_tax_snapshots_immutable` (no update; no delete younger than 4018
+days, `sql/1130`), `awcms_tax_snapshots_guard` (a reversal must name a real sale in this
 tenant, with its document type and rule version, and may not take the running
 reversed net or tax below zero; it locks the original).
 

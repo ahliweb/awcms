@@ -177,6 +177,11 @@ yang ditagih. `original_snapshot_id` sengaja bukan foreign key — retensi boleh
 menghapus asli yang sudah tua sementara reversal yang lebih muda bertahan, dan baris
 reversal berdiri sendiri.
 
+> **Amendemen, 27 Desember 2026 (Issue #1447, keputusan pemilik).** Lantai dan
+> bawaan sekarang 4018 hari: 10 tahun dihitung dari akhir tahun buku baris itu
+> (`sql/1130`; bacaan proyek atas undang-undang, bukan nasihat hukum). Teks di
+> bawah dan angka 1826 hari di bagian 5 adalah keputusan saat pertama diambil.
+
 Retensi: `retentionClass: financial_tax`, lantai 1826 hari (lima tahun dan satu hari
 kabisat), ditegakkan oleh trigger selain deskriptor sehingga database tetap yang
 terakhir bicara. Lantai itu adalah **minimum platform, bukan pernyataan masa

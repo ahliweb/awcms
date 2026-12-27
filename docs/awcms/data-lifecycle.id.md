@@ -119,6 +119,19 @@ retentionMaxDays]` descriptor — operator tidak bisa memaksa retensi di
 luar batas aman yang dideklarasikan pemilik tabel, dan **legal hold
 tetap menang** di atas override apa pun (lihat §Legal hold).
 
+### Catatan keuangan: 4018 hari (Issue #1447)
+
+Menurut keputusan pemilik 27 Desember 2026 (bacaan proyek atas undang-undang,
+bukan nasihat hukum), catatan keuangan disimpan 10 tahun dihitung dari akhir
+tahun buku barisnya, yaitu sampai 4018 hari. Deskriptor `financial_tax` milik
+`hr_workforce`, `inventory`, dan `procurement` memakai angka itu sebagai minimum,
+bawaan, dan maksimum; tidak ada yang menghapusnya. `tax.snapshots`, yang memang
+dihapus oleh purge generik, memakainya sebagai minimum dan bawaan (maksimum 4383
+hari), dan `sql/1130` menolak penghapusan baris yang lebih muda di database.
+Periode yang dimulai dari peristiwa lain, seperti berakhirnya hubungan kerja,
+tidak dinyatakan oleh angka ini: purge di kemudian hari harus menghitungnya
+sendiri dan hanya boleh lebih lambat.
+
 ### Tabel warisan tanpa descriptor: urutan peninjauan (keputusan pemilik, 2026-11-20)
 
 Gerbang cakupan tabel (`bun run data-lifecycle:table-coverage:check`) menyimpan **ledger yang hanya boleh menyusut** berisi tabel yang mendahului aturan descriptor (102 pada 2026-11-20 menurut audit tanggal itu; hitung ulang dengan gerbang sebelum mengutip angka). Pemilik memutuskan urutan peninjauan utang itu:

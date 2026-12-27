@@ -1156,7 +1156,7 @@ deployment.
   tidak ditulis ulang.
 - **Retensi.** Event kehadiran dan riwayat shift dibatasi deskriptor
   `data_lifecycle`; baris keuangan dipertahankan selama usia tenant sampai ada
-  desain arsip-lalu-purge (tindak lanjut tercatat, seperti ADR-0128 §7).
+  desain arsip-lalu-purge (tindak lanjut tercatat, seperti ADR-0128 §7). Deskriptor `financial_tax` membawa lantai 4018 hari (Issue #1447).
 - **Pengamanan.** Enkripsi in-transit; kontrol akses di atas; rekening pembayaran
   dienkripsi saat diam (desain di ADR-0137, diimplementasikan sebelum fase 3 dirilis); audit atas reveal; penanganan backup
   mengikuti runbook yang ada, dan restore membutuhkan rekonsiliasi di §14.

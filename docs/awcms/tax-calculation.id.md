@@ -287,7 +287,7 @@ aturan; paling banyak satu fallback; kode komponen unik dalam satu aturan.
 | `created_at`, `created_by`                                                                                                     | timestamptz, uuid |                                                                                      |
 
 Trigger: `awcms_tax_snapshots_immutable` (tanpa update; tanpa delete yang lebih muda
-dari 1826 hari), `awcms_tax_snapshots_guard` (reversal harus menamai penjualan nyata
+dari 4018 hari, `sql/1130`), `awcms_tax_snapshots_guard` (reversal harus menamai penjualan nyata
 di tenant ini, dengan tipe dokumen dan versi aturannya, dan tak boleh menurunkan
 total neto atau pajak ter-reverse di bawah nol; ia mengunci yang asli).
 
