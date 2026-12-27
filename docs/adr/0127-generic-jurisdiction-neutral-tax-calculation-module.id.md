@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0127-generic-jurisdiction-neutral-tax-calculation-module.md)
 
-<!-- i18n-source-hash: sha256:562b97ea8c196fdee813c4a97b3159d55aba458b27034c8e7ed152bd83223b30 -->
+<!-- i18n-source-hash: sha256:5eeeb7c391a92dd2a117fc77c49745fd5848f38bf2decc4a486fd2108e384e9a -->
 
 # ADR-0127 — modul kalkulasi pajak generik yang netral yurisdiksi (`tax`)
 
@@ -176,6 +176,12 @@ lock; trigger mengulang aritmetikanya dan menolak yang akan me-refund lebih dari
 yang ditagih. `original_snapshot_id` sengaja bukan foreign key — retensi boleh
 menghapus asli yang sudah tua sementara reversal yang lebih muda bertahan, dan baris
 reversal berdiri sendiri.
+
+> **Amendemen, 27 Desember 2026 (Issue #1447, keputusan pemilik).** Lantai
+> sekarang 4018 hari, dihitung dari `created_at` dan `tax_date`, dan bawaannya
+> 4020: 10 tahun dihitung dari akhir tahun buku baris itu
+> (`sql/1130`; bacaan proyek atas undang-undang, bukan nasihat hukum). Teks di
+> bawah dan angka 1826 hari di bagian 5 adalah keputusan saat pertama diambil.
 
 Retensi: `retentionClass: financial_tax`, lantai 1826 hari (lima tahun dan satu hari
 kabisat), ditegakkan oleh trigger selain deskriptor sehingga database tetap yang
