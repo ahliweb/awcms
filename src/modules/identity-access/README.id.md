@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:d8307d621e11294ab8247f7b1c72e5360d9a41f325d33d24ee0d8fee121b0ad4 -->
+<!-- i18n-source-hash: sha256:db8d65dfaaff429296c31f06a14081c9ce4cc55118e58ff0669f8ff2329f731e -->
 
 # Identity & Access
 
@@ -115,10 +115,11 @@ Orang yang boleh membagikan peran tidak dapat membagikan lebih dari yang ia pega
 - **Penetapan business scope (ADR-0191 Amandemen 4).** `createBusinessScopeAssignment` menerapkan dua aturan, setelah scope ter-resolve dan sebelum evaluasi pemisahan tugas:
   - Aturan kunci (`409 ROLE_NOT_WITHIN_HOLDINGS`): kunci peran harus berada dalam kunci tenant-wide pemberi ditambah kunci grant bercakupan miliknya pada scope itu atau leluhurnya. Peran pada penetapan hari ini tidak memberi kunci apa pun (ADR-0080). Peran kosong tidak punya kunci untuk dibandingkan.
   - Aturan cakupan (`409 SCOPE_NOT_WITHIN_HOLDINGS`, `assertScopeWithinGranterBounds`): pemberi yang dibatasi pada beberapa scope hanya memberikan scope yang ia pegang, atau yang ada di bawahnya. Pemberi tanpa penetapan scope sendiri yang belum berakhir, yang memegang permission create secara tenant-wide, tidak dibatasi; ia dan `owner` tenant-wide bebas. Pembatasan yang belum mulai tetap membatasi dan tidak memegang apa pun. Baris auditnya memuat `rule: scope_not_within_holdings` dan tipe scope, tidak pernah id scope.
-  - Pencabutan dan kedaluwarsa berada di luar batas ini. Keduanya tidak hanya mempersempit akses: saat sebuah pembatasan berakhir, seseorang dapat menjangkau lebih banyak daripada sebelumnya. Aturan untuk keduanya adalah keputusan pemilik yang terpisah.
+  - Pencabutan (`409 LAST_SCOPE_ASSIGNMENT`, `assertLastConfinementKept`, ADR-0191 Amandemen 5): orang yang dibatasi tidak mengakhiri pembatasan berlaku terakhir seseorang, miliknya sendiri maupun orang lain, karena itu mengangkat batasnya. Yang terakhir adalah yang berakhir paling akhir: pembatasan lain hanya dihitung bila berakhir tidak lebih awal, jadi admin yang dibatasi tidak dapat mengganti pembatasan permanen dengan yang bertanggal akhir; owner atau orang yang tidak dibatasi yang melakukannya. Orang yang tidak dibatasi dan `owner` tenant-wide bebas, dengan definisi yang sama seperti pada aturan cakupan (`isLimitedByConfinement`). Pembatasan berlaku milik orang itu dikunci lebih dulu dan baru dibandingkan sesudahnya, dengan jam basis data. Baris auditnya memuat `rule: last_confinement`.
+  - Kedaluwarsa bukan pencabutan: tanggal akhir ditentukan saat penetapan dibuat. Tidak ada jalur yang mengubah tanggal, scope, atau orang pada penetapan yang sudah ada, atau menghapusnya. Menonaktifkan seseorang atau menghapus kantor membiarkannya aktif.
   - Id dibandingkan dalam bentuk ternormalisasi (`_shared/uuid-text.ts`).
 - **Saklar.** `IDENTITY_ACCESS_GRANTER_BOUND_MODE` = `off` / `report` (bawaan) / `enforce`. Pada `report` event audit `grant_bound_would_refuse` dicatat (severity `warning`) dan pemberian dilanjutkan; pada `enforce` event audit `grant_bound_refused` dicatat dan permintaan ditolak. Nilai tak dikenal yang tidak kosong jatuh tertutup ke `enforce` (dicatat sekali). Penolakan pemberian ke diri sendiri tidak berada di balik saklar. Pemeriksaan memakai beberapa query di jalur administratif, bukan di otorisasi permintaan.
-- **Gerbang statis.** `bun run access:granter-bounds:check` gagal bila berkas sumber yang menulis tabel pemberian atau memanggil fungsi pemberian tidak memanggil helper dan bukan pengecualian bernama berikut alasannya. Gerbang berbutir berkas; `tests/granter-bounds-writers-gate.test.ts` mengunci tiap fungsi yang dibatasi berdasarkan nama.
+- **Gerbang statis.** `bun run access:granter-bounds:check` gagal bila berkas sumber yang menulis tabel pemberian atau memanggil fungsi pemberian tidak memanggil helper dan bukan pengecualian bernama berikut alasannya. Gerbang itu alarm, bukan bukti: ia hanya membaca teks berkas TypeScript di bawah `src`, dan berbutir berkas; `tests/granter-bounds-writers-gate.test.ts` mengunci tiap fungsi yang dibatasi berdasarkan nama.
 - **Laporan dampak (runbook enforce).** `bun run identity-access:granter-bounds:report -- --tenant <uuid> [--days 30] [--max 200] [--json]` hanya-baca dan hanya mencetak jumlah dan id yang disamarkan:
   - pemberi yang punya baris `grant_bound_would_refuse` dalam jendela, dan baris paling awal (untuk memastikan mode `report` mencakup jendela itu);
   - setiap undangan yang masih tertunda (yang kedaluwarsa dihitung terpisah, karena kirim ulang menghidupkannya kembali) dan setiap grant terdelegasi yang belum ditebus yang perannya melebihi pegangan pembuatnya SAAT INI; `--max` (1 sampai 5000) membatasi artefak tertunda yang diperiksa per jenis, yang belum kedaluwarsa lebih dulu;
@@ -362,6 +363,11 @@ Diadaptasi dari awcms-micro Issue #496. Dua endpoint publik + dua halaman:
   expired, already-used, identity dinonaktifkan setelah token terbit, dan
   password-login dimatikan setelah token terbit. Endpoint ini karena itu bukan
   oracle status token.
+- **Jawaban sama untuk tenant tak dikenal.** Id tenant yang tidak ada mendapat,
+  di rute undangan, pemulihan kata sandi, dan registrasi, status dan body yang
+  didapat tenant yang dikenal untuk token atau alamat tak dikenal. Tidak ada tenant
+  untuk mencatat auditnya, jadi kejadiannya masuk log sebagai `…unknown_tenant`
+  (`application/public-auth-audit.ts`).
 - **Single-use di DATABASE, bukan di JS** — pembacaan token memakai
   `FOR UPDATE`. Tanpa row lock, dua penebusan link yang sama sama-sama membaca
   `used_at IS NULL` dan **keduanya** berhasil me-reset password (terbukti merah
@@ -437,7 +443,8 @@ Diadaptasi dari awcms-micro. `POST /api/v1/auth/register` (publik) +
   pending, tenant non-aktif, dan request baru semuanya membalas 200 identik.
   "Alamat ini sudah terdaftar" adalah kalimat paling berguna yang bisa didapat
   penyerang di sini — justru itu tak pernah diucapkan. Audit mencatat mana yang
-  terjadi (TANPA alamatnya, untuk submit yang gagal).
+  terjadi (TANPA alamatnya, untuk submit yang gagal). Jawaban dikirim pada
+  langkah 500 ms yang sama dengan `/password/forgot`.
 - **`approve` dan `reject` permission TERPISAH** (`registration_requests.*`,
   activity baru — `access_control` adalah katalog RBAC, bukan otoritas menerima
   orang; `/api/v1/users` di repo ini read-only, jadi approval adalah jalur admin

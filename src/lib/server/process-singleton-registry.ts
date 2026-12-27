@@ -52,6 +52,11 @@ const coord = (
 });
 
 export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
+  "src/modules/hr-workforce/domain/hr-geolocation-availability.ts#erasureLinked":
+    pure(
+      "A constant of the build (Issue #2401): the same value in every process. Only tests reassign it, and a test refuses any caller under src/ or scripts/.",
+      "Konstanta build (Issue #2401): nilainya sama di setiap proses. Hanya uji yang mengubahnya, dan sebuah uji menolak pemanggil di bawah src/ atau scripts/."
+    ),
   "src/lib/auth/generic-oidc-client.ts#discoveryCache": bounded(
     "Read-through cache of a remote OIDC document with a TTL; another process refetches within the TTL.",
     "Cache baca-tembus dokumen OIDC jarak jauh dengan TTL; proses lain mengambil ulang dalam TTL."
@@ -136,6 +141,10 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
   "src/lib/database/workflow-purge-client.ts#client": pure(
     "Memoized dedicated-role pool used only by the workflow:purge job (a separate container, never the app process); per process by design.",
     "Pool peran khusus yang dimemo dan hanya dipakai job workflow:purge (container terpisah, bukan proses aplikasi); per proses menurut desain."
+  ),
+  "src/lib/database/tenant-context.ts#rolledBackResponses": pure(
+    "WeakSet keyed by Response: marks one answer until it is sent, never across requests or processes.",
+    "WeakSet berkunci Response: menandai satu jawaban sampai terkirim, tak pernah lintas request atau proses."
   ),
   "src/lib/database/work-class.ts#gates": pure(
     "Work-class gates cap THIS process's concurrency; sizes stay per process and non-tunable (ADR-0172 Decision 6).",
@@ -520,6 +529,11 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
     "Composed from the reviewed base themes; immutable for the life of the process.",
     "Disusun dari tema dasar yang telah ditinjau; tak berubah selama hidup proses."
   ),
+  "src/modules/whatsapp-delivery/application/whatsapp-meta-directory.ts#templateIdentityTableSeen":
+    pure(
+      "Remembers that sql/1060 has created its table. Only a yes is kept, and it stays true; a process without it asks the database again on every send.",
+      "Mengingat bahwa sql/1060 sudah membuat tabelnya. Hanya jawaban ya yang disimpan, dan itu tetap benar; proses yang belum memilikinya bertanya lagi ke basis data pada setiap pengiriman."
+    ),
   "src/modules/whatsapp-delivery/domain/whatsapp-templates.ts#loadedDescriptors":
     pure(
       "Per-process memo of which descriptors were already loaded into the registry.",

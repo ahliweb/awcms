@@ -46,7 +46,8 @@ export const GET = defineTenantRoute<{ limit: number }>({
  * (`manual` or `stop_reply`; `hard_failure` is written only by the dispatcher on
  * a provider verdict, so an operator cannot forge one). Not idempotency-keyed:
  * `ON CONFLICT DO NOTHING` makes a retry a safe no-op that reports the existing
- * entry. Waiting messages to the number are cancelled in the same transaction.
+ * entry. The person is one phone number or one business-scoped user id (Issue
+ * #2347). Waiting messages to them are cancelled in the same transaction.
  * The body is validated AFTER authorization so an unauthorised token learns
  * nothing about the schema.
  */
@@ -102,7 +103,10 @@ export const POST = defineTenantRoute<{ payload: unknown }>({
       );
     }
 
-    if (result.outcome === "invalid_phone") {
+    if (
+      result.outcome === "invalid_phone" ||
+      result.outcome === "invalid_user_id"
+    ) {
       return fail(400, "VALIDATION_ERROR", result.reason);
     }
 

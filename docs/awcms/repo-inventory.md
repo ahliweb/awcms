@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 451   |
-| `awcms_*` tables                    | 302   |
-| Tables with `FORCE` RLS             | 280   |
+| Migrations                          | 457   |
+| `awcms_*` tables                    | 304   |
+| Tables with `FORCE` RLS             | 282   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1437  |
-| Route files                         | 753   |
+| Test files                          | 1458  |
+| Route files                         | 754   |
 | ADR                                 | 404   |
 
 ### Modules
@@ -513,9 +513,15 @@
 | 446 | `sql/1051_awcms_crm_lead_intake_notice_is_not_consent.sql`             |
 | 447 | `sql/1052_awcms_website_engagement_consent_mode_validate.sql`          |
 | 448 | `sql/1055_awcms_email_message_locale.sql`                              |
-| 449 | `sql/1085_awcms_channel_webhook_secret_reader.sql`                     |
-| 450 | `sql/1086_awcms_channel_secret_rekey_role.sql`                         |
-| 451 | `sql/1140_awcms_end_webhook_subscriptions_of_revoked_accounts.sql`     |
+| 449 | `sql/1060_awcms_whatsapp_meta_template_identities.sql`                 |
+| 450 | `sql/1065_awcms_whatsapp_recipient_kind.sql`                           |
+| 451 | `sql/1070_awcms_whatsapp_media_requests.sql`                           |
+| 452 | `sql/1080_awcms_crm_leads_erasure_notice_due.sql`                      |
+| 453 | `sql/1081_awcms_crm_leads_identity_erased.sql`                         |
+| 454 | `sql/1085_awcms_channel_webhook_secret_reader.sql`                     |
+| 455 | `sql/1086_awcms_channel_secret_rekey_role.sql`                         |
+| 456 | `sql/1130_awcms_tax_snapshots_retention_floor.sql`                     |
+| 457 | `sql/1140_awcms_end_webhook_subscriptions_of_revoked_accounts.sql`     |
 
 ### Tables & Row-Level Security
 
@@ -807,8 +813,10 @@
 | `awcms_visitor_sessions`                       | `sql/050_awcms_visitor_analytics_schema.sql`               | yes | yes   |
 | `awcms_whatsapp_consents`                      | `sql/178_awcms_whatsapp_delivery_schema.sql`               | yes | yes   |
 | `awcms_whatsapp_delivery_attempts`             | `sql/178_awcms_whatsapp_delivery_schema.sql`               | yes | yes   |
+| `awcms_whatsapp_media_requests`                | `sql/1070_awcms_whatsapp_media_requests.sql`               | yes | yes   |
 | `awcms_whatsapp_messages`                      | `sql/178_awcms_whatsapp_delivery_schema.sql`               | yes | yes   |
 | `awcms_whatsapp_meta_sender_signals`           | `sql/365_awcms_whatsapp_meta_sender_binding.sql`           | yes | yes   |
+| `awcms_whatsapp_meta_template_identities`      | `sql/1060_awcms_whatsapp_meta_template_identities.sql`     | yes | yes   |
 | `awcms_whatsapp_meta_templates`                | `sql/365_awcms_whatsapp_meta_sender_binding.sql`           | yes | yes   |
 | `awcms_whatsapp_sender_policies`               | `sql/322_awcms_whatsapp_sender_routing.sql`                | yes | yes   |
 | `awcms_whatsapp_service_windows`               | `sql/365_awcms_whatsapp_meta_sender_binding.sql`           | yes | yes   |
@@ -828,16 +836,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 980        |
+| `(root)`      | 988        |
 | `e2e`         | 54         |
-| `integration` | 401        |
+| `integration` | 414        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 610   |
+| `/api/v1/**`    | 611   |
 | `/admin/**`     | 111   |
 | publik / anonim | 32    |
 

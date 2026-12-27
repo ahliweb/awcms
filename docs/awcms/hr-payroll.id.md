@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:c4acb194dadfb8de3856b56b8ac4e9bb4776513798719b213501a2f362d0df57 -->
+<!-- i18n-source-hash: sha256:22baf443fdb97b169975caab5beef83a2c50f144308bed67b892bd78cb8367a9 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -268,7 +268,9 @@ itu (#2402); sesudah itu butuh DPIA milik tenant itu sendiri (ADR-0138, amandeme
 - **Mati untuk setiap tenant**; mengaktifkan butuh
   `hr_workforce.geolocation_evidence.configure` (tidak di-seed ke peran bawaan),
   rujukan DPIA tercatat, versi pemberitahuan terbit, dan geofence; diaudit pada
-  `critical`. Mematikan selalu boleh.
+  `critical`. Mematikan selalu boleh. **Fitur ini belum bisa diaktifkan:** kodenya
+  menolak sampai permintaan penghapusan yang dikabulkan menjangkau buktinya
+  (#2401, #2402).
 - **Pengakuan pemberitahuan** per karyawan adalah bukti pemberitahuan, bukan
   persetujuan sebagai dasar hukum; menolak mencatat `not_provided` dan tidak
   pernah memblokir clock.
@@ -655,8 +657,8 @@ run finalized dapat direproduksi dari snapshot-nya (versi aturan, versi kompensa
 input kehadiran dan komisi), dan pembacaan rekonsiliasi (§14) membuktikan baris
 berjumlah total run dan slip berjumlah baris.
 
-**Membalik run yang sudah dibayar (temuan PS-02(b); diusulkan di Amendemen A1
-ADR-0136, menunggu penerimaan pemelihara).** Pembalikan
+**Membalik run yang sudah dibayar (temuan PS-02(b); Amendemen A1
+ADR-0136, diterima 27 Desember 2026).** Pembalikan
 run yang **sudah dibayar** tidak pernah "membatalkan pembayaran" uang dan tidak
 pernah membuka kembali akrual komisi yang dikonsumsi run itu. Dalam run `reversal`
 ia memposting baris yang menegasikan aslinya dan satu baris **pemulihan** per
@@ -783,7 +785,7 @@ diimplementasikan; penegakannya mendarat di Issue #957.
   yang sama sah memegang R dan C untuk run yang berbeda. Keputusan dicatat di
   Amendemen A1
   [ADR-0136](../adr/0136-configurable-payroll-segregation-of-duties-mode.md)
-  (**Diusulkan**).
+  (**Diterima**, 27 Desember 2026).
 - **Persetujuan terikat pada perhitungan yang ditinjau (temuan PS-03, memblokir).**
   Setiap `calculate` menaikkan `calculation_revision` dan menulis ulang
   `totals_digest`, keduanya ditulis database dan tidak pernah diterima dari klien.
@@ -935,7 +937,7 @@ desain untuk migrasi, bukan implementasi.
 | `awcms_hr_payroll_runs`                               | `calculation_revision bigint not null default 0`                                                            | PS-03  | dinaikkan trigger database pada setiap `calculate`; tidak pernah diatur klien; transisi `approve` dan `finalize` mensyaratkan nilai yang cocok                                                               |
 | `awcms_hr_payroll_runs`                               | `totals_digest text not null` setelah dihitung                                                              | PS-03  | digest baris berurutan dan total, ditulis dalam statement yang sama dengan revisi; baris audit persetujuan dan penurunan slip mencatat digest yang dipakai                                                   |
 | `awcms_hr_payroll_runs`                               | `reverses_run_id`, `reversed_by` (stempel aktor), `paid_by`, `approved_by`, `calculated_by`, `finalized_by` | PS-02  | FK komposit; CHECK: `approved_by <> paid_by`, `reversed_by <> paid_by` run asli, penyetuju pembalikan `<>` `paid_by` asli, `reversed_by <> calculated_by` dan `<> approved_by` run pembalikan (Amendemen A1) |
-| `awcms_hr_payroll_run_lines`                          | `element_kind` bertambah `recovery`                                                                         | PS-02  | jumlah `recovery` negatif, hanya diizinkan pada run netting atau run `reversal`, dan merujuk baris yang dibalik                                                                                              |
+| `awcms_hr_payroll_run_lines`                          | `element_kind` bertambah `recovery`                                                                         | PS-02  | jumlah `recovery` negatif, hanya diizinkan pada run netting atau run `reversal`, dan merujuk baris yang dibalik; `recovery_remaining` membawa sisa yang tidak muat di batas 50 persen (§7.4)                 |
 | `awcms_hr_payroll_run_lines`, `awcms_hr_compensation` | trigger baris yang membandingkan stempel aktor dengan `awcms_hr_employments.tenant_user_id`                 | PS-01  | penulisan yang aktornya adalah login terhubung dari employment baris (atau kompensasi) ditolak untuk hitung, setujui, finalisasi, bayar, balik, usul, dan setujui                                            |
 | semua transisi payroll                                | stempel aktor dibaca dari setelan transaction-local oleh trigger                                            | PS-05  | tidak pernah dari body request atau argumen handler                                                                                                                                                          |
 
@@ -1193,9 +1195,9 @@ deployment mencatat apa yang berbeda di sana.
 - **Retensi.** Catatan payroll, pajak, dan komisi disimpan sampai 10 tahun setelah akhir
   tahun buku saat hubungan kerja berakhir, lalu dimusnahkan dengan berita acara
   (ADR-0201). Jumlah yang dipakai sebuah run tersimpan di barisnya dan mengikutinya. Baris
-  kehadiran mentah disimpan 10 tahun setelah akhir tahun bukunya sendiri. **Diputuskan,
-  belum dibangun (#1447):** deskriptor fase 1 membolehkan paling lama 3.650 hari, lebih
-  pendek dari yang diminta hukum; belum ada pemusnahan. Masa tertulisnya harus ada sebelum
+  kehadiran mentah disimpan 10 tahun setelah akhir tahun bukunya sendiri. Deskriptor `financial_tax` membawa lantai 4.018 hari (#1447). **Diputuskan, belum
+  dibangun:** masa yang dihitung dari akhir hubungan kerja, pemusnahannya, dan berita
+  acaranya. Masa tertulisnya harus ada sebelum
   run nyata pertama; pemusnahannya boleh menyusul, karena belum ada baris yang jatuh tempo
   selama sekitar sepuluh tahun.
 - **Pengamanan.** Enkripsi in-transit; kontrol akses di atas; rekening pembayaran
@@ -1213,7 +1215,11 @@ deployment mencatat apa yang berbeda di sana.
   **sebelum data pribadi diproses**. DPIA untuk fase 3 adalah
   [`dpia-hr-payroll-phase-3.id.md`](dpia-hr-payroll-phase-3.id.md) (Issue #976). **Belum
   ada pengendali yang mengadopsinya**, jadi payroll harus tetap mati. Kode dengan modul
-  mati dan tanpa data nyata bukan pemrosesan.
+  mati dan tanpa data nyata bukan pemrosesan. Gerbang go-live (Issue #1449) menjaga
+  payroll tetap mati sampai deployment mencatat bahwa pengendali mengadopsi versi DPIA
+  itu yang berlaku beserta
+  [adendumnya](dpia-addendum-hr-payroll-template.id.md); tinjauan penasihat hukum
+  opsional.
 
 ### 13.3 Pembacaan, salinan turunan, dan ekspor (PS-18, Issue #978)
 
@@ -2017,7 +2023,6 @@ Tinjauan ahli hukum opsional (ADR-0201). Butir ini tidak:
 | Adopsi DPIA dan adendumnya                                          | Pengendali (#976, #1449)               |
 | Tanda tangan di bawah ketentuan pemrosesan                          | Pengendali dan operator (#1449)        |
 | Adopsi runbook kegagalan data, latihan pertama, saluran ke otoritas | Pengendali dan operator (#1448, #1635) |
-| Penerimaan Amendemen A1 ADR-0136                                    | Pemelihara                             |
 | Nama petugas pelindungan data atau narahubung                       | Pengendali dan operator                |
 | Lokasi sebenarnya dari hosting, cadangan, dan staf dukungan         | Operator, per deployment               |
 
@@ -2027,12 +2032,12 @@ Bagian ini mencatat di mana tiap temuan yang memblokir kini dinyatakan **sebagai
 (Issue #956,
 komentar dukungan keputusan 24 Oktober 2026).
 
-| Temuan | Ditulis ke dalam desain                                                                                                      | Masih terbuka                                                                                                                                                                                                                                                                |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PS-01  | §7.5 ("Penerima bayar tidak pernah menjadi aktor"), §9 (baris trigger), §12 S10a, SOD23 dan SOD24                            | Implementasi dan tes di #957 dan #960                                                                                                                                                                                                                                        |
-| PS-02  | §7.4 (pembalikan run berbayar), §7.5 (R × C, R × A, rantai pembalikan), §9 (kolom, `recovery`), §12 S10b, SOD25 sampai SOD27 | **Amendemen A1 ADR-0136 berstatus Diusulkan**, sehingga aturan pemulihan run berbayar adalah rekomendasi sampai pemelihara menerimanya. L-C3 terjawab (§17.3): netting boleh, paling banyak 50 persen dari tiap pembayaran. #957 menetapkan kolom ini setelah penerimaan itu |
-| PS-03  | §7.5 ("Persetujuan terikat pada perhitungan"), §9 (`calculation_revision`, `totals_digest`), §12 S10c, SOD28, SOD29          | Implementasi dan tes di #957 dan #960                                                                                                                                                                                                                                        |
-| PS-04  | [Draf DPIA 2.0](dpia-hr-payroll-phase-3.id.md)                                                                               | Adopsi oleh pengendali (#976), sebelum tenant mengaktifkan payroll                                                                                                                                                                                                           |
+| Temuan | Ditulis ke dalam desain                                                                                                      | Masih terbuka                                                                                                                                                                |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PS-01  | §7.5 ("Penerima bayar tidak pernah menjadi aktor"), §9 (baris trigger), §12 S10a, SOD23 dan SOD24                            | Implementasi dan tes di #957 dan #960                                                                                                                                        |
+| PS-02  | §7.4 (pembalikan run berbayar), §7.5 (R × C, R × A, rantai pembalikan), §9 (kolom, `recovery`), §12 S10b, SOD25 sampai SOD27 | Implementasi dan tes di #957 dan #960. Amendemen A1 ADR-0136 diterima (27 Desember 2026); L-C3 terjawab (§17.3): netting boleh, paling banyak 50 persen dari tiap pembayaran |
+| PS-03  | §7.5 ("Persetujuan terikat pada perhitungan"), §9 (`calculation_revision`, `totals_digest`), §12 S10c, SOD28, SOD29          | Implementasi dan tes di #957 dan #960                                                                                                                                        |
+| PS-04  | [Draf DPIA 2.0](dpia-hr-payroll-phase-3.id.md)                                                                               | Adopsi oleh pengendali (#976), sebelum tenant mengaktifkan payroll                                                                                                           |
 
-Yang tersisa sebelum #957 dapat selesai: penerimaan Amendemen A1, hanya untuk kolom
-pembalikannya. Yang tersisa sebelum go-live: §17.4.
+Amendemen A1 sudah diterima, jadi #957 boleh menetapkan kolom pembalikannya. Yang tersisa
+sebelum go-live: §17.4.

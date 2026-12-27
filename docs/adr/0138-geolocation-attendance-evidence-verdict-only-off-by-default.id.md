@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0138-geolocation-attendance-evidence-verdict-only-off-by-default.md)
 
-<!-- i18n-source-hash: sha256:bec28c0efee1078907ef60d7fe2dedaefe2991e373bb2b19fb182f292ff5148c -->
+<!-- i18n-source-hash: sha256:4629dc49da4f566fbc98293b20f6c37b40ac6d5e3528602357c0eebd59413e73 -->
 
 # ADR-0138 — Bukti absensi geolokasi: hanya putusan, mati secara bawaan, retensi singkat
 
@@ -152,5 +152,6 @@ Penyimpangan lain yang perlu diketahui pembaca: kelas retensi adalah `system_eve
 - **Dasar (diputuskan pemilik):** kepentingan yang sah dengan uji keseimbangan yang dicatat. Tenant menulis ujinya di DPIA-nya. Mulai 16 Januari 2027 uji itu punya dua bagian (PP 33/2026 Pasal 53): analisis keperluan, tujuan, dan keseimbangan, serta penilaian bahwa pemrosesannya tidak berdampak hukum atau merugikan orangnya, dengan langkah penanggulangan bila ada dampak. Hasilnya didokumentasikan (Pasal 54). Menolak tidak merugikan, seperti rancangannya.
 - **30, 90, dan 180 hari** dibolehkan; tidak ada teks yang dibaca menetapkan angka. Putusan saja tidak pernah menolak upah: ia indikator pendukung dan orang yang memutuskan (`hr-payroll.id.md` bagian 4.3). Bila seseorang menjadikan putusan itu sandaran dalam keputusan soal upah, putusan itu adalah bukti dalam tuntutan upah, jadi tenant memasang penahanan hukum atasnya.
 - **H-1, penghapusan atas permintaan:** UU PDP Pasal 43(1)(c) mewajibkan penghapusan bila orangnya meminta. Kewajiban menyimpan putusan tidak ditemukan, jadi permintaan yang dikabulkan menghapus barisnya seketika, kecuali sedang ditahan (Inferensi). **Blokirnya tetap.** Hanya syaratnya yang berubah: bukan lagi "sampai penasihat hukum menyetujui", mengaktifkan fitur di tenant mana pun diblokir sampai executor untuk permintaan penghapusan yang dikabulkan tersambung ke `awcms_hr_erase_location_evidence` (#2402; belum dibangun). Belum ada kode yang menegakkan blokir ini (#2401): saklarnya hanya memeriksa rujukan DPIA, pemberitahuan, dan geofence, jadi jangan berikan permission configure sebelum saat itu. Sesudah itu DPIA tenant tetap wajib.
+- **Catatan (27 Desember 2026, #2401):** blokir itu kini ada di kode. Kalimat di atas yang menyatakan belum ada kode yang menegakkannya menggambarkan keadaan saat amandemen ditulis.
 - **Pengakuan:** hukum meminta pemberitahuan sebelum pemrosesan. Hukum tidak meminta pengakuan.
 - **Transfer ke luar negeri:** tidak ada di rancangan ini yang memanggil penyedia. Aturan transfer ada di dokumen rujukan.

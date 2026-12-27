@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](tax-calculation.md)
 
-<!-- i18n-source-hash: sha256:de6b649e16db5a2c76de430be318785c2eaff61887b00f7d08f5619292d293b5 -->
+<!-- i18n-source-hash: sha256:3dc1ca36f753a5e0ebc4e438b820acb404d6c8bab2fc1dca075add377e07187b -->
 
 # Kalkulasi pajak — spesifikasi algoritma, kamus data, dan kontrak adapter
 
@@ -287,7 +287,7 @@ aturan; paling banyak satu fallback; kode komponen unik dalam satu aturan.
 | `created_at`, `created_by`                                                                                                     | timestamptz, uuid |                                                                                      |
 
 Trigger: `awcms_tax_snapshots_immutable` (tanpa update; tanpa delete yang lebih muda
-dari 1826 hari), `awcms_tax_snapshots_guard` (reversal harus menamai penjualan nyata
+dari 4018 hari menurut `created_at` dan `tax_date`, `sql/1130`), `awcms_tax_snapshots_guard` (reversal harus menamai penjualan nyata
 di tenant ini, dengan tipe dokumen dan versi aturannya, dan tak boleh menurunkan
 total neto atau pajak ter-reverse di bawah nol; ia mengunci yang asli).
 

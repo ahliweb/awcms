@@ -19,7 +19,7 @@ ADR-0074 already made `push_delivery` a second outbox, so the issue's constraint
 `_shared/ports/whatsapp-delivery-port.ts`, adapter `whatsappDeliveryPortAdapter` in `application/whatsapp-enqueue.ts`:
 
 - `enqueue(tx, input)` is **one INSERT in the caller's transaction** (so a rolled-back booking sends no reminder). There is no `send`: the provider is called only by the dispatcher, outside any transaction. The caller never learns the provider's answer synchronously.
-- Refusals and suppressions are **returned**, never thrown: `refused` (`CONSENT_REQUIRED`, `CONSENT_SCOPE_REQUIRED`, `BUSINESS_SCOPE_UNRESOLVED`, `TEMPLATE_UNKNOWN`, `DISABLED`, `RATE_LIMITED`, plus `RECIPIENT_INVALID`, `RECIPIENT_UNRESOLVED`, `EXPIRY_REQUIRED`, `TEXT_TOO_LONG`) and `suppressed` (`hard_failure`, `opt_out`). The idempotency key is required and unique per tenant; a replay answers `duplicate`.
+- Refusals and suppressions are **returned**, never thrown: `refused` (`CONSENT_REQUIRED`, `CONSENT_SCOPE_REQUIRED`, `BUSINESS_SCOPE_UNRESOLVED`, `TEMPLATE_UNKNOWN`, `DISABLED`, `RATE_LIMITED`, plus `RECIPIENT_INVALID`, `RECIPIENT_UNRESOLVED`, `RECIPIENT_NOT_SUPPORTED`, `EXPIRY_REQUIRED`, `TEXT_TOO_LONG`) and `suppressed` (`hard_failure`, `opt_out`). The idempotency key is required and unique per tenant; a replay answers `duplicate`.
 - `getStatusByCorrelation` reads state back by the caller's own record id (masked recipient, never the number); `cancelByCorrelation` cancels still-waiting messages and is a no-op once sent.
 - The port performs **no access check and writes no audit row**: the consumer authorises and audits its own business action.
 
@@ -41,6 +41,18 @@ A `security` message that passes `expires_at` is `expired`, **not retried late**
 
 E.164-normalised or **refused, never guessed** (a national `08…` number is read only when `WHATSAPP_DEFAULT_COUNTRY_CODE` is set). Stored raw in **one column** (`awcms_whatsapp_messages.recipient`) because no adapter can deliver to a hash; `recipient_hash` (keyed HMAC, see below) drives consent, suppression, rate limits; `recipient_masked` is what every list, log line, audit row and event carries. Consent and suppression tables store only the hash and the masked form.
 
+### Somebody without a number (Issue #2347)
+
+People who adopted a username can write without their number; Meta then gives a **business-scoped user id** such as `US.13491208655302741918`. A consumer answers with the recipient `{ kind: "user_id", userId }` and names the sender the person wrote to.
+
+- The id is stored in the same column, with `recipient_kind = 'user_id'`. Everywhere else it reads `US.****1918`. Its hash is of its own kind and never equals that of a number.
+- **Off by default** (`WHATSAPP_USER_ID_RECIPIENTS_ENABLED`). Read when a message is queued. Order: `bun run db:migrate` (`sql/1065`), then the new web app and jobs, then the switch. An older dispatcher would take the id for a number. Switching it off stops new messages; waiting ones are still sent. Ban and erasure do not depend on it.
+- **Only through a tenant-owned Meta number, and only a `transactional` template**: otherwise `RECIPIENT_NOT_SUPPORTED`, and no other sender is tried. Meta takes no one-time code for an id, and no marketing opt-in can be recorded under one. A parent id (`US.ENT.…`) or another form is `RECIPIENT_INVALID`.
+- Ban, 24-hour window, rate limit, thread, files and approved templates work as for a number. `POST /api/v1/whatsapp/suppressions` takes `userId` in place of `phone`. The admin form takes numbers only, because nobody can see a whole id here.
+- **A ban does not reach from the number to the id or back**: which number belongs to an id is kept nowhere. A person who changes their number gets a new id, and an old ban does not follow it. A module that knows both bans and erases both. A module that sends to an id must erase by that id: a data-subject request does not find these messages.
+- Meta's error `131062` ends the message as `recipient_not_supported` and bans nobody.
+- **Before first use**, send one reply to a test user with a username: this has not run against Meta.
+
 ## Providers
 
 The **deployment sender** (`senderAccountId = null`) is chosen per **deployment** from the environment, never per request (a request-supplied token would let one tenant's admin make the deployment speak as someone else). Never in the database, logs or error text. A **tenant-owned sender** is a different path: see [Sender routing](#sender-routing-issue-1141) below.
@@ -59,7 +71,7 @@ Without `WHATSAPP_ENABLED=true`, `enqueue` answers `refused: DISABLED` and write
 
 ## Retention: `delegated`
 
-The purge first expires stale non-terminal rows (clearing an OTP), then deletes only terminal ones. Its DELETEs name the terminal statuses (`sent`, `failed`, `cancelled`, `expired`) and uses `updated_at` as the cursor, so a message waiting out a provider outage — or a reminder scheduled days ahead — is never deleted. Attempts go before messages (FK order). Consents and suppressions are never purged: they are privacy decisions, and deleting a suppression would resume sending to someone who asked to stop.
+The purge first expires stale non-terminal rows (clearing an OTP), then deletes only terminal ones. Its DELETEs name the terminal statuses (`sent`, `failed`, `cancelled`, `expired`) and uses `updated_at` as the cursor, so a message waiting out a provider outage — or a reminder scheduled days ahead — is never deleted. Attempts go before messages (FK order). Consents and suppressions are never purged: they are privacy decisions, and deleting a suppression would resume sending to someone who asked to stop. It also deletes requests for files people sent ([below](#a-file-somebody-sent-issue-2359)) after eight days, whatever their status.
 
 ## Admin surface
 
@@ -82,13 +94,15 @@ The purge first expires stale non-terminal rows (clearing an OTP), then deletes 
 | Way in                                                       | Reaches                                                                                                              |
 | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
 | `WhatsappDeliveryPort.eraseRecipient(tx, { phone, ... })`    | everything about the number, whoever it was sent for; for a consumer that erases a lead or a guest                   |
+| `WhatsappDeliveryPort.eraseRecipient(tx, { userId, ... })`   | the same for one business-scoped user id (Issue #2347); a data-subject request does not find such messages           |
 | an approved data-subject request (`/admin/subject-requests`) | the messages of the person's profile, and those to their numbers that name no profile; a retention proposal does not |
 
 - **Emptied:** number, hash, masked form, body, variables, provider text and provider message id. Status, times, template and sender stay.
 - **Stopped:** a waiting message becomes `cancelled` with `recipient_erased`. One that is being sent becomes `failed` with `outcome_unknown`.
+- **Files the person sent:** a waiting request is cancelled (`sender_erased`), the others are unlinked. A file already handed over is the module's to erase.
 - **Kept:** the keyed hash of a suppression or a withdrawn consent, so the number stays refused. The admin list shows such a row as `[erased]`. Deleting it lifts the ban, and nobody can see any more whose it was.
 - **Unlinked:** a granted consent. Marketing needs a new one.
-- **Refused:** under a legal hold on the messages, attempts or reply windows (`held`, or `409 ERASURE_BLOCKED`), and by the port without a usable `WHATSAPP_RECIPIENT_HASH_KEYS` (`misconfigured`). In both cases nothing is written.
+- **Refused:** under a legal hold on the messages, attempts, reply windows or media requests (`held`, or `409 ERASURE_BLOCKED`), and by the port without a usable `WHATSAPP_RECIPIENT_HASH_KEYS` (`misconfigured`). In both cases nothing is written.
 - **Do not remove a key from the ring** while a ban made under it must hold: after an erasure its hash cannot be computed again.
 
 The port runs as `awcms_app` only, makes no access check, and writes one audit row with counts. Call it before you forget the number, in the same transaction, and stop queueing for that person first. What it cannot reach (provider copies, backups, logs with the masked number) is listed in [ADR-0133](../../../docs/adr/0133-generic-delivery-capability-whatsapp-promotion.md).
@@ -325,6 +339,8 @@ Checked at enqueue and **again immediately before the send** (a webhook may have
 
 **One-time codes (Issue #2254).** Meta writes the text of an AUTHENTICATION template itself and takes one value, the code, which the request carries twice: in the body and in the button that copies it. So a `security` template with a `providerTemplate` has exactly one secret variable. Its other variables are not sent to Meta; providers that send free text still use them. `bun run extension-points:check` reports a template with several secrets. A code may have up to 15 characters: a longer one is refused at enqueue (`TEXT_TOO_LONG`), or ends `authentication_code_invalid` without a call when the deployment's own Meta number sends it. An empty or missing code is not refused at enqueue: it is queued and ends `authentication_code_invalid` without a call. The form of the request is from Meta's [copy-code page](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/authentication-templates/copy-code-button-authentication-templates), read on 27 December 2026; no Meta account was used, so send one code to a number of your own first.
 
+**A name per WABA (Issue #2254).** Where this section says `providerTemplate`, an operator may have set another name and language for one template on one WABA: `PUT /api/v1/whatsapp/meta-template-identities`, stored in `awcms_whatsapp_meta_template_identities` (`sql/1060`), with the same permission, `Idempotency-Key` and `warning` audit as an approval. It counts for the numbers of that WABA only, also for a template that declares none. The name needs its own approval row on that WABA. If it has none, the message is refused; the declared name is **not** used instead. Enqueue, dispatcher and preflight ask one function (`resolveMetaTemplateIdentity`), and the dispatcher sends the name that was found approved. A template with a file or multi-line text can have no name (`422 TEMPLATE_NOT_SUPPORTED`). `DELETE` goes back to the declared name. A name stays when the WABA account is deleted, and counts again when the same WABA is registered again in that tenant; it is not listed in between. The deployment's own Meta number always uses the declared name. Until `sql/1060` has run, declared names count and messages go on.
+
 Approvals are written two ways: `PUT /api/v1/whatsapp/meta-templates` (operator, `meta_templates.configure`, `Idempotency-Key`, `warning` audit; `APPROVED`/`REINSTATED` need an `evidenceRef`, a database CHECK enforces it), because Meta sends a status webhook only when a status **changes**; and a signed `message_template_status_update` webhook of a number of that WABA. Order is Meta's `entry.time`, clamped to the moment the verified webhook arrived (a future one would otherwise win against every genuine later event and freeze the state; one past the Date range is unreadable; #1267 audit M3): an older event never overrides a newer one, and on a tie the not-sendable status wins. **A caller confined to business scopes** does not see the approvals and signals of a **tenant-wide** WABA (`GET`), cannot record or clear them (`PUT` is the same `422 CONTAINER_NOT_FOUND`, `clear-restriction` the same `404` as an unknown id), and cannot create a webhook subscription for one of its numbers (the same `404`): tenant-wide state is not theirs (#1267 audit M2).
 
 ### The webhook: tenant and account come from the token, never the payload
@@ -358,7 +374,7 @@ Meta documents bodies of up to 3 MB (`webhooks/overview`) and up to 1,000 update
 - **A full webhook does not hold up people's screens.** It takes seconds. So webhooks run in the work class `background_sync` and leave the `interactive` slots to people. They share its four slots with node sync, the visitor analytics collector and other webhooks, which have to wait or are refused while four full webhooks are being applied. No webhook waits for another one to note `last_event_at`, and rows are locked in one fixed order, so that two webhooks about the same messages do not deadlock. Without a free slot the answer is `503` with `Retry-After`.
 - **An answer given before the whole body has arrived closes the connection**, so that the rest is never read as the next request.
 - **A reverse proxy must let 3 MB through** on this path (nginx stops at 1 MB unless told otherwise).
-- **A sender without a phone number.** Meta may leave out the number of people who adopted a username, and names them by a business-scoped user id (`from_user_id`, for example `US.13491208655302741918`). Their window is stored under a keyed hash of that id, in the same column as the hash of a number and never equal to one. The id itself is not stored, and nothing says which number belongs to it. When Meta sends both, the number counts. Such a window allows no send today, because messages go to numbers only. A message whose sender has neither form is counted as `unreadableSenders`, and the log line `whatsapp.meta_webhook.accepted` is then a warning: Meta may have changed the id.
+- **A sender without a phone number.** Meta may leave out the number of people who adopted a username, and names them by a business-scoped user id (`from_user_id`, for example `US.13491208655302741918`). Their window is stored under a keyed hash of that id, in the same column as the hash of a number and never equal to one. The id itself is not stored, and nothing says which number belongs to it. When Meta sends both, the number counts. A reply to that person goes to the id ([above](#somebody-without-a-number-issue-2347)). A message whose sender has neither form is counted as `unreadableSenders`, and the log line `whatsapp.meta_webhook.accepted` is then a warning: Meta may have changed the id.
 - **A notice from WhatsApp itself** (`type: "system"`, for example about a changed number) was written by nobody and opens no window.
 
 ### Monitoring, rate limits, restrictions
@@ -366,6 +382,7 @@ Meta documents bodies of up to 3 MB (`webhooks/overview`) and up to 1,000 update
 - **Restriction.** `DISABLED_UPDATE` (ban or scheduled ban, or an unknown ban state), `ACCOUNT_RESTRICTION`, `ACCOUNT_DELETED`, `ACCOUNT_OFFBOARDED`, `PARTNER_APP_UNINSTALLED` restrict the WABA: its numbers are refused at enqueue (`SENDER_UNAVAILABLE`) and **held** at dispatch (`SENDER_RESTRICTED`, counted against the retry budget, then terminal). `REINSTATE` and `ACCOUNT_RECONNECTED` lift only the restriction they reverse, and only when strictly newer. Anything else is cleared by an operator (`POST /api/v1/whatsapp/meta-signals/{id}/clear-restriction`, `meta_signals.configure`, `warning` audit) after checking at Meta. Another WABA of the tenant is unaffected; nothing reroutes.
 - **Rate limits.** A `rate_limited` answer from Meta (`429`, codes 4, 80007, 130429, 131056) retries that row with backoff and holds the **rest of that sender's lane** for 60 seconds, uncounted; other senders continue. The per-sender hourly and daily caps of #1141 still apply. Rate-limit history is read from the queue itself (`failure_code`), so no new worker write exists.
 - **Credential expiry and permission changes.** A `401`/code 190 still holds the lane with bounded retries (#1233 L1); a revoked grant or disconnected account is terminal (#1141).
+- `GET /api/v1/whatsapp/meta-template-identities` returns the names set per WABA, each with what is recorded for it and `sendable` (Issue #2254); same visibility and limit as the next line.
 - `GET /api/v1/whatsapp/meta-templates` returns the approvals and each WABA's signals (restriction, messaging-limit tier) for the WABAs the caller may see, at most 500 of each, with `itemsTruncated`/`signalsTruncated` saying when there were more (review L-6).
 
 ### Backward compatibility (the single-sender deployment)
@@ -420,6 +437,50 @@ What a handler gets, must do and must not do is written at the type, `src/module
 - A tenant that switched the module off gives it nothing, and those messages are not sent again later. `handlersSkipped` in `whatsapp.meta_webhook.accepted` counts it.
 
 `bun run extension-points:check` checks the declaration.
+
+### A file somebody sent (Issue #2359)
+
+A handler gets the id of a file, not the file. A module that wants the file declares a receiver and asks for it, one by one (ADR-0133 and ADR-0150, addenda of 27 December 2026):
+
+```ts
+// module.ts of the module that wants the file
+dependencies: ["whatsapp_delivery"],
+whatsappMediaReceivers: [
+  {
+    key: "helpdesk.files",
+    description: "Stores files customers send to the helpdesk.",
+    receive: storeCustomerFile // (input) => Promise<void>
+  }
+]
+
+// in its own job, or when a member of staff opens the message
+await whatsapp.requestInboundMedia(tx, {
+  tenantId, receiver: "helpdesk.files", reference: attachment.id,
+  accountId, mediaId, sha256, // of the inbound message
+  sender, sentAt // `sender` and `at` of the inbound message
+});
+```
+
+What a receiver must and must not do is written at the type, [`whatsapp-media-contract.ts`](../_shared/whatsapp-media-contract.ts). In short: store the bytes, open nothing, accept the same `requestId` twice, scan for malware yourself, erase the file when the person is erased.
+
+| Answer                  | Meaning                                                                          |
+| ----------------------- | -------------------------------------------------------------------------------- |
+| `requested`             | the file comes later                                                             |
+| `duplicate`             | asked for before under this reference; `getInboundMediaStatus` says how it went  |
+| `DISABLED`              | `WHATSAPP_ENABLED` or `WHATSAPP_MEDIA_FETCH_ENABLED` is not on                   |
+| `INPUT_INVALID`         | a value in another form, or a key that is not known                              |
+| `RECEIVER_UNKNOWN`      | no module declares it                                                            |
+| `ACCOUNT_NOT_SUPPORTED` | not a live Meta number of this tenant                                            |
+| `EXPIRED`               | older than seven days; Meta has deleted it                                       |
+| `RATE_LIMITED`          | 1,000 files of the tenant wait already                                           |
+| `MISCONFIGURED`         | `WHATSAPP_RECIPIENT_HASH_KEYS` is missing: an erasure would not find the request |
+
+- **Do not ask from an inbound handler**: it may write only its own tables, and this would fetch everything strangers send.
+- **Pass `sender` and `accountId` exactly as received.** Nothing ties the file to them: with another sender an erasure misses the request, or cancels somebody else's.
+- **Check that the member of staff may see the message before you ask.** This module does not know who opened it.
+- **What is kept** is in `sql/1070`: ids, the announced hash, your reference and a keyed hash of the sender. Never the file, its name or its address.
+- **Run `bun run db:migrate` (`sql/1070`) before the new web app and jobs.** Without the table messages go on, but the erasure of a recipient fails, and so does the whole queue purge of a tenant, old messages included: neither may skip a table without a word.
+- **The job that fetches the file is not part of this version.** Leave `WHATSAPP_MEDIA_FETCH_ENABLED` off: a request would wait until it is deleted.
 
 ### Not done here (human steps and follow-ups)
 

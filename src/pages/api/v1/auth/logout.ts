@@ -2,6 +2,7 @@ import type { APIRoute } from "astro";
 
 import { fail, ok } from "../../../../modules/_shared/api-response";
 import { getDatabaseClient } from "../../../../lib/database/client";
+import { log } from "../../../../lib/logging/logger";
 import {
   withTenant,
   normalizeTenantId
@@ -41,18 +42,35 @@ export const POST: APIRoute = async ({ request, cookies }) => {
   const tokenHash = hashSessionToken(token);
   const now = new Date();
 
-  return withTenant(sql, tenantId, async (tx) => {
-    const session = await resolveActiveSession(tx, tenantId, tokenHash, now);
+  let response: Response;
 
-    if (!session) {
-      return fail(401, "AUTH_REQUIRED", "Session is invalid or expired.");
-    }
+  try {
+    response = await withTenant(sql, tenantId, async (tx) => {
+      const session = await resolveActiveSession(tx, tenantId, tokenHash, now);
 
-    await tx`UPDATE awcms_sessions SET revoked_at = ${now} WHERE tenant_id = ${tenantId} AND id = ${session.id}`;
+      if (!session) {
+        return fail(401, "AUTH_REQUIRED", "Session is invalid or expired.");
+      }
 
-    cookies.delete(SESSION_COOKIE_NAME, { path: "/" });
-    cookies.delete(TENANT_COOKIE_NAME, { path: "/" });
+      await tx`UPDATE awcms_sessions SET revoked_at = ${now} WHERE tenant_id = ${tenantId} AND id = ${session.id}`;
 
-    return ok({ loggedOut: true });
-  });
+      return ok({ loggedOut: true });
+    });
+  } catch (error) {
+    // Name only: a database error message can carry the values of a query.
+    log("error", "auth.logout.failed", {
+      moduleKey: "identity_access",
+      tenantId,
+      errorName: error instanceof Error ? error.name : typeof error
+    });
+    response = fail(500, "INTERNAL_ERROR", "The session was not ended.");
+  }
+
+  // Deliberately whatever the database answered: a person who signed out must
+  // not stay signed in on this browser. The status still tells an API client
+  // that the session was not ended on the server.
+  cookies.delete(SESSION_COOKIE_NAME, { path: "/" });
+  cookies.delete(TENANT_COOKIE_NAME, { path: "/" });
+
+  return response;
 };

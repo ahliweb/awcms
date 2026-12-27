@@ -23,6 +23,12 @@
  * ADR-0034 removed the derived-application pathway. This is the
  * assignment-time complement to `high-risk-sod-guard.ts`'s action-time
  * enforcement.
+ *
+ * REVOKE ends an assignment. Somebody who is confined does not end a person's
+ * last live confinement, the one that ends last (ADR-0191 amendment 5, same
+ * switch). Nothing here
+ * changes the dates, the scope or the person of an existing assignment, and
+ * `access:granter-bounds:check` fails when something starts to.
  */
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import { recordCounter } from "../../../lib/observability/metrics-port";
@@ -45,8 +51,10 @@ import {
   resolveSoDAssignmentFacts
 } from "./business-scope-facts";
 import {
+  assertLastConfinementKept,
   assertRolesWithinGranterBounds,
   assertScopeWithinGranterBounds,
+  LastConfinementError,
   RoleNotWithinHoldingsError,
   ScopeNotWithinHoldingsError
 } from "./granter-bounds";
@@ -441,7 +449,8 @@ export type RevokeBusinessScopeAssignmentResult =
       errors: BusinessScopeAssignmentValidationError[];
     }
   | { ok: false; reason: "not_found" }
-  | { ok: false; reason: "already_revoked" };
+  | { ok: false; reason: "already_revoked" }
+  | { ok: false; reason: "last_confinement" };
 
 export async function revokeBusinessScopeAssignment(
   tx: Bun.SQL,
@@ -449,7 +458,8 @@ export async function revokeBusinessScopeAssignment(
   actorTenantUserId: string,
   assignmentId: string,
   input: RevokeBusinessScopeAssignmentInput,
-  correlationId?: string
+  correlationId?: string,
+  now: Date = new Date()
 ): Promise<RevokeBusinessScopeAssignmentResult> {
   const errors = validateRevokeBusinessScopeAssignmentInput(input);
   if (errors.length > 0) {
@@ -457,9 +467,16 @@ export async function revokeBusinessScopeAssignment(
   }
 
   const existingRows = (await tx`
-    SELECT id, status FROM awcms_business_scope_assignments
+    SELECT id::text AS id, status, scope_type,
+           tenant_user_id::text AS tenant_user_id
+    FROM awcms_business_scope_assignments
     WHERE tenant_id = ${tenantId} AND id = ${assignmentId}
-  `) as { id: string; status: string }[];
+  `) as {
+    id: string;
+    status: string;
+    scope_type: string;
+    tenant_user_id: string;
+  }[];
 
   const existing = existingRows[0];
   if (!existing) {
@@ -467,6 +484,29 @@ export async function revokeBusinessScopeAssignment(
   }
   if (existing.status !== "active") {
     return { ok: false, reason: "already_revoked" };
+  }
+
+  // ADR-0191 amendment 5. Returned as an outcome from inside the transaction, so
+  // the audit row of a refusal COMMITs.
+  try {
+    await assertLastConfinementKept(tx, {
+      tenantId,
+      actorTenantUserId,
+      assignment: {
+        id: existing.id,
+        tenantUserId: existing.tenant_user_id,
+        scopeType: existing.scope_type
+      },
+      now,
+      ...(correlationId === undefined ? {} : { correlationId })
+    });
+  } catch (error) {
+    // tx-swallow-ok: raised by application code before any write but the audit
+    // row; no database error is caught here, so the transaction is healthy.
+    if (error instanceof LastConfinementError) {
+      return { ok: false, reason: "last_confinement" };
+    }
+    throw error;
   }
 
   const rows = (await tx`

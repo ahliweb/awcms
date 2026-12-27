@@ -396,7 +396,7 @@ paths:
       tags:
         - Identity & Access
       summary: "Read-only ABAC decision simulation/preview (Issue #179; audited, never mutates)."
-      description: Returns what `evaluateAccess` would decide for a hypothetical subject/request/environment against the tenant's active policies, plus a per-policy structural trace (no attribute VALUES, no PII). Writes no decision log. Gated on `identity_access.abac_policies.analyze`; simulating a DIFFERENT existing tenant user additionally requires `identity_access.access_control.read`.
+      description: Returns what `evaluateAccess` would decide for a hypothetical subject/request/environment against the tenant's active policies, plus a per-policy structural trace (no attribute VALUES, no PII). Writes no decision log. A field with a wrong value is refused with 400 and named in the answer; a field that is missing keeps its default. Gated on `identity_access.abac_policies.analyze`; simulating a DIFFERENT existing tenant user additionally requires `identity_access.access_control.read`.
       requestBody:
         required: true
         content:
@@ -469,7 +469,7 @@ paths:
       tags:
         - Identity & Access
       summary: Replace a dynamic ABAC (DSL) policy (high-risk; audit-logged; only valid DSL is stored).
-      description: Validates the condition DSL fail-closed before any write. A policy from GET cannot be sent back as it is, because its `id`, `isDslManaged`, `createdAt` and `updatedAt` are refused. Gated on `identity_access.abac_policies.configure`. 404 when the policy does not exist; 409 on a policyCode collision.
+      description: Validates the condition DSL fail-closed before any write. A policy from GET cannot be sent back as it is, because its `id`, `isDslManaged`, `createdAt` and `updatedAt` are refused. `isActive` is not changed here, whatever is sent; use `/enable` and `/disable`, and read the state in the answer. Gated on `identity_access.abac_policies.configure`. 404 when the policy does not exist; 409 on a policyCode collision.
       requestBody:
         required: true
         content:
@@ -2396,6 +2396,9 @@ paths:
         effect on the next authorization decision immediately. Gated on
         `identity_access.business_scope_assignments.revoke`. Requires
         `Idempotency-Key`.
+        Somebody who is confined to some business scopes does not end a live
+        confinement of a person unless another one stays that ends no earlier
+        (ADR-0191 amendment 5, see 409).
       parameters:
         - name: id
           in: path
@@ -2441,11 +2444,36 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The assignment is not active, or the Idempotency-Key was reused with a different request.
+          description: >-
+            The assignment is not active, or the Idempotency-Key was reused with a
+            different request. Also, only when
+            `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce`: the caller is
+            confined, and without this assignment the person would become
+            unrestricted, now or later (`LAST_SCOPE_ASSIGNMENT`). A refusal
+            stores no idempotency record, so the same key can be used again.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+              examples:
+                lastScopeAssignment:
+                  summary: LAST_SCOPE_ASSIGNMENT (ADR-0191 amendment 5)
+                  description: >-
+                    Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is
+                    `enforce` (the default `report` records the audit event
+                    `grant_bound_would_refuse` and revokes as before). The
+                    caller has a scope assignment of their own, or holds the
+                    revoke permission only within a scope, and the person, who
+                    may be the caller, has no other live confinement that ends at
+                    the same time as this one or after it. One without an end
+                    date needs another one without an end date. A caller who is
+                    not confined, or who holds the `owner` system role, can
+                    revoke it.
+                  value:
+                    success: false
+                    error:
+                      code: LAST_SCOPE_ASSIGNMENT
+                      message: Ending this scope assignment would leave the person without a scope limit, now or later. Only an owner, or someone who is not confined to a scope, can revoke it.
         "429":
           $ref: "#/components/responses/RateLimited"
   /api/v1/identity/business-scope/conflicts:
@@ -4676,6 +4704,7 @@ paths:
       tags:
         - Identity & Access
       summary: Add a tenant OIDC SSO provider (high-risk; audit-logged). Exactly one of clientSecret / clientSecretEnvVar.
+      description: A field with a wrong value is refused with 400 and named in the answer. A field that is missing keeps its default.
       requestBody:
         required: true
         content:
@@ -4708,12 +4737,16 @@ paths:
                   description: Name of an env var holding the secret (resolved at token-exchange time; never persisted).
                 scopes:
                   type: string
+                  nullable: true
+                  description: Defaults to `openid email profile`.
                 allowedEmailDomains:
                   type: array
                   items:
                     type: string
                 enabled:
                   type: boolean
+                  nullable: true
+                  description: Defaults to false.
       responses:
         "200":
           description: The created provider.
@@ -4788,6 +4821,7 @@ paths:
       tags:
         - Identity & Access
       summary: Update a tenant OIDC SSO provider (partial; high-risk; audit-logged).
+      description: A field with a wrong value is refused with 400 and named in the answer. A field that is missing stays as it is.
       parameters:
         - name: id
           in: path
@@ -4811,9 +4845,11 @@ paths:
                 clientSecret:
                   type: string
                   nullable: true
+                  description: Replaces the stored secret. Missing, null or empty leaves it as it is.
                 clientSecretEnvVar:
                   type: string
                   nullable: true
+                  description: Replaces the stored secret by the name of an env var. Missing, null or empty leaves it as it is.
                 scopes:
                   type: string
                 allowedEmailDomains:
@@ -7029,7 +7065,7 @@ components:
         isActive:
           type: boolean
           nullable: true
-          description: On create only — author enabled immediately. Defaults to false (author, then enable).
+          description: On create only — author enabled immediately. Defaults to false (author, then enable). Replacing a policy leaves it as it is.
     AbacSimulationRequest:
       type: object
       required:
@@ -7037,6 +7073,8 @@ components:
       properties:
         subject:
           type: object
+          nullable: true
+          description: The subject to simulate. Missing or null simulates a caller without roles.
           properties:
             tenantUserId:
               type: string
@@ -7064,15 +7102,19 @@ components:
             resourceType:
               type: string
               nullable: true
+              description: Missing or null simulates a request without a resource type.
             resourceAttributes:
               type: object
               additionalProperties: true
-              description: Hypothetical resource attributes (treated as server-verified).
+              description: Hypothetical resource attributes (treated as server-verified). An attribute whose value has the wrong type counts as absent.
         environment:
           type: object
+          nullable: true
+          description: Missing or null simulates an untrusted address at the present time.
           properties:
             ipTrusted:
               type: boolean
+              description: Defaults to false. Null is refused.
             now:
               type: string
               format: date-time

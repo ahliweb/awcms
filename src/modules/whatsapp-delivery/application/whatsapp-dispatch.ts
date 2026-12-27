@@ -154,9 +154,10 @@ import {
 import { senderAllowance } from "./whatsapp-sender-directory";
 import {
   ERASED_RECIPIENT,
-  buildRecipientHashes,
   parseRecipientHashKeys,
-  type RecipientKeyRing
+  recipientHashes,
+  type RecipientKeyRing,
+  type RecipientValue
 } from "../domain/whatsapp-recipient";
 import {
   readEligibilityFacts,
@@ -206,6 +207,7 @@ type ClaimedRow = {
   template_key: string;
   purpose: string;
   recipient: string;
+  recipient_kind: RecipientValue["kind"];
   recipient_hash: string;
   recipient_masked: string;
   body: string;
@@ -523,7 +525,8 @@ async function claimEligibleMessages(
         RETURNING t.id, t.sender_account_id, t.sender_selection,
                   t.business_scope_type, t.business_scope_id,
                   t.correlation_id, t.template_key, t.purpose,
-                  t.recipient, t.recipient_hash, t.recipient_masked, t.body,
+                  t.recipient, t.recipient_kind, t.recipient_hash,
+                  t.recipient_masked, t.body,
                   t.variables, t.contains_secret, t.clear_content_at_end,
                   t.expires_at, t.retry_count,
                   t.created_at, t.sender_external_id,
@@ -686,7 +689,12 @@ async function readAttachment(
 export function sanitizeProviderError(
   error: string,
   row: Pick<ClaimedRow, "body" | "variables" | "contains_secret"> &
-    Partial<Pick<ClaimedRow, "clear_content_at_end" | "attachment_source">>,
+    Partial<
+      Pick<
+        ClaimedRow,
+        "clear_content_at_end" | "attachment_source" | "recipient"
+      >
+    >,
   failureCode: string
 ): string {
   if (keepsNoProviderText(row)) {
@@ -694,7 +702,11 @@ export function sanitizeProviderError(
   }
 
   let text = error;
-  const values = [row.body, ...Object.values(row.variables ?? {})]
+  const values = [
+    row.body,
+    row.recipient ?? "",
+    ...Object.values(row.variables ?? {})
+  ]
     .filter((value) => typeof value === "string" && value.length >= 3)
     .sort((a, b) => b.length - a.length);
 
@@ -1651,6 +1663,9 @@ export async function dispatchWhatsappQueue(
     // 5. SEND — outside any transaction.
     const sendResult = await provider.send({
       to: entry.recipient,
+      ...(entry.recipient_kind === "user_id"
+        ? { recipientKind: entry.recipient_kind }
+        : {}),
       toMasked: entry.recipient_masked,
       body: entry.body,
       templateKey: entry.template_key,
@@ -1992,9 +2007,9 @@ export async function dispatchWhatsappQueue(
       //    marketing consent must still cover the row's SNAPSHOTTED business
       //    scope (Issue #1231 M4): coverage can only have narrowed since enqueue
       //    (a withdrawal clears every brand), never be widened for this row.
-      const hashes = buildRecipientHashes(
+      const hashes = recipientHashes(
         tenantId,
-        entry.recipient,
+        { kind: entry.recipient_kind, value: entry.recipient },
         ring as Extract<RecipientKeyRing, { ok: true }>
       );
       const messageScope =
@@ -2080,10 +2095,11 @@ export async function dispatchWhatsappQueue(
       //     free-text row must still be inside the recipient's 24-hour window
       //     with THIS number. Terminal, never free text instead of a template,
       //     never another number.
-      const identity = metaTemplateIdentity(
-        template,
-        entry.purpose as "transactional" | "security" | "marketing"
-      );
+      //     The deployment's own sender has no WABA of a tenant, so it keeps
+      //     the declared name (Issue #2254).
+      const purpose = entry.purpose as
+        "transactional" | "security" | "marketing";
+      let identity = metaTemplateIdentity(template, purpose);
       let serviceWindowOpen = false;
 
       if (metaWabaId !== null && lane.senderAccountId !== null) {
@@ -2096,9 +2112,8 @@ export async function dispatchWhatsappQueue(
               tenantId,
               senderAccountId,
               wabaId: metaWabaId,
-              purpose: entry.purpose as
-                "transactional" | "security" | "marketing",
-              providerTemplate: identity,
+              purpose,
+              template,
               hashes,
               now: clock()
             }),
@@ -2125,6 +2140,7 @@ export async function dispatchWhatsappQueue(
           return null;
         }
 
+        identity = meta.mode === "template" ? meta.identity : undefined;
         // A second lock on the same rule: a one-time code is never free text,
         // whatever the decision above says (Issue #2254).
         serviceWindowOpen =

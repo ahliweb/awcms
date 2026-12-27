@@ -1313,6 +1313,8 @@ describe("module descriptor", () => {
     // `whatsapp:queue:purge` (delegated descriptors); the template approvals
     // and WABA signals are BOUNDED_BY_DESIGN (one row per template / per WABA).
     const purged = [
+      // Issue #2359: files a module asked for, by the same job.
+      "awcms_whatsapp_media_requests",
       "awcms_whatsapp_service_windows",
       "awcms_whatsapp_webhook_receipts"
     ];
@@ -1334,6 +1336,7 @@ describe("module descriptor", () => {
         ...purged,
         "awcms_whatsapp_sender_policies",
         "awcms_whatsapp_meta_templates",
+        "awcms_whatsapp_meta_template_identities",
         "awcms_whatsapp_meta_sender_signals"
       ].sort()
     );

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](dpia-hr-payroll-phase-3.md)
 
-<!-- i18n-source-hash: sha256:74470bd3ce91c701a8d9240f493e031374490245b5198278523d267f8c9e0cd5 -->
+<!-- i18n-source-hash: sha256:1860d437f0651884bdfe31f2c3f43458425c5474793a8f994c4afd578b70b547 -->
 
 # DPIA (DRAF) — payroll HR fase 3 (`hr_payroll`)
 
@@ -188,8 +188,8 @@ tuntutan upah tidak punya batas waktu (UU 27/2026 Pasal 152) sedangkan data prib
 akhir. Tuntutan lembur yang lebih tua dari baris kehadirannya bertumpu pada jumlah di
 baris run.
 
-**Diputuskan, belum dibangun (#1447).** Hari ini baris fase 1 dibatasi descriptor paling
-lama 3.650 hari, lebih pendek dari yang diminta hukum. Baris komisi tidak punya
+**Diputuskan, belum dibangun (#1447).** Descriptor fase 1 membawa lantai
+4.018 hari; masa yang dihitung dari akhir hubungan kerja belum dibangun. Baris komisi tidak punya
 descriptor. Rute pemusnahan belum ada. Baris gaji pertama baru jatuh tempo sekitar
 sepuluh tahun setelah run pertama, jadi rutenya tidak menahan run itu, tetapi kebijakan
 tertulisnya menahan (PP 33/2026 Pasal 75).
@@ -256,7 +256,7 @@ Pengendali menerima atau menanganinya sebelum go-live.
 | Gerbang bahwa guard pada permission sensitif memanggil audit                                            | `bun run sensitive-reads:check` (`src/modules/_shared/sensitive-reads.ts`, default-deny atas setiap aksi non-tulis modul sensitif, dengan alasan `NOT_SENSITIVE_READS`)                                                                                            | R-01, R-04       |
 | Ekspor subjek tidak pernah menyimpan penghasilan di cache replay                                        | `tests/subject-export-payroll.test.ts` (Issue #1018)                                                                                                                                                                                                               | R-08, R-16       |
 | Mutasi komisi mengembalikan tanda terima tanpa penghasilan, dan cache replay menyimpan tanda terima itu | `src/modules/hr-commission/application/hr-commission-accrual-receipt.ts` (PR #1439). **Hanya komisi**                                                                                                                                                              | R-08, R-10       |
-| Gerbang go-live: penggajian tidak dapat diaktifkan tanpa adendum yang disetujui                         | `src/modules/_shared/payroll-dpia-addendum-gate.ts`, `tests/payroll-dpia-addendum-gate.test.ts`. Gerbang ini **belum** memeriksa adopsi DPIA ini                                                                                                                   | R-11, R-13       |
+| Gerbang go-live: penggajian tidak dapat diaktifkan tanpa adendum yang disetujui                         | `src/modules/_shared/payroll-dpia-addendum-gate.ts`, `tests/payroll-dpia-addendum-gate.test.ts`. Gerbang ini juga mewajibkan catatan adopsi versi DPIA ini yang berlaku                                                                                            | R-11, R-13       |
 | Pemeriksaan harian katalog basis data terhadap batas penggajian                                         | `bun run payroll:catalog-boundary:job` (`sql/420`). Berjalan hanya bila operator mengaktifkan role-nya; bila tidak, ia melaporkan SKIPPED                                                                                                                          | R-05, R-17       |
 | Idempotency key dipurge terjadwal                                                                       | descriptor `domain_event_runtime.idempotency_keys` di `src/modules/domain-event-runtime/module.ts` (default 30 hari, batas bawah 7, atas 90), grant di `sql/276`                                                                                                   | R-08 (membatasi) |
 | Netralisasi formula CSV untuk setiap penulis CSV                                                        | `src/lib/security/csv-formula.ts`, pemindaian struktural `tests/csv-formula-neutralisation.test.ts`                                                                                                                                                                | R-06             |
@@ -284,7 +284,6 @@ Pengendali menerima atau menanganinya sebelum go-live.
 | Bidang identitas disimpan karena kewajiban simpan, sisanya dihapus                                                                                               | ADR-0201 bagian 3                                                                    | #1447            | R-07, R-16       |
 | Putar ulang penghapusan setelah pemulihan                                                                                                                        | ADR-0201 bagian 3                                                                    | #2404            | R-14             |
 | Tanda terima ber-mask, cache replay bersih, dan uji canary untuk penggajian                                                                                      | #1450                                                                                | #957 sampai #961 | R-08, R-09, R-10 |
-| Pemeriksaan di gerbang go-live bahwa DPIA ini diadopsi, beserta versinya                                                                                         | ADR-0201 bagian 2                                                                    | #1449            | R-11             |
 | Penanda pembatasan per orang                                                                                                                                     | 2.4                                                                                  | #2403            | R-16             |
 
 ## 5. Yang tersisa
@@ -358,9 +357,8 @@ dipilih pengendali dan catat rujukannya di adendum. Repositori ini publik.
   memuat sembilan butir PP 33/2026 Pasal 43(1), mulai 16 Januari 2027.
 - Hari ini penghapusan menganonimkan **seluruh** profil. Itu dapat menghilangkan identitas
   yang masih dibutuhkan catatan pajak Anda (#1447).
-- Gerbang go-live memeriksa adendumnya. Gerbang itu **belum** memeriksa apakah DPIA ini
-  sudah diadopsi, dan masih meminta tanggal tinjauan penasihat hukum, padahal tinjauan itu
-  opsional. Keduanya berubah lewat #1449.
+- Gerbang go-live memeriksa adendum dan catatan adopsi versi ini. Gerbang tidak dapat
+  memeriksa siapa yang menandatangani, atau apakah penilaiannya memadai.
 - Skor di bagian 3 adalah **usulan**. Skor R-07 sampai R-13 belum turun: kontrol yang
   akan menurunkannya belum dibangun atau belum ditandatangani.
 - Laporan dan pembayaran ke kantor pajak, BPJS, dan bank berada **di luar** DPIA ini. Anda

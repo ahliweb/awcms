@@ -182,8 +182,8 @@ Reason: the legal minimum is 10 years from the end of the financial year (KUP Pa
 time limit (UU 27/2026 Pasal 152) while personal data needs an end. An overtime claim
 older than the attendance rows rests on the quantities in the run lines.
 
-**Decided, not built (#1447).** Today phase 1 rows are bounded by a descriptor of at
-most 3,650 days, which is shorter than the law asks. Commission rows have no
+**Decided, not built (#1447).** The descriptors of phase 1 carry a floor of
+4,018 days; the period counted from the end of the employment is not built. Commission rows have no
 descriptor. No purge route exists. The first payroll row would be due about ten years
 after the first run, so the route does not block that run, but the written policy
 does (PP 33/2026 Pasal 75).
@@ -250,7 +250,7 @@ controller accepts or treats them before go-live.
 | Gate that a guard on a sensitive permission calls the audit                                      | `bun run sensitive-reads:check` (`src/modules/_shared/sensitive-reads.ts`, default-deny over every non-write action of a sensitive module, with `NOT_SENSITIVE_READS` reasons)                                                                                 | R-01, R-04       |
 | Subject export never stores earnings in the replay cache                                         | `tests/subject-export-payroll.test.ts` (Issue #1018)                                                                                                                                                                                                           | R-08, R-16       |
 | Commission mutations return a receipt without earnings, and the replay cache stores that receipt | `src/modules/hr-commission/application/hr-commission-accrual-receipt.ts` (PR #1439). **Commission only**                                                                                                                                                       | R-08, R-10       |
-| Go-live gate: payroll cannot be enabled without an approved addendum                             | `src/modules/_shared/payroll-dpia-addendum-gate.ts`, `tests/payroll-dpia-addendum-gate.test.ts`. It does **not** check the adoption of this DPIA yet                                                                                                           | R-11, R-13       |
+| Go-live gate: payroll cannot be enabled without an approved addendum                             | `src/modules/_shared/payroll-dpia-addendum-gate.ts`, `tests/payroll-dpia-addendum-gate.test.ts`. It also requires the recorded adoption of the current version of this DPIA                                                                                    | R-11, R-13       |
 | Daily check of the database catalog against the payroll boundary                                 | `bun run payroll:catalog-boundary:job` (`sql/420`). It runs only where the operator activated its role; otherwise it reports SKIPPED                                                                                                                           | R-05, R-17       |
 | Idempotency keys purged on a schedule                                                            | `domain_event_runtime.idempotency_keys` descriptor in `src/modules/domain-event-runtime/module.ts` (30 days default, floor 7, ceiling 90), grant in `sql/276`                                                                                                  | R-08 (bounds it) |
 | CSV formula neutralisation for every CSV writer                                                  | `src/lib/security/csv-formula.ts`, structural scan `tests/csv-formula-neutralisation.test.ts`                                                                                                                                                                  | R-06             |
@@ -278,7 +278,6 @@ controller accepts or treats them before go-live.
 | Identity fields kept under the retention duty, the rest erased                                                                                                      | ADR-0201 section 3                                                                 | #1447        | R-07, R-16       |
 | Replay of erasures after a restore                                                                                                                                  | ADR-0201 section 3                                                                 | #2404        | R-14             |
 | Masked receipts, clean replay cache and a canary test for payroll                                                                                                   | #1450                                                                              | #957 to #961 | R-08, R-09, R-10 |
-| Check in the go-live gate that this DPIA was adopted, with its version                                                                                              | ADR-0201 section 2                                                                 | #1449        | R-11             |
 | Restriction marker per person                                                                                                                                       | 2.4                                                                                | #2403        | R-16             |
 
 ## 5. What remains
@@ -350,9 +349,8 @@ public.
   the nine items of PP 33/2026 Pasal 43(1), from 16 January 2027.
 - Today an erasure makes the **whole** profile anonymous. It can remove identity that your
   tax records still need (#1447).
-- The go-live gate checks the addendum. It does **not** check yet that this DPIA was
-  adopted, and it still demands a counsel review date, although that review is optional.
-  Both change with #1449.
+- The go-live gate checks the addendum and the recorded adoption of this version. It
+  cannot check who signed, or whether the assessment is adequate.
 - The scores in section 3 are **proposals**. Those of R-07 to R-13 have no reduction yet:
   the controls that would lower them are not built or not signed.
 - Reports and payments to the tax office, BPJS and the bank are **outside** this DPIA. You

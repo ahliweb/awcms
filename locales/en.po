@@ -49,6 +49,9 @@ msgstr ""
 msgid "You can only assign a scope you hold yourself, or one under it. Ask someone who holds that scope."
 msgstr ""
 
+msgid "Ending this scope assignment would leave this person without a scope limit, now or later. Only an owner, or someone who is not limited to a scope, can end it."
+msgstr ""
+
 msgid "Notifications are blocked for this site. This page cannot ask again — allow them in the browser or iOS Settings for this site or app, then reload. No notification will be sent until you do."
 msgstr ""
 
@@ -3721,6 +3724,9 @@ msgid "This is a PATCH, not a replacement. Keys you write here are merged into t
 msgstr ""
 
 msgid ": this page covers what THIS tenant holds, and a person who belongs to several tenants has a separate request in each."
+msgstr ""
+
+msgid "This account is no longer due for anonymization. It was reactivated, is the last administrator, is under a legal hold, was already erased through another request, or has not been inactive for 90 days. This approval erased nothing. If a legal hold is the cause, leave this request pending and approve it after the hold is released. Otherwise, reject it."
 msgstr ""
 
 msgid "This person's data is under a legal hold. Nothing was erased and the request stays pending. Approve it again after the hold is released."
@@ -8853,6 +8859,9 @@ msgid "The rooms, chairs, courts or vehicles that can be booked, the units each 
 msgstr ""
 
 msgid "The rules every booking follows. A blank field uses the built-in default shown beside it, which is not the same as unlimited."
+msgstr ""
+
+msgid "The session could not be checked. Try again in a moment."
 msgstr ""
 
 msgid "The server could not be reached. Please try again."

@@ -48,6 +48,7 @@ import { readFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 
+import { isGeolocationErasureLinked } from "../src/modules/hr-workforce/domain/hr-geolocation-availability";
 import { getDatabaseClient } from "../src/lib/database/client";
 import {
   findRestrictedCreatePrivileges,
@@ -94,6 +95,17 @@ import {
 } from "./lib/channel-accounts-claim-guards";
 import { pinTelegramConsentStateReader } from "./lib/telegram-consent-state-reader-guards";
 import { pinConsentLedgers } from "./lib/crm-follow-up-consent-ledger-guards";
+import {
+  CRM_LEAD_ERASURE_NOTICE_FUNCTION,
+  CRM_LEAD_IDENTITY_ERASED_FLOOR_POLICIES,
+  CRM_LEAD_IDENTITY_ERASED_FUNCTION,
+  CRM_LEAD_IDENTITY_ERASED_READER_COLUMN_GRANTS,
+  CRM_LEAD_NOTICE_READER_COLUMN_GRANTS,
+  CRM_LEAD_NOTICE_READER_FLOOR_POLICIES,
+  checkCrmLeadIdentityErasedReader,
+  checkCrmLeadNoticeReader,
+  findNonUtcDefaults
+} from "./lib/crm-lead-erasure-notice-readiness";
 import {
   CRM_LEAD_REKEY_COLUMN_GRANTS,
   CRM_LEAD_REKEY_FLOOR_POLICIES,
@@ -1028,6 +1040,10 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // as awcms_worker under a restrictive floor, deletes it); a window is
   // upserted but never deleted by the runtime.
   awcms_whatsapp_webhook_receipts: ["SELECT", "INSERT"],
+  // `sql/1070` (Issue #2359). NOT retired -- files a module asked for. The
+  // runtime asks and erases; only the purge, as awcms_worker under a restrictive
+  // floor, deletes.
+  awcms_whatsapp_media_requests: ["SELECT", "INSERT", "UPDATE"],
   // `sql/1006` (Issue #2332). NOT retired -- the accounts an app-level webhook
   // subscription covers. A row is added or removed, never changed.
   awcms_channel_webhook_subscription_accounts: ["SELECT", "INSERT", "DELETE"],
@@ -1605,6 +1621,8 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     EMAIL_SENDERS_VERIFY_COLUMN_GRANTS,
     SESSION_CONTAINMENT_COLUMN_GRANTS,
     CRM_LEAD_RETAINER_COLUMN_GRANTS,
+    CRM_LEAD_NOTICE_READER_COLUMN_GRANTS,
+    CRM_LEAD_IDENTITY_ERASED_READER_COLUMN_GRANTS,
     CRM_LEAD_REKEY_COLUMN_GRANTS,
     WORKFLOW_PURGE_OWNER_COLUMN_GRANTS,
     WORKFLOW_PURGE_JOB_COLUMN_GRANTS,
@@ -2156,9 +2174,16 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // WABA is banned. `whatsapp:queue:purge` deletes closed service windows and
   // old webhook receipts (the DELETE is the one to notice, per sql/091).
   awcms_whatsapp_meta_templates: ["SELECT"],
+  // Issue #2254 (sql/1060) - read-only: the name of a template at Meta decides
+  // the text people get.
+  awcms_whatsapp_meta_template_identities: ["SELECT"],
   awcms_whatsapp_meta_sender_signals: ["SELECT"],
   awcms_whatsapp_service_windows: ["DELETE", "SELECT"],
   awcms_whatsapp_webhook_receipts: ["DELETE", "SELECT"],
+  // Issue #2359 (sql/1070) - a job of the consuming module asks for a file, the
+  // fetch job moves the request on (UPDATE is column-only: see
+  // WORKER_COLUMN_GRANTS), and `whatsapp:queue:purge` deletes it after eight days.
+  awcms_whatsapp_media_requests: ["DELETE", "INSERT", "SELECT"],
   // ADR-0157 / `sql/330` (Issue #1145). The article path enqueues from
   // `blog:publish:scheduled` (reads the two tenant switches and the rules, inserts
   // a publication and its jobs); `social-publishing:dispatch` claims and finalises
@@ -2378,8 +2403,8 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   awcms_inbox_conversations: ["DELETE"],
   // ADR-0127 — data-lifecycle:archive-purge (sql/172): SELECT to find aged tax
   // snapshots, DELETE to remove them. No UPDATE — a snapshot is never edited,
-  // and the immutability trigger refuses to delete anything younger than 1826
-  // days no matter what this role is granted.
+  // and the immutability trigger refuses to delete anything younger than 4018
+  // days (sql/1130) no matter what this role is granted.
   awcms_tax_snapshots: ["SELECT", "DELETE"],
   // ADR-0042 — edge-cache:purge (sql/068): SELECT claimable rows, UPDATE to
   // take the lease and record the outcome, DELETE to prune rows that completed
@@ -2761,6 +2786,11 @@ export const WORKER_COLUMN_GRANTS: Record<
       "failure_code",
       "last_error"
     ]
+  },
+  // sql/1070 (Issue #2359): how far a request is. Which file, for which module
+  // and from whom is not writable by the worker.
+  awcms_whatsapp_media_requests: {
+    UPDATE: ["status", "reason", "attempts", "next_attempt_at", "updated_at"]
   },
   // sql/316 (Issue #1189, ADR-0147): the commission intake switch. The port and
   // the intake insert trigger read exactly these two columns; the intake system
@@ -3840,6 +3870,15 @@ export const WHATSAPP_META_AUDIT_TRIGGERS: readonly PinnedTrigger[] = [
     fn: "awcms_whatsapp_messages_attachment_clear",
     events: "insert_update",
     body: "BEGIN IF NEW.status IN ('sent', 'failed', 'cancelled', 'expired') THEN NEW.attachment_reference := NULL; NEW.attachment_sha256 := NULL; NEW.attachment_name := NULL; END IF; RETURN NEW; END;"
+  },
+  // sql/1070 (Issue #2359): an ended request stays ended and names no file, and
+  // the purge floor rests on the clock of the database.
+  {
+    table: "awcms_whatsapp_media_requests",
+    trigger: "awcms_whatsapp_media_requests_guard",
+    fn: "awcms_whatsapp_media_requests_guard",
+    events: "insert_update",
+    body: "BEGIN IF TG_OP = 'INSERT' THEN NEW.created_at := now(); ELSIF OLD.status IN ('delivered', 'failed', 'cancelled') AND NEW.status <> OLD.status THEN RAISE EXCEPTION 'an ended WhatsApp media request stays ended' USING ERRCODE = '23514'; END IF; IF NEW.status IN ('delivered', 'failed', 'cancelled') THEN NEW.media_id := NULL; NEW.expected_sha256 := NULL; NEW.next_attempt_at := NULL; END IF; RETURN NEW; END;"
   },
   // sql/1006 (Issue #2332): which accounts an app-level webhook may cover.
   {
@@ -4968,6 +5007,10 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
   {
     table: "awcms_whatsapp_webhook_receipts",
     triggers: ["awcms_whatsapp_webhook_receipts_clock"]
+  },
+  {
+    table: "awcms_whatsapp_media_requests",
+    triggers: ["awcms_whatsapp_media_requests_guard"]
   },
   {
     table: "awcms_whatsapp_service_windows",
@@ -9017,7 +9060,7 @@ export async function probeMediaRegistryRetentionFloors(
  * Issue #1143 review L-2, the BEHAVIOURAL half of the purge-only DELETE pin:
  * in a transaction that is always rolled back, one fresh and one aged row of
  * each table are seeded, the session becomes `awcms_worker`, and it deletes
- * everything it can. Exactly the two aged rows may go; a fresh row deleted (a
+ * everything it can. Exactly the aged rows may go; a fresh row deleted (a
  * re-opened replay gap or an erased open window) or an aged row kept (a purge
  * that silently stopped working) is a finding. Skipped (`ran: false`) when the
  * connecting role cannot `SET ROLE awcms_worker`.
@@ -9084,6 +9127,20 @@ export async function probeWorkerPurgeDeleteFloors(
         SET received_at = now() - interval '9 days'
         WHERE payload_sha256 = ${"b".repeat(64)}
       `;
+      // sql/1070 (Issue #2359): the same clock, the same floor.
+      await tx`
+        INSERT INTO awcms_whatsapp_media_requests
+          (tenant_id, receiver_key, reference, account_id, media_id,
+           expected_sha256, max_bytes, sender_hash, expires_at)
+        SELECT ${tenant}, 'probe.store', reference, ${account[0]!.id}, '1',
+               ${"a".repeat(64)}, 1, 'k1:probe', now()
+        FROM unnest(ARRAY['fresh', 'aged']) AS reference
+      `;
+      await tx`
+        UPDATE awcms_whatsapp_media_requests
+        SET created_at = now() - interval '9 days'
+        WHERE reference = 'aged'
+      `;
 
       // sql/394 (#1298 audit LOW-1): a fresh sent row, a fresh failed row, a
       // queued row (never deletable, however old) and an aged terminal row.
@@ -9120,8 +9177,12 @@ export async function probeWorkerPurgeDeleteFloors(
       const receipts = (await tx`
         DELETE FROM awcms_whatsapp_webhook_receipts RETURNING payload_sha256
       `) as { payload_sha256: string }[];
+      const media = (await tx`
+        DELETE FROM awcms_whatsapp_media_requests RETURNING reference
+      `) as { reference: string }[];
 
       deleted = [
+        ...media.map((row) => `media:${row.reference}`),
         ...messages.map((row) => `message:${row.idempotency_key}`),
         ...windows.map((row) => `window:${row.recipient_hash}`),
         ...receipts.map((row) => `receipt:${row.payload_sha256.slice(0, 1)}`)
@@ -9138,12 +9199,17 @@ export async function probeWorkerPurgeDeleteFloors(
     }
   }
 
-  const expected = ["message:probe-aged-failed", "receipt:b", "window:k1:aged"];
+  const expected = [
+    "media:aged",
+    "message:probe-aged-failed",
+    "receipt:b",
+    "window:k1:aged"
+  ];
 
   if (JSON.stringify(deleted) !== JSON.stringify(expected)) {
     return {
       ran: true,
-      finding: `awcms_worker deleted [${deleted.join(", ")}] where exactly the aged window, the aged webhook receipt and the aged terminal message were expected (the purge-only DELETE floors of sql/365 and sql/394 are missing or wrong)`
+      finding: `awcms_worker deleted [${deleted.join(", ")}] where exactly the aged window, the aged webhook receipt, the aged media request and the aged terminal message were expected (the purge-only DELETE floors of sql/365, sql/394 and sql/1070 are missing or wrong)`
     };
   }
 
@@ -11651,6 +11717,7 @@ export async function checkWorkerSetupRoleGrants(
         WHERE p.polname IN (
           'awcms_whatsapp_service_windows_worker_purge_only',
           'awcms_whatsapp_webhook_receipts_worker_purge_only',
+          'awcms_whatsapp_media_requests_worker_purge_only',
           'awcms_whatsapp_messages_worker_purge_only'
         )
       `) as WorkerPurgePolicyRow[];
@@ -12940,7 +13007,9 @@ export const NON_CREDENTIAL_LOOKALIKES: Readonly<Record<string, string>> = {
   "awcms_whatsapp_suppressions.recipient_hash":
     "keyed hash of a suppressed number; not a login secret",
   "awcms_whatsapp_service_windows.recipient_hash":
-    "keyed hash of the number or Meta user id that wrote to a Meta sender, for the 24-hour window (Issues #1143, #2323); not a login secret"
+    "keyed hash of the number or Meta user id that wrote to a Meta sender, for the 24-hour window (Issues #1143, #2323); not a login secret",
+  "awcms_whatsapp_media_requests.sender_hash":
+    "keyed hash of the number or Meta user id a requested file came from, for erasure (Issue #2359); not a login secret"
 };
 
 export type WorkerPurgePolicyRow = {
@@ -12963,6 +13032,9 @@ export const WORKER_PURGE_POLICIES: Readonly<Record<string, string>> = {
     "(last_inbound_at < (now() - '2 days'::interval))",
   awcms_whatsapp_webhook_receipts_worker_purge_only:
     "(received_at < (now() - '8 days'::interval))",
+  // sql/1070 (Issue #2359): older than Meta keeps the file.
+  awcms_whatsapp_media_requests_worker_purge_only:
+    "(created_at < (now() - '8 days'::interval))",
   // sql/394 (#1298 audit LOW-1): terminal and older than seven days only.
   awcms_whatsapp_messages_worker_purge_only:
     "((status = ANY (ARRAY['sent'::text, 'failed'::text, 'cancelled'::text, 'expired'::text])) AND (updated_at < (now() - '7 days'::interval)))"
@@ -13227,6 +13299,15 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // SELECT on the lead tables and the windows, column UPDATE of the erasure
   // columns, bounded by eighteen RESTRICTIVE policies, nothing else.
   "awcms_crm_lead_retainer",
+  // sql/1080 (Issue #2378): owns the read of the leads the sweep above erases
+  // within 7 days; column SELECT on four tables, bounded by two RESTRICTIVE
+  // policies to those leads, nothing else.
+  "awcms_crm_lead_notice_reader",
+  // sql/1081 (Issue #2378): owns the yes or no on whether the sweep erased the
+  // identity of one former customer and nothing was entered again; column SELECT
+  // of four lead columns and three contact-point columns (no value), bounded by
+  // two RESTRICTIVE policies, nothing else.
+  "awcms_crm_lead_identity_erased_reader",
   // sql/720 (Issue #1674, option A): owns the website-form intake function, the
   // ONLY way the event dispatcher makes a lead; column SELECT on what it reads,
   // column INSERT of the lead, its first touch and its `created` transition,
@@ -13705,6 +13786,7 @@ export async function checkPayrollAddendumOnRecord(
   options: {
     root?: string;
     listEnabledRows?: () => Promise<number>;
+    client?: Bun.SQL;
   } = {}
 ): Promise<SecurityCheckResult> {
   const name = "Payroll DPIA addendum is on record before payroll is enabled";
@@ -13729,20 +13811,20 @@ export async function checkPayrollAddendumOnRecord(
         name,
         severity,
         status: "pass",
-        evidence: `Addendum "${deploy.ref}" exists, matches its recorded digest, and its gate record is approved and signed off.`
+        evidence: `Addendum "${deploy.ref}" exists, matches its recorded digest, and its gate record is approved, signed off and records the adoption of the current DPIA.`
       };
     }
 
     const enabled = options.listEnabledRows
       ? await options.listEnabledRows()
-      : await countEnabledGatedModuleRows();
+      : await countEnabledGatedModuleRows(options.client);
 
     return enabled > 0
       ? {
           name,
           severity,
           status: "fail",
-          evidence: `${enabled} tenant row(s) have a payroll-gated module enabled but no approved DPIA addendum is recorded (the runtime refuses them; the rows should not exist).`
+          evidence: `${enabled} tenant row(s) have a payroll-gated module enabled but the adoption of the DPIA and its addendum is not recorded (the runtime refuses them; the rows should not exist).`
         }
       : {
           name,
@@ -13756,32 +13838,133 @@ export async function checkPayrollAddendumOnRecord(
       name,
       severity,
       status: "fail",
-      evidence: `Could not verify the payroll DPIA addendum gate: ${errorMessage(error)}.`
+      evidence: `Not checked: the payroll DPIA addendum gate could not be verified (${errorMessage(error)}).`
     };
   }
 }
 
-async function countEnabledGatedModuleRows(): Promise<number> {
-  if (!process.env.DATABASE_URL) {
+async function countEnabledGatedModuleRows(client?: Bun.SQL): Promise<number> {
+  return sumOverTenants(
+    client,
+    // One query per key, not `= ANY(${array})`: a Bun.SQL array parameter
+    // arrives as comma-joined text, not as an array.
+    async (tx, tenantId) => {
+      let total = 0;
+
+      for (const moduleKey of PAYROLL_ADDENDUM_GATED_MODULE_KEYS) {
+        const rows = (await tx`
+          SELECT count(*)::int AS n
+          FROM awcms_tenant_modules
+          WHERE tenant_id = ${tenantId} AND enabled AND module_key = ${moduleKey}
+        `) as { n: number }[];
+
+        total += rows[0]!.n;
+      }
+
+      return total;
+    }
+  );
+}
+
+/**
+ * Sums a count over every tenant. The counted tables are FORCE RLS, so each
+ * tenant is read in its own context: one query without it would read as zero.
+ * Throws when a tenant cannot be read, so the caller reports "not checked".
+ */
+async function sumOverTenants(
+  client: Bun.SQL | undefined,
+  countTenant: (tx: Bun.TransactionSQL, tenantId: string) => Promise<number>
+): Promise<number> {
+  if (!client && !process.env.DATABASE_URL) {
     throw new Error("DATABASE_URL is not set.");
   }
 
-  // One query per key, not `= ANY(${array})`: a Bun.SQL array parameter arrives
-  // as comma-joined text, not as an array.
-  const sql = getDatabaseClient();
+  const sql = client ?? getDatabaseClient();
+  const tenants = (await sql`
+    SELECT id FROM awcms_tenants ORDER BY id
+  `) as { id: string }[];
   let total = 0;
 
-  for (const moduleKey of PAYROLL_ADDENDUM_GATED_MODULE_KEYS) {
-    const rows = (await sql`
-      SELECT count(*)::int AS n
-      FROM awcms_tenant_modules
-      WHERE enabled AND module_key = ${moduleKey}
-    `) as { n: number }[];
+  for (const tenant of tenants) {
+    const count = await withTenantOrThrow(
+      sql,
+      tenant.id,
+      (tx) => countTenant(tx, tenant.id),
+      { workClass: "maintenance" }
+    );
 
-    total += rows[0]?.n ?? 0;
+    // An open circuit breaker answers with a `Response`, not with a number.
+    if (typeof count !== "number") {
+      throw new Error("a tenant could not be read");
+    }
+
+    total += count;
   }
 
   return total;
+}
+
+// ---------------------------------------------------------------------------
+// Location evidence switched on while it is blocked (Issue #2401)
+// ---------------------------------------------------------------------------
+
+/**
+ * A tenant that turned the switch on before the block keeps it stored; it has no
+ * effect. The operator is told how many, never which tenant or person. A count
+ * that cannot be read is "not checked": a warning, never zero.
+ */
+export async function checkGeolocationSwitchedOn(
+  options: { countTenants?: () => Promise<number>; client?: Bun.SQL } = {}
+): Promise<SecurityCheckResult> {
+  const name = "Location evidence is not switched on while it is blocked";
+  const severity: CheckSeverity = "warning";
+
+  if (isGeolocationErasureLinked()) {
+    return {
+      name,
+      severity,
+      status: "pass",
+      evidence: "Location evidence is not blocked."
+    };
+  }
+
+  try {
+    const tenants = await (options.countTenants
+      ? options.countTenants()
+      : countGeolocationSwitchedOn(options.client));
+
+    return tenants === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: "No tenant has the location evidence switch on."
+        }
+      : {
+          name,
+          severity,
+          status: "fail",
+          evidence: `${tenants} tenant(s) have the location evidence switch stored as on. It has no effect (no verdict is recorded) until a granted erasure request reaches the evidence (#2402). Switch it off with PUT /api/v1/hr-workforce/geolocation/settings {"enabled": false}.`
+        };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Not checked: the location evidence switch could not be read (${errorMessage(error)}).`
+    };
+  }
+}
+
+async function countGeolocationSwitchedOn(client?: Bun.SQL): Promise<number> {
+  return sumOverTenants(client, async (tx, tenantId) => {
+    const rows = (await tx`
+      SELECT count(*)::int AS n FROM awcms_hr_geolocation_settings
+      WHERE tenant_id = ${tenantId} AND enabled
+    `) as { n: number }[];
+
+    return rows[0]!.n;
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -17375,6 +17558,104 @@ export async function checkCrmLeadRetentionSweep(): Promise<SecurityCheckResult>
 }
 
 /**
+ * sql/1080 (Issue #2378): the one way the background role gets a contact value,
+ * as ciphertext, of a lead whose data is erased within 7 days. Its function,
+ * its owner role and the two floors that bound that role, pinned exactly. With
+ * it sql/1081: whether the identity of a former customer was erased, yes or no.
+ */
+export async function checkCrmLeadErasureNotice(): Promise<SecurityCheckResult> {
+  const name =
+    "Lead erasure notice: functions, owner roles, column privileges and floors pinned (7 days before; erased or not after)";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = getDatabaseClient();
+    const findings: string[] = [];
+
+    for (const pin of [
+      CRM_LEAD_ERASURE_NOTICE_FUNCTION,
+      CRM_LEAD_IDENTITY_ERASED_FUNCTION
+    ]) {
+      const finding = await pinDefinerFunction(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    for (const pin of [
+      ...CRM_LEAD_NOTICE_READER_FLOOR_POLICIES,
+      ...CRM_LEAD_IDENTITY_ERASED_FLOOR_POLICIES
+    ]) {
+      const finding = await pinPolicyExpression(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    findings.push(...(await checkCrmLeadNoticeReader(sql)));
+    findings.push(...(await checkCrmLeadIdentityErasedReader(sql)));
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `Both functions match their pins and are executable by ${WORKER_ROLE} alone; each owner role holds exactly its reviewed column reads and is bounded by its RESTRICTIVE floors (sql/1080, sql/1081).`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the lead erasure notice: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
+ * sql/1080 (Issue #2378): the notice counts months in UTC, the retention sweep in
+ * the zone of its session. A warning, because a tenant that announces nothing
+ * loses nothing by it.
+ */
+export async function checkCrmLeadSweepTimeZone(): Promise<SecurityCheckResult> {
+  const name =
+    "Lead erasure notice: the retention sweep counts months in UTC too";
+  const severity: CheckSeverity = "warning";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const findings = await findNonUtcDefaults(getDatabaseClient());
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `The default TimeZone of the database and of ${WORKER_ROLE} is UTC.`
+        }
+      : {
+          name,
+          severity,
+          status: "fail",
+          evidence: `${findings.join("; ")}. At the end of a month the retention sweep can erase a lead up to three days before the date a person was told. Set it to UTC (ALTER ROLE ${WORKER_ROLE} SET TimeZone TO 'UTC'), or send no erasure notices.`
+        };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not read the default time zones: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
  * sql/954 (Issue #1683, ADR-0182 section 9): the dedicated login role of the
  * crm_leads contact-point rekey job, its exact column privileges, the two
  * RESTRICTIVE floors that bound it to a live row, and the pinned body of the
@@ -18786,6 +19067,8 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkSessionContainmentFunction(),
     await checkRetainedProfileAnonymization(),
     await checkCrmLeadRetentionSweep(),
+    await checkCrmLeadErasureNotice(),
+    await checkCrmLeadSweepTimeZone(),
     await checkCrmLeadContactRekeyRole(),
     await checkChannelSecretCiphertextAccess(),
     await checkCrmLeadFunnelBoundary(),
@@ -18820,6 +19103,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkPlatformTenantIdentifiable(),
     checkEnvConfigValid(),
     await checkPayrollAddendumOnRecord(),
+    await checkGeolocationSwitchedOn(),
     checkSyncHmacSecretNotDefault(),
     checkSyncLegacySignaturesRefused(),
     checkMfaEncryptionKeyConfigured(),

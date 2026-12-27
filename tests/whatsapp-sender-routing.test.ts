@@ -1428,6 +1428,10 @@ describe("static contracts", () => {
         // them and the dispatcher claims only `awcms_whatsapp_messages`.
         "awcms_whatsapp_meta_sender_signals",
         "awcms_whatsapp_meta_templates",
+        // Issue #2254 (sql/1060): the name of a template at Meta, per WABA.
+        "awcms_whatsapp_meta_template_identities",
+        // Issue #2359 (sql/1070): files a module asked for; nothing is sent.
+        "awcms_whatsapp_media_requests",
         "awcms_whatsapp_service_windows",
         "awcms_whatsapp_webhook_receipts"
       ].sort()
@@ -1582,9 +1586,9 @@ describe("static contracts", () => {
   test("the port is versioned additively and registered", () => {
     expect(
       read("src/modules/_shared/capability-contract-versions.ts")
-    ).toContain('whatsapp_delivery: "1.6.0"');
+    ).toContain('whatsapp_delivery: "1.8.0"');
     expect(read("awcms-family-compatibility.yaml")).toContain(
-      'whatsapp_delivery: "1.6.0"'
+      'whatsapp_delivery: "1.8.0"'
     );
   });
 

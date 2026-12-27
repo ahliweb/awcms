@@ -53,6 +53,9 @@ msgstr "Peran itu memberi akses lebih banyak daripada yang Anda pegang. Pilih pe
 msgid "You can only assign a scope you hold yourself, or one under it. Ask someone who holds that scope."
 msgstr "Anda hanya dapat menetapkan cakupan yang Anda pegang sendiri, atau yang ada di bawahnya. Minta orang yang memegang cakupan itu."
 
+msgid "Ending this scope assignment would leave this person without a scope limit, now or later. Only an owner, or someone who is not limited to a scope, can end it."
+msgstr "Bila penetapan cakupan ini diakhiri, orang ini tidak lagi dibatasi pada suatu cakupan, sekarang atau nanti. Hanya owner, atau orang yang tidak dibatasi pada suatu cakupan, yang dapat mengakhirinya."
+
 msgid "Notifications are blocked for this site. This page cannot ask again — allow them in the browser or iOS Settings for this site or app, then reload. No notification will be sent until you do."
 msgstr "Notifikasi diblokir untuk situs ini. Halaman ini tidak dapat meminta lagi — izinkan di pengaturan peramban atau Pengaturan iOS untuk situs atau aplikasi ini, lalu muat ulang. Tidak ada notifikasi yang dikirim sampai Anda melakukannya."
 
@@ -3712,6 +3715,9 @@ msgstr "Ini PATCH, bukan penggantian. Kunci yang Anda tulis di sini digabungkan 
 
 msgid ": this page covers what THIS tenant holds, and a person who belongs to several tenants has a separate request in each."
 msgstr ": halaman ini mencakup apa yang dipegang tenant INI, dan orang yang tergabung di beberapa tenant punya permintaan terpisah di masing-masing."
+
+msgid "This account is no longer due for anonymization. It was reactivated, is the last administrator, is under a legal hold, was already erased through another request, or has not been inactive for 90 days. This approval erased nothing. If a legal hold is the cause, leave this request pending and approve it after the hold is released. Otherwise, reject it."
+msgstr "Akun ini tidak lagi jatuh tempo untuk dianonimkan. Akunnya diaktifkan kembali, menjadi administrator terakhir, berada dalam penahanan hukum, sudah dihapus lewat permintaan lain, atau belum 90 hari tidak aktif. Persetujuan ini tidak menghapus apa pun. Bila penyebabnya penahanan hukum, biarkan permintaan ini menunggu dan setujui setelah penahanan dilepas. Selain itu, tolak."
 
 msgid "This person's data is under a legal hold. Nothing was erased and the request stays pending. Approve it again after the hold is released."
 msgstr "Data orang ini berada dalam penahanan hukum. Tidak ada yang dihapus dan permintaannya tetap menunggu. Setujui lagi setelah penahanan dilepas."
@@ -8845,6 +8851,9 @@ msgstr "Ruangan, kursi, lapangan, atau kendaraan yang dapat dipesan, unit yang d
 
 msgid "The rules every booking follows. A blank field uses the built-in default shown beside it, which is not the same as unlimited."
 msgstr "Aturan yang diikuti setiap pemesanan. Isian kosong memakai bawaan yang ditampilkan di sebelahnya, yang tidak sama dengan tanpa batas."
+
+msgid "The session could not be checked. Try again in a moment."
+msgstr "Sesi tidak dapat diperiksa. Coba lagi sebentar lagi."
 
 msgid "The server could not be reached. Please try again."
 msgstr "Server tidak dapat dihubungi. Silakan coba lagi."
