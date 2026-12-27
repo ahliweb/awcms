@@ -134,6 +134,10 @@ All read on 27 December 2026. Links, states and articles are in
 - **Negative:** the go-live gate still asks for a counsel review date and does not check
   the adoption of the DPIA. Until the code changes, the gate is stricter on the first
   point and weaker on the second than this decision.
+- **Amendment note (27 December 2026, #1449):** the two differences in the point above
+  are built. The gate now requires the recorded adoption of the current DPIA version
+  and treats the counsel review as optional. The point above describes the state when
+  this ADR was written.
 - **Rollback:** revert the documents. No data and no code depend on this ADR yet.
 
 ## Rejected alternatives

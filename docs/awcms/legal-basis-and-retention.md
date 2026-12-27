@@ -222,8 +222,8 @@ This section gives the reasons. A legal hold always stops a purge.
   a processing agreement, a notice or a retention schedule. It was a rule of this
   project. It is now **optional**; the controller's own signature stays.
 - **Status:** answered; the change of the project rule is decided by the owner.
-- **Limit:** the payroll go-live gate still demands a review date in its record
-  until the code changes. Decided, not built.
+- **In the gate (#1449):** the payroll go-live gate asks for no review date; a date
+  that is given must be real and not in the future.
 
 #### G2. Who makes the DPIA, and does it go to an authority?
 
@@ -661,11 +661,16 @@ This section gives the reasons. A legal hold always stops a purge.
   (c) the kind of data, (d) the reason, (e) the effective date, (f) the contact of the
   controller.
 - **Answer:** the base tells which leads are due for erasure within **7 days** (#2378), and
-  which are erased (`listErasedLeadIds`). The module that sends must send **both** notices.
-  The text of a converted lead is not part of the notice.
+  which are erased: `listErasedLeadIds` for anonymised leads, `listIdentityErasedLeadIds`
+  for former customers whose name and contact points were erased. The module that sends
+  must send **both** notices. The text of a converted lead is not part of the notice.
 - **What remains:** that text can hold personal data (Inference), so leaving it out is a
-  small risk.
-- **Status:** decided by the owner. The 7-day answer is built (#2378, `sql/1080`).
+  small risk. And a former customer whose relationship is reported active, or whose
+  conversion is reversed, between the erasure and the next question of the job is no
+  longer answered, so nobody sends that person the notice after. Closing this is not
+  decided.
+- **Status:** decided by the owner. Both answers are built (#2378): before the erasure
+  `sql/1080`, after it `sql/1081`. No module sends the notices yet.
 
 #### CRM-4. The same duty for other automatic erasures
 

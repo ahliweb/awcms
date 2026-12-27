@@ -411,6 +411,16 @@ export const whatsappDeliveryModule = defineModule({
         "Issue #1143. Which Meta template is approved on which of the tenant's WABAs. The row describes the business's own template, not a person; its only person-shaped column is the stamp of the operator who last recorded it, which resolves to nobody once that identity is anonymised."
     },
     {
+      key: "whatsapp_delivery.whatsapp_meta_template_identities",
+      tableName: "awcms_whatsapp_meta_template_identities",
+      ownerModuleKey: WHATSAPP_MODULE_KEY,
+      subjectColumns: [{ column: "updated_by", references: "tenant_user" }],
+      exportable: false,
+      erasure: "severed_with_subject_row",
+      rationale:
+        "Issue #2254. The name one of the business's templates has at Meta, per WhatsApp Business Account. The row describes a template, not a person; its only person-shaped column is the stamp of the operator who last set it, which resolves to nobody once that identity is anonymised."
+    },
+    {
       key: "whatsapp_delivery.whatsapp_meta_sender_signals",
       tableName: "awcms_whatsapp_meta_sender_signals",
       ownerModuleKey: WHATSAPP_MODULE_KEY,

@@ -2169,6 +2169,9 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // WABA is banned. `whatsapp:queue:purge` deletes closed service windows and
   // old webhook receipts (the DELETE is the one to notice, per sql/091).
   awcms_whatsapp_meta_templates: ["SELECT"],
+  // Issue #2254 (sql/1060) - read-only: the name of a template at Meta decides
+  // the text people get.
+  awcms_whatsapp_meta_template_identities: ["SELECT"],
   awcms_whatsapp_meta_sender_signals: ["SELECT"],
   awcms_whatsapp_service_windows: ["DELETE", "SELECT"],
   awcms_whatsapp_webhook_receipts: ["DELETE", "SELECT"],
@@ -13750,7 +13753,7 @@ export async function checkPayrollAddendumOnRecord(
         name,
         severity,
         status: "pass",
-        evidence: `Addendum "${deploy.ref}" exists, matches its recorded digest, and its gate record is approved and signed off.`
+        evidence: `Addendum "${deploy.ref}" exists, matches its recorded digest, and its gate record is approved, signed off and records the adoption of the current DPIA.`
       };
     }
 
@@ -13763,7 +13766,7 @@ export async function checkPayrollAddendumOnRecord(
           name,
           severity,
           status: "fail",
-          evidence: `${enabled} tenant row(s) have a payroll-gated module enabled but no approved DPIA addendum is recorded (the runtime refuses them; the rows should not exist).`
+          evidence: `${enabled} tenant row(s) have a payroll-gated module enabled but the adoption of the DPIA and its addendum is not recorded (the runtime refuses them; the rows should not exist).`
         }
       : {
           name,

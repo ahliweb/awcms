@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:c4acb194dadfb8de3856b56b8ac4e9bb4776513798719b213501a2f362d0df57 -->
+<!-- i18n-source-hash: sha256:9d8ba28ec580be0303cf2187b3876813961cfad691fba0df6bf3d6d600f04027 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -1213,7 +1213,11 @@ deployment mencatat apa yang berbeda di sana.
   **sebelum data pribadi diproses**. DPIA untuk fase 3 adalah
   [`dpia-hr-payroll-phase-3.id.md`](dpia-hr-payroll-phase-3.id.md) (Issue #976). **Belum
   ada pengendali yang mengadopsinya**, jadi payroll harus tetap mati. Kode dengan modul
-  mati dan tanpa data nyata bukan pemrosesan.
+  mati dan tanpa data nyata bukan pemrosesan. Gerbang go-live (Issue #1449) menjaga
+  payroll tetap mati sampai deployment mencatat bahwa pengendali mengadopsi versi DPIA
+  itu yang berlaku beserta
+  [adendumnya](dpia-addendum-hr-payroll-template.id.md); tinjauan penasihat hukum
+  opsional.
 
 ### 13.3 Pembacaan, salinan turunan, dan ekspor (PS-18, Issue #978)
 

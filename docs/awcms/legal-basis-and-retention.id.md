@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:8a523b8a69ad703038f0d96db3d3f098ef321084427e5b2e5e426dc6f6b5e68e -->
+<!-- i18n-source-hash: sha256:85be20306368365c9cde21ca3b0fd28ea97d885e1dc1a3469d36b71bc27bfd01 -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -225,8 +225,8 @@ pemusnahan.
   perjanjian pemrosesan, pemberitahuan, atau jadwal retensi. Itu aturan proyek ini.
   Sekarang **opsional**; tanda tangan pengendali tetap ada.
 - **Status:** dijawab; perubahan aturan proyek diputuskan pemilik.
-- **Batas:** gerbang go-live penggajian masih menuntut tanggal tinjauan dalam
-  catatannya sampai kodenya berubah. Diputuskan, belum dibangun.
+- **Di gerbang (#1449):** gerbang go-live penggajian tidak meminta tanggal tinjauan;
+  tanggal yang diisikan harus nyata dan tidak di masa depan.
 
 #### G2. Siapa membuat DPIA, dan apakah dikirim ke otoritas?
 
@@ -671,11 +671,18 @@ pemusnahan.
   (c) jenis datanya, (d) alasannya, (e) tanggal efektifnya, (f) informasi kontak
   pengendali.
 - **Jawaban:** base menjawab lead mana yang akan dihapus dalam **7 hari** (#2378), dan mana
-  yang sudah dihapus (`listErasedLeadIds`). Modul yang mengirim wajib mengirim **kedua**
-  pemberitahuan. Teks lead yang sudah dikonversi tidak masuk pemberitahuan.
+  yang sudah dihapus: `listErasedLeadIds` untuk lead yang dianonimkan,
+  `listIdentityErasedLeadIds` untuk bekas pelanggan yang nama dan titik kontaknya sudah
+  dihapus. Modul yang mengirim wajib mengirim **kedua** pemberitahuan. Teks lead yang
+  sudah dikonversi tidak masuk pemberitahuan.
 - **Yang tersisa:** teks itu dapat memuat data pribadi (Inferensi), jadi melewatkannya
-  adalah risiko kecil.
-- **Status:** diputuskan pemilik. Jawaban 7 hari itu sudah dibangun (#2378, `sql/1080`).
+  adalah risiko kecil. Selain itu, bekas pelanggan yang hubungannya dilaporkan aktif, atau
+  yang konversinya dibatalkan, di antara penghapusan dan pertanyaan job berikutnya tidak
+  lagi disebut, jadi tidak ada yang mengirimi orang itu pemberitahuan sesudah. Cara
+  menutupnya belum diputuskan.
+- **Status:** diputuskan pemilik. Kedua jawaban sudah dibangun (#2378): sebelum
+  penghapusan `sql/1080`, sesudahnya `sql/1081`. Belum ada modul yang mengirim
+  pemberitahuannya.
 
 #### CRM-4. Kewajiban yang sama untuk penghapusan otomatis lain
 

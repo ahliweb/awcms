@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.md)
 
-<!-- i18n-source-hash: sha256:bfdfbdd2554d25cb4f1ab772c6dd19ea093d490490632dc977c680ce89f0139f -->
+<!-- i18n-source-hash: sha256:0b6f56ce3f1aa6c4bbb3af826a7417b454560b1a65c7233181ffe83261265770 -->
 
 # ADR-0153 — Pipeline lead/prospek yang dapat dipakai ulang diadmisi sebagai konteks pra-pelanggan `crm_leads` dengan katalog tahap yang ditentukan tenant dan berversi; ia tidak pernah memiliki pelanggan, identitas, atau consent
 

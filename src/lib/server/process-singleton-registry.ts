@@ -520,6 +520,11 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
     "Composed from the reviewed base themes; immutable for the life of the process.",
     "Disusun dari tema dasar yang telah ditinjau; tak berubah selama hidup proses."
   ),
+  "src/modules/whatsapp-delivery/application/whatsapp-meta-directory.ts#templateIdentityTableSeen":
+    pure(
+      "Remembers that sql/1060 has created its table. Only a yes is kept, and it stays true; a process without it asks the database again on every send.",
+      "Mengingat bahwa sql/1060 sudah membuat tabelnya. Hanya jawaban ya yang disimpan, dan itu tetap benar; proses yang belum memilikinya bertanya lagi ke basis data pada setiap pengiriman."
+    ),
   "src/modules/whatsapp-delivery/domain/whatsapp-templates.ts#loadedDescriptors":
     pure(
       "Per-process memo of which descriptors were already loaded into the registry.",
