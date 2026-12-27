@@ -1434,8 +1434,12 @@ suite("notices about the erasure of an account (#2405)", () => {
       const text = `to_address = '[erased]', to_address_masked = '[erased]', variables = '{}'::jsonb`;
       const [, requestId] = await told("floor");
 
-      // Not erased yet.
+      // Without a WHERE only the policy for UPDATE decides.
+      const all = "UPDATE awcms_email_messages SET status = 'cancelled'";
+      // Not erased yet: it cannot even be read.
+      expect(await attempt("SELECT id FROM awcms_email_messages")).toBe(0);
       expect(await attempt(set("status = 'cancelled'"))).toBe(0);
+      expect(await attempt(all)).toBe(0);
       expect(await answer(T1, requestId)).toEqual([200]);
 
       // The second mail waits.
@@ -1446,9 +1450,14 @@ suite("notices about the erasure of an account (#2405)", () => {
       );
       await waiting(AFTER, "sending", 2);
       expect(await attempt(set("status = 'cancelled'", AFTER))).toBe(0);
-      expect(
-        await attempt(set("status = 'cancelled'", "auth.password_reset"))
-      ).toBe(0);
+      // The first mail is cancelled already. Other mail, even when a notice points at it.
+      await getAdminSql()`
+        UPDATE awcms_email_messages
+        SET category = 'auth.password_reset', template_key = 'auth.password_reset',
+            status = 'queued'
+        WHERE category = ${BEFORE}
+      `;
+      expect(await attempt(all)).toBe(0);
 
       await waiting(AFTER, "sent", null);
       expect(await attempt(set("status = 'cancelled'", AFTER))).toBe("42501");
