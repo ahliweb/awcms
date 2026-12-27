@@ -18,10 +18,10 @@ export type ErasureNoticeOutcome =
   | "suppressed"
   | "email_off"
   | "tenant_inactive"
-  | "notices_off";
+  /** The profile is an organization, so there is nobody to tell. */
+  | "not_a_person";
 
-/** `mail: null`: the operator switched the notices off (`ERASURE_NOTICES_ENABLED=false`). */
-export type ErasureNoticeDependencies = { mail: ErasureNoticeMailPort | null };
+export type ErasureNoticeDependencies = { mail: ErasureNoticeMailPort };
 
 export type ErasureNoticeCandidate = {
   profileId: string;
@@ -29,6 +29,7 @@ export type ErasureNoticeCandidate = {
   address: string | null;
   /** The notice before was queued, and in the `after` list its 72 hours are over. */
   told: boolean;
+  person: boolean;
 };
 
 export async function listProfileErasureNoticeCandidates(
@@ -42,20 +43,22 @@ export async function listProfileErasureNoticeCandidates(
   await lockTenantRetentionShared(tx, tenantId);
 
   const rows = (await tx`
-    SELECT profile_id, identifier_id, address, told
+    SELECT profile_id, identifier_id, address, told, person
     FROM awcms_profile_erasure_notice_candidates(${tenantId}, ${phase}, ${limit})
   `) as {
     profile_id: string;
     identifier_id: string | null;
     address: string | null;
     told: boolean;
+    person: boolean;
   }[];
 
   return rows.map((row) => ({
     profileId: row.profile_id,
     identifierId: row.identifier_id,
     address: row.address,
-    told: row.told
+    told: row.told,
+    person: row.person
   }));
 }
 
@@ -70,8 +73,8 @@ export async function recordProfileErasureNotice(
   let outcome: ErasureNoticeOutcome;
   let addressHash: string | null = null;
 
-  if (mail === null) {
-    outcome = "notices_off";
+  if (!candidate.person) {
+    outcome = "not_a_person";
   } else if (candidate.address === null) {
     outcome = "no_address";
   } else {
@@ -88,6 +91,36 @@ export async function recordProfileErasureNotice(
   `) as { outcome: ErasureNoticeOutcome | null }[];
 
   return rows[0]?.outcome ?? null;
+}
+
+/**
+ * Overwrites the address and the variables in the notice mails of people who are erased,
+ * once a mail was sent or has failed for good. Returns how many. A legal hold on the mail
+ * wins: {@link listProfileErasureNoticeCandidates} took its lock in this transaction.
+ */
+export async function clearErasureNoticeMail(
+  tx: Bun.SQL,
+  tenantId: string,
+  limit: number
+): Promise<number> {
+  const rows = (await tx`
+    SELECT awcms_clear_erasure_notice_mail(${tenantId}, ${limit}) AS cleared
+  `) as { cleared: number }[];
+  const cleared = rows[0]?.cleared ?? 0;
+
+  if (cleared > 0) {
+    await recordAuditEvent(tx, {
+      tenantId,
+      moduleKey: "data_lifecycle",
+      action: "erasure_notice_mail.cleared",
+      resourceType: "email_message",
+      severity: "info",
+      message: `The address was removed from ${cleared} notice mail(s) of erased profiles.`,
+      attributes: { messages: cleared }
+    });
+  }
+
+  return cleared;
 }
 
 /** How many people got a notice and how many could not be told, by reason. Counts only. */

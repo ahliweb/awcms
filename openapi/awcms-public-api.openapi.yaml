@@ -18694,7 +18694,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The message is past a cancellable state.
+          description: "`NOT_CANCELLABLE`: the message is past a cancellable state. `ERASURE_NOTICE_NOT_CANCELLABLE`: the message tells a person about the erasure of their data (`system.erasure_notice_before`, `system.erasure_notice_after`) and cannot be cancelled."
           content:
             application/json:
               schema:

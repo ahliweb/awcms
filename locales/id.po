@@ -12733,6 +12733,9 @@ msgstr "Pesan itu tidak dapat dibatalkan lagi: sudah diambil, terkirim, atau dib
 msgid "That message no longer exists. Reload the page."
 msgstr "Pesan itu sudah tidak ada. Muat ulang halaman."
 
+msgid "This message tells a person about the erasure of their data, so it cannot be cancelled."
+msgstr "Pesan ini memberi tahu seseorang tentang penghapusan datanya, jadi tidak dapat dibatalkan."
+
 msgid "Waiting for the first event"
 msgstr "Menunggu peristiwa pertama"
 

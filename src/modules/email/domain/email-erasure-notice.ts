@@ -11,7 +11,11 @@
  *   - who holds the data, which kind of data, why, when, and whom to contact;
  *   - "not before", because a legal hold or a restored record stops the erasure;
  *   - nothing about copies in backups or about other records of the same person;
- *   - no name in the notice after, because the name is gone by then.
+ *   - no name, because it is text that somebody else typed, and the address and the
+ *     reference are enough to find the record;
+ *   - what happens to the address the mail itself was sent to: once the person is erased,
+ *     the daily job overwrites it in the queue (`awcms_clear_erasure_notice_mail`). The
+ *     keyed hash of it stays with the mail until the queue is purged.
  */
 import type { EmailTemplateSource } from "./email-template-render";
 
@@ -27,20 +31,14 @@ const NOTICES: ReadonlyMap<string, FixedNotice> = new Map([
   [
     ERASURE_NOTICE_BEFORE_CATEGORY,
     {
-      allowedVariables: [
-        "organizationName",
-        "contact",
-        "reference",
-        "date",
-        "subjectName"
-      ],
+      allowedVariables: ["organizationName", "contact", "reference", "date"],
       template: {
         subjectTemplate: {
           en: "{{organizationName}}: we will erase your data",
           id: "{{organizationName}}: data Anda akan kami hapus"
         },
         textBodyTemplate: {
-          en: `Dear {{subjectName}},
+          en: `Hello,
 
 {{organizationName}} deleted a record about you. The personal data in that record is kept for 90 days after the deletion and is then erased. This message tells you before that happens.
 
@@ -54,7 +52,7 @@ Contact: {{contact}}
 Reference: {{reference}}
 
 This message is about this one record. We may hold other data about you that is not part of it.`,
-          id: `Yth. {{subjectName}},
+          id: `Halo,
 
 {{organizationName}} telah menghapus sebuah catatan tentang Anda. Data pribadi di catatan itu disimpan selama 90 hari setelah penghapusan, lalu dihapus permanen. Pesan ini memberi tahu Anda sebelum hal itu terjadi.
 
@@ -90,6 +88,8 @@ On {{date}} (UTC), {{organizationName}} erased the personal data in a record abo
 What we erased: the name, and the contact details and identification numbers in this record.
 Why: the record had been deleted and the 90 days for which we keep the data ended.
 
+Our mail system removes this e-mail address within 7 days after it sent this message, unless the law requires us to keep it. We keep a record, without your name and address, that we told you.
+
 Contact: {{contact}}
 Reference: {{reference}}
 
@@ -100,6 +100,8 @@ Pada {{date}} (UTC), {{organizationName}} menghapus data pribadi di sebuah catat
 
 Yang kami hapus: nama, serta data kontak dan nomor identitas di catatan ini.
 Alasannya: catatan ini sudah dihapus dan masa simpan 90 hari datanya berakhir.
+
+Sistem email kami menghapus alamat email ini paling lambat 7 hari setelah mengirim pesan ini, kecuali hukum mewajibkan kami menyimpannya. Kami menyimpan catatan, tanpa nama dan alamat Anda, bahwa Anda sudah diberi tahu.
 
 Kontak: {{contact}}
 Nomor rujukan: {{reference}}

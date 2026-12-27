@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:319ebd8739bdd3d385a5b49c20c61f2a0e7c4966122a340dc6113e9347702da4 -->
+<!-- i18n-source-hash: sha256:355dacc6502653bc9553636085d1896b10fc4f283ac9905f77da691deef90e12 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -191,15 +191,32 @@ pemberitahuannya.
   mulai 7 hari sebelum tanggalnya. Penghapusan menunggu paling sedikit 72 jam setelah email
   masuk antrean; basis data menolaknya bila lebih awal (`sql/1191`). Email kedua masuk
   antrean dalam transaksi yang menghapus.
+- Basis data menjaga 72 jam itu sejak sebuah email masuk antrean. Basis data melihat sendiri
+  bahwa tidak ada alamat, bahwa organisasinya tidak aktif, atau bahwa profilnya sebuah
+  organisasi. Bahwa sebuah alamat diblokir atau email dimatikan adalah keterangan dari job.
 - **Masuk antrean belum berarti sampai.** Email yang terpental tidak menghentikan
   penghapusan.
 - Orang yang tidak dapat diberi tahu dihapus tepat waktu, dan alasannya dihitung: tidak ada
   alamat email, alamat diblokir administrator, ada keluhan atau terpental permanen, email
-  dimatikan, organisasi tidak aktif, atau `ERASURE_NOTICES_ENABLED=false`. Setiap run
-  bertanya lagi. Berhenti berlangganan tidak menghentikan email ini.
+  dimatikan (`EMAIL_ENABLED`), atau organisasi tidak aktif. Setiap run bertanya lagi.
+  Berhenti berlangganan tidak menghentikan email ini. Job memberi peringatan bila tidak
+  seorang pun dalam sebuah run diberi tahu karena email dimatikan. Tidak ada saklar lain.
+- Profil sebuah organisasi bukan orang: tidak ada email untuknya, dan ia dihitung sebagai
+  `not_a_person`.
+- Administrator tidak dapat membatalkan pemberitahuan yang sudah mengantre. Untuk
+  menghentikan penghapusan, pulihkan profilnya atau pasang legal hold. Pemberitahuan tetap
+  berlaku setelah hold yang lama: begitu hold berakhir, penghapusan dapat terjadi pada run
+  berikutnya, tanpa email baru.
 - Teksnya tetap di dalam kode, dalam bahasa Inggris dan Indonesia, dan mengikuti bahasa
   organisasi. Teks menyebut kontak dari profil situs. Tanpa kontak, hanya nama organisasi
-  yang disebut, dan `security:readiness` memberi peringatan.
+  yang disebut, dan `security:readiness` memberi peringatan. Nama orangnya tidak disebut.
+- **Alamatnya keluar dari antrean email.** Setelah profil dihapus dan sebuah email sudah
+  terkirim atau gagal permanen, job harian menimpa alamat dan variabelnya dengan
+  `[erased]`: pada hari berikutnya, dan `security:readiness` memberi peringatan setelah 7
+  hari. Legal hold pada `email.messages` atau pada seluruh organisasi menahannya sampai
+  hold berakhir. Yang tersisa: hash berkunci alamatnya, bersama barisnya, sampai antrean
+  dibersihkan (90 hari), dan catatan pemberitahuan tanpa nama dan alamat (2.555 hari).
+  Pentalan yang datang setelah alamat dihapus tidak lagi dicocokkan dengan emailnya.
 - Orang yang dipulihkan setelah email pertama tidak mendapat email kedua, dan tidak ada
   email yang mengatakan penghapusannya batal.
 - Setelah pemulihan dari cadangan, orang yang diberi tahu sesudah cadangan itu diberi tahu

@@ -1,14 +1,15 @@
 /**
  * The notices about an automatic erasure (Issue #2405): what the text says, that a
- * tenant cannot change it, the switch, and the inventory in the documentation. What the
- * database does is in `tests/integration/profile-erasure-notices.integration.test.ts`
- * and `tests/integration/account-erasure-notices.integration.test.ts`.
+ * tenant cannot change it, the warning of the jobs, and the inventory in the
+ * documentation. What the database does is in
+ * `tests/integration/profile-erasure-notices.integration.test.ts` and
+ * `tests/integration/account-erasure-notices.integration.test.ts`.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
+import { emailOffWarning } from "../scripts/lib/erasure-notice-dependencies";
 import { listModules } from "../src/modules";
-import { resolveDataLifecycleConfig } from "../src/modules/data-lifecycle/domain/data-lifecycle-config";
 import {
   ACCOUNT_ERASURE_NOTICE_AFTER_CATEGORY,
   ACCOUNT_ERASURE_NOTICE_BEFORE_CATEGORY,
@@ -45,7 +46,8 @@ describe("the text of the erasure notices", () => {
       ERASURE_NOTICE_BEFORE_CATEGORY,
       "en",
       [
-        "Sample Person",
+        "Hello,",
+        "1a2b3c4d",
         "then erased",
         "your name, and the contact details and identification numbers",
         "the 90 days end",
@@ -57,7 +59,8 @@ describe("the text of the erasure notices", () => {
       ERASURE_NOTICE_BEFORE_CATEGORY,
       "id",
       [
-        "Sample Person",
+        "Halo,",
+        "1a2b3c4d",
         "dihapus permanen",
         "nama Anda, serta data kontak dan nomor identitas",
         "masa 90 hari itu berakhir",
@@ -74,6 +77,7 @@ describe("the text of the erasure notices", () => {
         "the name, and the contact details and identification numbers",
         "the 90 days for which we keep the data ended",
         "On 3 March 2027 (UTC)",
+        "removes this e-mail address within 7 days after it sent this message",
         "Contact: Example Org, privacy@example.test"
       ]
     ],
@@ -86,6 +90,7 @@ describe("the text of the erasure notices", () => {
         "nama, serta data kontak dan nomor identitas",
         "masa simpan 90 hari datanya berakhir",
         "Pada 3 March 2027 (UTC)",
+        "menghapus alamat email ini paling lambat 7 hari setelah mengirim pesan ini",
         "Kontak: Example Org, privacy@example.test"
       ]
     ],
@@ -93,7 +98,8 @@ describe("the text of the erasure notices", () => {
       ACCOUNT_ERASURE_NOTICE_BEFORE_CATEGORY,
       "en",
       [
-        "Sample Person",
+        "Hello,",
+        "1a2b3c4d",
         "then erase it",
         "your sign-in name and your name, your contact details and identification numbers, your sign-in sessions, and your linked sign-in accounts",
         "your account is inactive and the 90 days end",
@@ -105,7 +111,8 @@ describe("the text of the erasure notices", () => {
       ACCOUNT_ERASURE_NOTICE_BEFORE_CATEGORY,
       "id",
       [
-        "Sample Person",
+        "Halo,",
+        "1a2b3c4d",
         "menghapusnya secara permanen",
         "nama masuk (login) dan nama Anda, data kontak dan nomor identitas Anda, sesi masuk Anda, serta akun masuk lain yang Anda tautkan",
         "akun Anda tidak aktif dan masa 90 hari itu berakhir",
@@ -122,6 +129,7 @@ describe("the text of the erasure notices", () => {
         "the sign-in name and the name, the contact details and identification numbers, the sign-in sessions, and the linked sign-in accounts",
         "the 90 days for which we keep the data ended",
         "On 3 March 2027 (UTC)",
+        "removes this e-mail address within 7 days after it sent this message",
         "Contact: Example Org, privacy@example.test"
       ]
     ],
@@ -134,6 +142,7 @@ describe("the text of the erasure notices", () => {
         "nama masuk (login) dan nama, data kontak dan nomor identitas, sesi masuk, serta akun masuk lain yang ditautkan",
         "masa simpan 90 hari datanya berakhir",
         "Pada 3 March 2027 (UTC)",
+        "menghapus alamat email ini paling lambat 7 hari setelah mengirim pesan ini",
         "Kontak: Example Org, privacy@example.test"
       ]
     ]
@@ -147,17 +156,27 @@ describe("the text of the erasure notices", () => {
     expect(textBody).not.toMatch(/https?:/);
   });
 
-  test("the notice after does not name the person, even when a name is passed", () => {
-    for (const category of [
-      ERASURE_NOTICE_AFTER_CATEGORY,
-      ACCOUNT_ERASURE_NOTICE_AFTER_CATEGORY
-    ]) {
+  test("no notice names the person, even when a name is passed", () => {
+    for (const category of ERASURE_NOTICE_CATEGORIES) {
       for (const locale of ["en", "id"]) {
         expect(render(category, locale).textBody).not.toContain(
           "Sample Person"
         );
       }
     }
+  });
+
+  test("braces in the name of an organization are text, not a variable", () => {
+    const { textBody } = renderEmailTemplate(
+      erasureNoticeTemplate(ERASURE_NOTICE_BEFORE_CATEGORY)!,
+      { ...VARIABLES, organizationName: "{{date}} {{{{contact}}}} $& Org" },
+      ERASURE_NOTICE_BEFORE_CATEGORY,
+      "en"
+    );
+
+    expect(textBody).toContain(
+      "{{date}} {{{{contact}}}} $& Org deleted a record"
+    );
   });
 
   test("a tenant cannot write a template for it, and it is security mail", () => {
@@ -170,27 +189,16 @@ describe("the text of the erasure notices", () => {
   });
 });
 
-describe("ERASURE_NOTICES_ENABLED", () => {
-  const saved = process.env.ERASURE_NOTICES_ENABLED;
-
-  afterEach(() => {
-    if (saved === undefined) delete process.env.ERASURE_NOTICES_ENABLED;
-    else process.env.ERASURE_NOTICES_ENABLED = saved;
-  });
-
-  test("is on unless it says false", () => {
-    for (const [value, enabled] of [
-      [undefined, true],
-      ["", true],
-      ["true", true],
-      ["false", false],
-      [" False ", false]
-    ] as const) {
-      if (value === undefined) delete process.env.ERASURE_NOTICES_ENABLED;
-      else process.env.ERASURE_NOTICES_ENABLED = value;
-
-      expect(resolveDataLifecycleConfig().erasureNoticesEnabled).toBe(enabled);
-    }
+describe("a run in which nobody was told because e-mail is off", () => {
+  test.each([
+    [[{ email_off: 3 }], true],
+    [[{}, { email_off: 1 }], true],
+    [[{ email_off: 3, not_a_person: 2 }], true],
+    [[{ email_off: 3, queued: 1 }], false],
+    [[{ no_address: 2 }], false],
+    [[{}], false]
+  ] as const)("%j warns: %p", (counts, warns) => {
+    expect(emailOffWarning("some:job", counts) !== null).toBe(warns);
   });
 });
 

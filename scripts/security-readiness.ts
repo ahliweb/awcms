@@ -116,7 +116,6 @@ import {
   ERASURE_NOTIFIER_ROLE,
   readErasureNoticeState
 } from "./lib/erasure-notice-readiness";
-import { resolveDataLifecycleConfig } from "../src/modules/data-lifecycle/domain/data-lifecycle-config";
 import {
   CRM_LEAD_REKEY_COLUMN_GRANTS,
   CRM_LEAD_REKEY_FLOOR_POLICIES,
@@ -8282,7 +8281,7 @@ export async function probeRetainedProfileAnonymization(
         INSERT INTO awcms_data_lifecycle_erasure_notices
           (tenant_id, profile_id, episode_started_at, before_outcome,
            before_recorded_at, after_outcome, after_recorded_at)
-        SELECT tenant_id, id, deleted_at, 'notices_off', now(), 'notices_off', now()
+        SELECT tenant_id, id, deleted_at, 'no_address', now(), 'no_address', now()
         FROM awcms_profiles
         WHERE tenant_id IN (${tenant}, ${other}) AND deleted_at IS NOT NULL
       `;
@@ -17881,12 +17880,6 @@ export async function checkProfileErasureNoticeState(): Promise<SecurityCheckRes
     const state = await readErasureNoticeState(getDatabaseClient());
     const findings: string[] = [];
 
-    if (!resolveDataLifecycleConfig().erasureNoticesEnabled) {
-      findings.push(
-        "ERASURE_NOTICES_ENABLED=false: nobody is told before or after the erasure"
-      );
-    }
-
     if (state.overdue > 0) {
       findings.push(
         `${state.overdue} profile(s) were deleted more than 91 days ago and are not erased; schedule data-lifecycle:erasure-notices:queue and data-lifecycle:retained-profile-anonymization:run (somebody told late waits 72 hours, so a few after an outage are normal)`
@@ -17899,13 +17892,19 @@ export async function checkProfileErasureNoticeState(): Promise<SecurityCheckRes
       );
     }
 
+    if (state.mailsNotCleared > 0) {
+      findings.push(
+        `${state.mailsNotCleared} mail(s) of erased people still hold the address after 7 days; schedule data-lifecycle:erasure-notices:queue (a legal hold on email.messages is a valid reason)`
+      );
+    }
+
     return findings.length === 0
       ? {
           name,
           severity,
           status: "pass",
           evidence:
-            "Notices are on, no profile is overdue, and every organization with a deleted profile gives a contact."
+            "No profile is overdue, every organization with a deleted person gives a contact, and no mail of an erased person holds the address for more than 7 days."
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {
