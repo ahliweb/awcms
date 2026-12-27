@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](18_configuration_env_reference.md)
 
-<!-- i18n-source-hash: sha256:2b0bb922fc9c7dadbf38ced7643d559eac84f36abb5b24b3733edfc1760884c1 -->
+<!-- i18n-source-hash: sha256:be21a20f5553636d5d806dcc0072232fdc3a08f56e9790c62436c8e57e0dd0b9 -->
 
 # Bagian 18 — Configuration dan Environment Reference
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](cross-domain-contracts.md)
 
-<!-- i18n-source-hash: sha256:6ccb618b7fd62ce3fafdb897b9bc39169ce1f7f2918f8516d67a4b0278fb43b7 -->
+<!-- i18n-source-hash: sha256:940ee26aa098aff05f3a72a897d27309ac90ae988ea4c96259687145d6f85ef1 -->
 
 # Kontrak lintas-domain — capability port, event provisional, dan idempotensi consumer
 
