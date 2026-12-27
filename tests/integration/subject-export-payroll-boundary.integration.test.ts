@@ -554,9 +554,11 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
 
       expect(result.status).toBe(200);
       expect(payTable(result)).toBeUndefined();
-      expect(result.body.data!.withheld.map((entry) => entry.key)).toContain(
-        "hr_payroll.compensation"
-      );
+      // It holds the permission, so "does not hold" would be untrue.
+      expect(result.body.data!.withheld).toContainEqual({
+        key: "hr_payroll.compensation",
+        reason: "payroll_boundary: a support session has no access to payroll"
+      });
       expect(JSON.stringify(result.body)).not.toContain("43210");
       expect(await payAudits()).toHaveLength(0);
     });

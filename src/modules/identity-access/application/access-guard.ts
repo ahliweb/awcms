@@ -170,9 +170,10 @@ export type AuthorizeResult =
       denied: Response;
       /**
        * The error code of `denied`, set only where a caller needs to choose
-       * between several refusals without reading a response body — today the
-       * ADR-0141 enrolment refusal, which an any-of caller must prefer over a
-       * generic `ACCESS_DENIED` from a sibling candidate (finding F-4).
+       * between several refusals without reading a response body: the ADR-0141
+       * enrolment refusal, which an any-of caller must prefer over a generic
+       * `ACCESS_DENIED` from a sibling candidate (finding F-4), and the refusal
+       * of a support session, which the subject export names as its reason.
        */
       code?: string;
     };
@@ -809,7 +810,8 @@ export async function authorizeInTransaction(
 
     return {
       allowed: false,
-      denied: fail(403, "SUPPORT_SESSION_FORBIDDEN", decision.reason)
+      denied: fail(403, "SUPPORT_SESSION_FORBIDDEN", decision.reason),
+      code: "SUPPORT_SESSION_FORBIDDEN"
     };
   }
 
