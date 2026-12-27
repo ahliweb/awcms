@@ -954,6 +954,22 @@ describe("Meta Cloud adapter", () => {
     expect(calls).toHaveLength(0);
   });
 
+  test("a template with wrong parameters (132018, Graph v23 on) is refused once and says nothing about the recipient (#2380)", async () => {
+    const { http } = fakeHttp(async () => ({
+      ok: true,
+      status: 400,
+      body: JSON.stringify({ error: { code: 132018, message: "Invalid" } })
+    }));
+    const result = await build(http).send(approved);
+
+    expect(result).toMatchObject({
+      ok: false,
+      retryable: false,
+      failureCode: "rejected"
+    });
+    expect(result).not.toHaveProperty("recipientInvalid");
+  });
+
   test("undeliverable number (131026) is a recipient verdict, not an outage", async () => {
     const { http } = fakeHttp(async () => ({
       ok: true,

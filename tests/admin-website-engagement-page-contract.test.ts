@@ -240,6 +240,15 @@ describe("the actions", () => {
     expect(script).not.toContain("sessionStorage");
   });
 
+  test("a withdrawal refused by a legal hold says so in its own words (#2355)", () => {
+    const script = detail.slice(detail.indexOf("<script>"));
+
+    expect(detail).toMatch(/data-legal-hold=\{t\(/);
+    expect(script).toMatch(
+      /code === "LEGAL_HOLD_ACTIVE"\s*\? say\("legalHold"\)/
+    );
+  });
+
   test("revoke posts to the revoke endpoint after a confirmation", () => {
     const script = sources.slice(sources.indexOf("<script>"));
 

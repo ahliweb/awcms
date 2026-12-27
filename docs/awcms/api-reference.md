@@ -7518,15 +7518,27 @@ Gated by blog_content.revisions.restore. High-risk, requires Idempotency-Key. Re
 
 **Responses**
 
-| Status | Description                                                                                                                      | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Post restored to the given revision (or an idempotent replay).                                                                   | object                                 |
-| 400    | Validation error.                                                                                                                | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                      | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                      | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 409    | The Idempotency-Key was already used with a different request.                                                                   | [`ApiError`](#standard-error-envelope) |
-| 422    | One or more image/video-thumbnail references in the restored content are not valid R2 media objects in full-online R2-only mode. | [`ApiError`](#standard-error-envelope) |
+- **200**
+  - Description: Post restored to the given revision (or an idempotent replay).
+  - Schema: object
+- **400**
+  - Description: Validation error.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **401**
+  - Description: Missing or invalid session.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **403**
+  - Description: Access denied by RBAC/ABAC.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **404**
+  - Description: Resource not found.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **409**
+  - Description: The Idempotency-Key was already used with a different request.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **422**
+  - Description: The revision cannot be restored, and the post is not changed. `NEWS_MEDIA_REFERENCE_INVALID`: an image or video-thumbnail reference is not a valid R2 media object in full-online R2-only mode, or a `video_news` block is invalid. `REVISION_BODY_NOT_RESTORABLE`: the revision predates the Portable Text body and its blocks cannot be converted to a body a save would accept.
+  - Schema: [`ApiError`](#standard-error-envelope)
 
 ### `POST /api/v1/blog/posts/{id}/schedule` — Schedule a blog post for future publishing
 
@@ -17241,7 +17253,7 @@ Requires `website_engagement.submissions.reveal`, a separately grantable permiss
 - **operationId**: `withdrawWebsiteEngagementSubmission`
 - **Security**: bearerAuth + tenantHeader
 
-Requires `website_engagement.submissions.withdraw` and a signed-in person (a machine credential is refused with `403 INTERACTIVE_SESSION_REQUIRED`). Marks the submission withdrawn and publishes `awcms.website_engagement.submission.withdrawn`, which downstream consumers must honour. One-way, audited at warning, and idempotent: the same `Idempotency-Key` replays the stored answer, and withdrawing an already withdrawn submission changes and publishes nothing. A raw public withdrawal request is a recorded limitation of this first slice.
+Requires `website_engagement.submissions.withdraw` and a signed-in person (a machine credential is refused with `403 INTERACTIVE_SESSION_REQUIRED`). Marks the submission withdrawn and publishes `awcms.website_engagement.submission.withdrawn`, which downstream consumers must honour. One-way, audited at warning, and idempotent: the same `Idempotency-Key` replays the stored answer, and withdrawing an already withdrawn submission changes and publishes nothing. While a legal hold covers the tenant's submissions, one that is not withdrawn yet is refused with `409 LEGAL_HOLD_ACTIVE`: nothing is erased, the refusal is audited at warning and not stored, so the same `Idempotency-Key` decides again after the release. A raw public withdrawal request is a recorded limitation of this first slice.
 
 **Parameters**
 
@@ -17255,15 +17267,15 @@ Requires `website_engagement.submissions.withdraw` and a signed-in person (a mac
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The withdrawn submission (masked).                                                                             | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | `IDEMPOTENCY_CONFLICT`: the key was used with a different request.                                             | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                              | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The withdrawn submission (masked).                                                                                                                       | object                                 |
+| 400    | Validation error.                                                                                                                                        | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 409    | `IDEMPOTENCY_CONFLICT`: the key was used with a different request. `LEGAL_HOLD_ACTIVE`: an active legal hold covers the submissions; nothing was erased. | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                           | [`ApiError`](#standard-error-envelope) |
 
 ## Omnichannel Inbox
 

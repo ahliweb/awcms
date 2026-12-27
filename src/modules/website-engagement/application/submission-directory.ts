@@ -14,10 +14,12 @@ import {
   FieldEncryptionError,
   type KeyRing
 } from "../../../lib/security/field-encryption";
+import type { LegalHoldGuardPort } from "../../_shared/ports/legal-hold-guard-port";
 import { appendDomainEvent } from "../../domain-event-runtime/application/append-domain-event";
 import { buildSubmissionWithdrawnPayload } from "../domain/engagement-events";
 import type { ListSubmissionsQuery } from "../domain/source-validation";
 import {
+  SUBMISSIONS_LIFECYCLE_KEY,
   SUBMISSION_CONTACT_AAD_PURPOSE,
   WEBSITE_ENGAGEMENT_EVENT_VERSION,
   WEBSITE_ENGAGEMENT_MODULE_KEY,
@@ -306,6 +308,8 @@ export async function revealSubmission(
 export type WithdrawResult =
   | { outcome: "withdrawn"; submission: SubmissionView }
   | { outcome: "already_withdrawn"; submission: SubmissionView }
+  /** A legal hold covers this tenant's submissions; nothing was changed. */
+  | { outcome: "held" }
   | { outcome: "not_found" };
 
 /**
@@ -315,6 +319,12 @@ export type WithdrawResult =
  * to NULL in the same statement; only the consent evidence and the attribution
  * remain. The `UPDATE ... WHERE status = 'received'` is the
  * decision, so two concurrent withdrawals emit exactly one event.
+ *
+ * A legal hold wins over the erasure (Issue #2355). The guard takes the tenant's
+ * shared retention lock, so no hold can be committed between its answer and the
+ * end of `tx` (Issue #1938). It is a required argument, so no caller can leave
+ * it out; the route passes the real one, because this module must not import it
+ * (ADR-0011).
  */
 export async function withdrawSubmission(
   tx: Sql,
@@ -323,8 +333,27 @@ export async function withdrawSubmission(
   submissionId: string,
   reason: WithdrawalReason,
   correlationId: string | undefined,
+  legalHoldGuard: LegalHoldGuardPort,
   now: Date = new Date()
 ): Promise<WithdrawResult> {
+  const before = await fetchSubmission(tx, tenantId, submissionId);
+
+  if (!before) return { outcome: "not_found" };
+
+  if (before.status === "withdrawn") {
+    return { outcome: "already_withdrawn", submission: before };
+  }
+
+  if (
+    await legalHoldGuard.isDescriptorHeld(
+      tx,
+      tenantId,
+      SUBMISSIONS_LIFECYCLE_KEY
+    )
+  ) {
+    return { outcome: "held" };
+  }
+
   const updated = (await tx`
     UPDATE awcms_engagement_submissions
     SET status = 'withdrawn', withdrawn_at = ${now},

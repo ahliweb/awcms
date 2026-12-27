@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](edge-cache-architecture.md)
 
-<!-- i18n-source-hash: sha256:0b474db9d90167e5dd4087406af13f89d40210592dfb880daa9c1266ded99745 -->
+<!-- i18n-source-hash: sha256:f0ebc5220f945f06bcba28b2201d2f404aab5ca376ca1ee71a88865707e3f958 -->
 
 # Arsitektur cache tepi (Varnish)
 
@@ -165,26 +165,32 @@ Modul konten memanggil `enqueueEdgeCachePurge(tx, tenantId, scopes, reason)`
 **di transaksi konten yang sama** (pola outbox ADR-0006). Pengirimannya dikerjakan
 worker dengan lease + retry.
 
-Pengiriman bisa gagal dengan tiga cara, dan worker memperlakukannya berbeda:
+Pengiriman bisa gagal dengan empat cara, dan worker memperlakukannya berbeda:
 
 - **401 atau 403**: Varnish menolak token, atau alamat asal panggilan job
   (`purge_clients` di VCL). Itu soal konfigurasi, jadi berlaku untuk semua baris.
   Run berhenti mengirim, untuk semua tenant, dan semua baris yang sudah diklaim
   kembali ke `pending` tanpa dihitung (Issue #2248).
-- **4xx lain**: permintaannya sendiri yang salah, misalnya key-nya. Barisnya
-  langsung berhenti di `failed` dan run lanjut ke baris berikutnya.
+- **400**: key-nya salah. Itu satu-satunya jawaban VCL bawaan tentang key.
+  Barisnya langsung berhenti di `failed` dan run lanjut ke baris berikutnya.
+- **Status lain di bawah 500, misalnya 404**: VCL bawaan tidak pernah menjawab
+  purge dengan status itu, jadi permintaannya sampai ke tempat lain:
+  `EDGE_CACHE_PURGE_ENDPOINT` yang keliru, atau VCL tanpa jalur purge.
+  Perlakuannya sama dengan token yang ditolak: antrean ditahan, tidak ada
+  percobaan yang dihitung, dan job keluar dengan kode 1 (Issue #2270).
 - **5xx, timeout, atau koneksi ditolak**: Varnish sedang tidak tersedia, untuk
   baris ini dan juga baris berikutnya. Run berhenti mengirim, untuk semua tenant.
   Baris yang sudah dicoba kembali ke `pending` dengan satu percobaan dihitung;
   baris lain yang sudah diklaim kembali tanpa dihitung (Issue #2236).
 
 Jadi satu gangguan memakai satu percobaan per run, dan sebuah baris baru berhenti
-di `failed` setelah lima run gagal mengirimkannya. Token yang ditolak tidak
-memakai percobaan, berapa lama pun berlangsung. Baris ringkasan melaporkan
-penghentian itu sebagai `varnishHalt=unavailable` atau `varnishHalt=auth`, dengan
-jumlah baris yang dikembalikan di `varnishReleased`. Job keluar dengan kode 1 bila
-token ditolak dan 0 untuk dua kegagalan lain, jadi pantau juga baris ringkasan itu
-dan baris `failed`, tidak hanya kode keluarnya.
+di `failed` setelah lima run gagal mengirimkannya. Token yang ditolak atau jawaban
+yang tak terduga tidak memakai percobaan, berapa lama pun berlangsung. Baris
+ringkasan melaporkan penghentian itu sebagai `varnishHalt=unavailable`,
+`varnishHalt=auth`, atau `varnishHalt=unexpected`, dengan jumlah baris yang
+dikembalikan di `varnishReleased`. Job keluar dengan kode 1 untuk dua yang
+terakhir dan 0 untuk gangguan atau key yang ditolak, jadi pantau baris itu dan
+baris `failed` selain kode keluarnya.
 
 Protokol kabel: **`POST /__edge-cache-purge`** dengan header
 `X-Edge-Purge-Token` + `X-Edge-Purge-Key`. VCL juga tetap menerima method `BAN`

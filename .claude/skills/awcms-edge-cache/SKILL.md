@@ -139,8 +139,9 @@ points at Varnish directly over the internal network (`http://<varnish-service>:
   timeout or refused connection stops the sends for the rest of the run, for
   every tenant, and only the row that was tried loses an attempt. A refused token
   or caller address (401, 403) stops the run as well, costs no attempt and makes
-  the job exit 1 (Issue #2248), because it says nothing about the key. Any other
-  4xx still parks its row at once. When you add a step that can fail, separate the
+  the job exit 1 (Issue #2248), because it says nothing about the key. Only a 400 parks its row at once: it is
+  the one answer the VCL gives about a key. Any other status below 500, such as
+  the 404 of a wrong endpoint, holds the queue and exits 1 too (Issue #2270). When you add a step that can fail, separate the
   failures that concern the row from those that concern the service behind it, and
   stop the run for the second kind. Guarded by
   `tests/integration/edge-cache-purge-job.integration.test.ts`, which runs the
