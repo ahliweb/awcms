@@ -58,9 +58,11 @@ The sentence "the per-instance database rule cannot be configured away" becomes:
 
 The required tests (strict, relaxed, mode switching, permission, idempotency, step-up, isolation, machine credentials) are the 22 rows SOD1–SOD22 in the pack section 7.5, with acceptance scenarios S9 and S9a in section 12. They are a requirement on the implementing issue.
 
-### 7. Amendment A1 (Proposed, 28 October 2026): reversal duties and the paid-run recovery rule (finding PS-02, Issue #956)
+### 7. Amendment A1 (proposed 28 October 2026, accepted 27 December 2026): reversal duties and the paid-run recovery rule (finding PS-02, Issue #956)
 
-**Status of this amendment: Proposed.** ADR-0136 stays Accepted for §1 to §6. This section is a recommendation that takes effect only when the maintainer accepts it **and** counsel answers L-C3 of the pack's legal checklist (`hr-payroll.md` §17.3). Issue #957 must not fix the reversal columns before both. Nothing here is implemented. **Update 2026-12-27:** L-C3 is answered (at most 50 percent of each payment); only the maintainer's acceptance is missing, see the amendment at the end.
+**Status of this amendment: Accepted** (27 December 2026, see the last amendment at the end). The text that follows is the status as it stood before the acceptance.
+
+**Status before 27 December 2026: Proposed.** ADR-0136 stays Accepted for §1 to §6. This section is a recommendation that takes effect only when the maintainer accepts it **and** counsel answers L-C3 of the pack's legal checklist (`hr-payroll.md` §17.3). Issue #957 must not fix the reversal columns before both. Nothing here is implemented. **Update 2026-12-27:** L-C3 is answered (at most 50 percent of each payment); only the maintainer's acceptance is missing, see the amendment at the end.
 
 **Context.** The security review (pack §17.2, PS-02, blocking) found two gaps. (a) `reverse` (R) was constrained only against P: the person who calculated, approved or finalized the original could reverse it, and nothing required a second person to approve the reversal run. (b) The pack reversed a finalized or **paid** run and then let a fresh regular run recalculate; money recorded as paid is not recovered by a reversal, so the replacement run paid the employee again, and issue #962 compounded it by re-opening commission accruals.
 
@@ -100,4 +102,12 @@ The required tests (strict, relaxed, mode switching, permission, idempotency, st
 - Question L-C3 is answered from the text. An overpayment of wages may be deducted without the employee's consent (PP 36/2021 Pasal 63(1)(f) and (4)). All deductions of Pasal 63 together may take at most 50 percent of each payment (Pasal 65), and the contract, company rules or collective agreement governs them (Pasal 58(2)).
 - Point 3 of A1 therefore changes: the engine **enforces the cap** and carries the rest forward as `recovery_remaining`. Counsel is no longer a condition of A1.
 - **A1 stays Proposed.** Only the maintainer can accept it, and #957 must not fix the reversal columns before that.
+- Nothing is implemented.
+
+## Amendment 2026-12-27, second — Amendment A1 is accepted
+
+- **Decision maker:** the owner, in the choice dialog of 2026-12-27, about 13:30 WIB ("accept A1").
+- **Accepted:** Amendment A1 (section 7) with the change of the amendment above. A reversal is its own run, calculated and approved by someone other than the person who asked for it. An overpayment is netted against later pay, all deductions together taking **at most 50 percent of each payment**, and the rest is carried forward as `recovery_remaining`.
+- The cap is the project's own reading of PP 36/2021 Pasal 65, not legal advice: [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.md).
+- The sentences above that call A1 Proposed, or say that #957 must wait for the acceptance, describe the time before this note.
 - Nothing is implemented.

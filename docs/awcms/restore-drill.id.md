@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:0ae8909393d06f50c1e6c525cfada2c5da223eff498ba1625037b7eeb782cda9 -->
+<!-- i18n-source-hash: sha256:2bbc7c05f97d87913a6ea6bc0cad5067b84eace4cf7f0934434a7a9ec06a11ac -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -212,6 +212,9 @@ backup, enkripsi atau penyiapan role). Gladi tidak pernah menargetkan produksi.
    instance lain, merotasi semua handle dan diam-diam mematikan semua passkey
    terdaftar (kredensialnya tetap ada, tetapi tak ada assertion yang terpetakan
    kembali ke principal-nya). Setelahnya periksa bahwa handle sama dengan sumber.
+   Restore data-only dari dump yang lebih tua dari `sql/1170` ditolak untuk
+   `awcms_idempotency_keys` bila memuat jawaban ekspor data subjek berisi baris,
+   dengan sengaja (#2417): tinggalkan baris itu.
 4. **Migrasi maju:** `bun run db:migrate` pada database hasil restore untuk
    membuktikan rilis saat ini berlaku di atas data hasil restore
    ([`production-preflight-runbook.md`](production-preflight-runbook.md)).

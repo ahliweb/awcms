@@ -13,6 +13,7 @@ import {
   beforeEach,
   describe,
   expect,
+  spyOn,
   test
 } from "bun:test";
 
@@ -95,7 +96,8 @@ const recipientRing = parseRecipientHashKeys(ENV);
 
 if (!recipientRing.ok) throw new Error("recipient ring");
 
-const hashes = buildRecipientHashes(TENANT_A, PHONE, recipientRing);
+const ring = recipientRing;
+const hashes = buildRecipientHashes(TENANT_A, PHONE, ring);
 const senders = createChannelAccountPortAdapter({ env: CA_ENV });
 const credentials = createChannelSenderCredentialAdapter({
   store,
@@ -250,7 +252,7 @@ function enqueue(
   env: NodeJS.ProcessEnv = ENV,
   senderPort: typeof senders = senders
 ) {
-  return inTenant(TENANT_A, (tx) =>
+  return inTenant(over.tenantId ?? TENANT_A, (tx) =>
     enqueueWhatsappMessage(
       tx,
       {
@@ -361,16 +363,21 @@ const messageId = (result: { status: string }) =>
   (result as unknown as { messageId: string }).messageId;
 
 /** The person wrote to this number `hoursAgo`, which opens Meta's 24-hour window. */
-async function openWindow(number: MetaNumber, hoursAgo = 1): Promise<void> {
+async function openWindow(
+  number: MetaNumber,
+  hoursAgo = 1,
+  tenantId = TENANT_A
+): Promise<void> {
   const admin = getAdminSql();
+  const { primary } = buildRecipientHashes(tenantId, PHONE, ring);
 
   await admin`
-    DELETE FROM awcms_whatsapp_service_windows WHERE tenant_id = ${TENANT_A}
+    DELETE FROM awcms_whatsapp_service_windows WHERE tenant_id = ${tenantId}
   `;
   await admin`
     INSERT INTO awcms_whatsapp_service_windows
       (tenant_id, sender_account_id, recipient_hash, last_inbound_at)
-    VALUES (${TENANT_A}, ${number.id}, ${hashes.primary},
+    VALUES (${tenantId}, ${number.id}, ${primary},
             now() - make_interval(hours => ${hoursAgo}))
   `;
 }
@@ -954,6 +961,111 @@ suite("whatsapp_delivery: a reply with one file (#2342)", () => {
         await expectNothingLeft(id);
       });
     }
+
+    workerTest(
+      "a source that fails for one tenant is still asked for another (#2395)",
+      async () => {
+        const tenantB = "b2395000-0000-4000-8000-00000000000b";
+
+        await getAdminSql()`
+          INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
+          VALUES (${tenantB}, 'wa2395-b', 'wa2395-b')
+        `;
+        const b1 = await seedNumber(tenantB, "1110000000002", "2220000000002");
+        await openWindow(b1, 1, tenantB);
+        const forA = await queueOne();
+        const forB = messageId(
+          await enqueue({ tenantId: tenantB, senderAccountId: b1.id })
+        );
+        const source = fakeSource(async ({ tenantId }) => {
+          if (tenantId === TENANT_A) throw new Error("the store is down");
+
+          return PDF;
+        });
+        // The run starts at a random tenant: pin it to the failing one.
+        const random = spyOn(Math, "random").mockReturnValue(0);
+
+        try {
+          await dispatchWhatsappAttachments(
+            getWorkerRoleSql(),
+            [TENANT_A, tenantB],
+            {
+              ...dispatchOptions(fakeMeta()),
+              attachmentSources: source.declared
+            }
+          );
+        } finally {
+          random.mockRestore();
+        }
+
+        expect(source.asked.map((call) => call.tenantId)).toEqual([
+          TENANT_A,
+          tenantB
+        ]);
+        expect((await row(forB)).status).toBe("sent");
+        expect((await row(forA)).status).toBe("retry_wait");
+      }
+    );
+
+    workerTest(
+      "a source that hangs is asked once in the whole run, and a healthy one still serves (#2395)",
+      async () => {
+        const tenantB = "b2395000-0000-4000-8000-00000000000b";
+
+        await getAdminSql()`
+          INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
+          VALUES (${tenantB}, 'wa2395-b', 'wa2395-b')
+        `;
+        const b1 = await seedNumber(tenantB, "1110000000002", "2220000000002");
+        await openWindow(b1, 1, tenantB);
+        const forA = await queueOne();
+        const ofB = async () =>
+          messageId(
+            await enqueue({ tenantId: tenantB, senderAccountId: b1.id })
+          );
+        const hungForB = await ofB();
+        const healthyForB = await ofB();
+
+        await getAdminSql()`
+          UPDATE awcms_whatsapp_messages
+          SET attachment_source = 'it_file.other'
+          WHERE id = ${healthyForB}
+        `;
+
+        const hung = fakeSource(() => new Promise<null>(() => {}));
+        const healthy = fakeSource();
+        const random = spyOn(Math, "random").mockReturnValue(0);
+
+        try {
+          await dispatchWhatsappAttachments(
+            getWorkerRoleSql(),
+            [TENANT_A, tenantB],
+            {
+              ...dispatchOptions(fakeMeta()),
+              fetchTimeoutMs: 50,
+              attachmentSources: [
+                ...hung.declared,
+                {
+                  moduleKey: "it_file",
+                  source: {
+                    ...healthy.declared[0]!.source,
+                    key: "it_file.other"
+                  }
+                }
+              ]
+            }
+          );
+        } finally {
+          random.mockRestore();
+        }
+
+        expect(hung.asked.map((call) => call.tenantId)).toEqual([TENANT_A]);
+        expect(healthy.asked.map((call) => call.tenantId)).toEqual([tenantB]);
+        expect((await row(healthyForB)).status).toBe("sent");
+        expect((await row(hungForB)).status).toBe("queued");
+        expect((await row(forA)).status).toBe("retry_wait");
+      }
+    );
 
     workerTest("an upload that keeps failing ends the message", async () => {
       const id = await queueOne();
