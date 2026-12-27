@@ -19518,12 +19518,12 @@ paths:
               properties:
                 locale:
                   type: string
-                  description: Language to show. Default `en`. Read like the `locale` of an announcement.
+                  description: Language to show. Default `en`. Read like the `locale` of an announcement. The answer names the language that is shown, which is `en` when the template does not have the requested one in every field.
                 variables:
                   type: object
       responses:
         "200":
-          description: Rendered preview. `locale` is the language that is shown, which is `en` when the template does not have the requested one in every field.
+          description: Rendered preview.
           content:
             application/json:
               schema:

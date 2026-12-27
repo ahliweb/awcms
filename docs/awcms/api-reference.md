@@ -5017,13 +5017,13 @@ Issue #1521 (follow-up of #1162). Queues ONE fixed test message (category `syste
 
 **Responses**
 
-| Status | Description                                                                                                                               | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Rendered preview. `locale` is the language that is shown, which is `en` when the template does not have the requested one in every field. | object                                 |
-| 401    | Missing or invalid session.                                                                                                               | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                               | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                                                       | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                            | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Rendered preview.                                                                                              | object                                 |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/email/templates/{id}/restore` — Restore a soft-deleted email template (audited).
 
