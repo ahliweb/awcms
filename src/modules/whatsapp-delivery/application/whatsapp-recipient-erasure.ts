@@ -52,13 +52,15 @@ import {
   ERASED_RECIPIENT,
   buildRecipientHashes,
   normalizePhoneNumber,
-  parseRecipientHashKeys
+  parseRecipientHashKeys,
+  recipientHashes
 } from "../domain/whatsapp-recipient";
 import { emitWhatsappMessageEvent } from "./whatsapp-event-emit";
+import { readRecipientIdentifier } from "./whatsapp-recipient-identifier";
 
 export const RECIPIENT_ERASED_FAILURE_CODE = "recipient_erased";
 
-/** Lists travel as one comma-joined text; neither a number nor a hash has a comma. */
+/** Lists travel as one comma-joined text; neither a number, a user id nor a hash has a comma. */
 type Target = {
   /** Set: only this profile's messages, and those of the numbers that name no profile. */
   profileId: string | null;
@@ -266,18 +268,15 @@ async function eraseTarget(
   };
 }
 
-/** Everything about one number, whoever it was sent for. `WhatsappDeliveryPort.eraseRecipient`. */
+/** Everything about one number or one user id, whoever it was sent for. `WhatsappDeliveryPort.eraseRecipient`. */
 export async function eraseWhatsappRecipient(
   tx: Bun.SQL,
   input: EraseWhatsappRecipientInput,
   env: NodeJS.ProcessEnv = process.env
 ): Promise<EraseWhatsappRecipientResult> {
-  const phone = normalizePhoneNumber(
-    input.phone,
-    resolveWhatsappDefaultCountryCode(env)
-  );
+  const recipient = readRecipientIdentifier(input, env);
 
-  if (!phone.valid) return { outcome: "invalid_phone" };
+  if (!recipient.valid) return { outcome: recipient.outcome };
 
   const ring = parseRecipientHashKeys(env);
 
@@ -288,14 +287,10 @@ export async function eraseWhatsappRecipient(
     return { outcome: "held" };
   }
 
-  const hashes = buildRecipientHashes(
-    input.tenantId,
-    phone.e164,
-    ring
-  ).all.join(",");
+  const hashes = recipientHashes(input.tenantId, recipient, ring).all.join(",");
   const counts = await eraseTarget(tx, input.tenantId, {
     profileId: null,
-    numbers: phone.e164,
+    numbers: recipient.value,
     hashes,
     ownHashes: hashes
   });

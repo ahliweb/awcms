@@ -568,6 +568,14 @@ Rotation of the channel key ring (Issue #2352, ADR-0148 section 5):
 | ------------------------------------ | -------- | ------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `CHANNEL_SECRETS_REKEY_DATABASE_URL` | –        | unset   | Yes (secret) | Login of `channel-accounts:secrets:rekey` as role `awcms_channel_secret_rekey` (`sql/1086`, ships `NOLOGIN`); NO fallback and no shared login next to it; from the job's own secret file, never the web environment |
 
+### WhatsApp: messages to a user id (ADR-0133, Issue #2347)
+
+The other `WHATSAPP_*` variables are in `.env.example` and the module README.
+
+| Var                                   | Required | Default | Sensitive | Purpose                                                                                                                                                                                                                   |
+| ------------------------------------- | -------- | ------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WHATSAPP_USER_ID_RECIPIENTS_ENABLED` | –        | `false` | –         | Exactly `true` lets a module send to somebody Meta names only by a business-scoped user id. Read when a message is queued. Switch it on after `sql/1065` has run and the web app AND the jobs run a version that knows it |
+
 ### ERP & business integrations — placeholder
 
 There are no env vars specific to ERP modules (finance/accounting, inventory/

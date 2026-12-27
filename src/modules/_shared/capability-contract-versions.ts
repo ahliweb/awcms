@@ -153,7 +153,10 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // keeps `1.6.0`: `TEMPLATE_NOT_APPROVED` and `TEXT_TOO_LONG` now also answer a
     // one-time code through Meta, and a message can end with the failure code
     // `authentication_code_invalid`. No type changed.
-    whatsapp_delivery: "1.6.0",
+    // `1.7.0` (Issue #2347) ADDS the recipient kind `user_id`, the refusal
+    // `RECIPIENT_NOT_SUPPORTED`, and `userId` in place of `phone` for
+    // `eraseRecipient`.
+    whatsapp_delivery: "1.7.0",
     // channel_account is provided by the base `channel_accounts` module (Issue
     // #1141, ADR-0148 capability C1) and consumed, optionally, by
     // `whatsapp_delivery`. `1.0.0` was the first assigned number. `1.1.0` ADDS
