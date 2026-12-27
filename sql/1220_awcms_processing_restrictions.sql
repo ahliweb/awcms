@@ -189,14 +189,10 @@ CREATE TRIGGER awcms_profiles_restriction_merge_guard
   BEFORE UPDATE OF merged_into_profile_id ON awcms_profiles
   FOR EACH ROW EXECUTE FUNCTION awcms_guard_restricted_profile_merge();
 
--- The application records a request and takes the steps. It deletes nothing and
--- cannot rewrite what was asked, by whom and when.
+-- The application records a request and takes the steps. It deletes nothing. What
+-- was asked, by whom and when is kept by the step guard above: no step may write it.
 REVOKE ALL ON awcms_processing_restrictions FROM awcms_app, awcms_worker;
-GRANT SELECT, INSERT ON awcms_processing_restrictions TO awcms_app;
-GRANT UPDATE (status, decided_by, decided_at, decision_reason, continues,
-              refusal_ground, close_cause, informed_by, informed_at,
-              lifted_by, lifted_at, lift_cause, lift_reason)
-  ON awcms_processing_restrictions TO awcms_app;
+GRANT SELECT, INSERT, UPDATE ON awcms_processing_restrictions TO awcms_app;
 
 -- The purge by age asks whether a person is restricted, and reads no reason.
 GRANT SELECT (tenant_id, profile_id, status)

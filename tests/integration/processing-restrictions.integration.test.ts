@@ -813,20 +813,27 @@ describe.skipIf(!integrationEnabled)("restriction of processing", () => {
           (tx) => tx`DELETE FROM awcms_processing_restrictions WHERE id = ${id}`
         )
       ).toContain("permission denied");
-      for (const column of [
-        "received_at",
-        "request_note",
-        "recorded_by",
-        "profile_id",
-        "created_at"
+      // Neither by itself nor inside a real step.
+      for (const step of [
+        "",
+        "informed_by = recorded_by, informed_at = now(),"
       ]) {
-        expect(
-          await attempt((tx) =>
-            tx.unsafe(
-              `UPDATE awcms_processing_restrictions SET ${column} = ${column}`
+        for (const column of [
+          "received_at = received_at - interval '1 day'",
+          "created_at = created_at - interval '1 day'",
+          "request_note = 'another note'",
+          "recorded_by = gen_random_uuid()",
+          "profile_id = gen_random_uuid()",
+          "id = gen_random_uuid()"
+        ]) {
+          expect(
+            await attempt((tx) =>
+              tx.unsafe(
+                `UPDATE awcms_processing_restrictions SET ${step} ${column} WHERE id = '${id}'`
+              )
             )
-          )
-        ).toContain("permission denied");
+          ).toContain("this step of a processing restriction is not allowed");
+        }
       }
     });
 
@@ -914,14 +921,6 @@ describe.skipIf(!integrationEnabled)("restriction of processing", () => {
         }
       }
 
-      await admin`GRANT UPDATE (request_note) ON awcms_processing_restrictions TO awcms_app`;
-      try {
-        expect((await checkProcessingRestrictionSteps()).evidence).toContain(
-          "request_note"
-        );
-      } finally {
-        await admin`REVOKE UPDATE (request_note) ON awcms_processing_restrictions FROM awcms_app`;
-      }
       expect((await checkProcessingRestrictionSteps()).status).toBe("pass");
     });
   });

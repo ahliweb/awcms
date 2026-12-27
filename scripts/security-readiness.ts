@@ -1059,9 +1059,9 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // `sql/1180` (Issue #2404): the ledger of executed erasures. Written only by
   // the recording functions; the runtime role reads it and nothing else.
   awcms_executed_erasures: ["SELECT"],
-  // `sql/1220` (Issue #2403): requests to restrict processing. No DELETE; UPDATE
-  // reaches the step columns only, and a trigger allows only the real steps.
-  awcms_processing_restrictions: ["SELECT", "INSERT"],
+  // `sql/1220` (Issue #2403): requests to restrict processing. No DELETE, and a
+  // trigger allows only the real steps (`checkProcessingRestrictionSteps`).
+  awcms_processing_restrictions: ["SELECT", "INSERT", "UPDATE"],
   awcms_telegram_engagement_consents: ["SELECT", "INSERT"],
   awcms_telegram_engagement_inbound: ["SELECT", "INSERT"],
   awcms_telegram_engagement_messages: ["SELECT", "INSERT", "UPDATE"],
@@ -18670,9 +18670,8 @@ export async function checkLegalHoldIntegrity(): Promise<SecurityCheckResult> {
 
 /**
  * Issue #2403 (`sql/1220`): the step trigger of a restriction of processing is the
- * reviewed one and the only one on its table, the merge guard on `awcms_profiles`
- * is the reviewed one, and `awcms_app` cannot rewrite the request itself. Its other
- * rights on the table are `checkRuntimeRoleGrants`.
+ * reviewed one and the only one on its table, and so is the merge guard on
+ * `awcms_profiles`. The rights on the table are `checkRuntimeRoleGrants`.
  */
 export async function checkProcessingRestrictionSteps(): Promise<SecurityCheckResult> {
   const name = "A restriction of processing changes only by its reviewed steps";
@@ -18699,29 +18698,13 @@ export async function checkProcessingRestrictionSteps(): Promise<SecurityCheckRe
       if (finding) findings.push(finding);
     }
 
-    const writable = (await sql`
-      SELECT attname FROM pg_attribute
-      WHERE attrelid = 'awcms_processing_restrictions'::regclass
-        AND attnum > 0 AND NOT attisdropped
-        AND attname IN ('id', 'tenant_id', 'profile_id', 'received_at',
-          'request_note', 'recorded_by', 'created_at')
-        AND has_column_privilege('awcms_app', attrelid, attnum, 'UPDATE')
-      ORDER BY attname
-    `) as { attname: string }[];
-
-    if (writable.length > 0) {
-      findings.push(
-        `awcms_app may rewrite what was asked: ${writable.map((row) => row.attname).join(", ")}`
-      );
-    }
-
     return findings.length === 0
       ? {
           name,
           severity,
           status: "pass",
           evidence:
-            "Both triggers match, and awcms_app cannot rewrite what was asked."
+            "The step guard and the merge guard match the reviewed ones."
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {
@@ -18729,7 +18712,7 @@ export async function checkProcessingRestrictionSteps(): Promise<SecurityCheckRe
       name,
       severity,
       status: "fail",
-      evidence: `Could not verify the step trigger: ${errorMessage(error)}`
+      evidence: `Could not verify the guards of a restriction: ${errorMessage(error)}`
     };
   }
 }
