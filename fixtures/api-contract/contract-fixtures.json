@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "6ad149aacbe95f6ec6088083765e2ad8e78bdb6058adabdd606fc1ac96e169ce",
-  "contentSha256": "ca0f654240f1f2d2af0bab4a963652ce100860e7d63a812b119faff7213e814d",
+  "contractSha256": "3b18fd6c8a37828936f4f9b863dd1509c57644dc78b9b458e00f9158e5055edc",
+  "contentSha256": "90b37b2796fb803fd30bc3b80b4fed73f4e83638f64350423d9d1e5c43069e78",
   "summary": {
-    "operations": 792,
-    "fixtures": 1970,
-    "declared": 84,
-    "generated": 1886,
+    "operations": 795,
+    "fixtures": 1979,
+    "declared": 87,
+    "generated": 1892,
     "skipped": 8
   },
   "sharedResponses": {
@@ -46674,6 +46674,194 @@
         }
       },
       "operationId": "clearWhatsappMetaRestriction"
+    },
+    "GET /api/v1/whatsapp/meta-template-identities": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "items": [
+                {
+                  "containerAccountId": "5b0c1a52-7d0e-4a53-9a64-0c2f4b8d1e11",
+                  "templateKey": "booking.reminder",
+                  "name": "example_visit_reminder",
+                  "language": "id",
+                  "approval": {
+                    "providerStatus": "APPROVED",
+                    "category": "UTILITY"
+                  },
+                  "sendable": true,
+                  "updatedAt": "2026-12-27T03:00:00.000Z"
+                }
+              ],
+              "itemsTruncated": false
+            },
+            "meta": {}
+          }
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        }
+      },
+      "operationId": "listWhatsappMetaTemplateIdentities"
+    },
+    "PUT /api/v1/whatsapp/meta-template-identities": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "containerAccountId": "5b0c1a52-7d0e-4a53-9a64-0c2f4b8d1e11",
+              "templateKey": "booking.reminder",
+              "name": "example_visit_reminder",
+              "language": "id",
+              "approval": {
+                "providerStatus": "APPROVED",
+                "category": "UTILITY"
+              },
+              "sendable": true,
+              "updatedAt": "2026-12-27T03:00:00.000Z"
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "413": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "422": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "setWhatsappMetaTemplateIdentity",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "containerAccountId": "00000000-0000-4000-8000-000000000000",
+          "templateKey": "booking.reminder",
+          "name": "example",
+          "language": "USD"
+        }
+      }
+    },
+    "DELETE /api/v1/whatsapp/meta-template-identities": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "containerAccountId": "5b0c1a52-7d0e-4a53-9a64-0c2f4b8d1e11",
+              "templateKey": "booking.reminder",
+              "removed": true
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "422": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "removeWhatsappMetaTemplateIdentity"
     },
     "GET /api/v1/whatsapp/meta-templates": {
       "responses": {
