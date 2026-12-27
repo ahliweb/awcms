@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:75c400d617e9d360dd6f904e2824a322b0d101ddd67016b15920760a435b437f -->
+<!-- i18n-source-hash: sha256:e69924a45c9e7d1ad93cebcbd516fecf335c07b478c5d760e325f0d8ffbd394f -->
 
 # Sync Storage
 
@@ -98,7 +98,9 @@ memakai bearer token/sesi. Semuanya berautentikasi lewat header HMAC
 `X-AWCMS-Signature-Version`) dengan satu secret se-deployment dari
 environment (`AWCMS_SYNC_HMAC_SECRET`), diverifikasi dengan perbandingan
 timing-safe terhadap skew maksimum (`AWCMS_SYNC_MAX_SKEW_SEC`, default 300 detik, paling besar 600)
-demi anti-replay. `X-AWCMS-Tenant-ID` wajib demi isolasi tenant.
+demi anti-replay. `X-AWCMS-Tenant-ID` wajib demi isolasi tenant. Satu kunci per node
+diputuskan di [ADR-0200](../../../docs/adr/0200-each-sync-node-signs-with-its-own-key-and-the-shared-secret-ends-on-a-date-the-operator-sets.id.md)
+dan belum dibangun.
 
 ### Versi tanda tangan (advisory keamanan GHSA-c972-3q5p-g3h4)
 

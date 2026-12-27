@@ -3,9 +3,10 @@
 # Backup, restore and business-continuity drill (generic half)
 
 > **Status:** the automated, synthetic half is built (Issue #968, owner decision
-> K13 of 22 Nov 2026). The **payroll half is not**: `hr_payroll` is blocked by the
-> DPIA (#976) and its tables (#957) do not exist, so its checks are listed as
-> `deferred` in every report (section 6) and the issue stays open. The drill
+> K13 of 22 Nov 2026). The **payroll half is not**: the
+> tables of `hr_payroll` (#957) do not exist, so its checks are listed as `deferred` in
+> every report (section 6). They may be built with the module off; a rehearsal that
+> includes payroll is a condition for enabling the module, not for building it. The drill
 > **against a production deployment is the operator's** (section 5), not
 > automated here.
 
@@ -13,6 +14,8 @@ Companion to [`deploy/backup/README.md`](../../deploy/backup/README.md) (the
 backup and restore scripts and the encryption/manifest design, ADR-0123),
 [`resilience-dr-verification.md`](resilience-dr-verification.md) and
 [`production-preflight-runbook.md`](production-preflight-runbook.md).
+
+**Its legal statements are the project's reading of the law, not legal advice:** [`legal-basis-and-retention.md`](legal-basis-and-retention.md).
 
 ## 1. What the drill proves
 
@@ -223,7 +226,12 @@ pg_class WHERE relrowsecurity` for FORCE.
    back from the same point in time, `drift` 0. After any restore also run
    `bun run security:readiness` with the production environment (not a local
    `.env`).
-7. **Record** in the drill log: date, artifact and `sha256`, backup age (the
+7. **Replay the erasures.** A backup still holds people who were erased after it was made.
+   Before the restored database serves anybody, take the list of executed erasures that are
+   newer than the backup and erase them again. **Decided, not built (#2404):** there is no
+   command for this yet, and the list must come from a place that the restore does not overwrite.
+   See P8 in the reference document.
+8. **Record** in the drill log: date, artifact and `sha256`, backup age (the
    observed RPO of that backup) and the policy RPO, measured RTO by phase, the
    data volume, who ran it, and every discrepancy. Destroy the scratch cluster.
 
@@ -239,8 +247,8 @@ report until then, section 6):
   ciphertext authenticates);
 - run the payroll reconciliation (hr-payroll.md section 14) after attendance,
   commission and payroll are restored from the same point in time;
-- counsel question L-P8 (backups that still contain purged data subjects)
-  depends on this drill's evidence.
+- show that an erased person is still erased after the replay of step 7. Question L-P8 is
+  answered: encrypted backups age out, and erasures are replayed after a restore.
 
 ## 6. Payroll: deferred, with its hook
 
@@ -261,12 +269,13 @@ absent and never counted as passed (`PAYROLL_DEFERRED_CHECKS` in
 add the check ids to `REQUIRED_CHECK_IDS` and implement them in
 `scripts/lib/restore-drill-verify.ts`, and move the entries out of
 `PAYROLL_DEFERRED_CHECKS`. The integration test's tamper list is where a
-"key ring missing" and "wrong key id" tamper belongs. Until then the issue stays
-open.
+"key ring missing" and "wrong key id" tamper belongs. Until then the checks stay
+`deferred`.
 
 ## 7. Open points
 
 - The production drill (section 5) has not been run: it needs the operator's
   deployment and backups.
 - The target RPO is 24 hours (ADR-0197), which the daily schedule delivers; the RTO (provisional) of 4 hours is unmeasured until the first production drill.
+- The replay of erasures after a restore (section 5, step 7) is not built (#2404).
 - The owner of `awcms_setup_state` decides whether it needs row-level security.

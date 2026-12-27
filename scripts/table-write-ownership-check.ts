@@ -603,6 +603,16 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "Nothing is ever committed: a behavioural probe, not a second writer."
   ),
   ...toolingProbe(
+    "scripts/lib/channel-secret-access-readiness.ts",
+    ["awcms_tenants", "awcms_channel_secrets"],
+    "`scripts/lib/channel-secret-access-readiness.ts` (used by " +
+      "`security:readiness`, sql/1085 and sql/1086, Issue #2352) seeds two " +
+      "throwaway tenants with placeholder envelopes INSIDE one transaction it " +
+      "ALWAYS rolls back, assumes `awcms_app` and `awcms_channel_secret_rekey` " +
+      "and attempts the writes the two guards must refuse. Nothing is ever " +
+      "committed: a behavioural probe, not a second writer."
+  ),
+  ...toolingProbe(
     "scripts/lib/media-visibility-guards.ts",
     ["awcms_tenants", "awcms_news_media_objects"],
     "`scripts/lib/media-visibility-guards.ts` (used by `security:readiness`, " +

@@ -909,17 +909,25 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
       expect(await countChannelSecretsByKeyId(sql, T1)).toEqual({ k1: 3 });
       expect(
         await rekeyChannelSecretsBatch(sql, T1, ROTATED, { limit: 2 })
-      ).toMatchObject({ converted: 2, failed: 0, complete: false });
+      ).toMatchObject({
+        convertedIds: [expect.any(String), expect.any(String)],
+        undecryptableIds: [],
+        complete: false
+      });
       expect(await rekeyChannelSecretsForTenant(sql, T1, ROTATED)).toEqual({
-        converted: 1,
-        failed: 0,
-        complete: true
+        total: 3,
+        rekeyed: 1,
+        alreadyActive: 2,
+        undecryptable: 0,
+        remaining: 0
       });
       expect(await countChannelSecretsByKeyId(sql, T1)).toEqual({ k2: 3 });
       expect(await rekeyChannelSecretsForTenant(sql, T1, ROTATED)).toEqual({
-        converted: 0,
-        failed: 0,
-        complete: true
+        total: 3,
+        rekeyed: 0,
+        alreadyActive: 3,
+        undecryptable: 0,
+        remaining: 0
       });
 
       // Readable with the NEW key alone (the old key may now be retired).
@@ -943,8 +951,8 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
       const stranger = ringOf(`k9:${bytes(17)}`);
       const second = await rekeyChannelSecretsBatch(sql, T1, stranger);
 
-      expect(second.converted).toBe(0);
-      expect(second.failed).toBe(3);
+      expect(second.convertedIds).toEqual([]);
+      expect(second.undecryptableIds).toHaveLength(3);
     });
   });
 
@@ -2045,7 +2053,7 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
       ).toBe(CANARY);
       expect(
         await rekeyChannelSecretsForTenant(getRuntimeSql(), T1, ROTATED)
-      ).toEqual({ converted: 1, failed: 0, complete: true });
+      ).toMatchObject({ rekeyed: 1, undecryptable: 0, remaining: 0 });
     });
 
     test("a delete racing a credential write leaves no orphaned ciphertext", async () => {

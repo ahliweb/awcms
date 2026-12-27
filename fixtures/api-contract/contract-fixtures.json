@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "0527558ee56ab7f2d50a12be164507260a3c7f85656fa661c2fcc5fd0e4b0f3d",
-  "contentSha256": "d99b45f19909730fad2433f4c9e10a8ffbeb570c53057661b14713a6cac7ce13",
+  "contractSha256": "ba54f9601a71c9bf60cefce6c0907c993fc222985b2d60aeb9e08c70707c3d8e",
+  "contentSha256": "33fb3474a78fc09559f6cfed2eadc0c3a11ce0506ceb25b09e30a65d25def3f7",
   "summary": {
     "operations": 795,
     "fixtures": 1979,
@@ -45348,6 +45348,9 @@
                     "contact"
                   ],
                   "consentCopyVersion": "example",
+                  "consentMode": "consent",
+                  "noticeLawfulBasis": "pre_contract_request",
+                  "noticeLawfulBasisReference": "example",
                   "challengeMode": "turnstile",
                   "challengeEffective": "turnstile",
                   "tokenPrefix": "example",
@@ -45394,6 +45397,9 @@
                 "contact"
               ],
               "consentCopyVersion": "example",
+              "consentMode": "consent",
+              "noticeLawfulBasis": "pre_contract_request",
+              "noticeLawfulBasisReference": "example",
               "challengeMode": "turnstile",
               "challengeEffective": "turnstile",
               "tokenPrefix": "example",
@@ -45480,6 +45486,9 @@
           "code": "example",
           "name": "example",
           "consentCopyVersion": "example",
+          "consentMode": "consent",
+          "noticeLawfulBasis": "pre_contract_request",
+          "noticeLawfulBasisReference": "example",
           "challengeMode": "turnstile",
           "acceptedKinds": [
             "contact"
@@ -45507,6 +45516,9 @@
                 "contact"
               ],
               "consentCopyVersion": "example",
+              "consentMode": "consent",
+              "noticeLawfulBasis": "pre_contract_request",
+              "noticeLawfulBasisReference": "example",
               "challengeMode": "turnstile",
               "challengeEffective": "turnstile",
               "tokenPrefix": "example",
@@ -45557,6 +45569,9 @@
                 "contact"
               ],
               "consentCopyVersion": "example",
+              "consentMode": "consent",
+              "noticeLawfulBasis": "pre_contract_request",
+              "noticeLawfulBasisReference": "example",
               "challengeMode": "turnstile",
               "challengeEffective": "turnstile",
               "tokenPrefix": "example",
@@ -45628,6 +45643,9 @@
         "value": {
           "name": "example",
           "consentCopyVersion": "example",
+          "consentMode": "consent",
+          "noticeLawfulBasis": "pre_contract_request",
+          "noticeLawfulBasisReference": "example",
           "challengeMode": "turnstile",
           "acceptedKinds": [
             "contact"
@@ -45688,6 +45706,9 @@
                 "contact"
               ],
               "consentCopyVersion": "example",
+              "consentMode": "consent",
+              "noticeLawfulBasis": "pre_contract_request",
+              "noticeLawfulBasisReference": "example",
               "challengeMode": "turnstile",
               "challengeEffective": "turnstile",
               "tokenPrefix": "example",
@@ -45741,6 +45762,9 @@
                 "contact"
               ],
               "consentCopyVersion": "example",
+              "consentMode": "consent",
+              "noticeLawfulBasis": "pre_contract_request",
+              "noticeLawfulBasisReference": "example",
               "challengeMode": "turnstile",
               "challengeEffective": "turnstile",
               "tokenPrefix": "example",
@@ -45833,6 +45857,9 @@
                   "emailMasked": "example",
                   "phoneMasked": "example",
                   "consent": {
+                    "mode": "consent",
+                    "noticeLawfulBasis": "pre_contract_request",
+                    "noticeLawfulBasisReference": "example",
                     "purposes": [
                       "respond_to_inquiry"
                     ],
@@ -46078,6 +46105,9 @@
               "emailMasked": "example",
               "phoneMasked": "example",
               "consent": {
+                "mode": "consent",
+                "noticeLawfulBasis": "pre_contract_request",
+                "noticeLawfulBasisReference": "example",
                 "purposes": [
                   "respond_to_inquiry"
                 ],
@@ -46211,6 +46241,9 @@
               "emailMasked": "example",
               "phoneMasked": "example",
               "consent": {
+                "mode": "consent",
+                "noticeLawfulBasis": "pre_contract_request",
+                "noticeLawfulBasisReference": "example",
                 "purposes": [
                   "respond_to_inquiry"
                 ],

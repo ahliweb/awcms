@@ -729,6 +729,13 @@ export const RULES: readonly Rule[] = [
     required: false,
     type: "url-postgres"
   },
+  // The channel-secret rekey job's own login (Issue #2352, ADR-0148 section 5).
+  // Read by the job only, with no fallback.
+  {
+    name: "CHANNEL_SECRETS_REKEY_DATABASE_URL",
+    required: false,
+    type: "url-postgres"
+  },
   // ADR-0174 slice S2: the token-exchange job's own login (role
   // awcms_social_token). A dedicated-role login, so it stays in the central list
   // beside its siblings (SOCIAL_PUBLISHING_DATABASE_URL, ...): the dedicated-role

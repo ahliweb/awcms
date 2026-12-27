@@ -8,13 +8,13 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 448   |
-| `awcms_*` tables                    | 304   |
-| Tables with `FORCE` RLS             | 282   |
+| Migrations                          | 453   |
+| `awcms_*` tables                    | 303   |
+| Tables with `FORCE` RLS             | 281   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1434  |
+| Test files                          | 1441  |
 | Route files                         | 754   |
-| ADR                                 | 400   |
+| ADR                                 | 404   |
 
 ### Modules
 
@@ -509,10 +509,15 @@
 | 442 | `sql/1024_awcms_crm_follow_up_task_create_permission.sql`              |
 | 443 | `sql/1025_awcms_website_engagement_system_withdrawal.sql`              |
 | 444 | `sql/1040_awcms_tenant_domains_verified_hostname_unique.sql`           |
-| 445 | `sql/1055_awcms_email_message_locale.sql`                              |
-| 446 | `sql/1060_awcms_whatsapp_meta_template_identities.sql`                 |
-| 447 | `sql/1065_awcms_whatsapp_recipient_kind.sql`                           |
-| 448 | `sql/1070_awcms_whatsapp_media_requests.sql`                           |
+| 445 | `sql/1050_awcms_website_engagement_consent_mode.sql`                   |
+| 446 | `sql/1051_awcms_crm_lead_intake_notice_is_not_consent.sql`             |
+| 447 | `sql/1052_awcms_website_engagement_consent_mode_validate.sql`          |
+| 448 | `sql/1055_awcms_email_message_locale.sql`                              |
+| 449 | `sql/1060_awcms_whatsapp_meta_template_identities.sql`                 |
+| 450 | `sql/1065_awcms_whatsapp_recipient_kind.sql`                           |
+| 451 | `sql/1080_awcms_crm_leads_erasure_notice_due.sql`                      |
+| 452 | `sql/1085_awcms_channel_webhook_secret_reader.sql`                     |
+| 453 | `sql/1086_awcms_channel_secret_rekey_role.sql`                         |
 
 ### Tables & Row-Level Security
 
@@ -804,7 +809,6 @@
 | `awcms_visitor_sessions`                       | `sql/050_awcms_visitor_analytics_schema.sql`               | yes | yes   |
 | `awcms_whatsapp_consents`                      | `sql/178_awcms_whatsapp_delivery_schema.sql`               | yes | yes   |
 | `awcms_whatsapp_delivery_attempts`             | `sql/178_awcms_whatsapp_delivery_schema.sql`               | yes | yes   |
-| `awcms_whatsapp_media_requests`                | `sql/1070_awcms_whatsapp_media_requests.sql`               | yes | yes   |
 | `awcms_whatsapp_messages`                      | `sql/178_awcms_whatsapp_delivery_schema.sql`               | yes | yes   |
 | `awcms_whatsapp_meta_sender_signals`           | `sql/365_awcms_whatsapp_meta_sender_binding.sql`           | yes | yes   |
 | `awcms_whatsapp_meta_template_identities`      | `sql/1060_awcms_whatsapp_meta_template_identities.sql`     | yes | yes   |
@@ -827,9 +831,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 979        |
-| `e2e`         | 52         |
-| `integration` | 401        |
+| `(root)`      | 982        |
+| `e2e`         | 54         |
+| `integration` | 403        |
 | `unit`        | 2          |
 
 ### Routes
