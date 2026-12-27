@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "6e245bd88c122538a33ae7562deb6fcc1c2a1f57ba075a16e4dac87e484e8f3b",
-  "contentSha256": "d2f8574968f0916c72a9d944000a212b5367912e102c0af9970802b85307303f",
+  "contractSha256": "38db050e85f7187470d0877a80cc11cb6efd85bc38877beee4f62292ce3d123e",
+  "contentSha256": "da1241c2ce5bea54ae06a469bd5b25b793fc54e376a30c228fd90754fa32da08",
   "summary": {
     "operations": 795,
     "fixtures": 1979,
@@ -47378,7 +47378,7 @@
         "contentType": "application/json",
         "source": "generated",
         "value": {
-          "phone": "example",
+          "phone": "+6281234567890",
           "reason": "manual"
         }
       }

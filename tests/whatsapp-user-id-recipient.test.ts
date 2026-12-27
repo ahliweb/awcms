@@ -22,7 +22,7 @@ import { scrubProviderText } from "../src/modules/whatsapp-delivery/infrastructu
 const USER_ID = "US.13491208655302741918";
 const TENANT = "a2347000-0000-4000-8000-00000000000a";
 const parsed = parseRecipientHashKeys({
-  WHATSAPP_RECIPIENT_HASH_KEYS: `k1:${Buffer.alloc(32, 9).toString("base64")}`
+  WHATSAPP_RECIPIENT_HASH_KEYS: `k1:${Buffer.from(Array.from({ length: 32 }, (_, i) => i * 7)).toString("base64")}`
 } as unknown as NodeJS.ProcessEnv);
 
 if (!parsed.ok) throw new Error(parsed.reason);

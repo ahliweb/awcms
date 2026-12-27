@@ -306,3 +306,22 @@ This addendum extends sections 4 and 5. Owner decisions, standard dialogs, 27 De
 Limits: one language per template and WABA. There is no screen, as for approvals.
 
 Rejected: a name per tenant (two WABAs of one tenant may differ); a copy on the queue row; falling back to the declared name when the set one is not approved.
+
+## Addendum 2026-12-27: a message may go to a business-scoped user id (Issue #2347)
+
+This addendum extends sections 5 and 8. Owner decision, standard dialog, 27 December 2026: "Setujui arah di issue (Disarankan)" for the amendments of Issues #2254, #2347 and #2359.
+
+People who adopted a username can write to a business without their number. Meta then names them by a business-scoped user id. Their reply window was already kept (Issue #2323), but nothing could answer them.
+
+1. **The id stands where the number stands**, in `awcms_whatsapp_messages.recipient`; `recipient_kind` says which of the two it is (`sql/1065`). Erasure, purge, export and masking already cover that column. `awcms_worker` cannot change the kind.
+2. **One function picks the hash from the kind.** Ban, reply window, rate limit and thread then work as for a number. A user id is never hashed as a number.
+3. **Only through a tenant-owned Meta number, and never for a one-time code.** Anything else is refused at enqueue (`RECIPIENT_NOT_SUPPORTED`), by the table, and by every other adapter. No other sender is tried. A parent id is refused as well: it stands for the person in several business portfolios.
+4. **The request carries `recipient` and no `to`.** With both, Meta would send to the number. Meta's error `131062` (this message cannot go to a user id) ends the message and bans nobody.
+5. **A status is compared by the kind of the row.** Meta may name the person by id, by number or by both. For a message to an id only the id counts; the number beside it is not compared and not stored. Without this rule a message whose answer was lost could never be settled.
+6. **A ban and an erasure take one number or one id.** They do not reach from one to the other, because no link between them is kept (ADR-0150, N7 and I7). A module that knows both calls for both.
+
+Limits: when a person changes their number, Meta gives them a new id, and an old ban does not follow (N8). Marketing stays refused, because no opt-in can be recorded under an id. A data-subject request does not find messages to an id; the module that knows the person erases them.
+
+Not proven: a request against a real Meta account. The form comes from Meta's documentation (read on 27 December 2026).
+
+Rejected: a second raw column (every rule for `recipient` would be needed twice); looking up the number of an id; copying a ban when Meta reports a changed id.

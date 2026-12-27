@@ -131,8 +131,12 @@ export function httpFailureOutcome(status: number): OutcomeKind {
 
 /**
  * Provider replies can echo the recipient. Error text is stored, logged and
- * shown on the admin screen, so any run of 7+ digits is replaced first.
+ * shown on the admin screen, so any run of 7+ digits and any business-scoped
+ * user id, also a parent one, is replaced first (Issue #2347).
  */
 export function scrubProviderText(text: string, maxLength = 300): string {
-  return text.replace(/\+?\d[\d\s-]{5,}\d/g, "[number]").slice(0, maxLength);
+  return text
+    .replace(/\b[A-Z]{2}\.(?:ENT\.)?[A-Za-z0-9]{6,128}\b/g, "[user id]")
+    .replace(/\+?\d[\d\s-]{5,}\d/g, "[number]")
+    .slice(0, maxLength);
 }

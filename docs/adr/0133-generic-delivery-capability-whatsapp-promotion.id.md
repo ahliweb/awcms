@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0133-generic-delivery-capability-whatsapp-promotion.md)
 
-<!-- i18n-source-hash: sha256:62c057ac3b080af5ed33f5ccde06684ca1e0162003ef0320ef0ac3d3d12c3830 -->
+<!-- i18n-source-hash: sha256:8b6e57b93463a80f673ef29b5da527f48aa354770860f1c76bbe141d47781f38 -->
 
 # ADR-0133 — Pengiriman WhatsApp dipromosikan menjadi kapabilitas upstream generik (`whatsapp_delivery`); Telegram dan orkestrasi ditunda
 
@@ -308,3 +308,22 @@ Adendum ini memperluas bagian 4 dan 5. Keputusan pemilik, dialog baku, 27 Desemb
 Batas: satu bahasa per template dan WABA. Tidak ada layar, sama seperti persetujuan.
 
 Ditolak: nama per tenant (dua WABA milik satu tenant bisa berbeda); salinan pada baris antrean; kembali ke nama yang dinyatakan modul bila nama yang ditetapkan tidak disetujui.
+
+## Adendum 2026-12-27: pesan boleh dikirim ke business-scoped user id (Issue #2347)
+
+Adendum ini memperluas bagian 5 dan 8. Keputusan pemilik, dialog baku, 27 Desember 2026: "Setujui arah di issue (Disarankan)" untuk amendemen Issue #2254, #2347, dan #2359.
+
+Orang yang memakai username bisa menulis ke bisnis tanpa nomornya. Meta lalu menyebutnya dengan business-scoped user id. Jendela balasannya sudah disimpan (Issue #2323), tetapi tidak ada yang bisa membalasnya.
+
+1. **Id-nya menempati tempat nomor**, di `awcms_whatsapp_messages.recipient`; `recipient_kind` menyebut yang mana dari keduanya (`sql/1065`). Penghapusan, purge, ekspor, dan penyamaran sudah mencakup kolom itu. `awcms_worker` tidak bisa mengubah jenisnya.
+2. **Satu fungsi memilih hash menurut jenisnya.** Larangan, jendela balasan, batas laju, dan utas lalu bekerja seperti untuk nomor. User id tidak pernah di-hash sebagai nomor.
+3. **Hanya lewat nomor Meta milik tenant, dan tidak pernah untuk kode sekali pakai.** Selain itu ditolak saat enqueue (`RECIPIENT_NOT_SUPPORTED`), oleh tabelnya, dan oleh setiap adapter lain. Pengirim lain tidak dicoba. Parent id juga ditolak: ia mewakili orang itu di beberapa portofolio bisnis.
+4. **Permintaan membawa `recipient` dan tanpa `to`.** Bila ada keduanya, Meta akan mengirim ke nomor. Galat Meta `131062` (pesan ini tidak bisa dikirim ke user id) mengakhiri pesan dan tidak melarang siapa pun.
+5. **Status dibandingkan menurut jenis barisnya.** Meta bisa menyebut orangnya dengan id, dengan nomor, atau keduanya. Untuk pesan ke id hanya id-nya yang dihitung; nomor di sampingnya tidak dibandingkan dan tidak disimpan. Tanpa aturan ini pesan yang jawabannya hilang tidak akan pernah bisa diselesaikan.
+6. **Larangan dan penghapusan menerima satu nomor atau satu id.** Keduanya tidak menjangkau dari yang satu ke yang lain, karena tidak ada tautan yang disimpan (ADR-0150, N7 dan I7). Modul yang mengetahui keduanya memanggil untuk keduanya.
+
+Batas: bila seseorang mengganti nomornya, Meta memberinya id baru, dan larangan lama tidak ikut (N8). Pemasaran tetap ditolak, karena opt-in tidak bisa dicatat di bawah id. Permintaan subjek data tidak menemukan pesan ke sebuah id; modul yang mengenal orangnya yang menghapusnya.
+
+Belum terbukti: permintaan ke akun Meta yang nyata. Bentuknya berasal dari dokumentasi Meta (dibaca 27 Desember 2026).
+
+Ditolak: kolom mentah kedua (setiap aturan untuk `recipient` akan dibutuhkan dua kali); mencari nomor dari sebuah id; menyalin larangan ketika Meta melaporkan id yang berubah.

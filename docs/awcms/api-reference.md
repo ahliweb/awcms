@@ -15422,7 +15422,7 @@ Numbers that no WhatsApp message is sent to, with the reason; recipients masked.
 | 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
 | 422    | `limit` is invalid.         | [`ApiError`](#standard-error-envelope) |
 
-### `POST /api/v1/whatsapp/suppressions` — Suppress a number.
+### `POST /api/v1/whatsapp/suppressions` — Suppress a number or a user id.
 
 - **operationId**: `createWhatsappSuppression`
 - **Security**: bearerAuth + tenantHeader
@@ -26866,16 +26866,19 @@ Enum values: `APPROVED`, `ARCHIVED`, `UNARCHIVED`, `DELETED`, `DISABLED`, `FLAGG
 
 ### Schema: WhatsappSuppressionCreateRequest
 
-| Field    | Type                         | Required | Nullable | Description                                                                                                                                                      |
-| -------- | ---------------------------- | -------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `phone`  | string                       | yes      | no       | E.164 (`+62...`) or `00`-prefixed; a national number with a leading 0 is accepted only when the deployment configures a default country code. Never echoed back. |
-| `reason` | enum(`manual`, `stop_reply`) | yes      | no       |                                                                                                                                                                  |
+Exactly one of `phone` and `userId`, and the reason.
+
+| Field    | Type                         | Required | Nullable | Description                                                                                                                                                                                                                                   |
+| -------- | ---------------------------- | -------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `phone`  | string                       | no       | no       | E.164 (`+62...`) or `00`-prefixed; a national number with a leading 0 is accepted only when the deployment configures a default country code. Never echoed back.                                                                              |
+| `userId` | string                       | no       | no       | Meta's business-scoped user id of somebody whose number it keeps back (Issue #2347), such as `US.13491208655302741918`; not a parent id. Never echoed back. A ban on an id does not cover the same person's number, nor the other way around. |
+| `reason` | enum(`manual`, `stop_reply`) | yes      | no       |                                                                                                                                                                                                                                               |
 
 **Example**
 
 ```json
 {
-  "phone": "string",
+  "phone": "+6281234567890",
   "reason": "manual"
 }
 ```

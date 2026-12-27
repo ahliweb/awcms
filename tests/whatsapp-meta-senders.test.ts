@@ -299,6 +299,7 @@ describe("the webhook payload is read within the token's binding", () => {
         messageId: null,
         status: "read",
         recipientDigits: "6281234567890",
+        recipientUserId: null,
         failureCode: null
       }
     ]);

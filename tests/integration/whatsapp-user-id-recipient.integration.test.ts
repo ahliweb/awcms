@@ -294,7 +294,7 @@ suite("messages to a business-scoped user id (#2347)", () => {
       await writesFirst();
       const rotated = {
         ...ENV,
-        WHATSAPP_RECIPIENT_HASH_KEYS: `k2:${Buffer.alloc(32, 7).toString("base64")},${ENV.WHATSAPP_RECIPIENT_HASH_KEYS}`
+        WHATSAPP_RECIPIENT_HASH_KEYS: `k2:${Buffer.from(Array.from({ length: 32 }, (_, i) => i * 7)).toString("base64")},${ENV.WHATSAPP_RECIPIENT_HASH_KEYS}`
       } as NodeJS.ProcessEnv;
 
       expect((await reply({}, { env: rotated })).status).toBe("queued");
@@ -409,6 +409,7 @@ suite("messages to a business-scoped user id (#2347)", () => {
     test("another sender: nothing is queued, and no other sender is tried", async () => {
       // The same account, answered for as a StarSender device.
       const starsender: typeof senders = {
+        ...senders,
         resolveWhatsappSender: async (tx, input) => {
           const verdict = await senders.resolveWhatsappSender(tx, input);
 
@@ -429,9 +430,18 @@ suite("messages to a business-scoped user id (#2347)", () => {
       expect(await reply({ senderAccountId: undefined })).toEqual(
         unsupported as never
       );
-      expect(await reply({}, { senders: starsender })).toEqual(
-        unsupported as never
-      );
+      expect(
+        await reply(
+          {},
+          {
+            senders: starsender,
+            env: {
+              ...ENV,
+              WHATSAPP_STARSENDER_ENABLED: "true"
+            } as NodeJS.ProcessEnv
+          }
+        )
+      ).toEqual(unsupported as never);
       expect(await countRows("awcms_whatsapp_messages")).toBe(0);
     });
 
@@ -469,24 +479,38 @@ suite("messages to a business-scoped user id (#2347)", () => {
       await writesFirst();
       const queued = messageId(await reply());
 
+      const copyOfRow = (change: Record<string, unknown>) =>
+        getAdminSql()`
+          INSERT INTO awcms_whatsapp_messages
+          SELECT (jsonb_populate_record(m, ${{
+            ...change,
+            id: crypto.randomUUID(),
+            idempotency_key: crypto.randomUUID()
+          }}::jsonb)).*
+          FROM awcms_whatsapp_messages AS m WHERE m.id = ${queued}
+        `;
+
+      await copyOfRow({});
+
       for (const change of [
-        "recipient_kind = 'email'",
-        "recipient = '+6281234567890'",
-        "recipient = 'US.ENT.11815799212886844830'",
-        "purpose = 'security', expires_at = now()",
-        "sender_account_id = NULL, sender_external_id = NULL, sender_container_external_id = NULL"
-      ]) {
-        let refused = "";
-
-        try {
-          await getAdminSql().unsafe(
-            `UPDATE awcms_whatsapp_messages SET ${change} WHERE id = '${queued}'`
-          );
-        } catch (error) {
-          refused = String(error);
+        { recipient_kind: "email" },
+        { recipient: PHONE },
+        { recipient: "US.ENT.11815799212886844830" },
+        { purpose: "security", expires_at: "2027-01-01T00:00:00Z" },
+        {
+          sender_account_id: null,
+          sender_external_id: null,
+          sender_container_external_id: null
         }
+      ]) {
+        const refused = await copyOfRow(change).then(
+          () => "",
+          (error: unknown) => String(error)
+        );
 
-        expect(refused, change).toContain("awcms_whatsapp_messages_recipient");
+        expect(refused, JSON.stringify(change)).toContain(
+          "awcms_whatsapp_messages_recipient"
+        );
       }
 
       let denied = "";

@@ -17,12 +17,13 @@ import {
   WHATSAPP_CIRCUIT_BREAKER_KEY,
   whatsappMediaBreakerKey
 } from "../domain/whatsapp-config";
-import type {
-  WhatsappHealthResult,
-  WhatsappProvider,
-  WhatsappSendRequest,
-  WhatsappSendResult,
-  WhatsappUploadResult
+import {
+  RECIPIENT_NOT_SUPPORTED,
+  type WhatsappHealthResult,
+  type WhatsappProvider,
+  type WhatsappSendRequest,
+  type WhatsappSendResult,
+  type WhatsappUploadResult
 } from "../domain/whatsapp-provider-contract";
 import { META_AUTHENTICATION_CODE_MAX_LENGTH } from "../domain/whatsapp-templates";
 import {
@@ -61,6 +62,8 @@ export const META_MEDIA_UPLOAD_TIMEOUT_MS = 60_000;
  * ban for it would lock the person out of their codes (Issue #2254).
  */
 const RECIPIENT_INVALID_CODES = new Set([131026, 131021]);
+/** This message cannot go to a business-scoped user id (Issue #2347). Says nothing about the person: no ban. */
+const RECIPIENT_NOT_SUPPORTED_CODE = 131062;
 /** Throughput and pair rate limits: transient. */
 const RATE_LIMIT_CODES = new Set([4, 80007, 130429, 131056]);
 /** Token expired/invalid, permission or account problems: configuration, not retryable per message. */
@@ -191,11 +194,15 @@ export function createMetaCloudWhatsappProvider(
           };
         }
 
-        const to = request.to.replace(/^\+/, "");
+        // One of the two, never both: Meta would send to the number then.
+        const to =
+          request.recipientKind === "user_id"
+            ? { recipient: request.to }
+            : { to: request.to.replace(/^\+/, "") };
         const payload = request.providerTemplate
           ? {
               messaging_product: "whatsapp",
-              to,
+              ...to,
               type: "template",
               template: {
                 name: request.providerTemplate.name,
@@ -206,7 +213,7 @@ export function createMetaCloudWhatsappProvider(
           : request.media
             ? {
                 messaging_product: "whatsapp",
-                to,
+                ...to,
                 type: request.media.kind,
                 [request.media.kind]: {
                   id: request.media.id,
@@ -218,7 +225,7 @@ export function createMetaCloudWhatsappProvider(
               }
             : {
                 messaging_product: "whatsapp",
-                to,
+                ...to,
                 type: "text",
                 text: { preview_url: false, body: request.body }
               };
@@ -297,6 +304,13 @@ export function createMetaCloudWhatsappProvider(
               response.status >= 500
                 ? httpFailureOutcome(response.status)
                 : httpFailureOutcome(429)
+          };
+        }
+
+        if (code === RECIPIENT_NOT_SUPPORTED_CODE) {
+          return {
+            ...RECIPIENT_NOT_SUPPORTED,
+            error: message || "Meta cannot send this message to a user id."
           };
         }
 

@@ -93,6 +93,17 @@ import type { LegalHoldGuardPort } from "./legal-hold-guard-port";
  * `attachment_unsupported`, `attachment_source_error`. Without `expiresAt` such a
  * message expires 24 hours after it is due.
  *
+ * ## Port version 1.7.0: somebody without a number (Issue #2347)
+ *
+ * ADDITIVE: the recipient `{ kind: "user_id" }` and the refusal
+ * `RECIPIENT_NOT_SUPPORTED`; `eraseRecipient` takes a `userId` in place of a
+ * `phone`. The user id is the one an inbound handler receives as its sender. It
+ * works only through a tenant-owned Meta number, never for a one-time code, and
+ * free text needs the 24-hour window that person opened. Name the sender they
+ * wrote to (`senderAccountId`). Ban and erasure know the id or the number, never
+ * one through the other: a consumer that knows both calls for both. New failure
+ * code: `recipient_not_supported`.
+ *
  * - The sender is `senderAccountId`, else the prospective default of the
  *   message's business scope, else the deployment sender, and is SNAPSHOTTED on
  *   the queue row. It is never a token, a phone number id or a device id: the
@@ -110,7 +121,14 @@ export type WhatsappTenantTx = Bun.TransactionSQL;
 export type WhatsappPurpose = "transactional" | "security" | "marketing";
 
 export type WhatsappRecipient =
-  { kind: "profile"; profileId: string } | { kind: "address"; phone: string };
+  | { kind: "profile"; profileId: string }
+  | { kind: "address"; phone: string }
+  /** Port 1.7.0. Meta's business-scoped user id (`US.1349…`), not a parent id. */
+  | { kind: "user_id"; userId: string };
+
+/** Port 1.7.0. Exactly one of the two. */
+export type WhatsappRecipientIdentifier =
+  { phone: string; userId?: undefined } | { userId: string; phone?: undefined };
 
 export type EnqueueWhatsappInput = {
   tenantId: string;
@@ -213,7 +231,13 @@ export type EnqueueWhatsappRefusalReason =
    * Port 1.6.0 (Issue #2342). The sender is not a tenant-owned Meta number, or
    * the deployment has not switched files on.
    */
-  | "ATTACHMENT_NOT_SUPPORTED";
+  | "ATTACHMENT_NOT_SUPPORTED"
+  /**
+   * Port 1.7.0 (Issue #2347). The recipient is a business-scoped user id, and
+   * the sender is not a tenant-owned Meta number or the message is a one-time
+   * code. Nothing is queued and no other sender is tried.
+   */
+  | "RECIPIENT_NOT_SUPPORTED";
 
 export type EnqueueWhatsappResult =
   | { status: "queued"; messageId: string }
@@ -265,6 +289,7 @@ export interface WhatsappDeliveryPort {
    * transaction is refused by the database), makes no access check, and writes
    * its own audit row with counts. It reaches every message to the number,
    * whichever profile it was sent for: ask first when a number is shared.
+   * Port 1.7.0: or to one user id.
    */
   eraseRecipient(
     tx: WhatsappTenantTx,
@@ -272,9 +297,8 @@ export interface WhatsappDeliveryPort {
   ): Promise<EraseWhatsappRecipientResult>;
 }
 
-export type EraseWhatsappRecipientInput = {
+export type EraseWhatsappRecipientInput = WhatsappRecipientIdentifier & {
   tenantId: string;
-  phone: string;
   /** The composition root's adapter; a hold on the WhatsApp queue wins over the erasure. */
   legalHoldGuard: LegalHoldGuardPort;
   /** Who asked for it, for the audit row. */
@@ -297,6 +321,8 @@ export type EraseWhatsappRecipientResult =
     }
   /** Nothing was written. */
   | { outcome: "invalid_phone" }
+  /** Port 1.7.0. Also when a number came with it. */
+  | { outcome: "invalid_user_id" }
   | { outcome: "misconfigured" }
   /** A legal hold covers the WhatsApp queue. Repeat after its release. */
   | { outcome: "held" };

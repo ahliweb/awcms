@@ -19,7 +19,7 @@ ADR-0074 already made `push_delivery` a second outbox, so the issue's constraint
 `_shared/ports/whatsapp-delivery-port.ts`, adapter `whatsappDeliveryPortAdapter` in `application/whatsapp-enqueue.ts`:
 
 - `enqueue(tx, input)` is **one INSERT in the caller's transaction** (so a rolled-back booking sends no reminder). There is no `send`: the provider is called only by the dispatcher, outside any transaction. The caller never learns the provider's answer synchronously.
-- Refusals and suppressions are **returned**, never thrown: `refused` (`CONSENT_REQUIRED`, `CONSENT_SCOPE_REQUIRED`, `BUSINESS_SCOPE_UNRESOLVED`, `TEMPLATE_UNKNOWN`, `DISABLED`, `RATE_LIMITED`, plus `RECIPIENT_INVALID`, `RECIPIENT_UNRESOLVED`, `EXPIRY_REQUIRED`, `TEXT_TOO_LONG`) and `suppressed` (`hard_failure`, `opt_out`). The idempotency key is required and unique per tenant; a replay answers `duplicate`.
+- Refusals and suppressions are **returned**, never thrown: `refused` (`CONSENT_REQUIRED`, `CONSENT_SCOPE_REQUIRED`, `BUSINESS_SCOPE_UNRESOLVED`, `TEMPLATE_UNKNOWN`, `DISABLED`, `RATE_LIMITED`, plus `RECIPIENT_INVALID`, `RECIPIENT_UNRESOLVED`, `RECIPIENT_NOT_SUPPORTED`, `EXPIRY_REQUIRED`, `TEXT_TOO_LONG`) and `suppressed` (`hard_failure`, `opt_out`). The idempotency key is required and unique per tenant; a replay answers `duplicate`.
 - `getStatusByCorrelation` reads state back by the caller's own record id (masked recipient, never the number); `cancelByCorrelation` cancels still-waiting messages and is a no-op once sent.
 - The port performs **no access check and writes no audit row**: the consumer authorises and audits its own business action.
 
@@ -40,6 +40,17 @@ A `security` message that passes `expires_at` is `expired`, **not retried late**
 ## The phone number
 
 E.164-normalised or **refused, never guessed** (a national `08…` number is read only when `WHATSAPP_DEFAULT_COUNTRY_CODE` is set). Stored raw in **one column** (`awcms_whatsapp_messages.recipient`) because no adapter can deliver to a hash; `recipient_hash` (keyed HMAC, see below) drives consent, suppression, rate limits; `recipient_masked` is what every list, log line, audit row and event carries. Consent and suppression tables store only the hash and the masked form.
+
+### Somebody without a number (Issue #2347)
+
+People who adopted a username can write without their number; Meta then gives a **business-scoped user id** such as `US.13491208655302741918`. A consumer answers with the recipient `{ kind: "user_id", userId }` and names the sender the person wrote to.
+
+- The id is stored in the same column, with `recipient_kind = 'user_id'`. Everywhere else it reads `US.****1918`. Its hash is of its own kind and never equals that of a number.
+- **Only through a tenant-owned Meta number, and never for a one-time code**: otherwise `RECIPIENT_NOT_SUPPORTED`, and no other sender is tried. A parent id (`US.ENT.…`) or another form is `RECIPIENT_INVALID`. Marketing is `CONSENT_REQUIRED`, because no opt-in can be recorded under an id.
+- Ban, 24-hour window, rate limit, thread, files and approved templates work as for a number. `POST /api/v1/whatsapp/suppressions` takes `userId` in place of `phone`. The admin form takes numbers only, because nobody can see a whole id here.
+- **A ban does not reach from the number to the id or back**: which number belongs to an id is kept nowhere. A person who changes their number gets a new id, and an old ban does not follow it. A module that knows both bans and erases both.
+- Meta's error `131062` ends the message as `recipient_not_supported` and bans nobody.
+- **Before first use**, send one reply to a test user with a username: this has not run against Meta. Deploy the web app and the dispatcher together, because an older dispatcher would take the id for a number.
 
 ## Providers
 
@@ -80,6 +91,7 @@ The purge first expires stale non-terminal rows (clearing an OTP), then deletes 
 | Way in                                                       | Reaches                                                                                                              |
 | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
 | `WhatsappDeliveryPort.eraseRecipient(tx, { phone, ... })`    | everything about the number, whoever it was sent for; for a consumer that erases a lead or a guest                   |
+| `WhatsappDeliveryPort.eraseRecipient(tx, { userId, ... })`   | the same for one business-scoped user id (Issue #2347); a data-subject request does not find such messages           |
 | an approved data-subject request (`/admin/subject-requests`) | the messages of the person's profile, and those to their numbers that name no profile; a retention proposal does not |
 
 - **Emptied:** number, hash, masked form, body, variables, provider text and provider message id. Status, times, template and sender stay.
@@ -358,7 +370,7 @@ Meta documents bodies of up to 3 MB (`webhooks/overview`) and up to 1,000 update
 - **A full webhook does not hold up people's screens.** It takes seconds. So webhooks run in the work class `background_sync` and leave the `interactive` slots to people. They share its four slots with node sync, the visitor analytics collector and other webhooks, which have to wait or are refused while four full webhooks are being applied. No webhook waits for another one to note `last_event_at`, and rows are locked in one fixed order, so that two webhooks about the same messages do not deadlock. Without a free slot the answer is `503` with `Retry-After`.
 - **An answer given before the whole body has arrived closes the connection**, so that the rest is never read as the next request.
 - **A reverse proxy must let 3 MB through** on this path (nginx stops at 1 MB unless told otherwise).
-- **A sender without a phone number.** Meta may leave out the number of people who adopted a username, and names them by a business-scoped user id (`from_user_id`, for example `US.13491208655302741918`). Their window is stored under a keyed hash of that id, in the same column as the hash of a number and never equal to one. The id itself is not stored, and nothing says which number belongs to it. When Meta sends both, the number counts. Such a window allows no send today, because messages go to numbers only. A message whose sender has neither form is counted as `unreadableSenders`, and the log line `whatsapp.meta_webhook.accepted` is then a warning: Meta may have changed the id.
+- **A sender without a phone number.** Meta may leave out the number of people who adopted a username, and names them by a business-scoped user id (`from_user_id`, for example `US.13491208655302741918`). Their window is stored under a keyed hash of that id, in the same column as the hash of a number and never equal to one. The id itself is not stored, and nothing says which number belongs to it. When Meta sends both, the number counts. A reply to that person goes to the id ([above](#somebody-without-a-number-issue-2347)). A message whose sender has neither form is counted as `unreadableSenders`, and the log line `whatsapp.meta_webhook.accepted` is then a warning: Meta may have changed the id.
 - **A notice from WhatsApp itself** (`type: "system"`, for example about a changed number) was written by nobody and opens no window.
 
 ### Monitoring, rate limits, restrictions

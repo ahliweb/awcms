@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 445   |
+| Migrations                          | 446   |
 | `awcms_*` tables                    | 303   |
 | Tables with `FORCE` RLS             | 281   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1418  |
+| Test files                          | 1420  |
 | Route files                         | 754   |
 | ADR                                 | 400   |
 
@@ -510,6 +510,7 @@
 | 443 | `sql/1025_awcms_website_engagement_system_withdrawal.sql`              |
 | 444 | `sql/1040_awcms_tenant_domains_verified_hostname_unique.sql`           |
 | 445 | `sql/1060_awcms_whatsapp_meta_template_identities.sql`                 |
+| 446 | `sql/1065_awcms_whatsapp_recipient_kind.sql`                           |
 
 ### Tables & Row-Level Security
 
@@ -823,9 +824,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 975        |
+| `(root)`      | 976        |
 | `e2e`         | 47         |
-| `integration` | 394        |
+| `integration` | 395        |
 | `unit`        | 2          |
 
 ### Routes

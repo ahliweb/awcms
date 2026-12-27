@@ -313,7 +313,7 @@ export const whatsappDeliveryModule = defineModule({
       exportable: true,
       erasure: "anonymize",
       rationale:
-        "WhatsApp messages addressed to this person's profile (and, as actions the export reports but an erasure does not touch, those they queued for other people), with the recipient number, rendered body and merge variables. A message to a bare number, with no profile, is erased when the number is one of theirs; one addressed to another profile is not. The number, hash, body and variables are cleared on erasure because they are a copy no severance reaches, and a message still waiting is cancelled (Issue #2341).",
+        "WhatsApp messages addressed to this person's profile (and, as actions the export reports but an erasure does not touch, those they queued for other people), with the recipient number, rendered body and merge variables. A message to a bare number, with no profile, is erased when the number is one of theirs; one addressed to another profile is not. One to a business-scoped user id names no profile and is erased by the module that knows the id (Issue #2347). The number, hash, body and variables are cleared on erasure because they are a copy no severance reaches, and a message still waiting is cancelled (Issue #2341).",
       redactedColumns: [
         "recipient",
         "recipient_hash",
@@ -439,7 +439,7 @@ export const whatsappDeliveryModule = defineModule({
       exportable: false,
       erasure: "retain_under_obligation",
       rationale:
-        "Issue #1143. The last time somebody wrote to one of the tenant's Meta senders, under a keyed hash of their number or, when Meta gives no number, of its business-scoped user id (Issue #2323); neither of the two and no content is stored. No column joins it to a profile; an erasure reaches it through the person's number, closes it and unlinks it (Issue #2341). One kept under a user id is not reached, and is deleted two days after the 24-hour window closed by the module's own purge.",
+        "Issue #1143. The last time somebody wrote to one of the tenant's Meta senders, under a keyed hash of their number or, when Meta gives no number, of its business-scoped user id (Issue #2323); neither of the two and no content is stored. No column joins it to a profile; an erasure reaches it through the person's number, closes it and unlinks it (Issue #2341). One kept under a user id is reached only by the module that knows the id (`eraseRecipient`, Issue #2347); otherwise it is deleted two days after the 24-hour window closed by the module's own purge.",
       redactedColumns: ["recipient_hash"]
     },
     {

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](cross-domain-contracts.md)
 
-<!-- i18n-source-hash: sha256:832cc7a6c4e3d5e5e660a368fda7d286f57b67ab01a9d16bdcb18acb9c2bc1d0 -->
+<!-- i18n-source-hash: sha256:ce0cba794d0518cda543c1a479cba4f1209178dc70d5a2a3bfdd506007151989 -->
 
 # Kontrak lintas-domain — capability port, event provisional, dan idempotensi consumer
 
@@ -502,6 +502,15 @@ tetap berada di modul pemakai, yang mendeklarasikan sumbernya di deskriptor
 (`whatsappAttachmentSources`, kontrak modul 4.28.0); dispatcher memintanya tepat
 sebelum mengirim. Penolakan baru: `ATTACHMENT_INVALID` dan
 `ATTACHMENT_NOT_SUPPORTED`. `whatsapp_delivery` didaftarkan pada `1.6.0`.
+
+**Versi 1.7.0 (Issue #2347) bersifat aditif.** Penerima
+`{ kind: "user_id", userId }` adalah orang yang disebut Meta hanya dengan
+business-scoped user id, yaitu id yang diterima penangan pesan masuk sebagai
+pengirimnya. Ia hanya berfungsi lewat nomor Meta milik tenant dan tidak pernah
+untuk kode sekali pakai; selain itu `RECIPIENT_NOT_SUPPORTED`. `eraseRecipient`
+menerima `userId` sebagai ganti `phone` (`invalid_user_id` bila bentuknya salah).
+Pesan kini dapat berakhir `failed` dengan kode kegagalan
+`recipient_not_supported`. `whatsapp_delivery` didaftarkan pada `1.7.0`.
 
 ### 5.1 Port pengiriman Telegram (live, #965)
 
