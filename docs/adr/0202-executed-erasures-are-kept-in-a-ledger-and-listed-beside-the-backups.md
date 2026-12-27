@@ -5,7 +5,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-27
 - **Decision maker:** not yet accepted; the choices below follow the plan on issue #2404.
-- **Related:** Issue #2404; [ADR-0094](0094-subject-data-rights-and-per-module-personal-data-registry.md), [ADR-0123](0123-backup-encryption-manifest-authentication.md), [`restore-drill.md`](../awcms/restore-drill.md).
+- **Related:** Issue #2404; [ADR-0094](0094-a-data-subject-is-answered-per-tenant.md), [ADR-0123](0123-backup-encryption-manifest-authentication.md), [`restore-drill.md`](../awcms/restore-drill.md).
 
 ## Context
 

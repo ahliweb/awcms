@@ -1,13 +1,13 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0202-executed-erasures-are-kept-in-a-ledger-and-listed-beside-the-backups.md)
 
-<!-- i18n-source-hash: sha256:dcb43ada479e1669e92fadfed3613e3380519d3040f7989e89276618827ae44f -->
+<!-- i18n-source-hash: sha256:dea0bf1d5000b441540b3b4cd43da93ea116316dcd21cc82fae0573d4a10032e -->
 
 # ADR-0202 — Penghapusan yang sudah dijalankan dicatat di buku catatan dan didaftar di samping cadangan
 
 - **Status:** Usulan
 - **Tanggal:** 2026-12-27
 - **Pemutus:** belum diterima; pilihan di bawah mengikuti rencana pada issue #2404.
-- **Terkait:** Issue #2404; [ADR-0094](0094-subject-data-rights-and-per-module-personal-data-registry.id.md), [ADR-0123](0123-backup-encryption-manifest-authentication.md), [`restore-drill.id.md`](../awcms/restore-drill.id.md).
+- **Terkait:** Issue #2404; [ADR-0094](0094-a-data-subject-is-answered-per-tenant.id.md), [ADR-0123](0123-backup-encryption-manifest-authentication.md), [`restore-drill.id.md`](../awcms/restore-drill.id.md).
 
 ## Konteks
 
