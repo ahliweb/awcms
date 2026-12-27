@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "38db050e85f7187470d0877a80cc11cb6efd85bc38877beee4f62292ce3d123e",
-  "contentSha256": "da1241c2ce5bea54ae06a469bd5b25b793fc54e376a30c228fd90754fa32da08",
+  "contractSha256": "6dfa958c4531210d414f57cfca829a100e0432b7595ae6937d16acc3a6574d6e",
+  "contentSha256": "a8ae9632f131f1d0d64f6de61576ea28c2e6d0771923ddf2a59e8480669c6033",
   "summary": {
     "operations": 795,
     "fixtures": 1979,
-    "declared": 83,
-    "generated": 1896,
+    "declared": 86,
+    "generated": 1893,
     "skipped": 8
   },
   "sharedResponses": {
@@ -46683,25 +46683,25 @@
       "responses": {
         "200": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": true,
             "data": {
               "items": [
                 {
-                  "containerAccountId": "00000000-0000-4000-8000-000000000000",
-                  "templateKey": "example",
-                  "name": "example",
-                  "language": "example",
+                  "containerAccountId": "5b0c1a52-7d0e-4a53-9a64-0c2f4b8d1e11",
+                  "templateKey": "booking.reminder",
+                  "name": "example_visit_reminder",
+                  "language": "id",
                   "approval": {
                     "providerStatus": "APPROVED",
-                    "category": "MARKETING"
+                    "category": "UTILITY"
                   },
                   "sendable": true,
-                  "updatedAt": "2026-01-01T00:00:00Z"
+                  "updatedAt": "2026-12-27T03:00:00.000Z"
                 }
               ],
-              "itemsTruncated": true
+              "itemsTruncated": false
             },
             "meta": {}
           }
@@ -46719,20 +46719,20 @@
       "responses": {
         "200": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": true,
             "data": {
-              "containerAccountId": "00000000-0000-4000-8000-000000000000",
-              "templateKey": "example",
-              "name": "example",
-              "language": "example",
+              "containerAccountId": "5b0c1a52-7d0e-4a53-9a64-0c2f4b8d1e11",
+              "templateKey": "booking.reminder",
+              "name": "example_visit_reminder",
+              "language": "id",
               "approval": {
                 "providerStatus": "APPROVED",
-                "category": "MARKETING"
+                "category": "UTILITY"
               },
               "sendable": true,
-              "updatedAt": "2026-01-01T00:00:00Z"
+              "updatedAt": "2026-12-27T03:00:00.000Z"
             },
             "meta": {}
           }
@@ -46811,12 +46811,12 @@
       "responses": {
         "200": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": true,
             "data": {
-              "containerAccountId": "00000000-0000-4000-8000-000000000000",
-              "templateKey": "example",
+              "containerAccountId": "5b0c1a52-7d0e-4a53-9a64-0c2f4b8d1e11",
+              "templateKey": "booking.reminder",
               "removed": true
             },
             "meta": {}
@@ -47378,7 +47378,7 @@
         "contentType": "application/json",
         "source": "generated",
         "value": {
-          "phone": "+6281234567890",
+          "phone": "+12025550123",
           "reason": "manual"
         }
       }

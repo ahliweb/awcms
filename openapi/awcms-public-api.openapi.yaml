@@ -41512,6 +41512,10 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -41519,6 +41523,9 @@ paths:
                       - true
                   data:
                     type: object
+                    required:
+                      - items
+                      - itemsTruncated
                     properties:
                       items:
                         type: array
@@ -41529,6 +41536,21 @@ paths:
                         description: The tenant has more than 500 rows; this answer holds the first 500.
                   meta:
                     type: object
+              example:
+                success: true
+                data:
+                  items:
+                    - containerAccountId: 5b0c1a52-7d0e-4a53-9a64-0c2f4b8d1e11
+                      templateKey: booking.reminder
+                      name: example_visit_reminder
+                      language: id
+                      approval:
+                        providerStatus: APPROVED
+                        category: UTILITY
+                      sendable: true
+                      updatedAt: 2026-12-27T03:00:00.000Z
+                  itemsTruncated: false
+                meta: {}
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -41554,6 +41576,10 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -41563,6 +41589,19 @@ paths:
                     $ref: "#/components/schemas/WhatsappMetaTemplateIdentity"
                   meta:
                     type: object
+              example:
+                success: true
+                data:
+                  containerAccountId: 5b0c1a52-7d0e-4a53-9a64-0c2f4b8d1e11
+                  templateKey: booking.reminder
+                  name: example_visit_reminder
+                  language: id
+                  approval:
+                    providerStatus: APPROVED
+                    category: UTILITY
+                  sendable: true
+                  updatedAt: 2026-12-27T03:00:00.000Z
+                meta: {}
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -41616,6 +41655,10 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - success
+                  - data
+                  - meta
                 properties:
                   success:
                     type: boolean
@@ -41623,6 +41666,10 @@ paths:
                       - true
                   data:
                     type: object
+                    required:
+                      - containerAccountId
+                      - templateKey
+                      - removed
                     properties:
                       containerAccountId:
                         type: string
@@ -41633,6 +41680,13 @@ paths:
                         type: boolean
                   meta:
                     type: object
+              example:
+                success: true
+                data:
+                  containerAccountId: 5b0c1a52-7d0e-4a53-9a64-0c2f4b8d1e11
+                  templateKey: booking.reminder
+                  removed: true
+                meta: {}
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -60778,6 +60832,14 @@ components:
     WhatsappMetaTemplateIdentity:
       type: object
       description: "Issue #2254. The name one template has at Meta on one WABA account."
+      required:
+        - containerAccountId
+        - templateKey
+        - name
+        - language
+        - approval
+        - sendable
+        - updatedAt
       properties:
         containerAccountId:
           type: string
@@ -60789,8 +60851,12 @@ components:
         language:
           type: string
         approval:
-          type: object
-          nullable: true
+          type:
+            - object
+            - "null"
+          required:
+            - providerStatus
+            - category
           description: What is recorded for this name on this WABA; `null` when nothing is.
           properties:
             providerStatus:
@@ -61156,7 +61222,7 @@ components:
       minProperties: 2
       maxProperties: 2
       example:
-        phone: "+6281234567890"
+        phone: "+12025550123"
         reason: manual
       properties:
         phone:

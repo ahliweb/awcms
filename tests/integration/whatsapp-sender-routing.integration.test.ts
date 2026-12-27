@@ -3788,8 +3788,8 @@ suite("whatsapp_delivery sender routing against PostgreSQL", () => {
       expect(tables.map((t) => t.table_name)).toEqual([
         "awcms_whatsapp_consents",
         "awcms_whatsapp_delivery_attempts",
-        "awcms_whatsapp_messages",
         "awcms_whatsapp_media_requests",
+        "awcms_whatsapp_messages",
         "awcms_whatsapp_meta_sender_signals",
         "awcms_whatsapp_meta_template_identities",
         "awcms_whatsapp_meta_templates",
