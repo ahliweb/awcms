@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0030-business-scope-hierarchy-generic-authorization-layer.md)
 
-<!-- i18n-source-hash: sha256:491e8f67f08ce59a5f2eb958db0b69b6468c7c1205fd72cb3752b279a41cc6a9 -->
+<!-- i18n-source-hash: sha256:d99c39fa9969fe6fd9b7961226e7df9c164491c59deab876dde021a3e8b367f2 -->
 
 # ADR-0030 — Business-scope hierarchy sebagai lapis authorization generik untuk ERP multi-entity
 
@@ -55,4 +55,4 @@ Mem-port **hanya fondasi business-scope generik** dari mini dan meninggalkan sea
 
 ## Adendum (2026-12-27): penetapan dibatasi oleh apa yang dipegang pemberinya
 
-Selain penolakan pemberian ke diri sendiri, pembuatan penetapan dibatasi oleh kunci permission dan scope milik pemberinya, di balik `IDENTITY_ACCESS_GRANTER_BOUND_MODE` (bawaan `report`, yang tidak menolak siapa pun): [ADR-0191 Amandemen 4](0191-a-role-grant-is-bounded-by-what-the-granter-holds-and-no-grant-reaches-the-granter-directly-or-through-a-group-the-granter-belongs-to.id.md), issue #2176.
+Selain penolakan pemberian ke diri sendiri, pembuatan penetapan dibatasi oleh kunci permission dan scope milik pemberinya, di balik `IDENTITY_ACCESS_GRANTER_BOUND_MODE` (bawaan `report`, yang tidak menolak siapa pun): [ADR-0191 Amandemen 4](0191-a-role-grant-is-bounded-by-what-the-granter-holds-and-no-grant-reaches-the-granter-directly-or-through-a-group-the-granter-belongs-to.id.md), issue #2176. Orang yang dibatasi juga tidak mengakhiri pembatasan terakhir seseorang (Amandemen 5, saklar yang sama).

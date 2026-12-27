@@ -71,6 +71,60 @@ export async function queryCallerScopeConfined(
   return rows.length > 0;
 }
 
+/**
+ * Whether ending one assignment lifts its person's limit, now or later: it is a
+ * live confinement, as {@link queryCallerScopeConfined} counts them, and no other
+ * one ends at the same time or after it. An assignment that confines nobody any
+ * more lifts nothing.
+ *
+ * The live rows are locked first, so a second transaction that wants to end
+ * another one of them waits, and then sees what is really left. Always in id
+ * order, so two callers cannot wait for each other. The question is asked after
+ * that, in a statement of its own, on the values and the clock of the database:
+ * the wait can outlast an end date, the clock of the host can be off, and a
+ * `Date` drops the microseconds.
+ */
+export async function endingLiftsConfinement(
+  tx: Bun.SQL,
+  tenantId: string,
+  tenantUserId: string,
+  assignmentId: string
+): Promise<boolean> {
+  await tx`
+    SELECT 1 FROM awcms_business_scope_assignments
+    WHERE tenant_id = ${tenantId}
+      AND tenant_user_id = ${tenantUserId}
+      AND status = 'active'
+      AND scope_type <> 'tenant'
+      AND (effective_to IS NULL OR effective_to > clock_timestamp())
+    ORDER BY id
+    FOR UPDATE
+  `;
+
+  // Another one that ends no earlier than a live one is live as well.
+  const rows = (await tx`
+    SELECT 1 FROM awcms_business_scope_assignments ending
+    WHERE ending.tenant_id = ${tenantId}
+      AND ending.tenant_user_id = ${tenantUserId}
+      AND ending.id = ${assignmentId}
+      AND ending.status = 'active'
+      AND ending.scope_type <> 'tenant'
+      AND (ending.effective_to IS NULL OR ending.effective_to > clock_timestamp())
+      AND NOT EXISTS (
+        SELECT 1 FROM awcms_business_scope_assignments other
+        WHERE other.tenant_id = ending.tenant_id
+          AND other.tenant_user_id = ending.tenant_user_id
+          AND other.id <> ending.id
+          AND other.status = 'active'
+          AND other.scope_type <> 'tenant'
+          AND (other.effective_to IS NULL
+               OR other.effective_to >= ending.effective_to)
+      )
+  `) as unknown[];
+
+  return rows.length > 0;
+}
+
 /** The caller's own started, not-ended, non-tenant assignments (bounded). */
 async function heldAssignmentScopes(
   tx: Bun.SQL,
