@@ -124,7 +124,12 @@ const generic = listModules()
 let sequence = 0;
 const unique = (prefix: string): string => `${prefix}-${++sequence}`;
 
-function subscriber(status: string, days: number, sentDays = days) {
+function subscriber(
+  status: string,
+  days: number,
+  sentDays = days,
+  leftDays = Math.min(days, 360)
+) {
   const address = text(`${unique(status)}@example.com`);
 
   return seed("awcms_newsletter_subscribers", {
@@ -135,6 +140,7 @@ function subscriber(status: string, days: number, sentDays = days) {
     confirmation_sent_at: ago(sentDays),
     confirmed_at: status === "pending" ? "NULL" : ago(days),
     consent_at: status === "pending" ? "NULL" : ago(days),
+    unsubscribed_at: status === "unsubscribed" ? ago(leftDays) : "NULL",
     suppressed_at: status === "suppressed" ? ago(days) : "NULL",
     suppression_reason: status === "suppressed" ? text("test") : "NULL",
     created_at: ago(days),
@@ -288,6 +294,52 @@ suite("the age purge spares rows that still count (#2434)", () => {
         "pendingYoung",
         "askedAgain"
       ]);
+    }
+  );
+
+  workerTest(
+    "newsletter: an address that left goes one year after it left (#2449)",
+    async () => {
+      const rows = {
+        leftLongAgo: await subscriber("unsubscribed", 500, 500, 366),
+        leftAlmostAYearAgo: await subscriber("unsubscribed", 500, 500, 364),
+        active: await subscriber("active", 500),
+        suppressed: await subscriber("suppressed", 500)
+      };
+      const stays = ["leftAlmostAYearAgo", "active", "suppressed"];
+      const hold = await seed("awcms_data_lifecycle_legal_holds", {
+        descriptor_key: text("newsletter.subscribers"),
+        scope_description: text("scope"),
+        reason: text("reason long enough"),
+        authority_reference: text("ref"),
+        requested_by: "gen_random_uuid()"
+      });
+      await run();
+      expect(await left("awcms_newsletter_subscribers", rows)).toHaveLength(4);
+
+      await getAdminSql()`
+        UPDATE awcms_data_lifecycle_legal_holds
+        SET status = 'released', released_at = now(),
+            released_by = gen_random_uuid(), release_reason = 'over'
+        WHERE id = ${hold}
+      `;
+      await run(true);
+      expect(await left("awcms_newsletter_subscribers", rows)).toHaveLength(4);
+      await run();
+      expect(await left("awcms_newsletter_subscribers", rows)).toEqual(stays);
+
+      // The database holds the year too, whatever a job selects.
+      const again = {
+        ...rows,
+        leftLongAgo: await subscriber("unsubscribed", 500, 500, 366)
+      };
+      await withTenantOrThrow(getWorkerRoleSql(), TENANT, (tx) =>
+        tx.unsafe(
+          `DELETE FROM awcms_newsletter_subscribers WHERE tenant_id = $1`,
+          [TENANT]
+        )
+      );
+      expect(await left("awcms_newsletter_subscribers", again)).toEqual(stays);
     }
   );
 
