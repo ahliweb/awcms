@@ -33,6 +33,8 @@ export const COMPENSATION_PAGE_SIZE = 50;
 export type CompensationSummary = {
   id: string;
   employmentId: string;
+  /** Counts up per employment. Of two versions with one date, the higher is in force. */
+  version: number;
   effectiveFrom: string;
   payBasis: PayBasis;
   currencyCode: string;
@@ -51,6 +53,7 @@ export type Compensation = CompensationSummary & { baseAmount: string };
 type Row = {
   id: string;
   employment_id: string;
+  version: number;
   effective_from: string;
   pay_basis: PayBasis;
   currency_code: string;
@@ -64,7 +67,7 @@ type Row = {
   rejected_by: string | null;
 };
 
-const SUMMARY_COLUMNS = `c.id, c.employment_id,
+const SUMMARY_COLUMNS = `c.id, c.employment_id, c.version,
   c.effective_from::text AS effective_from, c.pay_basis, c.currency_code,
   c.reason_code, c.status, c.proposed_at, c.proposed_by, c.approved_at,
   c.approved_by, c.rejected_at, c.rejected_by`;
@@ -73,6 +76,7 @@ function toSummary(row: Row): CompensationSummary {
   return {
     id: row.id,
     employmentId: row.employment_id,
+    version: row.version,
     effectiveFrom: row.effective_from,
     payBasis: row.pay_basis,
     currencyCode: row.currency_code,
@@ -146,6 +150,7 @@ export type CompensationRefusal =
   | { outcome: "employment_not_live" }
   | { outcome: "period_locked" }
   | { outcome: "reason_required" }
+  | { outcome: "date_passed" }
   | { outcome: "proposal_open" };
 
 export type CompensationResult =
@@ -207,10 +212,10 @@ export async function proposeCompensation(
             AND (e.terminated_on IS NULL
                  OR ${input.effectiveFrom}::date <= e.terminated_on)) AS live,
            awcms_hr_payroll_is_payee(e.tenant_id, ${actor.actorTenantUserId}::uuid, e.id) AS own,
-           ${input.effectiveFrom}::date < (now() AT TIME ZONE 'UTC')::date AS past
+           ${input.effectiveFrom}::date < awcms_hr_payroll_today(e.tenant_id) AS past
     FROM awcms_hr_employments e
     WHERE e.tenant_id = ${tenantId} AND e.id = ${input.employmentId}
-    FOR SHARE
+    FOR NO KEY UPDATE
   `) as { live: boolean; own: boolean; past: boolean }[];
   const employment = employments[0];
 
@@ -261,18 +266,21 @@ export async function decideCompensation(
            (e.deleted_at IS NULL AND c.effective_from >= e.hired_on
             AND (e.terminated_on IS NULL OR c.effective_from <= e.terminated_on)) AS live,
            awcms_hr_payroll_is_payee(c.tenant_id, ${actor.actorTenantUserId}::uuid, c.employment_id) AS own,
-           awcms_hr_payroll_same_person(c.tenant_id, ${actor.actorTenantUserId}::uuid, c.proposed_by) AS proposed_it
+           awcms_hr_payroll_same_person(c.tenant_id, ${actor.actorTenantUserId}::uuid, c.proposed_by) AS proposed_it,
+           (c.reason_code IS NULL
+            AND c.effective_from < awcms_hr_payroll_today(c.tenant_id)) AS passed
     FROM awcms_hr_compensation c
     JOIN awcms_hr_employments e
       ON e.tenant_id = c.tenant_id AND e.id = c.employment_id
     WHERE c.tenant_id = ${tenantId} AND c.id = ${id}
-    FOR UPDATE OF c FOR SHARE OF e
+    FOR UPDATE OF c FOR NO KEY UPDATE OF e
   `) as {
     status: CompensationStatus;
     effective_from: string;
     live: boolean;
     own: boolean;
     proposed_it: boolean;
+    passed: boolean;
   }[];
   const current = found[0];
 
@@ -285,6 +293,7 @@ export async function decideCompensation(
   if (decision === "approved") {
     if (current.proposed_it) return { outcome: "own_proposal" };
     if (!current.live) return { outcome: "employment_not_live" };
+    if (current.passed) return { outcome: "date_passed" };
 
     await lockPayrollTenant(tx, tenantId, "shared");
 

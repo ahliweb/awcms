@@ -584,11 +584,12 @@ export type DataLifecycleArchivePurgeResult = {
    */
   knownUnreadableDelegated: string[];
   /**
-   * `<tenantId>:<descriptorKey>` for payroll tables the worker may not count
+   * Tenants per descriptor for payroll tables the worker may not count
    * (`PAYROLL_NOT_COUNTED_DELEGATED_TABLES`, Issue #957). No query runs and no
-   * run row is written; the outcome names them so the gap is visible.
+   * run row is written; the outcome names them so the gap is visible. A count and
+   * not a list of tenants: it applies to every tenant on every run.
    */
-  notCountedPayrollDelegated: string[];
+  notCountedPayrollDelegated: Record<string, number>;
 };
 
 /**
@@ -619,16 +620,16 @@ export function summarizeArchivePurgeOutcome(
   }
 
   const known = result.knownUnreadableDelegated.length;
-  const payroll = result.notCountedPayrollDelegated.length;
+  const payroll = Object.entries(result.notCountedPayrollDelegated);
   const details = [
     ...(known > 0
       ? [
           `${known} delegated snapshot(s) skipped as known-unreadable (tenant:descriptor): ${result.knownUnreadableDelegated.join(", ")}`
         ]
       : []),
-    ...(payroll > 0
+    ...(payroll.length > 0
       ? [
-          `${payroll} payroll table(s) not counted, by design (tenant:descriptor): ${result.notCountedPayrollDelegated.join(", ")}`
+          `${payroll.length} payroll table(s) not counted, by design (descriptor: tenants): ${payroll.map(([key, tenants]) => `${key}: ${tenants}`).join(", ")}`
         ]
       : [])
   ];
@@ -680,7 +681,7 @@ export async function runDataLifecycleArchivePurge(
   const tenantsHitPassLimit: string[] = [];
   const descriptorFailures: string[] = [];
   const knownUnreadableDelegated: string[] = [];
-  const notCountedPayrollDelegated: string[] = [];
+  const notCountedPayrollDelegated: Record<string, number> = {};
 
   for (const tenant of tenants) {
     if (ctx.signal?.aborted) {
@@ -701,7 +702,8 @@ export async function runDataLifecycleArchivePurge(
           descriptor.tableName
         )
       ) {
-        notCountedPayrollDelegated.push(`${tenant.id}:${descriptor.key}`);
+        notCountedPayrollDelegated[descriptor.key] =
+          (notCountedPayrollDelegated[descriptor.key] ?? 0) + 1;
         continue;
       }
 

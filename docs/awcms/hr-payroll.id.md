@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:3e4a1ed37a56e8ceb1d4f29df8517a0a9bfff1b0ee9383db6f1f192211ccc4b7 -->
+<!-- i18n-source-hash: sha256:266a2abb5417e2524c01dfd4a9d4aef7f2af60beb04caabc282bfa650f30c886 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -571,11 +571,15 @@ repositori ini.
 persetujuan-diri); `approved_by <> proposed_by` juga CHECK. Versi yang
 `effective_from`-nya pada atau sebelum hari terakhir **periode terkunci mana pun**
 ditolak: versi itu akan menjadi gaji yang berlaku di periode tersebut. **Sudah dibangun
-(#957, irisan pertama)** dengan tiga rincian yang belum ditetapkan paket ini. Tanggal
-lampau butuh kode alasan; tidak ada izin `backdate` terpisah. Beberapa versi yang
-disetujui boleh bertanggal sama dan yang terakhir disetujui yang berlaku; begitulah
-jumlah yang salah dikoreksi. Usulan dapat ditolak atau ditarik kapan saja, tetapi tidak
-pernah oleh orang yang dibayarnya.
+(#957, irisan pertama)** dengan empat rincian yang belum ditetapkan paket ini. Tanggal
+lampau butuh kode alasan, saat diusulkan dan sekali lagi saat disetujui; tidak ada izin
+`backdate` terpisah. "Lampau" berarti sebelum hari ini di zona waktu tenant. Beberapa
+versi yang disetujui boleh bertanggal sama: setiap versi bernomor urut per kepegawaian,
+dan nomor tertinggi yang berlaku; begitulah jumlah yang salah dikoreksi. Usulan dapat
+ditolak atau ditarik kapan saja, tetapi tidak pernah oleh orang yang dibayarnya.
+**Penyetuju butuh dua izin.** `compensation.approve` memutuskan, `compensation.read`
+menampilkan jumlahnya. Orang yang hanya memegang izin pertama memutuskan tanpa melihat apa
+yang diputuskan, jadi berikan keduanya kepada penyetuju gaji.
 `awcms_hr_payout_accounts`: referensi bank atau dompet per kepegawaian,
 klasifikasi `sensitive`; **diputuskan oleh [ADR-0137](../adr/0137-payout-account-encryption-at-rest-and-keyed-hashing.id.md)
 (hanya desain; belum ada yang diimplementasikan)**: nomor rekening hanya disimpan
@@ -588,10 +592,16 @@ yang hash tanpa kuncinya tidak dipakai di sini).
 ### 7.2 Periode, run, baris, slip gaji
 
 `awcms_hr_payroll_periods`: `period_key` (`2026-10`), `starts_on`, `ends_on`,
-`pay_date`, `status` (`open`, `locked`), cap kunci. **Satu tenant punya satu kalender**:
+`pay_date`, `status` (`open`, `locked`, `voided`), cap kunci dan cap batal. **Satu tenant punya satu kalender**:
 satu periode per kunci bulan, paling lama 62 hari, tidak pernah tumpang tindih. **Tenant
 yang punya staf mingguan sekaligus bulanan belum didukung.** Periode tidak dapat disunting
-atau dihapus, jadi periksa tanggalnya sebelum menambahkannya. **Tidak ada unlock**; kesalahan
+atau dihapus. Periode yang salah ketik **dibatalkan** selama masih terbuka, dengan kode
+alasan (`POST /periods/{id}/void`, izin `periods.create`): bulan dan hari-harinya bebas
+lagi, barisnya tetap ada di daftar, dan ia tidak menutup tanggal apa pun. Pembatalan
+bersifat final. **Untuk #960:** periode hanya boleh dikunci bila hari terakhirnya hari ini
+atau sebelumnya dan setiap periode sebelumnya yang tidak dibatalkan sudah terkunci. Kunci
+menutup setiap tanggal sebelum akhir periode, jadi mengunci periode jauh yang salah ketik
+akan menutup semuanya. **Tidak ada unlock**; kesalahan
 di periode terkunci dikoreksi dengan reversal, dengan koreksi mengalir sebagai baris
 penyesuaian ke periode terbuka berikutnya. `awcms_hr_payroll_runs`: `period_id`,
 `run_no`, `kind` (`regular`, `off_cycle`, `reversal`), `status`, id **versi aturan**
@@ -733,8 +743,7 @@ datang bersama tabel run.
   menentukan cakupan pemeriksaan atas keputusannya sendiri. S dipegang
   administrator tenant yang tidak mengerjakan tugas payroll. Tenant payroll dua
   orang karenanya butuh principal ketiga **hanya untuk konfigurasi, bukan per
-  run**; tenant tanpa principal semacam itu tetap ketat. Dukungan tingkat
-  platform tidak boleh memegang S atas nama tenant. Mengubah mode juga butuh
+  run**; tenant tanpa principal semacam itu tetap ketat. Mengubah mode juga butuh
   `Idempotency-Key`, kode alasan, step-up bersyarat ADR-0141 §4 saat
   **melonggarkan** (mengetatkan diaudit tetapi tidak menuntut step-up), dan
   menulis baris audit berseverity `critical` yang memuat aktor serta mode
@@ -742,6 +751,14 @@ datang bersama tabel run.
   dihitung (`sod_mode`, immutable setelah `calculate`), dan setiap baris audit run
   mode-longgar memuat `sodMode: "relaxed"`, sehingga mengubah pengaturan kemudian
   tidak pernah mengubah run yang sedang berjalan.
+- **Sesi dukungan tidak pernah menjangkau gaji (keputusan pemilik, 27 Desember 2026;
+  sudah dibangun, #957).** Orang dari partner atau platform dapat masuk ke tenant lewat
+  sesi dukungan yang disetujui tenant (ADR-0090). Sesi seperti itu ditolak pada **setiap**
+  izin `hr_payroll`, peran apa pun yang diberikan tenant: ia tidak melihat jumlah, tidak
+  mengusulkan, tidak memutuskan, tidak menulis periode, dan tidak mengubah mode.
+  Penolakannya satu aturan di chokepoint otorisasi, per modul, sehingga route yang
+  ditambahkan kemudian tertutup sejak hari pertama, dan ekspor subjek juga menahan tabel
+  payroll dari sesi itu. Kredensial mesin juga ditolak pada setiap route modul ini.
 - **Aturan per-instance di database.** `approved_by <> calculated_by` dan
   `approved_by <> paid_by` berlaku **di kedua mode, tanpa syarat**.
   `finalized_by <> calculated_by` dan `paid_by` berbeda dari `calculated_by` dan
@@ -861,6 +878,7 @@ Akrual komisi:          pending ──approve──> approved ──release─�
                                 (tak ada uang bergerak)                (baris negatif baru)
 
 Periode payroll:        open ──lock──> locked              (tanpa unlock)
+                           └────void──> voided              (salah ketik; final)
 
 Run payroll:            draft ──calculate──> calculated ──approve──> approved
                           │  ^ recalc ┘          │                     │
@@ -920,7 +938,7 @@ awcms_hr_pay_rule_sets 1--n awcms_hr_pay_rule_versions   (run mem-snapshot id ve
 | `awcms_hr_compensation`       | versi gaji berlaku-efektif                 | SELECT, INSERT, UPDATE (hanya status)                                 | **sensitif** |
 | `awcms_hr_payout_accounts`    | referensi bank atau dompet, mask, hash     | SELECT, INSERT, DELETE (diaudit)                                      | **sensitif** |
 | `awcms_hr_payroll_settings`   | mode pemisahan tugas tenant                | SELECT, INSERT, UPDATE                                                | internal     |
-| `awcms_hr_payroll_periods`    | periode dan kunci                          | SELECT, INSERT, UPDATE (hanya kunci)                                  | rahasia      |
+| `awcms_hr_payroll_periods`    | periode dan kunci                          | SELECT, INSERT, UPDATE (kunci atau batal)                             | rahasia      |
 | `awcms_hr_payroll_runs`       | header run, id snapshot, total, cap aktor  | SELECT, INSERT, UPDATE (dibatasi trigger)                             | **sensitif** |
 | `awcms_hr_payroll_run_lines`  | jumlah per pegawai per elemen              | SELECT, INSERT, UPDATE/DELETE hanya selama draft/calculated (trigger) | **sensitif** |
 | `awcms_hr_payslips`           | slip gaji turunan immutable                | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)             | **sensitif** |
@@ -1051,6 +1069,7 @@ tidak pernah ikut ekspor. Uang dalam respons adalah string desimal; di log tidak
 | **reveal** rekening pembayaran           | tidak (pembacaan)       | warning, mencatat BAHWA pengungkapan terjadi, tidak pernah apa                          | —                                                                       |
 | **pembacaan** sensitif (§13.3)           | tidak (pembacaan)       | info sekali per aktor, jenis, dan jendela; warning di tiap dekade pembacaan atau record | —                                                                       |
 | **ekspor** dan unduhan ekspor (§13.3)    | tidak (pembacaan)       | warning, setiap kali, tidak pernah digabung                                             | —                                                                       |
+| tambah / batalkan periode                | ya                      | info / warning                                                                          | pemeriksaan status                                                      |
 | kunci periode                            | ya                      | critical                                                                                | pemeriksaan status                                                      |
 | buat / **hitung** run                    | ya                      | info / warning                                                                          | `(period, run_no)` unik; pemeriksaan status                             |
 | **setujui** run                          | ya                      | warning                                                                                 | pemeriksaan status                                                      |
@@ -1725,7 +1744,7 @@ harus kembali dari titik waktu yang sama.
 - Saldo dan akrual cuti, pinjaman, tunjangan, negosiasi _kebijakan_ lembur, dan
   posting akuntansi bukan tujuan.
 - Satu kalender payroll per tenant: staf mingguan dan bulanan dalam satu tenant belum
-  didukung, dan periode yang ditambahkan dengan tanggal salah tidak dapat dikoreksi (§7.2).
+  didukung (§7.2).
 - Tanpa hierarki unit organisasi HR (kantor adalah unitnya); tanpa atribut ABAC
   garis-atasan.
 - Reveal rekening pembayaran: step-up bersyarat pada faktor yang terdaftar dan rate

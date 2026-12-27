@@ -17,11 +17,13 @@ import { HR_PAYROLL_GUARDS } from "../../../../../../modules/hr-payroll/domain/h
  * version; it is then the pay in force from its date. High-risk. Refused with 403
  * for the person who proposed it and for the person it pays, also when they use
  * another login, and with 409 when it was already decided, the date is outside
- * the employment, or on or before the last day of a locked period.
+ * the employment, on or before the last day of a locked period, or passed while a
+ * proposal without a reason code waited.
  * `Idempotency-Key` required, audited without the amount.
  */
 export const POST = defineTenantRoute<DecisionPrepared>({
   workClass: "interactive",
+  machineWrite: "refuse",
   prepare: prepareDecision,
   authorize: HR_PAYROLL_GUARDS.compensation.approve,
   handler: async ({ tx, tenantId, auth, prepared, locals }) =>

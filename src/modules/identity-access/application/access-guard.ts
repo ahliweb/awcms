@@ -73,6 +73,7 @@ import { isPrincipalSelectionHash } from "../../../lib/auth/principal-selection-
 import { isDelegatedAccessCodeHash } from "../../../lib/auth/delegated-access-code";
 import {
   isDelegatedGrantNotInForce,
+  isDelegatedPayrollForbidden,
   isDelegatedWriteForbidden
 } from "../domain/delegated-access";
 
@@ -777,6 +778,38 @@ export async function authorizeInTransaction(
     return {
       allowed: false,
       denied: fail(403, "ACCESS_DENIED", decision.reason)
+    };
+  }
+
+  // Issue #957 — a support session never reaches pay, whatever role it was given.
+  // Deny-only and above the permission lookup, like the gate before it. It sits
+  // here and not in the payroll routes so that no later route, and no other module
+  // that asks for a payroll permission (the subject export), can leave it out.
+  if (
+    isDelegatedPayrollForbidden({
+      principalKind: context.principalKind ?? "user",
+      moduleKey: guard.moduleKey
+    })
+  ) {
+    const decision = {
+      allowed: false,
+      reason: "A support session has no access to payroll.",
+      matchedPolicy: "delegated_payroll_forbidden"
+    };
+
+    await recordDecisionLog(
+      tx,
+      tenantId,
+      context.tenantUserId,
+      guard,
+      decision,
+      machine?.id,
+      context.delegatedGrantId
+    );
+
+    return {
+      allowed: false,
+      denied: fail(403, "SUPPORT_SESSION_FORBIDDEN", decision.reason)
     };
   }
 

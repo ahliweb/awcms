@@ -8,6 +8,7 @@
  */
 export const COMPENSATION_RECEIPT_KEYS = [
   "id",
+  "version",
   "status",
   "effectiveFrom",
   "payBasis",

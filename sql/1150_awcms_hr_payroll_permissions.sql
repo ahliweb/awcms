@@ -12,7 +12,8 @@
 --   * `compensation.approve` approves or rejects a proposal. HIGH-RISK. The
 --     proposer and the person who is paid are refused by a trigger as well.
 --   * `periods.read` / `periods.create` handle the calendar: dates, no person and
---     no amount. Locking a period is its own permission and comes with its route.
+--     no amount. `create` also voids a mistyped open period. Locking a period is its
+--     own permission and comes with its route.
 --   * `sod_policy.read` / `sod_policy.configure` read and set the segregation
 --     mode of the tenant. `configure` is HIGH-RISK and may never be held by a
 --     person who calculates, approves, finalizes or pays (ADR-0136).
@@ -34,7 +35,7 @@ VALUES
   ('hr_payroll', 'periods', 'read',
    'Read payroll periods (dates and status)'),
   ('hr_payroll', 'periods', 'create',
-   'Create a payroll period'),
+   'Create a payroll period, or void a mistyped one while it is open'),
   ('hr_payroll', 'sod_policy', 'read',
    'Read the payroll segregation-of-duties mode of the tenant'),
   ('hr_payroll', 'sod_policy', 'configure',

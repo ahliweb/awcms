@@ -191,6 +191,7 @@ describe("permissions", () => {
 describe("the compensation receipt", () => {
   const full = {
     id: "v1",
+    version: 1,
     employmentId: "e1",
     effectiveFrom: "2099-01-01",
     payBasis: "monthly",

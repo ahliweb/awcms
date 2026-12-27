@@ -24,7 +24,8 @@
 --     day of any locked period is refused, because it would be the pay in force
 --     in that period. Writers of the calendar and of compensation meet on ONE
 --     advisory lock per tenant, so locking a period and approving a version
---     cannot pass each other.
+--     cannot pass each other. A mistyped period is VOIDED while it is still
+--     open; that frees its month and its days, and it is final.
 --   * STRICT BY DEFAULT. `awcms_hr_payroll_sod_mode()` is the one place that
 --     reads the mode, for triggers and handlers alike. No row means `strict`.
 --
@@ -66,14 +67,20 @@ CREATE TABLE IF NOT EXISTS awcms_hr_compensation (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL REFERENCES awcms_tenants (id),
   employment_id uuid NOT NULL,
+  -- 1, 2, 3 ... per employment, written by the trigger under a lock on the
+  -- employment. The only order without a tie: two stamps can be equal.
+  version integer NOT NULL,
   -- In force from this day until the next approved version. Several approved
-  -- versions may share a date: the one approved last is in force. That is how a
+  -- versions may share a date: the highest version is in force. It is also the one
+  -- approved last, because one date has one open proposal at a time. That is how a
   -- wrong amount is corrected without changing a row.
   effective_from date NOT NULL,
   pay_basis text NOT NULL,
   base_amount numeric(20, 4) NOT NULL,
   currency_code char(3) NOT NULL,
-  -- Required for a date in the past. A code, never free text.
+  -- Required for a date in the past, when it is proposed and again when it is
+  -- approved. "The past" is before today in the time zone of the tenant. A code,
+  -- never free text.
   reason_code text,
   status text NOT NULL DEFAULT 'proposed',
   proposed_at timestamptz NOT NULL DEFAULT now(),
@@ -83,6 +90,8 @@ CREATE TABLE IF NOT EXISTS awcms_hr_compensation (
   rejected_at timestamptz,
   rejected_by uuid,
   CONSTRAINT awcms_hr_compensation_tenant_id_key UNIQUE (tenant_id, id),
+  CONSTRAINT awcms_hr_compensation_version_key
+    UNIQUE (tenant_id, employment_id, version),
   CONSTRAINT awcms_hr_compensation_pay_basis_check
     CHECK (pay_basis IN ('monthly', 'daily', 'hourly')),
   -- NaN is greater than every number in PostgreSQL, so the range refuses it too;
@@ -122,15 +131,15 @@ CREATE TABLE IF NOT EXISTS awcms_hr_compensation (
     REFERENCES awcms_tenant_users (tenant_id, id)
 );
 
--- One open proposal per employment and date. It also orders the versions of one
--- date: a second one can only be proposed after the first was decided.
+-- One open proposal per employment and date, so the version numbers of one date
+-- follow the order in which they were decided.
 CREATE UNIQUE INDEX IF NOT EXISTS awcms_hr_compensation_open_key
   ON awcms_hr_compensation (tenant_id, employment_id, effective_from)
   WHERE status = 'proposed';
 -- The history of an employment, and "what is in force on a date".
 CREATE INDEX IF NOT EXISTS awcms_hr_compensation_employment_idx
   ON awcms_hr_compensation
-    (tenant_id, employment_id, effective_from DESC, approved_at DESC);
+    (tenant_id, employment_id, effective_from DESC, version DESC);
 -- Newest first, the listing.
 CREATE INDEX IF NOT EXISTS awcms_hr_compensation_list_idx
   ON awcms_hr_compensation (tenant_id, proposed_at DESC, id DESC);
@@ -154,9 +163,11 @@ CREATE TABLE IF NOT EXISTS awcms_hr_payroll_periods (
   created_by uuid NOT NULL,
   locked_at timestamptz,
   locked_by uuid,
+  voided_at timestamptz,
+  voided_by uuid,
+  -- Why it was voided. A code, never free text.
+  void_reason_code text,
   CONSTRAINT awcms_hr_payroll_periods_tenant_id_key UNIQUE (tenant_id, id),
-  CONSTRAINT awcms_hr_payroll_periods_tenant_key_key
-    UNIQUE (tenant_id, period_key),
   CONSTRAINT awcms_hr_payroll_periods_key_check
     CHECK (period_key ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
   CONSTRAINT awcms_hr_payroll_periods_dates_check
@@ -174,36 +185,49 @@ CREATE TABLE IF NOT EXISTS awcms_hr_payroll_periods (
       )
     ),
   CONSTRAINT awcms_hr_payroll_periods_status_check
-    CHECK (status IN ('open', 'locked')),
+    CHECK (status IN ('open', 'locked', 'voided')),
+  CONSTRAINT awcms_hr_payroll_periods_void_reason_check
+    CHECK (void_reason_code IS NULL
+           OR void_reason_code ~ '^[a-z][a-z0-9_.-]{0,39}$'),
   CONSTRAINT awcms_hr_payroll_periods_lifecycle_check
     CHECK (
-      (status = 'open' AND locked_at IS NULL AND locked_by IS NULL)
-      OR (status = 'locked' AND locked_at IS NOT NULL AND locked_by IS NOT NULL)
+      num_nonnulls(locked_at, locked_by)
+        = CASE WHEN status = 'locked' THEN 2 ELSE 0 END
+      AND num_nonnulls(voided_at, voided_by, void_reason_code)
+        = CASE WHEN status = 'voided' THEN 3 ELSE 0 END
     ),
   -- One calendar per tenant (btree_gist: sql/180). Weekly next to monthly staff
-  -- is therefore not supported yet.
+  -- is therefore not supported yet. A voided period holds no day.
   CONSTRAINT awcms_hr_payroll_periods_no_overlap
     EXCLUDE USING gist (
       tenant_id WITH =,
       daterange(starts_on, ends_on, '[]') WITH &&
-    ),
+    ) WHERE (status <> 'voided'),
   CONSTRAINT awcms_hr_payroll_periods_created_by_fkey
     FOREIGN KEY (tenant_id, created_by)
     REFERENCES awcms_tenant_users (tenant_id, id),
   CONSTRAINT awcms_hr_payroll_periods_locked_by_fkey
     FOREIGN KEY (tenant_id, locked_by)
+    REFERENCES awcms_tenant_users (tenant_id, id),
+  CONSTRAINT awcms_hr_payroll_periods_voided_by_fkey
+    FOREIGN KEY (tenant_id, voided_by)
     REFERENCES awcms_tenant_users (tenant_id, id)
 );
 
+-- A month key is used once. A voided period gives it back.
+CREATE UNIQUE INDEX IF NOT EXISTS awcms_hr_payroll_periods_live_key
+  ON awcms_hr_payroll_periods (tenant_id, period_key) WHERE status <> 'voided';
 -- The listing (latest period first), and "which locked period ends last".
 CREATE INDEX IF NOT EXISTS awcms_hr_payroll_periods_list_idx
-  ON awcms_hr_payroll_periods (tenant_id, starts_on DESC);
+  ON awcms_hr_payroll_periods (tenant_id, starts_on DESC, id DESC);
 CREATE INDEX IF NOT EXISTS awcms_hr_payroll_periods_locked_idx
   ON awcms_hr_payroll_periods (tenant_id, ends_on DESC) WHERE status = 'locked';
 CREATE INDEX IF NOT EXISTS awcms_hr_payroll_periods_created_by_idx
   ON awcms_hr_payroll_periods (tenant_id, created_by);
 CREATE INDEX IF NOT EXISTS awcms_hr_payroll_periods_locked_by_idx
   ON awcms_hr_payroll_periods (tenant_id, locked_by) WHERE locked_by IS NOT NULL;
+CREATE INDEX IF NOT EXISTS awcms_hr_payroll_periods_voided_by_idx
+  ON awcms_hr_payroll_periods (tenant_id, voided_by) WHERE voided_by IS NOT NULL;
 
 -- 4. Isolation and privileges --------------------------------------------------
 ALTER TABLE awcms_hr_payroll_settings ENABLE ROW LEVEL SECURITY;
@@ -286,7 +310,10 @@ BEGIN
 END;
 $awcms_hr_payroll$;
 
--- Two logins of one person: the same login, profile or principal.
+-- Two logins of one person: the same login, profile or principal. ONE hop: if A
+-- shares a profile with B and B shares a principal with C, then A and C are two
+-- people here. `identity_id` and `profile_id` are NOT NULL (sql/004), so a missing
+-- link cannot hide a match; only `principal_id` may be empty.
 CREATE OR REPLACE FUNCTION awcms_hr_payroll_same_person(
   p_tenant uuid, p_one uuid, p_other uuid
 )
@@ -341,6 +368,26 @@ BEGIN
          )
        )
   );
+END;
+$awcms_hr_payroll$;
+
+-- Today in the time zone of the tenant. The settings API stores any text, so an
+-- unknown zone, like a missing row, reads as the default of the column (the
+-- application does the same: fetchTenantToday).
+CREATE OR REPLACE FUNCTION awcms_hr_payroll_today(p_tenant uuid)
+RETURNS date
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $awcms_hr_payroll$
+DECLARE
+  v_zone text := (
+    SELECT s.timezone FROM awcms_tenant_settings s WHERE s.tenant_id = p_tenant
+  );
+BEGIN
+  RETURN (clock_timestamp() AT TIME ZONE COALESCE(v_zone, 'Asia/Jakarta'))::date;
+EXCEPTION
+  WHEN invalid_parameter_value THEN
+    RETURN (clock_timestamp() AT TIME ZONE 'Asia/Jakarta')::date;
 END;
 $awcms_hr_payroll$;
 
@@ -462,6 +509,12 @@ BEGIN
         'awcms_hr_compensation: a stamp is written by the database only (Issue #957)'
         USING ERRCODE = '55000';
     END IF;
+
+    IF NEW.version IS NOT NULL THEN
+      RAISE EXCEPTION
+        'awcms_hr_compensation: the version number is written by the database only (Issue #957)'
+        USING ERRCODE = '55000';
+    END IF;
   ELSE
     IF (to_jsonb(NEW) - ARRAY['status', 'approved_at', 'approved_by',
                               'rejected_at', 'rejected_by'])
@@ -490,12 +543,12 @@ BEGIN
 
   v_actor := awcms_hr_payroll_actor(NEW.tenant_id);
 
-  -- FOR SHARE: a concurrent end, deletion or re-link of the employment queues
-  -- behind this transaction.
+  -- FOR NO KEY UPDATE: a concurrent end, deletion or re-link of the employment
+  -- queues behind this transaction, and so does a second writer of its versions.
   SELECT * INTO v_emp
     FROM awcms_hr_employments
    WHERE tenant_id = NEW.tenant_id AND id = NEW.employment_id
-   FOR SHARE;
+   FOR NO KEY UPDATE;
 
   IF NOT FOUND THEN
     RAISE EXCEPTION 'awcms_hr_compensation: the employment was not found (Issue #957)'
@@ -512,7 +565,7 @@ BEGIN
   -- employment and for a period that was locked in the meantime.
   IF NEW.status = 'rejected' THEN
     NEW.rejected_by := v_actor;
-    NEW.rejected_at := now();
+    NEW.rejected_at := clock_timestamp();
     RETURN NEW;
   END IF;
 
@@ -538,16 +591,22 @@ BEGIN
       USING ERRCODE = '55000';
   END IF;
 
-  IF TG_OP = 'INSERT' THEN
-    IF NEW.effective_from < (now() AT TIME ZONE 'UTC')::date
-       AND NEW.reason_code IS NULL THEN
-      RAISE EXCEPTION
-        'awcms_hr_compensation: a date in the past needs a reason code (Issue #957)'
-        USING ERRCODE = '23514';
-    END IF;
+  -- At approval too: a date may pass while the proposal waits.
+  IF NEW.reason_code IS NULL
+     AND NEW.effective_from < awcms_hr_payroll_today(NEW.tenant_id) THEN
+    RAISE EXCEPTION
+      'awcms_hr_compensation: a date in the past needs a reason code (Issue #957)'
+      USING ERRCODE = '23514';
+  END IF;
 
+  IF TG_OP = 'INSERT' THEN
+    NEW.version := 1 + COALESCE(
+      (SELECT max(c.version) FROM awcms_hr_compensation c
+        WHERE c.tenant_id = NEW.tenant_id AND c.employment_id = NEW.employment_id),
+      0
+    );
     NEW.proposed_by := v_actor;
-    NEW.proposed_at := now();
+    NEW.proposed_at := clock_timestamp();
     RETURN NEW;
   END IF;
 
@@ -558,7 +617,7 @@ BEGIN
   END IF;
 
   NEW.approved_by := v_actor;
-  NEW.approved_at := now();
+  NEW.approved_at := clock_timestamp();
 
   RETURN NEW;
 END;
@@ -586,28 +645,32 @@ BEGIN
     END IF;
 
     IF NEW.created_by IS NOT NULL OR NEW.locked_by IS NOT NULL
-       OR NEW.locked_at IS NOT NULL THEN
+       OR NEW.locked_at IS NOT NULL OR NEW.voided_by IS NOT NULL
+       OR NEW.voided_at IS NOT NULL THEN
       RAISE EXCEPTION
         'awcms_hr_payroll_periods: a stamp is written by the database only (Issue #957)'
         USING ERRCODE = '55000';
     END IF;
   ELSE
-    IF (to_jsonb(NEW) - ARRAY['status', 'locked_at', 'locked_by'])
+    IF (to_jsonb(NEW) - ARRAY['status', 'locked_at', 'locked_by', 'voided_at',
+                              'voided_by', 'void_reason_code'])
        IS DISTINCT FROM
-       (to_jsonb(OLD) - ARRAY['status', 'locked_at', 'locked_by']) THEN
+       (to_jsonb(OLD) - ARRAY['status', 'locked_at', 'locked_by', 'voided_at',
+                              'voided_by', 'void_reason_code']) THEN
       RAISE EXCEPTION
         'awcms_hr_payroll_periods row %: the facts of a period are immutable (Issue #957)', OLD.id
         USING ERRCODE = '55000';
     END IF;
 
-    IF NOT (OLD.status = 'open' AND NEW.status = 'locked') THEN
+    IF NOT (OLD.status = 'open' AND NEW.status IN ('locked', 'voided')) THEN
       RAISE EXCEPTION
         'awcms_hr_payroll_periods row %: % -> % is not a permitted transition (Issue #957)',
         OLD.id, OLD.status, NEW.status
         USING ERRCODE = '55000';
     END IF;
 
-    IF NEW.locked_by IS NOT NULL OR NEW.locked_at IS NOT NULL THEN
+    IF NEW.locked_by IS NOT NULL OR NEW.locked_at IS NOT NULL
+       OR NEW.voided_by IS NOT NULL OR NEW.voided_at IS NOT NULL THEN
       RAISE EXCEPTION
         'awcms_hr_payroll_periods: a stamp is written by the database only (Issue #957)'
         USING ERRCODE = '55000';
@@ -619,10 +682,13 @@ BEGIN
 
   IF TG_OP = 'INSERT' THEN
     NEW.created_by := v_actor;
-    NEW.created_at := now();
-  ELSE
+    NEW.created_at := clock_timestamp();
+  ELSIF NEW.status = 'locked' THEN
     NEW.locked_by := v_actor;
-    NEW.locked_at := now();
+    NEW.locked_at := clock_timestamp();
+  ELSE
+    NEW.voided_by := v_actor;
+    NEW.voided_at := clock_timestamp();
   END IF;
 
   RETURN NEW;
@@ -655,4 +721,4 @@ COMMENT ON TABLE awcms_hr_payroll_settings IS
 COMMENT ON TABLE awcms_hr_compensation IS
   'payroll-boundary: Issue #957 / ADR-0132 — CONFIDENTIAL (a person''s pay). Append-only versions per employment: facts immutable by trigger, proposed by one person and approved by another, never by the person who is paid; actor stamps are written by the database.';
 COMMENT ON TABLE awcms_hr_payroll_periods IS
-  'payroll-boundary: Issue #957 / ADR-0132 — internal. The payroll calendar of a tenant: no overlap, facts immutable, open then locked, no unlock. No person and no amount.';
+  'payroll-boundary: Issue #957 / ADR-0132 — internal. The payroll calendar of a tenant: no overlap, facts immutable, open then locked or voided, no way back. A voided period (a typing mistake) holds no month and no day. No person and no amount.';

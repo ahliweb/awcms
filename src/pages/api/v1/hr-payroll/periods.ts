@@ -1,5 +1,5 @@
 import { fail, ok } from "../../../../modules/_shared/api-response";
-import { isRealDate } from "../../../../modules/_shared/calendar-date";
+import { decodeKeysetCursor } from "../../../../modules/_shared/keyset-pagination";
 import { defineTenantRoute } from "../../../../modules/_shared/tenant-route";
 import {
   createPeriod,
@@ -18,26 +18,32 @@ import {
 
 /**
  * `GET /api/v1/hr-payroll/periods` — the payroll calendar, latest period first,
- * paginated (`?cursor=`). Dates and a status; no person and no amount.
+ * voided periods included, keyset paginated (`?cursor=`). Dates and a status; no
+ * person and no amount.
  */
-export const GET = defineTenantRoute<{ startsBefore: string | null }>({
+export const GET = defineTenantRoute<{
+  cursor: ReturnType<typeof decodeKeysetCursor>;
+}>({
   workClass: "interactive",
+  machineWrite: "refuse",
   prepare: ({ url }) => {
-    const cursor = url.searchParams.get("cursor");
+    const text = url.searchParams.get("cursor");
+    const cursor = text ? decodeKeysetCursor(text) : null;
 
-    return cursor && !isRealDate(cursor)
+    return text && !cursor
       ? fail(400, "VALIDATION_ERROR", "cursor is not valid.")
-      : { startsBefore: cursor || null };
+      : { cursor };
   },
   authorize: HR_PAYROLL_GUARDS.periods.read,
   handler: async ({ tx, tenantId, prepared }) =>
-    ok(await listPeriods(tx, tenantId, prepared.startsBefore))
+    ok(await listPeriods(tx, tenantId, prepared.cursor ?? undefined))
 });
 
 /**
  * `POST /api/v1/hr-payroll/periods` — add a period. A tenant has one calendar: a
  * month key is used once and periods never overlap (409). A period cannot be
- * changed or deleted afterwards. `Idempotency-Key` required. No machine credential.
+ * changed or deleted afterwards; a mistyped one is voided and added again.
+ * `Idempotency-Key` required.
  */
 export const POST = defineTenantRoute<{
   idempotencyKey: string;

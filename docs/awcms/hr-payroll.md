@@ -539,11 +539,16 @@ in this repository.
 `approved_by`. A change is proposed by one person and approved by a different one
 (self-approval guard); `approved_by <> proposed_by` is also a CHECK. A version whose
 `effective_from` is on or before the last day of **any locked** period is refused: it
-would be the pay in force in that period. **Built (#957, first slice)** with three
-details this pack did not settle. A date in the past needs a reason code; there is no
-separate `backdate` permission. Several approved versions may share a date and the one
-approved last is in force, which is how a wrong amount is corrected. A proposal can be
+would be the pay in force in that period. **Built (#957, first slice)** with four
+details this pack did not settle. A date in the past needs a reason code, when it is
+proposed and again when it is approved; there is no separate `backdate` permission.
+"The past" is before today in the time zone of the tenant. Several approved versions may
+share a date: each version has a number that counts up per employment, and the highest is
+in force, which is how a wrong amount is corrected. A proposal can be
 rejected or withdrawn at any time, but never by the person it pays.
+**The approver needs two permissions.** `compensation.approve` decides,
+`compensation.read` shows the amount. A person who holds only the first decides without
+seeing what is decided, so give both to whoever approves pay.
 `awcms_hr_payout_accounts`: bank or wallet reference per employment, classification
 `sensitive`; **decided by [ADR-0137](../adr/0137-payout-account-encryption-at-rest-and-keyed-hashing.md)
 (design only; nothing implemented)**: the account number is stored only as AES-256-GCM
@@ -555,10 +560,15 @@ identifier pattern of ADR-0128, whose unkeyed hash is not reused here).
 ### 7.2 Periods, runs, lines, payslips
 
 `awcms_hr_payroll_periods`: `period_key` (`2026-10`), `starts_on`, `ends_on`,
-`pay_date`, `status` (`open`, `locked`), lock stamps. **A tenant has one calendar**: one
+`pay_date`, `status` (`open`, `locked`, `voided`), lock and void stamps. **A tenant has one calendar**: one
 period per month key, at most 62 days long, never overlapping. **A tenant with both
-weekly and monthly staff is not supported yet.** A period cannot be edited or deleted,
-so check the dates before you add it. **There is no unlock**; a
+weekly and monthly staff is not supported yet.** A period cannot be edited or deleted. A
+mistyped one is **voided** while it is still open, with a reason code
+(`POST /periods/{id}/void`, permission `periods.create`): its month and its days are free
+again, the row stays in the list, and it closes no date. Voiding is final. **For #960:** a
+period may be locked only when its last day is today or earlier and every earlier period
+that is not voided is locked. A lock closes every date before the end of the period, so a
+lock on a mistyped far period would close them all. **There is no unlock**; a
 mistake in a locked period is corrected by reversal, with the correction flowing as
 adjustment lines into the next open period. `awcms_hr_payroll_runs`: `period_id`,
 `run_no`, `kind` (`regular`, `off_cycle`, `reversal`), `status`, the ids of the
@@ -701,8 +711,7 @@ with the run tables.
   to set the scope of the check on their own decisions. S is held by a tenant
   administrator who does no payroll duty. A two-person payroll tenant therefore
   needs a third principal **for configuration only, not per run**; a tenant with no
-  such principal stays strict. Platform-level support must not hold S on a
-  tenant's behalf. Changing the mode also needs an `Idempotency-Key`, a reason
+  such principal stays strict. Changing the mode also needs an `Idempotency-Key`, a reason
   code, the conditional step-up of ADR-0141 §4 on **relaxing** (tightening is
   audited but does not demand step-up), and writes an audit row at `critical`
   severity carrying the actor and the before/after mode and no free text. Each run
@@ -710,6 +719,14 @@ with the run tables.
   `calculate`), and every audit row of a relaxed-mode run carries
   `sodMode: "relaxed"`, so changing the setting later never alters a run already
   in flight.
+- **A support session never reaches pay (owner decision, 27 December 2026; built,
+  #957).** A person of a partner or of the platform can enter a tenant through a support
+  session that the tenant approved (ADR-0090). Such a session is refused on **every**
+  `hr_payroll` permission, whatever role the tenant gave it: it sees no amount, proposes
+  nothing, decides nothing, writes no period and changes no mode. The refusal is one rule
+  in the authorization chokepoint, by module, so a route added later is closed from its
+  first day, and the subject export withholds payroll tables from such a session too. A
+  machine credential is refused on every route of the module as well.
 - **Per-instance rules in the database.** `approved_by <> calculated_by` and
   `approved_by <> paid_by` hold **in both modes, unconditionally**.
   `finalized_by <> calculated_by` and `paid_by` differing from `calculated_by` and
@@ -826,6 +843,7 @@ Commission accrual:     pending ──approve──> approved ──release─�
                                 (no money moved)                       (new negative row)
 
 Payroll period:         open ──lock──> locked              (no unlock)
+                           └────void──> voided              (a typing mistake; final)
 
 Payroll run:            draft ──calculate──> calculated ──approve──> approved
                           │  ^ recalc ┘          │                     │
@@ -885,7 +903,7 @@ awcms_hr_pay_rule_sets 1--n awcms_hr_pay_rule_versions   (runs snapshot the vers
 | `awcms_hr_compensation`       | effective-dated salary versions                | SELECT, INSERT, UPDATE (status only)                                | **sensitive**  |
 | `awcms_hr_payout_accounts`    | bank or wallet reference, mask, hash           | SELECT, INSERT, DELETE (audited)                                    | **sensitive**  |
 | `awcms_hr_payroll_settings`   | segregation mode of the tenant                 | SELECT, INSERT, UPDATE                                              | internal       |
-| `awcms_hr_payroll_periods`    | period and lock                                | SELECT, INSERT, UPDATE (lock only)                                  | confidential   |
+| `awcms_hr_payroll_periods`    | period and lock                                | SELECT, INSERT, UPDATE (lock or void)                               | confidential   |
 | `awcms_hr_payroll_runs`       | run header, snapshot ids, totals, actor stamps | SELECT, INSERT, UPDATE (trigger-limited)                            | **sensitive**  |
 | `awcms_hr_payroll_run_lines`  | per employee per element amounts               | SELECT, INSERT, UPDATE/DELETE while draft/calculated only (trigger) | **sensitive**  |
 | `awcms_hr_payslips`           | derived immutable payslip                      | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)           | **sensitive**  |
@@ -1014,6 +1032,7 @@ absent.
 | payout account **reveal**                 | no (a read)              | warning, records THAT a disclosure happened, never what                          | —                                                                |
 | sensitive **read** (§13.3)                | no (a read)              | info once per actor, kind and window; warning at each decade of reads or records | —                                                                |
 | **export** and export download (§13.3)    | no (a read)              | warning, every time, never coalesced                                             | —                                                                |
+| period add / void                         | yes                      | info / warning                                                                   | state check                                                      |
 | period lock                               | yes                      | critical                                                                         | state check                                                      |
 | run create / **calculate**                | yes                      | info / warning                                                                   | unique `(period, run_no)`; state check                           |
 | run **approve**                           | yes                      | warning                                                                          | state check                                                      |
@@ -1662,7 +1681,7 @@ payroll must come back from the same point in time.
 - Leave balances and accrual, loans, benefits, overtime _policy_ negotiation, and
   accounting posting are non-goals.
 - One payroll calendar per tenant: weekly and monthly staff in one tenant are not
-  supported yet, and a period added with a wrong date cannot be corrected (§7.2).
+  supported yet (§7.2).
 - No HR org-unit hierarchy (office is the unit); no manager-line ABAC attribute.
 - Reveal of a payout account: step-up conditional on an enrolled factor and a
   per-actor rate limit, decided in ADR-0137 §4 (not unconditionally, ADR-0141 §4);

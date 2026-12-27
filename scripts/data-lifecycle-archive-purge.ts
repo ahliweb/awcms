@@ -79,8 +79,9 @@ async function main() {
               tenantsHitPassLimit: purgeResult.tenantsHitPassLimit.length,
               descriptorFailures: failures,
               knownUnreadableDelegated: knownUnreadable,
-              notCountedPayrollDelegated:
-                purgeResult.notCountedPayrollDelegated.length
+              notCountedPayrollDelegated: Object.keys(
+                purgeResult.notCountedPayrollDelegated
+              ).length
             },
             detail: outcome.detail
           };

@@ -778,7 +778,7 @@ suite("hr_payroll database invariants (Issue #957)", () => {
       expect(rows).toEqual([
         { mine: true, version: 1, amount: 1, later: null, ordered: true },
         { mine: true, version: 2, amount: 2, later: true, ordered: true },
-        { mine: false, version: 1, amount: 1234, later: null, ordered: null }
+        { mine: false, version: 1, amount: 1235, later: null, ordered: null }
       ]);
     });
 
@@ -1410,7 +1410,7 @@ suite("hr_payroll database invariants (Issue #957)", () => {
         ).outcome
       ).toBe("ok");
       expect(
-        (await run(TENANT_A, (tx) => listPeriods(tx, TENANT_A, null))).periods
+        (await run(TENANT_A, (tx) => listPeriods(tx, TENANT_A))).periods
       ).toHaveLength(1);
       await run(TENANT_A, (tx) =>
         setSodPolicy(

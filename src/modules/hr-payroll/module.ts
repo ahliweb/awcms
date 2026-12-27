@@ -47,6 +47,8 @@ function retained(input: {
   deletionWhy: string;
   retentionClass: "financial_tax" | "system_event";
   personal: boolean;
+  /** Its period starts at a later event than the row, so no ceiling is counted from it. */
+  noCeiling?: true;
   indexColumns: string[];
   cursorColumn?: string;
 }): HighVolumeTableDescriptor {
@@ -64,8 +66,8 @@ function retained(input: {
           retentionMaxDays: 3650,
           defaultRetentionDays: 3650
         }),
-    // The period may start at the end of an employment, not at the row.
-    ...(input.personal
+    // The period may start at the end of an employment, or run as long as a run.
+    ...(input.personal || input.noCeiling
       ? { retentionMaxDays: NO_CEILING_FROM_THE_ROW_DAYS }
       : {}),
     partition: { eligible: false, rationale: input.why },
@@ -135,7 +137,7 @@ export const hrPayrollModule = defineModule({
   registerAfter: "hr_commission",
   handlesPayrollData: true,
   description:
-    "Payroll foundation (Issue #957, ADR-0132 phase 3): the segregation-of-duties mode of a tenant (strict unless the tenant relaxed it, ADR-0136), compensation versions (who proposes never approves, and nobody proposes or decides their own pay, also under another login) and the payroll calendar (monthly keys, no overlap, a locked period is closed). The database holds these rules in triggers and constraints; the handlers only answer with the right status. Amounts are decimal strings, appear in one route only and never in an audit row, and every read of compensation is audited. Refused for every caller until the deployment records an approved DPIA addendum (Issue #1449). Runs, calculation, payslips and payments are later issues. No jurisdiction's rules are included.",
+    "Payroll foundation (Issue #957, ADR-0132 phase 3): the segregation-of-duties mode of a tenant (strict unless the tenant relaxed it, ADR-0136), compensation versions (who proposes never approves, and nobody proposes or decides their own pay, also under another login) and the payroll calendar (monthly keys, no overlap, a locked period is closed, a mistyped open one can be voided). A support session and a machine credential are refused on every route. The database holds these rules in triggers and constraints; the handlers only answer with the right status. Amounts are decimal strings, appear in one route only and never in an audit row, and every read of compensation is audited. Refused for every caller until the deployment records an approved DPIA addendum (Issue #1449). Runs, calculation, payslips and payments are later issues. No jurisdiction's rules are included.",
   dependencies: ["tenant_admin", "hr_workforce"],
   type: "domain",
   api: {
@@ -170,7 +172,8 @@ export const hrPayrollModule = defineModule({
     {
       activityCode: "periods",
       action: "create",
-      description: "Create a payroll period"
+      description:
+        "Create a payroll period, or void a mistyped one while it is open"
     },
     {
       activityCode: "sod_policy",
@@ -288,10 +291,11 @@ export const hrPayrollModule = defineModule({
       tableName: "awcms_hr_payroll_periods",
       retentionClass: "financial_tax",
       personal: false,
-      why: "At most one row per month and tenant.",
+      noCeiling: true,
+      why: "About one row per month and tenant.",
       deletionWhy:
-        "The runs of a period point at it, so it stays as long as they do.",
-      indexColumns: ["tenant_id", "starts_on"]
+        "The runs of a period point at it, so it stays as long as they do. A voided period (a typing mistake) stays as the record of who voided it and why.",
+      indexColumns: ["tenant_id", "starts_on", "id"]
     }),
     retained({
       key: "hr_payroll.settings",
@@ -300,7 +304,7 @@ export const hrPayrollModule = defineModule({
       personal: false,
       why: "One live row per tenant.",
       deletionWhy:
-        "Live configuration. Deleting the row would silently return the tenant to the strict default.",
+        "No purge by age: live configuration, whatever the figures of this descriptor say. Deleting the row would silently return the tenant to the strict default.",
       indexColumns: ["tenant_id"]
     })
   ],
@@ -328,12 +332,13 @@ export const hrPayrollModule = defineModule({
       ownerModuleKey: HR_PAYROLL_MODULE_KEY,
       subjectColumns: [
         { column: "created_by", references: "tenant_user" },
-        { column: "locked_by", references: "tenant_user" }
+        { column: "locked_by", references: "tenant_user" },
+        { column: "voided_by", references: "tenant_user" }
       ],
       exportable: false,
       erasure: "retain_under_obligation",
       rationale:
-        "The payroll calendar of the tenant: dates and a status. A person appears only as the stamp of whoever created or locked a period, which resolves to nobody once the identity is anonymised."
+        "The payroll calendar of the tenant: dates and a status. A person appears only as the stamp of whoever created, locked or voided a period, which resolves to nobody once the identity is anonymised."
     },
     {
       key: "hr_payroll.settings",

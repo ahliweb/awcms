@@ -15,6 +15,7 @@ import { recordSensitiveRead } from "../../../../../modules/logging/application/
  */
 export const GET = defineTenantRoute<{ id: string }>({
   workClass: "interactive",
+  machineWrite: "refuse",
   prepare: ({ params }) => {
     const id = asUuid(params.id);
 

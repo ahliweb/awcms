@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:3e6b211b66665c6b3e8160647bdd4aafab6e0ed6ecb122644944bd37dc4406fb -->
+<!-- i18n-source-hash: sha256:422c9ed8747c00d513a4543ddef5758215b82578f37e2f82f0327754faf65d78 -->
 
 # `hr_payroll`
 
@@ -31,6 +31,7 @@ yang berjalan di belakang saklar; sebuah uji menjaganya tetap begitu.
 | `GET /compensation/{id}`                     | `compensation.read` (satu-satunya yang memuat jumlah) |
 | `POST /compensation/{id}/approve`, `/reject` | `compensation.approve`                                |
 | `GET`, `POST /periods`                       | `periods.read`, `periods.create`                      |
+| `POST /periods/{id}/void`                    | `periods.create`                                      |
 | `GET`, `PUT /sod-policy`                     | `sod_policy.read`, `sod_policy.configure`             |
 
 **Belum ada:** run dan barisnya (pull request berikutnya untuk #957), perhitungan (#958),
@@ -48,10 +49,14 @@ mengubah penolakan menjadi status yang tepat.
 - **Tidak ada yang memutuskan gajinya sendiri.** Termasuk lewat login lain milik orang
   yang sama, yang dikenali dari login, profil, atau principal.
 - **Versi yang sudah diputuskan tidak pernah berubah.** Koreksi adalah versi baru. Bila
-  beberapa versi yang disetujui bertanggal mulai sama, yang terakhir disetujui berlaku.
+  beberapa versi yang disetujui bertanggal mulai sama, yang bernomor
+  versi tertinggi berlaku.
 - **Periode terkunci sudah tertutup.** Versi yang mulai pada atau sebelum hari terakhir
   periode terkunci mana pun ditolak. Kedua penulis mengambil kunci yang sama per tenant,
   jadi keduanya tidak dapat saling mendahului.
+- **Tanpa sesi dukungan, tanpa mesin.** Sesi dukungan dari partner atau platform ditolak
+  pada setiap izin payroll, peran apa pun yang dipegangnya; kredensial mesin juga ditolak
+  pada setiap route.
 - **Ketat secara bawaan.** Tanpa baris di tabel pengaturan, modenya `strict`, untuk
   trigger maupun handler. Melonggarkan butuh step-up baru; mengetatkan tidak.
 - **Pembacaan meninggalkan jejak.** Pembacaan kompensasi dicatat di transaksi yang sama.
@@ -64,6 +69,9 @@ mengubah penolakan menjadi status yang tepat.
 
 - **Satu kalender per tenant.** Tenant yang punya staf mingguan sekaligus bulanan belum
   didukung: satu kunci bulan dipakai sekali dan periode tidak pernah tumpang tindih.
-- **Periode tidak dapat disunting atau dihapus.** Periksa tanggalnya sebelum menambahkan.
+- **Periode tidak dapat disunting atau dihapus.** Batalkan yang salah ketik selama masih
+  terbuka, lalu tambahkan lagi. Periode terkunci tidak dapat dibatalkan.
+- **Penyetuju gaji juga butuh `compensation.read`.** Dengan `compensation.approve` saja ia
+  memutuskan tanpa melihat jumlahnya.
 - Mode ini belum mengikat apa pun, karena belum ada run yang diperiksa. Izin yang saling
   bertentangan sudah ditolak saat peran diberikan.

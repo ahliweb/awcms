@@ -221,6 +221,12 @@ export function compensationRefusal(refusal: CompensationRefusal): Response {
         "REASON_CODE_REQUIRED",
         "A date in the past needs a reasonCode."
       );
+    case "date_passed":
+      return fail(
+        409,
+        "COMPENSATION_DATE_PASSED",
+        "The date passed while the proposal waited. Reject it and propose it again with a reasonCode."
+      );
     case "proposal_open":
       return fail(
         409,

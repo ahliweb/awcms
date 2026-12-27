@@ -22,6 +22,7 @@ import { requireStepUp } from "../../../../modules/identity-access/application/m
  */
 export const GET = defineTenantRoute<Record<string, never>>({
   workClass: "interactive",
+  machineWrite: "refuse",
   prepare: () => ({}),
   authorize: HR_PAYROLL_GUARDS.sodPolicy.read,
   handler: async ({ tx, tenantId }) => ok(await getSodPolicy(tx, tenantId))
@@ -32,14 +33,15 @@ export const GET = defineTenantRoute<Record<string, never>>({
  * audited at `critical` with the mode before and after. `relaxed` lets one person
  * calculate, finalize and pay; the approver stays a different person in both
  * modes. The permission needs an enrolled factor, and relaxing also needs a fresh
- * step-up (403 `STEP_UP_REQUIRED`); tightening does not. A support session of the platform
- * may not change it (403). `Idempotency-Key` and a `reasonCode` are required.
+ * step-up (403 `STEP_UP_REQUIRED`); tightening does not. `Idempotency-Key` and a
+ * `reasonCode` are required.
  */
 export const PUT = defineTenantRoute<{
   idempotencyKey: string;
   input: SodPolicyInput;
 }>({
   workClass: "interactive",
+  machineWrite: "refuse",
   prepare: async ({ request }) => {
     const idempotencyKey = readIdempotencyKey(request);
 
@@ -53,14 +55,6 @@ export const PUT = defineTenantRoute<{
   },
   authorize: HR_PAYROLL_GUARDS.sodPolicy.configure,
   handler: async ({ tx, tenantId, auth, prepared, locals, tokenHash, now }) => {
-    if (auth.context.principalKind === "delegated") {
-      return fail(
-        403,
-        "SUPPORT_SESSION_FORBIDDEN",
-        "A support session cannot change the segregation-of-duties mode of a tenant."
-      );
-    }
-
     return runIdempotent(
       tx,
       tenantId,

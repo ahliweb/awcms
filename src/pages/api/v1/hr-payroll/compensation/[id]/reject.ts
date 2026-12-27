@@ -20,6 +20,7 @@ import { HR_PAYROLL_GUARDS } from "../../../../../../modules/hr-payroll/domain/h
  */
 export const POST = defineTenantRoute<DecisionPrepared>({
   workClass: "interactive",
+  machineWrite: "refuse",
   prepare: prepareDecision,
   authorize: HR_PAYROLL_GUARDS.compensation.approve,
   handler: async ({ tx, tenantId, auth, prepared, locals }) =>

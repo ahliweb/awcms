@@ -546,6 +546,7 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
       "id:uuid",
       "tenant_id:uuid",
       "employment_id:uuid",
+      "version:integer",
       "effective_from:date",
       "pay_basis:text",
       "base_amount:numeric",
@@ -565,7 +566,7 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
         function: "awcms_hr_compensation_guard",
         type: 31,
         functionSha256:
-          "b7048780801c7e2a516634b4a717361a3f625be5b346e34942f839d3a9cb1c6e"
+          "f749cb41928b8d63c47781c29c2c3c3a051fb65dfc4aa24ebfb588ee0c918cf3"
       },
       {
         name: "awcms_hr_compensation_no_truncate",
@@ -626,7 +627,10 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
       `created_at:${TS}`,
       "created_by:uuid",
       `locked_at:${TS}`,
-      "locked_by:uuid"
+      "locked_by:uuid",
+      `voided_at:${TS}`,
+      "voided_by:uuid",
+      "void_reason_code:text"
     ],
     triggers: [
       {
@@ -634,7 +638,7 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
         function: "awcms_hr_payroll_periods_guard",
         type: 31,
         functionSha256:
-          "00051f0527c6bb6e5424d07f3f4a2dcbf5f7d759e65e6574c665994c3dcf8d31"
+          "783c6dcb775e6260fac968addae8aa6bb76025eb6a931b881099605fe451181a"
       },
       {
         name: "awcms_hr_payroll_periods_no_truncate",
@@ -662,6 +666,13 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
       {
         to: "awcms_tenant_users",
         columns: ["tenant_id", "locked_by"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "voided_by"],
         refColumns: ["tenant_id", "id"],
         onUpdate: "a",
         onDelete: "a"

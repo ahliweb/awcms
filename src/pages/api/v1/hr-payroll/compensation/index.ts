@@ -40,6 +40,7 @@ type ListPrepared = {
  */
 export const GET = defineTenantRoute<ListPrepared>({
   workClass: "interactive",
+  machineWrite: "refuse",
   prepare: ({ url }) => {
     const employmentId = url.searchParams.get("employmentId");
     const status = url.searchParams.get("status");

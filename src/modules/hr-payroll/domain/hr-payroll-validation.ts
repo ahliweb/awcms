@@ -236,6 +236,15 @@ export function validatePeriod(raw: unknown): Validated<PeriodInput> {
   return finish(errors, value);
 }
 
+export function validatePeriodVoid(
+  raw: unknown
+): Validated<{ reasonCode: string }> {
+  const errors: ValidationError[] = [];
+  const body = asBody(raw, ["reasonCode"], errors);
+
+  return finish(errors, { reasonCode: reasonCode(body, errors) });
+}
+
 export type SodPolicyInput = { mode: PayrollSodMode; reasonCode: string };
 
 export function validateSodPolicy(raw: unknown): Validated<SodPolicyInput> {

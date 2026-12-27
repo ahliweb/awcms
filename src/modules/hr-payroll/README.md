@@ -29,6 +29,7 @@ consumer, so nothing runs behind the switch; a test keeps it that way.
 | `GET /compensation/{id}`                     | `compensation.read` (the only one with an amount) |
 | `POST /compensation/{id}/approve`, `/reject` | `compensation.approve`                            |
 | `GET`, `POST /periods`                       | `periods.read`, `periods.create`                  |
+| `POST /periods/{id}/void`                    | `periods.create`                                  |
 | `GET`, `PUT /sod-policy`                     | `sod_policy.read`, `sod_policy.configure`         |
 
 **Not here yet:** runs and lines (the next pull request of #957), calculation (#958),
@@ -46,10 +47,13 @@ refusal into the right status.
 - **Nobody decides their own pay.** This includes another login of the same person, found
   by login, profile or principal.
 - **A decided version never changes.** A correction is a new version. If several approved
-  versions share a start date, the one approved last is in force.
+  versions share a start date, the one with the highest version number is in force.
 - **A locked period is closed.** A version that starts on or before the last day of any
   locked period is refused. Both writers take the same lock per tenant, so they cannot
   pass each other.
+- **No support session, no machine.** A support session of a partner or of the platform is
+  refused on every payroll permission, whatever role it holds, and so is a machine
+  credential on every route.
 - **Strict by default.** Without a row in the settings table the mode is `strict`, for
   the trigger as well as the handler. Relaxing needs a fresh step-up; tightening does not.
 - **Reads leave a trace.** A read of compensation is recorded in the same transaction. If
@@ -62,6 +66,9 @@ refusal into the right status.
 
 - **One calendar per tenant.** A tenant with both weekly and monthly staff is not
   supported yet: a month key is used once and periods never overlap.
-- **A period cannot be edited or deleted.** Check the dates before you add it.
+- **A period cannot be edited or deleted.** Void a mistyped one while it is still open and
+  add it again. A locked period cannot be voided.
+- **Whoever approves pay needs `compensation.read` too.** With `compensation.approve` alone
+  they decide without seeing the amount.
 - The mode does not bind anything yet, because there is no run to check. The conflicting
   permissions are already refused when roles are assigned.
