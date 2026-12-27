@@ -49,7 +49,7 @@ export const WHATSAPP_CIRCUIT_BREAKER_KEY = "whatsapp-delivery";
  * changelog register pins THIS declaration, so a bump here is one edit and one
  * register update, not three call sites that can drift apart.
  */
-export const WHATSAPP_META_DEFAULT_API_VERSION = "v21.0";
+export const WHATSAPP_META_DEFAULT_API_VERSION = "v27.0";
 
 /**
  * The breaker of ONE tenant-owned sender. Each sender has its own, so a failing

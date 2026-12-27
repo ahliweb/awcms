@@ -2124,7 +2124,10 @@ export async function dispatchWhatsappQueue(
         }
 
         identity = meta.mode === "template" ? meta.identity : undefined;
-        serviceWindowOpen = meta.mode === "session";
+        // A second lock on the same rule: a one-time code is never free text,
+        // whatever the decision above says (Issue #2254).
+        serviceWindowOpen =
+          meta.mode === "session" && entry.purpose !== "security";
       }
 
       return { ...gate, hashes, template, identity, serviceWindowOpen };

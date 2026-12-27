@@ -503,6 +503,13 @@ tetap berada di modul pemakai, yang mendeklarasikan sumbernya di deskriptor
 sebelum mengirim. Penolakan baru: `ATTACHMENT_INVALID` dan
 `ATTACHMENT_NOT_SUPPORTED`. `whatsapp_delivery` didaftarkan pada `1.6.0`.
 
+**Issue #2254 mengubah kapan dua penolakan diberikan, bukan versinya.** Lewat nomor
+Meta milik tenant, pesan `security` tanpa nama template yang bisa dipakai ditolak
+`TEMPLATE_NOT_APPROVED`, juga di dalam jendela 24 jam yang terbuka, tempat dulu ia
+terkirim sebagai teks bebas; kode lebih dari 15 karakter ditolak `TEXT_TOO_LONG`.
+Kode yang kosong atau terlalu panjang saat dikirim berakhir `failed` dengan kode
+kegagalan baru `authentication_code_invalid`.
+
 **Versi 1.7.0 (Issue #2347) bersifat aditif.** Penerima
 `{ kind: "user_id", userId }` adalah orang yang disebut Meta hanya dengan
 business-scoped user id, yaitu id yang diterima penangan pesan masuk sebagai

@@ -485,6 +485,13 @@ file stays with the consumer, which declares a source for it in its descriptor
 just before the send. New refusals: `ATTACHMENT_INVALID` and
 `ATTACHMENT_NOT_SUPPORTED`. `whatsapp_delivery` is registered at `1.6.0`.
 
+**Issue #2254 changes when two refusals are given, not the version.** Through a
+tenant-owned Meta number a `security` message without a usable template name is
+refused `TEMPLATE_NOT_APPROVED`, also inside an open 24-hour window, where it used
+to go out as free text; a code over 15 characters is refused `TEXT_TOO_LONG`. A
+code that is empty or too long at the send ends `failed` with the new failure code
+`authentication_code_invalid`.
+
 **Version 1.7.0 (Issue #2347) is additive.** The recipient
 `{ kind: "user_id", userId }` is somebody Meta names only by a business-scoped
 user id, the one an inbound handler gets as its sender. It works through a

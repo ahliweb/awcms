@@ -11,7 +11,7 @@
  *
  * Test files only: nothing here changes production code.
  */
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
 import {
   decodeCbor,
@@ -100,21 +100,29 @@ const P99_JSON_MS = 10;
 const MAX_JSON_MS = 25;
 
 /**
- * The time of one input is the MINIMUM of three repetitions of that input: an
- * input that is really slow is slow in all three, a GC or scheduler pause on a
- * shared CI runner hits one. max and p99 are then taken over the N per-input
- * values.
+ * The time of one input is the CPU time (user + system) of this process, not
+ * wall-clock time: on a busy machine the wait for a processor is counted by the
+ * clock but not by the CPU (#2277). The code under test is synchronous and does
+ * no I/O, so its cost is CPU time; a wait that uses no CPU is not measured.
+ *
+ * It is the MINIMUM of three repetitions of that input: an input that is really
+ * slow is slow in all three, a GC pause (GC threads count towards the process)
+ * hits one. max and p99 are then taken over the N per-input values.
  */
 const REPEATS = 3;
+// The bounds are CPU time, but Bun's test timeout is wall-clock time and its
+// 5 s default is exceeded on a busy machine by 500 inputs x 3 repetitions.
+setDefaultTimeout(120_000);
 function sample(n: number, body: () => void): { max: number; p99: number } {
   for (let i = 0; i < 20; i++) body(); // JIT warm-up, not measured
   const times: number[] = [];
   for (let i = 0; i < n; i++) {
     let best = Infinity;
     for (let r = 0; r < REPEATS; r++) {
-      const start = Bun.nanoseconds();
+      const start = process.cpuUsage();
       body();
-      best = Math.min(best, (Bun.nanoseconds() - start) / 1e6);
+      const used = process.cpuUsage(start);
+      best = Math.min(best, (used.user + used.system) / 1e3);
     }
     times.push(best);
   }
