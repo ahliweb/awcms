@@ -121,11 +121,31 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 
-function normalizeOptionalString(value: unknown): string | null {
+/** Null, empty and left out all mean "none". Any other type is refused. */
+function normalizeOptionalString(
+  value: unknown,
+  field: string,
+  errors: RedirectValidationError[]
+): string | null {
   if (value === null || value === undefined) return null;
-  if (typeof value !== "string") return null;
+  if (typeof value !== "string") {
+    errors.push({ field, message: "Must be a string or null." });
+    return null;
+  }
   const trimmed = value.trim();
   return trimmed.length === 0 ? null : trimmed;
+}
+
+function validatePreserveQuery(
+  value: unknown,
+  errors: RedirectValidationError[]
+): boolean {
+  if (value === undefined) return false;
+  if (typeof value !== "boolean") {
+    errors.push({ field: "preserveQuery", message: "Must be a boolean." });
+    return false;
+  }
+  return value;
 }
 
 function validateStatusCode(
@@ -188,7 +208,7 @@ function validateLocaleScope(
   value: unknown,
   errors: RedirectValidationError[]
 ): string | null {
-  const normalized = normalizeOptionalString(value);
+  const normalized = normalizeOptionalString(value, "localeScope", errors);
   if (normalized === null) return null;
   if (
     normalized.length > MAX_LOCALE_SCOPE_LENGTH ||
@@ -208,7 +228,7 @@ function validateDomainScope(
   allowedHosts: readonly string[],
   errors: RedirectValidationError[]
 ): string | null {
-  const normalized = normalizeOptionalString(value);
+  const normalized = normalizeOptionalString(value, "domainScopeHost", errors);
   if (normalized === null) return null;
   const lowered = normalized.toLowerCase();
   if (!allowedHosts.map((h) => h.toLowerCase()).includes(lowered)) {
@@ -226,7 +246,7 @@ function validateReason(
   value: unknown,
   errors: RedirectValidationError[]
 ): string | null {
-  const normalized = normalizeOptionalString(value);
+  const normalized = normalizeOptionalString(value, "reason", errors);
   if (normalized === null) return null;
   if (normalized.length > MAX_REDIRECT_REASON_LENGTH) {
     errors.push({
@@ -391,8 +411,7 @@ export function validateRedirectInput(
     "effectiveUntil",
     errors
   );
-  const preserveQuery =
-    body.preserveQuery === undefined ? false : body.preserveQuery === true;
+  const preserveQuery = validatePreserveQuery(body.preserveQuery, errors);
   const reason = validateReason(body.reason, errors);
   const origin = validateOrigin(
     body.origin,
@@ -479,8 +498,7 @@ export function validateRedirectUpdate(
     "effectiveUntil",
     errors
   );
-  const preserveQuery =
-    body.preserveQuery === undefined ? false : body.preserveQuery === true;
+  const preserveQuery = validatePreserveQuery(body.preserveQuery, errors);
   const reason = validateReason(body.reason, errors);
 
   if (targetResult.ok) {

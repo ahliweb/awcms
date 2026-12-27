@@ -503,6 +503,21 @@ suite("crm_follow_up HTTP surface (#1165)", () => {
     }
   });
 
+  test("a rule with a character that cannot be stored is refused", async () => {
+    if (!ready) return;
+    await enableTenant();
+    const refused = await call(createRule, {
+      method: "POST",
+      path: `${BASE}/rules`,
+      body: { code: "x-rule", name: "a\0b", definition: DEFINITION }
+    });
+
+    expect(refused.status).toBe(400);
+    expect(refused.body.error?.message).toBe(
+      "The request holds a character that cannot be stored."
+    );
+  });
+
   test("every guard bites: all permissions but one is refused that one", async () => {
     if (!ready) return;
     const cases: [string, () => Promise<number>][] = [];
