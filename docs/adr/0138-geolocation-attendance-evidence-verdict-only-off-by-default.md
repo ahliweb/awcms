@@ -161,17 +161,18 @@ Other deviations a reader should know about: the retention class is `system_even
 
 1. **What happens.** Approving a `full` erasure request deletes every verdict of the person, for all their employments (ended and soft-deleted ones included), in the approval's own transaction. The clock-ins themselves are work records and stay. The response and the audit row name the table and the number of rows, never a verdict.
 2. **How.** The application role still has no DELETE on this table (§2). It may execute one function, `awcms_hr_erase_subject_location_evidence` (`sql/1160`). The function itself asks for a full erasure request about that account that was approved in the same transaction, and for the absence of a legal hold. Its owner role reads five tables by column and writes nothing. `security:readiness` pins both functions, who may execute them and what their owners hold.
-3. **A legal hold comes first.** The approval answers `409 ERASURE_BLOCKED`, nothing is written and the request stays pending. A hold covers the table or the whole tenant, never one person. So one dispute stops the erasure of every person who has verdicts, and the retention purge for all, until it is released. A person without verdicts is not affected by a hold on this table.
+3. **A legal hold comes first.** The approval answers `409 ERASURE_BLOCKED`, nothing is erased and the request stays pending. A hold covers the table or the whole tenant, never one person. So one dispute stops the erasure of every person who has verdicts, and the retention purge for all, until it is released. A person without verdicts is not affected by a hold on this table.
 4. **The switches.** `sql/1161` turns every stored switch off once. An authorized person turns it on again. Every other condition of §3 stays: the permission, the DPIA reference and date, the notice and a geofence. The code does not check what the DPIA says, nor that it holds the balancing test.
 5. **The block stays available.** The flag of #2401 is now `true`. Setting it to `false` in code blocks the feature again everywhere.
 
 **Copies of a verdict outside the table**
 
-- **The stored response of a clock-in** (`awcms_idempotency_keys`) held the verdict. It no longer does: a replay reads the verdict from the evidence table and answers `null` when it is gone. Rows written before the upgrade keep the old copy, the erasure does not reach them, and a replay does not use it. They expire with the other idempotency rows: after 30 days, or the 7 to 90 days that the tenant has set.
+- **The stored response of a clock-in** (`awcms_idempotency_keys`) held the verdict. It no longer does: a replay reads the verdict from the evidence table and answers `null` when it is gone. `sql/1162` removed the copies stored before the upgrade.
 - **The stored response of a subject export** held the verdicts too. #2417 closed that on the same day: it holds record ids only, and `sql/1170` deleted the old copies.
 - **Backups** keep what they held until they age out.
 
 **Limits**
 
-- `awcms_app` writes the request ledger, so code that can run any SQL as that role can write a request first. The check of the function stops a mistake and the reuse of an old request, not such an attacker.
+- `awcms_app` writes the request ledger, so code that can run any SQL as that role can write a request first, or stamp an old one again. The check of the function stops a mistake of the application, not such an attacker.
+- The person's employments are found by the profile of the account. After a merge of two profiles, verdicts on an employment of the merged profile are not found. The export has the same limit (ADR-0142). Those verdicts leave by retention. No code merges profiles today.
 - A clock-in that is still being recorded is waited for and its verdict is deleted. One that starts while the approval runs is recorded after it, with a new verdict, which leaves by retention.

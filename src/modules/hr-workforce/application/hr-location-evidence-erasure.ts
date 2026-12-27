@@ -30,6 +30,21 @@ async function hasVerdicts(
   return rows.length > 0;
 }
 
+/**
+ * A clock-in under way holds a key lock on its employment. Waiting for it makes
+ * its verdict visible, and a later clock-in waits for this transaction.
+ */
+async function waitForClockIns(
+  tx: Bun.SQL,
+  subject: SubjectDataEraserSubject
+): Promise<void> {
+  await tx`
+    SELECT 1 FROM awcms_hr_employments
+    WHERE tenant_id = ${subject.tenantId} AND profile_id = ${subject.profileId}
+    ORDER BY id FOR UPDATE
+  `;
+}
+
 /** A hold stops the erasure of a person who has verdicts, and of nobody else. */
 export async function locationEvidenceErasureBlockedBy(
   tx: Bun.TransactionSQL,
@@ -42,22 +57,20 @@ export async function locationEvidenceErasureBlockedBy(
     LOCATION_EVIDENCE_KEY
   );
 
-  return held && (await hasVerdicts(tx, subject))
-    ? "hr_workforce.legal_hold"
-    : null;
+  if (!held) return null;
+
+  // Before the answer: a verdict that arrives later would meet the refusal of
+  // the database function, after the request was claimed.
+  await waitForClockIns(tx, subject);
+
+  return (await hasVerdicts(tx, subject)) ? "hr_workforce.legal_hold" : null;
 }
 
 export async function eraseSubjectLocationEvidence(
   tx: Bun.TransactionSQL,
   subject: SubjectDataEraserSubject
 ): Promise<SubjectDataEraserResult> {
-  // A clock-in under way holds a key lock on its employment. Waiting for it here
-  // makes its verdict visible to the deletion.
-  await tx`
-    SELECT 1 FROM awcms_hr_employments
-    WHERE tenant_id = ${subject.tenantId} AND profile_id = ${subject.profileId}
-    ORDER BY id FOR UPDATE
-  `;
+  await waitForClockIns(tx, subject);
 
   let erased = 0;
 

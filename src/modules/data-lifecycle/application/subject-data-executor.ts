@@ -741,8 +741,18 @@ export async function runSubjectErasure(
       eraser.run.erase(tx, eraser.subject)
     );
 
+    const erased = result.rowsAffected[entry.key];
+
+    // This eraser is the whole deletion (#2402). Without a count there is no
+    // proof that it ran, so the approval fails.
+    if (entry.via && erased === undefined) {
+      throw new Error(
+        `The eraser of ${entry.key} did not report how many rows it deleted.`
+      );
+    }
+
     skipped.push(...result.notReached);
-    erasedByModule.set(entry.key, result.rowsAffected[entry.key] ?? 0);
+    erasedByModule.set(entry.key, erased ?? 0);
     for (const other of eraser.alsoWrites) {
       outcomes.push({
         ...other,

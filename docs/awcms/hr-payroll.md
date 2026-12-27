@@ -241,12 +241,14 @@ yet). A verdict is purged after its retention period. A granted erasure request 
 the person's verdicts earlier, in the transaction that approves it, unless a legal hold
 applies (#2402, `sql/1160`). A hold covers the table or the tenant, never one person: one
 dispute stops the erasure of everybody who has verdicts, and the purge for all, until it
-is released. To enable the feature a tenant needs its own DPIA (ADR-0138, amendments of
+is released. After a merge of two profiles, verdicts on an employment of the merged
+profile are not found and leave by retention; no code merges profiles today. To enable the feature a tenant needs its own DPIA (ADR-0138, amendments of
 27 December 2026).
 
 `sql/1161` turned every stored switch off once. The migration writes no audit row. An
 operator with a connection that is not bound by row security finds those tenants with this
-query, until somebody changes the settings again:
+query. Run it at once after `bun run db:migrate` and keep the result: a tenant drops out
+as soon as somebody changes its settings.
 
 ```sql
 SELECT s.tenant_id

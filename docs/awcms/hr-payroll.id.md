@@ -253,13 +253,16 @@ ada scope atasan). Putusan dimusnahkan setelah masa retensinya. Permintaan pengh
 yang dikabulkan menghapus putusan orang itu lebih awal, di transaksi yang menyetujuinya,
 kecuali ada penahanan hukum (#2402, `sql/1160`). Penahanan mencakup tabelnya atau seluruh
 tenant, tidak pernah satu orang: satu sengketa menghentikan penghapusan setiap orang yang
-punya putusan, dan pemusnahan untuk semua orang, sampai penahanannya dilepas. Untuk
+punya putusan, dan pemusnahan untuk semua orang, sampai penahanannya dilepas. Setelah dua profil digabung, putusan pada employment milik
+profil yang digabung tidak ditemukan dan keluar lewat retensi; hari ini tidak ada kode
+yang menggabungkan profil. Untuk
 mengaktifkan fitur ini sebuah tenant butuh DPIA miliknya sendiri (ADR-0138, amandemen
 27 Desember 2026).
 
 `sql/1161` mematikan setiap saklar tersimpan satu kali. Migrasinya tidak menulis baris
 audit. Operator dengan koneksi yang tidak dibatasi row security menemukan tenant itu
-dengan kueri ini, sampai ada yang mengubah setelannya lagi:
+dengan kueri ini. Jalankan segera setelah `bun run db:migrate` dan simpan hasilnya: sebuah
+tenant hilang dari hasil begitu ada yang mengubah setelannya.
 
 ```sql
 SELECT s.tenant_id

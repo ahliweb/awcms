@@ -608,6 +608,74 @@ suite("a granted erasure request deletes location verdicts (#2402)", () => {
     expect(await countRows(TABLE)).toBe(1);
   });
 
+  test("under a legal hold, a first verdict that is being recorded is waited for and stops the approval", async () => {
+    await getAdminSql().begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      await tx.unsafe(`DELETE FROM ${TABLE}`);
+    });
+    await hold(DESCRIPTOR_KEY);
+    let block: Promise<string | null> | undefined;
+
+    await getAdminSql().begin(async (tx) => {
+      const eventId = crypto.randomUUID();
+
+      await tx`SELECT set_config('app.current_tenant_id', ${TENANT_A}, true)`;
+      await tx`
+        INSERT INTO awcms_hr_attendance_events
+          (id, tenant_id, employment_id, kind, occurred_at, source, client_event_key)
+        VALUES (${eventId}, ${TENANT_A}, ${aliceCurrent}, 'clock_out', now(),
+                'self', ${eventId})
+      `;
+      block = inTenant(TENANT_A, async (approving) =>
+        findSubjectErasureBlock(approving, await planFor(approving, alice))
+      );
+      await waitForLock("transactionid");
+      await tx`SET LOCAL session_replication_role = replica`;
+      await insertVerdict(tx, TENANT_A, aliceCurrent, eventId);
+    });
+
+    expect(await block!).toBe("hr_workforce.legal_hold");
+  });
+
+  test("an eraser that does not report its own count fails the approval", async () => {
+    const error = await inTenant(TENANT_A, async (tx) => {
+      const plan = await planFor(tx, alice);
+      const silent = {
+        ...plan,
+        entries: plan.entries.map((entry) =>
+          entry.key === DESCRIPTOR_KEY
+            ? {
+                ...entry,
+                eraser: {
+                  ...entry.eraser!,
+                  run: {
+                    ...entry.eraser!.run,
+                    erase: async () => ({ rowsAffected: {}, notReached: [] })
+                  }
+                }
+              }
+            : entry
+        )
+      };
+      const tables = erasureTargets(silent).map((entry) => entry.tableName);
+
+      await runSubjectErasure(
+        tx,
+        TENANT_A,
+        silent,
+        await loadColumnTypes(tx, tables),
+        await loadUniqueColumns(tx, tables),
+        { revokedByTenantUserId: checker.userId }
+      );
+    }).then(
+      () => "accepted",
+      (caught: unknown) => String(caught)
+    );
+
+    expect(error).toContain("did not report how many rows it deleted");
+    expect(await countRows(TABLE)).toBe(5);
+  });
+
   test("a retention proposal for the account class does not touch them", async () => {
     const targets = await inTenant(TENANT_A, async (tx) =>
       erasureTargets(await planFor(tx, alice, "account_class")).map(
@@ -647,6 +715,10 @@ suite("a granted erasure request deletes location verdicts (#2402)", () => {
          LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
          AS 'BEGIN RETURN 0; END;'`,
       `ALTER ROLE ${role} BYPASSRLS`,
+      `ALTER ROLE ${role} LOGIN`,
+      `GRANT EXECUTE ON FUNCTION ${fn} TO PUBLIC`,
+      `ALTER FUNCTION ${fn} SECURITY INVOKER`,
+      `ALTER FUNCTION ${fn} SET search_path = public`,
       `CREATE POLICY extra ON awcms_hr_employments TO ${role} USING (true)`,
       `CREATE TABLE awcms_owned (id int); ALTER TABLE awcms_owned OWNER TO ${role}`,
       `GRANT SELECT (verdict) ON ${TABLE} TO awcms_hr_geo_evidence_eraser`
@@ -721,6 +793,73 @@ suite("a granted erasure request deletes location verdicts (#2402)", () => {
       (await getAdminSql()`
         SELECT relforcerowsecurity AS forced FROM pg_class
         WHERE oid = 'awcms_hr_geolocation_settings'::regclass
+      `) as unknown
+    ).toEqual([{ forced: true }]);
+  });
+
+  test("sql/1162 removes the verdict from stored clock-in answers in every tenant, and nothing else", async () => {
+    const admin = getAdminSql();
+    const answer = (locationVerdict: string | null) => ({
+      success: true,
+      data: { id: "event", kind: "clock_in", locationVerdict },
+      meta: {}
+    });
+    const clockIn = "hr_workforce_attendance_event_create";
+
+    for (const tenantId of [TENANT_A, TENANT_B]) {
+      for (const [scope, label, body] of [
+        [clockIn, "verdict", answer("outside")],
+        [clockIn, "switched-off", answer(null)],
+        ["another_scope", "other", answer("inside")]
+      ] as const) {
+        await admin`
+          INSERT INTO awcms_idempotency_keys
+            (tenant_id, request_scope, actor_key, idempotency_key, request_hash,
+             response_status, response_body)
+          VALUES (${tenantId}, ${scope}, 'anonymous', ${`m1162-${label}`}, 'h', 201,
+                  ${body})
+        `;
+      }
+    }
+
+    // As the migration owner: no superuser, bound by FORCE RLS.
+    await getOwnerSql().begin(async (tx) => {
+      await tx.unsafe(
+        readFileSync(
+          "sql/1162_awcms_hr_clock_in_answers_without_verdict.sql",
+          "utf8"
+        )
+      );
+    });
+
+    const rows = (await admin`
+      SELECT tenant_id, idempotency_key AS label, response_status AS status,
+             response_body AS body
+      FROM awcms_idempotency_keys WHERE idempotency_key LIKE 'm1162-%'
+      ORDER BY tenant_id, idempotency_key
+    `) as unknown[];
+    const without = {
+      success: true,
+      data: { id: "event", kind: "clock_in" },
+      meta: {}
+    };
+
+    expect(rows).toEqual(
+      [TENANT_A, TENANT_B].sort().flatMap((tenant_id) => [
+        {
+          tenant_id,
+          label: "m1162-other",
+          status: 201,
+          body: answer("inside")
+        },
+        { tenant_id, label: "m1162-switched-off", status: 201, body: without },
+        { tenant_id, label: "m1162-verdict", status: 201, body: without }
+      ])
+    );
+    expect(
+      (await admin`
+        SELECT relforcerowsecurity AS forced FROM pg_class
+        WHERE oid = 'awcms_idempotency_keys'::regclass
       `) as unknown
     ).toEqual([{ forced: true }]);
   });

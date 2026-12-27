@@ -736,9 +736,7 @@ pemusnahan.
   Subjek Data Pribadi". Kewajiban menyimpan verdict tidak ditemukan, jadi permintaan
   yang dikabulkan menghapusnya seketika, kecuali sedang ditahan (Inferensi). Menyetujui
   permintaannya mengerjakan ini di transaksi yang sama (#2402). Penahanan mencakup
-  tabelnya, bukan satu orang. Salinan di respons absen yang tersimpan sebelum
-  perubahan ini tetap ada sampai kedaluwarsa: 30 hari, atau 7 sampai 90 hari sesuai
-  setelan tenant.
+  tabelnya, bukan satu orang.
 - **Status:** dijawab; dasarnya diputuskan pemilik. Sudah dibangun.
 
 #### WF-1. Metrik untuk menilai orang

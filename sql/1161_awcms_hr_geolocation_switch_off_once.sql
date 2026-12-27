@@ -30,3 +30,7 @@ END
 $$;
 
 ALTER TABLE awcms_hr_geolocation_settings FORCE ROW LEVEL SECURITY;
+
+-- Replaces the comment of sql/306, which said that no migration sets the switch.
+COMMENT ON TABLE awcms_hr_geolocation_settings IS
+  'Issue #970 / ADR-0138 — the per-tenant geolocation evidence switch. enabled is FALSE for every tenant until an authorized person turns it on; no migration, seed or environment variable turns it on, and sql/1161 (#2402) turned every stored switch off once. Enabling needs a DPIA reference + date, a published notice and a live geofence.';

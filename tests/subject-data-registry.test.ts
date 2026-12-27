@@ -14,6 +14,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   ACTOR_ROW_COLUMN_EXCEPTIONS,
+  JOINED_ERASURE_KEYS,
   findSubjectRegistryProblems,
   parseAppRolePrivileges,
   parseForeignKeyTargets,
@@ -560,15 +561,46 @@ describe("`subjectVia` (ADR-0142) is proved, not trusted", () => {
       erase: async () => ({ rowsAffected: {}, notReached: [] })
     };
     // The runtime role has no DELETE here: the eraser's own function does it.
-    const append = new Map([
+    const appendOnly = new Map([
       ["awcms_things", ALL_PRIVILEGES],
       ["awcms_child_things", new Set(["SELECT", "INSERT"])],
       ["awcms_identities", ALL_PRIVILEGES]
     ]);
 
+    const owner = "hr_workforce";
+    const parent = {
+      ...VALID,
+      key: `${owner}.things`,
+      ownerModuleKey: owner
+    };
+    const listed = {
+      ...CHILD,
+      key: JOINED_ERASURE_KEYS[0]!,
+      ownerModuleKey: owner,
+      subjectVia: { ...CHILD.subjectVia!, parentKey: parent.key },
+      erasure: "hard_delete",
+      eraser
+    } as const;
+
+    const problems = (descriptor: SubjectDataDescriptor) =>
+      findSubjectRegistryProblems({
+        modules: [
+          { key: "m", subjectData: [SEVERANCE_ANCHOR] },
+          { key: owner, subjectData: [parent, descriptor] }
+        ],
+        columns: COLUMNS,
+        foreignKeys: FOREIGN_KEYS,
+        appRolePrivileges: appendOnly
+      }).map((problem) => problem.message);
+
+    expect(JOINED_ERASURE_KEYS).toEqual([
+      "hr_workforce.attendance_location_evidence"
+    ]);
+    expect(problems(listed)).toEqual([]);
+    // Another table needs a decision of its own.
     expect(
-      run([VALID, { ...CHILD, erasure: "hard_delete", eraser }], "m", append)
-    ).toEqual([]);
+      problems({ ...listed, key: `${owner}.child_things` }).join("\n")
+    ).toContain("TIDAK mengikuti join");
 
     for (const erasure of [
       "anonymize",
@@ -577,14 +609,11 @@ describe("`subjectVia` (ADR-0142) is proved, not trusted", () => {
       "retain_under_obligation"
     ] as const) {
       expect(
-        run(
-          [
-            VALID,
-            { ...CHILD, erasure, eraser, anonymizedColumns: ["created_by"] }
-          ],
-          "m",
-          append
-        ).join("\n")
+        problems({
+          ...listed,
+          erasure,
+          anonymizedColumns: ["created_by"]
+        }).join("\n")
       ).toMatch(/TIDAK mengikuti join|declares an `eraser`/);
     }
   });

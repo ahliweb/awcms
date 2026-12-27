@@ -334,10 +334,16 @@ export type SubjectRegistryInput = {
 /**
  * The one erasure that reaches rows through a parent (Issue #2402, ADR-0142
  * amendment of 27 December 2026): the module's own eraser deletes them, and the
- * generic engine writes nothing.
+ * generic engine writes nothing. Each table needs a decision of its own, so the
+ * keys are listed.
  */
+export const JOINED_ERASURE_KEYS: readonly string[] = [
+  "hr_workforce.attendance_location_evidence"
+];
+
 function isDeletedByOwnEraser(descriptor: SubjectDataDescriptor): boolean {
   return (
+    JOINED_ERASURE_KEYS.includes(descriptor.key) &&
     descriptor.subjectVia !== undefined &&
     descriptor.erasure === "hard_delete" &&
     descriptor.eraser !== undefined
@@ -495,7 +501,7 @@ export function findSubjectRegistryProblems(
           `\`${key}\` memakai \`subjectVia\` TAPI menjawab \`erasure: "${descriptor.erasure}"\`. ` +
             "Penghapusan TIDAK mengikuti join (ADR-0142) - eksekutor tidak menulis ke baris " +
             "yang dicocokkan lewat induk. Jawabannya wajib `retain_under_obligation`, " +
-            "or `hard_delete` with the module's own `eraser` (#2402)."
+            "or `hard_delete` with the module's own `eraser` for a key in `JOINED_ERASURE_KEYS` (#2402)."
         );
       }
 

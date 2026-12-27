@@ -15,8 +15,9 @@
 --
 --   1. the tenant is the transaction's tenant;
 --   2. a `full` erasure request about this account was approved IN THIS
---      TRANSACTION: `completed_at` is `now()`, the start of the transaction. A
---      request that was completed earlier cannot be used again;
+--      TRANSACTION: `completed_at` is `now()`, the start of the transaction. The
+--      application's own paths complete a request once, so an old one does not
+--      pass;
 --   3. no legal hold covers the verdicts. It takes the tenant's shared retention
 --      lock first (`src/lib/database/tenant-retention-lock.ts`), so a hold cannot
 --      be committed between the check and the deletion.
@@ -26,9 +27,9 @@
 --
 -- ## What it does not stop
 --
--- `awcms_app` writes the request ledger, so code that runs arbitrary SQL as
--- `awcms_app` can write a request first. The check stops a mistake in the
--- application and the reuse of an old request. The two-person rule is a CHECK of
+-- `awcms_app` has INSERT and UPDATE on the request ledger, so code that runs
+-- arbitrary SQL as `awcms_app` can write a request first, or stamp an old one
+-- with a new `completed_at`. The check stops a mistake in the application. The two-person rule is a CHECK of
 -- the ledger (sql/125): `decided_by` is never `requested_by`.
 --
 -- The owner role reads the columns below and may execute the one function. It

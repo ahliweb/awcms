@@ -163,17 +163,18 @@ Penyimpangan lain yang perlu diketahui pembaca: kelas retensi adalah `system_eve
 
 1. **Yang terjadi.** Menyetujui permintaan penghapusan `full` menghapus setiap putusan orang itu, untuk semua employment-nya (termasuk yang sudah berakhir dan yang dihapus lunak), di dalam transaksi persetujuan itu sendiri. Absensinya sendiri adalah catatan kerja dan tetap ada. Respons dan baris audit menyebut tabel dan jumlah barisnya, tidak pernah putusannya.
 2. **Caranya.** Role aplikasi tetap tidak punya DELETE pada tabel ini (§2). Ia boleh menjalankan satu fungsi, `awcms_hr_erase_subject_location_evidence` (`sql/1160`). Fungsi itu sendiri menuntut permintaan penghapusan penuh atas akun itu yang disetujui di transaksi yang sama, dan tidak adanya penahanan hukum. Role pemiliknya membaca lima tabel per kolom dan tidak menulis apa pun. `security:readiness` mengunci kedua fungsi, siapa yang boleh menjalankannya, dan hak pemiliknya.
-3. **Penahanan hukum didahulukan.** Persetujuan dijawab `409 ERASURE_BLOCKED`, tidak ada yang ditulis, dan permintaannya tetap menunggu. Penahanan mencakup tabelnya atau seluruh tenant, tidak pernah satu orang. Jadi satu sengketa menghentikan penghapusan setiap orang yang punya putusan, dan pemusnahan retensi untuk semua orang, sampai penahanannya dilepas. Orang tanpa putusan tidak terdampak penahanan atas tabel ini.
+3. **Penahanan hukum didahulukan.** Persetujuan dijawab `409 ERASURE_BLOCKED`, tidak ada yang dihapus, dan permintaannya tetap menunggu. Penahanan mencakup tabelnya atau seluruh tenant, tidak pernah satu orang. Jadi satu sengketa menghentikan penghapusan setiap orang yang punya putusan, dan pemusnahan retensi untuk semua orang, sampai penahanannya dilepas. Orang tanpa putusan tidak terdampak penahanan atas tabel ini.
 4. **Saklar.** `sql/1161` mematikan setiap saklar tersimpan satu kali. Orang yang berwenang menyalakannya lagi. Semua syarat lain di §3 tetap: permission, rujukan dan tanggal DPIA, pemberitahuan, dan geofence. Kode tidak memeriksa isi DPIA, dan tidak memeriksa apakah uji keseimbangannya ada di dalamnya.
 5. **Blokirnya tetap tersedia.** Flag dari #2401 kini `true`. Mengubahnya menjadi `false` di kode memblokir fitur ini lagi di mana pun.
 
 **Salinan putusan di luar tabel**
 
-- **Respons absen yang tersimpan** (`awcms_idempotency_keys`) dulu memuat putusan. Sekarang tidak lagi: replay membaca putusan dari tabel bukti dan menjawab `null` bila putusannya sudah tidak ada. Baris yang ditulis sebelum upgrade menyimpan salinan lama, penghapusan tidak menjangkaunya, dan replay tidak memakainya. Baris itu kedaluwarsa bersama baris idempotensi lain: setelah 30 hari, atau 7 sampai 90 hari sesuai setelan tenant.
+- **Respons absen yang tersimpan** (`awcms_idempotency_keys`) dulu memuat putusan. Sekarang tidak lagi: replay membaca putusan dari tabel bukti dan menjawab `null` bila putusannya sudah tidak ada. `sql/1162` menghapus salinan yang tersimpan sebelum upgrade.
 - **Respons ekspor subjek yang tersimpan** dulu juga memuat putusan. #2417 menutupnya pada hari yang sama: isinya kini hanya id baris, dan `sql/1170` menghapus salinan lama.
 - **Cadangan** menyimpan isinya sampai cadangan itu kedaluwarsa.
 
 **Batas**
 
-- `awcms_app` menulis buku permintaan, jadi kode yang bisa menjalankan SQL apa pun sebagai role itu bisa menulis permintaan lebih dulu. Pemeriksaan di fungsi menghentikan kekeliruan dan pemakaian ulang permintaan lama, bukan penyerang seperti itu.
+- `awcms_app` menulis buku permintaan, jadi kode yang bisa menjalankan SQL apa pun sebagai role itu bisa menulis permintaan lebih dulu, atau mencap ulang permintaan lama. Pemeriksaan di fungsi menghentikan kekeliruan aplikasi, bukan penyerang seperti itu.
+- Employment seseorang ditemukan lewat profil akunnya. Setelah dua profil digabung, putusan pada employment milik profil yang digabung tidak ditemukan. Ekspor punya batas yang sama (ADR-0142). Putusan itu keluar lewat retensi. Hari ini tidak ada kode yang menggabungkan profil.
 - Absen yang sedang dicatat ditunggu dan putusannya ikut dihapus. Absen yang mulai saat persetujuan berjalan dicatat sesudahnya, dengan putusan baru, yang keluar lewat retensi.
