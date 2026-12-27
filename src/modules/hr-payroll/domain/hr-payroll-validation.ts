@@ -32,6 +32,10 @@ const AMOUNT_PATTERN = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,4})?$/;
 const CURRENCY_PATTERN = /^[A-Z]{3}$/;
 const REASON_CODE_PATTERN = /^[a-z][a-z0-9_.-]{0,39}$/;
 const PERIOD_KEY_PATTERN = /^\d{4}-(?:0[1-9]|1[0-2])$/;
+/** Mirrors the CHECKs of `sql/1153`: a reference without a space, never a name. */
+const EVIDENCE_REF_PATTERN = /^[A-Za-z0-9][A-Za-z0-9:._/-]{0,119}$/;
+/** Control characters, line and paragraph separators, lone surrogates. */
+const NOT_ONE_LINE = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u;
 const DAY_MS = 86_400_000;
 
 type Body = Record<string, unknown>;
@@ -260,6 +264,82 @@ export function validateSodPolicy(raw: unknown): Validated<SodPolicyInput> {
       errors
     ) as PayrollSodMode,
     reasonCode: reasonCode(body, errors)
+  });
+}
+
+function isLegalGround(value: string): boolean {
+  const length = [...value].length;
+
+  return (
+    length >= 3 &&
+    length <= 300 &&
+    value === value.trim() &&
+    !NOT_ONE_LINE.test(value)
+  );
+}
+
+export const EVIDENCE_SCOPES = ["type", "line"] as const;
+/** `type`: one document covers every use. `line`: each line names its own. */
+export type EvidenceScope = (typeof EVIDENCE_SCOPES)[number];
+
+export type DeductionTypeInput = {
+  code: string;
+  legalGround: string;
+  evidenceScope: EvidenceScope;
+  evidenceRef: string | null;
+};
+
+export function validateDeductionType(
+  raw: unknown
+): Validated<DeductionTypeInput> {
+  const errors: ValidationError[] = [];
+  const body = asBody(
+    raw,
+    ["code", "legalGround", "evidenceScope", "evidenceRef"],
+    errors
+  );
+  const evidenceScope = text(
+    body,
+    "evidenceScope",
+    (value) => (EVIDENCE_SCOPES as readonly string[]).includes(value),
+    `must be one of ${EVIDENCE_SCOPES.join(", ")}.`,
+    errors
+  ) as EvidenceScope;
+  const absent = body.evidenceRef === undefined || body.evidenceRef === null;
+
+  if (evidenceScope === "line" && !absent) {
+    errors.push({
+      field: "evidenceRef",
+      message: "evidenceRef belongs to each line when evidenceScope is line."
+    });
+  }
+
+  return finish(errors, {
+    code: text(
+      body,
+      "code",
+      (value) => REASON_CODE_PATTERN.test(value),
+      "must be a code of at most 40 characters: lower-case letters, digits, '_', '.' or '-', starting with a letter.",
+      errors
+    ),
+    legalGround: text(
+      body,
+      "legalGround",
+      isLegalGround,
+      "must be 3 to 300 characters on one line, without spaces at the ends. Name the provision or the agreement, never a person.",
+      errors
+    ),
+    evidenceScope,
+    evidenceRef:
+      evidenceScope === "type"
+        ? text(
+            body,
+            "evidenceRef",
+            (value) => EVIDENCE_REF_PATTERN.test(value),
+            "is required when evidenceScope is type: a reference of at most 120 letters, digits, ':', '.', '_', '/' or '-' to a document kept elsewhere.",
+            errors
+          )
+        : null
   });
 }
 

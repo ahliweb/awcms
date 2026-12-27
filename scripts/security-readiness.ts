@@ -932,6 +932,12 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // second layer (they bind every role): no DELETE, born active, UPDATE only
   // to release.
   awcms_data_lifecycle_legal_holds: ["SELECT", "INSERT", "UPDATE"],
+  // Issue #957 / `sql/1153`. NOT retired -- payroll runs. Nothing writes them yet, so the
+  // runtime only reads them. Issue #960 brings the routes, grants what they need and moves
+  // these entries to the descriptor of `hr_payroll`.
+  awcms_hr_payroll_runs: ["SELECT"],
+  awcms_hr_payroll_run_lines: ["SELECT"],
+  awcms_hr_payroll_run_events: ["SELECT"],
   // Issue #1346 / `sql/409`. The remaining append-only ledgers, narrowed the same
   // way and for the same reason. Each was audited by call site: the runtime only
   // INSERTs and SELECTs them. The decision-log retention DELETE belongs to

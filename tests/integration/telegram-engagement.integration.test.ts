@@ -46,6 +46,7 @@ import {
   setupIntegrationDatabase,
   teardownIntegrationDatabase
 } from "./harness";
+import { legalHoldGuardPortAdapter } from "../../src/lib/retention/manual-erasure-legal-hold";
 import { refuseUnauthenticatedApiBody } from "../../src/lib/auth/api-body-authentication";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { requiresAuthenticatedCallerBeforeBody } from "../../src/lib/security/api-body-auth-boundary";
@@ -1528,7 +1529,7 @@ suite("telegram_engagement against PostgreSQL (Issue #1156)", () => {
 
       const [contact] = await contactOf(T1, fx.accounts.a);
       const result = await inTenant(T1, (tx) =>
-        endContact(tx, T1, contact!.id, U1, null)
+        endContact(tx, T1, contact!.id, U1, null, legalHoldGuardPortAdapter)
       );
 
       expect(result.outcome).toBe("ended");
