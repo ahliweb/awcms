@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deploy-coolify.md)
 
-<!-- i18n-source-hash: sha256:f4b8e7b2b167c7196df034b1bc3317593372b33917b228abe81269dab8aba300 -->
+<!-- i18n-source-hash: sha256:e2f3bac7bc223fac871416db52fdcdcfffda6ccda33877739029d39736e769d5 -->
 
 # Deploy Coolify
 
@@ -446,6 +446,14 @@ SOCIAL_TOKEN_DATABASE_URL=postgres://awcms_social_token:<rahasia>@<host>:5432/aw
 ```
 
 Belum ada secret klien penyedia yang terdaftar: belum ada konektor yang mendaftarkan refresher, dan secret yang kelak dibutuhkan sebuah konektor ditambahkan ke entri `JOB_SECRET_FILE` ini dalam perubahan konektor itu, sehingga job refresh tidak memegang yang tidak ia pakai. Kedua job sengaja berkas terpisah: bocornya satu berkas bukan bocornya secret opsional job lain. Sampai konektor mendaftarkan refresher, job ini no-op, tetapi runner tetap menolaknya tanpa berkas itu, seperti job terdaftar mana pun.
+
+**`channel-accounts:secrets:rekey` (Issue #2352) juga punya berkas sendiri**, `${AWCMS_JOB_SECRET_DIR:-/etc/awcms/job-secrets}/channel-accounts:secrets:rekey.env`, dengan aturan yang sama dan tepat satu variabel:
+
+```
+CHANNEL_SECRETS_REKEY_DATABASE_URL=postgres://awcms_channel_secret_rekey:<rahasia>@<host>:5432/awcms   # wajib
+```
+
+Operator membutuhkannya hanya untuk rotasi kunci: beri role itu `LOGIN` dan kata sandi (`ALTER ROLE awcms_channel_secret_rekey LOGIN PASSWORD '...'`), tulis berkasnya, jalankan job sampai keluar dengan 0, lalu kembalikan role ke `NOLOGIN PASSWORD NULL` dan hapus berkasnya. Key ring tetap datang dari container web.
 
 ### Batas waktu keras, jejak dilewati, dan umur sukses terakhir job terjadwal (Issue #2002)
 

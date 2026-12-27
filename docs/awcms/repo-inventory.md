@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 444   |
+| Migrations                          | 446   |
 | `awcms_*` tables                    | 302   |
 | Tables with `FORCE` RLS             | 280   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1417  |
+| Test files                          | 1420  |
 | Route files                         | 753   |
 | ADR                                 | 400   |
 
@@ -509,6 +509,8 @@
 | 442 | `sql/1024_awcms_crm_follow_up_task_create_permission.sql`              |
 | 443 | `sql/1025_awcms_website_engagement_system_withdrawal.sql`              |
 | 444 | `sql/1040_awcms_tenant_domains_verified_hostname_unique.sql`           |
+| 445 | `sql/1085_awcms_channel_webhook_secret_reader.sql`                     |
+| 446 | `sql/1086_awcms_channel_secret_rekey_role.sql`                         |
 
 ### Tables & Row-Level Security
 
@@ -821,9 +823,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 975        |
+| `(root)`      | 976        |
 | `e2e`         | 47         |
-| `integration` | 393        |
+| `integration` | 395        |
 | `unit`        | 2          |
 
 ### Routes

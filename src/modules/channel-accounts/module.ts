@@ -199,11 +199,11 @@ export const channelAccountsModule = defineModule({
           "A key-rotation action (Issue #1140): run by an operator after adding a new first key to CHANNEL_SECRETS_ENCRYPTION_KEYS, until no secret remains under a non-active key id, and only then is the old key removed. A timer would re-scan an unchanged table forever."
       },
       purpose:
-        "Re-encrypt every `awcms_channel_secrets` row whose key id is not the ring's active (first) key onto it, in bounded keyset batches. Idempotent and resumable; refuses to run (exit 1) without the key ring; exits 3 when rows cannot be decrypted under the ring.",
+        "Re-encrypt every `awcms_channel_secrets` row whose key id is not the ring's active (first) key onto it, in bounded keyset batches. Idempotent and resumable; refuses to run (exit 1) without the key ring or its own login; exits 2 when a tenant still has readable rows on an old key and 3 when rows cannot be decrypted under the ring.",
       recommendedSchedule:
-        "on demand, after each key rotation; verify the per-key-id counts before retiring the old key",
+        "on demand, after each key rotation; retire the old key only after a run that exits 0",
       environmentNotes:
-        "Pure PostgreSQL operation, run as `awcms_app` (DATABASE_URL): no worker role holds any privilege on the channel tables. No network egress. The ring must still contain the old key. Safe in offline/LAN deployments.",
+        "Pure PostgreSQL operation, run as its own role `awcms_channel_secret_rekey` (sql/1086, Issue #2352) through CHANNEL_SECRETS_REKEY_DATABASE_URL, with no fallback; the role ships NOLOGIN and an operator activates it for the rotation. No network egress. The ring must still contain the old key. Safe in offline/LAN deployments.",
       safeInOfflineLan: true
     }
   ],

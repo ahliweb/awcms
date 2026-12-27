@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:87a2c4224059b7f448be330b4d1807ad8ec7ae34ef82e18b8c873adc3677a18c -->
+<!-- i18n-source-hash: sha256:6e1284ac93ad7583ec34f79af4c20645084e8efe385c93bd30eae211188f7c3f -->
 
 # `channel_accounts`
 
@@ -84,7 +84,7 @@ Refresh dijaga **lease** (`acquireRefreshLease`, compare-and-set pada baris kone
 - **Selain itu mendapat alasan, tidak pernah nilai.** `NOT_THE_REPLY_ROLE` berarti job login sebagai role lain (login yang hanya mengambil role ini juga dihitung demikian). `CONNECTION_EXPIRED` dan `SECRET_STORE_UNAVAILABLE` bisa berlalu: tahan job-nya lalu tanyakan lagi.
 - **Untuk mengaktifkannya,** modul yang mengirim balasan menambah job dan connection string sendiri, memeriksa saat mulai bahwa ia terhubung sebagai role itu (`assertConnectedAsDedicatedRole`), dan mendapat key ring di `scripts/jobs-env-allowlist.ts`. Operator lalu memberi role itu LOGIN dan kata sandi.
 - **Kesiapan.** `security:readiness` menyematkan hak akses, keempat kebijakan, atribut role, batas waktu, dan ketiadaan keanggotaan, lalu menguji role itu. Pengujiannya butuh superuser, atau di luar produksi login yang dijelaskan di [`deploy-coolify.id.md`](../../../docs/awcms/deploy-coolify.id.md).
-- **Batas.** Database tidak bisa membedakan izin membalas dari izin menerbitkan pada sebuah token. `awcms_app` masih bisa membaca ciphertext kanal (Issue #2352).
+- **Batas.** Database tidak bisa membedakan izin membalas dari izin menerbitkan pada sebuah token. Sampai rilis berikutnya, `awcms_app` masih bisa membaca ciphertext kanal (Issue #2352, lihat "Secret" di bawah).
 
 ## Role token `awcms_social_token` (ADR-0174 slice S1, Issue #1473)
 
@@ -144,7 +144,11 @@ ADR-0174 (keputusan pemilik Q1 (a)): job yang kelak menukar kode otorisasi menja
 
 `SecretStorePort` (`application/secret-store.ts`) punya satu adapter, key ring aplikasi: `CHANNEL_SECRETS_ENCRYPTION_KEYS` (pasangan `keyId:base64`, kunci pertama menulis, semua membaca, masing-masing 32 byte, tanpa default, tanpa fallback plaintext, di luar database dan backup-nya). Adapter KMS atau vault dapat menggantikannya tanpa mengubah pemanggil. Satu-satunya metode yang mengembalikan plaintext, `resolve`, untuk konektor dan dispatcher pada issue berikutnya; `tests/channel-accounts-secret-handling.test.ts` memastikan tidak ada rute yang mengimpornya. Tiap resolusi dihitung per tenant dan purpose (`snapshotSecretDecryptCounts`) untuk peringatan dispatcher. Restore tanpa ring gagal tertutup.
 
-**Rotasi:** tambahkan kunci di depan, deploy, jalankan `bun run channel-accounts:secrets:rekey` (idempoten, dapat dilanjutkan, berkelompok, aman terhadap balapan; berjalan sebagai `awcms_app`), pastikan tidak ada yang tersisa di bawah key id lama, baru hapus kunci itu. Job keluar dengan 1 tanpa ring, 2 bila ada tenant yang belum selesai, 3 bila ada baris yang tidak dapat didekripsi.
+**Rotasi:** tambahkan kunci di depan, deploy, jalankan `bun run channel-accounts:secrets:rekey` (idempoten, dapat dilanjutkan, berkelompok, aman terhadap balapan), dan hapus kunci lama hanya setelah run yang keluar dengan 0. Baris terakhir menghitung setiap rahasia setiap tenant satu kali: `total = rekeyed + alreadyActive + undecryptable + remaining`. Job keluar dengan 1 bila menolak mulai atau gagal, 2 bila sebuah tenant masih punya baris terbaca di kunci lama (jalankan lagi), 3 bila ada baris yang tidak dapat didekripsi. Setiap tenant yang punya baris untuk dikerjakan mendapat satu baris audit (`secrets_rekey`) berisi lima hitungan itu.
+
+**Job ini punya login sendiri** (`sql/1086`, Issue #2352). Ia terhubung sebagai `awcms_channel_secret_rekey` lewat `CHANNEL_SECRETS_REKEY_DATABASE_URL`, tanpa fallback. Role itu dikirim `NOLOGIN`: beri `LOGIN` dan kata sandi untuk rotasi, taruh URL-nya di berkas milik job itu (lihat [`deploy-coolify.id.md`](../../../docs/awcms/deploy-coolify.id.md)), lalu cabut keduanya sesudahnya. Role itu hanya boleh memindahkan baris ke kunci lain.
+
+**Yang dibaca proses web.** Hanya rahasia tanda tangan webhook, lewat `webhookSecretStore` dan fungsi di `sql/1085`. Pada rilis ini `awcms_app` masih memegang `SELECT` pada tabelnya; rilis berikutnya mengeluarkan `ciphertext` dari sana, jadi kode baru di jalur web tidak boleh memanggil `defaultSecretStore.resolve`.
 
 ## Pernyataan risiko penyedia dan atestasi perangkat (Issue #1142)
 
@@ -265,7 +269,7 @@ Pendaftaran dimulai `pending`, belum terverifikasi. Bila baris `pending` memegan
 
 Ditutup pada perubahan ini, masing-masing dengan tes yang memerah bila kontrolnya dirusak:
 
-- **N2**: sweep state OAuth juga berjalan per jam sebagai `channel-accounts:oauth-state:sweep` (job `awcms_app` seperti `channel-accounts:secrets:rekey`: tidak ada role worker yang dapat menyentuh tabel kanal; ia tidak mendekripsi apa pun dan tidak memerlukan key ring). Dibatasi 10 putaran @ 50 baris per tenant per run, satu transaksi per putaran, isolasi kegagalan per tenant, pembatalan kooperatif, `--dry-run`.
+- **N2**: sweep state OAuth juga berjalan per jam sebagai `channel-accounts:oauth-state:sweep` (job `awcms_app`: tidak ada role worker yang dapat menyentuh tabel kanal; ia tidak mendekripsi apa pun dan tidak memerlukan key ring). Dibatasi 10 putaran @ 50 baris per tenant per run, satu transaksi per putaran, isolasi kegagalan per tenant, pembatalan kooperatif, `--dry-run`.
 - **N3**: `GET connections` dan `GET accounts/{id}/assignments` dipaginasi keyset seperti `GET accounts` (`limit` 1-100, `cursor`, `{ items, nextCursor }`; cursor rusak `400`). Cursor mengikuti halaman mentah, jadi halaman yang kehilangan baris karena aturan visibilitas lebih pendek tetapi tidak pernah melewatkan atau mengulang baris. Pemeriksaan visibilitas kini menanyakan connection pada halaman yang disaringnya, bukan jendela "200 terbaru". **Sengaja tidak dipaginasi:** daftar langganan webhook (`listWebhookSubscriptions`, dipakai `email`: satu baris hidup per akun beserta riwayat yang dicabut) dan jendela internal 200/2000 pada adapter port, yang bukan permukaan API.
 - **L5**: pernah memulai sebuah connection hanyalah kewenangan atas connection **tenant-wide**. Daftar, pencabutan connection kosong, dan aturan bind tenant-wide dulu menghormati stempel `connected_by` juga untuk connection BER-SCOPE, padahal mengikat ke sana sudah mensyaratkan scope; pembuat yang scope-nya dicabut tetap dapat melihat dan mencabutnya. (Separuh L5 lain, grant peran ber-scope menggantikan administrator, ditutup #1219: `canSeeAllAccounts` memerlukan grant `scope_type = 'tenant'`.) Teks audit-nya tidak ada di repositori ini; ini pembacaan yang didukung kode.
 - **N8**: ring `CHANNEL_SECRETS_ENCRYPTION_KEYS` dan paragraf callback OAuth berada di dalam blok `social_publishing` pada `.env.example`, dan tiga variabel Telegram delivery berada di dalam blok `channel_accounts`. Keduanya dipindah ke bagian yang dikonfigurasinya.

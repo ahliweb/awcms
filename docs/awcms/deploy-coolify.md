@@ -444,6 +444,14 @@ SOCIAL_TOKEN_DATABASE_URL=postgres://awcms_social_token:<secret>@<host>:5432/awc
 
 No provider client secret is listed yet: no connector registers a refresher, and the secret a future connector needs is added to this entry of `JOB_SECRET_FILE` in that connector's change, so the refresh job holds nothing it does not use. The two jobs are separate files on purpose: a leak of one file is not a leak of the other job's optional secrets. Until a connector registers a refresher the job is a no-op, but the runner still refuses it without the file, like any listed job.
 
+**`channel-accounts:secrets:rekey` (Issue #2352) has its own file too**, `${AWCMS_JOB_SECRET_DIR:-/etc/awcms/job-secrets}/channel-accounts:secrets:rekey.env`, with the same rules and exactly one variable:
+
+```
+CHANNEL_SECRETS_REKEY_DATABASE_URL=postgres://awcms_channel_secret_rekey:<secret>@<host>:5432/awcms   # required
+```
+
+An operator needs it for a key rotation only: give the role `LOGIN` and a password (`ALTER ROLE awcms_channel_secret_rekey LOGIN PASSWORD '...'`), write the file, run the job until it exits 0, then set the role back to `NOLOGIN PASSWORD NULL` and delete the file. The key ring still comes from the web container.
+
 ### Hard time limit, skip trace and last-success age of scheduled jobs (Issue #2002)
 
 Every crontab line wraps `run-job.sh` in `flock -n`. Before this change a job that

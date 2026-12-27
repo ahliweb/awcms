@@ -9,16 +9,18 @@
  * (progress is the data plus a keyset cursor), batched (one transaction per
  * batch), race-safe (`FOR UPDATE` plus a compare-and-swap on the exact old
  * ciphertext, so a concurrent revoke that deleted the row is never resurrected).
- * A row that cannot be decrypted under the ring is counted in `failed` and left
- * untouched. The associated data (purpose, tenant, secret id) is unchanged, so
- * only the key id, IV and tag differ. Never logs or returns a value.
+ * A row that cannot be decrypted under the ring is left untouched and counted.
+ * The associated data (purpose, tenant, secret id) is unchanged, so only the key
+ * id, IV and tag differ. Never logs or returns a value.
  *
- * Runs as `awcms_app` (DATABASE_URL), like `telegram:chat:rekey`: no worker
- * role holds any privilege on these tables.
+ * Runs as `awcms_channel_secret_rekey` (`sql/1086`, Issue #2352), the role of
+ * `channel-accounts:secrets:rekey` alone. A guard trigger bounds what it writes:
+ * another key id that matches the envelope, and the next version.
  */
 import type { KeyRing } from "../../../lib/security/field-encryption";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import { log } from "../../../lib/logging/logger";
+import { recordAuditEvent } from "../../logging/application/audit-log";
 import type { ChannelSecretPurpose } from "../domain/channel-accounts-constants";
 import {
   decryptChannelSecret,
@@ -26,12 +28,24 @@ import {
 } from "../domain/channel-secret-crypto";
 
 export const CHANNEL_SECRET_REKEY_DEFAULT_LIMIT = 200;
+export const CHANNEL_SECRET_REKEY_DEFAULT_MAX_BATCHES = 1000;
 
-export type RekeyChannelSecretsResult = {
-  converted: number;
-  failed: number;
+export type RekeyChannelSecretsBatchResult = {
+  convertedIds: string[];
+  undecryptableIds: string[];
   complete: boolean;
   lastId: string | null;
+};
+
+/** Every secret of one tenant, counted once: `total` is the sum of the other four. */
+export type ChannelSecretRekeyCounts = {
+  total: number;
+  rekeyed: number;
+  alreadyActive: number;
+  /** Still on another key, and not readable under the ring. */
+  undecryptable: number;
+  /** Still on another key although readable: run the job again. */
+  remaining: number;
 };
 
 type SecretRow = {
@@ -45,7 +59,7 @@ export async function rekeyChannelSecretsBatch(
   tenantId: string,
   ring: KeyRing,
   options: { afterId?: string | null; limit?: number } = {}
-): Promise<RekeyChannelSecretsResult> {
+): Promise<RekeyChannelSecretsBatchResult> {
   const limit = options.limit ?? CHANNEL_SECRET_REKEY_DEFAULT_LIMIT;
   const afterId = options.afterId ?? null;
   const activeKeyId = ring.keys[0]!.id;
@@ -65,8 +79,8 @@ export async function rekeyChannelSecretsBatch(
         FOR UPDATE
       `) as SecretRow[];
 
-      let converted = 0;
-      let failed = 0;
+      const convertedIds: string[] = [];
+      const undecryptableIds: string[] = [];
 
       for (const row of rows) {
         const context = {
@@ -83,7 +97,7 @@ export async function rekeyChannelSecretsBatch(
             ring
           );
         } catch {
-          failed += 1;
+          undecryptableIds.push(row.id);
           continue;
         }
 
@@ -96,12 +110,12 @@ export async function rekeyChannelSecretsBatch(
           RETURNING id
         `) as { id: string }[];
 
-        converted += updated.length;
+        convertedIds.push(...updated.map((entry) => entry.id));
       }
 
       return {
-        converted,
-        failed,
+        convertedIds,
+        undecryptableIds,
         complete: rows.length < limit,
         lastId: rows.length > 0 ? rows[rows.length - 1]!.id : afterId
       };
@@ -110,50 +124,141 @@ export async function rekeyChannelSecretsBatch(
   );
 }
 
+/** One snapshot of the tenant, so a row that came or went during the run is counted as it is now. */
+async function countAfterRekey(
+  sql: Bun.SQL,
+  tenantId: string,
+  ring: KeyRing,
+  converted: ReadonlySet<string>,
+  undecryptable: ReadonlySet<string>
+): Promise<ChannelSecretRekeyCounts> {
+  const activeKeyId = ring.keys[0]!.id;
+
+  return withTenantOrThrow(
+    sql,
+    tenantId,
+    async (tx) => {
+      const rows = (await tx`
+        SELECT
+          count(*)::int AS total,
+          count(*) FILTER (
+            WHERE key_id = ${activeKeyId}
+              AND id = ANY(${tx.array([...converted], "uuid")})
+          )::int AS rekeyed,
+          count(*) FILTER (
+            WHERE key_id = ${activeKeyId}
+              AND NOT (id = ANY(${tx.array([...converted], "uuid")}))
+          )::int AS already_active,
+          count(*) FILTER (
+            WHERE key_id <> ${activeKeyId}
+              AND id = ANY(${tx.array([...undecryptable], "uuid")})
+          )::int AS undecryptable,
+          count(*) FILTER (
+            WHERE key_id <> ${activeKeyId}
+              AND NOT (id = ANY(${tx.array([...undecryptable], "uuid")}))
+          )::int AS remaining
+        FROM awcms_channel_secrets
+        WHERE tenant_id = ${tenantId}
+      `) as {
+        total: number;
+        rekeyed: number;
+        already_active: number;
+        undecryptable: number;
+        remaining: number;
+      }[];
+      const row = rows[0]!;
+
+      return {
+        total: row.total,
+        rekeyed: row.rekeyed,
+        alreadyActive: row.already_active,
+        undecryptable: row.undecryptable,
+        remaining: row.remaining
+      };
+    },
+    { workClass: "maintenance" }
+  );
+}
+
+/**
+ * Moves every secret of one tenant onto the active key. It walks the table again
+ * until a pass converts nothing, so a row that another process wrote under the
+ * old key behind the cursor is moved too. `maxBatches` bounds the whole run; what
+ * it leaves is `remaining`. A tenant that had something due gets one audit row.
+ */
 export async function rekeyChannelSecretsForTenant(
   sql: Bun.SQL,
   tenantId: string,
   ring: KeyRing,
   options: { limit?: number; maxBatches?: number; correlationId?: string } = {}
-): Promise<{ converted: number; failed: number; complete: boolean }> {
-  const maxBatches = options.maxBatches ?? 1000;
-  let converted = 0;
-  let failed = 0;
+): Promise<ChannelSecretRekeyCounts> {
+  const maxBatches =
+    options.maxBatches ?? CHANNEL_SECRET_REKEY_DEFAULT_MAX_BATCHES;
+  const converted = new Set<string>();
+  const undecryptable = new Set<string>();
   let afterId: string | null = null;
+  let convertedInPass = 0;
 
   for (let batch = 0; batch < maxBatches; batch += 1) {
-    const result: RekeyChannelSecretsResult = await rekeyChannelSecretsBatch(
-      sql,
-      tenantId,
-      ring,
-      {
+    const result: RekeyChannelSecretsBatchResult =
+      await rekeyChannelSecretsBatch(sql, tenantId, ring, {
         afterId,
         ...(options.limit === undefined ? {} : { limit: options.limit })
-      }
-    );
+      });
 
-    converted += result.converted;
-    failed += result.failed;
+    for (const id of result.convertedIds) converted.add(id);
+    for (const id of result.undecryptableIds) undecryptable.add(id);
+
+    convertedInPass += result.convertedIds.length;
     afterId = result.lastId;
 
     if (result.complete) {
-      if (converted > 0 || failed > 0) {
-        log("info", "channel_accounts.secrets.rekeyed", {
-          tenantId,
-          moduleKey: "channel_accounts",
-          converted,
-          failed,
-          ...(options.correlationId
-            ? { correlationId: options.correlationId }
-            : {})
-        });
-      }
+      if (convertedInPass === 0) break;
 
-      return { converted, failed, complete: true };
+      afterId = null;
+      convertedInPass = 0;
     }
   }
 
-  return { converted, failed, complete: false };
+  const counts = await countAfterRekey(
+    sql,
+    tenantId,
+    ring,
+    converted,
+    undecryptable
+  );
+
+  if (counts.rekeyed + counts.undecryptable + counts.remaining > 0) {
+    const correlationId = options.correlationId;
+
+    log("info", "channel_accounts.secrets.rekeyed", {
+      tenantId,
+      moduleKey: "channel_accounts",
+      ...counts,
+      ...(correlationId ? { correlationId } : {})
+    });
+
+    // Its own transaction, after the batches committed. The policy of sql/1086
+    // admits this action, this message and these five counters only.
+    await withTenantOrThrow(
+      sql,
+      tenantId,
+      (tx) =>
+        recordAuditEvent(tx, {
+          tenantId,
+          moduleKey: "channel_accounts",
+          action: "secrets_rekey",
+          resourceType: "channel_secrets",
+          severity: "info",
+          message: "Channel secret rekey of a tenant run.",
+          attributes: { ...counts },
+          ...(correlationId ? { correlationId } : {})
+        }),
+      { workClass: "maintenance" }
+    );
+  }
+
+  return counts;
 }
 
 /** Secrets per key id for one tenant (counts only), for `security:readiness` and the rotation runbook. */

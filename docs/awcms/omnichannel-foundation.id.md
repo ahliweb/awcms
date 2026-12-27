@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](omnichannel-foundation.md)
 
-<!-- i18n-source-hash: sha256:da2452bb1f1ad463580a9764f607538440fba40d7ef8a0f509becfc884851282 -->
+<!-- i18n-source-hash: sha256:1e3853d3b30e735777ea28678f66b29064a6422956e64482f9e0b6b548516df6 -->
 
 # Fondasi omnichannel — paket kesiapan (v1, 24 Oktober 2026)
 
@@ -437,7 +437,7 @@ Bagian 1 sampai 12 tetap menjadi acuan desain. Apa yang dibangun Issue #1140, da
 - **Delapan tabel, bukan tujuh.** Ketujuhnya ditambah `awcms_channel_oauth_states` (nonce `state` sekali pakai dan referensi verifier PKCE dari alur yang sedang berjalan). Tabel langganan webhook hanya metadata: belum ada rute yang membacanya.
 - **Kesehatan adalah satu baris per akun** (upsert). Riwayat terbatas tidak disimpan: log append tanpa batas akan membutuhkan purge sendiri sebelum ada konsumen.
 - **Nama izin.** `AccessAction` adalah kosakata tertutup, sehingga `.connect`, `.disconnect`, `.capabilities.grant` dan `.assignments.manage` menjadi `accounts.create`, `accounts.revoke`, `capabilities.configure` dan `assignments.assign`; `accounts.read` dan `credentials.manage` tidak berubah. `senders.use` dan izin pengirim `whatsapp_delivery.*` **tidak** di-seed: belum ada yang menegakkannya sampai #1141.
-- **Key ring dan rotasi (bagian 6).** `CHANNEL_SECRETS_ENCRYPTION_KEYS` (`config:validate` memeriksa bahwa ia tidak berbagi kunci dengan ring Telegram atau push) dan `bun run channel-accounts:secrets:rekey` (manual, berjalan sebagai `awcms_app`). Penghitung dekripsi adalah `snapshotSecretDecryptCounts()`. Flag `CHANNEL_ACCOUNTS_ENABLED` dibangun, default mati; setiap rute menjawab `503 CHANNEL_ACCOUNTS_DISABLED` setelah otorisasi.
+- **Key ring dan rotasi (bagian 6).** `CHANNEL_SECRETS_ENCRYPTION_KEYS` (`config:validate` memeriksa bahwa ia tidak berbagi kunci dengan ring Telegram atau push) dan `bun run channel-accounts:secrets:rekey` (manual, berjalan sebagai role sendiri `awcms_channel_secret_rekey`, `sql/1086`). Penghitung dekripsi adalah `snapshotSecretDecryptCounts()`. Flag `CHANNEL_ACCOUNTS_ENABLED` dibangun, default mati; setiap rute menjawab `503 CHANNEL_ACCOUNTS_DISABLED` setelah otorisasi.
 - **Callback terverifikasi (T1) adalah hand-off terverifikasi.** Callback mengonsumsi state dan menyimpan kode otorisasi sebagai ciphertext pada koneksi `pending`. Pertukaran token adalah I/O penyedia (I10) dan milik job konektor pertama (`activateConnectionGrant`).
 - **Belum dibangun:** `ChannelAccountPort` dan event `channel.account.*` (belum ada konsumen; `resolveCapability` adalah fungsi yang akan dibungkus port, konsumen pertama #1141).
 - **Retensi.** Tiap tabel menjawab pertanyaan retensi pada perubahan yang sama lewat bentuk yang diterima gerbang: deskriptor `subjectData` (`NO_SUBJECT_DATA` beralasan untuk tabel kesehatan) dan entri `BOUNDED_BY_DESIGN` beralasan per tabel. Deskriptor `data_lifecycle` terdelegasi untuk `oauth_states` ditolak: ia memerlukan grant baca worker pada tabel control plane.

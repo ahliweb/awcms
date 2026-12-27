@@ -510,7 +510,8 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 #   A key-rotation action (Issue #1140): run by an operator after adding a new
 #   first key to CHANNEL_SECRETS_ENCRYPTION_KEYS, until no secret remains under
 #   a non-active key id, and only then is the old key removed. A timer would
-#   re-scan an unchanged table forever.
+#   re-scan an unchanged table forever. It logs in as its own role
+#   (awcms_channel_secret_rekey, Issue #2352), which ships without LOGIN.
 
 # config:validate
 #   A deploy gate, not a background task: it runs as the first stage of a
