@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 462   |
+| Migrations                          | 463   |
 | `awcms_*` tables                    | 304   |
 | Tables with `FORCE` RLS             | 282   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1470  |
+| Test files                          | 1472  |
 | Route files                         | 755   |
 | ADR                                 | 404   |
 
@@ -525,8 +525,9 @@
 | 458 | `sql/1170_awcms_subject_export_stored_answers_removed.sql`             |
 | 459 | `sql/1171_awcms_tenant_service_end.sql`                                |
 | 460 | `sql/1172_awcms_tenant_service_end_permission.sql`                     |
-| 461 | `sql/1201_awcms_media_switch_worker_read.sql`                          |
-| 462 | `sql/1202_awcms_edge_cache_purges_worker_enqueue.sql`                  |
+| 461 | `sql/1200_awcms_blog_posts_schedule_held.sql`                          |
+| 462 | `sql/1201_awcms_media_switch_worker_read.sql`                          |
+| 463 | `sql/1202_awcms_edge_cache_purges_worker_enqueue.sql`                  |
 
 ### Tables & Row-Level Security
 
@@ -842,8 +843,8 @@
 | Directory     | Test files |
 | ------------- | ---------- |
 | `(root)`      | 990        |
-| `e2e`         | 56         |
-| `integration` | 422        |
+| `e2e`         | 57         |
+| `integration` | 423        |
 | `unit`        | 2          |
 
 ### Routes

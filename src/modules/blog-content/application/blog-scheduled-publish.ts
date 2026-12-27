@@ -33,11 +33,10 @@ import type { SocialPublishingPort } from "../../_shared/ports/social-publishing
  * already taught this epic to close for every new write/transition path.
  * A post whose checklist fails at due-time is left `scheduled` (not
  * silently published, not silently un-scheduled) and reported via a
- * dedicated audit event — an operator/editor can inspect and fix it, then
- * either re-schedule or publish manually once ready. Still idempotent: a
- * post already `published`, still in the future, or left `scheduled` due to
- * a prior blocked attempt simply doesn't match the `WHERE`/isn't re-blocked
- * twice in a way that changes anything on a re-run. `mediaPort` is supplied
+ * dedicated audit event — an operator/editor can inspect and fix it, and it
+ * then publishes on the next run. The refusal is remembered on the post (Issue
+ * #2428): it is reported once per version and set of reasons, and a held post
+ * does not take the place of one that can be published. `mediaPort` is supplied
  * by the caller (`scripts/blog-scheduled-publish.ts`, the composition root,
  * per ADR-0011) — this file itself never imports `news_portal`.
  *
@@ -67,6 +66,19 @@ import type { SocialPublishingPort } from "../../_shared/ports/social-publishing
  */
 export const SCHEDULED_PUBLISH_BATCH_LIMIT = 200;
 
+/**
+ * How many held posts a run checks again even when the batch above is full.
+ * What the batch leaves unused is added to it (Issue #2428).
+ */
+export const HELD_RECHECK_SHARE = 50;
+
+/**
+ * How long a held post rests before it is checked again. Each check rewrites
+ * its row, and the job may run every minute (Issue #2428). An edit of the post
+ * ends the refusal, so a corrected post does not wait for this.
+ */
+export const HELD_RECHECK_INTERVAL_MS = 15 * 60 * 1000;
+
 export type PublishDueScheduledPostsOptions = {
   now?: Date;
   correlationId?: string;
@@ -79,7 +91,9 @@ export type PublishDueScheduledPostsResult = {
   blockedPostIds: string[];
   /**
    * `true` when this run selected a full `SCHEDULED_PUBLISH_BATCH_LIMIT`
-   * batch, i.e. there may be more due posts a later run will pick up. Callers
+   * batch, i.e. there may be more due posts a later run will pick up. Posts
+   * that were already held do not count: they stay due however often the job
+   * runs. Callers
    * that must drain the whole backlog immediately can loop until this is
    * `false`; the periodic worker (`scripts/blog-scheduled-publish.ts`) does
    * not need to, since it runs again on a schedule.
@@ -103,7 +117,47 @@ type DuePostRow = {
   seo_title: string | null;
   canonical_url: string | null;
   author_tenant_user_id: string;
+  version: number;
+  schedule_held_rules: string[] | null;
+  /** This version was refused by an earlier run. */
+  already_held: boolean;
 };
+
+/** A scheduled post that the job refused in its current version. */
+export type HeldSchedule = { heldAt: Date; ruleIds: string[] };
+
+/**
+ * Which of these posts the job holds back, and why. A refusal of an earlier
+ * version is left out: the next run judges the post anew.
+ */
+export async function fetchHeldSchedules(
+  tx: Bun.SQL,
+  tenantId: string,
+  postIds: readonly string[]
+): Promise<Map<string, HeldSchedule>> {
+  if (postIds.length === 0) return new Map();
+
+  const rows = (await tx`
+    SELECT id, schedule_held_at, schedule_held_rules
+    FROM awcms_blog_posts
+    WHERE tenant_id = ${tenantId}
+      AND id = ANY(${tx.array([...postIds], "uuid")})
+      AND status = 'scheduled'
+      AND deleted_at IS NULL
+      AND schedule_held_version = version
+  `) as {
+    id: string;
+    schedule_held_at: Date;
+    schedule_held_rules: string[];
+  }[];
+
+  return new Map(
+    rows.map((row) => [
+      row.id,
+      { heldAt: row.schedule_held_at, ruleIds: row.schedule_held_rules }
+    ])
+  );
+}
 
 export async function publishDueScheduledPosts(
   sql: Bun.SQL,
@@ -114,26 +168,55 @@ export async function publishDueScheduledPosts(
 ): Promise<PublishDueScheduledPostsResult> {
   const now = options.now ?? new Date();
   const correlationId = options.correlationId;
+  const recheckHeldBefore = new Date(now.getTime() - HELD_RECHECK_INTERVAL_MS);
 
   return withTenantOrThrow(
     sql,
     tenantId,
     async (tx) => {
+      // Two groups in one statement. First the posts whose current version was
+      // never judged, with those that were refused before and then edited in
+      // front. Then the held ones, the longest unchecked first: what held them,
+      // such as an image or a setting, can be corrected without an edit of the
+      // post. A held post that was checked a moment ago is left alone. Each group has its own share, so neither waits for the other.
       const due = (await tx`
-        SELECT id, slug, locale, title, excerpt, content_json, content_text,
-               featured_media_id, seo_image_media_id, meta_description,
-               body_portable_text, seo_title, canonical_url,
-               author_tenant_user_id
-        FROM awcms_blog_posts
-        WHERE tenant_id = ${tenantId} AND status = 'scheduled'
-          AND scheduled_at IS NOT NULL AND scheduled_at <= ${now}
-          AND deleted_at IS NULL
-        ORDER BY scheduled_at ASC
-        LIMIT ${SCHEDULED_PUBLISH_BATCH_LIMIT}
-        FOR UPDATE SKIP LOCKED
+        WITH fresh AS (
+          SELECT id, slug, locale, title, excerpt, content_json, content_text,
+                 featured_media_id, seo_image_media_id, meta_description,
+                 body_portable_text, seo_title, canonical_url,
+                 author_tenant_user_id, version, schedule_held_rules,
+                 false AS already_held
+          FROM awcms_blog_posts
+          WHERE tenant_id = ${tenantId} AND status = 'scheduled'
+            AND scheduled_at IS NOT NULL AND scheduled_at <= ${now}
+            AND deleted_at IS NULL
+            AND schedule_held_version IS DISTINCT FROM version
+          ORDER BY schedule_held_at IS NULL, scheduled_at
+          LIMIT ${SCHEDULED_PUBLISH_BATCH_LIMIT}
+          FOR UPDATE SKIP LOCKED
+        ), held AS (
+          SELECT id, slug, locale, title, excerpt, content_json, content_text,
+                 featured_media_id, seo_image_media_id, meta_description,
+                 body_portable_text, seo_title, canonical_url,
+                 author_tenant_user_id, version, schedule_held_rules,
+                 true AS already_held
+          FROM awcms_blog_posts
+          WHERE tenant_id = ${tenantId} AND status = 'scheduled'
+            AND scheduled_at IS NOT NULL AND scheduled_at <= ${now}
+            AND deleted_at IS NULL
+            AND schedule_held_version = version
+            AND schedule_held_at <= ${recheckHeldBefore}
+          ORDER BY schedule_held_at, scheduled_at
+          LIMIT ${SCHEDULED_PUBLISH_BATCH_LIMIT + HELD_RECHECK_SHARE}
+                - (SELECT count(*) FROM fresh)
+          FOR UPDATE SKIP LOCKED
+        )
+        SELECT * FROM fresh UNION ALL SELECT * FROM held
       `) as DuePostRow[];
 
-      const partial = due.length === SCHEDULED_PUBLISH_BATCH_LIMIT;
+      const partial =
+        due.filter((post) => !post.already_held).length ===
+        SCHEDULED_PUBLISH_BATCH_LIMIT;
 
       if (due.length === 0) {
         await recordAuditEvent(tx, {
@@ -142,7 +225,7 @@ export async function publishDueScheduledPosts(
           action: "blog.post.scheduled_publish_skipped",
           resourceType: "blog_post",
           severity: "info",
-          message: "Scheduled publish ran: no due posts.",
+          message: "Scheduled publish ran: no due posts to check.",
           correlationId
         });
 
@@ -233,16 +316,25 @@ export async function publishDueScheduledPosts(
       const secondPass = await evaluateChecklists(candidates);
 
       const publishedPosts: DuePostRow[] = [];
-      const blockedPostIds: string[] = [];
+      const blocked: { id: string; rules: string[] }[] = [];
       const auditEvents: AuditEventInput[] = [];
 
-      // Iterated in due order (`scheduled_at ASC`, from the SELECT) so the
-      // audit trail reads in the same sequence the per-post loop wrote it.
+      // Iterated in the order of the SELECT, so the audit trail reads in the
+      // order the posts were judged.
       for (const post of due) {
         const checklist = secondPass.get(post.id) ?? firstPass.get(post.id)!;
 
         if (!checklist.passed) {
-          blockedPostIds.push(post.id);
+          const rules = checklist.blockers.map((blocker) => blocker.ruleId);
+          blocked.push({ id: post.id, rules });
+
+          // The same version, held for the same reasons: already reported.
+          if (
+            post.already_held &&
+            post.schedule_held_rules?.join() === rules.join()
+          ) {
+            continue;
+          }
 
           auditEvents.push({
             tenantId,
@@ -252,11 +344,7 @@ export async function publishDueScheduledPosts(
             resourceId: post.id,
             severity: "warning",
             message: `Scheduled publish blocked by content quality checklist: ${post.slug}.`,
-            attributes: {
-              blockedRuleIds: checklist.blockers.map(
-                (blocker) => blocker.ruleId
-              )
-            },
+            attributes: { blockedRuleIds: rules },
             correlationId
           });
 
@@ -286,6 +374,20 @@ export async function publishDueScheduledPosts(
       }
 
       const publishedPostIds = publishedPosts.map((post) => post.id);
+      const blockedPostIds = blocked.map((post) => post.id);
+
+      if (blocked.length > 0) {
+        // Deliberately not `version` or `updated_at`, and no cache purge: the
+        // article did not change, and an editor may have it open.
+        await tx`
+          UPDATE awcms_blog_posts AS post
+          SET schedule_held_at = ${now},
+              schedule_held_version = post.version,
+              schedule_held_rules = held.rules
+          FROM jsonb_to_recordset(${blocked}::jsonb) AS held(id uuid, rules text[])
+          WHERE post.tenant_id = ${tenantId} AND post.id = held.id
+        `;
+      }
 
       if (publishedPostIds.length > 0) {
         await tx`
@@ -293,6 +395,9 @@ export async function publishDueScheduledPosts(
           SET status = 'published',
               published_at = COALESCE(published_at, ${now}),
               scheduled_at = NULL,
+              schedule_held_at = NULL,
+              schedule_held_version = NULL,
+              schedule_held_rules = NULL,
               version = version + 1,
               updated_at = ${now}
           WHERE tenant_id = ${tenantId}
