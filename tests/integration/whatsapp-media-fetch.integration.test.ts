@@ -485,6 +485,44 @@ suite("whatsapp:media:fetch (#2359)", () => {
       expect(calls).toEqual([]);
     });
 
+    test("an id that is not Meta's never gets into the address", async () => {
+      let keysRead = 0;
+      const id = await request();
+
+      await run({
+        senders: {
+          ...senders,
+          resolveWhatsappSender: async (tx, input) => {
+            const verdict = await senders.resolveWhatsappSender(tx, input);
+
+            return verdict.usable
+              ? {
+                  ...verdict,
+                  sender: { ...verdict.sender, externalId: "12345&fields=url" }
+                }
+              : verdict;
+          }
+        },
+        credentials: {
+          ...credentials,
+          resolveWhatsappCredential: (tx, input) => {
+            keysRead += 1;
+
+            return credentials.resolveWhatsappCredential(tx, input);
+          }
+        }
+      });
+      expect(await row(id)).toMatchObject({
+        status: "failed",
+        reason: "account_unavailable"
+      });
+      expect(results()).toEqual([
+        { kind: "failed", reason: "account_unavailable" }
+      ]);
+      expect(keysRead).toBe(0);
+      expect(calls).toEqual([]);
+    });
+
     test("only for now: all its files wait, uncounted, and no other number's", async () => {
       await getAdminSql()`
         UPDATE awcms_channel_accounts SET status = 'degraded'
@@ -664,6 +702,29 @@ suite("whatsapp:media:fetch (#2359)", () => {
       }
       expect(calls).toEqual([]);
       expect(received).toEqual([]);
+    });
+
+    test("WhatsApp itself is switched off for the tenant: nothing is fetched there", async () => {
+      const id = await request();
+      const other = await request({ accountId: world.b1.id }, TENANT_B);
+
+      await getAdminSql()`
+        INSERT INTO awcms_modules (module_key, module_name)
+        VALUES ('whatsapp_delivery', 'WhatsApp')
+        ON CONFLICT DO NOTHING
+      `;
+      await getAdminSql()`
+        INSERT INTO awcms_tenant_modules (tenant_id, module_key, enabled)
+        VALUES (${TENANT_A}, 'whatsapp_delivery', false)
+      `;
+      expect(await run()).toMatchObject({ cancelled: 1, delivered: 1 });
+      expect(await row(id)).toMatchObject({
+        status: "cancelled",
+        reason: "receiver_unavailable",
+        media_id: null
+      });
+      expect((await row(other)).status).toBe("delivered");
+      expect(received.map(({ tenantId }) => tenantId)).toEqual([TENANT_B]);
     });
 
     test("the person was erased during the download: it is not handed over", async () => {
