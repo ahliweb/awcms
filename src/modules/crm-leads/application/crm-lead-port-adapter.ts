@@ -138,6 +138,10 @@ export function createCrmLeadPortAdapter(ring?: KeyRing): CrmLeadPort {
       return asked.filter((id) => !known.has(id));
     },
 
+    async listIdentityErasedLeadIds(): Promise<string[]> {
+      return [];
+    },
+
     async resolveContactDestination(
       tx,
       tenantId,

@@ -281,6 +281,16 @@ export interface CrmLeadPort {
   ): Promise<string[]>;
 
   /**
+   * Of the given lead ids, the former customers whose name and contact points
+   * the retention sweep erased (Issue #2378, port 1.7.0).
+   */
+  listIdentityErasedLeadIds(
+    tx: Bun.SQL,
+    tenantId: string,
+    leadIds: readonly string[]
+  ): Promise<string[]>;
+
+  /**
    * Where a message to this lead goes (Issue #2336, ADR-0153 addendum of 26
    * December 2026, port 1.3.0): the contact value in clear, for a PRODUCT
    * module that is about to send. The only answer of this port that carries

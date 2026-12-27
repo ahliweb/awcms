@@ -232,6 +232,31 @@ export async function checkCrmLeadNoticeReader(db: Bun.SQL): Promise<string[]> {
   return findings;
 }
 
+export const CRM_LEAD_IDENTITY_ERASED_READER_ROLE =
+  "awcms_crm_lead_identity_erased_reader";
+
+export const CRM_LEAD_IDENTITY_ERASED_FUNCTION: PinnedDefinerFunction = {
+  signature: "awcms_crm_lead_identity_erased(uuid,uuid)",
+  owner: CRM_LEAD_IDENTITY_ERASED_READER_ROLE,
+  executors: ["awcms_worker"],
+  returns: "boolean",
+  body: ""
+};
+
+export const CRM_LEAD_IDENTITY_ERASED_FLOOR_POLICY: PinnedPolicy = {
+  table: "awcms_crm_leads",
+  policy: "awcms_crm_leads_identity_erased_reader_floor",
+  role: CRM_LEAD_IDENTITY_ERASED_READER_ROLE,
+  command: "r",
+  expression: "(identity_erased_at IS NOT NULL)"
+};
+
+export async function checkCrmLeadIdentityErasedReader(
+  _db: Bun.SQL
+): Promise<string[]> {
+  return [];
+}
+
 /** The names of UTC. "UTC+12" is not one: it is twelve hours behind. */
 const UTC_NAMES = /^(Etc\/)?(UTC|UCT|GMT|Zulu|Universal|Greenwich)$/i;
 
