@@ -1612,7 +1612,8 @@ suite("notices about the automatic erasure of a profile (#2405)", () => {
       expect(await attempt(all)).toBe(0);
       // Not even when a notice points at it.
       await getAdminSql()`
-        UPDATE awcms_data_lifecycle_erasure_notices SET after_message_id =
+        UPDATE awcms_data_lifecycle_erasure_notices
+        SET after_outcome = 'queued', after_recorded_at = now(), after_message_id =
           (SELECT id FROM awcms_email_messages WHERE category = 'auth.password_reset')
       `;
       expect(await attempt(all)).toBe(0);
