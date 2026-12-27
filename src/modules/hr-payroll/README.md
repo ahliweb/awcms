@@ -17,28 +17,36 @@ consumer, so nothing runs behind the switch; a test keeps it that way.
 
 ## What is here
 
-| Table                       | Holds                                                                |
-| --------------------------- | -------------------------------------------------------------------- |
-| `awcms_hr_payroll_settings` | the segregation-of-duties mode of the tenant (`strict` or `relaxed`) |
-| `awcms_hr_compensation`     | pay versions of an employment, each with its own start date          |
-| `awcms_hr_payroll_periods`  | the payroll calendar of the tenant                                   |
+| Table                              | Holds                                                                |
+| ---------------------------------- | -------------------------------------------------------------------- |
+| `awcms_hr_payroll_settings`        | the segregation-of-duties mode of the tenant (`strict` or `relaxed`) |
+| `awcms_hr_compensation`            | pay versions of an employment, each with its own start date          |
+| `awcms_hr_payroll_periods`         | the payroll calendar of the tenant                                   |
+| `awcms_hr_payroll_deduction_types` | kinds of deduction, each with the legal ground the tenant wrote      |
+| `awcms_hr_payroll_runs`            | the header of a payroll run: state, totals and who did which step    |
+| `awcms_hr_payroll_run_lines`       | what each employee is paid or charged in a run                       |
+| `awcms_hr_payroll_run_events`      | every step of a run, written by a trigger, without an amount         |
 
-| Route (under `/api/v1/hr-payroll`)           | Permission                                        |
-| -------------------------------------------- | ------------------------------------------------- |
-| `GET`, `POST /compensation`                  | `compensation.read`, `compensation.create`        |
-| `GET /compensation/{id}`                     | `compensation.read` (the only one with an amount) |
-| `POST /compensation/{id}/approve`, `/reject` | `compensation.approve`                            |
-| `GET`, `POST /periods`                       | `periods.read`, `periods.create`                  |
-| `POST /periods/{id}/void`                    | `periods.create`                                  |
-| `GET`, `PUT /sod-policy`                     | `sod_policy.read`, `sod_policy.configure`         |
+| Route (under `/api/v1/hr-payroll`)              | Permission                                       |
+| ----------------------------------------------- | ------------------------------------------------ |
+| `GET`, `POST /compensation`                     | `compensation.read`, `compensation.create`       |
+| `GET /compensation/{id}`                        | `compensation.read` (with the agreed amount)     |
+| `POST /compensation/{id}/approve`, `/reject`    | `compensation.approve`                           |
+| `GET`, `POST /periods`                          | `periods.read`, `periods.create`                 |
+| `POST /periods/{id}/void`                       | `periods.create`                                 |
+| `GET`, `PUT /sod-policy`                        | `sod_policy.read`, `sod_policy.configure`        |
+| `GET`, `POST /deduction-types`                  | `deduction_types.read`, `deduction_types.create` |
+| `POST /deduction-types/{id}/publish`, `/retire` | `deduction_types.publish`                        |
+| `GET /runs`, `/runs/{id}`                       | `runs.read` (totals, no person)                  |
+| `GET /runs/{id}/lines`                          | `run_lines.read` (the pay of each employee)      |
 
-**Not here yet:** runs and lines (the next pull request of #957), calculation (#958),
-payout accounts (#959), approval and payment of a run (#960), payslips (#961) and any
-admin screen. The module contains no tax rate and no rule of any country.
+**Not here yet:** any route that writes a run. Calculation is #958, payout accounts #959,
+approval and payment of a run #960, payslips #961. The reversal of a paid run is the last
+pull request of #957. There is no admin screen. The module contains no tax rate and no rule of any country.
 
 ## The rules that make it safe
 
-The database holds them in triggers and constraints (`sql/1151`); a handler only turns a
+The database holds them in triggers and constraints (`sql/1151`, `sql/1153`); a handler only turns a
 refusal into the right status.
 
 - **The database writes who acted.** A stamp sent by a client is refused. The trigger
@@ -51,6 +59,17 @@ refusal into the right status.
 - **A locked period is closed.** A version that starts on or before the last day of any
   locked period is refused. Both writers take the same lock per tenant, so they cannot
   pass each other.
+- **A run is checked by the database, not by its caller.** The approver neither calculated
+  it, nor wrote or removed a line, nor pays it, in both modes. `strict` also separates the calculation,
+  the finalization and the payment. Nobody moves a run that pays them, except to cancel it.
+- **An approval counts for one calculation.** It names the revision it read. If a line or a
+  total changed since, the approval, the finalization and the payment are refused.
+- **From the approval on the lines are frozen.** Before it a line is removed
+  and written again, never edited, and a removed line stays with the name of who removed it.
+- **A deduction needs a legal ground.** It names a type that one person drafted and another
+  published. No type is shipped.
+- **Tenant-wide holders only.** A caller confined to an office or another business scope is
+  refused on every route, writes included, and the subject export withholds pay from them.
 - **No support session, no machine.** A support session of a partner or of the platform is
   refused on every payroll permission, whatever role it holds, and so is a machine
   credential on every route.
@@ -67,8 +86,9 @@ refusal into the right status.
 - **One calendar per tenant.** A tenant with both weekly and monthly staff is not
   supported yet: a month key is used once and periods never overlap.
 - **A period cannot be edited or deleted.** Void a mistyped one while it is still open and
-  add it again. A locked period cannot be voided.
+  add it again. A locked period, or one that any run refers to, cannot be voided.
 - **Whoever approves pay needs `compensation.read` too.** With `compensation.approve` alone
   they decide without seeing the amount.
-- The mode does not bind anything yet, because there is no run to check. The conflicting
-  permissions are already refused when roles are assigned.
+- **In `strict` mode a person who holds two of the duties is refused at the second step**,
+  not when the role is assigned. The pairs that are forbidden in both modes are refused at
+  the assignment as well.

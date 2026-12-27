@@ -18,7 +18,7 @@ paths:
       tags:
         - HR Payroll
       summary: List compensation versions
-      description: "Gated by `hr_payroll.compensation.read`. Newest proposal first, keyset paginated (`cursor`), optionally for one `employmentId` or `status`. The list carries NO amount: read one version for that. It still says whose pay changed and when, so the read is recorded as a sensitive read. Sent with `Cache-Control: private, no-store`. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      description: "Gated by `hr_payroll.compensation.read`. Newest proposal first, keyset paginated (`cursor`), optionally for one `employmentId` or `status`. The list carries NO amount: read one version for that. It still says whose pay changed and when, so the read is recorded as a sensitive read. Sent with `Cache-Control: private, no-store`. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
       parameters:
         - name: employmentId
           in: query
@@ -47,7 +47,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN.
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.
           content:
             application/json:
               schema:
@@ -108,7 +108,7 @@ paths:
       tags:
         - HR Payroll
       summary: Propose a compensation version
-      description: "Gated by `hr_payroll.compensation.create`. Records a proposed version; it changes nobody's pay until somebody else approves it. Refused for your own employment, for a date on or before the last day of any locked period, for a date outside the employment, and for a second open proposal of the same employment and date. A date in the past needs a `reasonCode`. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt: no amount and no employee. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      description: "Gated by `hr_payroll.compensation.create`. Records a proposed version; it changes nobody's pay until somebody else approves it. Refused for your own employment, for a date on or before the last day of any locked period, for a date outside the employment, and for a second open proposal of the same employment and date. A date in the past needs a `reasonCode`. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt: no amount and no employee. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CorrelationId"
@@ -128,7 +128,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, OWN_COMPENSATION_FORBIDDEN.
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, OWN_COMPENSATION_FORBIDDEN.
           content:
             application/json:
               schema:
@@ -186,7 +186,7 @@ paths:
       tags:
         - HR Payroll
       summary: Read one compensation version with its amount
-      description: "Gated by `hr_payroll.compensation.read`. The only operation that returns an amount. The read is recorded as a sensitive read in the same transaction: if it cannot be recorded, nothing is returned. Sent with `Cache-Control: private, no-store`. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      description: "Gated by `hr_payroll.compensation.read`. The only operation that returns the pay agreed with a person. The read is recorded as a sensitive read in the same transaction: if it cannot be recorded, nothing is returned. Sent with `Cache-Control: private, no-store`. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
       parameters:
         - name: id
           in: path
@@ -201,7 +201,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN.
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.
           content:
             application/json:
               schema:
@@ -256,7 +256,7 @@ paths:
       tags:
         - HR Payroll
       summary: Approve a compensation version
-      description: "Gated by `hr_payroll.compensation.approve` (high-risk). The version is then the pay in force from its date. Refused for the person who proposed it and for the person it pays, also under another login of the same person. A proposal without a `reasonCode` whose date passed while it waited is refused: reject it and propose it again. Approving needs no `hr_payroll.compensation.read`, but without it the approver does not see the amount. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      description: "Gated by `hr_payroll.compensation.approve` (high-risk). The version is then the pay in force from its date. Refused for the person who proposed it and for the person it pays, also under another login of the same person. A proposal without a `reasonCode` whose date passed while it waited is refused: reject it and propose it again. Approving needs no `hr_payroll.compensation.read`, but without it the approver does not see the amount. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
       parameters:
         - name: id
           in: path
@@ -272,7 +272,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, APPROVE_OWN_PROPOSAL_FORBIDDEN or OWN_COMPENSATION_FORBIDDEN.
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, APPROVE_OWN_PROPOSAL_FORBIDDEN or OWN_COMPENSATION_FORBIDDEN.
           content:
             application/json:
               schema:
@@ -330,7 +330,7 @@ paths:
       tags:
         - HR Payroll
       summary: Reject or withdraw a compensation version
-      description: "Gated by `hr_payroll.compensation.approve` (high-risk). Final. The person who proposed the version may withdraw it here; the person it pays may not decide it. Allowed after the employment ended and for a locked period, because it changes no pay. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      description: "Gated by `hr_payroll.compensation.approve` (high-risk). Final. The person who proposed the version may withdraw it here; the person it pays may not decide it. Allowed after the employment ended and for a locked period, because it changes no pay. Requires an Idempotency-Key. Audited without the amount. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
       parameters:
         - name: id
           in: path
@@ -346,7 +346,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, OWN_COMPENSATION_FORBIDDEN.
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, OWN_COMPENSATION_FORBIDDEN.
           content:
             application/json:
               schema:
@@ -404,7 +404,7 @@ paths:
       tags:
         - HR Payroll
       summary: List payroll periods
-      description: "Gated by `hr_payroll.periods.read`. Latest period first, voided periods included, keyset paginated (`cursor`). Dates and a status; no person and no amount. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      description: "Gated by `hr_payroll.periods.read`. Latest period first, voided periods included, keyset paginated (`cursor`). Dates and a status; no person and no amount. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
       parameters:
         - name: cursor
           in: query
@@ -418,7 +418,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN.
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.
           content:
             application/json:
               schema:
@@ -475,7 +475,7 @@ paths:
       tags:
         - HR Payroll
       summary: Add a payroll period
-      description: "Gated by `hr_payroll.periods.create`. A tenant has ONE calendar: a month key is used once and periods never overlap, so weekly and monthly staff in one tenant are not supported. A period is at most 62 days long and cannot be changed or deleted afterwards; a mistyped one is voided and added again. Requires an Idempotency-Key. Audited. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      description: "Gated by `hr_payroll.periods.create`. A tenant has ONE calendar: a month key is used once and periods never overlap, so weekly and monthly staff in one tenant are not supported. A period is at most 62 days long and cannot be changed or deleted afterwards; a mistyped one is voided and added again. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CorrelationId"
@@ -491,7 +491,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN.
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.
           content:
             application/json:
               schema:
@@ -543,7 +543,7 @@ paths:
       tags:
         - HR Payroll
       summary: Void a mistyped payroll period
-      description: "Gated by `hr_payroll.periods.create`. Only an open period, and for good. Its month and its days are free again; the row stays in the list. Requires an Idempotency-Key and a `reasonCode`. Audited. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      description: "Gated by `hr_payroll.periods.create`. Only an open period that no run refers to, in any state, and for good. Its month and its days are free again; the row stays in the list. Requires an Idempotency-Key and a `reasonCode`. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
       parameters:
         - name: id
           in: path
@@ -565,7 +565,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN.
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.
           content:
             application/json:
               schema:
@@ -610,7 +610,574 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "409":
-          description: IDEMPOTENCY_CONFLICT or PERIOD_INVALID_STATE.
+          description: IDEMPOTENCY_CONFLICT, PERIOD_INVALID_STATE or PERIOD_HAS_RUNS.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/runs:
+    get:
+      operationId: hrPayrollRunsList
+      tags:
+        - HR Payroll
+      summary: List payroll runs
+      description: "Gated by `hr_payroll.runs.read`. Newest first, keyset paginated (`cursor`), optionally of one `periodId`. State, counts and totals; no person. The total of a run with one employee is that person's pay, so the read is recorded as a sensitive read. Sent with `Cache-Control: private, no-store`. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: periodId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: A page of runs.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  runs:
+                    - id: "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21"
+                      periodId: "2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35"
+                      runNo: 1
+                      kind: regular
+                      currencyCode: IDR
+                      status: approved
+                      sodMode: strict
+                      calculationRevision: 2
+                      lineCount: 2
+                      employeeCount: 1
+                      totals:
+                        gross: "1000000.0000"
+                        deductions: "50000.0000"
+                        withholding: "0.0000"
+                        employerContributions: "0.0000"
+                        net: "950000.0000"
+                      createdAt: "2027-02-20T02:00:00.000Z"
+                      createdBy: "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                      calculatedAt: "2027-02-21T02:00:00.000Z"
+                      calculatedBy: "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                      approvedAt: "2027-02-22T03:00:00.000Z"
+                      approvedBy: d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57
+                      finalizedAt: null
+                      finalizedBy: null
+                      paidAt: null
+                      paidBy: null
+                      cancelledAt: null
+                      cancelledBy: null
+                      cancelReasonCode: null
+                  nextCursor: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - runs
+                      - nextCursor
+                    properties:
+                      runs:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/HrPayrollRun"
+                      nextCursor:
+                        type:
+                          - string
+                          - "null"
+                  meta:
+                    type: object
+  /api/v1/hr-payroll/runs/{id}:
+    get:
+      operationId: hrPayrollRunGet
+      tags:
+        - HR Payroll
+      summary: Read one payroll run
+      description: "Gated by `hr_payroll.runs.read`. State, counts and totals; no person. Recorded as a sensitive read. Sent with `Cache-Control: private, no-store`. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: The run.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  id: "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21"
+                  periodId: "2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35"
+                  runNo: 1
+                  kind: regular
+                  currencyCode: IDR
+                  status: approved
+                  sodMode: strict
+                  calculationRevision: 2
+                  lineCount: 2
+                  employeeCount: 1
+                  totals:
+                    gross: "1000000.0000"
+                    deductions: "50000.0000"
+                    withholding: "0.0000"
+                    employerContributions: "0.0000"
+                    net: "950000.0000"
+                  createdAt: "2027-02-20T02:00:00.000Z"
+                  createdBy: "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                  calculatedAt: "2027-02-21T02:00:00.000Z"
+                  calculatedBy: "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                  approvedAt: "2027-02-22T03:00:00.000Z"
+                  approvedBy: d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57
+                  finalizedAt: null
+                  finalizedBy: null
+                  paidAt: null
+                  paidBy: null
+                  cancelledAt: null
+                  cancelledBy: null
+                  cancelReasonCode: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollRun"
+                  meta:
+                    type: object
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/hr-payroll/runs/{id}/lines:
+    get:
+      operationId: hrPayrollRunLinesList
+      tags:
+        - HR Payroll
+      summary: List the lines of a payroll run
+      description: "Gated by `hr_payroll.run_lines.read`, its own permission: following a run does not open everybody's pay. What each employee is paid, in the order it was written, keyset paginated (`cursor`). A line that was removed before the approval is not listed. The read is recorded as a sensitive read in the same transaction: if it cannot be recorded, nothing is returned. Sent with `Cache-Control: private, no-store`. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: A page of lines.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  lines:
+                    - id: "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21"
+                      employmentId: "2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35"
+                      elementKind: deduction
+                      elementCode: staff_loan
+                      amount: "50000.0000"
+                      basis: fixed
+                      workedMinutes: null
+                      units: null
+                      deductionTypeId: d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57
+                      evidenceRef: "doc:agreement-7"
+                      compensationId: null
+                      createdAt: "2027-02-20T02:05:00.000Z"
+                      createdBy: "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                  nextCursor: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - lines
+                      - nextCursor
+                    properties:
+                      lines:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/HrPayrollRunLine"
+                      nextCursor:
+                        type:
+                          - string
+                          - "null"
+                  meta:
+                    type: object
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/hr-payroll/deduction-types:
+    get:
+      operationId: hrPayrollDeductionTypesList
+      tags:
+        - HR Payroll
+      summary: List deduction types
+      description: "Gated by `hr_payroll.deduction_types.read`. What the tenant may take from pay, newest version first, withdrawn ones included, keyset paginated (`cursor`). No person and no amount. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: A page of deduction types.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  deductionTypes:
+                    - id: "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21"
+                      code: staff_loan
+                      version: 1
+                      legalGround: Invented Act, article 1
+                      evidenceScope: line
+                      evidenceRef: null
+                      status: published
+                      createdAt: "2027-01-10T02:00:00.000Z"
+                      createdBy: "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                      publishedAt: "2027-01-11T03:00:00.000Z"
+                      publishedBy: d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57
+                      retiredAt: null
+                      retiredBy: null
+                  nextCursor: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - deductionTypes
+                      - nextCursor
+                    properties:
+                      deductionTypes:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/HrPayrollDeductionType"
+                      nextCursor:
+                        type:
+                          - string
+                          - "null"
+                  meta:
+                    type: object
+    post:
+      operationId: hrPayrollDeductionTypeCreate
+      tags:
+        - HR Payroll
+      summary: Draft a deduction type
+      description: "Gated by `hr_payroll.deduction_types.create`. The tenant writes the legal ground it relies on; the software ships none and does not judge it. The next version when the code exists. A version is never edited, and no run can use it until somebody else publishes it. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrPayrollDeductionTypeInput"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "201":
+          description: The draft.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  id: "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21"
+                  code: staff_loan
+                  version: 1
+                  legalGround: Invented Act, article 1
+                  evidenceScope: line
+                  evidenceRef: null
+                  status: draft
+                  createdAt: "2027-01-10T02:00:00.000Z"
+                  createdBy: "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                  publishedAt: null
+                  publishedBy: null
+                  retiredAt: null
+                  retiredBy: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollDeductionType"
+                  meta:
+                    type: object
+        "409":
+          description: IDEMPOTENCY_CONFLICT.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/deduction-types/{id}/publish:
+    post:
+      operationId: hrPayrollDeductionTypePublish
+      tags:
+        - HR Payroll
+      summary: Publish a deduction type
+      description: "Gated by `hr_payroll.deduction_types.publish` (high-risk, needs an enrolled factor). A run line may use the version from then on. Refused for the person who drafted it, also under another login, and while another version of the code is in force. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED or PUBLISH_OWN_DRAFT_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: The published version.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  id: "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21"
+                  code: staff_loan
+                  version: 1
+                  legalGround: Invented Act, article 1
+                  evidenceScope: line
+                  evidenceRef: null
+                  status: published
+                  createdAt: "2027-01-10T02:00:00.000Z"
+                  createdBy: "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                  publishedAt: "2027-01-11T03:00:00.000Z"
+                  publishedBy: d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57
+                  retiredAt: null
+                  retiredBy: null
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollDeductionType"
+                  meta:
+                    type: object
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT, DEDUCTION_TYPE_INVALID_STATE or DEDUCTION_TYPE_ALREADY_PUBLISHED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-payroll/deduction-types/{id}/retire:
+    post:
+      operationId: hrPayrollDeductionTypeRetire
+      tags:
+        - HR Payroll
+      summary: Withdraw a deduction type
+      description: "Gated by `hr_payroll.deduction_types.publish` (high-risk, needs an enrolled factor). A draft or a published version, for good. No new line can use it, and a run with such a line cannot be approved any more; an approved run is not touched. Requires an Idempotency-Key. Audited. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: The withdrawn version.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  id: "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21"
+                  code: staff_loan
+                  version: 1
+                  legalGround: Invented Act, article 1
+                  evidenceScope: line
+                  evidenceRef: null
+                  status: retired
+                  createdAt: "2027-01-10T02:00:00.000Z"
+                  createdBy: "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                  publishedAt: "2027-01-11T03:00:00.000Z"
+                  publishedBy: d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57
+                  retiredAt: "2027-03-01T03:00:00.000Z"
+                  retiredBy: d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrPayrollDeductionType"
+                  meta:
+                    type: object
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT or DEDUCTION_TYPE_INVALID_STATE.
           content:
             application/json:
               schema:
@@ -623,7 +1190,7 @@ paths:
       tags:
         - HR Payroll
       summary: Read the segregation-of-duties mode
-      description: "Gated by `hr_payroll.sod_policy.read`. A tenant that never set a mode is `strict`, with a null `updatedAt`. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      description: "Gated by `hr_payroll.sod_policy.read`. A tenant that never set a mode is `strict`, with a null `updatedAt`. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
       responses:
@@ -632,7 +1199,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN.
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED.
           content:
             application/json:
               schema:
@@ -668,7 +1235,7 @@ paths:
       tags:
         - HR Payroll
       summary: Set the segregation-of-duties mode
-      description: "Gated by `hr_payroll.sod_policy.configure` (high-risk, needs an enrolled factor; ADR-0136). `relaxed` lets one person calculate, finalize and pay a run; the approver stays a different person in both modes. Relaxing also needs a fresh step-up; tightening does not. Setting the mode it already has writes nothing (`changed: false`). Requires an Idempotency-Key. Audited at `critical` severity with the mode before and after. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      description: "Gated by `hr_payroll.sod_policy.configure` (high-risk, needs an enrolled factor; ADR-0136). `relaxed` lets one person calculate, finalize and pay a run; the approver stays a different person in both modes. Relaxing also needs a fresh step-up; tightening does not. Setting the mode it already has writes nothing (`changed: false`). Requires an Idempotency-Key. Audited at `critical` severity with the mode before and after. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CorrelationId"
@@ -684,7 +1251,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, MFA_ENROLMENT_REQUIRED or STEP_UP_REQUIRED.
+          description: Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED or STEP_UP_REQUIRED.
           content:
             application/json:
               schema:
@@ -733,6 +1300,336 @@ paths:
           $ref: "#/components/responses/RateLimited"
 components:
   schemas:
+    HrPayrollRun:
+      type: object
+      description: "A payroll run: state, counts and totals, no person."
+      required:
+        - id
+        - periodId
+        - runNo
+        - kind
+        - currencyCode
+        - status
+        - sodMode
+        - calculationRevision
+        - lineCount
+        - employeeCount
+        - totals
+        - createdAt
+        - createdBy
+        - calculatedAt
+        - calculatedBy
+        - approvedAt
+        - approvedBy
+        - finalizedAt
+        - finalizedBy
+        - paidAt
+        - paidBy
+        - cancelledAt
+        - cancelledBy
+        - cancelReasonCode
+      properties:
+        id:
+          type: string
+          format: uuid
+        periodId:
+          type: string
+          format: uuid
+        runNo:
+          type: integer
+          description: Counts up per period.
+        kind:
+          type: string
+          enum:
+            - regular
+            - off_cycle
+        currencyCode:
+          type: string
+          pattern: "^[A-Z]{3}$"
+        status:
+          type: string
+          enum:
+            - draft
+            - calculated
+            - approved
+            - finalized
+            - paid
+            - cancelled
+        sodMode:
+          type:
+            - string
+            - "null"
+          enum:
+            - strict
+            - relaxed
+            - null
+          description: The segregation mode when the run was calculated.
+        calculationRevision:
+          type: integer
+          description: Raised by every calculation; an approval counts for one revision.
+        lineCount:
+          type:
+            - integer
+            - "null"
+        employeeCount:
+          type:
+            - integer
+            - "null"
+        totals:
+          type:
+            - object
+            - "null"
+          description: "Null until the run was calculated. `net` is `gross` minus `deductions` minus `withholding`."
+          required:
+            - gross
+            - deductions
+            - withholding
+            - employerContributions
+            - net
+          properties:
+            gross:
+              type: string
+              description: Decimal string with 4 decimals.
+            deductions:
+              type: string
+              description: Decimal string with 4 decimals.
+            withholding:
+              type: string
+              description: Decimal string with 4 decimals.
+            employerContributions:
+              type: string
+              description: Decimal string with 4 decimals.
+            net:
+              type: string
+              description: Decimal string with 4 decimals.
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+          format: uuid
+        calculatedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        calculatedBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+        approvedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        approvedBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+        finalizedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        finalizedBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+        paidAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        paidBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+        cancelledAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        cancelledBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+        cancelReasonCode:
+          type:
+            - string
+            - "null"
+    HrPayrollRunLine:
+      type: object
+      description: One amount of one employee in a run. Returned only by the audited read of the lines.
+      required:
+        - id
+        - employmentId
+        - elementKind
+        - elementCode
+        - amount
+        - basis
+        - workedMinutes
+        - units
+        - deductionTypeId
+        - evidenceRef
+        - compensationId
+        - createdAt
+        - createdBy
+      properties:
+        id:
+          type: string
+          format: uuid
+        employmentId:
+          type: string
+          format: uuid
+        elementKind:
+          type: string
+          enum:
+            - earning
+            - deduction
+            - withholding
+            - employer_contribution
+        elementCode:
+          type: string
+        amount:
+          type: string
+          description: Decimal string with 4 decimals, never negative; the kind says in which direction it counts.
+        basis:
+          type: string
+          description: How the amount came about, as a code.
+        workedMinutes:
+          type:
+            - integer
+            - "null"
+        units:
+          type:
+            - string
+            - "null"
+        deductionTypeId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        evidenceRef:
+          type:
+            - string
+            - "null"
+        compensationId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+          format: uuid
+    HrPayrollDeductionType:
+      type: object
+      description: A version of a deduction type. No person and no amount.
+      required:
+        - id
+        - code
+        - version
+        - legalGround
+        - evidenceScope
+        - evidenceRef
+        - status
+        - createdAt
+        - createdBy
+        - publishedAt
+        - publishedBy
+        - retiredAt
+        - retiredBy
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+          pattern: "^[a-z][a-z0-9_.-]{0,39}$"
+          description: A code, not free text.
+        version:
+          type: integer
+          description: Counts up per code.
+        legalGround:
+          type: string
+        evidenceScope:
+          type: string
+          enum:
+            - type
+            - line
+          description: "`type`: one document covers every use. `line`: each line names its own."
+        evidenceRef:
+          type:
+            - string
+            - "null"
+        status:
+          type: string
+          enum:
+            - draft
+            - published
+            - retired
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+          format: uuid
+        publishedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        publishedBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+        retiredAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        retiredBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+    HrPayrollDeductionTypeInput:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - legalGround
+        - evidenceScope
+      properties:
+        code:
+          type: string
+          pattern: "^[a-z][a-z0-9_.-]{0,39}$"
+          description: A code, not free text.
+        legalGround:
+          type: string
+          minLength: 3
+          maxLength: 300
+          description: The provision or agreement the tenant relies on, on one line. Never a person.
+        evidenceScope:
+          type: string
+          enum:
+            - type
+            - line
+          description: "`type`: one document covers every use. `line`: each line names its own."
+        evidenceRef:
+          type:
+            - string
+            - "null"
+          pattern: "^[A-Za-z0-9][A-Za-z0-9:._/-]{0,119}$"
+          description: "Required when `evidenceScope` is `type`, refused when it is `line`. A reference to a document kept elsewhere, never the document or a name."
     HrPayrollCompensationInput:
       type: object
       additionalProperties: false
