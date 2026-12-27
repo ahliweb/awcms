@@ -14,7 +14,8 @@
  * - **Nothing is written on a refusal.** Counting refusals is the route's, as
  *   in `whatsapp_delivery`.
  *
- * Runs as `awcms_app`. The worker cannot read a `webhook_signing_secret`
+ * Runs as `awcms_app`, which reads the signing secret through
+ * `webhookSecretStore` (`sql/1085`). The worker cannot read a `webhook_signing_secret`
  * (`sql/328`) and has no right on the list of accounts (`sql/1006`).
  */
 import { createHash } from "node:crypto";
@@ -35,9 +36,9 @@ import {
 } from "../domain/app-webhook";
 import { isChannelAccountsEnabled } from "../domain/channel-accounts-constants";
 import {
-  defaultSecretStore,
   SecretStoreError,
-  type SecretStorePort
+  webhookSecretStore,
+  type SecretResolver
 } from "./secret-store";
 import {
   loadSubscription,
@@ -123,9 +124,9 @@ async function loadReceivingAccounts(
 }
 
 export function createChannelAppWebhookAdapter(
-  options: { store?: SecretStorePort; env?: NodeJS.ProcessEnv } = {}
+  options: { store?: SecretResolver; env?: NodeJS.ProcessEnv } = {}
 ): ChannelAppWebhookPort {
-  const store = options.store ?? defaultSecretStore;
+  const store = options.store ?? webhookSecretStore;
   const envOf = () => options.env ?? process.env;
 
   return {

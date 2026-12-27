@@ -7,6 +7,7 @@
 - **Decision maker:** the owner. The retention windows (open question O4 of ADR-0153) were decided on 2026-12-06 (choice dialogue, "accept all recommendations of the crm_leads policy") and made exact on 2026-12-08 05:25 WIB: an unconverted lead with no stage change for **12 months** and a `lost` or `disqualified` lead **6 months** after it closed are anonymised by the sweep (notes, evidence references and extension values included); a converted lead keeps the facts of the funnel and **loses its free text 90 days after it converted**; a tenant may shorten a window and may NOT lengthen the platform's. Recorded on Issue #1682 and #1830.
 - **Builds on:** [ADR-0153](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.md) (section 7 and O4), [ADR-0188](0188-profiles-and-identifiers-no-account-owns-are-anonymised-autonomously-90-days-after-a-soft-delete-by-a-definer-function-floored-in-the-database.md) (the pattern reused: a definer function owned by a NOLOGIN role, RESTRICTIVE policies on age and on the values it may write, a referrer registry, a legal hold that pauses the class, a crontab line that waits for a first-run review), [ADR-0184](0184-the-ninety-day-account-anonymization-sweep-proposes-and-a-human-checker-decides.md), [ADR-0094](0094-a-data-subject-is-answered-per-tenant.md) and the data subject's own erasure (`anonymizeLead`), whose effect this sweep reproduces exactly.
 - **Amended:** 2026-12-26 (Issue #2338): the name and the contact points of a converted lead may go after a period the tenant sets. See the amendment at the end; it replaces the last sentence of Context 4, the converted part of Decisions 4 and 5, and open decision 1.
+- **Amended:** 2026-12-27 by [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md), see the amendment at the end.
 - **Related:** Issue [#1682](https://github.com/ahliweb/awcms/issues/1682), [#1830](https://github.com/ahliweb/awcms/issues/1830), [#1843](https://github.com/ahliweb/awcms/issues/1843).
 
 ## Context
@@ -102,3 +103,15 @@ Four facts shape the build:
 - a daily step of `crm-follow-up:retention:purge` asks `CrmLeadPort.listErasedLeadIds` (`crm_lead` 1.4.0) which leads of its live staff tasks are anonymized or no longer exist, and empties those titles. An anonymization publishes no event, whoever did it, so such a title can outlive it until the next daily run. A legal hold on the follow-up records pauses the step.
 
 A lead that is converted, and so never anonymized, keeps the title of a live staff task until somebody closes the task. The conversion itself records a stop that cancels it.
+
+## Amendment 2026-12-27 — the duty to tell the person is confirmed (ADR-0201)
+
+- **Decision maker:** the owner, in the choice dialogue of 2026-12-27 (ADR-0201).
+- This is the project's own reading of the law, not legal advice: [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.md).
+
+- UU PDP Pasal 45 already asks the controller to tell the person about an erasure. From 16 January 2027, PP 33/2026 Pasal 87(3) and (5) ask for two notices when data is erased at the end of a retention period. The one **before** is sent no later than 72 hours before the erasure (earlier is fine). The one **after** is sent no later than 72 hours after it.
+- Pasal 87(2) lists what a notice contains at least: (a) the person, (b) information about the erasure, (c) the kind of data, (d) the reason, (e) the effective date, and (f) the contact of the controller.
+- **#2378 uses a window of 7 days** (the owner, 27 December 2026, about 11:20 WIB; it replaces 96 hours): the base answers which leads are due for erasure within 7 days. Not built.
+- **Who sends:** the base answers "due soon" (#2378) and "erased" (`listErasedLeadIds`, already in the port). The application module that sends must send **both** notices.
+- The text of a converted lead is not in the notice. That text can hold personal data, so leaving it out is a small known risk.
+- The retention periods of this ADR do not change.

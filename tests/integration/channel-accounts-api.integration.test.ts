@@ -3083,7 +3083,7 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
           env.tenantId,
           rotated
         )
-      ).toEqual({ converted: 1, failed: 0, complete: true });
+      ).toMatchObject({ rekeyed: 1, undecryptable: 0, remaining: 0 });
     });
   });
 

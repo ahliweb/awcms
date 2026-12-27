@@ -116,7 +116,9 @@ describe("secret handling seams (TG11)", () => {
 
   test("only the connector/dispatcher and the webhook verification decrypt", () => {
     const decrypting = CUSTOMER_FILES.filter((file) =>
-      /resolve(BotToken|WebhookSeed)\(/.test(readFileSync(file, "utf8"))
+      /resolve(BotToken|WebhookSeed(ForRequest)?)\(/.test(
+        readFileSync(file, "utf8")
+      )
     );
 
     expect(decrypting).toEqual([

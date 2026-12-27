@@ -6,6 +6,7 @@
 - **Date:** 2026-10-12
 - **Decision maker:** ahliweb
 - **Amends:** [ADR-0132](0132-hr-payroll-module-family-admission.md) (the statement that the per-instance database SoD rule "cannot be configured away", and the "proposed, not decided" status of the role matrix) — an amendment, not a supersession; everything in ADR-0132 not named here stands
+- **Amended:** 2026-12-27 by [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md), see the amendment at the end.
 - **Related:** Issue #954; implementation Issue #957 (nothing is built by this ADR); downstream `ahliweb/awcms-one` DoR owner decision O7, answered 10 Oct 2026 ([`aw-business-platform-dor.md`](https://github.com/ahliweb/awcms-one/blob/main/docs/aw-business-platform-dor.md)); [ADR-0031](0031-segregation-of-duties-conflict-enforcement.md) (SoD rule descriptors, assignment-time and action-time enforcement, exceptions); [ADR-0141](0141-permissions-may-require-an-enrolled-mfa-factor.md) §4 (conditional step-up); [`docs/awcms/hr-payroll.md`](../awcms/hr-payroll.md) §7.5 (matrix and test list), §11.1, §12, §16
 
 ## Context
@@ -59,7 +60,7 @@ The required tests (strict, relaxed, mode switching, permission, idempotency, st
 
 ### 7. Amendment A1 (Proposed, 28 October 2026): reversal duties and the paid-run recovery rule (finding PS-02, Issue #956)
 
-**Status of this amendment: Proposed.** ADR-0136 stays Accepted for §1 to §6. This section is a recommendation that takes effect only when the maintainer accepts it **and** counsel answers L-C3 of the pack's legal checklist (`hr-payroll.md` §17.3). Issue #957 must not fix the reversal columns before both. Nothing here is implemented.
+**Status of this amendment: Proposed.** ADR-0136 stays Accepted for §1 to §6. This section is a recommendation that takes effect only when the maintainer accepts it **and** counsel answers L-C3 of the pack's legal checklist (`hr-payroll.md` §17.3). Issue #957 must not fix the reversal columns before both. Nothing here is implemented. **Update 2026-12-27:** L-C3 is answered (at most 50 percent of each payment); only the maintainer's acceptance is missing, see the amendment at the end.
 
 **Context.** The security review (pack §17.2, PS-02, blocking) found two gaps. (a) `reverse` (R) was constrained only against P: the person who calculated, approved or finalized the original could reverse it, and nothing required a second person to approve the reversal run. (b) The pack reversed a finalized or **paid** run and then let a fresh regular run recalculate; money recorded as paid is not recovered by a reversal, so the replacement run paid the employee again, and issue #962 compounded it by re-opening commission accruals.
 
@@ -90,3 +91,13 @@ The required tests (strict, relaxed, mode switching, permission, idempotency, st
 - **Mode as a per-run choice.** A preparer would pick it. The per-tenant setting, behind its own permission, is the owner's wording and keeps the decision with someone who does no payroll duty.
 - **A free-form per-tenant rule editor.** SoD rules are static code-only data (ADR-0031); a tenant-editable expression would put a payroll control in tenant-authored data. Two fixed modes are enough for the owner's answer.
 - **Letting the mode setting be held with duties but requiring a second approver for the change.** It would need a general two-person change mechanism for settings that does not exist; a permission held by neither side achieves the owner's intent with an existing mechanism.
+
+## Amendment 2026-12-27 — the legal half of Amendment A1 is answered (ADR-0201)
+
+- **Decision maker:** the owner, in the choice dialogue of 2026-12-27 (ADR-0201).
+- This is the project's own reading of the law, not legal advice: [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.md).
+
+- Question L-C3 is answered from the text. An overpayment of wages may be deducted without the employee's consent (PP 36/2021 Pasal 63(1)(f) and (4)). All deductions of Pasal 63 together may take at most 50 percent of each payment (Pasal 65), and the contract, company rules or collective agreement governs them (Pasal 58(2)).
+- Point 3 of A1 therefore changes: the engine **enforces the cap** and carries the rest forward as `recovery_remaining`. Counsel is no longer a condition of A1.
+- **A1 stays Proposed.** Only the maintainer can accept it, and #957 must not fix the reversal columns before that.
+- Nothing is implemented.

@@ -11,6 +11,8 @@
 > bumping `WORKFORCE_METRICS_CONTRACT_VERSION`, never by letting two definitions
 > coexist.
 
+**Its legal statements are the project's reading of the law, not legal advice:** [`legal-basis-and-retention.md`](legal-basis-and-retention.md).
+
 ## 1. What this is, and what it refuses to be
 
 Metrics about people's working time are the most easily misused numbers a
@@ -247,8 +249,9 @@ employer must have completed, and recorded outside this system:
 
 1. **A purpose statement** naming the decision and why attendance facts are
    relevant and proportionate to it.
-2. **A data-protection assessment** where the law requires one (Indonesian
-   PDP Law / the employer's counsel decides), covering retention and access.
+2. **A data-protection impact assessment by the employer.** It is required when the figures
+   are used to evaluate people systematically (UU 27/2022 Pasal 34(2)(a) and (d)). It covers
+   retention and access. See WF-1 in the reference document.
 3. **A human review step**: a person looks at the context behind the figure
    (unrecorded clock-ins, pending corrections, approved leave, system outages)
    before it is acted on. No automated adverse decision is based on these facts.
@@ -261,16 +264,16 @@ The API repeats a short form of this in every response (`governance`). The modul
 does not enforce the review — it cannot know a decision was made — which is why the
 figures are facts, never flags, and why no field marks a person as a problem.
 
-**Not yet mitigated by the product.** There is **no employee-facing screen** yet:
-an employee can read their own figures and request a correction only through the
-API, so the "route to challenge" above exists in the API but not as something an
-employee can find. Until a screen lands, the employer must give employees another
-way to see their own figures on request. The derived figures are not separately
-exported or erased by the subject-rights tooling (they are computed live from the
-attendance and shift rows, which are covered), and HR keeps seeing them, keyed by
-`employeeNo`, for any employment whose person has since been anonymised, as long
-as the employment row exists. Retention of the underlying attendance record is
-the employer's decision (ADR-0132 section 13.2).
+**Not yet mitigated by the product.** There is **no employee-facing screen** yet: an
+employee can read their own figures and request a correction only through the API, so the
+"route to challenge" above exists in the API but not as something an employee can find.
+Until a screen lands, the employer must give employees another way to see their own
+figures on request. The derived figures are not separately exported or erased by the
+subject-rights tooling (they are computed live from the attendance and shift rows, which
+are covered), and HR keeps seeing them, keyed by `employeeNo`, for any employment whose
+person has since been anonymised, as long as the employment row exists. Attendance rows
+are kept for 10 years after the end of their own financial year (ADR-0201 section 3;
+decided, not built).
 
 ## 8. Proof items
 

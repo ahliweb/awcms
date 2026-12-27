@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0138-geolocation-attendance-evidence-verdict-only-off-by-default.md)
 
-<!-- i18n-source-hash: sha256:552da5482657e1b898cd47b2d59e5650feb76b34f7ea0b9e389efc3bc0b5ccc7 -->
+<!-- i18n-source-hash: sha256:bec28c0efee1078907ef60d7fe2dedaefe2991e373bb2b19fb182f292ff5148c -->
 
 # ADR-0138 — Bukti absensi geolokasi: hanya putusan, mati secara bawaan, retensi singkat
 
@@ -8,6 +8,7 @@
 - **Tanggal:** 2026-10-12
 - **Pengambil keputusan:** ahliweb
 - **Memperluas:** [ADR-0132](0132-hr-payroll-module-family-admission.id.md) (desain absensi `hr_workforce`; ADR ini adalah "ADR tersendiri" yang diminta §4.3-nya), [ADR-0094](0094-a-data-subject-is-answered-per-tenant.id.md) (subjek adalah tenant user; ekspor dan penghapusan adalah dua otoritas)
+- **Diamandemen:** 2026-12-27 oleh [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md), lihat amandemen di akhir.
 - **Terkait:** Issue #948; keputusan pemilik DoR `ahliweb/awcms-one` O6, dijawab 10 Okt 2026, dan `docs/aw-business-platform-threat-model.md` repo itu §5.2 (peran hukum), §5.4 (geolokasi absensi), §5.5 (retensi) serta kontrol C-22; [`docs/awcms/hr-payroll.id.md`](../awcms/hr-payroll.id.md) §4.2–§4.3; ADR-0037 dan `src/modules/data-lifecycle` (kerangka retensi); ADR-0063 (chokepoint otorisasi)
 
 ## Konteks
@@ -115,7 +116,7 @@ Keputusan di sini adalah desainnya. **Mengaktifkan fitur di tenant mana pun** (�
 - **§7 retensi.** Descriptor bukti adalah `executionMode: "generic"`, `evaluated_at`, 30 / 90 / 180 hari, `hard_delete`, tanpa arsip, legal hold menimpa retensi; mesin berjalan sebagai `awcms_worker` dengan `SELECT, DELETE` pada tabel itu saja. Empat tabel baru lain bersifat retained (`delegated`) dan dihitung lewat penggantian `sql/306` atas fungsi hitung-saja milik `sql/303`. Data subjek: tabel bukti dan pengakuan dapat diekspor lewat employment (ADR-0142); karena ADR-0142 hanya mengizinkan `retain_under_obligation` untuk jalur tidak langsung dan tabel ini hanya-tambah bagi role aplikasi, permintaan penghapusan dipenuhi oleh batas retensi (paling lama 180 hari, tenant boleh memperpendek) dan legal hold, bukan penghapusan segera. **Terbuka untuk penasihat hukum:** apakah permintaan penghapusan harus menghapus putusan lebih cepat dari batas itu.
 - **§8-§9.** DPIA adalah prasyarat untuk mengaktifkan, bukan untuk membangun: pekerjaan ini lembam di setiap tenant. Tidak ada di jalur ini yang memanggil provider, menyimpan foto, biometrik, pengenal perangkat atau jaringan, atau menghalangi clock.
 
-**Penyimpangan dari §7, menunggu penasihat hukum (H-1).** §7 menyatakan penghapusan menghapus baris bukti pegawai. Implementasi tidak melakukannya lewat executor permintaan subjek, dan ini dicatat sebagai penyimpangan, bukan desain yang sudah final:
+**Penyimpangan dari §7 (H-1; pertanyaan hukumnya terjawab pada 2026-12-27, blokirnya tetap: lihat amandemen di akhir).** §7 menyatakan penghapusan menghapus baris bukti pegawai. Implementasi tidak melakukannya lewat executor permintaan subjek, dan ini dicatat sebagai penyimpangan, bukan desain yang sudah final:
 
 - Gerbang registri ADR-0142 hanya mengizinkan `erasure: "retain_under_obligation"` untuk tabel yang dijangkau lewat jalur subjek tidak langsung (tabel bukti tidak punya kolom orang sendiri, dengan sengaja: ia memuat putusan dan rujukan employment). Kolom subjek langsung diperlukan untuk menyatakan `hard_delete`, dan executor menjalankan `DELETE` sebagai role request (`awcms_app`) yang tidak punya DELETE pada tabel hanya-tambah ini. Memberinya hak itu menghilangkan jaminan hanya-tambah yang dituntut ADR (§2). Jadi kerangka kerja melarang penghapusan-lewat-executor untuk tabel ini tanpa mengubah ADR-0142 atau §2 ADR-0138.
 - Yang ada sebagai gantinya: putusan keluar lewat retensi paling lama 180 hari setelah pemeriksaan (tenant hanya boleh memperpendek bawaan), legal hold menimpa retensi, dan `awcms_hr_erase_location_evidence(tenant, employment)` yang dijalankan operator (`sql/306`, EXECUTE hanya untuk `awcms_worker`, pemilik NOLOGIN dengan DELETE dan SELECT dua kolom, diaudit pada `critical` oleh `eraseLocationEvidenceForEmployment`) menghapus putusan satu employment seketika. Ia TIDAK terhubung ke executor permintaan subjek. **Penasihat hukum memutuskan apakah permintaan penghapusan mendapat penghapusan seketika (jalankan fungsi itu) atau menunggu batas retensi; sampai penasihat hukum menyetujui, mengaktifkan fitur di tenant mana pun diblokir** (ia juga digerbangi DPIA tenant, §3 dan §8).
@@ -141,3 +142,15 @@ Penyimpangan lain yang perlu diketahui pembaca: kelas retensi adalah `system_eve
 5. Daftar pembaca: karyawan hanya membaca barisnya sendiri; HR/supervisor dalam cakupan; penjadwal, kasir, pemasar, operator payroll menerima `403`; pembacaan bukti orang lain diaudit.
 6. Descriptor valid, job purge menghapus baris melewati batas lewat jalur sadar-legal-hold, dan legal hold memblokirnya; descriptor subject-data memenuhi gerbang cakupan dan ekspor/penghapusan menyertakan barisnya.
 7. Menonaktifkan saklar menghentikan penangkapan seketika; menonaktifkan modul menolak semuanya.
+
+## Amandemen 2026-12-27 — pertanyaan untuk penasihat hukum terjawab (ADR-0201)
+
+- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-27 (ADR-0201).
+- Ini pembacaan proyek sendiri atas hukum, bukan nasihat hukum: [`legal-basis-and-retention.id.md`](../awcms/legal-basis-and-retention.id.md).
+
+- **Lokasi tidak ada dalam daftar data spesifik** (UU PDP Pasal 4(2)). Penanganannya tetap hati-hati, dan DPIA tetap wajib, karena undang-undang menyebut pemantauan yang sistematis (Pasal 34(2)(d)).
+- **Dasar (diputuskan pemilik):** kepentingan yang sah dengan uji keseimbangan yang dicatat. Tenant menulis ujinya di DPIA-nya. Mulai 16 Januari 2027 uji itu punya dua bagian (PP 33/2026 Pasal 53): analisis keperluan, tujuan, dan keseimbangan, serta penilaian bahwa pemrosesannya tidak berdampak hukum atau merugikan orangnya, dengan langkah penanggulangan bila ada dampak. Hasilnya didokumentasikan (Pasal 54). Menolak tidak merugikan, seperti rancangannya.
+- **30, 90, dan 180 hari** dibolehkan; tidak ada teks yang dibaca menetapkan angka. Putusan saja tidak pernah menolak upah: ia indikator pendukung dan orang yang memutuskan (`hr-payroll.id.md` bagian 4.3). Bila seseorang menjadikan putusan itu sandaran dalam keputusan soal upah, putusan itu adalah bukti dalam tuntutan upah, jadi tenant memasang penahanan hukum atasnya.
+- **H-1, penghapusan atas permintaan:** UU PDP Pasal 43(1)(c) mewajibkan penghapusan bila orangnya meminta. Kewajiban menyimpan putusan tidak ditemukan, jadi permintaan yang dikabulkan menghapus barisnya seketika, kecuali sedang ditahan (Inferensi). **Blokirnya tetap.** Hanya syaratnya yang berubah: bukan lagi "sampai penasihat hukum menyetujui", mengaktifkan fitur di tenant mana pun diblokir sampai executor untuk permintaan penghapusan yang dikabulkan tersambung ke `awcms_hr_erase_location_evidence` (#2402; belum dibangun). Belum ada kode yang menegakkan blokir ini (#2401): saklarnya hanya memeriksa rujukan DPIA, pemberitahuan, dan geofence, jadi jangan berikan permission configure sebelum saat itu. Sesudah itu DPIA tenant tetap wajib.
+- **Pengakuan:** hukum meminta pemberitahuan sebelum pemrosesan. Hukum tidak meminta pengakuan.
+- **Transfer ke luar negeri:** tidak ada di rancangan ini yang memanggil penyedia. Aturan transfer ada di dokumen rujukan.

@@ -1,10 +1,12 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](starsender-adapter-runbook.md)
 
-<!-- i18n-source-hash: sha256:41fa77b91a3bf73ee029e4c454d54baf511127bef36e45295ed80fc13a764d61 -->
+<!-- i18n-source-hash: sha256:6c8ee934b47a7fa5b5079569f478c20fe7776471e8a4f4ce9a7046a77641688b -->
 
 # Adapter StarSender — runbook operasional (Issue #1142)
 
-Pembaca: operator yang menyalakan adapter WhatsApp StarSender opsional untuk sebuah deployment, dan petugas jaga yang menemukan perangkat StarSender bermasalah. Catatan keputusan: [ADR-0148](../adr/0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.id.md) bagian 4 dan 7, ditambah [ADR-0158](../adr/0158-starsender-adapter-conditions-that-differ-from-adr-0148-operator-attested-device-state-held-lanes-and-an-unapproved-acknowledgement-text.id.md) yang mencatat di mana adapter ini melampaui ADR-0148 (status perangkat diatestasi operator, lane ditahan, hasil tak diketahui) dan diterima sebagai syarat pada 22 November 2026 (Q4, teks pernyataan, tetap terbuka untuk pemilik atau penasihat hukum). Sebelum Q4 disetujui tidak ada yang dapat mengirim di sini: teks pernyataan belum disetujui dan flag mati. Modul: [`whatsapp_delivery`](../../src/modules/whatsapp-delivery/README.id.md) (adapter) dan [`channel_accounts`](../../src/modules/channel-accounts/README.id.md) (akun, pernyataan risiko, atestasi).
+Pembaca: operator yang menyalakan adapter WhatsApp StarSender opsional untuk sebuah deployment, dan petugas jaga yang menemukan perangkat StarSender bermasalah. Catatan keputusan: [ADR-0148](../adr/0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.id.md) bagian 4 dan 7, ditambah [ADR-0158](../adr/0158-starsender-adapter-conditions-that-differ-from-adr-0148-operator-attested-device-state-held-lanes-and-an-unapproved-acknowledgement-text.id.md) yang mencatat di mana adapter ini melampaui ADR-0148 (status perangkat diatestasi operator, lane ditahan, hasil tak diketahui) dan diterima sebagai syarat pada 22 November 2026 (Q4, teks pernyataan, tetap terbuka untuk pemilik). Sebelum Q4 disetujui tidak ada yang dapat mengirim di sini: teks pernyataan belum disetujui dan flag mati. Modul: [`whatsapp_delivery`](../../src/modules/whatsapp-delivery/README.id.md) (adapter) dan [`channel_accounts`](../../src/modules/channel-accounts/README.id.md) (akun, pernyataan risiko, atestasi).
+
+**Pernyataan hukumnya adalah pembacaan proyek atas hukum, bukan nasihat hukum:** [`legal-basis-and-retention.id.md`](legal-basis-and-retention.id.md).
 
 ## 0. Apa yang Anda nyalakan
 
@@ -28,7 +30,9 @@ Semuanya harus terpenuhi agar pesan sampai ke StarSender. Gerbang-gerbang itu se
 | 6   | Hanya pemasaran: `broadcast` berstatus **restricted** untuk StarSender, jadi butuh bukti `contract_reference` atau `written_authorization` | Administrator tenant              | `CAPABILITY_DENIED`, terminal                                         |
 | 7   | Per penerima: persetujuan, supresi, kedaluwarsa (tidak berubah, diperiksa saat enqueue dan lagi saat dispatch)                             | Penerima                          | ditolak / dibatalkan seperti pesan WhatsApp lain                      |
 
-**Teks pernyataan yang dikirim adalah DRAF.** `src/modules/channel-accounts/domain/risk-acknowledgements.ts` mengirimkannya dengan `approval: null`, sehingga gerbang 2 tertutup sampai pemilik bisnis menyetujui redaksinya (penasihat hukum untuk salinan DPIA, daftar tanda tangan ADR-0148) dan perubahan yang ditinjau mengisi `approval` (serta menaikkan `textVersion` bila redaksi berubah; versi baru membatalkan semua pernyataan sebelumnya). Itu langkah manusia yang tidak dapat dilakukan repositori ini.
+**Teks pernyataan yang dikirim adalah DRAF.** `src/modules/channel-accounts/domain/risk-acknowledgements.ts` mengirimkannya dengan `approval: null`, sehingga gerbang 2 tertutup sampai pemilik bisnis menyetujui redaksinya dan perubahan yang ditinjau mengisi `approval` (serta menaikkan `textVersion` bila redaksi berubah; versi baru membatalkan semua pernyataan sebelumnya). Itu langkah manusia yang tidak dapat dilakukan repositori ini.
+
+**Satu baris masih kurang di draf itu** (pilihan pemilik 27 Desember 2026; diputuskan, belum dibangun, #1142): nomor penerima dan isi pesan dikirim ke StarSender, dan operator menyatakan ada dasar hukum, penerima sudah diberi tahu, dan ia menyetujui StarSender sebagai prosesor (UU PDP Pasal 51(5)).
 
 ## 2. Mengaktifkannya untuk satu tenant
 

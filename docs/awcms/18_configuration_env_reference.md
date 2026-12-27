@@ -559,6 +559,12 @@ long-term retention/audit obligations.
 | `CRM_LEADS_HASH_KEYS`          | –        | unset   | Yes (secret) | `keyId:base64` ring that keys the per-tenant contact-point hash; same rules; job-scoped to `crm-leads:contacts:rekey` and the web                                                            |
 | `CRM_LEADS_REKEY_DATABASE_URL` | –        | unset   | Yes (secret) | Login of `crm-leads:contacts:rekey` as role `awcms_crm_lead_rekey` (`sql/954`, ships `NOLOGIN`); NO fallback and no shared login next to it; job-scoped (Issue #1683)                        |
 
+Rotation of the channel key ring (Issue #2352, ADR-0148 section 5):
+
+| Var                                  | Required | Default | Sensitive    | Purpose                                                                                                                                                                                                             |
+| ------------------------------------ | -------- | ------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CHANNEL_SECRETS_REKEY_DATABASE_URL` | –        | unset   | Yes (secret) | Login of `channel-accounts:secrets:rekey` as role `awcms_channel_secret_rekey` (`sql/1086`, ships `NOLOGIN`); NO fallback and no shared login next to it; from the job's own secret file, never the web environment |
+
 ### ERP & business integrations — placeholder
 
 There are no env vars specific to ERP modules (finance/accounting, inventory/
