@@ -80,7 +80,7 @@ describe("the adapter that decrypts for a job", () => {
   });
 });
 
-describe("the sweep's own condition, 96 hours ahead", () => {
+describe("the sweep's own condition, 7 days ahead", () => {
   const sweep = CRM_LEAD_RETENTION_FUNCTIONS.find(({ signature }) =>
     signature.startsWith("awcms_crm_lead_retention_due(")
   )!.body;
@@ -163,7 +163,7 @@ describe("the sweep's own condition, 96 hours ahead", () => {
     }
 
     expect(notice).toContain(
-      "v_ahead constant timestamp := now() AT TIME ZONE INTERVAL '0' + interval '96 hours';"
+      "v_ahead constant timestamp := now() AT TIME ZONE INTERVAL '0' + interval '7 days';"
     );
     // The one use of the clock.
     expect(notice.match(/now\(\)/g)).toHaveLength(1);
@@ -182,7 +182,7 @@ describe("the sweep's own condition, 96 hours ahead", () => {
     }
   });
 
-  test("the floor of the leads names every clock with the 96 hours, and the floor of the contacts rests on it", () => {
+  test("the floor of the leads names every clock with the 7 days, and the floor of the contacts rests on it", () => {
     const [leads, contacts] = CRM_LEAD_NOTICE_READER_FLOOR_POLICIES.map(
       ({ expression }) => expression
     );
@@ -190,7 +190,7 @@ describe("the sweep's own condition, 96 hours ahead", () => {
     expect(leads!.match(/now\(\)/g)).toHaveLength(7);
     expect(
       leads!.match(
-        / <= \(\(now\(\) AT TIME ZONE '00:00:00'::interval\) \+ '96:00:00'::interval\)/g
+        / <= \(\(now\(\) AT TIME ZONE '00:00:00'::interval\) \+ '7 days'::interval\)/g
       )
     ).toHaveLength(7);
     // The NAME 'UTC' depends on the session's zone since PostgreSQL 18.

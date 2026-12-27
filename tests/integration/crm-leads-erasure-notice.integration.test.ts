@@ -1,5 +1,5 @@
 /**
- * Which leads the retention sweep erases within 96 hours, with one phone
+ * Which leads the retention sweep erases within 7 days, with one phone
  * destination each (Issue #2378, `sql/1080`; ADR-0153 and ADR-0189 addenda of 27
  * December 2026), against a real PostgreSQL and the REAL worker login.
  *
@@ -494,7 +494,7 @@ suite("leads nearing erasure (Issue #2378)", () => {
       }
     });
 
-    test("the limit is 96 hours exactly, for every clock of every kind", async () => {
+    test("the limit is 7 days exactly, for every clock of every kind", async () => {
       await frozen(async (tx, at) => {
         const T = "2027-01-15 12:00:00+00";
 
@@ -549,10 +549,10 @@ suite("leads nearing erasure (Issue #2378)", () => {
           const inside: string[] = [];
           const outside: string[] = [];
 
-          for (const ahead of ["-1 hour", "95 hours", "96 hours"]) {
+          for (const ahead of ["-1 hour", "167 hours", "7 days"]) {
             inside.push(await lead(spec(ahead)[name]!, tx));
           }
-          for (const ahead of ["96 hours 1 microsecond", "97 hours"]) {
+          for (const ahead of ["7 days 1 microsecond", "169 hours"]) {
             outside.push(await lead(spec(ahead)[name]!, tx));
           }
 
@@ -585,8 +585,8 @@ suite("leads nearing erasure (Issue #2378)", () => {
         );
 
         for (const [ahead, expected] of [
-          ["96 hours", [customer]],
-          ["96 hours 1 microsecond", []]
+          ["7 days", [customer]],
+          ["7 days 1 microsecond", []]
         ] as const) {
           await settings(
             {
@@ -715,7 +715,7 @@ suite("leads nearing erasure (Issue #2378)", () => {
         .map((row) => `${row.action} ${row.lead_id}`)
         .sort();
 
-    test("over the ends of months, four settings and every kind of lead: whoever the sweep takes at any moment of the next 96 hours is answered now, and stays answered", async () => {
+    test("over the ends of months, four settings and every kind of lead: whoever the sweep takes at any moment of the next 7 days is answered now, and stays answered", async () => {
       await frozen(async (tx, at) => {
         const pick = random(2378);
         const ends = [
@@ -789,12 +789,12 @@ suite("leads nearing erasure (Issue #2378)", () => {
           dates.clear();
 
           for (const end of ends) {
-            // Every 7 hours: over a week the sample passes every hour of the
+            // Every 7 hours: over two weeks the sample passes every hour of the
             // day, so also those before and after the hour of a daily job.
             const moments: { at: number; sweep: string[]; notice: string[] }[] =
               [];
 
-            for (let hour = -168; hour <= 168; hour += 7) {
+            for (let hour = -238; hour <= 168; hour += 7) {
               const moment = Date.parse(end) + hour * HOUR;
 
               await at(new Date(moment).toISOString());
@@ -806,7 +806,7 @@ suite("leads nearing erasure (Issue #2378)", () => {
                 dates.set(row.lead_id, row.due_at);
                 // Nobody with more time than that.
                 expect(row.due_at.getTime()).toBeLessThanOrEqual(
-                  moment + 96 * HOUR
+                  moment + 168 * HOUR
                 );
               }
 
@@ -820,7 +820,7 @@ suite("leads nearing erasure (Issue #2378)", () => {
             for (const [index, { at: now, notice }] of moments.entries()) {
               const answered = new Set(notice);
               const missing = moments
-                .filter((m) => m.at >= now && m.at <= now + 96 * HOUR)
+                .filter((m) => m.at >= now && m.at <= now + 168 * HOUR)
                 .flatMap((m) => m.sweep)
                 .filter((row) => !answered.has(row));
               const lost = (moments[index - 1]?.notice ?? []).filter(
@@ -860,7 +860,7 @@ suite("leads nearing erasure (Issue #2378)", () => {
       });
     }, 90_000);
 
-    test("at the end of a month a lead is answered for the whole 96 hours, whatever the hour of the job", async () => {
+    test("at the end of a month a lead is answered for the whole 7 days, whatever the hour of the job", async () => {
       await frozen(async (tx, at) => {
         // Six months after 28 February 12:00 is 28 August 12:00. The sweep's own
         // condition is true then, false again on the mornings of 29, 30 and 31
@@ -873,10 +873,11 @@ suite("leads nearing erasure (Issue #2378)", () => {
         const due = "2027-08-28T12:00:00.000Z";
 
         for (const [moment, expected] of [
-          ["2027-08-24 11:59:59+00", []],
-          ["2027-08-24 12:00:00+00", [id]],
-          ["2027-08-25 05:00:00+00", [id]],
-          ["2027-08-26 05:00:00+00", [id]],
+          ["2027-08-21 11:59:59+00", []],
+          ["2027-08-21 12:00:00+00", [id]],
+          ["2027-08-22 05:00:00+00", [id]],
+          ["2027-08-23 05:00:00+00", [id]],
+          ["2027-08-24 05:00:00+00", [id]],
           ["2027-08-27 05:00:00+00", [id]],
           ["2027-08-28 12:00:00+00", [id]],
           ["2027-08-29 05:00:00+00", [id]],
@@ -907,6 +908,55 @@ suite("leads nearing erasure (Issue #2378)", () => {
       });
     });
 
+    test("a daily job sees every lead at least 6 days before the sweep can take it", async () => {
+      await frozen(async (tx, at) => {
+        const HOUR = 3_600_000;
+        const start = Date.parse("2027-08-18 00:00:00+00");
+        const seen = new Map<string, number>();
+        const taken = new Map<string, number>();
+        const ids: string[] = [];
+
+        // Six months later is the end of August, or one of the days around it.
+        for (let hour = -72; hour <= 72; hour += 5) {
+          ids.push(
+            await lead(
+              {
+                category: "lost",
+                entered: `timestamptz '2027-02-28 12:00:00+00' + interval '${hour} hours'`
+              },
+              tx
+            )
+          );
+        }
+
+        // The job runs at 05:00 each day. The sweep is asked every hour, so this
+        // is the earliest pass that any schedule of it could have.
+        for (let hour = 0; hour <= 18 * 24; hour += 1) {
+          const now = start + hour * HOUR;
+
+          await at(new Date(now).toISOString());
+          for (const row of await sweepSays(tx)) {
+            const id = row.split(" ")[1]!;
+
+            if (!taken.has(id)) taken.set(id, now);
+          }
+          if (hour % 24 !== 5) continue;
+          for (const { lead_id } of await call(tx, T1)) {
+            if (!seen.has(lead_id)) seen.set(lead_id, now);
+          }
+        }
+
+        const warning = ids.map(
+          (id) => (taken.get(id)! - seen.get(id)!) / HOUR
+        );
+
+        expect(warning.every(Number.isFinite)).toBe(true);
+        expect(Math.min(...warning)).toBeGreaterThanOrEqual(6 * 24);
+        // The sample holds a lead that came in just after a run of the job.
+        expect(Math.min(...warning)).toBeLessThanOrEqual(6 * 24 + 6);
+      });
+    }, 60_000);
+
     test("the caller's time zone does not move the limit", async () => {
       await frozen(async (tx, at) => {
         // Behind UTC, 1 March 05:00 is still 28 February, and six months later
@@ -929,12 +979,12 @@ suite("leads nearing erasure (Issue #2378)", () => {
 
         for (const [moment, entered, due] of [
           [
-            "2027-08-25 06:00:00+00",
+            "2027-08-22 06:00:00+00",
             "2027-03-01 05:00:00+00",
             "2027-09-01T05:00:00.000Z"
           ],
           [
-            "2027-02-24 10:00:00+00",
+            "2027-02-21 10:00:00+00",
             "2026-08-28 20:00:00+00",
             "2027-02-28T20:00:00.000Z"
           ]
@@ -971,17 +1021,17 @@ suite("leads nearing erasure (Issue #2378)", () => {
               };
             };
 
-            // Eight more hours or more: not yet, in any zone.
+            // Ten more hours or more: not yet, in any zone.
             expect({ zone, moment, seen: await see(moment) }).toEqual({
               zone,
               moment,
               seen: { due: [], floor: 0 }
             });
-            // Four days later it is due everywhere, on one date.
+            // Seven days later it is answered everywhere, on one date.
             expect({
               zone,
               seen: await see(
-                new Date(Date.parse(moment) + 96 * 3_600_000).toISOString()
+                new Date(Date.parse(moment) + 168 * 3_600_000).toISOString()
               )
             }).toEqual({ zone, seen: { due: [due], floor: 1 } });
           }
@@ -994,7 +1044,7 @@ suite("leads nearing erasure (Issue #2378)", () => {
     test("a lead with more time left: not answered, not with a chosen cursor or limit, and its number is not readable another way", async () => {
       if (!workerReady()) return;
 
-      const far = await lead({ entered: endsIn("8 days") });
+      const far = await lead({ entered: endsIn("20 days") });
       const near = await lead({ entered: endsIn("1 day") });
 
       expect(await answered()).toEqual([near]);
