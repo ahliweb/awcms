@@ -431,10 +431,10 @@ suite("location evidence: retention, legal hold, subject data (#970)", () => {
         expect(entry!.via?.parentMatches.map((m) => m.column)).toEqual([
           "profile_id"
         ]);
-        // Erasure does NOT follow the join: the verdict ages out by retention.
+        // An erasure deletes them through the module's own eraser (#2402).
         expect(
-          erasureTargets(plan).some((target) => target.key === DESCRIPTOR_KEY)
-        ).toBe(false);
+          erasureTargets(plan).find((target) => target.key === DESCRIPTOR_KEY)
+        ).toMatchObject({ erasure: "hard_delete", eraser: { alsoWrites: [] } });
 
         const columnTypes = await loadColumnTypes(
           tx,

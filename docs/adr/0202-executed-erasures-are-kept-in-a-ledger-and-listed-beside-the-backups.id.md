@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0202-executed-erasures-are-kept-in-a-ledger-and-listed-beside-the-backups.md)
 
-<!-- i18n-source-hash: sha256:e641ad218568df554e48439436f144627b38f3db7853815c020005bf0141df1e -->
+<!-- i18n-source-hash: sha256:491b252b092cb6a69d0892ef610adfec0d857c3edb5b009ddbfe77b00f29ca5e -->
 
 # ADR-0202 — Penghapusan yang sudah dijalankan dicatat di buku catatan dan didaftar di samping cadangan
 
@@ -110,8 +110,8 @@ kecocokan.
 - Mengakhiri kontak Telegram tidak memeriksa penahanan hukum, baik di rutenya
   maupun dalam pengulangan.
 - Tidak tercantum: bukti lokasi yang dihapus operator lewat
-  `awcms_hr_erase_location_evidence` (`sql/306`). Pelaksana permintaan yang
-  disetujui belum menjangkaunya (#2402).
+  `awcms_hr_erase_location_evidence` (`sql/306`). Hasil cek lokasi yang dihapus
+  lewat permintaan yang disetujui tercakup oleh entri permintaan itu (#2402).
 
 ## Alternatif yang dipertimbangkan
 

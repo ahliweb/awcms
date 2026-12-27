@@ -104,8 +104,8 @@ unchanged key id breaks the match.
 - Rows of an entry that was erased before `sql/1180` without a hash are still
   repeated by hand.
 - Not listed: location evidence deleted by an operator with
-  `awcms_hr_erase_location_evidence` (`sql/306`). The executor for a granted
-  request does not reach it yet (#2402).
+  `awcms_hr_erase_location_evidence` (`sql/306`). Location verdicts deleted by
+  a granted request are covered by the entry of that request (#2402).
 
 ## Alternatives considered
 

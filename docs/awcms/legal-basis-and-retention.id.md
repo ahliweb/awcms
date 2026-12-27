@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:e1f8a6d4f978b0d3096d2443deb070c557e105ac7f137db08666955ed01cc43d -->
+<!-- i18n-source-hash: sha256:bcdbf9377df12eadec11b4d64c3a7e2987a592866f0c5d626bec1e9524e0efd4 -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -736,11 +736,10 @@ pemusnahan.
   keputusan upah adalah bukti dan ditahan.
 - **Penghapusan atas permintaan:** UU PDP Pasal 43(1)(c): "terdapat permintaan dari
   Subjek Data Pribadi". Kewajiban menyimpan verdict tidak ditemukan, jadi permintaan
-  yang dikabulkan menghapusnya seketika, kecuali sedang ditahan (Inferensi). Kodenya belum
-  bisa melakukannya dari permintaan itu, jadi **fitur ini tetap diblokir di setiap tenant
-  sampai executor untuk permintaan penghapusan yang dikabulkan tersambung** (#2402).
-  Kodenya menolak menyalakan saklar, dan saklar yang sudah menyala tidak mencatat apa pun (#2401).
-- **Status:** dijawab; dasarnya diputuskan pemilik. Sambungannya belum dibangun.
+  yang dikabulkan menghapusnya seketika, kecuali sedang ditahan (Inferensi). Menyetujui
+  permintaannya mengerjakan ini di transaksi yang sama (#2402). Penahanan mencakup
+  tabelnya, bukan satu orang.
+- **Status:** dijawab; dasarnya diputuskan pemilik. Sudah dibangun.
 
 #### WF-1. Metrik untuk menilai orang
 

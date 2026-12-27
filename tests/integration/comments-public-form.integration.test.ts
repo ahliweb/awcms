@@ -16,6 +16,7 @@ import type { APIRoute } from "astro";
 
 import { resetRateLimitForTests } from "../../src/lib/security/rate-limit";
 import { POST as reply } from "../../src/pages/api/v1/comments/[id]/replies";
+import { POST as report } from "../../src/pages/api/v1/comments/[id]/report";
 import { POST as submit } from "../../src/pages/api/v1/comments/index";
 import {
   ensureHandlerDatabaseReady,
@@ -126,5 +127,87 @@ suite("the public comment forms", () => {
         expect(await stored()).toEqual(before);
       }
     );
+
+    test.each<[string, unknown]>([
+      ["body", 7],
+      ["body", null],
+      ["authorDisplayName", 7],
+      ["authorEmail", ["reader@example.com"]],
+      ["timingToken", 7]
+    ])("is refused with %s %j, by name", async (field, value) => {
+      const before = await stored();
+      const answer = await send(form, { [field]: value });
+
+      expect(answer.status).toBe(400);
+      expect(JSON.stringify(answer.body)).toContain(
+        `${field} must be a string`
+      );
+      expect(await stored()).toEqual(before);
+    });
+
+    test("is kept when the fields that may be null are null", async () => {
+      const before = await stored();
+      const { status } = await send(form, {
+        parentId: null,
+        authorDisplayName: null,
+        authorEmail: null,
+        timingToken: null
+      });
+
+      expect(status).toBe(200);
+      expect(await stored()).toHaveLength(before.length + 1);
+    });
+  });
+
+  test.each<[string, unknown, string]>([
+    ["resourceType", 7, "resourceType must be a string."],
+    ["resourceType", null, "resourceType must be a string."],
+    ["locale", 7, "locale must be a string."],
+    ["locale", null, "locale must be a string."],
+    ["parentId", 7, "parentId must be a string or null."],
+    ["subscribeToReplies", "true", "subscribeToReplies must be a boolean."],
+    ["subscribeToReplies", null, "subscribeToReplies must be a boolean."]
+  ])("a comment is refused with %s %j", async (field, value, message) => {
+    const before = await stored();
+    const answer = await send("comment", { [field]: value });
+
+    expect(answer.status).toBe(400);
+    expect(JSON.stringify(answer.body)).toContain(message);
+    expect(await stored()).toEqual(before);
+  });
+
+  describe("a report", () => {
+    const flag = (body: object) =>
+      invoke(report as APIRoute, {
+        method: "POST",
+        path: `/api/v1/comments/${parentId}/report`,
+        params: { id: parentId },
+        headers: { "content-type": "application/json" },
+        body,
+        locals: { correlationId: crypto.randomUUID() }
+      });
+    const reports = async () =>
+      (await getHandlerAdminSql()`
+        SELECT reason_code AS reason, detail FROM awcms_comments_reports
+        WHERE tenant_id = ${TENANT} ORDER BY created_at
+      `) as { reason: string; detail: string | null }[];
+
+    test.each<[object, string]>([
+      [{ reason: "rude" }, "reason must be one of"],
+      [{ reason: 7 }, "reason must be one of"],
+      [{ reason: null }, "reason must be one of"],
+      [{ reason: "spam", detail: 7 }, "detail must be a string or null."]
+    ])("is refused with %j", async (body, message) => {
+      const answer = await flag(body);
+
+      expect(answer.status).toBe(400);
+      expect(JSON.stringify(answer.body)).toContain(message);
+      expect(await reports()).toEqual([]);
+    });
+
+    test("is kept with a known reason and without a detail", async () => {
+      expect((await flag({ reason: "abuse", detail: null })).status).toBe(200);
+      expect(await reports()).toEqual([{ reason: "abuse", detail: null }]);
+    });
   });
 });
