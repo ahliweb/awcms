@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:e038e59772b12d98f79e726932f82d962dd2bca436f6e1ce8d21ec771b994763 -->
+<!-- i18n-source-hash: sha256:3cb57af2932c2b2943e6906519fa9d2c5a5e9cfae386135ffe59b407b89cafda -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -233,10 +233,26 @@ WHERE relrowsecurity` untuk FORCE.
    juga `bun run security:readiness` dengan environment produksi (bukan `.env`
    lokal).
 7. **Putar ulang penghapusan.** Backup masih memuat orang yang dihapus setelah backup itu
-   dibuat. Sebelum database hasil restore melayani siapa pun, ambil daftar penghapusan yang
-   dijalankan dan lebih baru daripada backup, lalu hapus mereka lagi. **Diputuskan, belum
-   dibangun (#2404):** belum ada perintah untuk ini, dan daftarnya harus berasal dari tempat yang
-   tidak ditimpa restore. Lihat P8 di dokumen rujukan.
+   dibuat. Sebelum basis data hasil pemulihan melayani siapa pun, hapus mereka lagi (ADR-0202):
+   - hentikan `export-erasures.sh` terjadwal sampai langkah ini selesai: buku catatan hasil
+     pemulihan hanya memuat isi cadangan;
+   - ambil daftar `*.erasures.jsonl.age` yang disebut keluaran pemulihan, atau yang terbaru
+     yang ditulis SEBELUM pemulihan (setelah bencana, di host lain). Verifikasi dan dekripsi
+     seperti dump (`manifest.sh verify`, lalu `age --decrypt`);
+   - untuk tiap entri, hapus lagi data itu lewat aplikasi (permintaan subjek data untuk
+     `subject_tenant_user_id`, anonimisasi lead, hapus catatan lead, penarikan formulir, hapus
+     kontak Telegram). Entri `whatsapp_recipient` tidak
+     memuat nomor, hanya hash berkuncinya, dan permintaan asalnya bisa sudah tidak ada: ambil
+     nomor dari pesan hasil pemulihan yang `recipient_hash`-nya tercantum dan minta modul yang
+     memintanya menghapus lagi. Persetujuan, supresi, atau jendela balasan yang hanya ditemukan
+     lewat hash tidak punya nomor, dan belum ada perintah untuknya (#2404). Pertahankan kunci lama di `WHATSAPP_RECIPIENT_HASH_KEYS` sampai
+     penghapusan diulang, supaya baris yang dipulihkan dengan kunci itu tetap cocok
+     (ADR-0202 menjelaskan kunci yang dirotasi);
+   - catat `generated_at` daftar itu: penghapusan sesudahnya tidak tercantum, jadi periksa
+     permintaan yang diterima sejak saat itu.
+     **Belum dibangun (#2404):** perintah yang memutar ulang daftar; sementara ini langkahnya manual.
+     Masukkan lebih dulu legal hold yang dipasang setelah backup: pemulihan menghapusnya.
+     Opt-out dan akses yang sudah dicabut juga kembali bersama pemulihan: tinjau secara manual.
 8. **Catat** di log gladi: tanggal, artefak dan `sha256`, umur backup (RPO yang
    teramati pada backup itu) dan RPO kebijakan, RTO terukur per fase, volume data,
    siapa yang menjalankan, dan setiap selisih. Hancurkan klaster scratch.
@@ -254,8 +270,8 @@ laporan sampai saat itu, bagian 6):
 - jalankan rekonsiliasi payroll (hr-payroll.md bagian 14) setelah kehadiran,
   komisi dan payroll dipulihkan dari titik waktu yang sama;
 - tunjukkan bahwa orang yang sudah dihapus tetap terhapus setelah putar ulang langkah 7.
-  Pertanyaan L-P8 sudah dijawab: backup terenkripsi kedaluwarsa sendiri, dan penghapusan
-  diputar ulang setelah restore.
+  Pertanyaan L-P8 sudah dijawab: backup terenkripsi kedaluwarsa sendiri, dan penghapusan diulang setelah pemulihan,
+  secara manual sampai #2404 punya perintahnya.
 
 ## 6. Payroll: ditunda, dengan titik kaitnya
 
@@ -284,5 +300,5 @@ saat itu pemeriksaannya tetap `deferred`.
 - Gladi produksi (bagian 5) belum dijalankan: ia memerlukan deployment dan backup
   operator.
 - Target RPO 24 jam (ADR-0197) diberikan jadwal harian; RTO (sementara) 4 jam belum terukur sampai drill produksi pertama.
-- Putar ulang penghapusan setelah restore (bagian 5, langkah 7) belum dibangun (#2404).
+- Putar ulang penghapusan setelah restore (bagian 5, langkah 7) masih manual: daftarnya diekspor, perintah putar ulang belum dibangun (#2404).
 - Pemilik `awcms_setup_state` memutuskan apakah ia memerlukan row-level security.

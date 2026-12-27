@@ -223,7 +223,11 @@ async function message(id: string): Promise<Row> {
   )[0]!;
 }
 
-/** Every table of the schema with a row, in any column, that contains one of the texts. */
+/**
+ * Every table of the schema with a row, in any column, that contains one of the
+ * texts. The ledger of executed erasures (Issue #2404) keeps the keyed hashes
+ * on purpose, so it is left out for a hash and for nothing else.
+ */
 async function tablesHolding(...texts: string[]): Promise<string[]> {
   const admin = getAdminSql();
   const tables = (await admin`
@@ -235,6 +239,10 @@ async function tablesHolding(...texts: string[]): Promise<string[]> {
 
   for (const { name } of tables) {
     for (const text of texts) {
+      if (name === "awcms_executed_erasures" && /:[0-9a-f]{64}$/.test(text)) {
+        continue;
+      }
+
       const hit = (await admin.unsafe(
         `SELECT 1 FROM "${name}" t WHERE position($1 in t::text) > 0 LIMIT 1`,
         [text]
@@ -463,6 +471,15 @@ suite("whatsapp_delivery: erase one recipient, keep the ban (#2341)", () => {
         expect(
           await tablesHolding(NUMBER, META_ID, ...hashesOf(TENANT_A, PHONE))
         ).toEqual([]);
+        // Listed for a repeat after a restore, under every key of the ring.
+        expect(
+          await getAdminSql()`
+            SELECT DISTINCT recipient_hashes FROM awcms_executed_erasures
+            WHERE kind = 'whatsapp_recipient' AND tenant_id = ${TENANT_A}
+          `
+        ).toEqual([
+          { recipient_hashes: hashesOf(TENANT_A, PHONE).join(",") }
+        ] as never);
 
         for (const id of [sent, failed, waiting, retrying]) {
           expect(await message(id)).toMatchObject({
