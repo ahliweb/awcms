@@ -147,7 +147,7 @@ describe("evaluateContentQualityChecklistForContent (Issue #640)", () => {
     );
   });
 
-  test("the media rules read the canonical body and contentJson", async () => {
+  test("the media rules read both formats and count what both hold once", async () => {
     const image = (fields: object) => [{ mediaType: "image", ...fields }];
     const result = await evaluateContentQualityChecklistForContent(
       FAKE_TX,
@@ -160,12 +160,10 @@ describe("evaluateContentQualityChecklistForContent (Issue #640)", () => {
           { _type: "gallery", items: image({ url: "https://a.example.com/1" }) }
         ],
         contentJson: {
-          blocks: [
-            {
-              type: "gallery",
-              items: image({ url: "https://a.example.com/2" })
-            }
-          ]
+          blocks: ["1", "2"].map((name) => ({
+            type: "gallery",
+            items: image({ url: `https://a.example.com/${name}` })
+          }))
         }
       },
       1,

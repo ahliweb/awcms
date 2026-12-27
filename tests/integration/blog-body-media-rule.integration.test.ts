@@ -183,11 +183,13 @@ suite("the media rule covers every body format", () => {
     answer.body.error?.details?.map((one) => one.field);
   const expectRefused = (
     answer: { status: number; body: Answer },
-    field = "bodyPortableText"
+    ...named: string[]
   ) => {
     expect(answer.status).toBe(422);
     expect(answer.body.error.code).toBe("NEWS_MEDIA_REFERENCE_INVALID");
-    expect(fields(answer)).toEqual([field]);
+    expect(fields(answer)).toEqual(
+      named.length > 0 ? named : ["bodyPortableText"]
+    );
   };
   const expectBlocked = (answer: { status: number; body: Answer }) => {
     expect(answer.status).toBe(422);
@@ -433,10 +435,20 @@ suite("the media rule covers every body format", () => {
     expect(await row("post", id)).toMatchObject({ status: "scheduled" });
   });
 
-  test.each([
-    ["an image by address", image({ url: PHOTO_URL })],
-    ["a video thumbnail that is not verified", video(NOT_VERIFIED)]
-  ])("a revision with %s in its body is not restored", async (_name, body) => {
+  test.each<[string, unknown[], object]>([
+    ["an image by address in its body", image({ url: PHOTO_URL }), {}],
+    ["a thumbnail that is not verified in its body", video(NOT_VERIFIED), {}],
+    [
+      "an image by address in the blocks its empty body is made from",
+      [],
+      {
+        blocks: [
+          { type: "paragraph", text: "The harbour." },
+          { type: "gallery", items: [{ mediaType: "image", url: PHOTO_URL }] }
+        ]
+      }
+    ]
+  ])("a revision with %s is not restored", async (_name, body, envelope) => {
     const { id } = (await create("post", [text])).body.data;
     const before = await row("post", id);
     const revisionId = crypto.randomUUID();
@@ -447,7 +459,7 @@ suite("the media rule covers every body format", () => {
          content_json, content_text, body_portable_text, status,
          created_by_tenant_user_id)
       VALUES (${revisionId}, ${tenantId}, 'post', ${id}, 900, 'Earlier',
-              ${{ note: "summer" }}, 'The harbour.',
+              ${{ note: "summer", ...envelope }}, 'The harbour.',
               ${body}::jsonb, 'draft',
               ${before.author_tenant_user_id as string})
     `;
@@ -459,7 +471,9 @@ suite("the media rule covers every body format", () => {
         `${on("post", id)}/revisions/${revisionId}/restore`,
         {},
         { id, revisionId }
-      )
+      ),
+      "bodyPortableText",
+      ...("blocks" in envelope ? ["contentJson"] : [])
     );
     expect(await row("post", id)).toEqual(before);
   });
