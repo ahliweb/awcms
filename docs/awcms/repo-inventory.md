@@ -8,13 +8,13 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 448   |
+| Migrations                          | 451   |
 | `awcms_*` tables                    | 302   |
 | Tables with `FORCE` RLS             | 280   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1434  |
+| Test files                          | 1437  |
 | Route files                         | 753   |
-| ADR                                 | 402   |
+| ADR                                 | 404   |
 
 ### Modules
 
@@ -509,10 +509,13 @@
 | 442 | `sql/1024_awcms_crm_follow_up_task_create_permission.sql`              |
 | 443 | `sql/1025_awcms_website_engagement_system_withdrawal.sql`              |
 | 444 | `sql/1040_awcms_tenant_domains_verified_hostname_unique.sql`           |
-| 445 | `sql/1055_awcms_email_message_locale.sql`                              |
-| 446 | `sql/1085_awcms_channel_webhook_secret_reader.sql`                     |
-| 447 | `sql/1086_awcms_channel_secret_rekey_role.sql`                         |
-| 448 | `sql/1140_awcms_end_webhook_subscriptions_of_revoked_accounts.sql`     |
+| 445 | `sql/1050_awcms_website_engagement_consent_mode.sql`                   |
+| 446 | `sql/1051_awcms_crm_lead_intake_notice_is_not_consent.sql`             |
+| 447 | `sql/1052_awcms_website_engagement_consent_mode_validate.sql`          |
+| 448 | `sql/1055_awcms_email_message_locale.sql`                              |
+| 449 | `sql/1085_awcms_channel_webhook_secret_reader.sql`                     |
+| 450 | `sql/1086_awcms_channel_secret_rekey_role.sql`                         |
+| 451 | `sql/1140_awcms_end_webhook_subscriptions_of_revoked_accounts.sql`     |
 
 ### Tables & Row-Level Security
 
@@ -825,8 +828,8 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 979        |
-| `e2e`         | 52         |
+| `(root)`      | 980        |
+| `e2e`         | 54         |
 | `integration` | 401        |
 | `unit`        | 2          |
 

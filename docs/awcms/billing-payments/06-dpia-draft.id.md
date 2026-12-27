@@ -1,16 +1,17 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](06-dpia-draft.md)
 
-<!-- i18n-source-hash: sha256:689bcc52a0a78ff0d7c2aeefdff8cd4cb46afd6cb84ae523d6cfcde850dc9f60 -->
+<!-- i18n-source-hash: sha256:99f36e8dbbd6e93b926bb2e1126dcfb378f4c97f794eedcceb4bd1fc39af8040 -->
 
 # 06. Draf DPIA — billing dan pembayaran (irisan pertama)
 
 > **Status: DRAF, belum ditandatangani.** Mengikuti
 > [`../templates/privacy-analysis-template.md`](../templates/privacy-analysis-template.md)
 > dan [`../privacy-analysis.md`](../privacy-analysis.md) seluruh repo. Ia menjawab
-> apa yang dikumpulkan **desain** dan di mana repo menegakkan batas. Ia **tidak**
-> menjawab pertanyaan hukum yang hanya bisa dijawab operator dan penasihat hukum
-> (bagian 6), dan bukan nasihat hukum. Tidak ada di sini yang disetujui
-> pengendali, DPO, atau penasihat hukum.
+> apa yang dikumpulkan **desain** dan di mana repo menegakkan batas.
+> **Jawaban hukum di bagian 6 adalah pembacaan proyek atas hukum, bukan nasihat
+> hukum**; pasal dan kutipannya ada di
+> [`legal-basis-and-retention.id.md`](../legal-basis-and-retention.id.md). Belum ada
+> pengendali, DPO, atau ahli hukum yang menyetujui isi ini.
 
 - **Issue:** `#1857` · **Tanggal:** 2026-12-16 · **Penulis:** agen rekayasa
 - **Kelas perubahan:** modul baru (alur penuh 1 sampai 12, ADR-0190).
@@ -45,30 +46,31 @@ bila sampai, mereka dibuang kecuali ada tujuan terdokumentasi. Perlu konfirmasi
 | ------------------------------------------------- | ------------------------------------- | --------------------------------------- |
 | Menerbitkan dan menyimpan invoice (catatan hukum) | profil, baris, nominal                | pemasaran, profiling, penjualan ulang   |
 | Menagih pembayaran lewat provider hosted          | nominal, referensi kita, label tenant | menyimpan instrumen                     |
-| Tanda terima dan pengingat pembayaran             | e-mail                                | newsletter (model persetujuan terpisah) |
+| Tanda terima dan pengingat pembayaran             | e-mail                                | newsletter (persetujuan, aturan proyek) |
 | Rekonsiliasi dan audit                            | referensi, nominal, state             | analitik atas pembayar                  |
 | Data faktur pajak (kelak, di luar cakupan)        | NPWP                                  | tidak diaktifkan di irisan ini          |
 
 Minimisasi data: halaman pembayar hanya menampilkan penjual, nomor invoice, baris
 dan total; nama profil ditampilkan termasking. NPWP opsional kecuali penjual
-membutuhkannya di invoice (konfigurasi penjual, bukan syarat platform).
+membutuhkannya di dokumen pajak (konfigurasi penjual, bukan syarat platform).
 
 ## 3. Berapa lama, dan apa yang menghapusnya?
 
 Setiap tabel baru punya deskriptor `dataLifecycle` di migrasi yang sama,
-dijaga `data-lifecycle:table-coverage:check`. Draf ini **tidak menyalin angka
-retensi** (mereka basi; lihat `privacy-analysis.md` bagian 1). Kelas retensi dan
-pertanyaan hukum yang terbuka ada di [berkas 03](03-erd-data-dictionary.id.md)
-bagian 4 dan OQ-L1.
+dijaga `data-lifecycle:table-coverage:check`. Kelas retensi dan
+minimum hukumnya ada di [berkas 03](03-erd-data-dictionary.id.md) bagian 4; deskriptor
+memegang nilai yang berjalan.
 
 - Invoice, baris, attempt, alokasi dan item rekonsiliasi adalah catatan keuangan:
-  disimpan selama periode pencatatan hukum, **tidak dapat dihapus atas permintaan
+  disimpan 10 tahun sejak akhir tahun buku, **tidak dapat dihapus atas permintaan
   subjek data** selama periode itu berjalan. Produk harus menyatakannya, bukan
   berpura-pura sebaliknya.
-- Field pribadi profil penagihan: disimpan selama hubungan ada lalu selama minimum
-  hukum; registri subject-data mendapat entri agar ekspor mencakupnya; penghapusan
-  profil **memseudonimkan** field profil sementara invoice mempertahankan data
-  identitas yang diwajibkan hukum (himpunan pastinya OQ-L1).
+- Field pribadi profil penagihan: disimpan selama hubungan ada, dan 5 tahun lagi bila
+  penerapannya penyelenggara perdagangan elektronik. Hukum menghitung 5 tahunnya sejak
+  datanya diperoleh (PP 80/2019 Pasal 25(1)(b)); masa yang lebih panjang adalah **usulan,
+  pemilik yang memutuskan**. Registri subject-data mendapat entri agar ekspor mencakupnya. Penghapusan profil
+  **memseudonimkan** field profil; identitas yang tercetak di invoice tetap di sana selama
+  10 tahunnya.
 - Body mentah inbox (bila disimpan sama sekali): periode terpendek yang dibutuhkan
   rekonsiliasi, diredaksi; hash dan id lebih lama.
 - Legal hold dihormati: purge manual sumber daya yang ditahan ditolak.
@@ -102,40 +104,33 @@ termasking. Baris audit membawa id dan nilai termasking. Aksi audit
 `billing.profiles.reveal` mencatat alasan, bukan nilainya. Reverse proxy tidak
 boleh mencatat path webhook dan pay link (token ada di dalamnya).
 
-## 6. Hak subjek data, dan yang hanya bisa dijawab operator
+## 6. Hak subjek data, jawaban hukum, dan yang masih dikerjakan operator
 
-Repo belum punya alur per-subjek (`privacy-analysis.md` bagian 4). Untuk modul
-ini: ekspor mencakup field profil penagihan dan invoice yang menyebut orangnya;
+Alur per-subjek repo ini ada di `privacy-analysis.md` bagian 4. Untuk modul ini: ekspor mencakup field profil penagihan dan invoice yang menyebut orangnya;
 koreksi dimungkinkan pada draf atau lewat dokumen baru, tidak pernah dengan
 menyunting invoice final; penghapusan bersifat parsial karena alasan di bagian 3.
 
-**Hanya operator, pengendali dan penasihat hukum yang dapat menjawab** (didaftar
-agar tak seorang pun mengira templat sudah menjawabnya), OQ-L2:
-
-- **dasar hukum** untuk tiap tujuan dan apakah persetujuan dibutuhkan untuk
-  e-mail tanda terima (pelaksanaan kontrak adalah dasar yang mungkin; tidak
-  diputuskan di sini);
-- **peran** tenant (pengendali data pelanggannya), operator (prosesor atau
-  pengendali untuk penagihan platform ke tenant) dan DOKU (pengendali atau
-  prosesor sendiri untuk pembayaran itu), dan **perjanjian pemrosesan** yang
-  mengikutinya;
-- **transfer lintas negara**: di mana DOKU, penyedia e-mail dan hosting
-  memproses data;
-- penunjukan **DPO** dan jalur **pemberitahuan pelanggaran** (tenggat UU PDP);
-- **periode retensi** untuk catatan pajak dan dagang (OQ-L1);
-- apakah NPWP boleh disimpan sama sekali untuk penjual tertentu, dan atas dasar apa.
+| Topik (OQ-L2)           | Jawaban                                                                                                                           | Tetap butuh orang                                          |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Dasar                   | Kontrak (UU PDP Pasal 20(2)(b)) dan kewajiban hukum (c); tanpa persetujuan untuk invoice, tanda terima, atau pengingat            | Tidak ada                                                  |
+| Peran                   | Tenant adalah pengendali data pelanggannya; operator prosesornya. Untuk invoice-nya sendiri ke tenant, operator adalah pengendali | Tanda tangan                                               |
+| DOKU                    | Perannya mengikuti kontraknya dan tidak dibaca di sini                                                                            | Operator: kontrak, peran, lokasi                           |
+| Transfer                | Ke luar Indonesia hanya menurut UU PDP Pasal 56                                                                                   | Operator: di mana DOKU, e-mail, dan hosting memproses data |
+| Petugas, kegagalan data | 72 jam setelah kegagalan; petugas bila syarat Pasal 53 terpenuhi                                                                  | Operator: namanya                                          |
+| Retensi                 | Bagian 3                                                                                                                          | Tidak ada                                                  |
+| NPWP                    | Hanya bila dokumen pajak membutuhkannya; dasarnya kewajiban hukum penjual                                                         | Tidak ada                                                  |
 
 ## 7. Daftar risiko
 
-| Risiko                                             | Kemungkinan (draf) | Dampak | Mitigasi                                                                                                   | Residual |
-| -------------------------------------------------- | ------------------ | ------ | ---------------------------------------------------------------------------------------------------------- | -------- |
-| NPWP bocor lewat daftar, log, atau ekspor          | rendah             | tinggi | terenkripsi, keyed hash, termasking, ungkap diaudit, kunci redaksi, ekspor mengecualikannya secara default | rendah   |
-| Data pelanggan terpapar lintas tenant              | rendah             | tinggi | RLS FORCE, FK komposit, tes terikat-role                                                                   | rendah   |
-| Pay link diteruskan ke pihak ketiga                | sedang             | rendah | tautan hanya menampilkan data minimal; kedaluwarsa; pencabutan                                             | rendah   |
-| Retensi berlebih catatan keuangan                  | sedang             | sedang | deskriptor per tabel; kelas ditentukan penasihat hukum (OQ-L1)                                             | terbuka  |
-| Retensi kurang (menghapus yang diwajibkan hukum)   | rendah             | tinggi | baris keuangan tidak dapat dihapus atas permintaan; legal hold dihormati                                   | rendah   |
-| Provider (DOKU) memegang data lebih dari dugaan    | tidak diketahui    | sedang | kirim yang minimum; ketentuan pemrosesan dengan DOKU (operator); daftar field OQ-D12                       | terbuka  |
-| E-mail tanda terima atau pengingat ke alamat salah | sedang             | rendah | kirim hanya ke e-mail profil; tanpa data pembayar di pesan di luar ringkasan invoice                       | rendah   |
+| Risiko                                             | Kemungkinan (draf) | Dampak | Mitigasi                                                                                                   | Residual                         |
+| -------------------------------------------------- | ------------------ | ------ | ---------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| NPWP bocor lewat daftar, log, atau ekspor          | rendah             | tinggi | terenkripsi, keyed hash, termasking, ungkap diaudit, kunci redaksi, ekspor mengecualikannya secara default | rendah                           |
+| Data pelanggan terpapar lintas tenant              | rendah             | tinggi | RLS FORCE, FK komposit, tes terikat-role                                                                   | rendah                           |
+| Pay link diteruskan ke pihak ketiga                | sedang             | rendah | tautan hanya menampilkan data minimal; kedaluwarsa; pencabutan                                             | rendah                           |
+| Retensi berlebih catatan keuangan                  | sedang             | sedang | deskriptor per tabel dengan minimum di berkas 03 sebagai kelasnya                                          | rendah setelah deskriptornya ada |
+| Retensi kurang (menghapus yang diwajibkan hukum)   | rendah             | tinggi | baris keuangan tidak dapat dihapus atas permintaan; legal hold dihormati                                   | rendah                           |
+| Provider (DOKU) memegang data lebih dari dugaan    | tidak diketahui    | sedang | kirim yang minimum; ketentuan pemrosesan dengan DOKU (operator); daftar field OQ-D12                       | terbuka                          |
+| E-mail tanda terima atau pengingat ke alamat salah | sedang             | rendah | kirim hanya ke e-mail profil; tanpa data pembayar di pesan di luar ringkasan invoice                       | rendah                           |
 
 Nilai "kemungkinan" adalah penilaian draf tanpa bukti, untuk ditinjau ulang pada
 lintasan kedua langkah 3 di gerbang 9.
@@ -143,7 +138,7 @@ lintasan kedua langkah 3 di gerbang 9.
 ## 8. Persetujuan
 
 Bagian ini tetap kosong sampai manusia mengisinya: nama pengendali atau DPO,
-tanggal tinjauan penasihat hukum, keputusan (disetujui, disetujui dengan syarat,
+tanggal, saran petugas bila ada, keputusan (disetujui, disetujui dengan syarat,
 ditolak), syarat. **Persetujuan yang kosong adalah keadaan yang benar untuk draf
 ini.** Bila deployment operator kelak membutuhkan addendum per-deployment gaya
 gerbang payroll (`dpia-addenda/`), itu keputusan pemilik terpisah dan tidak

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:c8114323e13133bf3f5f488808486d7bb2b32f8abbd962454997447a7b9ffe82 -->
+<!-- i18n-source-hash: sha256:5c0bcc8c030e494e290736672654687080856153aee29810d4666f82c349b660 -->
 
 # Adendum DPIA penggajian yang disetujui (per deployment)
 
@@ -38,7 +38,23 @@ yang disengaja, bukan cacat.
 Bahwa penandatangan adalah orang yang disebut catatan, atau bahwa isinya memadai
 secara hukum. Ia membuktikan sebuah deployment tidak bisa go-live tanpa dokumen
 yang lengkap, disahkan, dan tidak diubah. Kecukupan hukum tetap pada pengendali
-dan penasihat hukum (keputusan pemilik K13); repositori ini bukan nasihat hukum.
+(keputusan pemilik K13). Repositori ini memuat pembacaan proyek atas hukum, bukan
+nasihat hukum
+([`legal-basis-and-retention.id.md`](../legal-basis-and-retention.id.md)).
+
+Dua perbedaan antara gerbang dan
+[ADR-0201](../../adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md),
+diputuskan dan belum dibangun (#1449):
+
+- Gerbang belum memeriksa bahwa pengendali mengadopsi DPIA platform (dokumen A).
+- Gerbang masih mewajibkan tanggal tinjauan penasihat hukum, padahal tinjauan itu kini
+  opsional. Jangan pernah mengisi tanggal tanpa tinjauan.
+
+## Repositori ini publik
+
+Adendum yang disetujui menyebut penandatangan dan menguraikan siapa yang dapat
+menjangkau data gaji. Jangan menambahkannya ke template publik. Deployment menyimpannya
+di fork privatnya sendiri.
 
 Rancangannya, dan alasan ia ditegakkan di jalur pengaktifan modul serta di
 chokepoint `authorizeInTransaction`, ada di

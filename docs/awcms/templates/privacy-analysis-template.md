@@ -10,6 +10,10 @@
 > this list exists so that the answer gets **written down**, not so that it gets
 > long.
 
+> The legal answers per topic are in
+> [`../legal-basis-and-retention.md`](../legal-basis-and-retention.md). That is
+> the project's reading of the law, not legal advice.
+
 ## 1. What personal data is new?
 
 What this change collects, displays, or forwards outside, and that was not
@@ -42,6 +46,13 @@ application log? If so, is its key already covered by `REDACTION_KEYS`
 ## 5. Data subject rights
 
 Does this change create data that must be exportable or deletable on request? If
-so, note that this base does **not** yet have a per-subject flow
-([`../privacy-analysis.md`](../privacy-analysis.md) §4) and how the operator
-handles it in the meantime.
+so, give the new table its `subjectData` descriptor; the export and erasure flow then covers
+it ([`../privacy-analysis.md`](../privacy-analysis.md) §4). Name data that must stay under a
+legal retention duty.
+
+## 6. Is a DPIA needed?
+
+Yes when the risk is high (UU PDP Pasal 34(2)): for example specific data (health, biometric,
+financial, children), systematic evaluation or monitoring of people, large scale, or an
+automated decision with legal effect. The controller adopts it before real data is
+processed.
