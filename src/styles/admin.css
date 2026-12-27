@@ -1736,6 +1736,10 @@ html {
   gap: var(--sp-2);
 }
 
+.social-link-row + .social-link-row {
+  margin-top: var(--sp-4);
+}
+
 .social-link-row label {
   flex: 1 1 12rem;
   min-width: 0;

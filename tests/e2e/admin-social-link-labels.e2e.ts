@@ -96,6 +96,11 @@ test.describe("social link rows are labelled (Issue #2234)", () => {
         )
       ).toBeLessThanOrEqual(0);
 
+      // On a phone the button of one row is above the label of the next.
+      const above = (await rows.nth(0).boundingBox())!;
+      const below = (await rows.nth(1).boundingBox())!;
+      expect(below.y - (above.y + above.height)).toBeGreaterThanOrEqual(12);
+
       // Removing a row renumbers the ones after it.
       await page
         .getByRole("button", { name: text.remove(1), exact: true })
