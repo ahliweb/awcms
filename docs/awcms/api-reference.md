@@ -7749,7 +7749,7 @@ Gated by blog_content.templates.read.
 - **operationId**: `blogCreateTemplate`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by blog_content.templates.configure. layoutJson is a whitelisted shape: { columns: 1|2|3, sidebarPosition: left|right|none }.
+Gated by blog_content.templates.configure. layoutJson is a whitelisted shape: { columns: 1|2|3, sidebarPosition: left|right|none }. A field with a wrong value is refused with 400 and named in the answer.
 
 **Parameters**
 
@@ -8094,7 +8094,7 @@ Gated by news_portal.homepage_sections.read.
 - **operationId**: `newsPortalHomepageSectionsCreate`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by news_portal.homepage_sections.configure. `config` is validated per `sectionType`; every referenced post/category/media object must already exist for this tenant (and gallery_block media must be a verified R2 media object).
+Gated by news_portal.homepage_sections.configure. `config` is validated per `sectionType`; every referenced post/category/media object must already exist for this tenant (and gallery_block media must be a verified R2 media object). A field with a wrong value is refused with 400 and named in the answer.
 
 **Parameters**
 
@@ -8223,7 +8223,7 @@ Gated by news_portal.ad_placements.read.
 - **operationId**: `newsPortalAdPlacementsCreate`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by news_portal.ad_placements.configure. `mediaObjectId` must reference a verified (`verified`/`attached`) R2 media object for this tenant.
+Gated by news_portal.ad_placements.configure. `mediaObjectId` must reference a verified (`verified`/`attached`) R2 media object for this tenant. A field with a wrong value is refused with 400 and named in the answer.
 
 **Parameters**
 
@@ -8994,7 +8994,7 @@ ADR-0094 Decision 3. Gated by data_lifecycle.subject_erasure.create and it ERASE
 - **operationId**: `dataLifecycleSubjectExport`
 - **Security**: bearerAuth + tenantHeader
 
-ADR-0094. Gated by data_lifecycle.subject_request.export — its OWN permission, because export and erasure are not one authority. A table inside the payroll data boundary (today the commission accruals, a person's earnings) additionally needs its own read permission (hr_commission.accruals.read); without it the table is WITHHELD and named under `withheld`, and a read that does happen is recorded as a sensitive read. The stored Idempotency-Key record keeps no payroll rows, only their ids: a replay re-checks the permission, re-reads those rows and records the read again, so a replay may differ from the first answer by having payroll tables withheld. Audited as a DISCLOSURE (action subject_data.disclosed, severity critical) rather than as a read, and a durable row lands in awcms_subject_requests in the same transaction. Requires Idempotency-Key and a stated reason. The response carries `unanswered`: the tables this report deliberately does not reach (global, or matchable by no column) with the reason each owning module wrote — a subject-access report that is incomplete and does not say so is worse than none, because it is signed. Answered PER TENANT (ADR-0094 Decision 1): there is no cross-tenant export. A row that names the subject ONLY as an actor (the invitation they sent, the registration they reviewed, the supplier profile they created) is somebody else's and comes back as metadata in `actorStampedRows` (its id, the matched stamp, its timestamps and the descriptor's allow-listed kind columns), never whole in `rows` (Issue #1845, module contract 4.23.0).
+ADR-0094. Gated by data_lifecycle.subject_request.export — its OWN permission, because export and erasure are not one authority. A table inside the payroll data boundary (today the commission accruals, a person's earnings) additionally needs its own read permission (hr_commission.accruals.read); without it the table is WITHHELD and named under `withheld`, and a read that does happen is recorded as a sensitive read. The stored Idempotency-Key record keeps no row of any table, only record ids (Issue #2417): a replay reads those rows again, so it answers with their CURRENT values. A value erased or changed since the first answer is not repeated, a deleted row is absent, and a table whose rows carry no id is not read again: it is named under `withheld` and a new request reads it. A replay is itself recorded as subject_data.disclosed on the same request, marked replay. Of two concurrent first requests with one Idempotency-Key, one is answered and the other gets 409 IDEMPOTENCY_CONFLICT; its retry is a replay. A replay also re-checks the second permission of a payroll table and records that read again, so it may have payroll tables withheld. Audited as a DISCLOSURE (action subject_data.disclosed, severity critical) rather than as a read, and a durable row lands in awcms_subject_requests in the same transaction. Requires Idempotency-Key and a stated reason. The response carries `unanswered`: the tables this report deliberately does not reach (global, or matchable by no column) with the reason each owning module wrote — a subject-access report that is incomplete and does not say so is worse than none, because it is signed. Answered PER TENANT (ADR-0094 Decision 1): there is no cross-tenant export. A row that names the subject ONLY as an actor (the invitation they sent, the registration they reviewed, the supplier profile they created) is somebody else's and comes back as metadata in `actorStampedRows` (its id, the matched stamp, its timestamps and the descriptor's allow-listed kind columns), never whole in `rows` (Issue #1845, module contract 4.23.0).
 
 **Parameters**
 
@@ -9007,16 +9007,16 @@ ADR-0094. Gated by data_lifecycle.subject_request.export — its OWN permission,
 
 **Responses**
 
-| Status | Description                                                                                                                                                                                                                                     | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The subject's data, or replay of a prior identical request. On a replay the payroll-boundary tables are re-read under a fresh permission check and may come back under `withheld` instead.                                                      | object                                 |
-| 400    | Validation error.                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
-| 409    | The Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).                                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                                  | [`ApiError`](#standard-error-envelope) |
-| 503    | RATE_LIMIT_UNAVAILABLE. The shared rate limiter could not be reached and this operation fails closed (an operation that sends to or spends at an external provider does not run unmetered); retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The subject's data, or replay of a prior identical request. On a replay the rows are read again (their current values, see the operation), and the payroll-boundary tables are read under a fresh permission check and may come back under `withheld` instead. | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT. The Idempotency-Key was reused with a different request, or a concurrent first request with the same key finished first; in the second case retry, and the retry is a replay.                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 503    | RATE_LIMIT_UNAVAILABLE. The shared rate limiter could not be reached and this operation fails closed (an operation that sends to or spends at an external provider does not run unmetered); retry after the number of seconds in `Retry-After`.                | [`ApiError`](#standard-error-envelope) |
 
 ## SEO & Distribution
 
@@ -17021,7 +17021,7 @@ English and Indonesian text, its version, and whether the business owner has app
 - **operationId**: `acknowledgeChannelRisk`
 - **Security**: bearerAuth + tenantHeader
 
-The CALLER acknowledges for themselves: the body names the provider and the text version shown, and has no field to name another person (`400` for any other field). A stale version is `409 RISK_TEXT_VERSION_STALE`; while the business owner has not approved the text it is `409 RISK_TEXT_NOT_APPROVED`. The record keeps the provider, the person, the time, the version and the SHA-256 of the exact words. A second acknowledgement of the same version by the same person answers the existing record with `200`. A signed-in person only (a machine credential is `403 INTERACTIVE_SESSION_REQUIRED`). A person who has an MFA factor must also present a fresh step-up (`403 STEP_UP_REQUIRED` otherwise; conditional, ADR-0141 section 4). Audited at `warning`. `Idempotency-Key` required. Requires `channel_accounts.risk_acknowledgements.create`.
+The CALLER acknowledges for themselves: the body names the provider and the text version shown, and has no field to name another person (`400` for any other field). A stale version is `409 RISK_TEXT_VERSION_STALE`; while the business owner has not approved the text it is `409 RISK_TEXT_NOT_APPROVED`. Unless the deployment sets `WHATSAPP_STARSENDER_ENABLED=true` it is `503 PROVIDER_ADAPTER_DISABLED` and nothing is recorded. The record keeps the provider, the person, the time, the version and the SHA-256 of the exact words. A second acknowledgement of the same version by the same person answers the existing record with `200`. A signed-in person only (a machine credential is `403 INTERACTIVE_SESSION_REQUIRED`). A person who has an MFA factor must also present a fresh step-up (`403 STEP_UP_REQUIRED` otherwise; conditional, ADR-0141 section 4). Audited at `warning`. `Idempotency-Key` required. Requires `channel_accounts.risk_acknowledgements.create`.
 
 **Parameters**
 
@@ -17042,7 +17042,7 @@ The CALLER acknowledges for themselves: the body names the provider and the text
 | 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
 | 409    | `RISK_TEXT_NOT_APPROVED`, `RISK_TEXT_VERSION_STALE` or `IDEMPOTENCY_CONFLICT`.                                 | [`ApiError`](#standard-error-envelope) |
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
-| 503    | `CHANNEL_ACCOUNTS_DISABLED`.                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 503    | `CHANNEL_ACCOUNTS_DISABLED` or `PROVIDER_ADAPTER_DISABLED`.                                                    | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/channel-accounts/risk-acknowledgements/{id}/revoke` — Revoke a provider risk acknowledgement.
 
@@ -20727,9 +20727,9 @@ Note two shapes that are easy to guess wrong:
 
 Structured post/page body. `{ blocks: BlogContentBlock[] }` — never raw HTML, by construction: there is no block variant that carries markup.
 
-| Field    | Type                                                    | Required | Nullable | Description |
-| -------- | ------------------------------------------------------- | -------- | -------- | ----------- |
-| `blocks` | array of [`BlogContentBlock`](#schema-blogcontentblock) | no       | no       |             |
+| Field    | Type                                                    | Required | Nullable | Description                                                                                                                                                                                                                             |
+| -------- | ------------------------------------------------------- | -------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `blocks` | array of [`BlogContentBlock`](#schema-blogcontentblock) | no       | no       | On a write, a value that is not an array of objects is refused with 400 and named. So is a block type that is not a string, and in a gallery an items value that is not an array of objects or a mediaType or url that is not a string. |
 
 **Example**
 

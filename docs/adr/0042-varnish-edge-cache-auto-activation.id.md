@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0042-varnish-edge-cache-auto-activation.md)
 
-<!-- i18n-source-hash: sha256:f6be335175559568dc3a8af3b0a4cec756170bfc113f2465dfd74d36d7c58cb5 -->
+<!-- i18n-source-hash: sha256:6f074ccde99212ef0081a0061376ae15caf3015e8446616b4ec8e3319340bea3 -->
 
 # ADR-0042 — Lapisan cache tepi Varnish dengan aktivasi otomatis berbasis tekanan origin
 
@@ -189,3 +189,17 @@ Selebihnya keputusan ini tidak berubah: kunci tetap dikirim apa adanya, charset
 tetap diperiksa di kedua sisi, dan bentuk ekspresinya tetap dipatok
 `tests/edge-cache.test.ts`, karena baris gagal baru ditemukan setelah deployment
 sedangkan tes menemukannya sebelum itu.
+
+## Adendum 2026-12-27 — job terbit mengantrekan purge sendiri (Issue #2435)
+
+`sql/068` tidak memberi role worker hak INSERT pada antrean, dengan alasan bahwa
+mengantrekan adalah tugas aplikasi, di transaksi konten. Itu tidak benar untuk
+artikel terjadwal: `blog:publish:scheduled` berjalan sebagai role worker, dan
+transaksinya adalah transaksi konten itu. Dengan cache aktif dan login worker
+terpisah, insert-nya ditolak, sehingga tidak ada yang terbit atau ditarik sesuai
+jadwal.
+
+`sql/1202` memberi role worker hak INSERT hanya pada `tenant_id`,
+`surrogate_key`, dan `reason`. Permintaan tetap dimulai sebagai `pending`, dan
+row-level security menolak tenant lain. Keputusan ADR ini tidak berubah: purge
+diantrekan di transaksi yang mengubah kontennya.

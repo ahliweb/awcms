@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:11ff31e9f800ed1d2023065e778e522e77ab6e2752065728d45717e71b937ec8 -->
+<!-- i18n-source-hash: sha256:e1f8a6d4f978b0d3096d2443deb070c557e105ac7f137db08666955ed01cc43d -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -757,9 +757,9 @@ Ini kontrak penyedia. Undang-undang tidak menjawabnya.
   sendiri; tidak ada yang disertakan; konektor mati secara bawaan. Diputuskan pemilik.
 - **LI-3:** data LinkedIn bukan catatan pembukuan, jadi masa pendek di kontraknya dapat
   diikuti (Inferensi).
-- **SS-1, teks StarSender:** satu baris ditambahkan tentang data pribadi yang lewat ke
-  gateway. Diputuskan pemilik, belum dibangun (#1142). **Persetujuan teks akhirnya
-  butuh pemilik.**
+- **SS-1, teks StarSender:** dua baris ditambahkan: data pribadi yang lewat ke gateway, dan pernyataan
+  ada dasar hukum, penerima sudah diberi tahu, dan gateway itu disetujui sebagai prosesor. Sudah dibangun: pemilik menyetujui teks dengan baris-baris itu pada 27 Desember 2026 (#1142,
+  ADR-0158).
 - **OM-2 dan LI-4:** menerima ketentuan tiap penyedia, jawaban Google tentang pemakaian
   oleh beberapa tenant, dan pengajuan LinkedIn **butuh orang**. Sampai saat itu bacaan
   ketat berlaku: hapus dalam 24 jam, cache paling lama 30 hari, tanpa balasan ulasan

@@ -3117,18 +3117,23 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
         "channel_accounts.accounts.create"
       ]);
 
+    beforeEach(() => {
+      process.env.WHATSAPP_STARSENDER_ENABLED = "true";
+    });
+
     afterEach(() => {
       overrideRiskAcknowledgementCatalogueForTests(null);
       delete process.env.WHATSAPP_STARSENDER_ENABLED;
     });
 
-    test("the shipped text is a draft: GET says so (both languages, no approval) and POST is 409 until the business owner approves it", async () => {
+    test("the shipped text is approved, and with the adapter flag off nothing can be acknowledged", async () => {
       if (!handlerReady) return;
 
-      const who = await person("draft");
+      delete process.env.WHATSAPP_STARSENDER_ENABLED;
+
+      const who = await person("flag-off");
       const read = await call<{
         approved: boolean;
-        approval: unknown;
         textVersion: string;
         text: { en: string; id: string };
         acknowledgements: unknown[];
@@ -3139,16 +3144,17 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
       });
 
       expect(read.status).toBe(200);
-      expect(read.body.data!.approved).toBe(false);
-      expect(read.body.data!.approval).toBeNull();
+      expect(read.body.data!.approved).toBe(true);
       expect(read.body.data!.text.en).toContain("UNOFFICIAL");
       expect(read.body.data!.text.id).toContain("TIDAK RESMI");
       expect(read.body.data!.acknowledgements).toEqual([]);
 
       const refused = await ack(who.token);
 
-      expect(refused.status).toBe(409);
-      expect(refused.body.error?.code).toBe("RISK_TEXT_NOT_APPROVED");
+      expect([refused.status, refused.body.error?.code]).toEqual([
+        503,
+        "PROVIDER_ADAPTER_DISABLED"
+      ]);
 
       const rows = (await admin()`
         SELECT count(*)::int AS n FROM awcms_channel_provider_risk_acknowledgements
@@ -3379,6 +3385,8 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
       const noRole = await seedUser(env.tenantId, "norole-attest", []);
 
       expect((await attest(noRole.token)).status).toBe(403);
+
+      delete process.env.WHATSAPP_STARSENDER_ENABLED;
 
       const off = await attest(who.token);
 
