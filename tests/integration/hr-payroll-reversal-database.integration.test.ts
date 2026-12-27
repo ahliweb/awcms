@@ -47,6 +47,7 @@ import {
   removeLines,
   seedEmployment,
   seedLogin,
+  seedProfile,
   setMode,
   type Line,
   type Login
@@ -916,6 +917,61 @@ suite("hr_payroll reversal and recovery (Issue #957, Amendment A1)", () => {
         recovery: "-100.0000",
         net: "800.0000"
       });
+    });
+
+    test("the employee does not approve it, whether the link to their login is new or was removed", async () => {
+      const relink = (
+        employment: string,
+        profile: string,
+        user: string | null
+      ) =>
+        getAdminSql().begin(async (tx) => {
+          await tx`SET LOCAL session_replication_role = replica`;
+          await tx`
+            UPDATE awcms_hr_employments
+            SET profile_id = ${profile}, tenant_user_id = ${user},
+                last_tenant_user_id = NULL
+            WHERE id = ${employment}`;
+        });
+      const claimOn = async (employment: string) => {
+        const original = await createRun(TENANT, alice.userId, january, {
+          kind: "off_cycle"
+        });
+        await addLine(TENANT, alice.userId, original, employment);
+        await advance(original, "paid");
+        const reversal = await askReversal(dave.userId, original);
+        await writeReversal(alice.userId, reversal, original, {
+          [employment]: "-1000"
+        });
+        await advance(reversal, "finalized");
+        return await claimOf(reversal, employment);
+      };
+      const erin = await seedLogin(TENANT);
+
+      // No login when the claim was written; it is linked later.
+      const late = await seedEmployment(TENANT);
+      const lateClaim = await claimOn(late);
+      await relink(late, erin.profileId, erin.userId);
+
+      // The claim recorded the login; the employment no longer shows it.
+      const frank = await seedLogin(TENANT);
+      const gone = await seedEmployment(TENANT, {
+        profileId: frank.profileId,
+        userId: frank.userId
+      });
+      const goneClaim = await claimOn(gone);
+      await relink(gone, await seedProfile(TENANT), null);
+
+      for (const [login, claim] of [
+        [erin, lateClaim],
+        [frank, goneClaim]
+      ] as const) {
+        await assertRejected(
+          approveNetting(login.userId, claim),
+          /claim is on the person who acts/
+        );
+        await approveNetting(bob.userId, claim);
+      }
     });
 
     test("a claim that is not finalized, not a claim or not of this employee is refused", async () => {
