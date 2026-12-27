@@ -317,25 +317,24 @@ raised 248,033 → 248,055) for the full accounting.
 
 ## Status
 
-What exists (18 spec files under `tests/e2e/`):
+This skill keeps no count or list of specs: one maintained by hand goes stale.
+The specs are the `*.e2e.ts` files under `tests/e2e/`. The wave of each one is
+declared by its `// @e2e-wave` header line or an entry in
+`tests/e2e/support/e2e-waves.ts`, and `tests/e2e-wave-classification.test.ts`
+fails when a spec has neither. Read them before writing a new spec.
 
-- **Read wave** — `login.e2e.ts` (the login flow itself), `not-found.e2e.ts`,
-  `cwv-lab.e2e.ts` (env-gated on `E2E_CWV_LAB`), `admin-offices.e2e.ts`,
-  `a11y-axe.e2e.ts` (see above), and three whole-fleet sweeps that discover
-  their own targets from `src/pages/admin/**.astro`:
-  `admin-screens-render.e2e.ts` (every screen renders for the owner),
-  `admin-deny-path.e2e.ts` (every gated screen refuses a user holding
-  nothing), `admin-read-only-access.e2e.ts` (a tenant read-only operator —
-  the ADR-0053 platform-scope check at run time).
-- **Write wave** — `admin-roles.e2e.ts`, `admin-users.e2e.ts`,
-  `admin-abac-policies.e2e.ts`, `admin-modules-toggle.e2e.ts`, the
-  `admin-*-create` / `admin-offices-edit` CRUD specs, and
-  `api-body-auth-boundary.e2e.ts` (every body-accepting API route must refuse a
-  bogus bearer token before reading anything) and
-  `api-authorization-first.e2e.ts` (a session holding ZERO permissions must get
-  `403`, not a validator's answer — the debt is ledgered in
-  `support/authorization-first-ledger.ts` and may only shrink). Both are
-  classified by what they ATTEMPT, since nothing they send is meant to succeed.
+Three sweeps discover their own targets from `src/pages/admin/**.astro`:
+`admin-screens-render.e2e.ts` (every screen renders for the owner),
+`admin-deny-path.e2e.ts` (every gated screen refuses a user holding nothing)
+and `admin-read-only-access.e2e.ts` (a tenant read-only operator — the
+ADR-0053 platform-scope check at run time).
+
+Some specs are in the write wave because of what they ATTEMPT, since nothing
+they send is meant to succeed: `api-body-auth-boundary.e2e.ts` (every
+body-accepting API route must refuse a bogus bearer token before reading
+anything) and `api-authorization-first.e2e.ts` (a session holding ZERO
+permissions must get `403`, not a validator's answer — the debt is ledgered in
+`support/authorization-first-ledger.ts` and may only shrink).
 
 The three sweeps cover every admin screen already, so a new screen needs no new
 spec to be _loaded_ — only a spec of its own if it has behaviour worth
