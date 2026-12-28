@@ -69,6 +69,27 @@ describe("registration payload validation", () => {
     expect(result.value.authSecret).toBeUndefined();
   });
 
+  // Issue #2430: with an fcm token, such keys were dropped without a word.
+  test.each<[unknown, string[]]>([
+    ["secret", ["keys"]],
+    [7, ["keys"]],
+    [null, ["keys"]],
+    [["secret"], ["keys"]],
+    [{ p256dh: 7, auth: null }, ["keys.p256dh", "keys.auth"]],
+    [{ auth: ["secret"] }, ["keys.auth"]]
+  ])("names keys of the wrong type: %j", (keys, fields) => {
+    expect(
+      errorFields({
+        transport: "fcm",
+        endpoint: "cXVpdGVhbG9uZ29wYXF1ZXRva2Vu:APA91bExample",
+        keys
+      })
+    ).toEqual(fields);
+    expect(errorFields({ ...VALID_WEB_PUSH, keys })).toEqual(
+      expect.arrayContaining(fields)
+    );
+  });
+
   test("rejects an http: endpoint", () => {
     // RFC 8030 §6 defines the endpoint as an https: URL. Over http: the VAPID
     // authorization header travels in the clear even though the payload does
