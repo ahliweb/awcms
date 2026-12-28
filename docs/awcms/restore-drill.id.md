@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:0399e9a98c250cd39ffdae197e1cad1b1e5e1ea9611e8de527b8dc3e8aae8d3f -->
+<!-- i18n-source-hash: sha256:fc08681ec64c62afc3b7e0f06e3bd14cbc60c0aa12429e8d8275a648e1d89054 -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -492,4 +492,4 @@ Isi satu baris di log gladi untuk setiap pemulihan:
 
 > Penahanan keluar: dipasang pada ______ / **tidak dipasang**
 > (`--without-outbound-hold`, alasan ______; semua job pengirim dihentikan oleh
-> ______ sampai dilepas). Dilepas pada ______ oleh (peran) ______.
+> ______ sampai ______). Dilepas pada ______ oleh (peran) ______.

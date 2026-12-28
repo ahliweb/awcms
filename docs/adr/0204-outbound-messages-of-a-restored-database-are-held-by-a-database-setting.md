@@ -73,7 +73,8 @@ On PostgreSQL 18.7 and 17.12 (throwaway containers, 28 December 2026):
 ## Consequences
 
 - A deployment without a superuser needs the grant once, or restores without the
-  hold and keeps the dispatch jobs stopped by hand.
+  hold and keeps the dispatch jobs stopped by hand. Without a hold the release
+  does nothing, so what the backup had queued is sent when the jobs start.
 - A physical restore (snapshot, point in time) or a manual `pg_restore` does not
   set the hold; the runbook sets it by hand.
 - It is an operating safeguard, not a security boundary: the database owner can

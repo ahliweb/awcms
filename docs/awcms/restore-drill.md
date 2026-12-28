@@ -479,5 +479,5 @@ answers `idle`. Then:
 Fill in one line in the drill log for every restore:
 
 > Outbound hold: set at ______ / **not set** (`--without-outbound-hold`, reason
-> ______; every dispatch job stopped by ______ until the release). Released at
+> ______; every dispatch job stopped by ______ until ______). Released at
 > ______ by (role) ______.

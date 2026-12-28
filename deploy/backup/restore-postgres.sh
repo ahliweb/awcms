@@ -113,8 +113,10 @@ Usage: restore-postgres.sh <dump-file> [--target=<dbname>] [--yes] [--keep]
   --without-outbound-hold
                   With --target: restore although this role may not set the
                   outbound hold (awcms.outbound_hold). Without the hold, keep
-                  every dispatch job stopped by hand until erasures:replay and
-                  outbound:release are done, and write that in the drill log.
+                  every dispatch job stopped by hand until erasures:replay is
+                  done, and write that in the drill log. outbound:release does
+                  nothing without a hold: what the backup had queued is sent
+                  when the jobs start.
   --keep          Drill only: leave the scratch database in place for
                   inspection instead of dropping it.
 USAGE
@@ -560,7 +562,7 @@ main() {
   if [ -z "$without_hold" ]; then
     set_outbound_hold "$target"
   else
-    info "WARNING: restoring WITHOUT the outbound hold. Keep every dispatch job stopped by hand until erasures:replay and outbound:release are done, and write this in the drill log."
+    info "WARNING: restoring WITHOUT the outbound hold. Keep every dispatch job stopped by hand until erasures:replay is done, and write this in the drill log. outbound:release does nothing without a hold: what the backup had queued is sent when the jobs start."
   fi
 
   info "restoring into '${target}' with --clean --if-exists"

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0204-outbound-messages-of-a-restored-database-are-held-by-a-database-setting.md)
 
-<!-- i18n-source-hash: sha256:647cde3572cef128bc1f90fb3418fe48f51669121fa6b8d59e93a2c111fb4a84 -->
+<!-- i18n-source-hash: sha256:ff9652ad9d44655856ea1d949d341514af51d22a13d417d4e4a699e6956f4bf6 -->
 
 # ADR-0204 — Pesan keluar dari basis data hasil pemulihan ditahan oleh setelan basis data
 
@@ -79,7 +79,8 @@ Pada PostgreSQL 18.7 dan 17.12 (container sekali pakai, 28 Desember 2026):
 ## Konsekuensi
 
 - Instalasi tanpa superuser perlu GRANT sekali, atau memulihkan tanpa saklar dan
-  menghentikan job pengirim dengan tangan.
+  menghentikan job pengirim dengan tangan. Tanpa penahanan, pelepasan tidak
+  melakukan apa pun, jadi antrean dari backup dikirim saat job dijalankan.
 - Pemulihan fisik (snapshot, PITR) atau `pg_restore` manual tidak memasang
   saklar; runbook memasangnya dengan tangan.
 - Ini pengaman operasi, bukan batas keamanan: pemilik basis data bisa

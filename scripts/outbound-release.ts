@@ -138,7 +138,9 @@ async function main(argv: string[]): Promise<number> {
     const hold = await sql.begin((tx) => readOutboundHold(tx));
 
     if (!hold.held) {
-      console.log("outbound:release: there is no outbound hold.");
+      console.log(
+        "outbound:release: there is no outbound hold; nothing was cancelled."
+      );
       return 0;
     }
 

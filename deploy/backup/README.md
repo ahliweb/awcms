@@ -244,8 +244,9 @@ GRANT SET ON PARAMETER awcms.outbound_hold TO <database owner>;
 ```
 
 Where nobody can, `--without-outbound-hold` restores without it: keep every
-dispatch job stopped by hand until the replay and the release are done, and write
-that in the drill log. After a physical restore or a manual `pg_restore`, set the
+dispatch job stopped by hand until the replay is done, and write that in the drill
+log. `outbound:release` does nothing without a hold, so what the backup had queued
+is sent when the jobs start. After a physical restore or a manual `pg_restore`, set the
 hold by hand before any job starts:
 
 ```sql
