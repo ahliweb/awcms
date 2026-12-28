@@ -1,7 +1,7 @@
 /**
  * Reads of payroll runs and their lines (Issue #957; `docs/awcms/hr-payroll.md`
  * sections 7.4 and 9). Writing a run comes with the run lifecycle (Issue #960); the
- * triggers of `sql/1153` already hold its rules.
+ * triggers of `sql/1153` and `sql/1154` already hold its rules.
  *
  * Every function returns figures. Its callers record a sensitive read
  * (`PAYROLL_READ_FUNCTION_IMPORTS`). Amounts are decimal strings.
@@ -17,7 +17,15 @@ export const RUN_PAGE_SIZE = 50;
 export const RUN_LINE_PAGE_SIZE = 100;
 
 export type PayrollRunStatus =
-  "draft" | "calculated" | "approved" | "finalized" | "paid" | "cancelled";
+  | "draft"
+  | "calculated"
+  | "approved"
+  | "finalized"
+  | "paid"
+  | "cancelled"
+  | "reversed";
+
+export type PayrollRunKind = "regular" | "off_cycle" | "reversal";
 
 /** Null until the run was calculated. */
 export type PayrollRunTotals = {
@@ -25,6 +33,10 @@ export type PayrollRunTotals = {
   deductions: string;
   withholding: string;
   employerContributions: string;
+  /** Overpayments set off in this run. Zero or less, except in a reversal. */
+  recoveries: string;
+  /** On a reversal: what was paid and has to come back. Not part of `net`. */
+  claims: string;
   net: string;
 };
 
@@ -32,7 +44,7 @@ export type PayrollRun = {
   id: string;
   periodId: string;
   runNo: number;
-  kind: "regular" | "off_cycle";
+  kind: PayrollRunKind;
   currencyCode: string;
   status: PayrollRunStatus;
   sodMode: PayrollSodMode | null;
@@ -53,13 +65,20 @@ export type PayrollRun = {
   cancelledAt: string | null;
   cancelledBy: string | null;
   cancelReasonCode: string | null;
+  /** On a reversal: the run it undoes. */
+  reversesRunId: string | null;
+  /** On a reversal or a replacement: the first run of the chain it corrects. */
+  correctsRunId: string | null;
+  /** On a run that was undone. */
+  reversedAt: string | null;
+  reversedBy: string | null;
 };
 
 type RunRow = {
   id: string;
   period_id: string;
   run_no: number;
-  kind: "regular" | "off_cycle";
+  kind: PayrollRunKind;
   currency_code: string;
   status: PayrollRunStatus;
   sod_mode: PayrollSodMode | null;
@@ -70,6 +89,8 @@ type RunRow = {
   deduction_total: string | null;
   withholding_total: string | null;
   employer_total: string | null;
+  recovery_total: string | null;
+  claim_total: string | null;
   net_total: string | null;
   created_at: Date;
   created_by: string;
@@ -84,6 +105,10 @@ type RunRow = {
   cancelled_at: Date | null;
   cancelled_by: string | null;
   cancel_reason_code: string | null;
+  reverses_run_id: string | null;
+  corrects_run_id: string | null;
+  reversed_at: Date | null;
+  reversed_by: string | null;
 };
 
 const RUN_COLUMNS = `r.id, r.period_id, r.run_no, r.kind, r.currency_code, r.status,
@@ -91,10 +116,13 @@ const RUN_COLUMNS = `r.id, r.period_id, r.run_no, r.kind, r.currency_code, r.sta
   r.employee_count, r.gross_total::text AS gross_total,
   r.deduction_total::text AS deduction_total,
   r.withholding_total::text AS withholding_total,
-  r.employer_total::text AS employer_total, r.net_total::text AS net_total,
+  r.employer_total::text AS employer_total,
+  r.recovery_total::text AS recovery_total, r.claim_total::text AS claim_total,
+  r.net_total::text AS net_total,
   r.created_at, r.created_by, r.calculated_at, r.calculated_by, r.approved_at,
   r.approved_by, r.finalized_at, r.finalized_by, r.paid_at, r.paid_by,
-  r.cancelled_at, r.cancelled_by, r.cancel_reason_code`;
+  r.cancelled_at, r.cancelled_by, r.cancel_reason_code, r.reverses_run_id,
+  r.corrects_run_id, r.reversed_at, r.reversed_by`;
 
 function toRun(row: RunRow): PayrollRun {
   return {
@@ -108,7 +136,7 @@ function toRun(row: RunRow): PayrollRun {
     calculationRevision: Number(row.calculation_revision),
     lineCount: row.line_count,
     employeeCount: row.employee_count,
-    // The CHECK of `sql/1153` keeps the five together.
+    // The CHECK of `sql/1154` keeps the seven together.
     totals:
       row.gross_total === null
         ? null
@@ -117,6 +145,8 @@ function toRun(row: RunRow): PayrollRun {
             deductions: row.deduction_total!,
             withholding: row.withholding_total!,
             employerContributions: row.employer_total!,
+            recoveries: row.recovery_total!,
+            claims: row.claim_total!,
             net: row.net_total!
           },
     createdAt: row.created_at.toISOString(),
@@ -131,7 +161,11 @@ function toRun(row: RunRow): PayrollRun {
     paidBy: row.paid_by,
     cancelledAt: row.cancelled_at?.toISOString() ?? null,
     cancelledBy: row.cancelled_by,
-    cancelReasonCode: row.cancel_reason_code
+    cancelReasonCode: row.cancel_reason_code,
+    reversesRunId: row.reverses_run_id,
+    correctsRunId: row.corrects_run_id,
+    reversedAt: row.reversed_at?.toISOString() ?? null,
+    reversedBy: row.reversed_by
   };
 }
 
@@ -185,9 +219,16 @@ export type PayrollRunLine = {
   id: string;
   employmentId: string;
   elementKind:
-    "earning" | "deduction" | "withholding" | "employer_contribution";
+    | "earning"
+    | "deduction"
+    | "withholding"
+    | "employer_contribution"
+    | "recovery";
   elementCode: string;
-  /** Never negative; the kind says in which direction it counts. */
+  /**
+   * The kind says in which direction it counts. Negative on a `recovery` line and on
+   * a line that negates another one.
+   */
   amount: string;
   basis: string;
   workedMinutes: number | null;
@@ -195,6 +236,11 @@ export type PayrollRunLine = {
   deductionTypeId: string | null;
   evidenceRef: string | null;
   compensationId: string | null;
+  /** On a line of a reversal: the line it negates. */
+  reversesLineId: string | null;
+  /** On a line that takes back an overpayment: the claim, and what is left of it. */
+  recoversLineId: string | null;
+  recoveryRemaining: string | null;
   createdAt: string;
   createdBy: string;
 };
@@ -211,6 +257,9 @@ type LineRow = {
   deduction_type_id: string | null;
   evidence_ref: string | null;
   compensation_id: string | null;
+  reverses_line_id: string | null;
+  recovers_line_id: string | null;
+  recovery_remaining: string | null;
   created_at: Date;
   created_by: string;
   cursor_at: string;
@@ -239,7 +288,9 @@ export async function listRunLines(
     SELECT l.id, l.employment_id, l.element_kind, l.element_code,
            l.amount::text AS amount, l.basis, l.worked_minutes,
            l.units::text AS units, l.deduction_type_id, l.evidence_ref,
-           l.compensation_id, l.created_at, l.created_by,
+           l.compensation_id, l.reverses_line_id, l.recovers_line_id,
+           l.recovery_remaining::text AS recovery_remaining, l.created_at,
+           l.created_by,
            ${tx.unsafe(utcMicrosecondTextSql("l.created_at"))} AS cursor_at
     FROM awcms_hr_payroll_run_lines l
     WHERE l.tenant_id = ${tenantId} AND l.run_id = ${runId}
@@ -264,6 +315,9 @@ export async function listRunLines(
       deductionTypeId: row.deduction_type_id,
       evidenceRef: row.evidence_ref,
       compensationId: row.compensation_id,
+      reversesLineId: row.reverses_line_id,
+      recoversLineId: row.recovers_line_id,
+      recoveryRemaining: row.recovery_remaining,
       createdAt: row.created_at.toISOString(),
       createdBy: row.created_by
     })),

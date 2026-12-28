@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:10e99c8ac6e6fd58f4b54aa5d0cae15de0150812ceb266e34323d338b6d29fec -->
+<!-- i18n-source-hash: sha256:cc8a3c6158d227440e307579d4e6d4db558aa21e2f9b0579b87dae49dfdbb5a3 -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -84,7 +84,9 @@ docker rm -f -v drill-src drill-dst
 Skrip hanya membuat dan menghapus database bernama `awcms_drill_*`, menolak host
 non-loopback, mencetak laporan JSON dan keluar non-nol kecuali setiap
 pemeriksaan **wajib** ada dan lulus: menghapus satu pemeriksaan dari alurnya
-menggagalkan gladi (`REQUIRED_CHECK_IDS`). Password diteruskan ke `pg_dump` dan
+menggagalkan gladi (`REQUIRED_CHECK_IDS`). Salah satunya, `erasure_replay`, menjalankan
+penghapusan subjek data yang dicatat sesudah dump terhadap hasil restore, sebagai `awcms_app`
+dan sebagai uji coba. Password diteruskan ke `pg_dump` dan
 `pg_restore` lewat environment, tidak pernah argv.
 
 Tes: `tests/restore-drill-compare.test.ts` (setiap pembanding gagal pada input
@@ -234,26 +236,136 @@ WHERE relrowsecurity` untuk FORCE.
    lokal).
 7. **Putar ulang penghapusan.** Backup masih memuat orang yang dihapus setelah backup itu
    dibuat. Sebelum basis data hasil pemulihan melayani siapa pun, hapus mereka lagi (ADR-0202):
-   - hentikan `export-erasures.sh` terjadwal sampai langkah ini selesai: buku catatan hasil
+   - hentikan `export-erasures.sh` terjadwal sampai langkah ini berakhir dengan kode keluar
+     `0`, atau dengan kode `2` dan salinan yang dijelaskan di bawah: buku catatan hasil
      pemulihan hanya memuat isi cadangan;
+   - jangan jalankan job terjadwal yang namanya memuat `dispatch`
+     (`ops/awcms-jobs.crontab`): pesan keluar ditahan sampai langkah ini selesai dan
+     perubahan langkah 8 diterapkan;
+   - masukkan lebih dulu legal hold yang dipasang setelah backup: pemulihan menghapusnya;
    - ambil daftar `*.erasures.jsonl.age` yang disebut keluaran pemulihan, atau yang terbaru
-     yang ditulis SEBELUM pemulihan (setelah bencana, di host lain). Verifikasi dan dekripsi
-     seperti dump (`manifest.sh verify`, lalu `age --decrypt`);
-   - untuk tiap entri, hapus lagi data itu lewat aplikasi (permintaan subjek data untuk
-     `subject_tenant_user_id`, anonimisasi lead, hapus catatan lead, penarikan formulir, hapus
-     kontak Telegram). Entri `whatsapp_recipient` tidak
-     memuat nomor, hanya hash berkuncinya, dan permintaan asalnya bisa sudah tidak ada: ambil
-     nomor dari pesan hasil pemulihan yang `recipient_hash`-nya tercantum dan minta modul yang
-     memintanya menghapus lagi. Persetujuan, supresi, atau jendela balasan yang hanya ditemukan
-     lewat hash tidak punya nomor, dan belum ada perintah untuknya (#2404). Pertahankan kunci lama di `WHATSAPP_RECIPIENT_HASH_KEYS` sampai
-     penghapusan diulang, supaya baris yang dipulihkan dengan kunci itu tetap cocok
-     (ADR-0202 menjelaskan kunci yang dirotasi);
+     yang ditulis SEBELUM pemulihan (setelah bencana, di host lain), beserta berkas `.sha256`
+     dan manifest-nya;
+   - jalankan perintah sebagai uji coba (dry run), baca jumlahnya, lalu jalankan lagi dengan
+     `--apply`:
+
+   - taruh setelan di berkas environment yang hanya bisa dibaca operator (mode `600`),
+     supaya kata sandi pemilik tidak ada di baris perintah: `DATABASE_URL` (basis data hasil
+     pemulihan sebagai `awcms_app`), `ERASURE_REPLAY_OWNER_DATABASE_URL` (pemiliknya),
+     `BACKUP_HMAC_KEY_FILE`, dan `RESTORE_AGE_IDENTITY_FILE`. Hapus berkas itu sesudahnya.
+
+     ```bash
+     set -a; . <berkas environment>; set +a
+     bun run erasures:replay --list=<daftar> --backup=<dump yang dipulihkan> \
+       --actor=<tenant_code>:<tenant_user_id> --apply
+     ```
+
+     Sebut satu `--actor` per tenant, yaitu pengguna aktif tenant itu yang bukan salah satu
+     orang yang dihapus, dan yang aksesnya tidak diakhiri sesudah backup (pemulihan
+     mengembalikan akses itu). Kode keluar `0` berarti tidak ada yang terbuka, `2` ada entri
+     yang ditahan, tanpa pelaku yang sah, menyebut tenant yang tidak ada di hasil pemulihan,
+     atau harus diperiksa atau diulang manual, `1` ditolak atau gagal. Dry run juga
+     mencetak jumlah legal hold aktif. Menjalankan kedua kali tidak mengubah apa pun;
+
+   - sesudah kode keluar `2`, simpan yang dibutuhkan untuk menjalankan lagi **di luar
+     `BACKUP_DIR`**, karena di sana retensi akan memangkasnya: daftar dan dump yang
+     dipulihkan, masing-masing dengan berkas `.sha256` dan manifest-nya. Saat sebuah hold
+     berakhir, jalankan lagi terhadap basis data hasil pemulihan dengan dua berkas yang
+     sama. Ekspor per jam boleh dimulai setelah salinan ada. Ekspor itu tidak menyebut entri
+     yang masih ditahan, jadi daftar yang disimpan adalah satu-satunya catatannya, dan
+     perintah menolaknya sesudah pemulihan cadangan yang lebih baru: bandingkan secara
+     manual. Hapus salinan bila tidak ada lagi yang terbuka;
+
+   - ulangi manual yang dihitung `manual` (penghapusan WhatsApp tanpa hash). Pertahankan
+     kunci lama di `WHATSAPP_RECIPIENT_HASH_KEYS` (ADR-0202 menjelaskan kunci yang dirotasi);
+   - periksa setiap baris `unknown_tenant` dan `unconfirmed`. Menurut sifatnya keduanya
+     tetap terbuka pada setiap run, jadi yang menutupnya adalah pemeriksaan, bukan kode
+     keluar; tulis hasilnya di drill log (nomor baris dan temuan, tanpa nomor telepon atau id
+     orang). Nomor baris itu baris daftar yang sudah didekripsi:
+     - `unknown_tenant`: tenant yang dibuat sesudah backup tidak ada di hasil pemulihan,
+       jadi tidak ada miliknya yang perlu dihapus. Pastikan dari catatan operator. Tenant
+       tak dikenal yang lain berarti daftar atau backup-nya bukan yang Anda maksud;
+     - `unconfirmed`: penghapusan WhatsApp bertanggal sebelum backup yang tidak dimuat buku
+       catatan hasil pemulihan. Hitung baris `awcms_whatsapp_messages` tenant itu yang
+       `recipient_hash`-nya salah satu `recipient_hashes` entri dan dibuat sebelum
+       `executed_at`-nya. Tidak ada: tidak perlu apa-apa. Ada: belum ada perintah atau rute
+       yang menghapus menurut nomor hari ini, jadi bawa ke petugas pelindungan data sebelum
+       basis data melayani siapa pun;
    - catat `generated_at` daftar itu: penghapusan sesudahnya tidak tercantum, jadi periksa
      permintaan yang diterima sejak saat itu.
-     **Belum dibangun (#2404):** perintah yang memutar ulang daftar; sementara ini langkahnya manual.
-     Masukkan lebih dulu legal hold yang dipasang setelah backup: pemulihan menghapusnya.
-     Opt-out dan akses yang sudah dicabut juga kembali bersama pemulihan: tinjau secara manual.
-8. **Catat** di log gladi: tanggal, artefak dan `sha256`, umur backup (RPO yang
+
+8. **Tinjau opt-out dan akses secara manual (#2437).** Pemulihan juga mengembalikan
+   persetujuan yang sudah ditarik, supresi, berhenti berlangganan newsletter, akses yang
+   dicabut, sesi yang diakhiri, serta kata sandi dan faktor kedua yang diganti. Tidak ada
+   daftar yang memuatnya. Bila basis data yang akan ditimpa masih bisa dibaca, jalankan kueri baca-saja
+   ini padanya SEBELUM pemulihan, dengan role yang dipakai cadangan, lalu terapkan
+   perubahan yang sama sesudahnya:
+
+   ```sql
+   -- access-review: run with psql -v since="'<backup time>'"
+   SELECT tenant_id, module_key, action, resource_type, resource_id, created_at
+     FROM awcms_audit_events
+    WHERE created_at > :since
+      AND module_key IN ('identity_access', 'newsletter', 'whatsapp_delivery',
+                         'email', 'telegram_engagement', 'telegram_delivery',
+                         'tenant_admin')
+    ORDER BY created_at;
+   SELECT tenant_id, id FROM awcms_whatsapp_consents WHERE withdrawn_at > :since;
+   SELECT tenant_id, id FROM awcms_whatsapp_suppressions WHERE created_at > :since;
+   SELECT tenant_id, id FROM awcms_newsletter_subscribers
+    WHERE unsubscribed_at > :since OR suppressed_at > :since;
+   SELECT tenant_id, identity_id FROM awcms_sessions WHERE revoked_at > :since;
+   SELECT tenant_id, id, status FROM awcms_tenant_users WHERE updated_at > :since;
+   SELECT tenant_id, id, status FROM awcms_identities WHERE updated_at > :since;
+   SELECT id FROM awcms_principals WHERE updated_at > :since;
+   SELECT tenant_id, identity_id FROM awcms_identity_mfa_factors
+    WHERE disabled_at > :since;
+   SELECT principal_id, id FROM awcms_principal_mfa_factors
+    WHERE updated_at > :since;
+   SELECT principal_id, id FROM awcms_principal_passkeys
+    WHERE updated_at > :since;
+   SELECT tenant_id, id FROM awcms_email_suppression_list
+    WHERE created_at > :since;
+   SELECT tenant_id, contact_id, purpose FROM awcms_telegram_engagement_consents
+    WHERE action = 'opt_out' AND recorded_at > :since;
+   SELECT tenant_id, id FROM awcms_telegram_engagement_endpoints
+    WHERE revoked_at > :since;
+   SELECT tenant_id, id FROM awcms_telegram_bindings WHERE revoked_at > :since;
+   SELECT tenant_id, id FROM awcms_machine_credentials WHERE revoked_at > :since;
+   SELECT tenant_id, id FROM awcms_delegated_access_grants
+    WHERE revoked_at > :since;
+   SELECT tenant_id, id FROM awcms_invitations WHERE revoked_at > :since;
+   SELECT tenant_id, from_status, to_status FROM awcms_tenant_status_transitions
+    WHERE created_at > :since ORDER BY created_at;
+   ```
+
+   Kueri itu tidak mencakup langganan push yang dihapus, berhenti berlangganan balasan
+   komentar, pemutusan akun channel, atau apa pun yang dihapus alih-alih ditandai.
+
+   Akun yang kata sandi, MFA, atau passkey-nya berubah sesudah backup harus mengaturnya
+   lagi (keputusan pemilik; fungsinya direncanakan di #2437). Cara manual hari ini:
+
+   - **Kata sandi.** Tidak ada fungsi yang memaksa pengaturan ulang. Ubah pengguna tenant
+     menjadi `inactive` (`PATCH /api/v1/users/{id}`) dan akhiri sesinya
+     (`POST /api/v1/users/{id}/sessions/revoke-all`). Saat orangnya siap, ubah menjadi
+     `active` dan minta ia langsung memakai "lupa kata sandi": sampai kata sandi baru
+     dipasang, yang lama berlaku lagi. Itu butuh job dispatch email, jadi terapkan supresi
+     lebih dulu.
+     Bila kata sandi itu diganti karena mungkin sudah diketahui orang lain, biarkan akun
+     `inactive` sampai orangnya hadir untuk memasang yang baru, atau sampai fungsi #2437
+     ada. Sesudah diaktifkan, baca audit masuk akun itu (`awcms_audit_events`, action
+     `login_succeeded` dan `login_failed`).
+   - **MFA.** `POST /api/v1/auth/mfa/admin/reset` menghapus faktornya (permission
+     `identity_access.mfa_admin.reset`, tidak untuk akun sendiri); orangnya mendaftar lagi.
+   - **Passkey.** Tidak ada fungsi di repo ini yang menyimpan passkey hari ini.
+
+   Jalankan job `dispatch` hanya setelah perubahan ini diterapkan.
+
+   Keluarannya hanya id. Bila basis data itu hilang, tinjauan ini tidak bisa dilakukan dari
+   basis data: ambil yang bisa dari penyedia (WhatsApp, email), dan beri tahu tenant periode
+   yang terdampak.
+
+9. **Catat** di log gladi: tanggal, artefak dan `sha256`, umur backup (RPO yang
    teramati pada backup itu) dan RPO kebijakan, RTO terukur per fase, volume data,
    siapa yang menjalankan, dan setiap selisih. Hancurkan klaster scratch.
 
@@ -270,8 +382,8 @@ laporan sampai saat itu, bagian 6):
 - jalankan rekonsiliasi payroll (hr-payroll.md bagian 14) setelah kehadiran,
   komisi dan payroll dipulihkan dari titik waktu yang sama;
 - tunjukkan bahwa orang yang sudah dihapus tetap terhapus setelah putar ulang langkah 7.
-  Pertanyaan L-P8 sudah dijawab: backup terenkripsi kedaluwarsa sendiri, dan penghapusan diulang setelah pemulihan,
-  secara manual sampai #2404 punya perintahnya.
+  Pertanyaan L-P8 sudah dijawab: backup terenkripsi kedaluwarsa sendiri, dan penghapusan
+  diulang setelah pemulihan (`bun run erasures:replay`).
 
 ## 6. Payroll: ditunda, dengan titik kaitnya
 
@@ -300,5 +412,4 @@ saat itu pemeriksaannya tetap `deferred`.
 - Gladi produksi (bagian 5) belum dijalankan: ia memerlukan deployment dan backup
   operator.
 - Target RPO 24 jam (ADR-0197) diberikan jadwal harian; RTO (sementara) 4 jam belum terukur sampai drill produksi pertama.
-- Putar ulang penghapusan setelah restore (bagian 5, langkah 7) masih manual: daftarnya diekspor, perintah putar ulang belum dibangun (#2404).
 - Pemilik `awcms_setup_state` memutuskan apakah ia memerlukan row-level security.

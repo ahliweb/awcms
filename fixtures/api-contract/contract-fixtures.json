@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "a678549b7e8d73272682db67192babcfd0a9a88b585088e9732fd704aa1fd98f",
-  "contentSha256": "904055bbbd3ff206a4c95b2de95a851edbce249448320db3f59c6c59b97d70a5",
+  "contractSha256": "9935f239813cea541db2e9011df6e7087da6a07fac8c0258394444b6eae1e388",
+  "contentSha256": "191408689a71c71de04655390b0fbea0c329615e4360a8120f5e4ffdf41e4577",
   "summary": {
     "operations": 814,
     "fixtures": 2062,
@@ -25597,6 +25597,8 @@
                     "deductions": "50000.0000",
                     "withholding": "0.0000",
                     "employerContributions": "0.0000",
+                    "recoveries": "0.0000",
+                    "claims": "0.0000",
                     "net": "950000.0000"
                   },
                   "createdAt": "2027-02-20T02:00:00.000Z",
@@ -25611,7 +25613,11 @@
                   "paidBy": null,
                   "cancelledAt": null,
                   "cancelledBy": null,
-                  "cancelReasonCode": null
+                  "cancelReasonCode": null,
+                  "reversesRunId": null,
+                  "correctsRunId": null,
+                  "reversedAt": null,
+                  "reversedBy": null
                 }
               ],
               "nextCursor": null
@@ -25666,6 +25672,8 @@
                 "deductions": "50000.0000",
                 "withholding": "0.0000",
                 "employerContributions": "0.0000",
+                "recoveries": "0.0000",
+                "claims": "0.0000",
                 "net": "950000.0000"
               },
               "createdAt": "2027-02-20T02:00:00.000Z",
@@ -25680,7 +25688,11 @@
               "paidBy": null,
               "cancelledAt": null,
               "cancelledBy": null,
-              "cancelReasonCode": null
+              "cancelReasonCode": null,
+              "reversesRunId": null,
+              "correctsRunId": null,
+              "reversedAt": null,
+              "reversedBy": null
             },
             "meta": {}
           }
@@ -25745,6 +25757,9 @@
                   "deductionTypeId": "d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57",
                   "evidenceRef": "doc:agreement-7",
                   "compensationId": null,
+                  "reversesLineId": null,
+                  "recoversLineId": null,
+                  "recoveryRemaining": null,
                   "createdAt": "2027-02-20T02:05:00.000Z",
                   "createdBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
                 }
