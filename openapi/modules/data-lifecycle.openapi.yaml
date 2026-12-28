@@ -871,7 +871,7 @@ components:
           description: A key from GET /api/v1/data-lifecycle/registry.
         retentionDaysOverride:
           type: integer
-          description: Optional — clamped to the descriptor's [retentionMinDays, retentionMaxDays] bounds. Cannot widen eligibility around a legal hold (the hold check runs first, unconditionally).
+          description: Optional — clamped to the descriptor's [retentionMinDays, retentionMaxDays] bounds. A value that is not an integer is refused with 400. Cannot widen eligibility around a legal hold (the hold check runs first, unconditionally).
     DataLifecycleDryRunPlan:
       type: object
       required:

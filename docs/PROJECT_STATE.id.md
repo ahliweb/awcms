@@ -1812,7 +1812,6 @@ NOT NULL`, jadi ia menurunkan petanya **dari baris yang ADA**. Impor sepuluh
 
   **Indeks ADR mirror kehilangan ADR-0100 sama sekali** — 113 baris di Inggris,
   112 di mirror. `check-docs.mjs` bahkan menjelaskan kebutaannya sendiri:
-  _"mirror Indonesianya dipegang oleh `i18n-source-hash`, bukan oleh salinan
   kedua gerbang ini."_ Hash itu menjawab "apakah Inggrisnya berubah sejak
   diterjemahkan?", bukan "apakah mirror-nya mendaftar SETIAP ADR?".
 
@@ -3485,7 +3484,6 @@ initialization` sebelum merender apa pun. Ia lolos review, `bun run check`,
 
 - **DITEMUKAN SAAT BEKERJA, 22 Agustus 2026: `docs:i18n:stamp` bisa MEMBUNGKAM
   `check:docs:translation` pada mirror yang kini SALAH.** **SELESAI (22 Agustus 2026).**
-  Skrip stamp me-rehash setiap sumber Inggris ke penanda `i18n-source-hash` mirror-nya,
   dan ia melakukannya tanpa syarat — sehingga "sunting bahasa Inggrisnya, jalankan stamp"
   membuat gerbang terjemahan hijau sementara mirror Indonesia masih mengatakan hal yang
   lama. Kena sungguhan: `project-state:inventory:generate` menggeser hitungan migrasi §2

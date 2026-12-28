@@ -1189,9 +1189,10 @@ paths:
               properties:
                 locale:
                   type: string
-                  description: Language to show. Default `en`. Read like the `locale` of an announcement. The answer names the language that is shown, which is `en` when the template does not have the requested one in every field.
+                  description: Language to show. Default `en`. Read like the `locale` of an announcement. The answer names the language that is shown, which is `en` when the template does not have the requested one in every field. A value that is not a string is refused with 400.
                 variables:
                   type: object
+                  description: Sample values, by the name of the variable. A value that is not an object is refused with 400.
       responses:
         "200":
           description: Rendered preview.
