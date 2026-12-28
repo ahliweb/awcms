@@ -27,7 +27,7 @@
     "business-integration"
   ],
   "type": "module",
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "engines": {
     "bun": ">=1.4.0"
   },
@@ -166,6 +166,7 @@
     "check:astro-frontmatter:check": "bun scripts/astro-frontmatter-typecheck.ts",
     "edge-cache:purge": "bun scripts/edge-cache-purge.ts",
     "data-lifecycle:registry:check": "bun scripts/data-lifecycle-registry-check.ts",
+    "erasures:replay": "bun scripts/erasure-replay.ts",
     "subject-data:coverage:check": "bun scripts/subject-data-coverage-check.ts",
     "subject-data:registry:check": "bun scripts/subject-data-registry-check.ts",
     "data-lifecycle:worker-grants:check": "bun scripts/data-lifecycle-worker-grants-check.ts",

@@ -113,6 +113,7 @@ import { pathToFileURL } from "node:url";
 
 import type { APIContext, APIRoute } from "astro";
 
+import { answerUnstorableText } from "../../src/lib/security/request-body-limit";
 import {
   getDatabaseClient,
   getSetupDatabaseClient
@@ -1257,7 +1258,8 @@ export async function invoke<T = unknown>(
   let response: Response;
 
   try {
-    response = await handler(context);
+    // As the middleware does for every request.
+    response = await answerUnstorableText(() => handler(context));
   } finally {
     if (prepared) {
       if (priorMfa === undefined) delete process.env.AUTH_MFA_ENABLED;

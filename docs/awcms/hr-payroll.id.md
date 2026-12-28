@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:897dfa6a93fe14c1e3f2412d2e5dfe1b02c464de27bd38a0a6447597618b8cdd -->
+<!-- i18n-source-hash: sha256:68e2014e222dbb9c969641aa7b1a95a414d4a16c58a0eab84045de04d5e4fd0c -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -642,7 +642,7 @@ pegawai dibayar sekali per periode per run reguler.
 **Sudah dibangun (#957, irisan kedua, `sql/1153`): run, baris, jenis potongan, dan log
 event.** Tabelnya memegang aturan §7.4, §7.5, dan §8 sebagai trigger dan constraint.
 **Belum ada route yang menulis run**; perhitungannya #958 dan siklus hidupnya #960. Id versi
-aturan datang bersama #958 dan `kind = reversal` bersama irisan ketiga.
+aturan datang bersama #958. Pembalikannya (`sql/1154`) ada di §7.4.
 
 - Run lahir sebagai draft kosong pada periode terbuka. Baris ditambah atau dihapus selama
   run berstatus draft atau calculated dan tidak pernah disunting. Pembaruan yang
@@ -738,11 +738,48 @@ pembayaran tidak pernah terjadi, dan run pengganti adalah satu-satunya pembayara
 Akrual dari run berbayar yang dibalik tetap `paid`; pemulihan, bukan akrual yang
 dibuka kembali, yang membawa selisihnya (kendali yang harus dihormati #962).
 
-**Batasnya (L-C3, PP 36/2021 Pasal 63 dan 65; diputuskan, belum dibangun).** Netting tidak
-butuh persetujuan pegawai, tetapi semua potongan Pasal 63 bersama-sama mengambil **paling
-banyak 50 persen dari tiap pembayaran**. Sisanya dibawa ke periode berikutnya sebagai
-`recovery_remaining`. Barisnya menyebut klausul perjanjian atau peraturan perusahaan. Tiap
-potongan lain butuh bidang dasar hukum dan rujukan buktinya.
+**Batasnya (L-C3, PP 36/2021 Pasal 63 dan 65).** Netting tidak butuh persetujuan pegawai,
+tetapi semua potongan Pasal 63 bersama-sama mengambil **paling banyak 50 persen dari tiap
+pembayaran**. Sisanya dibawa ke periode berikutnya sebagai `recovery_remaining`. Persetujuan
+nettingnya menyebut klausul perjanjian atau peraturan perusahaan. Tiap potongan lain butuh
+bidang dasar hukum dan rujukan buktinya.
+
+**Sudah dibangun di database (#957, irisan ketiga, `sql/1154`); route-nya #960.**
+
+- **Run pembalikan** menyebut run asli di `reverses_run_id` dan memuat negasi persis dari
+  setiap baris. Untuk tiap pegawai yang sudah dibayar ia juga memuat satu **klaim**: baris
+  `recovery` sebesar jumlah bersih yang diterimanya, sebagai jumlah negatif. Klaim tampil
+  sebagai `claim_total` dan bukan bagian dari total bersih. Pembalikan tidak memindahkan
+  uang, jadi ia berakhir di `finalized`, dan langkah itu menjadikan run asli `reversed`.
+  Orang yang memintanya boleh mengambil langkah itu; penghitungan dan persetujuannya oleh
+  orang lain (pemilik, 28 Desember 2026).
+  Selama pembalikan masih terbuka, run asli tidak dapat dibayar.
+- **Run pengganti** menyebut run asli pertama di `corrects_run_id`. Ia memperhitungkan klaim
+  rantai itu sepenuhnya dan ditolak selama masih akan membayar uang yang sudah dipegang
+  pegawai. Ini bukan potongan gaji, jadi tidak masuk hitungan batas. Jenisnya sama dengan
+  run asli, atau `off_cycle` di periode kemudian bila periodenya terkunci. Run reguler biasa
+  tidak dapat membayar orang yang sama untuk periode yang sama lagi.
+- **Netting sisanya** di run kemudian butuh satu baris di
+  `awcms_hr_payroll_recovery_approvals`: satu persetujuan per klaim. Penyetujunya tidak
+  meminta atau menyiapkan pembalikan, bukan pegawainya, dan tidak menulis baris nettingnya.
+- **Pembayaran yang menjadi dasar batas** dihitung sebagai penghasilan dikurangi pemotongan
+  pajak, yang lebih kecil dari dua pembacaan. Batas berlaku untuk setiap run selain
+  pembalikan, juga tanpa pemulihan. Setiap baris `earning` memperbesarnya, jadi #958
+  menentukan kode penghasilan mana yang dihitung sebagai upah. Penggantian biaya tidak.
+- **Perhitungan klaim di run pengganti tidak butuh persetujuan dan berada di luar batas.**
+  Database tidak dapat mengetahui apakah penghasilan barunya memang milik periode run asli.
+  Karena itu baris run pengganti diturunkan dari periode run asli dan tidak pernah diterima
+  sebagai isian bebas (kriteria penerimaan #958 dan #960).
+- Run yang dibatalkan atau dibalik mengembalikan bagiannya dari klaim. Baris yang sisanya
+  tidak lagi benar harus diganti sebelum run dihitung atau disetujui.
+- **`recovery_remaining` adalah potret:** sisa pada saat baris itu ditulis. Yang masih terbuka
+  hari ini adalah jawaban `awcms_hr_payroll_claim_rest`, dan itulah yang dicetak slip gaji
+  (#961).
+- **Run `off_cycle` dapat membayar orang yang sama untuk periode yang sama lagi**, juga selama
+  masih ada klaim terbuka atasnya. Database menolaknya hanya untuk run reguler; route-nya harus
+  memberi peringatan (#960).
+- **Tidak tercakup:** menutup klaim yang diselesaikan di luar payroll, misalnya ketika
+  pegawai sudah berhenti. Klaimnya tetap terbuka. Itu bagian #960.
 
 ### 7.5 Pemisahan tugas (keputusan pemilik O7 — terjawab: dapat dikonfigurasi per tenant)
 
@@ -763,6 +800,7 @@ Tugas adalah izin terpisah: **C** hitung (`runs.calculate`), **A** setujui
 | R × P (reverse dan bayar)                                | dilarang             | **dilarang** | aturan SoD, `high`                                                                      |
 | R × C (reverse dan hitung run pembalikan)                | dilarang             | **dilarang** | CHECK database per-instance (temuan PS-02(a), Amendemen A1)                             |
 | R × A (reverse dan setujui run pembalikan)               | dilarang             | **dilarang** | CHECK database per-instance (temuan PS-02(a), Amendemen A1)                             |
+| R × F (reverse dan finalisasi run pembalikan)            | **boleh**            | **boleh**    | tidak ada; keputusan pemilik 28 Desember 2026 (ADR-0136, amandemen ketiga)              |
 | Penerima bayar × (C, A, F, P, R) pada run yang memuatnya | dilarang             | **dilarang** | trigger dan pemeriksaan handler per-instance (temuan PS-01, di bawah)                   |
 | S × (C, A, F, atau P) (lihat di bawah)                   | dilarang             | **dilarang** | aturan SoD, `critical`, tanpa pengecualian                                              |
 
@@ -773,7 +811,9 @@ menjadi **siapkan ≠ setujui**, dan **pelonggaran itu diaudit**. Yang sudah dib
 (#957, irisan pertama): pengaturannya, dengan tanpa baris berarti `strict` di database
 maupun di handler, izin S, dan setiap aturan tingkat peran di bawah. Irisan kedua menambah
 pemeriksaan pada run di database. Pemeriksaan itu membandingkan orang, bukan hanya login, dan
-menghitung penulis dan penghapus baris run sebagai penyiap juga. Route yang memakainya adalah #958 dan #960.
+menghitung penulis dan penghapus baris run sebagai penyiap juga, selama run itu ada: menghapus
+barisnya tidak membatalkannya. Bila tidak ada lagi yang dapat menyetujui, batalkan run itu dan
+buat run baru. Route yang memakai pemeriksaan ini adalah #958 dan #960.
 
 - **Mode.** Pengaturan per tenant `payroll_sod_mode` ∈ {`strict` (default),
   `relaxed`} pada pengaturan modul. Pada mode `relaxed` tugas _penyiap_ — C, F,
@@ -859,7 +899,8 @@ menghitung penulis dan penghapus baris run sebagai penyiap juga. Route yang mema
   orang lain. Tenant yang semua orang payroll-nya adalah karyawan pada run tidak
   dapat menjalankan payroll sampai menambah orang yang bukan.
 - **Pembalikan adalah run dengan rantainya sendiri (temuan PS-02(a), memblokir).**
-  Run `reversal` mengikuti rantai hitung, setujui, finalisasi, dan bayar yang sama.
+  Run `reversal` mengikuti rantai hitung, setujui, dan finalisasi yang sama; tanpa langkah
+  bayar, karena tidak ada uang yang berpindah.
   `reversed_by` (aktor yang meminta pembalikan) dan penyetuju run pembalikan
   berbeda dari `paid_by` run asli; selain itu peminta pembalikan berbeda dari
   penghitung run pembalikan (R × C) dan dari penyetujunya (R × A). R × P adalah
@@ -992,19 +1033,20 @@ awcms_hr_pay_rule_sets 1--n awcms_hr_pay_rule_versions   (run mem-snapshot id ve
 
 ### Fase 3 (`hr_payroll`)
 
-| Tabel                              | Memuat                                     | Hak `awcms_app`                                                                                                 | Klasifikasi  |
-| ---------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------- | ------------ |
-| `awcms_hr_compensation`            | versi gaji berlaku-efektif                 | SELECT, INSERT, UPDATE (hanya status)                                                                           | **sensitif** |
-| `awcms_hr_payout_accounts`         | referensi bank atau dompet, mask, hash     | SELECT, INSERT, DELETE (diaudit)                                                                                | **sensitif** |
-| `awcms_hr_payroll_settings`        | mode pemisahan tugas tenant                | SELECT, INSERT, UPDATE                                                                                          | internal     |
-| `awcms_hr_payroll_periods`         | periode dan kunci                          | SELECT, INSERT, UPDATE (kunci atau batal)                                                                       | rahasia      |
-| `awcms_hr_payroll_runs`            | header run, id snapshot, total, cap aktor  | SELECT; #960 menambah INSERT, UPDATE (dibatasi trigger)                                                         | **sensitif** |
-| `awcms_hr_payroll_run_lines`       | jumlah per pegawai per elemen              | SELECT; #960 menambah INSERT dan UPDATE (hanya `removed_at`, selama draft atau calculated); tidak pernah DELETE | **sensitif** |
-| `awcms_hr_payroll_deduction_types` | jenis potongan beserta dasar hukumnya      | SELECT, INSERT, UPDATE (terbitkan atau tarik)                                                                   | internal     |
-| `awcms_hr_payslips`                | slip gaji turunan immutable                | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)                                                       | **sensitif** |
-| `awcms_hr_payroll_run_events`      | log event run append-only                  | SELECT; #960 menambah INSERT                                                                                    | rahasia      |
-| `awcms_hr_pay_rule_sets`           | identitas set aturan                       | SELECT, INSERT, UPDATE                                                                                          | internal     |
-| `awcms_hr_pay_rule_versions`       | aturan immutable berlaku-efektif + kutipan | SELECT, INSERT, UPDATE (hanya draft)                                                                            | internal     |
+| Tabel                                 | Memuat                                                    | Hak `awcms_app`                                                                                                 | Klasifikasi  |
+| ------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------ |
+| `awcms_hr_compensation`               | versi gaji berlaku-efektif                                | SELECT, INSERT, UPDATE (hanya status)                                                                           | **sensitif** |
+| `awcms_hr_payout_accounts`            | referensi bank atau dompet, mask, hash                    | SELECT, INSERT, DELETE (diaudit)                                                                                | **sensitif** |
+| `awcms_hr_payroll_settings`           | mode pemisahan tugas tenant                               | SELECT, INSERT, UPDATE                                                                                          | internal     |
+| `awcms_hr_payroll_periods`            | periode dan kunci                                         | SELECT, INSERT, UPDATE (kunci atau batal)                                                                       | rahasia      |
+| `awcms_hr_payroll_runs`               | header run, id snapshot, total, cap aktor                 | SELECT; #960 menambah INSERT, UPDATE (dibatasi trigger)                                                         | **sensitif** |
+| `awcms_hr_payroll_run_lines`          | jumlah per pegawai per elemen                             | SELECT; #960 menambah INSERT dan UPDATE (hanya `removed_at`, selama draft atau calculated); tidak pernah DELETE | **sensitif** |
+| `awcms_hr_payroll_deduction_types`    | jenis potongan beserta dasar hukumnya                     | SELECT, INSERT, UPDATE (terbitkan atau tarik)                                                                   | internal     |
+| `awcms_hr_payslips`                   | slip gaji turunan immutable                               | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)                                                       | **sensitif** |
+| `awcms_hr_payroll_run_events`         | log event run append-only                                 | SELECT; #960 menambah INSERT                                                                                    | rahasia      |
+| `awcms_hr_payroll_recovery_approvals` | siapa yang membolehkan klaim dinetto, dengan klausul mana | SELECT; #960 menambah INSERT                                                                                    | **sensitif** |
+| `awcms_hr_pay_rule_sets`              | identitas set aturan                                      | SELECT, INSERT, UPDATE                                                                                          | internal     |
+| `awcms_hr_pay_rule_versions`          | aturan immutable berlaku-efektif + kutipan                | SELECT, INSERT, UPDATE (hanya draft)                                                                            | internal     |
 
 Uang dan kuantitas adalah `numeric`, **string** desimal di wire, tidak pernah
 float. Setiap referensi lintas tabel, termasuk ke `awcms_profiles`,
@@ -1019,14 +1061,14 @@ adalah `400` yang menyebut field-nya).
 sampai PS-03; Issue #957 tidak boleh menetapkan skema tanpa ini).** Ini pernyataan
 desain untuk migrasi, bukan implementasi.
 
-| Tabel                                                 | Kolom atau constraint                                                                                       | Temuan | Aturan                                                                                                                                                                                                       |
-| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `awcms_hr_payroll_runs`                               | `calculation_revision bigint not null default 0`                                                            | PS-03  | dinaikkan trigger database pada setiap `calculate`; tidak pernah diatur klien; transisi `approve` dan `finalize` mensyaratkan nilai yang cocok                                                               |
-| `awcms_hr_payroll_runs`                               | `totals_digest text not null` setelah dihitung                                                              | PS-03  | digest baris berurutan dan total, ditulis dalam statement yang sama dengan revisi; baris audit persetujuan dan penurunan slip mencatat digest yang dipakai                                                   |
-| `awcms_hr_payroll_runs`                               | `reverses_run_id`, `reversed_by` (stempel aktor), `paid_by`, `approved_by`, `calculated_by`, `finalized_by` | PS-02  | FK komposit; CHECK: `approved_by <> paid_by`, `reversed_by <> paid_by` run asli, penyetuju pembalikan `<>` `paid_by` asli, `reversed_by <> calculated_by` dan `<> approved_by` run pembalikan (Amendemen A1) |
-| `awcms_hr_payroll_run_lines`                          | `element_kind` bertambah `recovery`                                                                         | PS-02  | jumlah `recovery` negatif, hanya diizinkan pada run netting atau run `reversal`, dan merujuk baris yang dibalik; `recovery_remaining` membawa sisa yang tidak muat di batas 50 persen (§7.4)                 |
-| `awcms_hr_payroll_run_lines`, `awcms_hr_compensation` | trigger baris yang membandingkan stempel aktor dengan `awcms_hr_employments.tenant_user_id`                 | PS-01  | penulisan yang aktornya adalah login terhubung dari employment baris (atau kompensasi) ditolak untuk hitung, setujui, finalisasi, bayar, balik, usul, dan setujui                                            |
-| semua transisi payroll                                | stempel aktor dibaca dari setelan transaction-local oleh trigger                                            | PS-05  | tidak pernah dari body request atau argumen handler                                                                                                                                                          |
+| Tabel                                                 | Kolom atau constraint                                                                                                    | Temuan | Aturan                                                                                                                                                                                                                              |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `awcms_hr_payroll_runs`                               | `calculation_revision bigint not null default 0`                                                                         | PS-03  | dinaikkan trigger database pada setiap `calculate`; tidak pernah diatur klien; transisi `approve` dan `finalize` mensyaratkan nilai yang cocok                                                                                      |
+| `awcms_hr_payroll_runs`                               | `totals_digest text not null` setelah dihitung                                                                           | PS-03  | digest baris berurutan dan total, ditulis dalam statement yang sama dengan revisi; baris audit persetujuan dan penurunan slip mencatat digest yang dipakai                                                                          |
+| `awcms_hr_payroll_runs`                               | `reverses_run_id`, `corrects_run_id`, `reverses_paid_by`, `reversed_by` (stempel aktor), `recovery_total`, `claim_total` | PS-02  | FK komposit; CHECK: `approved_by <> paid_by`, `reversed_by <> paid_by` run asli; pada pembalikan, peminta (`created_by`) dan penyetujunya `<> reverses_paid_by`, dan peminta `<> calculated_by` dan `<> approved_by` (Amendemen A1) |
+| `awcms_hr_payroll_run_lines`                          | `element_kind` bertambah `recovery`; `reverses_line_id`, `recovers_line_id`, `recovery_remaining`                        | PS-02  | jumlah `recovery` negatif; ia klaim di run `reversal`, atau bagian yang dinetto yang merujuk klaimnya; `recovery_remaining` membawa sisa yang tidak muat di batas 50 persen (§7.4)                                                  |
+| `awcms_hr_payroll_run_lines`, `awcms_hr_compensation` | trigger baris yang membandingkan stempel aktor dengan `awcms_hr_employments.tenant_user_id`                              | PS-01  | penulisan yang aktornya adalah login terhubung dari employment baris (atau kompensasi) ditolak untuk hitung, setujui, finalisasi, bayar, balik, usul, dan setujui                                                                   |
+| semua transisi payroll                                | stempel aktor dibaca dari setelan transaction-local oleh trigger                                                         | PS-05  | tidak pernah dari body request atau argumen handler                                                                                                                                                                                 |
 
 Pernyataan yang sama adalah tambahan penerimaan untuk #957 (kolom, CHECK, dan
 trigger), #960 (alur dan tes), dan #962 (akrual komisi tidak boleh dibuka kembali
@@ -1804,6 +1846,13 @@ untuk fase 3, rekonsiliasi payroll (baris berjumlah total run, slip berjumlah ba
 tidak ada slip tanpa run finalized), bersama-sama: kehadiran, komisi, dan payroll
 harus kembali dari titik waktu yang sama.
 
+**Jangan menonaktifkan trigger pada `awcms_hr_payroll_runs`.** Langkah yang diambil saat
+`awcms_hr_payroll_runs_log` nonaktif tidak punya event, dan run itu macet: langkah berikutnya
+ditolak sampai event yang hilang disisipkan dengan tangan, persis seperti yang dicatat run.
+Pembalikan yang difinalisasi selama `awcms_hr_payroll_runs_reverse` nonaktif membiarkan run
+aslinya tetap `paid` (atau `finalized`), padahal klaimnya sudah dapat dinetto; ubah run asli menjadi `reversed` dengan
+tangan saat itu juga, yang diterima database karena pembalikannya sudah final.
+
 ## 15. Batas yang diketahui dan tindak lanjut
 
 - Saldo dan akrual cuti, pinjaman, tunjangan, negosiasi _kebijakan_ lembur, dan
@@ -2094,7 +2143,7 @@ membawa tarif dan batas (O4).
 | L-B4  | Aturan dan kutipan di slip gaji?                       | Rincian upah wajib pada saat pembayaran; kutipannya opsional                                                                                                                                                    | Diputuskan, belum dibangun                                                                  | #961                                                 |
 | L-C1  | Apakah "versi terbit tidak pernah disunting" cukup?    | Ya. Simpan versi yang salah, terbitkan yang baru, koreksi run-nya                                                                                                                                               | Dijawab                                                                                     | §7.3                                                 |
 | L-C2  | Slip gaji tetap dan hak perbaikan?                     | Sejalan. Perbaikannya dilakukan dalam 72 jam; catatan tambahan pada slip adalah perbaikan itu                                                                                                                   | Diputuskan, belum dibangun                                                                  | #961                                                 |
-| L-C3  | Bolehkah kelebihan bayar dinetto dari gaji berikutnya? | Ya, tanpa persetujuan, tetapi seluruh potongan semacam itu paling banyak 50 persen dari tiap pembayaran; sisanya dibawa ke berikutnya                                                                           | Diputuskan, belum dibangun                                                                  | #957, #960                                           |
+| L-C3  | Bolehkah kelebihan bayar dinetto dari gaji berikutnya? | Ya, tanpa persetujuan, tetapi seluruh potongan semacam itu paling banyak 50 persen dari tiap pembayaran; sisanya dibawa ke berikutnya                                                                           | Sudah dibangun di database (#957); route di #960                                            | #957, #960                                           |
 | L-C4  | Potongan lain dan keterlambatan bayar?                 | Tiap potongan butuh dasar hukum dan bukti. Perhitungan untuk keterlambatan bayar belum ada                                                                                                                      | Dasar hukum dan bukti sudah dibangun (#957); keterlambatan bayar diputuskan, belum dibangun | #957, #960                                           |
 | L-D1  | Apakah penerbitan oleh dua orang cukup?                | Ya, sebagai kontrol internal                                                                                                                                                                                    | Dijawab                                                                                     | §7.3                                                 |
 | L-D2  | Bolehkah operator menerbitkan aturan untuk tenant?     | Hanya pengguna tenant yang menerbitkan. Operator boleh menyiapkan draf                                                                                                                                          | Diputuskan pemilik                                                                          | #958                                                 |
@@ -2130,12 +2179,12 @@ Bagian ini mencatat di mana tiap temuan yang memblokir kini dinyatakan **sebagai
 (Issue #956,
 komentar dukungan keputusan 24 Oktober 2026).
 
-| Temuan | Ditulis ke dalam desain                                                                                                      | Masih terbuka                                                                                                                                                                |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PS-01  | §7.5 ("Penerima bayar tidak pernah menjadi aktor"), §9 (baris trigger), §12 S10a, SOD23 dan SOD24                            | Separuh database dibangun di #957; route dan tesnya di #960                                                                                                                  |
-| PS-02  | §7.4 (pembalikan run berbayar), §7.5 (R × C, R × A, rantai pembalikan), §9 (kolom, `recovery`), §12 S10b, SOD25 sampai SOD27 | Implementasi dan tes di #957 dan #960. Amendemen A1 ADR-0136 diterima (27 Desember 2026); L-C3 terjawab (§17.3): netting boleh, paling banyak 50 persen dari tiap pembayaran |
-| PS-03  | §7.5 ("Persetujuan terikat pada perhitungan"), §9 (`calculation_revision`, `totals_digest`), §12 S10c, SOD28, SOD29          | Separuh database dibangun di #957; route dan tesnya di #960                                                                                                                  |
-| PS-04  | [Draf DPIA 2.0](dpia-hr-payroll-phase-3.id.md)                                                                               | Adopsi oleh pengendali (#976), sebelum tenant mengaktifkan payroll                                                                                                           |
+| Temuan | Ditulis ke dalam desain                                                                                                      | Masih terbuka                                                                                                    |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| PS-01  | §7.5 ("Penerima bayar tidak pernah menjadi aktor"), §9 (baris trigger), §12 S10a, SOD23 dan SOD24                            | Separuh database dibangun di #957; route dan tesnya di #960                                                      |
+| PS-02  | §7.4 (pembalikan run berbayar), §7.5 (R × C, R × A, rantai pembalikan), §9 (kolom, `recovery`), §12 S10b, SOD25 sampai SOD27 | Separuh database dibangun di #957 menurut Amendemen A1 ADR-0136; route dan tesnya di #960; akrual komisi di #962 |
+| PS-03  | §7.5 ("Persetujuan terikat pada perhitungan"), §9 (`calculation_revision`, `totals_digest`), §12 S10c, SOD28, SOD29          | Separuh database dibangun di #957; route dan tesnya di #960                                                      |
+| PS-04  | [Draf DPIA 2.0](dpia-hr-payroll-phase-3.id.md)                                                                               | Adopsi oleh pengendali (#976), sebelum tenant mengaktifkan payroll                                               |
 
 Amendemen A1 sudah diterima, jadi #957 boleh menetapkan kolom pembalikannya. Yang tersisa
 sebelum go-live: §17.4.

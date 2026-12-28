@@ -111,3 +111,10 @@ The required tests (strict, relaxed, mode switching, permission, idempotency, st
 - The cap is the project's own reading of PP 36/2021 Pasal 65, not legal advice: [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.md).
 - The sentences above that call A1 Proposed, or say that #957 must wait for the acceptance, describe the time before this note.
 - Nothing is implemented.
+
+## Amendment 2026-12-28, third — a reversal ends at `finalized`, and the person who asked for it may finalize it
+
+- **Decision maker:** the owner, in the choice dialogue of 2026-12-28.
+- **A reversal ends at `finalized`.** It is calculated, approved and finalized, and is not marked paid, because it sends no money to anybody. The step to `finalized` is the one that takes effect: the original becomes `reversed`.
+- **The person who asked for a reversal may finalize it.** Its calculation and its approval stay with other people (R × C and R × A of section 7, unchanged).
+- "Calculated, approved, finalized **and paid** like any run" in section 7, point 1, describes the time before this note. So does every "Nothing is implemented" of section 7 and of the two amendments above: the database half exists (`sql/1154`, #957). No route uses it yet (#960).
