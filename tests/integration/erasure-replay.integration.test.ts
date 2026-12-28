@@ -63,6 +63,8 @@ const ids = {
   subjectLater: "",
   subjectPending: "",
   pendingRequest: "",
+  subjectSweep: "",
+  proposal: "",
   hash: "",
   oldHash: `k1:${"e".repeat(64)}`
 };
@@ -305,6 +307,21 @@ suite("erasures:replay after a restore (Issue #2404)", () => {
       RETURNING id
     `) as { id: string }[];
     ids.pendingRequest = pending!.id;
+    ids.subjectSweep = await seedUser("sweep");
+    await admin()`
+      UPDATE awcms_tenant_users SET status = 'inactive'
+      WHERE id = ${ids.subjectSweep}
+    `;
+    const [proposal] = (await admin()`
+      INSERT INTO awcms_subject_requests
+        (tenant_id, subject_tenant_user_id, request_type, status, reason,
+         requested_by, origin, scope)
+      VALUES (${world.tenantId}, ${ids.subjectSweep}, 'erasure',
+              'pending_approval', 'inactive for 90 days', NULL,
+              'retention_sweep', 'account_class')
+      RETURNING id
+    `) as { id: string }[];
+    ids.proposal = proposal!.id;
     const ring = parseRecipientHashKeys({
       WHATSAPP_RECIPIENT_HASH_KEYS: RING
     } as NodeJS.ProcessEnv);
@@ -740,6 +757,54 @@ suite("erasures:replay after a restore (Issue #2404)", () => {
     expect(second.exitCode).toBe(0);
     expect(await snapshot()).toEqual(settled);
   }, 120_000);
+
+  // Issue #2405: the database completes a retention proposal only with the notices of an
+  // approval. The replay sends none, so it erases and leaves the proposal to a person.
+  test("a retention proposal that the backup still holds open is erased, and stays open", async () => {
+    if (!world) return;
+    const list = withEntries([
+      entry("subject_request", {
+        id: ids.proposal,
+        scope: "account_class",
+        subject_tenant_user_id: ids.subjectSweep
+      })
+    ]);
+    const state = async () => {
+      const [row] = (await live`
+        SELECT r.status, p.display_name AS name,
+               (SELECT count(*)::int FROM awcms_executed_erasures
+                 WHERE target_id = r.id) AS listed,
+               (SELECT count(*)::int FROM awcms_email_messages) AS mails
+        FROM awcms_subject_requests r
+        JOIN awcms_tenant_users tu ON tu.id = r.subject_tenant_user_id
+        JOIN awcms_identities i ON i.id = tu.identity_id
+        JOIN awcms_profiles p ON p.id = i.profile_id
+        WHERE r.id = ${ids.proposal}
+      `) as Record<string, unknown>[];
+
+      return { ...row! };
+    };
+    const open = {
+      status: "pending_approval",
+      name: "sweep",
+      listed: 0,
+      mails: 0
+    };
+
+    expect(replay([actorArg()], {}, list).output).toContain(
+      "subject_request: would_erase=1 already=2"
+    );
+    expect(await state()).toEqual(open);
+
+    const run = replay(["--apply", actorArg()], {}, list);
+
+    expect(run.output).not.toContain("failed");
+    expect(run.exitCode).toBe(0);
+    expect(await state()).toEqual({ ...open, name: "[erased]", listed: 1 });
+    expect(replay(["--apply", actorArg()], {}, list).output).toContain(
+      "subject_request: already=3"
+    );
+  });
 
   test("the review queries of the runbook run as written", async () => {
     if (!world) return;
