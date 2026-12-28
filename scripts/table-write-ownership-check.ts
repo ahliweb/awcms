@@ -577,10 +577,13 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "awcms_channel_secrets",
       "awcms_channel_provider_connections",
       "awcms_channel_accounts",
+      "awcms_channel_oauth_states",
       "awcms_audit_events"
     ],
     "`scripts/lib/social-token-probe.ts` (used by `security:readiness`, " +
       "sql/479, ADR-0174 slice S1, Issue #1473) seeds two throwaway tenants " +
+      "and one unclaimed authorization (sql/1110; its person comes from " +
+      "`seedProbePerson` of `channel-accounts-access-guards.ts`) " +
       "with canaries INSIDE one transaction it ALWAYS rolls back (it throws a " +
       "sentinel), assumes `awcms_social_token` and attempts the legitimate and " +
       "the forbidden writes (secrets, provider connections, accounts, audit " +

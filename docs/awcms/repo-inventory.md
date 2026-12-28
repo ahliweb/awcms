@@ -8,13 +8,13 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 476   |
+| Migrations                          | 477   |
 | `awcms_*` tables                    | 313   |
 | Tables with `FORCE` RLS             | 291   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1498  |
-| Route files                         | 769   |
-| ADR                                 | 408   |
+| Test files                          | 1500  |
+| Route files                         | 770   |
+| ADR                                 | 410   |
 
 ### Modules
 
@@ -521,27 +521,28 @@
 | 453 | `sql/1081_awcms_crm_leads_identity_erased.sql`                         |
 | 454 | `sql/1085_awcms_channel_webhook_secret_reader.sql`                     |
 | 455 | `sql/1086_awcms_channel_secret_rekey_role.sql`                         |
-| 456 | `sql/1130_awcms_tax_snapshots_retention_floor.sql`                     |
-| 457 | `sql/1140_awcms_end_webhook_subscriptions_of_revoked_accounts.sql`     |
-| 458 | `sql/1150_awcms_hr_payroll_permissions.sql`                            |
-| 459 | `sql/1151_awcms_hr_payroll_foundation_schema.sql`                      |
-| 460 | `sql/1152_awcms_hr_payroll_run_permissions.sql`                        |
-| 461 | `sql/1153_awcms_hr_payroll_runs_schema.sql`                            |
-| 462 | `sql/1154_awcms_hr_payroll_reversal_schema.sql`                        |
-| 463 | `sql/1160_awcms_hr_location_evidence_subject_erasure.sql`              |
-| 464 | `sql/1161_awcms_hr_geolocation_switch_off_once.sql`                    |
-| 465 | `sql/1162_awcms_hr_clock_in_answers_without_verdict.sql`               |
-| 466 | `sql/1170_awcms_subject_export_stored_answers_removed.sql`             |
-| 467 | `sql/1171_awcms_tenant_service_end.sql`                                |
-| 468 | `sql/1172_awcms_tenant_service_end_permission.sql`                     |
-| 469 | `sql/1180_awcms_executed_erasures.sql`                                 |
-| 470 | `sql/1181_awcms_executed_erasures_backfill.sql`                        |
-| 471 | `sql/1200_awcms_blog_posts_schedule_held.sql`                          |
-| 472 | `sql/1201_awcms_media_switch_worker_read.sql`                          |
-| 473 | `sql/1202_awcms_edge_cache_purges_worker_enqueue.sql`                  |
-| 474 | `sql/1210_awcms_age_purge_spares_live_rows.sql`                        |
-| 475 | `sql/1230_awcms_newsletter_period_and_removal.sql`                     |
-| 476 | `sql/1231_awcms_newsletter_subscriber_delete_permission.sql`           |
+| 456 | `sql/1110_awcms_channel_connection_purpose.sql`                        |
+| 457 | `sql/1130_awcms_tax_snapshots_retention_floor.sql`                     |
+| 458 | `sql/1140_awcms_end_webhook_subscriptions_of_revoked_accounts.sql`     |
+| 459 | `sql/1150_awcms_hr_payroll_permissions.sql`                            |
+| 460 | `sql/1151_awcms_hr_payroll_foundation_schema.sql`                      |
+| 461 | `sql/1152_awcms_hr_payroll_run_permissions.sql`                        |
+| 462 | `sql/1153_awcms_hr_payroll_runs_schema.sql`                            |
+| 463 | `sql/1154_awcms_hr_payroll_reversal_schema.sql`                        |
+| 464 | `sql/1160_awcms_hr_location_evidence_subject_erasure.sql`              |
+| 465 | `sql/1161_awcms_hr_geolocation_switch_off_once.sql`                    |
+| 466 | `sql/1162_awcms_hr_clock_in_answers_without_verdict.sql`               |
+| 467 | `sql/1170_awcms_subject_export_stored_answers_removed.sql`             |
+| 468 | `sql/1171_awcms_tenant_service_end.sql`                                |
+| 469 | `sql/1172_awcms_tenant_service_end_permission.sql`                     |
+| 470 | `sql/1180_awcms_executed_erasures.sql`                                 |
+| 471 | `sql/1181_awcms_executed_erasures_backfill.sql`                        |
+| 472 | `sql/1200_awcms_blog_posts_schedule_held.sql`                          |
+| 473 | `sql/1201_awcms_media_switch_worker_read.sql`                          |
+| 474 | `sql/1202_awcms_edge_cache_purges_worker_enqueue.sql`                  |
+| 475 | `sql/1210_awcms_age_purge_spares_live_rows.sql`                        |
+| 476 | `sql/1230_awcms_newsletter_period_and_removal.sql`                     |
+| 477 | `sql/1231_awcms_newsletter_subscriber_delete_permission.sql`           |
 
 ### Tables & Row-Level Security
 
@@ -865,16 +866,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 999        |
+| `(root)`      | 1000       |
 | `e2e`         | 58         |
-| `integration` | 439        |
+| `integration` | 440        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 626   |
+| `/api/v1/**`    | 627   |
 | `/admin/**`     | 111   |
 | publik / anonim | 32    |
 

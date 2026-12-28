@@ -465,6 +465,38 @@ class ProbeRollback extends Error {}
 type DbError = { errno?: string; code?: string };
 
 /**
+ * One person of a throwaway tenant: the profile, the sign-in and the membership.
+ * ONLY inside a transaction the caller always rolls back. The token-role probe
+ * (`social-token-probe.ts`) calls it too, so that these identity tables are
+ * written from this one probe file and no other (#1215 audit L4).
+ */
+export async function seedProbePerson(
+  tx: Bun.SQL,
+  tenantId: string,
+  label: string
+): Promise<string> {
+  const [profile] = (await tx`
+    INSERT INTO awcms_profiles (tenant_id, profile_type, display_name)
+    VALUES (${tenantId}, 'person', ${`probe ${label}`})
+    RETURNING id
+  `) as { id: string }[];
+  const [identity] = (await tx`
+    INSERT INTO awcms_identities
+      (tenant_id, profile_id, login_identifier, password_hash)
+    VALUES (${tenantId}, ${profile!.id},
+            ${`caa-${tenantId.slice(0, 8)}-${label}@probe.invalid`}, 'x')
+    RETURNING id
+  `) as { id: string }[];
+  const [user] = (await tx`
+    INSERT INTO awcms_tenant_users (tenant_id, identity_id)
+    VALUES (${tenantId}, ${identity!.id})
+    RETURNING id
+  `) as { id: string }[];
+
+  return user!.id;
+}
+
+/**
  * The behavioural half (#1215 M-c): in ONE transaction that is always rolled
  * back, seed a throwaway tenant, two people and an account, and require what
  * the pins only promise: a new account is `assigned`; the last owner cannot be
@@ -534,27 +566,7 @@ export async function probeChannelAccountsAccessGuards(
         VALUES (${tenant}, ${code}, ${code})
       `;
 
-      const person = async (label: string): Promise<string> => {
-        const profile = (await tx`
-          INSERT INTO awcms_profiles (tenant_id, profile_type, display_name)
-          VALUES (${tenant}, 'person', ${`probe ${label}`})
-          RETURNING id
-        `) as { id: string }[];
-        const identity = (await tx`
-          INSERT INTO awcms_identities
-            (tenant_id, profile_id, login_identifier, password_hash)
-          VALUES (${tenant}, ${profile[0]!.id}, ${`${code}-${label}@probe.invalid`}, 'x')
-          RETURNING id
-        `) as { id: string }[];
-
-        return (
-          (await tx`
-            INSERT INTO awcms_tenant_users (tenant_id, identity_id)
-            VALUES (${tenant}, ${identity[0]!.id})
-            RETURNING id
-          `) as { id: string }[]
-        )[0]!.id;
-      };
+      const person = (label: string) => seedProbePerson(tx, tenant, label);
       const newAccount = async (label: string) =>
         (
           (await tx`

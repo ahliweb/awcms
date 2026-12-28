@@ -17,6 +17,11 @@ import {
   type ChannelAuthMode
 } from "./channel-accounts-constants";
 import {
+  CONNECTION_PURPOSES,
+  isConnectionPurpose,
+  type ConnectionPurpose
+} from "./connection-purpose";
+import {
   isRiskAcknowledgementProvider,
   RISK_ACKNOWLEDGEMENT_PROVIDERS,
   type RiskAcknowledgementProvider
@@ -544,6 +549,8 @@ export function validatePublishAuthorization(
 
 export type OAuthStartInput = {
   provider: string;
+  /** What the person authorizes (ADR-0205). */
+  purpose: ConnectionPurpose;
   scopes: string[];
   businessScope: BusinessScopeInput | null;
 };
@@ -557,11 +564,27 @@ export function validateOAuthStart(raw: unknown): Validated<OAuthStartInput> {
     };
   }
 
-  const errors = unknownFields(raw, ["provider", "scopes", "businessScope"]);
+  const errors = unknownFields(raw, [
+    "provider",
+    "purpose",
+    "scopes",
+    "businessScope"
+  ]);
   const provider = text(raw, "provider", errors, { min: 2, max: 32 });
 
   if (provider !== null && !PROVIDER_PATTERN.test(provider)) {
     errors.push({ field: "provider", message: "Must be lower snake case." });
+  }
+
+  // Absent means publishing, the only purpose before ADR-0205. A value that is
+  // present and wrong is refused, `null` included.
+  const purpose = raw.purpose === undefined ? "publishing" : raw.purpose;
+
+  if (!isConnectionPurpose(purpose)) {
+    errors.push({
+      field: "purpose",
+      message: `Must be one of: ${CONNECTION_PURPOSES.join(", ")}.`
+    });
   }
 
   const scopes: string[] = [];
@@ -592,9 +615,42 @@ export function validateOAuthStart(raw: unknown): Validated<OAuthStartInput> {
         valid: true,
         value: {
           provider: provider!,
+          purpose: purpose as ConnectionPurpose,
           scopes: [...new Set(scopes)].sort(),
           businessScope: scope
         }
+      };
+}
+
+// ---------------------------------------------------------------------------
+// The connection of a registered account
+// ---------------------------------------------------------------------------
+
+export type SetConnectionInput = { connectionId: string };
+
+export function validateSetConnection(
+  raw: unknown
+): Validated<SetConnectionInput> {
+  if (!isRecord(raw)) {
+    return {
+      valid: false,
+      errors: [{ field: "body", message: "Must be a JSON object." }]
+    };
+  }
+
+  const errors = unknownFields(raw, ["connectionId"]);
+
+  if (typeof raw.connectionId !== "string" || !isUuid(raw.connectionId)) {
+    errors.push({ field: "connectionId", message: "Must be a UUID." });
+
+    return { valid: false, errors };
+  }
+
+  return errors.length > 0
+    ? { valid: false, errors }
+    : {
+        valid: true,
+        value: { connectionId: raw.connectionId.toLowerCase() }
       };
 }
 

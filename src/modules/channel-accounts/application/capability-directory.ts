@@ -28,6 +28,11 @@ import {
   type ChannelCapability,
   type MatrixCell
 } from "../domain/provider-matrix";
+import {
+  connectionServesCapability,
+  isSocialTokenProvider,
+  type ConnectionPurpose
+} from "../domain/connection-purpose";
 import type { SetCapabilityInput } from "../domain/channel-accounts-validation";
 import { fetchAccountRecord } from "./account-directory";
 
@@ -66,20 +71,48 @@ async function loadRows(
   `) as CapabilityRow[];
 }
 
-async function connectionGrantState(
+type ConnectionCapabilityRow = {
+  id: string;
+  grant_state: string;
+  purpose: ConnectionPurpose;
+  granted_scopes: string[];
+  scope_list_hash: string | null;
+};
+
+/** The connections of many accounts in one statement, by id. */
+export async function loadConnectionCapabilityRows(
   tx: Bun.SQL,
   tenantId: string,
-  connectionId: string | null
-): Promise<string | null> {
-  if (!connectionId) return null;
+  connectionIds: readonly string[]
+): Promise<Map<string, ConnectionCapabilityRow>> {
+  if (connectionIds.length === 0) return new Map();
 
   const rows = (await tx`
-    SELECT grant_state FROM awcms_channel_provider_connections
-    WHERE tenant_id = ${tenantId} AND id = ${connectionId}
-  `) as { grant_state: string }[];
+    SELECT id, grant_state, purpose, granted_scopes, scope_list_hash
+    FROM awcms_channel_provider_connections
+    WHERE tenant_id = ${tenantId}
+      AND id = ANY(${tx.array([...connectionIds], "uuid")})
+  `) as ConnectionCapabilityRow[];
 
-  // A connection that cannot be read is NOT an active one.
-  return rows[0]?.grant_state ?? "missing";
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
+/** What the verdict needs of an account's connection. One that cannot be read is NOT an active one. */
+export function connectionFactsOf(
+  connectionId: string | null,
+  rows: ReadonlyMap<string, ConnectionCapabilityRow>
+): Pick<
+  AccountFacts,
+  "connectionGrantState" | "connectionPurpose" | "connectionScopes"
+> {
+  const row = connectionId === null ? undefined : rows.get(connectionId);
+
+  return {
+    connectionGrantState:
+      connectionId === null ? null : (row?.grant_state ?? "missing"),
+    connectionPurpose: row?.purpose ?? null,
+    connectionScopes: row?.granted_scopes ?? null
+  };
 }
 
 function toFacts(row: CapabilityRow): CapabilityRowFacts {
@@ -139,10 +172,10 @@ export async function listAccountCapabilities(
   if (!account) return null;
 
   const rows = await loadRows(tx, tenantId, accountId);
-  const grantState = await connectionGrantState(
+  const connections = await loadConnectionCapabilityRows(
     tx,
     tenantId,
-    account.connectionId
+    account.connectionId ? [account.connectionId] : []
   );
 
   return buildCapabilityViews(
@@ -150,7 +183,7 @@ export async function listAccountCapabilities(
       provider: account.provider,
       accountKind: account.accountKind,
       status: account.status,
-      connectionGrantState: grantState
+      ...connectionFactsOf(account.connectionId, connections)
     },
     rows
   );
@@ -166,6 +199,7 @@ export type SetCapabilityOutcome =
         | "PROVIDER_BARRED"
         | "PROVIDER_UNVERIFIED"
         | "PROVIDER_RESTRICTED"
+        | "SCOPE_NOT_GRANTED"
         | "ACCOUNT_STATE_INVALID";
     };
 
@@ -180,6 +214,8 @@ export async function setAccountCapability(
   const account = await fetchAccountRecord(tx, tenantId, accountId);
 
   if (!account) return { outcome: "not_found" };
+
+  let evidenceRef = input.evidenceRef;
 
   // A revoked or disabled account is not re-armed by editing its capabilities.
   if (account.status === "revoked" || account.status === "disabled") {
@@ -216,6 +252,40 @@ export async function setAccountCapability(
     ) {
       return { outcome: "refused", code: "PROVIDER_RESTRICTED" };
     }
+
+    if (
+      input.state === "granted" &&
+      account.connectionId &&
+      isSocialTokenProvider(account.provider)
+    ) {
+      const connection = (
+        await loadConnectionCapabilityRows(tx, tenantId, [account.connectionId])
+      ).get(account.connectionId);
+
+      if (
+        !connectionServesCapability({
+          provider: account.provider,
+          capability,
+          purpose: connection?.purpose ?? null,
+          grantedScopes: connection?.granted_scopes ?? null
+        })
+      ) {
+        return { outcome: "refused", code: "SCOPE_NOT_GRANTED" };
+      }
+
+      // The scopes of a conversation connection are known here, so the evidence
+      // is the connection's own fingerprint and never what a person typed.
+      if (
+        connection?.purpose === "conversation" &&
+        input.evidenceKind === "scope_list_hash"
+      ) {
+        if (!connection.scope_list_hash) {
+          return { outcome: "refused", code: "SCOPE_NOT_GRANTED" };
+        }
+
+        evidenceRef = connection.scope_list_hash;
+      }
+    }
   }
 
   await tx`
@@ -223,7 +293,7 @@ export async function setAccountCapability(
       (tenant_id, account_id, capability, state, evidence_kind, evidence_ref,
        matrix_version, verified_at, granted_by)
     VALUES (${tenantId}, ${accountId}, ${capability}, ${input.state},
-            ${input.evidenceKind}, ${input.evidenceRef},
+            ${input.evidenceKind}, ${evidenceRef},
             ${PROVIDER_MATRIX_VERSION},
             ${input.state === "granted" ? new Date() : null},
             ${actorTenantUserId})

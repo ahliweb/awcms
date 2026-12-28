@@ -388,6 +388,28 @@ export const PROVIDER_REGISTER: readonly ProviderEntry[] = [
     note: "GitHub supports an old API version for at least 24 months after a new one; the review is whether 2022-11-28 is still listed as supported."
   },
   {
+    id: "google-youtube-data",
+    hosts: ["www.googleapis.com"],
+    provider: "Google YouTube Data API",
+    surface:
+      "The name of the OAuth scope that answering a comment needs (Issue #2358, ADR-0205). No connector exists and nothing calls the API.",
+    status: "active",
+    usedVersion: "YouTube Data API v3, OAuth scope youtube.force-ssl",
+    changelogUrl: "https://developers.google.com/youtube/v3/revision_history",
+    pins: [
+      {
+        file: "src/modules/channel-accounts/domain/connection-purpose.ts",
+        literal: "https://www.googleapis.com/auth/youtube.force-ssl"
+      }
+    ],
+    files: ["src/modules/channel-accounts/domain/connection-purpose.ts"],
+    recordedOn: "2026-12-27",
+    lastReview: null,
+    maxAgeDays: 90,
+    owner: "maintainer",
+    note: "When the connector lands, add its files, hosts and pins and perform the first changelog review in the same pull request."
+  },
+  {
     id: "tiktok-content-posting",
     hosts: ["open.tiktokapis.com", "business-api.tiktok.com"],
     provider: "TikTok",

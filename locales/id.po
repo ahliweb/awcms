@@ -9638,6 +9638,9 @@ msgstr "Akun tidak terhubung."
 msgid "The provider authorisation is not active."
 msgstr "Otorisasi penyedia tidak aktif."
 
+msgid "The provider authorization of this account does not cover this."
+msgstr "Otorisasi penyedia pada akun ini tidak mencakup hal ini."
+
 msgid "WhatsApp Cloud API"
 msgstr "WhatsApp Cloud API"
 
