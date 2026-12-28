@@ -168,6 +168,7 @@ export const TABLE_OWNERSHIP_REGISTRY: Readonly<
     "awcms_hr_compensation",
     "awcms_hr_payroll_deduction_types",
     "awcms_hr_payroll_periods",
+    "awcms_hr_payroll_recovery_approvals",
     "awcms_hr_payroll_run_events",
     "awcms_hr_payroll_run_lines",
     "awcms_hr_payroll_runs",

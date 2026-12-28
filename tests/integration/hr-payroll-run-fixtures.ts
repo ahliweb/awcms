@@ -5,7 +5,7 @@
  * handler would set, so a test can only do what the application can do. Seeding of
  * people goes through the admin connection.
  *
- * The runtime role may only read runs, lines and events until Issue #960 brings the
+ * The runtime role may only read runs, lines, events and approvals until Issue #960 brings the
  * routes that write them. `allowRunWrites` gives the test database the rights that
  * issue will grant, so that the triggers and constraints are proved against the role
  * that will meet them, and `forbidRunWrites` takes them away again.
@@ -52,7 +52,8 @@ export function asActor<T>(
 const RUN_WRITES = [
   "INSERT, UPDATE ON awcms_hr_payroll_runs",
   "INSERT, UPDATE (removed_at) ON awcms_hr_payroll_run_lines",
-  "INSERT ON awcms_hr_payroll_run_events"
+  "INSERT ON awcms_hr_payroll_run_events",
+  "INSERT ON awcms_hr_payroll_recovery_approvals"
 ];
 
 export async function allowRunWrites(): Promise<void> {

@@ -62,7 +62,8 @@ export const REQUIRED_CHECK_IDS = [
   "rls_cross_tenant_write_refused",
   "append_only_grant_as_app",
   "booking_reconciliation_clean",
-  "booking_point_in_time"
+  "booking_point_in_time",
+  "erasure_replay"
 ] as const;
 export type RequiredCheckId = (typeof REQUIRED_CHECK_IDS)[number];
 
