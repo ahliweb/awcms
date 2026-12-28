@@ -293,6 +293,35 @@ suite("an operator removes a newsletter address (#2449)", () => {
     expect((await remove(suppressed, "same-key")).status).toBe(200);
   });
 
+  test("without a key no address is stored while a removed one cannot be recognized", async () => {
+    delete process.env.EMAIL_RECIPIENT_HASH_KEYS;
+    const before = await signUp("early-2449@example.test");
+    expect(await rows()).toHaveLength(1);
+
+    process.env.EMAIL_RECIPIENT_HASH_KEYS = OLD_KEY;
+    await remove(await reader("suppressed"));
+    const kept = await rows();
+    delete process.env.EMAIL_RECIPIENT_HASH_KEYS;
+
+    for (const email of [READER, "somebody-else@example.test"]) {
+      const answer = await signUp(email);
+
+      expect({ status: answer.status, body: answer.body }).toEqual({
+        status: before.status,
+        body: before.body
+      });
+    }
+    expect(await rows()).toEqual(kept);
+    expect(await mails()).toEqual([]);
+
+    // With the key back, only the removed address is still refused.
+    process.env.EMAIL_RECIPIENT_HASH_KEYS = OLD_KEY;
+    await signUp();
+    expect(await rows()).toEqual(kept);
+    await signUp("somebody-else@example.test");
+    expect(await rows()).toHaveLength(3);
+  });
+
   for (const descriptor of [null, "newsletter.subscribers"]) {
     test(`a legal hold on ${descriptor ?? "the tenant"} stops it`, async () => {
       const id = await reader("active");
