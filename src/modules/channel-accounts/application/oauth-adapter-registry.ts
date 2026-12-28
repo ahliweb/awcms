@@ -27,9 +27,13 @@
  * early, instead of ending as a failed exchange an hour later). Both optional:
  * an adapter that declares neither leaves the scopes to the provider, as before.
  */
+import type { ConnectionPurpose } from "../domain/connection-purpose";
+
 export interface ChannelOAuthAdapter {
   /** The matrix provider key this adapter serves. */
   readonly provider: string;
+  /** What this adapter's authorization is for (ADR-0205). Absent: `publishing`. */
+  readonly purpose?: ConnectionPurpose;
   /** Whether the provider's authorisation endpoint offers PKCE. When `false` no verifier is created or stored. */
   readonly supportsPkce: boolean;
   /** The closed set of scopes this connector may request. Absent: no restriction here. */
@@ -70,9 +74,12 @@ export function channelOAuthScopesAcceptable(
 
 const adapters = new Map<string, ChannelOAuthAdapter>();
 
+const keyOf = (provider: string, purpose: ConnectionPurpose): string =>
+  `${purpose}:${provider}`;
+
 /**
- * One adapter per provider, for the life of the process. A second registration
- * for a provider that already has one THROWS instead of replacing it (audit L3
+ * One adapter per provider AND purpose, for the life of the process. A second
+ * registration for a pair that already has one THROWS instead of replacing it (audit L3
  * of PR #1952): a late or repeated registration must not be able to swap the
  * Instagram adapter for one that declares no scope policy. Tests that need a
  * different adapter clear the registry first
@@ -81,19 +88,31 @@ const adapters = new Map<string, ChannelOAuthAdapter>();
 export function registerChannelOAuthAdapter(
   adapter: ChannelOAuthAdapter
 ): void {
-  if (adapters.has(adapter.provider)) {
+  const purpose = adapter.purpose ?? "publishing";
+  const key = keyOf(adapter.provider, purpose);
+
+  if (adapters.has(key)) {
     throw new Error(
-      `A channel OAuth adapter is already registered for provider "${adapter.provider}".`
+      `A channel OAuth adapter is already registered for provider "${adapter.provider}" (${purpose}).`
     );
   }
 
-  adapters.set(adapter.provider, adapter);
+  // A conversation token reads what people wrote: the connector names the
+  // closed set it may ask for, it never leaves the choice to the client.
+  if (purpose === "conversation" && !adapter.permittedScopes?.length) {
+    throw new Error(
+      `The conversation adapter of provider "${adapter.provider}" declares no permitted scopes.`
+    );
+  }
+
+  adapters.set(key, adapter);
 }
 
 export function getChannelOAuthAdapter(
-  provider: string
+  provider: string,
+  purpose: ConnectionPurpose
 ): ChannelOAuthAdapter | null {
-  return adapters.get(provider) ?? null;
+  return adapters.get(keyOf(provider, purpose)) ?? null;
 }
 
 /** Test seam: the registry is process-global state. */

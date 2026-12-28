@@ -555,6 +555,9 @@ export function mountCapabilityForm(): void {
       case "ACCOUNT_KIND_CONTAINER":
         error.show(say("capabilityRefused"));
         break;
+      case "SCOPE_NOT_GRANTED":
+        error.show(say("scopeNotGranted"));
+        break;
       case "ACCOUNT_STATE_INVALID":
         error.show(say("accountState"));
         break;

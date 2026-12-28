@@ -74,7 +74,8 @@ const SCHEMA_MIGRATION =
 // Issue #1147: sql/775 re-created the secret policy (Instagram admitted beside
 // Facebook), so it is the CURRENT definition a mutation is restored to. The
 // account policy and the verification function are still sql/661's.
-const SECRETS_POLICY_MIGRATION = "sql/775_awcms_social_dispatch_instagram.sql";
+const SECRETS_POLICY_MIGRATION =
+  "sql/1110_awcms_channel_connection_purpose.sql";
 const SECRETS_POLICY = "awcms_channel_secrets_social_dispatch_publish";
 const ACCOUNTS_POLICY = "awcms_channel_accounts_social_dispatch_providers";
 const VERDICT_FN = "awcms_social_report_telegram_channel_check";

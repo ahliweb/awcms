@@ -31,6 +31,8 @@
  * the stored ones is discarded (`SCOPE_WIDENED` / `SCOPE_REDUCED`), because a
  * refresh must never be how a grant gains, or silently loses, authority.
  */
+import type { ConnectionPurpose } from "./connection-purpose";
+
 export type TokenRefreshInput = {
   tenantId: string;
   connectionId: string;
@@ -78,6 +80,8 @@ export type TokenRefreshResult =
 
 export interface ChannelTokenRefresher {
   readonly provider: string;
+  /** The purpose whose connections it renews (ADR-0205). Absent: `publishing`. */
+  readonly purpose?: ConnectionPurpose;
   /** The scopes this connector may ever hold: the per-provider allow-list (audit L4). Never empty. */
   readonly allowedScopes: readonly string[];
   /**

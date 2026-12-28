@@ -45,6 +45,11 @@ import {
   isRiskAcknowledgementProvider,
   type RiskAcknowledgementProvider
 } from "../domain/risk-acknowledgements";
+import {
+  isConversationCapability,
+  isSocialTokenProvider,
+  type ConnectionPurpose
+} from "../domain/connection-purpose";
 import { isBotPublishAuthorized } from "./publish-authorization-directory";
 import { hasActiveRiskAcknowledgement } from "./risk-acknowledgement-check";
 import {
@@ -321,12 +326,25 @@ export async function evaluateAccountForCapability(
   }
 
   let connectionGrantState: string | null = null;
+  let connectionPurpose: ConnectionPurpose | null = null;
+  let connectionScopes: string[] | null = null;
 
   if (connectionId) {
-    const connection = (await tx`
-      SELECT grant_state FROM awcms_channel_provider_connections
-      WHERE tenant_id = ${input.tenantId} AND id = ${connectionId}
-    `) as { grant_state: string }[];
+    // Only the social providers have a purpose, and only the roles of their jobs
+    // may read it (sql/1110): a WhatsApp worker's statement is unchanged.
+    const connection = (
+      isSocialTokenProvider(account.provider)
+        ? await tx`
+            SELECT grant_state, purpose FROM awcms_channel_provider_connections
+            WHERE tenant_id = ${input.tenantId} AND id = ${connectionId}
+          `
+        : await tx`
+            SELECT grant_state FROM awcms_channel_provider_connections
+            WHERE tenant_id = ${input.tenantId} AND id = ${connectionId}
+          `
+    ) as { grant_state: string; purpose?: ConnectionPurpose }[];
+
+    connectionPurpose = connection[0]?.purpose ?? null;
 
     // A connection that cannot be read is NOT an active one.
     connectionGrantState = connection[0]?.grant_state ?? "missing";
@@ -334,6 +352,19 @@ export async function evaluateAccountForCapability(
     const grantReason = reasonForGrantState(connectionGrantState);
 
     if (grantReason) return { usable: false, reason: grantReason };
+
+    // The scopes are read where they decide: the publisher's role may not.
+    if (
+      connectionPurpose === "conversation" &&
+      isConversationCapability(capability)
+    ) {
+      const scopes = (await tx`
+        SELECT granted_scopes FROM awcms_channel_provider_connections
+        WHERE tenant_id = ${input.tenantId} AND id = ${connectionId}
+      `) as { granted_scopes: string[] }[];
+
+      connectionScopes = scopes[0]?.granted_scopes ?? null;
+    }
   }
 
   const capabilityRows = (await tx`
@@ -348,7 +379,9 @@ export async function evaluateAccountForCapability(
       provider: account.provider,
       accountKind: account.account_kind,
       status: account.status,
-      connectionGrantState
+      connectionGrantState,
+      connectionPurpose,
+      connectionScopes
     },
     capability,
     row: row

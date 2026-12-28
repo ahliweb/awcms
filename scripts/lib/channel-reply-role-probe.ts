@@ -27,12 +27,18 @@ type Case = {
   expired?: boolean;
   deleted?: boolean;
   purpose?: string;
+  /** What the connection was authorized for (sql/1110). */
+  connectionPurpose?: "publishing" | "conversation";
   capability?: string;
   state?: string;
 };
 
 const HIDDEN: readonly Case[] = [
   { name: "a refresh token", purpose: "provider_refresh_token" },
+  {
+    name: "the token of a publishing connection",
+    connectionPurpose: "publishing"
+  },
   { name: "an expired grant", grantState: "expired" },
   { name: "a token past its expiry", expired: true },
   { name: "a degraded account", status: "degraded" },
@@ -84,9 +90,10 @@ export async function probeChannelReplyRole(
         const connection = (await tx`
           INSERT INTO awcms_channel_provider_connections
             (tenant_id, provider, auth_mode, grant_state, access_secret_id,
-             expires_at)
+             purpose, expires_at)
           VALUES (${tenantId}, ${provider}, 'oauth2',
                   ${input.grantState ?? "active"}, ${secret[0]!.id},
+                  ${input.connectionPurpose ?? "conversation"},
                   now() + ${input.expired ? -60 : 3600}::int
                           * interval '1 second')
           RETURNING id

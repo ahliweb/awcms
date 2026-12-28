@@ -63,6 +63,7 @@ import {
 import { PUT as putCredential } from "../../src/pages/api/v1/channel-accounts/accounts/[id]/credential";
 import { POST as disconnectAccount } from "../../src/pages/api/v1/channel-accounts/accounts/[id]/disconnect";
 import { GET as getHealth } from "../../src/pages/api/v1/channel-accounts/accounts/[id]/health";
+import { PUT as putAccountConnection } from "../../src/pages/api/v1/channel-accounts/accounts/[id]/connection";
 import { GET as listCapabilities } from "../../src/pages/api/v1/channel-accounts/accounts/[id]/capabilities/index";
 import { PUT as putCapability } from "../../src/pages/api/v1/channel-accounts/accounts/[id]/capabilities/[capability]";
 import {
@@ -84,7 +85,11 @@ import {
   recordAccountHealth,
   writeAccountCredential
 } from "../../src/modules/channel-accounts/application/account-directory";
-import { createKeyRingSecretStore } from "../../src/modules/channel-accounts/application/secret-store";
+import { setAccountConnection } from "../../src/modules/channel-accounts/application/account-connection-directory";
+import {
+  createKeyRingSecretStore,
+  defaultSecretStore
+} from "../../src/modules/channel-accounts/application/secret-store";
 import { resolveChannelSecretsRing } from "../../src/modules/channel-accounts/domain/channel-accounts-config";
 import { POST as revokeConnection } from "../../src/pages/api/v1/channel-accounts/connections/[id]/revoke";
 import {
@@ -1371,7 +1376,7 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
       });
     });
 
-    test("a TikTok Business account can be given a conversation capability with contract evidence, a creator account cannot (#2334)", async () => {
+    test("a TikTok account is given no conversation capability while no scope list was reviewed (#2334, #2358)", async () => {
       if (!handlerReady) return;
 
       const [connection] = (await admin()`
@@ -1404,7 +1409,11 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
       expect((await put(business, "scope_list_hash")).body.error?.code).toBe(
         "PROVIDER_RESTRICTED"
       );
-      expect((await put(business, "contract_reference")).status).toBe(200);
+      // The matrix admits this cell with contract evidence. The connection does
+      // not carry it: it was authorized for publishing.
+      expect((await put(business, "contract_reference")).body.error?.code).toBe(
+        "SCOPE_NOT_GRANTED"
+      );
       expect((await put(creator, "contract_reference")).body.error?.code).toBe(
         "CAPABILITY_NOT_GRANTABLE"
       );
@@ -1415,9 +1424,7 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
         WHERE account_id IN (${business}, ${creator})
       `;
 
-      expect([...stored]).toEqual([
-        { account_id: business, capability: "dm", state: "granted" }
-      ]);
+      expect([...stored]).toEqual([]);
     });
 
     test("health is read-only and null until a connector reports", async () => {
@@ -1623,6 +1630,7 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
       expect(audit).toHaveLength(1);
       expect(audit[0]!.attributes).toEqual({
         provider: "instagram",
+        purpose: "publishing",
         scopeCount: 2
       });
     });
@@ -1765,6 +1773,30 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
       expect((await finish(query)).status).toBe(200);
     });
 
+    test("another session of the SAME person cannot complete my authorization, and mine still can (#2358)", async () => {
+      if (!handlerReady) return;
+
+      const secondDevice = generateSessionToken();
+
+      await admin()`
+        INSERT INTO awcms_sessions
+          (tenant_id, identity_id, token_hash, expires_at, assurance_level,
+           last_authenticated_at)
+        SELECT tenant_id, identity_id, ${hashSessionToken(secondDevice)},
+               now() + interval '8 hours', 'aal1', now()
+        FROM awcms_tenant_users WHERE id = ${env.ownerTenantUserId}
+      `;
+
+      const state = stateOf((await start()).body.data!.authorizationUrl);
+      const query = `state=${encodeURIComponent(state)}&code=${IG_CODE}`;
+      const other = await finish(query, secondDevice);
+
+      expect(other.status).toBe(400);
+      expect(other.body.error?.code).toBe("STATE_INVALID");
+      expect((await counts()).connections).toBe(0);
+      expect((await finish(query)).status).toBe(200);
+    });
+
     test("a state that names another tenant, a forged token and an expired state are all the same STATE_INVALID", async () => {
       if (!handlerReady) return;
 
@@ -1817,6 +1849,514 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
 
       expect(late.status).toBe(400);
       expect(late.body.error?.code).toBe("STATE_INVALID");
+    });
+  });
+  describe("PUT accounts/{id}/connection (#2358)", () => {
+    const PAGE = "100000358";
+    const HASH = `sha256:${"0".repeat(64)}`;
+
+    type Bound = {
+      id: string;
+      status: string;
+      connectionId: string;
+    };
+
+    async function seedGrant(
+      options: {
+        provider?: string;
+        subject?: string | null;
+        purpose?: "publishing" | "conversation";
+        grantState?: string;
+        connectedBy?: string;
+        scopes?: string[];
+      } = {}
+    ): Promise<string> {
+      const [secret] = (await admin()`
+        INSERT INTO awcms_channel_secrets (tenant_id, purpose, ciphertext, key_id)
+        VALUES (${env.tenantId}, 'provider_access_token', 'v2:k1:AA:AA:AA', 'k1')
+        RETURNING id
+      `) as { id: string }[];
+      const [row] = (await admin()`
+        INSERT INTO awcms_channel_provider_connections
+          (tenant_id, provider, auth_mode, grant_state, access_secret_id,
+           external_subject_id, connected_by, purpose, granted_scopes,
+           scope_list_hash)
+        VALUES (${env.tenantId}, ${options.provider ?? "facebook"}, 'oauth2',
+                ${options.grantState ?? "active"},
+                ${options.grantState === "revoked" ? null : secret!.id},
+                ${options.subject === undefined ? PAGE : options.subject},
+                ${options.connectedBy ?? env.ownerTenantUserId},
+                ${options.purpose ?? "publishing"}, ${options.scopes ?? []},
+                ${HASH})
+        RETURNING id
+      `) as { id: string }[];
+
+      return row!.id;
+    }
+
+    async function seedPage(
+      connectionId: string,
+      status: string,
+      capabilities: string[] = [],
+      claimBasis: "registration" | "verification" = "registration"
+    ): Promise<string> {
+      const [row] = (await admin()`
+        INSERT INTO awcms_channel_accounts
+          (tenant_id, provider, account_kind, external_id, display_name,
+           auth_mode, connection_id, status, access_mode, revoked_at,
+           claim_basis)
+        VALUES (${env.tenantId}, 'facebook', 'page', ${PAGE}, 'Page', 'oauth2',
+                ${connectionId}, ${status}, 'tenant_wide',
+                ${status === "revoked" ? new Date() : null}, ${claimBasis})
+        RETURNING id
+      `) as { id: string }[];
+
+      for (const capability of capabilities) {
+        await admin()`
+          INSERT INTO awcms_channel_account_capabilities
+            (tenant_id, account_id, capability, state, evidence_kind,
+             evidence_ref, matrix_version, verified_at)
+          VALUES (${env.tenantId}, ${row!.id}, ${capability}, 'granted',
+                  'app_review_reference', 'fixture-review', 1, now())
+        `;
+      }
+
+      return row!.id;
+    }
+
+    const bind = (
+      id: string,
+      connectionId: unknown,
+      options: { token?: string; key?: string | null; extra?: object } = {}
+    ) =>
+      call<Bound & { previousConnectionRevoked: boolean }>(
+        putAccountConnection,
+        {
+          method: "PUT",
+          path: `${BASE}/accounts/${id}/connection`,
+          params: { id },
+          token: options.token,
+          idempotencyKey: options.key,
+          body: { connectionId, ...options.extra }
+        }
+      );
+    const rowOf = async (id: string) =>
+      (
+        (await admin()`
+          SELECT status, status_reason, connection_id, revoked_at
+          FROM awcms_channel_accounts WHERE id = ${id}
+        `) as {
+          status: string;
+          status_reason: string | null;
+          connection_id: string;
+          revoked_at: Date | null;
+        }[]
+      )[0]!;
+    const grantOf = async (id: string) =>
+      (
+        (await admin()`
+          SELECT grant_state, access_secret_id
+          FROM awcms_channel_provider_connections WHERE id = ${id}
+        `) as { grant_state: string; access_secret_id: string | null }[]
+      )[0]!;
+
+    test("a new authorization takes over the account, ends the old one with its token, and keeps the capabilities", async () => {
+      if (!handlerReady) return;
+
+      const old = await seedGrant({ grantState: "expired" });
+      const page = await seedPage(old, "degraded", ["publish"]);
+      const renewed = await seedGrant();
+      const key = nextKey();
+      const response = await bind(page, renewed, { key });
+
+      expect(response.status).toBe(200);
+      expect(response.body.data).toMatchObject({
+        id: page,
+        status: "connected",
+        connectionId: renewed,
+        previousConnectionRevoked: true
+      });
+      expect(await rowOf(page)).toMatchObject({
+        status: "connected",
+        status_reason: null,
+        connection_id: renewed
+      });
+      expect(await grantOf(old)).toEqual({
+        grant_state: "revoked",
+        access_secret_id: null
+      });
+      expect((await grantOf(renewed)).grant_state).toBe("active");
+      expect([
+        ...(await admin()`
+          SELECT capability, state FROM awcms_channel_account_capabilities
+        `)
+      ]).toEqual([{ capability: "publish", state: "granted" }]);
+
+      const replay = await bind(page, renewed, { key });
+
+      expect(replay.status).toBe(200);
+      expect(replay.body).toEqual(response.body);
+
+      const audit = (await admin()`
+        SELECT severity, attributes FROM awcms_audit_events
+        WHERE action = 'channel_accounts.account.connection_set'
+      `) as { severity: string; attributes: Record<string, unknown> }[];
+
+      expect(audit).toEqual([
+        {
+          severity: "warning",
+          attributes: {
+            provider: "facebook",
+            purpose: "publishing",
+            connectionId: renewed,
+            previousConnectionId: old,
+            previousConnectionRevoked: true,
+            capabilitiesWithdrawn: 0
+          }
+        }
+      ]);
+      expect(JSON.stringify([response.body, audit])).not.toContain("v2:k1");
+    });
+
+    test("an account left `pending` before the upgrade is connected by the person who names its own connection again", async () => {
+      if (!handlerReady) return;
+
+      const grant = await seedGrant();
+      const page = await seedPage(grant, "pending");
+      const response = await bind(page, grant);
+
+      expect(response.status).toBe(200);
+      expect(response.body.data).toMatchObject({
+        status: "connected",
+        previousConnectionRevoked: false
+      });
+      expect((await grantOf(grant)).grant_state).toBe("active");
+    });
+
+    test("a revoked account comes back without the permissions it had", async () => {
+      if (!handlerReady) return;
+
+      const old = await seedGrant();
+      const page = await seedPage(old, "connected", ["publish"]);
+
+      expect(
+        (
+          await call(disconnectAccount, {
+            method: "POST",
+            path: `${BASE}/accounts/${page}/disconnect`,
+            params: { id: page }
+          })
+        ).status
+      ).toBe(200);
+
+      const response = await bind(page, await seedGrant());
+
+      expect(response.status).toBe(200);
+      expect(await rowOf(page)).toMatchObject({
+        status: "connected",
+        revoked_at: null
+      });
+      expect([
+        ...(await admin()`
+          SELECT capability, state, evidence_kind, evidence_ref
+          FROM awcms_channel_account_capabilities
+        `)
+      ]).toEqual([
+        {
+          capability: "publish",
+          state: "denied",
+          evidence_kind: null,
+          evidence_ref: null
+        }
+      ]);
+    });
+
+    test("a connection that still serves another account is not ended", async () => {
+      if (!handlerReady) return;
+
+      const shared = await seedGrant({ subject: null });
+      const page = await seedPage(shared, "connected");
+
+      await admin()`
+        INSERT INTO awcms_channel_accounts
+          (tenant_id, provider, account_kind, external_id, display_name,
+           auth_mode, connection_id, status, access_mode)
+        VALUES (${env.tenantId}, 'facebook', 'page', '100000999', 'Other',
+                'oauth2', ${shared}, 'connected', 'tenant_wide')
+      `;
+
+      const response = await bind(page, await seedGrant());
+
+      expect(response.body.data).toMatchObject({
+        previousConnectionRevoked: false
+      });
+      expect((await grantOf(shared)).grant_state).toBe("active");
+    });
+
+    test("another subject, purpose, provider or state is refused and changes nothing", async () => {
+      if (!handlerReady) return;
+
+      const old = await seedGrant({ grantState: "expired" });
+      const page = await seedPage(old, "degraded");
+      const before = await rowOf(page);
+
+      for (const [options, code] of [
+        [{ subject: "100000999" }, "CONNECTION_MISMATCH"],
+        [{ subject: null }, "CONNECTION_MISMATCH"],
+        [{ purpose: "conversation" }, "CONNECTION_PURPOSE_MISMATCH"],
+        [{ provider: "instagram" }, "CONNECTION_MISMATCH"],
+        [{ grantState: "expired" }, "CONNECTION_NOT_ACTIVE"],
+        [{ grantState: "revoked" }, "CONNECTION_NOT_ACTIVE"]
+      ] as [Parameters<typeof seedGrant>[0], string][]) {
+        const response = await bind(page, await seedGrant(options));
+
+        expect(response.status, JSON.stringify(options)).toBe(422);
+        expect(response.body.error?.code, JSON.stringify(options)).toBe(code);
+      }
+
+      const unknown = await bind(page, crypto.randomUUID());
+
+      expect(unknown.status).toBe(422);
+      expect(unknown.body.error?.code).toBe("CONNECTION_NOT_FOUND");
+      expect(await rowOf(page)).toEqual(before);
+      expect((await grantOf(old)).grant_state).toBe("expired");
+    });
+
+    test("an id another tenant holds is the 409 of a registration, and nothing of the account is touched", async () => {
+      if (!handlerReady) return;
+
+      const other = crypto.randomUUID();
+
+      await admin()`
+        INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
+        VALUES (${other}, 'bind-holder', 'Holder')
+      `;
+      await admin()`
+        INSERT INTO awcms_channel_accounts
+          (tenant_id, provider, account_kind, external_id, display_name,
+           auth_mode, status, access_mode, claim_basis)
+        VALUES (${other}, 'facebook', 'page', ${PAGE}, 'Held', 'oauth2',
+                'connected', 'tenant_wide', 'verification')
+      `;
+
+      for (const status of ["pending", "revoked"]) {
+        const old = await seedGrant();
+        const page = await seedPage(old, status, ["publish"], "verification");
+        const before = await rowOf(page);
+        const response = await bind(page, await seedGrant());
+
+        expect(response.status, status).toBe(409);
+        expect(response.body.error?.code, status).toBe(
+          "ACCOUNT_ALREADY_REGISTERED"
+        );
+        expect(await rowOf(page), status).toEqual(before);
+        expect(await grantOf(old), status).toMatchObject({
+          grant_state: "active",
+          access_secret_id: expect.any(String)
+        });
+        expect(
+          [
+            ...(await admin()`
+              SELECT state FROM awcms_channel_account_capabilities
+              WHERE account_id = ${page}
+            `)
+          ],
+          status
+        ).toEqual([{ state: "granted" }]);
+        expect(
+          [
+            ...(await admin()`
+              SELECT 1 FROM awcms_channel_account_health
+              WHERE account_id = ${page}
+            `)
+          ],
+          status
+        ).toEqual([]);
+        await admin()`
+          UPDATE awcms_channel_accounts
+          SET deleted_at = now(), status = 'deleted'
+          WHERE id = ${page}
+        `;
+      }
+
+      expect([
+        ...(await admin()`
+            SELECT 1 FROM awcms_audit_events
+            WHERE action = 'channel_accounts.account.connection_set'
+          `)
+      ]).toEqual([]);
+    });
+
+    test("naming the current connection again leaves a degraded account degraded", async () => {
+      if (!handlerReady) return;
+
+      const grant = await seedGrant();
+      const page = await seedPage(grant, "degraded");
+      const before = await rowOf(page);
+      const response = await bind(page, grant);
+
+      expect(response.status).toBe(200);
+      expect(response.body.data).toMatchObject({
+        status: "degraded",
+        previousConnectionRevoked: false
+      });
+      expect(await rowOf(page)).toEqual(before);
+      expect([
+        ...(await admin()`
+          SELECT 1 FROM awcms_channel_account_health WHERE account_id = ${page}
+        `)
+      ]).toEqual([]);
+    });
+
+    test("an account whose connection changed after the caller was authorized is refused", async () => {
+      if (!handlerReady) return;
+
+      const checked = await seedGrant();
+      const current = await seedGrant();
+      const next = await seedGrant();
+      const page = await seedPage(current, "connected");
+      const before = await rowOf(page);
+      const outcome = await withTenantOrThrow(
+        getHandlerDatabaseClient(),
+        env.tenantId,
+        (tx) =>
+          setAccountConnection(
+            tx,
+            defaultSecretStore,
+            env.tenantId,
+            env.ownerTenantUserId,
+            page,
+            next,
+            checked
+          )
+      );
+
+      expect(outcome).toEqual({
+        outcome: "refused",
+        code: "ACCOUNT_CONNECTION_CHANGED"
+      });
+      expect(await rowOf(page)).toEqual(before);
+      expect((await grantOf(current)).grant_state).toBe("active");
+    });
+
+    test("a disabled account and one without OAuth are refused", async () => {
+      if (!handlerReady) return;
+
+      const page = await seedPage(await seedGrant(), "disabled");
+      const disabled = await bind(page, await seedGrant());
+
+      expect(disabled.status).toBe(409);
+      expect(disabled.body.error?.code).toBe("ACCOUNT_STATE_INVALID");
+
+      const device = (await register("bind-dev")).body.data!.id;
+      const noOAuth = await bind(device, await seedGrant());
+
+      expect(noOAuth.status).toBe(422);
+      expect(noOAuth.body.error?.code).toBe("AUTH_MODE_INVALID");
+    });
+
+    test("the body is one UUID, and the Idempotency-Key is required", async () => {
+      if (!handlerReady) return;
+
+      const page = await seedPage(await seedGrant(), "pending");
+
+      for (const value of [null, "", "x", 1, [], undefined]) {
+        expect((await bind(page, value)).status, String(value)).toBe(400);
+      }
+
+      expect(
+        (
+          await bind(page, crypto.randomUUID(), {
+            extra: { status: "connected" }
+          })
+        ).status
+      ).toBe(400);
+      expect(
+        (await bind(page, crypto.randomUUID(), { key: null })).body.error?.code
+      ).toBe("IDEMPOTENCY_REQUIRED");
+    });
+
+    test("it needs the connect permission, ownership, authority over the new connection, the right to end the old one, and a fresh step-up", async () => {
+      if (!handlerReady) return;
+
+      const connect = "channel_accounts.accounts.create";
+      const end = "channel_accounts.accounts.revoke";
+      const old = await seedGrant();
+      const page = await seedPage(old, "connected");
+      const reader = await seedUser(env.tenantId, "bind-reader", [
+        "channel_accounts.accounts.read"
+      ]);
+      const connector = await seedUser(env.tenantId, "bind-connect", [connect]);
+      const operator = await seedUser(env.tenantId, "bind-op", [connect, end]);
+      const enrolled = await seedUser(
+        env.tenantId,
+        "bind-mfa",
+        [connect, end],
+        { enrolled: true }
+      );
+
+      expect(
+        (await bind(page, await seedGrant(), { token: reader.token })).status
+      ).toBe(403);
+
+      const theirs = (user: { tenantUserId: string }) =>
+        seedGrant({ connectedBy: user.tenantUserId });
+      const cannotEnd = await bind(page, await theirs(connector), {
+        token: connector.token
+      });
+
+      expect(cannotEnd.status).toBe(403);
+      expect(cannotEnd.body.error?.code).toBe("ACCESS_DENIED");
+
+      const steppedDown = await bind(page, await theirs(enrolled), {
+        token: enrolled.token
+      });
+
+      expect(steppedDown.status).toBe(403);
+      expect(steppedDown.body.error?.code).toBe("STEP_UP_REQUIRED");
+
+      // An assigned account the caller does not own is the uniform 404.
+      await admin()`
+        INSERT INTO awcms_channel_account_assignments
+          (tenant_id, account_id, tenant_user_id, kind)
+        VALUES (${env.tenantId}, ${page}, ${env.ownerTenantUserId}, 'owner'),
+               (${env.tenantId}, ${page}, ${operator.tenantUserId}, 'operator')
+      `;
+      await admin()`
+        UPDATE awcms_channel_accounts SET access_mode = 'assigned'
+        WHERE id = ${page}
+      `;
+      expect(
+        (await bind(page, await theirs(operator), { token: operator.token }))
+          .status
+      ).toBe(404);
+
+      await admin()`
+        UPDATE awcms_channel_account_assignments SET kind = 'owner'
+        WHERE account_id = ${page}
+      `;
+
+      // Somebody else's connection answers like one that does not exist.
+      const borrowed = await seedGrant();
+
+      await admin()`
+        INSERT INTO awcms_channel_accounts
+          (tenant_id, provider, account_kind, external_id, display_name,
+           auth_mode, connection_id, status)
+        VALUES (${env.tenantId}, 'facebook', 'page', '100000777', 'Theirs',
+                'oauth2', ${borrowed}, 'connected')
+      `;
+
+      const foreign = await bind(page, borrowed, { token: operator.token });
+
+      expect(foreign.status).toBe(422);
+      expect(foreign.body.error?.code).toBe("CONNECTION_NOT_FOUND");
+      expect((await rowOf(page)).connection_id).toBe(old);
+
+      expect(
+        (await bind(page, await theirs(operator), { token: operator.token }))
+          .status
+      ).toBe(200);
     });
   });
   describe("business scope and connection authority (ADR-0148 review M1, M2, M3)", () => {
