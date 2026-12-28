@@ -195,7 +195,13 @@
       "type": "system",
       "dependencies": ["tenant_admin", "identity_access", "logging"],
       "capabilitiesProvided": [],
-      "capabilitiesConsumed": [],
+      "capabilitiesConsumed": [
+        {
+          "capability": "erasure_notice_mail",
+          "providedBy": "email",
+          "optional": true
+        }
+      ],
       "permissionCount": 10,
       "navigationCount": 2,
       "jobCount": 5,
@@ -226,7 +232,11 @@
       "status": "active",
       "type": null,
       "dependencies": ["tenant_admin", "profile_identity", "identity_access"],
-      "capabilitiesProvided": ["auth_notification", "workflow_notification"],
+      "capabilitiesProvided": [
+        "auth_notification",
+        "workflow_notification",
+        "erasure_notice_mail"
+      ],
       "capabilitiesConsumed": [
         {
           "capability": "channel_account",

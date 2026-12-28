@@ -50,9 +50,16 @@ export const emailModule = defineModule({
    * `hr_workforce`'s attendance-correction settler tells the requester the
    * outcome through it. (The workflow `notify` node still does not wire it.)
    * Enqueue only: the adapter writes outbox rows, `email:dispatch` sends later.
+   *
+   * `erasure_notice_mail` (`_shared/ports/erasure-notice-mail-port.ts`, #2405): says
+   * whether a notice about an automatic erasure can go to an address. Reads only.
    */
   capabilities: {
-    provides: ["auth_notification", "workflow_notification"],
+    provides: [
+      "auth_notification",
+      "workflow_notification",
+      "erasure_notice_mail"
+    ],
     // Issue #1160, ADR-0151 section 2: a message may be sent as a tenant-owned
     // Mailketing sender (a `channel_accounts` account). Optional: with routing
     // off, or no sender named and no policy configured, nothing here is

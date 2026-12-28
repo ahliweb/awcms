@@ -248,6 +248,10 @@ contracts:
     # consumed (optional) by `hr_workforce`'s attendance-correction settler (#1044).
     # 1.1.0 (#1165 audit, additive): enqueueNotification returns { queued }.
     workflow_notification: "1.1.0"
+    # erasure_notice_mail is owned (provided) by the base `email` module and consumed
+    # (optional) by `data_lifecycle` (#2405): whether a notice about an automatic
+    # erasure can go to an address.
+    erasure_notice_mail: "1.0.0"
     # staff_availability is owned (provided) by the base `hr_workforce` module
     # (#946) and consumed (optional) by `booking` (#949): a resource that names the
     # people who serve it is narrowed by their rostered working time.
