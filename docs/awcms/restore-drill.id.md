@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:cc8a3c6158d227440e307579d4e6d4db558aa21e2f9b0579b87dae49dfdbb5a3 -->
+<!-- i18n-source-hash: sha256:8f58477845f37038f65a9e08ff7c4129f8c1db084d150b30c7afe1875dda78fd -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -275,6 +275,13 @@ WHERE relrowsecurity` untuk FORCE.
      yang masih ditahan, jadi daftar yang disimpan adalah satu-satunya catatannya, dan
      perintah menolaknya sesudah pemulihan cadangan yang lebih baru: bandingkan secara
      manual. Hapus salinan bila tidak ada lagi yang terbuka;
+
+   - usulan retensi yang masih terbuka di backup dihapus datanya tetapi tetap terbuka, karena
+     hanya persetujuan beserta pemberitahuannya yang menyelesaikannya (#2405). Setujui lagi
+     sebelum job dispatch dijalankan: persetujuan itu juga membatalkan pemberitahuan yang
+     menunggu di antrean surel hasil pemulihan. Bila belum ada pemberitahuan yang tercatat,
+     jalankan dulu `data-lifecycle:account-erasure-notices:queue`; job itu tidak menemukan
+     alamat lagi dan tidak mengirim apa pun ke orang itu;
 
    - ulangi manual yang dihitung `manual` (penghapusan WhatsApp tanpa hash). Pertahankan
      kunci lama di `WHATSAPP_RECIPIENT_HASH_KEYS` (ADR-0202 menjelaskan kunci yang dirotasi);

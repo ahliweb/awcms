@@ -270,6 +270,12 @@ pg_class WHERE relrowsecurity` for FORCE.
      the command refuses it after a later restore of a newer backup: then compare it by
      hand. Delete the copies when nothing is open;
 
+   - a retention proposal that was still open in the backup is erased but stays open, because
+     only an approval with its notices completes it (#2405). Approve it again before the
+     dispatch jobs start: the approval also cancels a notice that waits in the restored mail
+     queue. Without a recorded notice, run `data-lifecycle:account-erasure-notices:queue`
+     first; it finds no address any more and sends nothing to that person;
+
    - repeat by hand what is counted as `manual` (a WhatsApp erasure with no hash). Keep the
      old keys in `WHATSAPP_RECIPIENT_HASH_KEYS` (ADR-0202 explains a rotated key);
    - check every `unknown_tenant` and `unconfirmed` line. They stay open on every run by
