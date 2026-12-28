@@ -15,6 +15,7 @@ import {
   authorizeInTransaction,
   resolveAuthInputs
 } from "../../../../../modules/identity-access/application/access-guard";
+import { textFieldProblem } from "../../../../../modules/_shared/body-fields";
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
 import {
   computeRequestHash,
@@ -71,10 +72,7 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
   const changeType = body.changeType;
 
   const policyOverride =
-    typeof body.policy === "string" &&
-    URL_CHANGE_AUTO_POLICIES.includes(body.policy as never)
-      ? (body.policy as (typeof URL_CHANGE_AUTO_POLICIES)[number])
-      : null;
+    URL_CHANGE_AUTO_POLICIES.find((policy) => policy === body.policy) ?? null;
 
   const requestHash = computeRequestHash({
     oldPath,
@@ -121,6 +119,21 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
         `changeType must be one of ${CHANGE_TYPES.join(", ")}.`
       );
     }
+
+    if (body.policy !== undefined && policyOverride === null) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        `policy must be one of ${URL_CHANGE_AUTO_POLICIES.join(", ")}.`
+      );
+    }
+
+    const fieldProblem = textFieldProblem(
+      body,
+      [],
+      ["localeScope", "domainScopeHost", "reason"]
+    );
+    if (fieldProblem) return fail(400, "VALIDATION_ERROR", fieldProblem);
 
     const existing = await findIdempotencyRecord(
       tx,
