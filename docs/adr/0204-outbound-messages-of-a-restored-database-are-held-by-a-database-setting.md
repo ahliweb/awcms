@@ -49,9 +49,12 @@ On PostgreSQL 18.7 and 17.12 (throwaway containers, 28 December 2026):
 4. The only message that leaves under the hold is a password reset e-mail queued
    after it began, and only once the replay has written its mark. The
    self-registration e-mail is queued in the same category, so it passes too.
-5. `bun run outbound:release` (database owner) refuses until
-   `erasures:replay --apply` has completed, and while the replay left entries
-   open unless `--accept-open` is given. `--without-replay --reason=<text>`
+5. `erasures:replay --apply` that completes writes its result on the hold, over
+   its owner connection, as `<start>;open=<entries left open>`. A run that fails
+   takes an earlier mark away. A start it cannot read, or an owner role that may
+   not write the hold, is refused before anything is erased.
+6. `bun run outbound:release` (database owner) refuses until that mark is there,
+   and while it names open entries unless `--accept-open` is given. `--without-replay --reason=<text>`
    releases where the replay cannot be run, with a warning that erased people
    may be back. It refuses an unreadable start and a role that may not remove the
    setting before changing anything. It cancels what was queued before the hold
@@ -79,4 +82,7 @@ On PostgreSQL 18.7 and 17.12 (throwaway containers, 28 December 2026):
   are sent after it), the OMES queue itself, a pending Telegram webhook change,
   and jobs that write to outside services without sending a message (DNS
   records, storage). The restore drill runbook, section 8, says what to check.
+- The release keeps the pending deliveries of the other consumers. An approved
+  attendance correction is applied, because it counts for pay, and its requester
+  can get the outcome e-mail a second time.
 - One small catalog read per claim.

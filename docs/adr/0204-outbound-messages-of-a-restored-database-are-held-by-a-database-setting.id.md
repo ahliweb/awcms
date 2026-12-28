@@ -53,9 +53,13 @@ Pada PostgreSQL 18.7 dan 17.12 (container sekali pakai, 28 Desember 2026):
    diantrekan sesudah penahanan dimulai, dan hanya setelah replay menulis
    tandanya. Email pendaftaran mandiri diantrekan pada kategori yang sama, jadi
    ikut lewat.
-5. `bun run outbound:release` (pemilik basis data) menolak sampai
-   `erasures:replay --apply` selesai, dan selama replay menyisakan entri terbuka
-   kecuali `--accept-open` diberikan. `--without-replay --reason=<teks>` melepas
+5. `erasures:replay --apply` yang selesai menulis hasilnya pada penahanan, lewat
+   koneksi pemiliknya, sebagai `<waktu mulai>;open=<entri yang tersisa terbuka>`.
+   Run yang gagal mencabut tanda sebelumnya. Waktu mulai yang tidak terbaca, atau
+   peran pemilik yang tidak boleh menulis penahanan, ditolak sebelum ada yang
+   dihapus.
+6. `bun run outbound:release` (pemilik basis data) menolak sampai tanda itu ada,
+   dan selama tanda itu menyebut entri terbuka kecuali `--accept-open` diberikan. `--without-replay --reason=<teks>` melepas
    bila replay tidak bisa dijalankan, dengan peringatan bahwa orang yang sudah
    dihapus bisa kembali. Waktu mulai yang tidak terbaca dan peran yang tidak boleh
    menghapus setelan ditolak sebelum mengubah apa pun. Ia membatalkan antrean yang
@@ -85,4 +89,7 @@ Pada PostgreSQL 18.7 dan 17.12 (container sekali pakai, 28 Desember 2026):
   perubahan webhook Telegram yang tertunda, dan job yang menulis ke layanan luar
   tanpa mengirim pesan (record DNS, penyimpanan). Runbook gladi pemulihan bagian
   8 menyebut apa yang diperiksa.
+- Pelepasan mempertahankan delivery tertunda milik consumer lain. Koreksi
+  kehadiran yang sudah disetujui diterapkan karena memengaruhi gaji, dan
+  pemohonnya bisa menerima email hasilnya dua kali.
 - Satu pembacaan katalog kecil per klaim.
