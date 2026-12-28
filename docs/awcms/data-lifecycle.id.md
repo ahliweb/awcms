@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:a7b6ab7256c2f4c92a8b07a0a5f6e1b5096780124dc61266c807f3c2b77041f9 -->
+<!-- i18n-source-hash: sha256:4985df0329666a435d5926c239f593da11c7919a5ce52c2ec59dc148b491c024 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -460,7 +460,10 @@ sudah tidak ada.
 
 `bun run data-lifecycle:archive-purge` menjalankan baris pertama dan ketiga, jadi
 tidak ada yang terhapus di tempat job itu tidak dijadwalkan. Memakai tautan berhenti
-sekali lagi tidak memulai ulang tahunnya. Pemberitahuan privasi pengendali menyebut
+sekali lagi tidak memulai ulang tahunnya. Satu tahun adalah masa terpanjang, bukan masa
+yang dijanjikan: bila seseorang memasukkan alamat itu lagi di formulir publik, statusnya
+menjadi `pending`, dan alamatnya terhapus setelah 30 hari bila tidak ada yang
+mengonfirmasinya. Pemberitahuan privasi pengendali menyebut
 masa simpan ini; tidak ada pemberitahuan yang dikirim sebelum atau sesudahnya.
 
 **Penghapusan.** `/admin/newsletter` dan `DELETE /api/v1/newsletter/subscribers/{id}`

@@ -180,7 +180,9 @@ export async function subscribe(
   const token = generateSubscriptionToken();
   const tokenHash = hashSubscriptionToken(token);
   const unsubscribeToken = generateSubscriptionToken();
-  // No key ring: nothing can be compared, and the caller sends no mail either.
+  // No key ring: nothing can be compared, and the caller sends no mail either. An
+  // address is then not stored at all as long as the tenant has a removed one: it
+  // could be that one, and nobody could confirm it anyway.
   const hashes = emailRecipientHashesFor(tenantId, request.emailNormalized);
   const removedForms = hashes ? emailRecipientHashListParam(hashes) : "";
 
@@ -199,7 +201,10 @@ export async function subscribe(
     WHERE NOT EXISTS (
       SELECT 1 FROM awcms_newsletter_subscribers AS removed
       WHERE removed.tenant_id = ${tenantId}
-        AND removed.email_hash = ANY(string_to_array(${removedForms}, ','))
+        AND (
+          removed.email_hash = ANY(string_to_array(${removedForms}, ','))
+          OR (${hashes === null}::boolean AND removed.email_hash IS NOT NULL)
+        )
     )
     ON CONFLICT (tenant_id, email_normalized) DO UPDATE
       SET status = 'pending',

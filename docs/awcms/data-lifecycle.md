@@ -447,7 +447,9 @@ that name such a server; remove them by hand if the server is really gone.
 
 `bun run data-lifecycle:archive-purge` applies the first and the third row, so
 nothing goes where that job is not scheduled. Using the unsubscribe link again does
-not start the year again. The privacy notice of the controller names these periods;
+not start the year again. The year is the longest period, not a promised one: when
+somebody enters the address in the public form again, it becomes `pending`, and it goes
+after 30 days if nobody confirms it. The privacy notice of the controller names these periods;
 no notice is sent before or after.
 
 **Removal.** `/admin/newsletter` and `DELETE /api/v1/newsletter/subscribers/{id}`

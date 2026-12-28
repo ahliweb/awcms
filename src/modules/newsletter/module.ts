@@ -138,7 +138,7 @@ export const newsletterModule = defineModule({
         rationale:
           "An unconfirmed subscription is a record of something that did not happen. An unsubscribe record answers a later complaint, for one year. `active` and `suppressed` rows are NEVER touched by this: a suppression is a decision that must outlive the address."
       },
-      legalHold: { applicable: false, precedence: "not_applicable" },
+      legalHold: { applicable: true, precedence: "overrides_retention" },
       requiredIndexes: [
         {
           columns: ["tenant_id", "created_at"],
