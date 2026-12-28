@@ -87,7 +87,10 @@ export async function readOutboundHold(
 
     hold = parseOutboundHold(rows[0]?.value);
   } catch {
-    hold = { held: true, since: null, openErasures: null };
+    // Not an ordinary hold: somebody has to look at it.
+    log("error", "outbound.hold.read_failed", {});
+
+    return { held: true, since: null, openErasures: null };
   }
 
   report(hold);

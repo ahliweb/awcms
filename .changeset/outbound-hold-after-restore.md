@@ -2,4 +2,4 @@
 "awcms": minor
 ---
 
-A restore with `restore-postgres.sh --target` now holds outbound messages: dispatch jobs send only password resets queued after the restore began, until `bun run outbound:release` cancels the restored queue and lifts the hold. A database owner that is not a superuser needs `GRANT SET ON PARAMETER awcms.outbound_hold` once, or restores with `--without-outbound-hold`.
+A restore with `restore-postgres.sh --target` now holds outbound messages: dispatch jobs send nothing until `bun run outbound:release` cancels the restored queue and lifts the hold, except a password reset queued after the restore began once the erasure replay has run. Booking reminders and the OMES worker poll pause, and an article that was due before the restore gets no automatic social post. A database owner that is not a superuser needs `GRANT SET ON PARAMETER awcms.outbound_hold` once, or restores with `--without-outbound-hold`.

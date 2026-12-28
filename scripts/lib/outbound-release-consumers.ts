@@ -25,8 +25,8 @@ export const CONSUMERS_AT_RELEASE: Readonly<Record<string, ConsumerAtRelease>> =
     "crm_leads.inbound_message_intake": keep("records a lead"),
     "crm_leads.website_form_intake": keep("records a lead"),
     "domain_event_runtime.activity_rollup_projector": keep("a counter"),
-    "hr_workforce.attendance_correction_settler": skip(
-      "queues the outcome e-mail to the requester"
+    "hr_workforce.attendance_correction_settler": keep(
+      "applies an approved attendance correction, which counts for pay; one repeated outcome e-mail to the requester is accepted"
     ),
     "logging.sample_event_audit_projector": keep("an audit row"),
     "omes_control.workflow_verdict_settler": skip(

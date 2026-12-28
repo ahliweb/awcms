@@ -170,6 +170,18 @@ suite("dispatcher head-of-line selection (Issues #1971, #1968)", () => {
     expect(await skip([CONSUMER], soon)).toBe(1);
     expect(await passes(1)).toBe(0);
     expect(seen.size).toBe(0);
+
+    // The statement of the restore drill runbook, section 8.
+    await getAdminSql()`
+      UPDATE awcms_domain_event_deliveries
+      SET status = 'pending', next_attempt_at = now(), last_error_code = NULL,
+          last_error_message = NULL, updated_at = now()
+      WHERE tenant_id = ${TENANT} AND status = 'skipped'
+        AND last_error_code = 'restore_hold'
+    `;
+
+    expect(await passes(1)).toBe(1);
+    expect(seen.get("key:a")).toEqual([1]);
   });
 
   test("an outbound hold leaves every delivery pending (Issue #2437)", async () => {

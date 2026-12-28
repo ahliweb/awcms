@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0204-outbound-messages-of-a-restored-database-are-held-by-a-database-setting.md)
 
-<!-- i18n-source-hash: sha256:6ca58d0c0093ec0587a49da1f6c5df4f40757621027b1032f3a65df437c1d544 -->
+<!-- i18n-source-hash: sha256:7c6fe2c099097f03813831c9c77d82983268fcdd26b2d51c0edce13ce97758b1 -->
 
 # ADR-0204 — Pesan keluar dari basis data hasil pemulihan ditahan oleh setelan basis data
 
@@ -40,18 +40,29 @@ Pada PostgreSQL 18.7 dan 17.12 (container sekali pakai, 28 Desember 2026):
    tidak boleh, ia menolak sebelum mengubah apa pun dan mencetak GRANT-nya.
    `--without-outbound-hold` memulihkan tanpa saklar dan menyatakannya; tidak
    pernah menjadi bawaan. `security:readiness` memperingatkan lebih dulu.
-3. Setiap job yang mengirim membacanya dari katalog di dalam transaksi klaimnya:
+3. Semua yang mengirim membacanya dari katalog di dalam transaksi klaimnya:
    email, push, WhatsApp, Telegram (dua modul), social publishing, dan kedua
-   dispatcher domain event. Pembacaan yang gagal, atau nilai yang bukan waktu,
-   menahan semuanya. Job pengirim baru menggagalkan uji sampai didaftarkan.
-4. Satu-satunya pesan yang keluar saat ditahan adalah reset kata sandi yang
-   diantrekan sesudah penahanan dimulai.
+   dispatcher domain event. Selama ditahan, **semua** consumer domain event
+   berhenti, bukan hanya yang mengirim. Penerbitan terjadwal tidak membuat job
+   sosial untuk artikel yang jatuh tempo sebelum waktu mulai, pengingat booking
+   dicatat tetapi tidak diantrekan, dan poll worker OMES menjawab `idle`.
+   Pembacaan yang gagal adalah galat (`outbound.hold.read_failed`) dan, seperti
+   nilai yang bukan waktu, menahan semuanya. Setiap job terjadwal didaftarkan
+   sebagai ditahan atau tidak beserta alasannya, atau sebuah uji gagal.
+4. Satu-satunya pesan yang keluar saat ditahan adalah email reset kata sandi yang
+   diantrekan sesudah penahanan dimulai, dan hanya setelah replay menulis
+   tandanya. Email pendaftaran mandiri diantrekan pada kategori yang sama, jadi
+   ikut lewat.
 5. `bun run outbound:release` (pemilik basis data) menolak sampai
    `erasures:replay --apply` selesai, dan selama replay menyisakan entri terbuka
-   kecuali `--accept-open` diberikan. Ia membatalkan antrean yang dibuat sebelum
-   penahanan, melewati delivery tertunda milik consumer yang akan mengirim lagi
-   (surat, dan verdict OMES yang lalu dikerjakan worker eksternal; setiap
-   consumer diklasifikasi atau sebuah uji gagal), mencatat audit per tenant, dan
+   kecuali `--accept-open` diberikan. `--without-replay --reason=<teks>` melepas
+   bila replay tidak bisa dijalankan, dengan peringatan bahwa orang yang sudah
+   dihapus bisa kembali. Waktu mulai yang tidak terbaca dan peran yang tidak boleh
+   menghapus setelan ditolak sebelum mengubah apa pun. Ia membatalkan antrean yang
+   dibuat sebelum penahanan dan pengingat booking yang sudah jatuh tempo,
+   melewati delivery tertunda milik consumer verdict OMES (worker eksternal akan
+   mengerjakannya; setiap consumer diklasifikasi atau sebuah uji gagal),
+   mencatat audit per tenant, dengan pelaku bila `--actor` diberikan, dan
    menghapus setelan paling akhir.
 
 ## Alternatif
@@ -69,7 +80,9 @@ Pada PostgreSQL 18.7 dan 17.12 (container sekali pakai, 28 Desember 2026):
   saklar; runbook memasangnya dengan tangan.
 - Ini pengaman operasi, bukan batas keamanan: pemilik basis data bisa
   menghapusnya.
-- Tidak terjangkau: job yang mengantrekan pesan baru dari keadaan yang
-  dipulihkan (`booking:reminders:dispatch`, `crm-follow-up:dispatch`) dan poll
-  worker OMES. Runbook menghentikannya sampai dilepas.
+- Tidak terjangkau: `crm-follow-up:dispatch` (pemberitahuan staf yang
+  diantrekan selama penahanan dikirim sesudahnya), antrean OMES itu sendiri,
+  perubahan webhook Telegram yang tertunda, dan job yang menulis ke layanan luar
+  tanpa mengirim pesan (record DNS, penyimpanan). Runbook gladi pemulihan bagian
+  8 menyebut apa yang diperiksa.
 - Satu pembacaan katalog kecil per klaim.

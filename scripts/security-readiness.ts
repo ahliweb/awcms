@@ -19513,11 +19513,11 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkWebsiteEngagementTokenKeyIds(),
     await checkWebsiteEngagementContactKeyIds(),
     await checkEmailRecipientHashKeyIds(),
+    await checkOutboundHoldSettable(),
     // After EVERY probing check (it reads the skip register), and before the
     // pool-closing check below.
     checkBehaviouralProbesRan(),
     // MUST stay last: it closes the shared database pool when it finishes.
-    await checkOutboundHoldSettable(),
     await checkEntitlementBlastRadius()
   ];
 }

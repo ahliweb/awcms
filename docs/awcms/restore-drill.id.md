@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:6f4c31330f9c04d8251308d9124886be6fda30f5a4cae8c925b774dc70bf4145 -->
+<!-- i18n-source-hash: sha256:f3919e1aef351daa3308777e5931d51dd6484b5b14fdd60575eb81500c5c00f8 -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -306,24 +306,66 @@ saat itu pemeriksaannya tetap `deferred`.
 ## 8. Penahanan pesan keluar (Issue #2437)
 
 `restore-postgres.sh --target` memasang `awcms.outbound_hold` sebelum memulihkan
-(ADR-0204, `deploy/backup/README.md`). Sesudah langkah 7:
+(ADR-0204, `deploy/backup/README.md`). Selama aktif, job pengirim tidak mengirim
+apa pun, `booking:reminders:dispatch` tidak mengantrekan apa pun, dan poll worker
+OMES menjawab `idle`. Sesudah langkah 7:
 
-1. **Sampai dilepas, hentikan ini dengan tangan**, karena penahanan tidak
-   menjangkaunya: `booking:reminders:dispatch` dan `crm-follow-up:dispatch`
-   (keduanya mengantrekan pesan baru dari keadaan yang dipulihkan, dan yang
-   diantrekan sesudah pemulihan dimulai akan dikirim setelah dilepas, sehingga
-   pengingat yang sudah terkirim sesudah backup bisa terkirim lagi), serta
-   worker OMES eksternal.
-2. Jalankan `erasures:replay --apply`, lalu `bun run outbound:release` sebagai
+1. **Sampai dilepas, hentikan `crm-follow-up:dispatch`**: yang diantrekannya
+   selama penahanan akan dikirim setelah dilepas. Pemberitahuannya untuk staf;
+   satu pemberitahuan berulang atau terlambat sesudah pelepasan adalah
+   keterbatasan yang diketahui.
+2. Jalankan `erasures:replay --apply`.
+3. **Sebelum dilepas, jalankan `blog:publish:scheduled` sekali, dan
+   `booking:reminders:dispatch` sekali.** Yang pertama menerbitkan artikel yang
+   jatuh tempo sebelum pemulihan tanpa posting sosial otomatis (dihitung sebagai
+   `socialSkippedByHold`; posting manual bila diinginkan). Bila baru dijalankan
+   sesudah pelepasan, ia mempostingnya untuk kedua kali. Yang kedua mencatat
+   intent pengingat, agar pelepasan bisa membatalkan yang sudah jatuh tempo.
+4. `bun run outbound:release --actor=<tenant_code>:<tenant_user_id>` sebagai
    pemilik basis data. Ia membatalkan antrean yang dibuat sebelum pemulihan
-   dimulai dan melewati delivery tertunda milik consumer yang akan mengirim lagi.
-3. **Social publishing.** Job `needs_reconciliation` tidak dibatalkan: hasilnya
+   dimulai, pengingat booking yang sudah jatuh tempo, dan delivery tertunda milik
+   consumer yang akan mengirim lagi. Bila replay sama sekali tidak bisa
+   dijalankan, `--without-replay --reason=<teks>` tetap melepas dan diaudit:
+   orang yang sudah dihapus bisa kembali. Jangan menaruh data pribadi di alasan.
+5. **OMES, sebelum dilepas.** Penahanan maupun pelepasan tidak mengubah antrean
+   OMES. Di `/admin/omes/operations` dan `/admin/omes/jobs`, cocokkan setiap
+   permintaan `approved` tanpa job, serta setiap job `queued`, `leased`, atau
+   `running`, dengan apa yang menurut server terkelola sudah dikerjakan sesudah
+   backup. Batalkan job `queued` yang sudah dijalankan. Permintaan `approved`
+   tanpa job tidak bisa ditarik lewat aplikasi dan diambil pada poll pertama:
+   kecuali menjalankannya lagi diterima oleh orang yang berwenang menyetujuinya,
+   biarkan worker server itu berhenti, atau cabut pendaftarannya. Periksa dengan
+   cara yang sama sebelum mengulang job `failed`.
+6. **Verdict OMES yang dilewati.** Pelepasan membiarkan permintaan dari delivery
+   yang dilewati tetap `requested`. Sebagai pemilik basis data, per tenant, dalam
+   satu transaksi:
+
+   ```sql
+   SELECT set_config('app.current_tenant_id', '<tenant id>', true);
+   SELECT id, consumer_name, event_id, created_at
+   FROM awcms_domain_event_deliveries WHERE last_error_code = 'restore_hold';
+
+   -- Hanya untuk delivery yang verdict-nya memang harus diterapkan:
+   UPDATE awcms_domain_event_deliveries
+   SET status = 'pending', next_attempt_at = now(), last_error_code = NULL,
+       last_error_message = NULL, updated_at = now()
+   WHERE id = '<delivery id>' AND status = 'skipped'
+     AND last_error_code = 'restore_hold';
+   ```
+
+7. **Social publishing.** Job `needs_reconciliation` tidak dibatalkan: hasilnya
    sudah tidak diketahui sejak di backup. Buka publikasinya di
    `/admin/social-publishing`, cari posting itu di akun penyedia, dan batalkan
    publikasinya bila sudah ada; ulangi job-nya (dengan konfirmasi bahwa ia
    mungkin sudah terbit) hanya bila tidak ada. Job yang dibatalkan oleh pelepasan
    juga bisa jadi sudah terbit sesudah backup: cocokkan akun penyedia dengan job
    yang dibatalkan sebelum ada yang menerbitkannya lagi.
+8. **Juga dari keadaan yang dipulihkan, tidak ditahan.** Bot Telegram engagement
+   dengan perubahan webhook tertunda (`set` atau `delete`, tampak pada botnya)
+   menerapkannya setelah dilepas: periksa dulu. `tenant-domain:dns:sync` menulis
+   record untuk subdomain yang dipulihkan dan tidak menghapus apa pun: hapus lagi
+   yang sudah dihapus sesudah backup. `news-media:reconcile` bisa menghapus objek
+   yang diunggah sesudah backup: hentikan sampai itu diperiksa.
 
 Isi satu baris di log gladi untuk setiap pemulihan:
 

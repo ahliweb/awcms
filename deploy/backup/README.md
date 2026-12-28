@@ -229,10 +229,11 @@ variables as the backup (`deploy/cron/awcms.crontab`):
 ## The hold on outbound messages
 
 `restore-postgres.sh --target` first sets the database setting
-`awcms.outbound_hold`, so that the dispatch jobs send nothing the restored
-database had queued; only a password reset queued after the restore began leaves.
-Lift it with `bun run outbound:release` (database owner) after
-`erasures:replay --apply` (ADR-0204).
+`awcms.outbound_hold`, with the time of the database server, so that the dispatch
+jobs send nothing. Once `erasures:replay --apply` has written its mark, only a
+password reset queued after the restore began leaves. Lift it with
+`bun run outbound:release` (database owner) after the replay (ADR-0204, restore
+drill runbook section 8).
 
 The role must own the database. Where it is not a superuser, a superuser runs
 once, in quiet times (`security:readiness` warns):
@@ -247,7 +248,11 @@ that in the drill log. After a physical restore or a manual `pg_restore`, set th
 hold by hand before any job starts:
 
 ```sql
-ALTER DATABASE <database> SET awcms.outbound_hold = '<now, as 2026-01-31T12:00:00Z>';
+-- connected to the restored database
+DO $do$ BEGIN EXECUTE format('ALTER DATABASE %I SET awcms.outbound_hold = %L',
+  current_database(),
+  to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'));
+END $do$;
 ```
 
 ## RPO/RTO and retention as configurable policy, not one organization's numbers

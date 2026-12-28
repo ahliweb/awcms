@@ -418,12 +418,12 @@ require_outbound_hold_permission() {
 
 set_outbound_hold() {
   local target="$1"
-  local since
 
-  since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  admin_sql "ALTER DATABASE \"${target//\"/\"\"}\" SET awcms.outbound_hold = '${since}'" ||
+  # The start is read from the server, whose clock stamps the queued rows. A
+  # DO block, because ALTER DATABASE takes no expression.
+  scalar_in "$target" "DO \$do\$ BEGIN EXECUTE format('ALTER DATABASE %I SET awcms.outbound_hold = %L', current_database(), to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')); END \$do\$" >/dev/null ||
     die "the outbound hold could not be set on '${target}'. The database was not restored."
-  info "outbound hold set on '${target}' from ${since}: dispatch jobs send only password resets queued after it. Lift it with 'bun run outbound:release' after erasures:replay."
+  info "outbound hold set on '${target}': dispatch jobs send nothing. Lift it with 'bun run outbound:release' after erasures:replay."
 }
 
 main() {

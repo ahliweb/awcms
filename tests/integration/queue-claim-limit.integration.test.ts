@@ -34,6 +34,7 @@ import {
   getWorkerRoleSql,
   integrationEnabled,
   resetDatabase,
+  appDatabaseUrl,
   setOutboundHold,
   setupIntegrationDatabase,
   teardownIntegrationDatabase,
@@ -442,8 +443,13 @@ suite("the outbound hold of a restored database (Issue #2437)", () => {
   test("email: only a password reset queued after the start leaves", async () => {
     if (!workerRoleActivated) return;
 
-    await setOutboundHold(await seedMailAroundTheHold());
+    const since = await seedMailAroundTheHold();
 
+    // Until the replay has written its mark, not even a password reset leaves.
+    await setOutboundHold(since);
+    expect((await dispatchEmail()).claimed).toBe(0);
+
+    await setOutboundHold(`${since};open=0`);
     expect((await dispatchEmail()).claimed).toBe(1);
     expect(await queuedSubjects()).toEqual([
       "auth.password_reset 1 hour",
@@ -507,6 +513,105 @@ suite("the outbound hold of a restored database (Issue #2437)", () => {
         DATABASE_URL: adminUrlForDatabase(EPHEMERAL_DATABASE_NAME)
       }
     });
+
+  const statuses = async () =>
+    (
+      (await admin()`
+        SELECT status FROM awcms_push_messages ORDER BY status
+      `) as { status: string }[]
+    ).map((row) => row.status);
+
+  const releaseAudit = async () =>
+    (await admin()`
+      SELECT actor_tenant_user_id, attributes FROM awcms_audit_events
+      WHERE action = 'outbound.released'
+    `) as {
+      actor_tenant_user_id: string | null;
+      attributes: Record<string, unknown>;
+    }[];
+
+  test("outbound:release changes nothing where it may not lift the hold", async () => {
+    if (!workerRoleActivated) return;
+
+    await seedPush(1, await seedSubscription());
+    await setOutboundHold(
+      `${new Date(Date.now() + 1000).toISOString()};open=0`
+    );
+
+    const refused = Bun.spawnSync(["bun", "scripts/outbound-release.ts"], {
+      env: {
+        PATH: process.env.PATH ?? "/usr/bin:/bin",
+        HOME: process.env.HOME ?? "/tmp",
+        DATABASE_URL: appDatabaseUrl()
+      }
+    });
+
+    expect(refused.exitCode).toBe(1);
+    expect(refused.stderr.toString()).toContain("may not lift the hold");
+    expect(await statuses()).toEqual(["queued"]);
+  });
+
+  test("outbound:release names the command for a start it cannot read", async () => {
+    if (!workerRoleActivated) return;
+
+    await setOutboundHold("yes");
+
+    for (const args of [[], ["--without-replay", "--reason=drill"]]) {
+      const refused = release(...args);
+
+      expect(refused.exitCode).toBe(1);
+      expect(refused.stderr.toString()).toContain(
+        "SET awcms.outbound_hold = '"
+      );
+    }
+  });
+
+  test("outbound:release --without-replay needs a reason, warns and is audited", async () => {
+    if (!workerRoleActivated) return;
+
+    await seedPush(1, await seedSubscription());
+    await setOutboundHold(new Date(Date.now() + 1000).toISOString());
+
+    expect(release("--without-replay").exitCode).toBe(1);
+    expect(release("--without-replay", "--reason= ").exitCode).toBe(1);
+    expect(release("--reason=no flag").exitCode).toBe(1);
+    expect(await statuses()).toEqual(["queued"]);
+
+    const released = release("--without-replay", "--reason=the list is lost");
+
+    expect(released.exitCode).toBe(0);
+    expect(released.stderr.toString()).toContain("Erased");
+    expect(await statuses()).toEqual(["cancelled"]);
+    expect((await releaseAudit())[0]!.attributes).toMatchObject({
+      withoutReplay: true,
+      reason: "the list is lost"
+    });
+  });
+
+  test("outbound:release records the actor, and refuses an unknown one first", async () => {
+    if (!workerRoleActivated) return;
+
+    await seedPush(1, await seedSubscription());
+    await seedTelegramBinding();
+    const [user] = (await admin()`
+      SELECT id FROM awcms_tenant_users WHERE tenant_id = ${TENANT} LIMIT 1
+    `) as { id: string }[];
+    await setOutboundHold(
+      `${new Date(Date.now() + 1000).toISOString()};open=0`
+    );
+
+    for (const actor of [
+      `q1007:${crypto.randomUUID()}`,
+      `nobody:${user!.id}`,
+      "q1007"
+    ]) {
+      expect(release(`--actor=${actor}`).exitCode).toBe(1);
+    }
+    expect(await statuses()).toEqual(["queued"]);
+
+    expect(release(`--actor=q1007:${user!.id}`).exitCode).toBe(0);
+    expect((await releaseAudit())[0]!.actor_tenant_user_id).toBe(user!.id);
+  });
 
   test("outbound:release waits for the replay, then cancels what was restored", async () => {
     if (!workerRoleActivated) return;

@@ -259,6 +259,11 @@ export async function setOutboundHold(since: string | null): Promise<void> {
   );
 }
 
+/** For a script that a test runs as the request role. */
+export function appDatabaseUrl(): string {
+  return appUrl();
+}
+
 /** Connection string of the ephemeral database, as least-privilege `awcms_app`. */
 function appUrl(): string {
   return buildUrl(EPHEMERAL_DATABASE, APP_ROLE_NAME, APP_ROLE_PASSWORD);

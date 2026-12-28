@@ -242,9 +242,13 @@ function toStringVariables(
  * a new password needs it. Everything restored with the dump stays queued.
  */
 function onlyHeldException(tx: Bun.SQL, hold: OutboundHold) {
-  return hold.held
-    ? tx`AND category = 'auth.password_reset' AND created_at > ${hold.since}`
-    : tx``;
+  if (!hold.held) return tx``;
+
+  // Nothing until the replay has written its mark: before that the accounts in
+  // this database are those of the backup. `> NULL` matches no row.
+  const since = hold.openErasures === null ? null : hold.since;
+
+  return tx`AND category = 'auth.password_reset' AND created_at > ${since}`;
 }
 
 /**

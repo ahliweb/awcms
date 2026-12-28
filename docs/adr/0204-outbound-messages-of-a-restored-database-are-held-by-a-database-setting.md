@@ -37,19 +37,28 @@ On PostgreSQL 18.7 and 17.12 (throwaway containers, 28 December 2026):
    not, it refuses before any change and prints the grant.
    `--without-outbound-hold` restores without it and says so; it is never the
    default. `security:readiness` warns beforehand.
-3. Every job that sends reads it from the catalog inside its claim transaction:
-   email, push, WhatsApp, Telegram (both modules), social publishing and both
-   domain event dispatchers. A read that fails, or a value that is not a time,
-   holds everything. A new dispatch job fails a test until it is listed.
-4. The only message that leaves under the hold is a password reset queued after
-   it began.
+3. Everything that sends reads it from the catalog inside its claim
+   transaction: email, push, WhatsApp, Telegram (both modules), social publishing
+   and both domain event dispatchers. While held, **all** domain event consumers
+   pause, not only those that send. Scheduled publishing makes no social job for
+   an article that was due before the start, booking reminders are recorded and
+   not queued, and the OMES worker poll answers `idle`. A read that fails is an
+   error (`outbound.hold.read_failed`) and, like a value that is not a time,
+   holds everything. Every scheduled job is listed as held or not held with a
+   reason, or a test fails.
+4. The only message that leaves under the hold is a password reset e-mail queued
+   after it began, and only once the replay has written its mark. The
+   self-registration e-mail is queued in the same category, so it passes too.
 5. `bun run outbound:release` (database owner) refuses until
    `erasures:replay --apply` has completed, and while the replay left entries
-   open unless `--accept-open` is given. It cancels what was queued before the
-   hold began, skips the pending deliveries of the consumers that would send
-   again (mail, and the OMES verdict that an external worker then carries out;
-   every consumer is classified or a test fails), records an audit event per
-   tenant, and removes the setting last.
+   open unless `--accept-open` is given. `--without-replay --reason=<text>`
+   releases where the replay cannot be run, with a warning that erased people
+   may be back. It refuses an unreadable start and a role that may not remove the
+   setting before changing anything. It cancels what was queued before the hold
+   began and the booking reminders already due, skips the pending deliveries of
+   the OMES verdict consumer (an external worker would carry it out; every
+   consumer is classified or a test fails), records an audit event per tenant,
+   with the actor where `--actor` is given, and removes the setting last.
 
 ## Alternatives
 
@@ -66,7 +75,8 @@ On PostgreSQL 18.7 and 17.12 (throwaway containers, 28 December 2026):
   set the hold; the runbook sets it by hand.
 - It is an operating safeguard, not a security boundary: the database owner can
   remove it.
-- Not reached: jobs that queue new messages from the restored state
-  (`booking:reminders:dispatch`, `crm-follow-up:dispatch`) and the OMES worker
-  poll. The runbook keeps them stopped until the release.
+- Not reached: `crm-follow-up:dispatch` (staff notices queued during the hold
+  are sent after it), the OMES queue itself, a pending Telegram webhook change,
+  and jobs that write to outside services without sending a message (DNS
+  records, storage). The restore drill runbook, section 8, says what to check.
 - One small catalog read per claim.

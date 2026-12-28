@@ -78,6 +78,7 @@ async function main() {
                 tenantsChecked: tenants.length,
                 published: 0,
                 blocked: 0,
+                socialSkippedByHold: 0,
                 unpublished: 0,
                 partialTenants: 0,
                 failedTenants: 0
@@ -89,6 +90,7 @@ async function main() {
           const tenants = await fetchActiveTenants(sql);
           let totalPublished = 0;
           let totalBlocked = 0;
+          let totalSocialSkipped = 0;
           let totalUnpublished = 0;
           let partialTenants = 0;
           let failedTenants = 0;
@@ -118,6 +120,7 @@ async function main() {
 
               totalPublished += tenantResult.publishedCount;
               totalBlocked += tenantResult.blockedCount;
+              totalSocialSkipped += tenantResult.socialSkippedCount;
               tenantPartial = tenantPartial || tenantResult.partial;
             } catch (error) {
               // tx-swallow-ok: the sweep's own tenant transaction is already
@@ -165,6 +168,7 @@ async function main() {
               tenantsChecked: tenants.length,
               published: totalPublished,
               blocked: totalBlocked,
+              socialSkippedByHold: totalSocialSkipped,
               unpublished: totalUnpublished,
               partialTenants,
               failedTenants

@@ -462,8 +462,16 @@ suite("the ledger of executed erasures (Issue #2404)", () => {
         );
         expect(await held()).toEqual([]);
 
+        // A host clock that is wrong: the start of the hold comes from the server.
+        writeFileSync(
+          path.join(directory, "date"),
+          '#!/bin/sh\ncase "$*" in "-u +%Y-%m-%dT%H:%M:%SZ") echo 2001-01-01T00:00:00Z ;; *) exec /usr/bin/date "$@" ;; esac\n',
+          { mode: 0o755 }
+        );
+
         const restored = runScript(restore, args, {
           ...env,
+          PATH: `${directory}:${process.env.PATH}`,
           DATABASE_URL: on("template1")
         });
 
@@ -473,6 +481,8 @@ suite("the ledger of executed erasures (Issue #2404)", () => {
             /^awcms\.outbound_hold=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/
           )
         ]);
+
+        expect((await held())[0]).not.toContain("2001-01-01");
 
         // The hold stays with the database when it is renamed and swapped in.
         await admin().unsafe(`ALTER DATABASE ${live} RENAME TO ${live}_b`);

@@ -304,23 +304,64 @@ add the check ids to `REQUIRED_CHECK_IDS` and implement them in
 ## 8. The hold on outbound messages (Issue #2437)
 
 `restore-postgres.sh --target` sets `awcms.outbound_hold` before it restores
-(ADR-0204, `deploy/backup/README.md`). After step 7:
+(ADR-0204, `deploy/backup/README.md`). While it is active the dispatch jobs send
+nothing, `booking:reminders:dispatch` queues nothing and the OMES worker poll
+answers `idle`. After step 7:
 
-1. **Until the release, keep these stopped by hand**, because the hold does not
-   reach them: `booking:reminders:dispatch` and `crm-follow-up:dispatch` (they
-   queue new messages from the restored state, and what is queued after the
-   restore began is sent after the release, so a reminder that already went out
-   after the backup could go out again), and the external OMES worker.
-2. Run `erasures:replay --apply`, then `bun run outbound:release` as the
-   database owner. It cancels what was queued before the restore began and skips
-   the pending deliveries of the consumers that would send again.
-3. **Social publishing.** A job in `needs_reconciliation` is not cancelled: its
+1. **Until the release, keep `crm-follow-up:dispatch` stopped**: what it queues
+   during the hold is sent after the release. Its notices go to staff; one
+   repeated or late notice after the release is a known limit.
+2. Run `erasures:replay --apply`.
+3. **Before the release, run `blog:publish:scheduled` once, and
+   `booking:reminders:dispatch` once.** The first publishes the articles that
+   fell due before the restore without an automatic social post (it counts them
+   as `socialSkippedByHold`; post by hand where wanted). Run only after the
+   release, it would post them a second time. The second records the reminder
+   intents, so that the release can cancel those already due.
+4. `bun run outbound:release --actor=<tenant_code>:<tenant_user_id>` as the
+   database owner. It cancels what was queued before the restore began, the
+   booking reminders already due, and the pending deliveries of the consumers
+   that would send again. Where the replay cannot be run at all,
+   `--without-replay --reason=<text>` releases anyway and is audited: erased
+   people may be back. Do not put personal data in the reason.
+5. **OMES, before the release.** Neither the hold nor the release changes the
+   OMES queue. At `/admin/omes/operations` and `/admin/omes/jobs`, compare every
+   `approved` request without a job, and every `queued`, `leased` or `running`
+   job, with what the managed server shows was done after the backup. Cancel a
+   `queued` job that already ran. An `approved` request without a job cannot be
+   withdrawn in the application and is picked up at the first poll: unless
+   running it again is acceptable to whoever may approve it, keep the worker of
+   that server stopped, or revoke its enrollment. Check the same way before
+   retrying a `failed` job.
+6. **Skipped OMES verdicts.** The release leaves the request of a skipped
+   delivery `requested`. As the database owner, per tenant, in one transaction:
+
+   ```sql
+   SELECT set_config('app.current_tenant_id', '<tenant id>', true);
+   SELECT id, consumer_name, event_id, created_at
+   FROM awcms_domain_event_deliveries WHERE last_error_code = 'restore_hold';
+
+   -- Only for a delivery whose verdict should be applied after all:
+   UPDATE awcms_domain_event_deliveries
+   SET status = 'pending', next_attempt_at = now(), last_error_code = NULL,
+       last_error_message = NULL, updated_at = now()
+   WHERE id = '<delivery id>' AND status = 'skipped'
+     AND last_error_code = 'restore_hold';
+   ```
+
+7. **Social publishing.** A job in `needs_reconciliation` is not cancelled: its
    outcome was already unknown in the backup. Open the publication at
    `/admin/social-publishing`, look for the post on the provider account, and
    cancel the publication if it is there; retry the job (with the confirmation
    that it may have been published) only if it is not. A job the release
    cancelled may also have been published after the backup: compare the provider
    account with the cancelled jobs before anybody publishes them again.
+8. **Also from restored state, not held.** A Telegram engagement bot with a
+   pending webhook change (`set` or `delete`, shown on the bot) applies it after
+   the release: check it first. `tenant-domain:dns:sync` writes records for the
+   restored subdomains and deletes none: remove again what was removed after the
+   backup. `news-media:reconcile` can remove objects uploaded after the backup:
+   keep it stopped until that is checked.
 
 Fill in one line in the drill log for every restore:
 

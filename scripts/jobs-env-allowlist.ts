@@ -1448,6 +1448,12 @@ export const OPERATOR_ONLY_TARGETS: readonly {
       "operator-run PgBouncer isolation check (Issue #1286); needs a privileged direct URL no job container holds and writes a scratch table, so it is never a scheduled job"
   },
   {
+    target: "outbound:release",
+    kind: "tooling",
+    reason:
+      "operator-run release of the outbound hold after a restore (Issue #2437); needs the database owner URL, which no job container holds, so it is never a scheduled job"
+  },
+  {
     target: "security:readiness",
     kind: "needs-web-only",
     reason:
