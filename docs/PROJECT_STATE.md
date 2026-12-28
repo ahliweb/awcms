@@ -3321,6 +3321,7 @@ to the database.`
 
 - **FOUND WHILE WORKING, 22 August 2026: `docs:i18n:stamp` can silence
   `check:docs:translation` on a mirror that is now WRONG.** **DONE (22 August 2026).**
+  The stamp script re-hashes every English source into its mirror's `i18n-source-hash`
   marker, and it did so unconditionally — so "edit the English, run the stamp" turned the
   translation gate green while the Indonesian mirror still said the old thing. Hit for
   real: `project-state:inventory:generate` moved §2's migration count 141 -> 142 and the
