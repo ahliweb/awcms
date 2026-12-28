@@ -9531,6 +9531,8 @@ Idempotent by construction — the `deleted_at IS NULL` guard makes a second cal
 | ---- | ---- | -------- | ------------- | ----------- |
 | `id` | path | yes      | string (uuid) |             |
 
+**Request body** (optional): object
+
 **Responses**
 
 | Status | Description                 | Schema                                 |
@@ -23153,10 +23155,10 @@ Enum values: `owner_assigned`, `contact_point_present`, `reason_required`.
 
 ### Schema: DataLifecycleDryRunRequest
 
-| Field                   | Type    | Required | Nullable | Description                                                                                                                                                                    |
-| ----------------------- | ------- | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `descriptorKey`         | string  | yes      | no       | A key from GET /api/v1/data-lifecycle/registry.                                                                                                                                |
-| `retentionDaysOverride` | integer | no       | no       | Optional — clamped to the descriptor's [retentionMinDays, retentionMaxDays] bounds. Cannot widen eligibility around a legal hold (the hold check runs first, unconditionally). |
+| Field                   | Type    | Required | Nullable | Description                                                                                                                                                                                                                        |
+| ----------------------- | ------- | -------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `descriptorKey`         | string  | yes      | no       | A key from GET /api/v1/data-lifecycle/registry.                                                                                                                                                                                    |
+| `retentionDaysOverride` | integer | no       | no       | Optional — clamped to the descriptor's [retentionMinDays, retentionMaxDays] bounds. A value that is not an integer is refused with 400. Cannot widen eligibility around a legal hold (the hold check runs first, unconditionally). |
 
 **Example**
 

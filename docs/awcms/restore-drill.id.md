@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:1c155c020a1f91010850f21dd88b723f931c1825e7d5dabfced820de0c53c8b3 -->
+<!-- i18n-source-hash: sha256:0399e9a98c250cd39ffdae197e1cad1b1e5e1ea9611e8de527b8dc3e8aae8d3f -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 

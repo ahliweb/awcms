@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "971974bfc2e7f8cdc7bfa223031f6fc1fa5e287d6d23fd6649396b642b27622e",
-  "contentSha256": "38c88fa995ad1b9594c3f426be4c7c7d4b9aace249b5760c381e052df86276ea",
+  "contractSha256": "822275ed04c29b88479178e55654a2433837604dc46ce81407b62e195672d421",
+  "contentSha256": "5892d761835ef1f8c5fd7c30f59359cb78cdbcb3dca5d3314195682dceb0e0b8",
   "summary": {
     "operations": 813,
-    "fixtures": 2057,
+    "fixtures": 2058,
     "declared": 106,
-    "generated": 1951,
+    "generated": 1952,
     "skipped": 9
   },
   "sharedResponses": {
@@ -23024,7 +23024,14 @@
           "$ref": "#/sharedResponses/NotFound"
         }
       },
-      "operationId": "deleteFormDraft"
+      "operationId": "deleteFormDraft",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "reason": "example"
+        }
+      }
     },
     "POST /api/v1/form-drafts/{id}/submit": {
       "responses": {
@@ -49148,7 +49155,9 @@
           "description": "example",
           "graph": {},
           "factsSchema": [
-            {}
+            {
+              "description": "example"
+            }
           ]
         }
       }
@@ -49222,7 +49231,9 @@
           "description": "example",
           "graph": {},
           "factsSchema": [
-            {}
+            {
+              "description": "example"
+            }
           ]
         }
       }

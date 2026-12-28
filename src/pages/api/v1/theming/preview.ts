@@ -32,9 +32,7 @@ const PREVIEW_GUARD = {
   action: "create" as const
 };
 
-type PreviewPrepared = {
-  ttlMinutes: ReturnType<typeof resolvePreviewTtlMinutes>;
-};
+type PreviewPrepared = { requestedTtl: unknown };
 
 export const POST = defineTenantRoute<PreviewPrepared>({
   workClass: "interactive",
@@ -47,10 +45,25 @@ export const POST = defineTenantRoute<PreviewPrepared>({
     }
     const rawBody = bodyRead.value as { ttlMinutes?: unknown } | null;
 
-    return { ttlMinutes: resolvePreviewTtlMinutes(rawBody?.ttlMinutes) };
+    return { requestedTtl: rawBody?.ttlMinutes };
   },
   handler: async ({ tx, tenantId, auth, prepared, locals, now }) => {
-    const { ttlMinutes } = prepared;
+    const { requestedTtl } = prepared;
+
+    if (
+      requestedTtl !== undefined &&
+      (typeof requestedTtl !== "number" ||
+        !Number.isInteger(requestedTtl) ||
+        requestedTtl < 1)
+    ) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "ttlMinutes must be a positive integer."
+      );
+    }
+
+    const ttlMinutes = resolvePreviewTtlMinutes(requestedTtl);
     const correlationId = locals.correlationId;
 
     const draft = await fetchDraftVersion(tx, tenantId);

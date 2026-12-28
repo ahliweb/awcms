@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0204-outbound-messages-of-a-restored-database-are-held-by-a-database-setting.md)
 
-<!-- i18n-source-hash: sha256:7c6fe2c099097f03813831c9c77d82983268fcdd26b2d51c0edce13ce97758b1 -->
+<!-- i18n-source-hash: sha256:647cde3572cef128bc1f90fb3418fe48f51669121fa6b8d59e93a2c111fb4a84 -->
 
 # ADR-0204 — Pesan keluar dari basis data hasil pemulihan ditahan oleh setelan basis data
 

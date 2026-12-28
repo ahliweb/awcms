@@ -96,6 +96,10 @@ export const PUT = defineTenantRoute<Prepared>({
       );
     }
 
+    if (body.useToken !== undefined && typeof body.useToken !== "boolean") {
+      return fail(400, "VALIDATION_ERROR", "useToken must be a boolean.");
+    }
+
     return {
       idempotencyKey,
       owner: body.owner,
