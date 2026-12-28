@@ -81,6 +81,7 @@ import {
   CHANNEL_WEBHOOK_SECRET_READER_COLUMN_GRANTS,
   CHANNEL_WEBHOOK_SECRET_READER_ROLE,
   findChannelSecretRoleFindings,
+  findNarrowRoleFindings,
   probeChannelSecretAccess
 } from "./lib/channel-secret-access-readiness";
 import { probeLegalHoldIntegrity } from "./lib/legal-hold-integrity-probe";
@@ -12833,6 +12834,20 @@ export async function checkWorkerSetupRoleGrants(
 
       if (finding) findings.push(finding);
     }
+
+    // sql/1111: a definer body runs with the rights of its owner, so these are
+    // compared with the catalog, not only declared.
+    findings.push(
+      ...(await findNarrowRoleFindings(sql, {
+        role: CHANNEL_GRANT_END_ROLE,
+        grants: CHANNEL_GRANT_END_COLUMN_GRANTS,
+        ownedFunctions: [
+          ...CHANNEL_REPLY_DEFINER_FUNCTIONS.map((pin) => pin.signature),
+          ...CHANNEL_AUTHORIZATION_END_TRIGGERS.map((pin) => `${pin.fn}()`)
+        ],
+        mayLogIn: false
+      }))
+    );
 
     // Issue #1613: the trigger SET of every guarded table is exact, and every
     // member fires under the default session_replication_role.

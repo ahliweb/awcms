@@ -65,11 +65,12 @@ const TENANT_A = "a1778c01-0000-4000-8000-00000000000a";
 const TENANT_B = "a1778c01-0000-4000-8000-00000000000b";
 const ROLE = "awcms_social_token";
 const ROLE_PASSWORD = "t1778-fixture-password";
-const HARDENING_FILE = "sql/830_awcms_social_token_refresh_hardening.sql";
 // sql/831 (Issue #1825) re-creates the audit insert policy of sql/830 with a
 // state for EVERY action; the mutations below restore the CURRENT text.
 // sql/900 re-creates the audit policy again (Issue #1839): its text is the latest.
 const STATE_FILE = "sql/900_awcms_social_token_audit_transition_binding.sql";
+// sql/1111 (Issue #2358) re-creates the transition guard; its text is the latest.
+const GUARD_FILE = "sql/1111_awcms_channel_authorization_end.sql";
 const CORRELATION = "a1778c01-0000-4000-8000-0000000000cc";
 const OLD_ACCESS = "OLDaccessTOKEN-0000000000000001";
 const OLD_REFRESH = "OLDrefreshTOKEN-000000000000002";
@@ -262,7 +263,7 @@ async function readinessAround(
 async function statement(
   head: string,
   end: string,
-  file: string = HARDENING_FILE
+  file: string
 ): Promise<string> {
   const text = await Bun.file(file).text();
   const from = text.indexOf(head);
@@ -457,7 +458,7 @@ suite("Issue #1778: residual hardening of the token-refresh role", () => {
     });
 
     test("MUTATION: the clause removed FAILS readiness by the pin AND by the probe; restored passes", async () => {
-      const create = await statement(GUARD_HEAD, "$function$;");
+      const create = await statement(GUARD_HEAD, "$function$;", GUARD_FILE);
       const weakened = create.replace(
         "    IF NEW.expires_at IS DISTINCT FROM OLD.expires_at\n       AND NEW.access_secret_id IS NOT DISTINCT FROM OLD.access_secret_id THEN",
         "    IF false AND NEW.expires_at IS DISTINCT FROM OLD.expires_at\n       AND NEW.access_secret_id IS NOT DISTINCT FROM OLD.access_secret_id THEN"
