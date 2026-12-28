@@ -35,7 +35,7 @@ function stamp(app: string): { code: number; stderr: string } {
     ["bun", join(app, "scripts", "docs-i18n-stamp.mjs")],
     { cwd: app }
   );
-  return { code: result.exitCode, stderr: result.stderr.toString() };
+  return { code: result.exitCode ?? -1, stderr: result.stderr.toString() };
 }
 
 /** A throwaway git repo with the stamp tool copied under `subdir` ("" = top). */
