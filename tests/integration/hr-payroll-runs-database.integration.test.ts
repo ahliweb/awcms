@@ -1024,8 +1024,12 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
         );
       }
       await assertRejected(
-        addLine(TENANT_A, alice.userId, run, employee, { kind: "recovery" }),
+        addLine(TENANT_A, alice.userId, run, employee, { kind: "bonus" }),
         /element_kind_check/
+      );
+      await assertRejected(
+        addLine(TENANT_A, alice.userId, run, employee, { kind: "recovery" }),
+        /negations and claims belong to a reversal/
       );
     });
 
@@ -1511,8 +1515,12 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
 
     test("a run is born an empty draft of an open period", async () => {
       await assertRejected(
-        createRun(TENANT_A, alice.userId, period, { kind: "reversal" }),
+        createRun(TENANT_A, alice.userId, period, { kind: "bonus" }),
         /kind_check/
+      );
+      await assertRejected(
+        createRun(TENANT_A, alice.userId, period, { kind: "reversal" }),
+        /runs_reversal_check/
       );
       await assertRejected(
         createRun(TENANT_A, alice.userId, period, { currency: "xts" }),

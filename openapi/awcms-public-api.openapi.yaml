@@ -22479,6 +22479,8 @@ paths:
                         deductions: "50000.0000"
                         withholding: "0.0000"
                         employerContributions: "0.0000"
+                        recoveries: "0.0000"
+                        claims: "0.0000"
                         net: "950000.0000"
                       createdAt: 2027-02-20T02:00:00.000Z
                       createdBy: 9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14
@@ -22493,6 +22495,10 @@ paths:
                       cancelledAt: null
                       cancelledBy: null
                       cancelReasonCode: null
+                      reversesRunId: null
+                      correctsRunId: null
+                      reversedAt: null
+                      reversedBy: null
                   nextCursor: null
                 meta: {}
               schema:
@@ -22570,6 +22576,8 @@ paths:
                     deductions: "50000.0000"
                     withholding: "0.0000"
                     employerContributions: "0.0000"
+                    recoveries: "0.0000"
+                    claims: "0.0000"
                     net: "950000.0000"
                   createdAt: 2027-02-20T02:00:00.000Z
                   createdBy: 9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14
@@ -22584,6 +22592,10 @@ paths:
                   cancelledAt: null
                   cancelledBy: null
                   cancelReasonCode: null
+                  reversesRunId: null
+                  correctsRunId: null
+                  reversedAt: null
+                  reversedBy: null
                 meta: {}
               schema:
                 type: object
@@ -22656,6 +22668,9 @@ paths:
                       deductionTypeId: d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57
                       evidenceRef: doc:agreement-7
                       compensationId: null
+                      reversesLineId: null
+                      recoversLineId: null
+                      recoveryRemaining: null
                       createdAt: 2027-02-20T02:05:00.000Z
                       createdBy: 9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14
                   nextCursor: null
@@ -35757,7 +35772,7 @@ paths:
       tags:
         - SEO & Distribution
       summary: Create a redirect rule
-      description: "High-risk: requires an Idempotency-Key, audited. The target is validated through the frozen open-redirect guard and the rule is rejected if it conflicts with an existing source/scope, self-redirects, or would create a loop / over-long chain. Gated by seo_distribution.redirect.create. Tenant-scoped (withTenant + RLS FORCE)."
+      description: "High-risk: requires an Idempotency-Key, audited. A field of the wrong type is refused with 400 and named. The target is validated through the frozen open-redirect guard and the rule is rejected if it conflicts with an existing source/scope, self-redirects, or would create a loop / over-long chain. Gated by seo_distribution.redirect.create. Tenant-scoped (withTenant + RLS FORCE)."
       operationId: seoRedirectsCreate
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -35834,7 +35849,7 @@ paths:
       tags:
         - SEO & Distribution
       summary: Update a redirect rule
-      description: Replace the mutable fields (source path is immutable). Re-validates the target through the frozen open-redirect guard + the conflict/loop/chain safety gate. Audited. Gated by seo_distribution.redirect.update.
+      description: Replace the mutable fields (source path is immutable). Re-validates the target through the frozen open-redirect guard + the conflict/loop/chain safety gate. A field of the wrong type is refused with 400 and named. Audited. Gated by seo_distribution.redirect.update.
       operationId: seoRedirectsUpdate
       parameters:
         - name: id
@@ -35992,7 +36007,7 @@ paths:
       tags:
         - SEO & Distribution
       summary: Capture a URL change into a redirect proposal/rule
-      description: Turn an old→new public path change into an audited redirect PROPOSAL (inactive) or active rule per the tenant's url_change_auto_policy (overridable). Idempotency-keyed. Gated by seo_distribution.redirect.create.
+      description: Turn an old→new public path change into an audited redirect PROPOSAL (inactive) or active rule per the tenant's url_change_auto_policy (overridable). An optional field of the wrong type, and a policy that is not in the list, are refused with 400 and named. Idempotency-keyed. Gated by seo_distribution.redirect.create.
       operationId: seoRedirectsCaptureUrlChange
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -54486,6 +54501,10 @@ components:
         - cancelledAt
         - cancelledBy
         - cancelReasonCode
+        - reversesRunId
+        - correctsRunId
+        - reversedAt
+        - reversedBy
       properties:
         id:
           type: string
@@ -54501,6 +54520,7 @@ components:
           enum:
             - regular
             - off_cycle
+            - reversal
         currencyCode:
           type: string
           pattern: ^[A-Z]{3}$
@@ -54513,6 +54533,7 @@ components:
             - finalized
             - paid
             - cancelled
+            - reversed
         sodMode:
           type:
             - string
@@ -54537,12 +54558,14 @@ components:
           type:
             - object
             - "null"
-          description: Null until the run was calculated. `net` is `gross` minus `deductions` minus `withholding`.
+          description: Null until the run was calculated. `net` is `gross` minus `deductions` minus `withholding` plus `recoveries`, which are overpayments set off in this run (zero or less, except in a reversal). `claims` is what a reversal says was paid and has to come back; it is not part of `net`.
           required:
             - gross
             - deductions
             - withholding
             - employerContributions
+            - recoveries
+            - claims
             - net
           properties:
             gross:
@@ -54555,6 +54578,12 @@ components:
               type: string
               description: Decimal string with 4 decimals.
             employerContributions:
+              type: string
+              description: Decimal string with 4 decimals.
+            recoveries:
+              type: string
+              description: Decimal string with 4 decimals.
+            claims:
               type: string
               description: Decimal string with 4 decimals.
             net:
@@ -54620,6 +54649,28 @@ components:
           type:
             - string
             - "null"
+        reversesRunId:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "On a reversal: the run it undoes."
+        correctsRunId:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "On a reversal or a replacement: the first run of the chain it corrects."
+        reversedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        reversedBy:
+          type:
+            - string
+            - "null"
+          format: uuid
     HrPayrollRunLine:
       type: object
       description: One amount of one employee in a run. Returned only by the audited read of the lines.
@@ -54635,6 +54686,9 @@ components:
         - deductionTypeId
         - evidenceRef
         - compensationId
+        - reversesLineId
+        - recoversLineId
+        - recoveryRemaining
         - createdAt
         - createdBy
       properties:
@@ -54651,11 +54705,12 @@ components:
             - deduction
             - withholding
             - employer_contribution
+            - recovery
         elementCode:
           type: string
         amount:
           type: string
-          description: Decimal string with 4 decimals, never negative; the kind says in which direction it counts.
+          description: Decimal string with 4 decimals. The kind says in which direction it counts. Negative on a `recovery` line and on a line that negates another one.
         basis:
           type: string
           description: How the amount came about, as a code.
@@ -54681,6 +54736,23 @@ components:
             - string
             - "null"
           format: uuid
+        reversesLineId:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "On a line of a reversal: the line it negates."
+        recoversLineId:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "On a line that takes back an overpayment: the claim it takes from."
+        recoveryRemaining:
+          type:
+            - string
+            - "null"
+          description: What is left of that claim after this line.
         createdAt:
           type: string
           format: date-time
@@ -58857,7 +58929,7 @@ components:
             $ref: "#/components/schemas/NamedCount"
     SeoConfigUpdateRequest:
       type: object
-      description: PUT body for seoConfigUpdate — a full replace of the mutable SEO-defaults fields. Every field is optional in the request; an omitted string field is treated as null, and omitted booleans/limit fall back to their defaults (noindex=false, sitemap/feeds enabled=true, feedItemLimit=50). Unknown keys are ignored.
+      description: PUT body for seoConfigUpdate — a full replace of the mutable SEO-defaults fields. Every field is optional in the request; an omitted or empty string field is treated as null, a value of another type is refused with 400 and named, and omitted booleans/limit fall back to their defaults (noindex=false, sitemap/feeds enabled=true, feedItemLimit=50). Unknown keys are ignored.
       additionalProperties: true
       properties:
         siteName:

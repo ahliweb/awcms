@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:d141821d28666d5b3bfb60265a716333c64733cd0afbe4f64257d32ded476fd4 -->
+<!-- i18n-source-hash: sha256:c8d3342e4081a30c7d14993349dcbe8926df5b2e4b42d60136ba583547fad4da -->
 
 # `hr_payroll`
 
@@ -19,15 +19,16 @@ yang berjalan di belakang saklar; sebuah uji menjaganya tetap begitu.
 
 ## Yang ada di sini
 
-| Tabel                              | Isi                                                                        |
-| ---------------------------------- | -------------------------------------------------------------------------- |
-| `awcms_hr_payroll_settings`        | mode pemisahan tugas tenant (`strict` atau `relaxed`)                      |
-| `awcms_hr_compensation`            | versi gaji sebuah kepegawaian, masing-masing bertanggal mulai              |
-| `awcms_hr_payroll_periods`         | kalender payroll tenant                                                    |
-| `awcms_hr_payroll_deduction_types` | jenis potongan, masing-masing dengan dasar hukum yang ditulis tenant       |
-| `awcms_hr_payroll_runs`            | header sebuah run payroll: status, total, dan siapa melakukan langkah mana |
-| `awcms_hr_payroll_run_lines`       | yang dibayarkan atau dipotong untuk tiap pegawai dalam sebuah run          |
-| `awcms_hr_payroll_run_events`      | setiap langkah run, ditulis trigger, tanpa jumlah                          |
+| Tabel                                 | Isi                                                                        |
+| ------------------------------------- | -------------------------------------------------------------------------- |
+| `awcms_hr_payroll_settings`           | mode pemisahan tugas tenant (`strict` atau `relaxed`)                      |
+| `awcms_hr_compensation`               | versi gaji sebuah kepegawaian, masing-masing bertanggal mulai              |
+| `awcms_hr_payroll_periods`            | kalender payroll tenant                                                    |
+| `awcms_hr_payroll_deduction_types`    | jenis potongan, masing-masing dengan dasar hukum yang ditulis tenant       |
+| `awcms_hr_payroll_runs`               | header sebuah run payroll: status, total, dan siapa melakukan langkah mana |
+| `awcms_hr_payroll_run_lines`          | yang dibayarkan atau dipotong untuk tiap pegawai dalam sebuah run          |
+| `awcms_hr_payroll_run_events`         | setiap langkah run, ditulis trigger, tanpa jumlah                          |
+| `awcms_hr_payroll_recovery_approvals` | siapa yang membolehkan kelebihan bayar dinetto, dengan klausul mana        |
 
 | Route (di bawah `/api/v1/hr-payroll`)           | Izin                                                |
 | ----------------------------------------------- | --------------------------------------------------- |
@@ -43,12 +44,11 @@ yang berjalan di belakang saklar; sebuah uji menjaganya tetap begitu.
 | `GET /runs/{id}/lines`                          | `run_lines.read` (gaji tiap pegawai)                |
 
 **Belum ada:** route apa pun yang menulis run. Perhitungan adalah #958, rekening pembayaran
-#959, persetujuan dan pembayaran run #960, slip gaji #961. Pembalikan run yang sudah dibayar
-adalah pull request terakhir #957. Belum ada layar admin. Modul ini tidak memuat tarif pajak maupun aturan negara mana pun.
+#959, persetujuan dan pembayaran run #960, slip gaji #961. Belum ada layar admin. Modul ini tidak memuat tarif pajak maupun aturan negara mana pun.
 
 ## Aturan yang membuatnya aman
 
-Database memegang aturan ini di trigger dan constraint (`sql/1151`, `sql/1153`); handler hanya
+Database memegang aturan ini di trigger dan constraint (`sql/1151`, `sql/1153`, `sql/1154`); handler hanya
 mengubah penolakan menjadi status yang tepat.
 
 - **Database yang mencatat siapa pelakunya.** Cap yang dikirim klien ditolak. Trigger
@@ -70,6 +70,11 @@ mengubah penolakan menjadi status yang tepat.
   baris atau total berubah sejak itu, persetujuan, finalisasi, dan pembayaran ditolak.
 - **Sejak disetujui, barisnya beku.** Sebelumnya baris dihapus lalu ditulis lagi,
   tidak pernah disunting, dan baris yang dihapus tetap tercatat beserta penghapusnya.
+- **Run dikoreksi dengan pembalikan, tidak pernah disunting.** Pembalikan menegasikan setiap
+  baris dan mencatat yang sudah dibayarkan ke tiap orang. Run pengganti hanya membayar
+  selisihnya. Sisanya dinetto kemudian, setelah persetujuan tersendiri.
+- **Paling banyak separuh dari sebuah pembayaran yang diambil kembali**, semua potongan
+  digabung. Sisanya menunggu.
 - **Potongan butuh dasar hukum.** Ia menyebut jenis yang disusun satu orang dan diterbitkan
   orang lain. Produk tidak membawa jenis apa pun.
 - **Hanya pemegang izin seluruh tenant.** Pemanggil yang dibatasi ke satu kantor atau lingkup
