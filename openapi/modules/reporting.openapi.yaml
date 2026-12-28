@@ -130,6 +130,7 @@ paths:
                   type: integer
                 filter:
                   type: object
+                  description: Not used yet. Leave it out or send an empty object; anything else is refused with 400.
       responses:
         "200":
           description: Scheduled export created.
