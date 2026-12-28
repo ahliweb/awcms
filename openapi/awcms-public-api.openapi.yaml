@@ -19625,9 +19625,10 @@ paths:
               properties:
                 locale:
                   type: string
-                  description: Language to show. Default `en`. Read like the `locale` of an announcement. The answer names the language that is shown, which is `en` when the template does not have the requested one in every field.
+                  description: Language to show. Default `en`. Read like the `locale` of an announcement. The answer names the language that is shown, which is `en` when the template does not have the requested one in every field. A value that is not a string is refused with 400.
                 variables:
                   type: object
+                  description: Sample values, by the name of the variable. A value that is not an object is refused with 400.
       responses:
         "200":
           description: Rendered preview.
@@ -20411,6 +20412,17 @@ paths:
           schema:
             type: string
             format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  nullable: true
+                  description: Kept with the deleted draft and in the audit trail. A value of another type is refused with 400.
       responses:
         "200":
           description: Draft abandoned.
@@ -22488,6 +22500,8 @@ paths:
                         deductions: "50000.0000"
                         withholding: "0.0000"
                         employerContributions: "0.0000"
+                        recoveries: "0.0000"
+                        claims: "0.0000"
                         net: "950000.0000"
                       createdAt: 2027-02-20T02:00:00.000Z
                       createdBy: 9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14
@@ -22502,6 +22516,10 @@ paths:
                       cancelledAt: null
                       cancelledBy: null
                       cancelReasonCode: null
+                      reversesRunId: null
+                      correctsRunId: null
+                      reversedAt: null
+                      reversedBy: null
                   nextCursor: null
                 meta: {}
               schema:
@@ -22579,6 +22597,8 @@ paths:
                     deductions: "50000.0000"
                     withholding: "0.0000"
                     employerContributions: "0.0000"
+                    recoveries: "0.0000"
+                    claims: "0.0000"
                     net: "950000.0000"
                   createdAt: 2027-02-20T02:00:00.000Z
                   createdBy: 9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14
@@ -22593,6 +22613,10 @@ paths:
                   cancelledAt: null
                   cancelledBy: null
                   cancelReasonCode: null
+                  reversesRunId: null
+                  correctsRunId: null
+                  reversedAt: null
+                  reversedBy: null
                 meta: {}
               schema:
                 type: object
@@ -22665,6 +22689,9 @@ paths:
                       deductionTypeId: d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57
                       evidenceRef: doc:agreement-7
                       compensationId: null
+                      reversesLineId: null
+                      recoversLineId: null
+                      recoveryRemaining: null
                       createdAt: 2027-02-20T02:05:00.000Z
                       createdBy: 9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14
                   nextCursor: null
@@ -30494,7 +30521,7 @@ paths:
                   pattern: ^[A-Za-z0-9._-]{1,100}$
                 useToken:
                   type: boolean
-                  description: 'When true, the poller resolves the ONE supported v1 secret_ref shape ({"store":"env","key": "OMES_REPOSITORY_PROGRESS_GITHUB_TOKEN"}) — never a raw token in this request or any response.'
+                  description: 'When true, the poller resolves the ONE supported v1 secret_ref shape ({"store":"env","key": "OMES_REPOSITORY_PROGRESS_GITHUB_TOKEN"}) — never a raw token in this request or any response. A value that is not a boolean is refused with 400.'
       responses:
         "200":
           description: Configuration saved.
@@ -34602,6 +34629,7 @@ paths:
                   type: integer
                 filter:
                   type: object
+                  description: Not used yet. Leave it out or send an empty object; anything else is refused with 400.
       responses:
         "200":
           description: Scheduled export created.
@@ -38165,6 +38193,7 @@ paths:
                   type: integer
                   minimum: 1
                   maximum: 500
+                  description: 'A greater integer is lowered to 500. Send an integer. For older nodes, these forms are tolerated: the same number as a text of digits (`"50"`), and null, 0, `"0"` or an empty text, which all mean the default of 100. Every other value is refused with 400.'
       responses:
         "200":
           description: Events since the node's last checkpoint, and the new checkpoint.
@@ -41391,7 +41420,7 @@ paths:
                   type: integer
                   minimum: 1
                   maximum: 120
-                  description: Preview lifetime in minutes (default 30, hard cap 120).
+                  description: Preview lifetime in minutes (default 30, hard cap 120). A greater integer is lowered to 120. A value that is not a positive integer is refused with 400.
       responses:
         "200":
           description: The preview session URL + expiry.
@@ -43950,6 +43979,10 @@ paths:
                   type: array
                   items:
                     type: object
+                    properties:
+                      description:
+                        type: string
+                        description: What the fact means. A value that is not a string is refused with 400.
       responses:
         "200":
           description: Draft definition created.
@@ -44035,6 +44068,10 @@ paths:
                   type: array
                   items:
                     type: object
+                    properties:
+                      description:
+                        type: string
+                        description: What the fact means. A value that is not a string is refused with 400.
       responses:
         "200":
           description: Draft definition updated.
@@ -51905,7 +51942,7 @@ components:
           description: A key from GET /api/v1/data-lifecycle/registry.
         retentionDaysOverride:
           type: integer
-          description: Optional — clamped to the descriptor's [retentionMinDays, retentionMaxDays] bounds. Cannot widen eligibility around a legal hold (the hold check runs first, unconditionally).
+          description: Optional — clamped to the descriptor's [retentionMinDays, retentionMaxDays] bounds. A value that is not an integer is refused with 400. Cannot widen eligibility around a legal hold (the hold check runs first, unconditionally).
     DataLifecycleInfrastructureDescriptor:
       type: object
       description: "Trusted code-declared metadata for a table with NO owning module — see src/modules/data-lifecycle/domain/infrastructure-lifecycle-registry.ts. Identical to DataLifecycleDescriptor except that ownerPath (a src/lib/ directory) replaces ownerModuleKey: naming a module here would be a false ownership claim, which is the defect this registry exists to make unstateable."
@@ -54495,6 +54532,10 @@ components:
         - cancelledAt
         - cancelledBy
         - cancelReasonCode
+        - reversesRunId
+        - correctsRunId
+        - reversedAt
+        - reversedBy
       properties:
         id:
           type: string
@@ -54510,6 +54551,7 @@ components:
           enum:
             - regular
             - off_cycle
+            - reversal
         currencyCode:
           type: string
           pattern: ^[A-Z]{3}$
@@ -54522,6 +54564,7 @@ components:
             - finalized
             - paid
             - cancelled
+            - reversed
         sodMode:
           type:
             - string
@@ -54546,12 +54589,14 @@ components:
           type:
             - object
             - "null"
-          description: Null until the run was calculated. `net` is `gross` minus `deductions` minus `withholding`.
+          description: Null until the run was calculated. `net` is `gross` minus `deductions` minus `withholding` plus `recoveries`, which are overpayments set off in this run (zero or less, except in a reversal). `claims` is what a reversal says was paid and has to come back; it is not part of `net`.
           required:
             - gross
             - deductions
             - withholding
             - employerContributions
+            - recoveries
+            - claims
             - net
           properties:
             gross:
@@ -54564,6 +54609,12 @@ components:
               type: string
               description: Decimal string with 4 decimals.
             employerContributions:
+              type: string
+              description: Decimal string with 4 decimals.
+            recoveries:
+              type: string
+              description: Decimal string with 4 decimals.
+            claims:
               type: string
               description: Decimal string with 4 decimals.
             net:
@@ -54629,6 +54680,28 @@ components:
           type:
             - string
             - "null"
+        reversesRunId:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "On a reversal: the run it undoes."
+        correctsRunId:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "On a reversal or a replacement: the first run of the chain it corrects."
+        reversedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        reversedBy:
+          type:
+            - string
+            - "null"
+          format: uuid
     HrPayrollRunLine:
       type: object
       description: One amount of one employee in a run. Returned only by the audited read of the lines.
@@ -54644,6 +54717,9 @@ components:
         - deductionTypeId
         - evidenceRef
         - compensationId
+        - reversesLineId
+        - recoversLineId
+        - recoveryRemaining
         - createdAt
         - createdBy
       properties:
@@ -54660,11 +54736,12 @@ components:
             - deduction
             - withholding
             - employer_contribution
+            - recovery
         elementCode:
           type: string
         amount:
           type: string
-          description: Decimal string with 4 decimals, never negative; the kind says in which direction it counts.
+          description: Decimal string with 4 decimals. The kind says in which direction it counts. Negative on a `recovery` line and on a line that negates another one.
         basis:
           type: string
           description: How the amount came about, as a code.
@@ -54690,6 +54767,23 @@ components:
             - string
             - "null"
           format: uuid
+        reversesLineId:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "On a line of a reversal: the line it negates."
+        recoversLineId:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "On a line that takes back an overpayment: the claim it takes from."
+        recoveryRemaining:
+          type:
+            - string
+            - "null"
+          description: What is left of that claim after this line.
         createdAt:
           type: string
           format: date-time

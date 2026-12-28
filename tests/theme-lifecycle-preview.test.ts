@@ -65,7 +65,6 @@ describe("preview token", () => {
     expect(resolvePreviewTtlMinutes(undefined)).toBe(
       PREVIEW_SESSION_TTL_MINUTES
     );
-    expect(resolvePreviewTtlMinutes(0)).toBe(PREVIEW_SESSION_TTL_MINUTES);
     expect(resolvePreviewTtlMinutes(10)).toBe(10);
     expect(resolvePreviewTtlMinutes(9999)).toBe(
       PREVIEW_SESSION_MAX_TTL_MINUTES

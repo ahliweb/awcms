@@ -902,6 +902,21 @@ suite("telegram_engagement against PostgreSQL (Issue #1156)", () => {
 
   // -------------------------------------------------------------------------
   describe("ingestion (T-W2, T-W3)", () => {
+    // Telegram sends a refused update again and again, and a stop must arrive.
+    test("an update with a character that cannot be stored is not refused", async () => {
+      expect((await webhook("a", privateMessage(690, "/start"))).status).toBe(
+        200
+      );
+      for (const [id, text] of [
+        [691, "a\0b"],
+        [692, "/start a\0b"],
+        [693, "/stop\0"],
+        [694, "/stop a\0b"]
+      ] as const) {
+        expect((await webhook("a", privateMessage(id, text))).status).toBe(200);
+      }
+    });
+
     test("a replayed update has one effect, sequentially and concurrently", async () => {
       const update = privateMessage(700, "/start campaign_42");
 

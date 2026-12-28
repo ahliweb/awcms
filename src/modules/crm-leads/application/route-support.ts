@@ -25,7 +25,8 @@ import { createHash } from "node:crypto";
 import { checkSharedRateLimit } from "../../../lib/security/rate-limit";
 import {
   bodyTooLargeResponse,
-  readCappedText
+  readCappedText,
+  refuseUnstorableText
 } from "../../../lib/security/request-body-limit";
 import { fail, jsonResponse } from "../../_shared/api-response";
 import {
@@ -255,6 +256,8 @@ export async function readValidatedBody<T>(
     } catch {
       return fail(400, "VALIDATION_ERROR", "Request body must be valid JSON.");
     }
+
+    refuseUnstorableText(read.text, raw);
   }
 
   const validation = validate(raw);

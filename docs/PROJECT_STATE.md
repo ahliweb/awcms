@@ -134,7 +134,7 @@ The used-directly/no-derived-repo governance model (ADR-0034 §2/§3) is **uncha
 | Pending changesets (by bump type) | _run the command in the right-hand column_                                                                                    | `grep -h '^"awcms":' .changeset/*.md \| sort \| uniq -c`                                |
 | Commits since the last release    | _run the command in the right-hand column_                                                                                    | `git rev-list --count v12.0.0..HEAD`                                                    |
 | Base modules                      | **41** (see the list in ARCHITECTURE.md)                                                                                      | `src/modules/index.ts`                                                                  |
-| Migrations                        | **475** (`sql/001`–`1210`)                                                                                                    | `ls sql/`                                                                               |
+| Migrations                        | **476** (`sql/001`–`1210`)                                                                                                    | `ls sql/`                                                                               |
 | ADR                               | **0000**–**0203** (`0000` = template; highest ADR status: **Proposed**)                                                       | `ls docs/adr/`                                                                          |
 | Admin screens                     | **110** `.astro` files in `src/pages/admin/`; **2 of 41** modules without `navigation:` (`hr-payroll`, `telegram-engagement`) | `find src/pages/admin -name '*.astro'`, `grep -L 'navigation:' src/modules/*/module.ts` |
 | `.astro` files                    | **142** (83.851 lines) — on typechecking see §6                                                                               | `find src -name '*.astro'`                                                              |
@@ -3321,7 +3321,6 @@ to the database.`
 
 - **FOUND WHILE WORKING, 22 August 2026: `docs:i18n:stamp` can silence
   `check:docs:translation` on a mirror that is now WRONG.** **DONE (22 August 2026).**
-  The stamp script re-hashes every English source into its mirror's `i18n-source-hash`
   marker, and it did so unconditionally — so "edit the English, run the stamp" turned the
   translation gate green while the Indonesian mirror still said the old thing. Hit for
   real: `project-state:inventory:generate` moved §2's migration count 141 -> 142 and the

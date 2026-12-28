@@ -45,6 +45,8 @@ Groups, supergroups and channels are refused: the parser acts on private chats o
 
 Every way a binding stops being live goes through `endBindings`: the person (admin or `/stop`), an administrator (`bindings.revoke`, high-risk, `warning` audit), the principal being deactivated or losing every role (checked **at send time** by `awcms_telegram_principal_active`), the module or the tenant switch going off, Telegram answering `403` or "chat not found" (the binding becomes `suspended`, never retried), a rejected or expired confirmation, and a re-bind. One statement flips the status, **nulls the ciphertext** and clears the captured name; a second cancels the queue rows still waiting for that binding. The schema has a CHECK that a non-live binding holds no ciphertext. The keyed hash stays as a tombstone, so the same chat cannot be re-linked without a fresh handshake by its owner. A row already `sending` is bounded by the provider timeout, exactly as WhatsApp's opt-out is.
 
+**A limit under a legal hold.** A hold wins over an erasure, but not over the end of a binding: an ended binding keeps the row, `chat_hash`, `chat_masked`, its times and its reason, and the encrypted chat id is removed when it ends (`sql/216`, ADR-0140), hold or not.
+
 ## Storage (ADR-0140 section 6)
 
 - `chat_ciphertext`: the shared ADR-0137 helper (`src/lib/security/field-encryption.ts`; this module has no second copy), AAD `telegram_chat:v1 | tenant | binding`, ring `TELEGRAM_CHAT_ENCRYPTION_KEYS`. **Fail closed**: no usable ring means no binding is created and the dispatcher claims nothing; there is no plaintext fallback.

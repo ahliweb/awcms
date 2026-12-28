@@ -37,6 +37,7 @@ const RUNS = "awcms_hr_payroll_runs";
 const RUN_LINES = "awcms_hr_payroll_run_lines";
 const RUN_EVENTS = "awcms_hr_payroll_run_events";
 const DEDUCTION_TYPES = "awcms_hr_payroll_deduction_types";
+const RECOVERY_APPROVALS = "awcms_hr_payroll_recovery_approvals";
 
 const PRIVILEGE_REASON =
   "sql/1151: a payroll row is written and moved forward by its triggers, never deleted; awcms_app holds no DELETE and awcms_worker holds nothing.";
@@ -138,14 +139,14 @@ const SALARY_CONFLICT =
 export const hrPayrollModule = defineModule({
   key: HR_PAYROLL_MODULE_KEY,
   name: "HR Payroll",
-  version: "0.2.0",
+  version: "0.3.0",
   // `experimental` while it has no admin screen (ADR-0021 criterion 1).
   status: "experimental",
   // Follows the hr_* modules it builds on (Issue #1465).
   registerAfter: "hr_commission",
   handlesPayrollData: true,
   description:
-    "Payroll foundation (Issue #957, ADR-0132 phase 3): the segregation-of-duties mode of a tenant (strict unless the tenant relaxed it, ADR-0136), compensation versions (who proposes never approves, and nobody proposes or decides their own pay, also under another login) and the payroll calendar (monthly keys, no overlap, a locked period is closed, a mistyped open one can be voided). A support session and a machine credential are refused on every route. The database holds these rules in triggers and constraints; the handlers only answer with the right status. Amounts are decimal strings, appear in one route only and never in an audit row, and every read of compensation is audited. Deduction types carry the legal ground the tenant wrote; one person drafts and another publishes. Runs and their lines can be read, not written: the database already holds the segregation of duties, the binding of an approval to one calculation and the freeze after it, for the issues that write runs. A caller confined to a business scope reads no pay. Refused for every caller until the deployment records an approved DPIA addendum (Issue #1449). Calculation, the run lifecycle, payslips and payments are later issues. No jurisdiction's rules are included.",
+    "Payroll foundation (Issue #957, ADR-0132 phase 3): the segregation-of-duties mode of a tenant (strict unless the tenant relaxed it, ADR-0136), compensation versions (who proposes never approves, and nobody proposes or decides their own pay, also under another login) and the payroll calendar (monthly keys, no overlap, a locked period is closed, a mistyped open one can be voided). A support session and a machine credential are refused on every route. The database holds these rules in triggers and constraints; the handlers only answer with the right status. Amounts are decimal strings, appear in one route only and never in an audit row, and every read of compensation is audited. Deduction types carry the legal ground the tenant wrote; one person drafts and another publishes. Runs and their lines can be read, not written: the database already holds the segregation of duties, the binding of an approval to one calculation, the freeze after it, and the reversal of a run with the recovery of what was overpaid, for the issues that write runs. A caller confined to a business scope reads no pay. Refused for every caller until the deployment records an approved DPIA addendum (Issue #1449). Calculation, the run lifecycle, payslips and payments are later issues. No jurisdiction's rules are included.",
   dependencies: ["tenant_admin", "identity_access", "hr_workforce"],
   type: "domain",
   api: {
@@ -243,7 +244,7 @@ export const hrPayrollModule = defineModule({
     {
       name: "awcms.hr_payroll.actor_user_id",
       reason:
-        "sql/1151, sql/1153: names the person who acts, so that the triggers write the actor stamps and compare persons; set transaction-local by hr-payroll-actor.ts and refused when it is missing."
+        "sql/1151, sql/1153, sql/1154: names the person who acts, so that the triggers write the actor stamps and compare persons; set transaction-local by hr-payroll-actor.ts and refused when it is missing."
     }
   ],
   // The three run tables are in RETIRED_TENANT_TABLE_PRIVILEGES until Issue #960 writes
@@ -378,6 +379,17 @@ export const hrPayrollModule = defineModule({
       cursorColumn: "occurred_at"
     }),
     retained({
+      key: "hr_payroll.recovery_approvals",
+      tableName: RECOVERY_APPROVALS,
+      retentionClass: "financial_tax",
+      personal: true,
+      why: "One row per overpayment that is netted.",
+      deletionWhy:
+        "Why an overpayment could be taken back from later pay. It stays as long as the run lines it explains.",
+      indexColumns: ["tenant_id", "recovery_line_id"],
+      cursorColumn: "approved_at"
+    }),
+    retained({
       key: "hr_payroll.deduction_types",
       tableName: DEDUCTION_TYPES,
       retentionClass: "financial_tax",
@@ -456,7 +468,9 @@ export const hrPayrollModule = defineModule({
         { column: "approved_by", references: "tenant_user" },
         { column: "finalized_by", references: "tenant_user" },
         { column: "paid_by", references: "tenant_user" },
-        { column: "cancelled_by", references: "tenant_user" }
+        { column: "cancelled_by", references: "tenant_user" },
+        { column: "reverses_paid_by", references: "tenant_user" },
+        { column: "reversed_by", references: "tenant_user" }
       ],
       exportable: false,
       erasure: "retain_under_obligation",
@@ -474,6 +488,16 @@ export const hrPayrollModule = defineModule({
       erasure: "retain_under_obligation",
       rationale:
         "Who did which step of a run and when; no amount and no employee who is paid. Append-only, and kept with the run it explains."
+    },
+    {
+      key: "hr_payroll.recovery_approvals",
+      tableName: RECOVERY_APPROVALS,
+      ownerModuleKey: HR_PAYROLL_MODULE_KEY,
+      subjectColumns: [{ column: "approved_by", references: "tenant_user" }],
+      exportable: false,
+      erasure: "retain_under_obligation",
+      rationale:
+        "Who allowed an overpayment to be netted, under which clause. The employee is reached through the run line, which `hr_payroll.run_lines` exports with the amount; the clause is the same for everybody. Kept with the line it explains."
     },
     {
       key: "hr_payroll.deduction_types",

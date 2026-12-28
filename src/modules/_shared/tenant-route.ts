@@ -3,6 +3,7 @@ import { withoutSessionActivity } from "../identity-access/application/session-a
 import type { APIContext, APIRoute, AstroCookies } from "astro";
 
 import { resolveClientIp } from "../../lib/security/rate-limit";
+import { answerUnstorableText } from "../../lib/security/request-body-limit";
 
 import { fail } from "./api-response";
 import {
@@ -538,7 +539,9 @@ export function defineSelfServiceTenantRoute<
     let prepared = undefined as TPrepared;
 
     if (config.prepare) {
-      const prepareResult = await config.prepare({ ...requestContext, token });
+      const prepareResult = await answerUnstorableText(() =>
+        config.prepare!({ ...requestContext, token })
+      );
 
       if (prepareResult instanceof Response) {
         return prepareResult;
@@ -1172,7 +1175,9 @@ export function defineTenantRoute<TPrepared = undefined, TProof = undefined>(
     let heldPrepareRefusal: Response | null = null;
 
     if (config.prepare) {
-      const prepareResult = await config.prepare(requestContext);
+      const prepareResult = await answerUnstorableText(() =>
+        config.prepare!(requestContext)
+      );
 
       if (prepareResult instanceof Response) {
         heldPrepareRefusal = prepareResult;

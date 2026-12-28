@@ -222,9 +222,10 @@ variables as the backup (`deploy/cron/awcms.crontab`):
   fails it stops, unless `--erasure-list=<file>` names a list exported earlier.
 - After a restore, stop the scheduled export, take the list named in the restore
   output or the newest one written before the restore, and repeat the erasures
-  before serving anybody
-  (`docs/awcms/restore-drill.md`, section 5, step 7). No command replays the list
-  yet (#2404).
+  with `bun run erasures:replay` before serving anybody: a dry run first, then
+  `--apply` (`docs/awcms/restore-drill.md`, section 5, step 7).
+- Opt-outs and revoked access also return with a restore and are not in the list:
+  review them by hand (same section, step 8).
 
 ## RPO/RTO and retention as configurable policy, not one organization's numbers
 
