@@ -108,7 +108,7 @@ So these four cells are `restricted` for the kind `business_account`. The kind `
 | Facebook Page | `pages_messaging`, `pages_manage_metadata` | `pages_manage_engagement`, `pages_read_user_content` | either set             |
 | YouTube       | not offered                                | `youtube.force-ssl`                                  | `reply` only: the same |
 
-TikTok, Threads and LinkedIn have no list yet, so nothing is granted for them on a conversation connection.
+TikTok, Threads and LinkedIn have no list yet, so nothing is granted for them on a conversation connection. A publishing connection of any social provider carries none of these four.
 
 ### 3.1 Phase-gated provider register (Issue #1152, register revision 2, 11 November 2026)
 

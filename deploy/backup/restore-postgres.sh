@@ -517,7 +517,7 @@ main() {
   # The restore rolls the ledger back with everything else, so it is exported
   # first (Issue #2404).
   export_erasures_before_overwrite "$target" "$erasure_list"
-  info "before serving anybody: stop the scheduled export-erasures.sh, then repeat the erasures of the list named above (or, without one, of the newest list written BEFORE this restore). The ledger now holds only what the backup held."
+  info "before serving anybody: stop the scheduled export-erasures.sh, then run bun run erasures:replay with the list named above (or, without one, with the newest list written BEFORE this restore). The ledger now holds only what the backup held."
 
   info "restoring into '${target}' with --clean --if-exists"
   pg_restore --dbname="$target" --no-password --clean --if-exists "$dump_path" ||

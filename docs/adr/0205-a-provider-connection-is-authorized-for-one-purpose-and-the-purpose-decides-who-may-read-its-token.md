@@ -37,9 +37,8 @@ person authorized, so:
 5. **A capability needs the scopes the person granted.** On a conversation
    connection `reply`, `dm`, `comments` and `inbound` are refused with
    `SCOPE_NOT_GRANTED` when the scopes are missing, when it is recorded and again
-   at each use. A publishing connection never carries these four for a Page,
-   Instagram or YouTube account; a conversation connection never carries
-   `publish`. The server writes the scope fingerprint as evidence, not the person.
+   at each use. A publishing connection never carries these four, for any of the
+   six social providers; a conversation connection never carries `publish`. The server writes the scope fingerprint as evidence, not the person.
    TikTok, Threads and LinkedIn have no scope list yet, so nothing is granted for
    them on a conversation connection.
 6. **An answer wider than the request** is handled by purpose. For
@@ -57,8 +56,10 @@ person authorized, so:
    job connects an account.
 9. **An account can be pointed at a new connection** with
    `PUT /accounts/{id}/connection`: same provider, purpose and subject. The old
-   connection is ended. An account that had been revoked comes back without its
-   capabilities.
+   connection is ended, unless another live account uses it. An account that had
+   been revoked comes back without its capabilities. When the external account is
+   held by another tenant, or the connection changed during the call, nothing is
+   changed. Naming the current connection again does not repair a degraded account.
 10. **Each provider is admitted by its own pull request** (owner), and each
     connector stays switched off until then. YouTube is allowed although its only
     permission for answering also allows uploading and deleting videos (owner); the
@@ -104,16 +105,43 @@ its token is the one that reads private messages.
 Ending a grant here does not withdraw it at the provider. The person removes the
 app there; the screen and the email say so.
 
+## What the separation does not promise yet
+
+"The publisher never holds a token that reads messages" is checked at one moment:
+the exchange, against the scopes the provider reports then. Three gaps remain.
+
+- **A stored publishing token may widen later.** At Meta a permission probably
+  belongs to the person and the app, not to one token. If the same app is later
+  authorized for conversations, a publishing token stored before may gain the
+  right to read messages, and nothing here would notice. **Condition for admitting
+  a conversation connector of Meta:** it uses another provider app than the
+  publishing one, unless a test with a real account shows that a stored publishing
+  token does not widen. A Google connector does not use incremental authorization
+  (`include_granted_scopes`).
+- **Connections from before `sql/1110` became publishing ones without a check.**
+  The scopes of their tokens are not verified. The connectors of this repository
+  never asked for a message or comment scope, but nobody asked the provider what
+  those tokens carry.
+- **TikTok, Threads and LinkedIn have no list of message and comment scopes,** so a
+  wider answer to a publishing authorization of theirs is not recognized. The pull
+  request that admits their publishing connector adds the list first.
+
 ## Consequences
 
+- The migration runs before the new code starts. The new code reads the new
+  columns and fails without them (SQLSTATE 42703); the previous release works on
+  the migrated database.
+
 - Recording `reply`, `dm`, `comments` or `inbound` on a publishing connection of a
-  Page, Instagram or YouTube account is refused now, and an existing grant of that
+  social provider is refused now, and an existing grant of that
   kind is no longer effective. Only the reply role would use it, and nothing
   composes that role.
 - A person who signs in again, switches tenant or renews the session between
   start and callback has to start again.
 - During a rollout the previous release still writes publishing connections. Its
   open states have no session, so the new release refuses them.
+- The purpose binds the two jobs that USE a token. The web application, the token
+  jobs and the key rotation read the tokens of both purposes, as before.
 - A compromised job that holds its own role and the key ring can still read the
   tokens of its purpose for every tenant (ADR-0148, section 5). The purpose
   separates the two jobs, not the tenants.
@@ -134,8 +162,9 @@ app there; the screen and the email say so.
 
 ## Still open
 
-- Whether one Meta app may hold both purposes. It may report the permissions
-  given for the other purpose, and then a conversation grant ends.
+- Whether one Meta app may hold both purposes; until a real test answers it, it
+  may not (see above). It may also report the permissions given for the other
+  purpose, and then a conversation grant ends.
 - The Facebook conversation connector has to name `public_profile` in its own
   scope list, because Meta adds it.
 - No provider was contacted. The provider facts on issue #2358 were read on

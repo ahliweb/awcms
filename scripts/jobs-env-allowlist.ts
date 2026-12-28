@@ -1409,6 +1409,13 @@ export const REACHES_WITHOUT_READING: readonly {
     readerCalls: ["resolveChannelSecretsRing"],
     reason:
       "reaches channel-accounts-config.ts through connection-directory.ts (the OAuth redirect URI resolver) but only DELETES expired state and ciphertext through a delete-only store; it encrypts and decrypts nothing and is deliberately given no key ring (Issue #1215 N2)"
+  },
+  {
+    name: "CHANNEL_SECRETS_ENCRYPTION_KEYS",
+    target: "channel-accounts:authorization-notice",
+    readerCalls: ["resolveChannelSecretsRing"],
+    reason:
+      "imports channel-accounts-config.ts for the switch of the module only (isChannelAccountsEnabled); awcms_worker may read no social token and the job decrypts nothing (Issue #2358)"
   }
 ];
 
@@ -1429,6 +1436,18 @@ export const OPERATOR_ONLY_TARGETS: readonly {
   kind: "needs-web-only" | "tooling";
   reason: string;
 }[] = [
+  {
+    target: "erasures:replay",
+    kind: "needs-web-only",
+    reason:
+      "Run by hand after a restore (ADR-0202), with the backup keys and the owner connection, which no job container gets."
+  },
+  {
+    target: "ops:restore-drill",
+    kind: "tooling",
+    reason:
+      "A local drill on two throwaway clusters; its erasure check reaches the recipient hash ring and reads it from the shell that runs it."
+  },
   {
     target: "config:validate",
     kind: "needs-web-only",
@@ -1715,6 +1734,26 @@ export const UNTRACEABLE_EXECUTION_SITES: readonly {
  * typed `NodeJS.ProcessEnv` with no default), so nothing flagged the stale entry.
  */
 export const WEB_ONLY: readonly { name: string; reason: string }[] = [
+  {
+    name: "BACKUP_ALLOW_PLAINTEXT",
+    reason:
+      "An operator switch of the backup scripts and erasures:replay, which no registry job runs."
+  },
+  {
+    name: "RESTORE_AGE_IDENTITY_FILE",
+    reason:
+      "The path of the private key that opens backups, for restores and erasures:replay. No job may hold it."
+  },
+  {
+    name: "BACKUP_HMAC_KEY_FILE",
+    reason:
+      "Read by the operator command erasures:replay and the backup scripts, which no registry job runs."
+  },
+  {
+    name: "ERASURE_REPLAY_OWNER_DATABASE_URL",
+    reason:
+      "Set by hand for erasures:replay --apply after a restore (ADR-0202). No job may hold it."
+  },
   {
     name: "REALTIME_LISTEN_DATABASE_URL",
     reason:

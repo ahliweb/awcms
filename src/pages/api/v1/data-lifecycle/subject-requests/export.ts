@@ -24,6 +24,7 @@ import {
   storedRowIds,
   type ExportedTable
 } from "../../../../../modules/data-lifecycle/domain/subject-export-payroll";
+import { officeScopeHierarchyPortAdapter } from "../../../../../modules/tenant-admin/application/office-scope-hierarchy-port-adapter";
 import { listModules } from "../../../../../modules";
 import { buildSubjectPlan } from "../../../../../modules/data-lifecycle/domain/subject-data-plan";
 import { collectSubjectDataDescriptors } from "../../../../../modules/data-lifecycle/domain/subject-data-registry";
@@ -162,12 +163,31 @@ async function authorizePayrollTable(
           `${guard.moduleKey}.${guard.activityCode}.${guard.action}`
         )));
 
-    return confined
-      ? {
-          allowed: false,
-          reason: "payroll_boundary: the caller is confined to a business scope"
+    if (!confined) return { allowed: true };
+
+    // As on those routes: asked again for the whole tenant, only for the row this
+    // writes in the decision log.
+    await authorizeInTransaction(
+      tx,
+      tenantId,
+      tokenHash,
+      now,
+      {
+        ...guard,
+        resourceType: "payroll",
+        resourceAttributes: {
+          requiredScopeType: "tenant",
+          requiredScopeId: tenantId,
+          requiredScopeRelations: ["exact", "descendant"]
         }
-      : { allowed: true };
+      },
+      { hierarchyPort: officeScopeHierarchyPortAdapter }
+    );
+
+    return {
+      allowed: false,
+      reason: "payroll_boundary: the caller is confined to a business scope"
+    };
   }
 
   if (decision.code === "SUPPORT_SESSION_FORBIDDEN") {

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](11_implementation_blueprint.md)
 
-<!-- i18n-source-hash: sha256:c11c2472afe15b18071cf3f33b55eb9d081538e1119170ca45841253797c6dff -->
+<!-- i18n-source-hash: sha256:063b4431fa4f0fab94839d3f5d89d79e81d9879793d2e3211271c4c5efa3fd29 -->
 
 # Bagian 11 — Implementation Blueprint per Sprint
 
@@ -73,7 +73,7 @@ awcms/
 
 ```json
 {
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "scripts": {
     "dev": "bun --bun astro dev",
     "build": "bun --bun astro build",

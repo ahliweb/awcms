@@ -834,6 +834,7 @@ suite("the Instagram Professional connector against PostgreSQL", () => {
         TENANT_A,
         FIXTURE_ACTOR,
         account.id,
+        account.connectionId,
         account.connectionId
       )
     );

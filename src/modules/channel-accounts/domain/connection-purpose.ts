@@ -127,7 +127,9 @@ export function conversationCapabilityCovered(
 
 /**
  * Whether a connection of this purpose may serve the capability at all. A
- * provider outside the social ones has no purpose and is not judged here.
+ * publishing connection serves no capability that reads or answers people, also
+ * for a provider without a reviewed scope list. A provider outside the social
+ * ones has no purpose and is not judged here.
  * Fail-closed: a purpose or a scope list that was not read is a refusal.
  */
 export function connectionServesCapability(input: {
@@ -147,10 +149,7 @@ export function connectionServesCapability(input: {
     );
   }
 
-  return (
-    purpose === "publishing" &&
-    !(scopeTableOf(provider) !== null && isConversationCapability(capability))
-  );
+  return purpose === "publishing" && !isConversationCapability(capability);
 }
 
 /**

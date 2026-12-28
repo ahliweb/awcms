@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:d24953f91199c26fe661acca48874f932f9f132b31d7c90f0de2e76e9ff0ec2f -->
+<!-- i18n-source-hash: sha256:172fe7d898269ff14fd2547c4fdf6716f060be42f46911136e26b6161e5e22dd -->
 
 # `telegram_delivery`
 
@@ -46,6 +46,8 @@ Grup, supergrup, dan kanal ditolak: parser hanya bertindak atas chat pribadi, da
 ## Pencabutan: satu jalur, selalu menghapus
 
 Setiap cara sebuah binding berhenti hidup melewati `endBindings`: orangnya (admin atau `/stop`), administrator (`bindings.revoke`, berisiko tinggi, audit `warning`), principal dinonaktifkan atau kehilangan semua peran (diperiksa **saat kirim** oleh `awcms_telegram_principal_active`), saklar modul atau tenant dimatikan, Telegram menjawab `403` atau "chat not found" (binding menjadi `suspended`, tidak pernah di-retry), konfirmasi yang ditolak atau kedaluwarsa, dan re-bind. Satu pernyataan mengubah status, **menjadikan ciphertext NULL** dan menghapus nama yang ditangkap; pernyataan kedua membatalkan baris antrean yang masih menunggu untuk binding itu. Skema punya CHECK bahwa binding yang tidak hidup tidak menyimpan ciphertext. Hash berkunci tetap sebagai tombstone, sehingga chat yang sama tidak dapat ditautkan ulang tanpa handshake baru oleh pemiliknya. Baris yang sudah `sending` dibatasi timeout provider, persis seperti opt-out WhatsApp.
+
+**Satu batas saat penahanan hukum.** Penahanan mengalahkan penghapusan, tetapi tidak mengalahkan berakhirnya binding: binding yang berakhir tetap menyimpan baris, `chat_hash`, `chat_masked`, waktu, dan sebabnya, sedangkan chat id terenkripsi dihapus saat berakhir (`sql/216`, ADR-0140), ada penahanan atau tidak.
 
 ## Penyimpanan (ADR-0140 bagian 6)
 

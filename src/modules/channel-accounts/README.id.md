@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:34d4f2e09bbe3d4c1670c72bfda1ebeed8e0bec20ea380d0fed4d480a291a333 -->
+<!-- i18n-source-hash: sha256:8fac9814633e8f0b2bfebb0cf96746591ec62a7e599edff415d0e3cbc33472fb -->
 
 # `channel_accounts`
 
@@ -81,11 +81,11 @@ Refresh dijaga **lease** (`acquireRefreshLease`, compare-and-set pada baris kone
 
 `oauth/start` menerima `purpose`: `publishing` (bawaan) atau `conversation`. Nilainya disalin ke koneksi dan tidak pernah berubah. Belum ada konektor percakapan yang terpasang.
 
-- **Siapa yang membaca token.** Penerbit melihat koneksi penerbitan, role balasan melihat koneksi percakapan. Keduanya kebijakan baris.
-- **Kapabilitas.** `domain/connection-purpose.ts` memuat scope yang dibutuhkan tiap kapabilitas. Kapabilitas yang tidak dicakup koneksinya dijawab `SCOPE_NOT_GRANTED`, saat dicatat dan pada setiap pemakaian.
+- **Siapa yang membaca token.** Penerbit melihat koneksi penerbitan, role balasan melihat koneksi percakapan. Keduanya kebijakan baris. Aplikasi web, job token, dan rotasi kunci membaca kedua jenis.
+- **Kapabilitas.** `domain/connection-purpose.ts` memuat scope yang dibutuhkan tiap kapabilitas. Kapabilitas yang tidak dicakup koneksinya dijawab `SCOPE_NOT_GRANTED`, saat dicatat dan pada setiap pemakaian. Koneksi penerbitan tidak membawa `reply`, `dm`, `comments`, dan `inbound`, untuk keenam penyedia sosial.
 - **Jawaban yang lebih luas.** Pada koneksi percakapan, setiap scope yang tidak diminta mengakhiri grant (`EXCHANGE_SCOPE_WIDER`); pada koneksi penerbitan hanya scope pesan atau komentar.
 - **Tersambung.** Mendaftarkan akun pada, atau mengarahkannya ke, koneksi aktif yang subjeknya akun itu akan menyambungkannya. Tidak ada job atau migrasi yang melakukannya. Tidak ada yang diantrekan untuk akun `pending`, jadi menyambungkannya tidak mengirim apa pun.
-- **Otorisasi baru.** `PUT accounts/{id}/connection` mengakhiri koneksi lama kecuali akun hidup lain memakainya. Akun yang pernah dicabut kembali tanpa kapabilitasnya.
+- **Otorisasi baru.** `PUT accounts/{id}/connection` mengakhiri koneksi lama kecuali akun hidup lain memakainya. Akun yang pernah dicabut kembali tanpa kapabilitasnya. Klaim yang kalah (`409 ACCOUNT_ALREADY_REGISTERED`) dan koneksi yang berubah selama panggilan (`409 ACCOUNT_CONNECTION_CHANGED`) tidak mengubah apa pun. Menyebut koneksi yang sekarang sekali lagi menyambungkan akun `pending` dan membiarkan akun `degraded` tetap begitu.
 
 ### Bila otorisasi percakapan berakhir (Issue #2358, ADR-0205, `sql/1111`)
 

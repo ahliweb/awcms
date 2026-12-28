@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:96cb675606bac827a2c9a05d0634503720c4813d9cef2b913f507a5263da7d54 -->
+<!-- i18n-source-hash: sha256:6022728a45bb8c9f3e5d83432b3c1cfc6c20309607bffd5968ba8a974890c503 -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-205 target menjalankan berkas di `scripts/`; 81 di antaranya
+206 target menjalankan berkas di `scripts/`; 81 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -142,6 +142,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `email:senders:verify`                              | `email-senders-verify.ts`                           | —    |
 | `email:templates:seed-defaults`                     | `email-templates-seed-defaults.ts`                  | —    |
 | `entitlements:backfill`                             | `identity-access-entitlement-backfill.ts`           | —    |
+| `erasures:replay`                                   | `erasure-replay.ts`                                 | —    |
 | `extension-points:check`                            | `extension-points-check.ts`                         | ✅   |
 | `family:conformance:check`                          | `family-conformance-check.ts`                       | ✅   |
 | `form-drafts:purge`                                 | `form-draft-purge.ts`                               | —    |
