@@ -80,6 +80,10 @@ paths:
                   type: array
                   items:
                     type: object
+                    properties:
+                      description:
+                        type: string
+                        description: What the fact means. A value that is not a string is refused with 400.
       responses:
         "200":
           description: Draft definition created.
@@ -165,6 +169,10 @@ paths:
                   type: array
                   items:
                     type: object
+                    properties:
+                      description:
+                        type: string
+                        description: What the fact means. A value that is not a string is refused with 400.
       responses:
         "200":
           description: Draft definition updated.

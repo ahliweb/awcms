@@ -1,3 +1,4 @@
+import { textFieldProblem } from "../../../../modules/_shared/body-fields";
 import type { APIRoute } from "astro";
 
 import { fail, ok } from "../../../../modules/_shared/api-response";
@@ -216,6 +217,9 @@ export const DELETE: APIRoute = async ({ request, params, cookies }) => {
     if (!auth.allowed) {
       return auth.denied;
     }
+
+    const problem = textFieldProblem(body, [], ["reason"]);
+    if (problem) return fail(400, "VALIDATION_ERROR", problem);
 
     const deleted = await deleteFormDraft(
       tx,

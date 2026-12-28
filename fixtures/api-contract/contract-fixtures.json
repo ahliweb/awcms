@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "ec2248b217436760bf5b6820ee91d4b52a67fa6abb52dcb0ebb907350106c555",
-  "contentSha256": "9e5d2b5602df51aabd621ac353d629bbe649424ad57ad7cfc02f5fbebe58dbbd",
+  "contractSha256": "cefb65351e07ba4d4146151d56a3300546404ee95d0e2a2ff1826cc208a9c447",
+  "contentSha256": "db81f51ddd9fb0dacdddde3796f9ab048974b3d3342ebe2439975a50ef57fa24",
   "summary": {
     "operations": 814,
-    "fixtures": 2060,
+    "fixtures": 2061,
     "declared": 107,
-    "generated": 1953,
+    "generated": 1954,
     "skipped": 9
   },
   "sharedResponses": {
@@ -23024,7 +23024,14 @@
           "$ref": "#/sharedResponses/NotFound"
         }
       },
-      "operationId": "deleteFormDraft"
+      "operationId": "deleteFormDraft",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "reason": "example"
+        }
+      }
     },
     "POST /api/v1/form-drafts/{id}/submit": {
       "responses": {
@@ -25504,6 +25511,8 @@
                     "deductions": "50000.0000",
                     "withholding": "0.0000",
                     "employerContributions": "0.0000",
+                    "recoveries": "0.0000",
+                    "claims": "0.0000",
                     "net": "950000.0000"
                   },
                   "createdAt": "2027-02-20T02:00:00.000Z",
@@ -25518,7 +25527,11 @@
                   "paidBy": null,
                   "cancelledAt": null,
                   "cancelledBy": null,
-                  "cancelReasonCode": null
+                  "cancelReasonCode": null,
+                  "reversesRunId": null,
+                  "correctsRunId": null,
+                  "reversedAt": null,
+                  "reversedBy": null
                 }
               ],
               "nextCursor": null
@@ -25573,6 +25586,8 @@
                 "deductions": "50000.0000",
                 "withholding": "0.0000",
                 "employerContributions": "0.0000",
+                "recoveries": "0.0000",
+                "claims": "0.0000",
                 "net": "950000.0000"
               },
               "createdAt": "2027-02-20T02:00:00.000Z",
@@ -25587,7 +25602,11 @@
               "paidBy": null,
               "cancelledAt": null,
               "cancelledBy": null,
-              "cancelReasonCode": null
+              "cancelReasonCode": null,
+              "reversesRunId": null,
+              "correctsRunId": null,
+              "reversedAt": null,
+              "reversedBy": null
             },
             "meta": {}
           }
@@ -25652,6 +25671,9 @@
                   "deductionTypeId": "d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57",
                   "evidenceRef": "doc:agreement-7",
                   "compensationId": null,
+                  "reversesLineId": null,
+                  "recoversLineId": null,
+                  "recoveryRemaining": null,
                   "createdAt": "2027-02-20T02:05:00.000Z",
                   "createdBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
                 }
@@ -49194,7 +49216,9 @@
           "description": "example",
           "graph": {},
           "factsSchema": [
-            {}
+            {
+              "description": "example"
+            }
           ]
         }
       }
@@ -49268,7 +49292,9 @@
           "description": "example",
           "graph": {},
           "factsSchema": [
-            {}
+            {
+              "description": "example"
+            }
           ]
         }
       }

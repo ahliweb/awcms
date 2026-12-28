@@ -6,6 +6,9 @@
  */
 import { stat } from "node:fs/promises";
 
+import { createErasureRequest } from "../../src/modules/data-lifecycle/application/subject-request-service";
+import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import { replayErasures } from "../../src/lib/retention/erasure-replay";
 import {
   collectCatalogFacts,
   collectSequences,
@@ -70,6 +73,99 @@ async function timed<T>(
   }
 }
 
+/**
+ * A data subject erasure made on the source after the dump, then repeated on the
+ * restore as `awcms_app`. On the source it runs for real, through the same
+ * command path, and the entry to repeat is the row its trigger wrote in the
+ * ledger. On the restore it is a dry run: the whole erasure executes and is
+ * rolled back, so it proves the restored roles and grants can run it.
+ */
+async function checkErasureReplay(
+  input: CycleInput,
+  targetApp: Sql,
+  backupTakenAt: Date
+): Promise<DrillCheck> {
+  const tenant = input.seeded.tenants[0]!;
+  const actors = new Map([[tenant.tenantId, tenant.actorId]]);
+  // Through the module's own service, which owns the table.
+  const request = await withTenantOrThrow(
+    input.sourceApp,
+    tenant.tenantId,
+    (tx) =>
+      createErasureRequest(tx, tenant.tenantId, {
+        subjectTenantUserId: tenant.subjectId,
+        reason: "restore drill",
+        requestedBy: tenant.subjectId,
+        correlationId: null
+      })
+  );
+  const onSource = await replayErasures({
+    sql: input.sourceApp,
+    // The trigger of the request writes the ledger row itself.
+    relist: async () => true,
+    backupTakenAt,
+    actors,
+    entries: [
+      {
+        line: 1,
+        tenantId: tenant.tenantId,
+        kind: "subject_request",
+        id: request.id,
+        scope: "full",
+        subjectTenantUserId: tenant.subjectId,
+        recipientHashes: null,
+        executedAt: new Date().toISOString().replace("Z", "000Z")
+      }
+    ]
+  });
+  const [row] = (await input.sourceAdmin`
+    SELECT to_char(executed_at AT TIME ZONE 'UTC',
+                   'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS executed_at
+    FROM awcms_executed_erasures
+    WHERE tenant_id = ${tenant.tenantId} AND target_id = ${request.id}
+  `) as { executed_at: string }[];
+
+  if (onSource.counts.subject_request.erased !== 1 || !row) {
+    return {
+      id: "erasure_replay",
+      ok: false,
+      detail: `the erasure on the source did not complete and reach its ledger: ${[
+        JSON.stringify(onSource.counts.subject_request),
+        ...onSource.notes
+      ].join("; ")}`
+    };
+  }
+
+  const report = await replayErasures({
+    sql: targetApp,
+    relist: null,
+    backupTakenAt,
+    actors,
+    entries: [
+      {
+        line: 1,
+        tenantId: tenant.tenantId,
+        kind: "subject_request",
+        id: request.id,
+        scope: "full",
+        subjectTenantUserId: tenant.subjectId,
+        recipientHashes: null,
+        executedAt: row.executed_at
+      }
+    ]
+  });
+  const counts = JSON.stringify(report.counts.subject_request);
+
+  return {
+    id: "erasure_replay",
+    ok: report.counts.subject_request.erased === 1,
+    detail: `a data subject erased on the source after the dump, then a dry run of its ledger entry on the restore: ${[
+      counts,
+      ...report.notes
+    ].join("; ")}`
+  };
+}
+
 export async function runCycle(input: CycleInput): Promise<CycleResult> {
   const phasesMs: Record<string, number> = {};
   const witness: RestoreWitness = {
@@ -79,6 +175,8 @@ export async function runCycle(input: CycleInput): Promise<CycleResult> {
     tenants: await countWitness(input.sourceApp, input.seeded.tenants),
     postSnapshotReservationIds: []
   };
+
+  const backupTakenAt = new Date();
 
   // The snapshot transaction stays open while the writes land and the dump runs.
   await input.snapshotConnection.begin(async (tx) => {
@@ -116,9 +214,10 @@ export async function runCycle(input: CycleInput): Promise<CycleResult> {
 
   const targetAdmin = input.openTargetAdmin();
   const targetApp = input.openTargetApp();
-  const checks = await timed(phasesMs, "verifyMs", () =>
-    verifyRestore(targetAdmin, targetApp, witness)
-  );
+  const checks = await timed(phasesMs, "verifyMs", async () => [
+    ...(await verifyRestore(targetAdmin, targetApp, witness)),
+    await checkErasureReplay(input, targetApp, backupTakenAt)
+  ]);
 
   return { witness, phasesMs, dumpBytes, checks, targetAdmin, targetApp };
 }

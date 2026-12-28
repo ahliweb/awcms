@@ -1,3 +1,4 @@
+import { textFieldProblem } from "../../../../../modules/_shared/body-fields";
 import type { APIRoute } from "astro";
 import {
   fail,
@@ -142,16 +143,6 @@ export const PUT: APIRoute = async ({ request, params, cookies, locals }) => {
     bodyRead.value
   );
 
-  if (!validation.valid) {
-    return fail(
-      400,
-      "VALIDATION_ERROR",
-      "Definition input is invalid.",
-      {},
-      validation.errors
-    );
-  }
-
   const sql = getDatabaseClient();
   const tokenHash = hashSessionToken(token);
   const now = new Date();
@@ -168,6 +159,16 @@ export const PUT: APIRoute = async ({ request, params, cookies, locals }) => {
         UPDATE_GUARD
       );
       if (!auth.allowed) return auth.denied;
+
+      if (!validation.valid) {
+        return fail(
+          400,
+          "VALIDATION_ERROR",
+          "Definition input is invalid.",
+          {},
+          validation.errors
+        );
+      }
 
       try {
         const updated = await updateDraftWorkflowDefinition(tx, {
@@ -265,6 +266,9 @@ export const DELETE: APIRoute = async ({
           "Idempotency-Key header is required."
         );
       }
+
+      const problem = textFieldProblem(bodyRead.value, ["reason"]);
+      if (problem) return fail(400, "VALIDATION_ERROR", problem);
 
       const existingIdempotency = await findIdempotencyRecord(
         tx,

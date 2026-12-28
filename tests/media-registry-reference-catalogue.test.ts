@@ -25,7 +25,13 @@ const REFERENCE_WORDS =
   "media|image|logo|favicon|thumbnail|cover|hero|banner|attachment|poster|photo|avatar|picture";
 
 /** Columns that match the name shape but are not a reference to a registry row, with the reason. */
-const NOT_A_REFERENCE: Readonly<Record<string, string>> = {};
+const NOT_A_REFERENCE: Readonly<Record<string, string>> = {
+  // "recovery" and "recovers" contain "cover".
+  "awcms_hr_payroll_run_lines.recovers_line_id":
+    "Foreign key to awcms_hr_payroll_run_lines: the overpayment a payroll line takes back.",
+  "awcms_hr_payroll_recovery_approvals.recovery_line_id":
+    "Foreign key to awcms_hr_payroll_run_lines: the overpayment whose netting was approved."
+};
 
 function functionBody(name: string): string {
   const text = readFileSync(join(SQL_DIR, FILE), "utf8");
@@ -88,6 +94,14 @@ describe("media registry reference catalogue (sql/870)", () => {
       unread,
       "A new media reference column must be added to awcms_media_object_has_column_reference " +
         "in a forward migration, to WORKER_COLUMN_GRANTS, and to the pinned body in security-readiness.ts"
+    ).toEqual([]);
+  });
+
+  test("every exception still names a column the scan finds, so a stale one is removed", () => {
+    const found = mediaReferenceColumns();
+
+    expect(
+      Object.keys(NOT_A_REFERENCE).filter((key) => !found.has(key))
     ).toEqual([]);
   });
 
