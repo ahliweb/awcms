@@ -161,30 +161,35 @@ export async function runAuthorizationNoticeJob(
 
     try {
       while (seen.length < NOTICE_BATCH && !options.signal?.aborted) {
-        const outcome = await withTenantOrThrow(sql, tenant.id, async (tx) => {
-          const grant = await nextDue(tx, tenant.id, seen);
+        const outcome = await withTenantOrThrow(
+          sql,
+          tenant.id,
+          async (tx) => {
+            const grant = await nextDue(tx, tenant.id, seen);
 
-          if (!grant) return null;
-          if (options.dryRun) return { id: grant.id, told: null };
+            if (!grant) return null;
+            if (options.dryRun) return { id: grant.id, told: null };
 
-          const told = await tell(
-            tx,
-            ports.notifier,
-            tenant.id,
-            grant,
-            options.correlationId
-          );
+            const told = await tell(
+              tx,
+              ports.notifier,
+              tenant.id,
+              grant,
+              options.correlationId
+            );
 
-          if (told) {
-            await tx`
+            if (told) {
+              await tx`
               UPDATE awcms_channel_provider_connections
               SET ended_notice_at = now()
               WHERE tenant_id = ${tenant.id} AND id = ${grant.id}
             `;
-          }
+            }
 
-          return { id: grant.id, told };
-        });
+            return { id: grant.id, told };
+          },
+          { workClass: "maintenance" }
+        );
 
         if (!outcome) break;
 
