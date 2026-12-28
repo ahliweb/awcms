@@ -11,10 +11,7 @@
  * `--without-replay` releases where the replay cannot be run at all; the reason
  * is audited, so it must not carry personal data.
  */
-import {
-  readOutboundHold,
-  OUTBOUND_HOLD_SETTING
-} from "../src/lib/database/outbound-hold";
+import { readOutboundHold } from "../src/lib/database/outbound-hold";
 import { withTenantOrThrow } from "../src/lib/database/tenant-context";
 import { skipDeliveriesRecordedBefore } from "../src/modules/domain-event-runtime/application/dispatch-domain-events";
 import { cancelBookingRemindersDueBefore } from "../src/modules/booking/application/booking-reminder-dispatch";
@@ -25,6 +22,12 @@ import { cancelSocialJobsQueuedBefore } from "../src/modules/social-publishing/a
 import { cancelTelegramQueuedBefore } from "../src/modules/telegram-delivery/application/telegram-dispatch";
 import { cancelEngagementQueuedBefore } from "../src/modules/telegram-engagement/application/dispatch";
 import { cancelWhatsappQueuedBefore } from "../src/modules/whatsapp-delivery/application/whatsapp-dispatch";
+import {
+  mayWriteOutboundHold,
+  missingGrantHint,
+  removeOutboundHold,
+  unreadableStartHint
+} from "./lib/outbound-hold-owner";
 import { CONSUMERS_SKIPPED_AT_RELEASE } from "./lib/outbound-release-consumers";
 
 const QUEUES = {
@@ -88,18 +91,6 @@ function parseArgs(argv: readonly string[]): Args | string {
   return args;
 }
 
-/** RESET needs the database and the parameter privilege; ask before cancelling. */
-async function mayLiftHold(sql: Bun.SQL): Promise<boolean> {
-  const [row] = (await sql`
-    SELECT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
-      OR (pg_has_role(current_user, datdba, 'USAGE')
-          AND has_parameter_privilege(${OUTBOUND_HOLD_SETTING}, 'SET')) AS may
-    FROM pg_database WHERE datname = current_database()
-  `) as { may: boolean }[];
-
-  return row!.may;
-}
-
 /** The actor of each tenant, or null when one of them is unknown. */
 async function resolveActors(
   sql: Bun.SQL,
@@ -151,19 +142,13 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
 
-    const [current] = (await sql`
-      SELECT quote_ident(current_database()) AS name
-    `) as { name: string }[];
-
     if (hold.since === null) {
-      return refuse(
-        `refused. The start of the hold cannot be read. Set the UTC time the restore began, then run this again: ALTER DATABASE ${current!.name} SET ${OUTBOUND_HOLD_SETTING} = '<as 2026-01-31T12:00:00Z>';`
-      );
+      return refuse(`refused. ${await unreadableStartHint(sql)}`);
     }
 
-    if (!(await mayLiftHold(sql))) {
+    if (!(await mayWriteOutboundHold(sql))) {
       return refuse(
-        "refused. This role may not lift the hold; run it as the database owner."
+        `refused. This role may not lift the hold. ${await missingGrantHint(sql)}`
       );
     }
 
@@ -228,9 +213,7 @@ async function main(argv: string[]): Promise<number> {
     }
 
     // Last, so that a run that fails part way leaves the hold in place.
-    await sql.unsafe(
-      `ALTER DATABASE ${current!.name} RESET ${OUTBOUND_HOLD_SETTING}`
-    );
+    await removeOutboundHold(sql);
 
     console.log(
       `outbound:release: released. Cancelled ${JSON.stringify(totals)}.`
