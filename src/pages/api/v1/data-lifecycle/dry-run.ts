@@ -70,10 +70,19 @@ export const POST = defineTenantRoute<DryRunPrepared>({
       return fail(400, "VALIDATION_ERROR", "descriptorKey is required.");
     }
 
-    const retentionDaysOverride =
-      typeof body.retentionDaysOverride === "number"
-        ? body.retentionDaysOverride
-        : undefined;
+    const { retentionDaysOverride } = body;
+
+    if (
+      retentionDaysOverride !== undefined &&
+      (typeof retentionDaysOverride !== "number" ||
+        !Number.isInteger(retentionDaysOverride))
+    ) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "retentionDaysOverride must be an integer."
+      );
+    }
 
     const descriptor = collectHighVolumeTableDescriptors(listModules()).find(
       (candidate) => candidate.key === body.descriptorKey

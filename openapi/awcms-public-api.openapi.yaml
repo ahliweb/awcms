@@ -19720,9 +19720,10 @@ paths:
               properties:
                 locale:
                   type: string
-                  description: Language to show. Default `en`. Read like the `locale` of an announcement. The answer names the language that is shown, which is `en` when the template does not have the requested one in every field.
+                  description: Language to show. Default `en`. Read like the `locale` of an announcement. The answer names the language that is shown, which is `en` when the template does not have the requested one in every field. A value that is not a string is refused with 400.
                 variables:
                   type: object
+                  description: Sample values, by the name of the variable. A value that is not an object is refused with 400.
       responses:
         "200":
           description: Rendered preview.
@@ -20506,6 +20507,17 @@ paths:
           schema:
             type: string
             format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  nullable: true
+                  description: Kept with the deleted draft and in the audit trail. A value of another type is refused with 400.
       responses:
         "200":
           description: Draft abandoned.
@@ -30604,7 +30616,7 @@ paths:
                   pattern: ^[A-Za-z0-9._-]{1,100}$
                 useToken:
                   type: boolean
-                  description: 'When true, the poller resolves the ONE supported v1 secret_ref shape ({"store":"env","key": "OMES_REPOSITORY_PROGRESS_GITHUB_TOKEN"}) — never a raw token in this request or any response.'
+                  description: 'When true, the poller resolves the ONE supported v1 secret_ref shape ({"store":"env","key": "OMES_REPOSITORY_PROGRESS_GITHUB_TOKEN"}) — never a raw token in this request or any response. A value that is not a boolean is refused with 400.'
       responses:
         "200":
           description: Configuration saved.
@@ -34712,6 +34724,7 @@ paths:
                   type: integer
                 filter:
                   type: object
+                  description: Not used yet. Leave it out or send an empty object; anything else is refused with 400.
       responses:
         "200":
           description: Scheduled export created.
@@ -38275,6 +38288,7 @@ paths:
                   type: integer
                   minimum: 1
                   maximum: 500
+                  description: 'A greater integer is lowered to 500. Send an integer. For older nodes, these forms are tolerated: the same number as a text of digits (`"50"`), and null, 0, `"0"` or an empty text, which all mean the default of 100. Every other value is refused with 400.'
       responses:
         "200":
           description: Events since the node's last checkpoint, and the new checkpoint.
@@ -41501,7 +41515,7 @@ paths:
                   type: integer
                   minimum: 1
                   maximum: 120
-                  description: Preview lifetime in minutes (default 30, hard cap 120).
+                  description: Preview lifetime in minutes (default 30, hard cap 120). A greater integer is lowered to 120. A value that is not a positive integer is refused with 400.
       responses:
         "200":
           description: The preview session URL + expiry.
@@ -44060,6 +44074,10 @@ paths:
                   type: array
                   items:
                     type: object
+                    properties:
+                      description:
+                        type: string
+                        description: What the fact means. A value that is not a string is refused with 400.
       responses:
         "200":
           description: Draft definition created.
@@ -44145,6 +44163,10 @@ paths:
                   type: array
                   items:
                     type: object
+                    properties:
+                      description:
+                        type: string
+                        description: What the fact means. A value that is not a string is refused with 400.
       responses:
         "200":
           description: Draft definition updated.
@@ -52024,7 +52046,7 @@ components:
           description: A key from GET /api/v1/data-lifecycle/registry.
         retentionDaysOverride:
           type: integer
-          description: Optional — clamped to the descriptor's [retentionMinDays, retentionMaxDays] bounds. Cannot widen eligibility around a legal hold (the hold check runs first, unconditionally).
+          description: Optional — clamped to the descriptor's [retentionMinDays, retentionMaxDays] bounds. A value that is not an integer is refused with 400. Cannot widen eligibility around a legal hold (the hold check runs first, unconditionally).
     DataLifecycleInfrastructureDescriptor:
       type: object
       description: "Trusted code-declared metadata for a table with NO owning module — see src/modules/data-lifecycle/domain/infrastructure-lifecycle-registry.ts. Identical to DataLifecycleDescriptor except that ownerPath (a src/lib/ directory) replaces ownerModuleKey: naming a module here would be a false ownership claim, which is the defect this registry exists to make unstateable."

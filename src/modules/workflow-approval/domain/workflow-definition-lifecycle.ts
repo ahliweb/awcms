@@ -69,6 +69,8 @@ export function validateCreateWorkflowDefinitionRequestBody(
     errors.push({ field: "graph", message: "graph is required." });
   }
 
+  errors.push(...factDescriptionErrors(record.factsSchema));
+
   if (errors.length > 0) {
     return { valid: false, errors };
   }
@@ -96,6 +98,26 @@ export type UpdateWorkflowDefinitionInput = {
 export type UpdateDefinitionValidationResult =
   | { valid: true; value: UpdateWorkflowDefinitionInput }
   | { valid: false; errors: ValidationError[] };
+
+/**
+ * The descriptions in the facts of a request. Not a part of
+ * `validateWorkflowGraph`: that one also reads stored definitions, and one that
+ * was stored with a wrong description must keep working.
+ */
+export function factDescriptionErrors(factsSchema: unknown): ValidationError[] {
+  if (!Array.isArray(factsSchema)) return [];
+
+  return factsSchema.flatMap((fact, index) =>
+    fact?.description === undefined || typeof fact.description === "string"
+      ? []
+      : [
+          {
+            field: `factsSchema[${index}].description`,
+            message: "must be a string."
+          }
+        ]
+  );
+}
 
 export function validateUpdateWorkflowDefinitionRequestBody(
   body: unknown
@@ -125,6 +147,8 @@ export function validateUpdateWorkflowDefinitionRequestBody(
       message: `description must be at most ${MAX_DESCRIPTION_LENGTH} characters.`
     });
   }
+
+  errors.push(...factDescriptionErrors(record.factsSchema));
 
   if (errors.length > 0) {
     return { valid: false, errors };

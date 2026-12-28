@@ -47,15 +47,10 @@ export function hashPreviewToken(rawToken: string): string {
 }
 
 /** Resolve the requested TTL to a bounded minutes value (default 30, hard cap 120). */
-export function resolvePreviewTtlMinutes(requested: unknown): number {
-  if (
-    typeof requested !== "number" ||
-    !Number.isFinite(requested) ||
-    requested <= 0
-  ) {
-    return PREVIEW_SESSION_TTL_MINUTES;
-  }
-  return Math.min(Math.floor(requested), PREVIEW_SESSION_MAX_TTL_MINUTES);
+export function resolvePreviewTtlMinutes(
+  requested: number = PREVIEW_SESSION_TTL_MINUTES
+): number {
+  return Math.min(requested, PREVIEW_SESSION_MAX_TTL_MINUTES);
 }
 
 /** True when a preview session's `expiresAt` is at/after `now` (still usable). */

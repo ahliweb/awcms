@@ -235,6 +235,17 @@ paths:
           schema:
             type: string
             format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  nullable: true
+                  description: Kept with the deleted draft and in the audit trail. A value of another type is refused with 400.
       responses:
         "200":
           description: Draft abandoned.
