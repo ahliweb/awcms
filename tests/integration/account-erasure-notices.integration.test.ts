@@ -38,6 +38,7 @@ import {
 } from "../../src/lib/auth/session-token";
 import { closeDatabaseClients } from "../../src/lib/database/client";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import { replayErasures } from "../../src/lib/retention/erasure-replay";
 import {
   createLegalHold,
   releaseLegalHold
@@ -953,6 +954,82 @@ suite("notices about the erasure of an account (#2405)", () => {
       expect(await requestStatus(requestId)).toBe("pending_approval");
     });
 
+    // The functions that write a notice apply the same rule, so only rows written by a
+    // superuser show that the trigger holds each condition itself.
+    test.each([
+      ["told 73 hours ago", {}, "accepted"],
+      ["told 71 hours ago", { toldHours: 71 }, "23514"],
+      [
+        "the notice after is of an earlier transaction",
+        { afterHours: 1 },
+        "23514"
+      ],
+      ["told about an earlier deactivation", { episodeHours: 1 }, "23514"],
+      [
+        "not told, still not reachable",
+        { before: "no_address", after: "no_address" },
+        "accepted"
+      ],
+      ["not told, reachable now", { before: "no_address" }, "23514"]
+    ] as const)("the trigger alone: %s", async (_what, change, expected) => {
+      const notice = {
+        toldHours: 73,
+        afterHours: 0,
+        episodeHours: 0,
+        before: "queued",
+        after: "queued",
+        ...change
+      };
+      const due = await account(T1, "trigger", 91 * DAY);
+      const requestId = await propose(T1, due.id);
+      const checker = await checkerOf(T1);
+
+      expect(
+        await outcomeOf(getAdminSql(), T1, async (tx) => {
+          await tx`
+            INSERT INTO awcms_data_lifecycle_erasure_notices
+              (tenant_id, tenant_user_id, episode_started_at, before_outcome,
+               before_recorded_at, before_message_id, after_outcome,
+               after_recorded_at, after_message_id)
+            SELECT ${T1}, id,
+                   deactivated_at - make_interval(hours => ${notice.episodeHours}::int),
+                   ${notice.before}::text,
+                   now() - make_interval(hours => ${notice.toldHours}::int),
+                   CASE WHEN ${notice.before}::text = 'queued' THEN gen_random_uuid() END,
+                   ${notice.after}::text,
+                   now() - make_interval(hours => ${notice.afterHours}::int),
+                   CASE WHEN ${notice.after}::text = 'queued' THEN gen_random_uuid() END
+            FROM awcms_tenant_users WHERE id = ${due.id}
+          `;
+          await tx`
+            UPDATE awcms_subject_requests
+            SET status = 'completed', decided_by = ${checker.id},
+                decided_at = now(), completed_at = now()
+            WHERE id = ${requestId}
+          `;
+        })
+      ).toBe(expected);
+    });
+
+    test("a proposal cannot be written as completed", async () => {
+      const due = await account(T1, "born completed", 91 * DAY);
+      const checker = await checkerOf(T1);
+
+      expect(
+        await outcomeOf(
+          getRuntimeSql(),
+          T1,
+          (tx) => tx`
+            INSERT INTO awcms_subject_requests
+              (tenant_id, subject_tenant_user_id, request_type, status, reason,
+               origin, scope, decided_by, decided_at, completed_at)
+            VALUES (${T1}, ${due.id}, 'erasure', 'completed', 'inactive',
+                    'retention_sweep', 'account_class', ${checker.id}, now(), now())
+          `
+        )
+      ).toBe("42501");
+    });
+
     test("a proposal cannot be turned into a request of a person, or moved to somebody else", async () => {
       const due = await account(T1, "laundered", 91 * DAY);
       const other = await account(T1, "victim", null);
@@ -1027,6 +1104,16 @@ suite("notices about the erasure of an account (#2405)", () => {
         await refused(
           (tx) => tx`
             UPDATE awcms_email_messages SET to_address = 'else@example.test'
+            WHERE category = ${BEFORE}
+          `
+        );
+        // Taking the mail out of its category does not free it either.
+        await refused(
+          (tx) => tx`
+            UPDATE awcms_email_messages
+            SET category = 'auth.password_reset',
+                template_key = 'auth.password_reset',
+                to_address = 'else@example.test'
             WHERE category = ${BEFORE}
           `
         );
@@ -1147,6 +1234,15 @@ suite("notices about the erasure of an account (#2405)", () => {
           T1,
           (tx) => tx`
             SELECT awcms_account_erasure_notice_address(${T2}, ${other.id})
+          `
+        )
+      ).toBe("42501");
+      expect(
+        await outcomeOf(
+          getRuntimeSql(),
+          T1,
+          (tx) => tx`
+            SELECT * FROM awcms_clear_account_erasure_notice_mail(${T2}, NULL, 10)
           `
         )
       ).toBe("42501");
@@ -1474,6 +1570,69 @@ suite("notices about the erasure of an account (#2405)", () => {
       });
     });
 
+    // Step 7 of docs/awcms/restore-drill.md: the backup holds the proposal open, and the
+    // replay erases without completing it.
+    test.each([true, false])(
+      "after a restore and a replay the open proposal is approved again and nobody is written to (told before the backup: %p)",
+      async (toldBefore) => {
+        const due = await account(T1, "restored", 91 * DAY);
+        const requestId = await propose(T1, due.id);
+        if (toldBefore) {
+          await notify();
+          await toldHoursAgo(due.id, 80);
+        }
+        const { counts, notes } = await replayErasures({
+          sql: getRuntimeSql(),
+          relist: async () => true,
+          entries: [
+            {
+              line: 1,
+              tenantId: T1,
+              kind: "subject_request",
+              id: requestId,
+              scope: "account_class",
+              subjectTenantUserId: due.id,
+              recipientHashes: null,
+              executedAt: new Date().toISOString()
+            }
+          ],
+          backupTakenAt: new Date(),
+          actors: new Map([[T1, (await checkerOf(T1)).id]])
+        });
+
+        expect([counts.subject_request, notes]).toEqual([{ erased: 1 }, []]);
+        expect(await isErased(due)).toBe(true);
+        expect(await requestStatus(requestId)).toBe("pending_approval");
+
+        await notify();
+        expect(await answer(T1, requestId)).toEqual([200]);
+        expect((await mails()).map((mail) => mail.status)).toEqual(
+          toldBefore ? ["cancelled"] : []
+        );
+        expect(await deliver(T1)).toEqual([]);
+        expect(await notices(due.id)).toMatchObject([
+          {
+            before_outcome: toldBefore ? "queued" : "no_address",
+            after_outcome: "no_address"
+          }
+        ]);
+      }
+    );
+
+    test("a legal hold on everything keeps the text as well", async () => {
+      const staff = await account(T1, "staff", null);
+      const [, requestId] = await told("keptall");
+      await deliver(T1);
+      expect(await answer(T1, requestId)).toEqual([200]);
+      await deliver(T1);
+      const holdId = await placeHold(T1, staff.id, null);
+
+      expect((await notify()).mailsCleared).toBe(0);
+      expect((await only(AFTER)).to_address).toBe("keptall@example.test");
+      await endHold(T1, staff.id, holdId);
+      expect((await notify()).mailsCleared).toBe(1);
+    });
+
     test("the owner role can only cancel, only for an erased account, never under a live lease", async () => {
       const attempt = async (statement: string): Promise<string | number> => {
         try {
@@ -1503,6 +1662,8 @@ suite("notices about the erasure of an account (#2405)", () => {
       expect(await attempt(all)).toBe(0);
       expect(await answer(T1, requestId)).toEqual([200]);
 
+      // The first mail is cancelled: its text can only be removed.
+      expect(await attempt(set("to_address = 'x@example.test'"))).toBe("42501");
       // The second mail waits.
       expect(await attempt(set("status = 'sent'", AFTER))).toBe("42501");
       expect(await attempt(set(text, AFTER))).toBe("42501");
