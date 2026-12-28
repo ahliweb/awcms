@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:49a29b35ad65d6c72ca5f8aff09a787b5b15c603dce72508923607f1a54748ae -->
+<!-- i18n-source-hash: sha256:c2faac2464b920c3d981cfb6375ae06473f95dc7a3c68a9a472b5a03c24c9939 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -271,6 +271,10 @@ ERASURE_NOTICE_PENDING` dan tidak menghapus apa pun; `/admin/subject-requests` m
   dibatalkan.
 - `security:readiness` memberi peringatan bila sebuah akun jatuh tempo dan tidak ada upaya
   memberi tahu pemegangnya.
+- Setelah pemulihan dari cadangan yang masih memuat usulannya dalam keadaan terbuka,
+  `erasures:replay` menghapus data akunnya, tidak menulis kepada siapa pun, dan membiarkan
+  usulannya terbuka. Seseorang menyetujuinya lagi (langkah 7
+  [`restore-drill.id.md`](restore-drill.id.md)).
 
 ## Tenant mana yang dilewati job retensi (Issue #1939)
 

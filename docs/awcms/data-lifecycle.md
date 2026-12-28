@@ -228,6 +228,13 @@ days. No code deletes one like that today, so there is no notice for it.
   keyed hash of the address, with the row, until the queue is purged (90 days), and the
   notice record without name and address (2,555 days). A bounce that arrives after the
   address was removed is not matched to the e-mail any more.
+- A person who is restored after the first e-mail gets no second one, and no e-mail that
+  says the erasure is off.
+- After a restore from a backup, somebody told after that backup is told again, and the
+  72 hours start again.
+- **Turn on both jobs together.** They are commented out in the generated crontab; read
+  `--dry-run` of each first. Both need `EMAIL_RECIPIENT_HASH_KEYS` when
+  `EMAIL_ENABLED=true`.
 
 ### The e-mails about an inactive account
 
@@ -258,13 +265,9 @@ ERASURE_NOTICE_PENDING` and erases nothing; `/admin/subject-requests` shows from
 - **A request of the person herself** (`origin` `manual`) is no automatic erasure. It sends
   neither e-mail and does not wait. A first e-mail that waits at that moment is cancelled.
 - `security:readiness` warns when an account is due and nobody tried to tell its holder.
-- A person who is restored after the first e-mail gets no second one, and no e-mail that
-  says the erasure is off.
-- After a restore from a backup, somebody told after that backup is told again, and the
-  72 hours start again.
-- **Turn on both jobs together.** They are commented out in the generated crontab; read
-  `--dry-run` of each first. Both need `EMAIL_RECIPIENT_HASH_KEYS` when
-  `EMAIL_ENABLED=true`.
+- After a restore from a backup that still holds the proposal open, `erasures:replay`
+  erases the account, writes to nobody and leaves the proposal open. A person approves it
+  again (step 7 of [`restore-drill.md`](restore-drill.md)).
 
 ## Which tenants a retention job walks (Issue #1939)
 

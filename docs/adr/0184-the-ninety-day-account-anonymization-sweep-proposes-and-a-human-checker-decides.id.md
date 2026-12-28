@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0184-the-ninety-day-account-anonymization-sweep-proposes-and-a-human-checker-decides.md)
 
-<!-- i18n-source-hash: sha256:076233f57b3ca30b27502ee7ac922a7f86117a2180fd6691a9b61d38e067e8db -->
+<!-- i18n-source-hash: sha256:9a1eaf298c95898a3552b28977690a11a7738b0b9beb44711002299a8325935c -->
 
 # ADR-0184 — Sapuan anonimisasi akun 90 hari MENGUSULKAN, dan checker manusia memutuskan
 
@@ -59,3 +59,4 @@ Tabel retensi pemilik menahan rekaman identitas dan profil selama akun aktif dan
 4. **Role pemilik kedua.** `awcms_account_erasure_notifier` (NOLOGIN, tanpa anggota) memiliki fungsi-fungsi `sql/1192`. Batasnya hanya memperlihatkan akun yang sudah 83 hari tidak aktif, dengan login dan alamat emailnya, serta surel dari dua kategori akun. Pemberitahuan profil di ADR-0188 tetap memakai role sendiri: tidak satu pun dapat membaca atau mengantrekan milik yang lain.
 5. **Pemberitahuan sesudahnya masuk antrean oleh persetujuan**, jadi oleh `awcms_app` lewat sebuah fungsi, sebelum penghapusan membuang alamatnya. Bila penghapusannya gagal, pemberitahuannya ikut dibatalkan. Setelah penghapusan, transaksi yang sama membatalkan pemberitahuan pertama akun itu bila masih menunggu di antrean email, dan menghapus alamatnya dari situ (aturannya ada di butir 8 amendemen kedua tanggal 2026-12-27 di ADR-0188).
 6. **Biayanya.** Selama job itu tidak berjalan, usulan untuk orang yang punya alamat email tidak dapat disetujui. `security:readiness` memberi peringatan.
+7. **Setelah pemulihan** (ADR-0202) pemutaran ulang tidak menyelesaikan usulan yang masih terbuka di cadangan: tidak ada pemberitahuan yang bisa ditunjukkannya, dan pengecualian di trigger untuknya berarti pengecualian untuk `awcms_app`. Data akunnya dihapus dan usulannya diserahkan kepada seseorang, yang menyetujuinya lagi. Tidak ada yang dikirimi surel, karena alamatnya sudah tidak ada.
