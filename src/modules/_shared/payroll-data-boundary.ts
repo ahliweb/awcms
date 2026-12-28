@@ -174,7 +174,8 @@ export const PAYROLL_REQUIRED_TABLES: readonly string[] = [
   "awcms_hr_payroll_deduction_types",
   "awcms_hr_payroll_runs",
   "awcms_hr_payroll_run_lines",
-  "awcms_hr_payroll_run_events"
+  "awcms_hr_payroll_run_events",
+  "awcms_hr_payroll_recovery_approvals"
 ];
 
 /**
@@ -834,7 +835,14 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
       "paid_by:uuid",
       `cancelled_at:${TS}`,
       "cancelled_by:uuid",
-      "cancel_reason_code:text"
+      "cancel_reason_code:text",
+      "reverses_run_id:uuid",
+      "corrects_run_id:uuid",
+      "reverses_paid_by:uuid",
+      "recovery_total:numeric",
+      "claim_total:numeric",
+      `reversed_at:${TS}`,
+      "reversed_by:uuid"
     ],
     triggers: [
       {
@@ -842,7 +850,7 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
         function: "awcms_hr_payroll_runs_guard",
         type: 31,
         functionSha256:
-          "b23013cdea48fc4863eb328ae0a2fa778b00fc6626cfc0d7545fd34406e0a785"
+          "51721850e16885881450231cd1afe9285b32ff82e2ba9a2697dcba330c2353a6"
       },
       {
         name: "awcms_hr_payroll_runs_log",
@@ -857,14 +865,21 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
         type: 34,
         functionSha256:
           "1fa59fc2343e46e1ccdb044d920e997887050a78dd61469232c47e7d85913f55"
+      },
+      {
+        name: "awcms_hr_payroll_runs_reverse",
+        function: "awcms_hr_payroll_runs_reverse",
+        type: 17,
+        functionSha256:
+          "5dab14fc5d401163faeccd08337d7f779e1072bb5dd9a648e9a8d16bfa063f98"
       }
     ],
     calledFunctions: [
       {
         signature:
-          "public.awcms_hr_payroll_run_figures(p_tenant uuid, p_run uuid, OUT line_count integer, OUT employee_count integer, OUT gross_total numeric, OUT deduction_total numeric, OUT withholding_total numeric, OUT employer_total numeric, OUT net_total numeric, OUT totals_digest text)",
+          "public.awcms_hr_payroll_run_figures(p_tenant uuid, p_run uuid, OUT line_count integer, OUT employee_count integer, OUT gross_total numeric, OUT deduction_total numeric, OUT withholding_total numeric, OUT employer_total numeric, OUT recovery_total numeric, OUT claim_total numeric, OUT net_total numeric, OUT totals_digest text)",
         functionSha256:
-          "1c36ccbd671f272a87472454477c0c74829f5e2fed0b59ec0e51dc6b5b0ea8ba"
+          "de38932e1b627bed6f7a3f85eed6fba3265f17fabb68b637d121e7dfae43416d"
       },
       {
         signature:
@@ -877,6 +892,18 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
           "public.awcms_hr_payroll_run_prepared_by(p_tenant uuid, p_run uuid, p_calculated_by uuid, p_user uuid)",
         functionSha256:
           "e15bea670fd09150fe1de53f3e7bec7f25bbd087f429431d5b560eba7d98b6d0"
+      },
+      {
+        signature:
+          "public.awcms_hr_payroll_claim_rest(p_tenant uuid, p_claim uuid, p_before_at timestamp with time zone, p_before_id uuid)",
+        functionSha256:
+          "39e4f9deb506b350d5d8fac3afab47344811f678c0e6065f078594aebef83980"
+      },
+      {
+        signature:
+          "public.awcms_hr_payroll_recovery_problem(p_tenant uuid, p_run uuid)",
+        functionSha256:
+          "e850cc90f5c6107795141ffa887eb8d03b839b281eeb50e1fe391a5abfc383bf"
       }
     ],
     foreignKeys: [
@@ -935,6 +962,34 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
         refColumns: ["tenant_id", "id"],
         onUpdate: "a",
         onDelete: "a"
+      },
+      {
+        to: "awcms_hr_payroll_runs",
+        columns: ["tenant_id", "reverses_run_id"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_hr_payroll_runs",
+        columns: ["tenant_id", "corrects_run_id"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "reverses_paid_by"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "reversed_by"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
       }
     ],
     nameFreeTolerance: null
@@ -958,7 +1013,10 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
       `created_at:${TS}`,
       "created_by:uuid",
       `removed_at:${TS}`,
-      "removed_by:uuid"
+      "removed_by:uuid",
+      "reverses_line_id:uuid",
+      "recovers_line_id:uuid",
+      "recovery_remaining:numeric"
     ],
     triggers: [
       {
@@ -966,7 +1024,7 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
         function: "awcms_hr_payroll_run_lines_guard",
         type: 31,
         functionSha256:
-          "cd30ae1c5765a3fcd9b26b764073a55faa7cfc17188106457bb035ce2c69caf7"
+          "ab72f43bafcedd757cf79df55e2dba3d7bc32ca04e92889f9f4ca5ac05250417"
       },
       {
         name: "awcms_hr_payroll_run_lines_no_truncate",
@@ -1032,6 +1090,20 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
         refColumns: ["tenant_id", "id"],
         onUpdate: "a",
         onDelete: "a"
+      },
+      {
+        to: "awcms_hr_payroll_run_lines",
+        columns: ["tenant_id", "reverses_line_id"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_hr_payroll_run_lines",
+        columns: ["tenant_id", "recovers_line_id"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
       }
     ],
     nameFreeTolerance: null
@@ -1056,7 +1128,7 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
         function: "awcms_hr_payroll_run_events_guard",
         type: 31,
         functionSha256:
-          "c33512ffb283a1288fa19e45b0a88b20fe5475cd66ce82de9c8a91512347a5b0"
+          "88555f68767d1961a7695ed639e0631f4deee2f66a25d760feb0f6d0b0c1ab27"
       },
       {
         name: "awcms_hr_payroll_run_events_no_truncate",
@@ -1084,6 +1156,56 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
       {
         to: "awcms_tenant_users",
         columns: ["tenant_id", "actor_tenant_user_id"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      }
+    ],
+    nameFreeTolerance: null
+  },
+  awcms_hr_payroll_recovery_approvals: {
+    columns: [
+      "id:uuid",
+      "tenant_id:uuid",
+      "recovery_line_id:uuid",
+      "agreement_clause:text",
+      `approved_at:${TS}`,
+      "approved_by:uuid"
+    ],
+    triggers: [
+      {
+        name: "awcms_hr_payroll_recovery_approvals_guard",
+        function: "awcms_hr_payroll_recovery_approvals_guard",
+        type: 31,
+        functionSha256:
+          "54ab2d8aeea50dee373c21f2cd3f37369ac741a696c158511eeb9b99124ad1a7"
+      },
+      {
+        name: "awcms_hr_payroll_recovery_approvals_no_truncate",
+        function: "awcms_hr_payroll_no_truncate_guard",
+        type: 34,
+        functionSha256:
+          "1fa59fc2343e46e1ccdb044d920e997887050a78dd61469232c47e7d85913f55"
+      }
+    ],
+    foreignKeys: [
+      {
+        to: "awcms_tenants",
+        columns: ["tenant_id"],
+        refColumns: ["id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_hr_payroll_run_lines",
+        columns: ["tenant_id", "recovery_line_id"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "approved_by"],
         refColumns: ["tenant_id", "id"],
         onUpdate: "a",
         onDelete: "a"

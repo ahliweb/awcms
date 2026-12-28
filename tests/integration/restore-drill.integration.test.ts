@@ -164,6 +164,13 @@ suite("restore drill: a dump restores, and every check can fail", () => {
     expect(cycle.dumpBytes).toBeGreaterThan(0);
   });
 
+  test("an erasure made on the source after the dump is repeated on the restore", () => {
+    const check = cycle.checks.find((c) => c.id === "erasure_replay");
+
+    expect(check?.detail).toContain("erased on the source after the dump");
+    expect(check?.ok).toBe(true);
+  });
+
   test("the writes made after the snapshot are in the source but not in the restore", async () => {
     const ids = `{${cycle.witness.postSnapshotReservationIds.join(",")}}`;
     const inSource = (await getAdminSql().unsafe(

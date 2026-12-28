@@ -210,7 +210,9 @@ export async function handleTelegramEngagementWebhook(
     });
   }
 
-  const body = await readJsonBody(request);
+  const body = await readJsonBody(request, "default", {
+    allowUnstorableText: true
+  });
 
   if (body.tooLarge) {
     rejected("too_large");
