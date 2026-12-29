@@ -151,6 +151,8 @@ points at Varnish directly over the internal network (`http://<varnish-service>:
   named it and failed with `pull access denied` for anyone who tried
   to use it. The correct image is the Docker Official Image `varnish`; the version is
   pinned in `infra/varnish/docker-compose.varnish.yml` (9.1 LTS, ADR-0199).
+  After a change to the VCL or the pin, CI job `varnish-vcl` runs both in Docker
+  (`bun run edge-cache:vcl:smoke`, stand-in application).
 - **`/blog/{code}/search` is THREE segments** and therefore matches the
   `blog-post` pattern — even though the documentation states that query-driven surfaces are excluded.
   Caught by the gate's probe, not by review. Any new reserved sub-route under
