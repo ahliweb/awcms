@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:d080fcd8c656bcbd9af76cc604b8182c696241b36330c178bc198eccaab1037c -->
+<!-- i18n-source-hash: sha256:cebc7324b7718e0b5fdc5f701af6b1b2b7e37496a7526c64719d4929cafc4925 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -379,18 +379,24 @@ Seseorang boleh meminta agar datanya hanya disimpan dan tidak dipakai lagi. Atur
   pertama setelah permintaannya ditolak, ditutup, atau dicabut. Jangan menolak usulan yang
   menunggu: usulan yang ditolak tidak dibuat lagi untuk penonaktifan yang sama. Keluaran job
   tidak menghitung orang yang menunggu; `GET …` menampilkan pembatasan yang terbuka.
-- **Baris lama Telegram, push, dan WhatsApp juga tetap ada** (#2463), sejak permintaannya
+- **Baris lama Telegram, push, WhatsApp, dan surel juga tetap ada** (#2463), sejak permintaannya
   dicatat: pesan yang sudah selesai, percobaan kirimnya, ikatan Telegram yang sudah
   berakhir, dan langganan push yang dinonaktifkan. **Kode tautan Telegram tetap dihapus.**
-  Baris surel masih dihapus menurut umur. Baris WhatsApp yang hanya memuat nomor atau hash
+  Pesan
+  surel dan percobaan kirimnya dicocokkan lewat alamat: baris itu tetap ada bila dikirim ke
+  identitas login atau identifier email orangnya. Surel ke alamat yang tidak lagi dimilikinya
+  tidak ditemukan, dan surel ke alamat bersama disimpan lebih lama. Event provider surel dan
+  penerima uji kirim tetap dihapus menurut umur. Baris WhatsApp yang hanya memuat nomor atau hash
   nomor (pesan tanpa profil, jendela layanan, tanda terima webhook, permintaan media) tidak
-  dicocokkan di sini dan tetap dihapus. Kedaluwarsa pesan yang menunggu tetap berjalan. Bila
-  Anda memerlukan bukti surel, pasang legal hold.
+  dicocokkan di sini dan tetap dihapus. Kedaluwarsa pesan yang menunggu tetap berjalan. Bila Anda memerlukan bukti yang tidak dicakup di sini, pasang legal hold.
 - **Bila pertanyaan pembatasan gagal** di salah satu dari ketiga job ini (misalnya grant
   hilang), seluruh putaran tenant itu dibatalkan: tidak ada yang dihapus, dan untuk Telegram
   serta WhatsApp kedaluwarsa pesan yang menunggu, pengosongan isinya, dan pengakhiran ikatan
   Telegram juga dibatalkan. Job berhenti, jadi tenant berikutnya tidak diproses pada run itu.
   Perbaiki penyebabnya lalu jalankan job lagi.
+  Di job surel, kegagalan yang sama membatalkan seluruh putaran tenant itu (termasuk event
+  provider dan penerima uji kirim), keluarannya menghitungnya di `failedTenants`, dan tenant
+  lain tetap diproses.
 - **Jangan ditulis di catatan atau alasan:** data kesehatan dan rincian lain yang tidak
   diperlukan untuk keputusannya. Teks ini ikut dalam ekspor data orangnya.
 - **Setelah pemulihan**, pembatasan yang dibuat sesudah cadangan hilang, dan tidak ada apa

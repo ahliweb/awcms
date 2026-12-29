@@ -9,10 +9,10 @@
 
 **Built so far:** the table, the steps, the API, the location verdict and its purge
 (slice 2 of #2403), and the automatic erasure of accounts and profiles (#2463, step 1,
-`sql/1250`), the purge of Telegram, push and WhatsApp rows (#2463, step 2),
-commission (#2462, section 5a, `sql/1260`), and the screen with the marks on the user list
-and the workforce list (slice 3 of #2403; reading the requests is recorded as a sensitive
-read). **Not built:** payroll (section 5), the other purges
+`sql/1250`), the purge of Telegram, push, WhatsApp and email rows (#2463, step 2;
+`sql/1280`), commission (#2462, section 5a, `sql/1260`), and the screen with the marks on the
+user list and the workforce list (slice 3 of #2403; reading the requests is recorded as a
+sensitive read). **Not built:** payroll (section 5), the other purges
 (#2463), and the repeat after a restore (#2437). None of these is a safeguard until it is
 built.
 
@@ -70,6 +70,7 @@ per request:
 | Purge of location verdicts                   | `hr_workforce`                           | **Asks**: a restricted person is skipped    |
 | Automatic erasure of accounts and profiles   | `data_lifecycle`                         | **Asks**, in the database (section 6)       |
 | Purge of Telegram, push and WhatsApp rows    | the delivery modules                     | **Asks**: a restricted person is skipped    |
+| Purge of email messages and attempts         | `email`                                  | **Asks**, matched by address (section 7)    |
 | Other retention purges                       | every module                             | Do not ask yet: #2463 (section 7)           |
 | Login, sessions, audit                       | `identity_access`, `logging`             | Never ask: security                         |
 
@@ -197,6 +198,23 @@ screen of slice 3.
    `read` permission of section 4.
 5. **The note and the reason of a restriction stay in the subject export** (section 6). This
    differs from the free-text reason of a commission decision (section 5a), which is withheld.
+
+The owner chose one more answer on 30 December 2026, in a choice dialogue, for email
+(#2463):
+
+6. **Email is matched by address when the purge runs.** An email row names an address and no
+   person. `email:queue:purge` keeps a finished message, and its delivery attempts, when
+   `to_address` equals a login identifier or an email identifier of a person whose
+   restriction is `requested` or `applied`. Both sides are compared trimmed and in lower
+   case. An identifier that was removed (soft deleted) still counts. The question is part of
+   each `DELETE`; when it cannot be answered, the pass of that tenant deletes nothing.
+   - Limit: mail sent to an address the person no longer has, such as a login address that
+     was changed since, is not found and is purged by age.
+   - Limit: mail to a shared address is kept longer, whoever else it was for.
+   - Not covered: provider events and test-send recipients are still purged by age. Who
+     needs that evidence places a legal hold.
+   - The worker role gets four columns of the profile identifiers, and a RESTRICTIVE policy
+     shows it email rows only (`sql/1280`).
 
 ## Consequences
 

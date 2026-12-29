@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:82e53d6c4cdc3bb254882facf04c60a9319e162c64a12fc571277970fd5924a0 -->
+<!-- i18n-source-hash: sha256:1273c6914e96beb0783bb59e359f8498877d1f6ec738db7f7b29221fbd865d33 -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -11,10 +11,10 @@
 
 **Yang sudah dibangun:** tabelnya, langkah-langkahnya, API-nya, putusan lokasi dan
 purge-nya (potongan 2 dari #2403), serta penghapusan otomatis akun dan profil (#2463,
-langkah 1, `sql/1250`), purge baris Telegram, push, dan WhatsApp (#2463, langkah 2),
-komisi (#2462, bagian 5a, `sql/1260`), serta layarnya dengan tanda di daftar pengguna dan
-daftar tenaga kerja (potongan 3 dari #2403; pembacaan permintaan dicatat sebagai pembacaan
-sensitif). **Belum dibangun:** penggajian (bagian 5), purge
+langkah 1, `sql/1250`), purge baris Telegram, push, WhatsApp, dan surel (#2463, langkah 2;
+`sql/1280`), komisi (#2462, bagian 5a, `sql/1260`), serta layarnya dengan tanda di daftar
+pengguna dan daftar tenaga kerja (potongan 3 dari #2403; pembacaan permintaan dicatat sebagai
+pembacaan sensitif). **Belum dibangun:** penggajian (bagian 5), purge
 lainnya (#2463), dan pengulangan setelah pemulihan (#2437). Semua itu bukan pengaman sebelum
 dibangun.
 
@@ -61,22 +61,23 @@ permintaan:
 
 ### 2. Apa yang bertanya, dan apa yang tidak
 
-| Pemrosesan                                    | Modul                                    | Versi pertama                                 |
-| --------------------------------------------- | ---------------------------------------- | --------------------------------------------- |
-| Putusan lokasi saat absen                     | `hr_workforce`                           | **Bertanya**, sebelum posisinya dinilai       |
-| Run penggajian                                | `hr_payroll`                             | Kontrak di bagian 5; dibangun bersama #960    |
-| Usulan dan persetujuan gaji                   | `hr_payroll`                             | Tidak bertanya                                |
-| Komisi: catat, setujui, cairkan, bayar        | `hr_commission`                          | **Bertanya**, dan langkahnya menunggu (5a)    |
-| Absensi, koreksi, shift, hubungan kerja       | `hr_workforce`                           | Tidak bertanya: catatan absensinya disimpan   |
-| Angka kerja; staf yang dijadwalkan di booking | `hr_workforce`, `booking`                | Tidak bertanya                                |
-| Pesan email, push, Telegram, dan WhatsApp     | modul pengiriman                         | Tidak bertanya; email keamanan selalu dikirim |
-| Tugas workflow, kunjungan orang yang login    | `workflow`, `visitor_analytics`          | Tidak bertanya                                |
-| Laporan, komentar, media                      | `reporting`, `comments`, `media_library` | Tidak bertanya                                |
-| Purge putusan lokasi                          | `hr_workforce`                           | **Bertanya**: orang yang dibatasi dilewati    |
-| Penghapusan otomatis akun dan profil          | `data_lifecycle`                         | **Bertanya**, di basis data (bagian 6)        |
-| Purge baris Telegram, push, dan WhatsApp      | modul pengiriman                         | **Bertanya**: orang yang dibatasi dilewati    |
-| Purge retensi lainnya                         | setiap modul                             | Belum bertanya: #2463 (bagian 7)              |
-| Login, sesi, audit                            | `identity_access`, `logging`             | Tidak pernah bertanya: keamanan               |
+| Pemrosesan                                    | Modul                                    | Versi pertama                                    |
+| --------------------------------------------- | ---------------------------------------- | ------------------------------------------------ |
+| Putusan lokasi saat absen                     | `hr_workforce`                           | **Bertanya**, sebelum posisinya dinilai          |
+| Run penggajian                                | `hr_payroll`                             | Kontrak di bagian 5; dibangun bersama #960       |
+| Usulan dan persetujuan gaji                   | `hr_payroll`                             | Tidak bertanya                                   |
+| Komisi: catat, setujui, cairkan, bayar        | `hr_commission`                          | **Bertanya**, dan langkahnya menunggu (5a)       |
+| Absensi, koreksi, shift, hubungan kerja       | `hr_workforce`                           | Tidak bertanya: catatan absensinya disimpan      |
+| Angka kerja; staf yang dijadwalkan di booking | `hr_workforce`, `booking`                | Tidak bertanya                                   |
+| Pesan email, push, Telegram, dan WhatsApp     | modul pengiriman                         | Tidak bertanya; email keamanan selalu dikirim    |
+| Tugas workflow, kunjungan orang yang login    | `workflow`, `visitor_analytics`          | Tidak bertanya                                   |
+| Laporan, komentar, media                      | `reporting`, `comments`, `media_library` | Tidak bertanya                                   |
+| Purge putusan lokasi                          | `hr_workforce`                           | **Bertanya**: orang yang dibatasi dilewati       |
+| Penghapusan otomatis akun dan profil          | `data_lifecycle`                         | **Bertanya**, di basis data (bagian 6)           |
+| Purge baris Telegram, push, dan WhatsApp      | modul pengiriman                         | **Bertanya**: orang yang dibatasi dilewati       |
+| Purge pesan surel dan percobaan kirimnya      | `email`                                  | **Bertanya**, dicocokkan lewat alamat (bagian 7) |
+| Purge retensi lainnya                         | setiap modul                             | Belum bertanya: #2463 (bagian 7)                 |
+| Login, sesi, audit                            | `identity_access`, `logging`             | Tidak pernah bertanya: keamanan                  |
 
 Yang juga tidak tercakup: rekan kerja tetap bisa membuka dan mengekspor datanya; cadangan;
 data yang sudah ada di penyedia; WhatsApp ke nomor saja, yang tidak menyebut orang.
@@ -210,6 +211,24 @@ potongan 3.
    `read` pada bagian 4.
 5. **Catatan dan alasan pembatasan tetap ikut ke ekspor subjek** (bagian 6). Ini berbeda dengan
    teks bebas alasan keputusan komisi (bagian 5a), yang ditahan.
+
+Pemilik memilih satu jawaban lagi pada 30 Desember 2026, lewat dialog pilihan, untuk surel
+(#2463):
+
+6. **Surel dicocokkan lewat alamat saat purge berjalan.** Baris surel menyebut alamat dan
+   tidak menyebut orang. `email:queue:purge` menahan pesan yang sudah selesai, beserta
+   percobaan kirimnya, bila `to_address` sama dengan identitas login atau identifier email
+   milik orang yang pembatasannya `requested` atau `applied`. Kedua sisi dibandingkan tanpa
+   spasi tepi dan dalam huruf kecil. Identifier yang sudah dihapus (soft delete) tetap
+   dihitung. Pertanyaannya bagian dari tiap `DELETE`; bila tidak bisa dijawab, putaran tenant
+   itu tidak menghapus apa pun.
+   - Batas: surel yang dikirim ke alamat yang tidak lagi dimiliki orangnya, misalnya alamat
+     login yang sejak itu diganti, tidak ditemukan dan dihapus menurut umur.
+   - Batas: surel ke alamat bersama disimpan lebih lama, untuk siapa pun lagi surel itu.
+   - Tidak dicakup: event provider dan penerima uji kirim tetap dihapus menurut umur. Yang
+     memerlukan bukti itu memasang legal hold.
+   - Role worker mendapat empat kolom identifier profil, dan kebijakan RESTRICTIVE hanya
+     memperlihatkan baris email kepadanya (`sql/1280`).
 
 ## Konsekuensi
 

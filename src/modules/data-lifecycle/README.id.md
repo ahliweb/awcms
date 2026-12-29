@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:2bc7ffcb2a732511885717048883545425402aac5c559d70787e478951592e0e -->
+<!-- i18n-source-hash: sha256:1349543127445e7f4486d8bc9221e8ec5229db75e253e709f0a30585a1fb6abc -->
 
 # Data Lifecycle
 
@@ -377,6 +377,10 @@ satu baris terbuka per orang. Langkah untuk operator ada di
   langkah 2), sebelum `LIMIT`. Ketiganya memegang kunci retensi bersama, dan `awcms_worker`
   hanya membaca `tenant_id`, `profile_id`, dan `status` sebuah permintaan. Tidak perlu
   migrasi.
+- **Purge antrean surel mencocokkan lewat alamat** (#2463): pesan dan percobaan kirimnya tetap
+  ada bila `to_address` sama dengan identitas login atau identifier email orang yang
+  dibatasi. `sql/1280` membolehkan `awcms_worker` membaca baris email identifier profil, dan
+  bukan jenis lain.
 - **Modul yang mulai bertanya** mengubah barisnya di `_shared/processing-coverage.ts` dalam
   pull request yang sama. Bila tidak, `tests/processing-coverage.test.ts` gagal.
 - **Izin** (`sql/1234`): `data_lifecycle.processing_restriction.read`, `.create`,

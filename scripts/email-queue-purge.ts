@@ -56,7 +56,7 @@ type CountRow = { total: number };
  * builder, which this repo does not have. `tests/email-queue-purge.test.ts`
  * pins the two lists against each other instead.
  */
-async function previewTenant(
+export async function previewTenant(
   sql: Bun.SQL,
   tenantId: string,
   now: Date
@@ -77,16 +77,59 @@ async function previewTenant(
 
   const attempts = (await sql`
     SELECT count(*)::int AS total
-    FROM awcms_email_delivery_attempts
-    WHERE tenant_id = ${tenantId} AND attempted_at < ${attemptCutoff}
+    FROM awcms_email_delivery_attempts a
+    WHERE a.tenant_id = ${tenantId} AND a.attempted_at < ${attemptCutoff}
+      -- Issue #2463: the same two conditions as the purge.
+      AND NOT EXISTS (
+        SELECT 1 FROM awcms_email_messages m
+        JOIN awcms_processing_restrictions pr
+          ON pr.tenant_id = m.tenant_id
+        JOIN awcms_identities i
+          ON i.tenant_id = pr.tenant_id AND i.profile_id = pr.profile_id
+        WHERE m.tenant_id = a.tenant_id AND m.id = a.message_id
+          AND pr.status IN ('requested', 'applied')
+          AND m.to_address <> '[erased]'
+          AND lower(btrim(i.login_identifier)) = lower(btrim(m.to_address))
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM awcms_email_messages m
+        JOIN awcms_processing_restrictions pr
+          ON pr.tenant_id = m.tenant_id
+        JOIN awcms_profile_identifiers pi
+          ON pi.tenant_id = pr.tenant_id AND pi.profile_id = pr.profile_id
+        WHERE m.tenant_id = a.tenant_id AND m.id = a.message_id
+          AND pr.status IN ('requested', 'applied')
+          AND m.to_address <> '[erased]'
+          AND pi.identifier_type = 'email'
+          AND pi.normalized_value = lower(btrim(m.to_address))
+      )
   `) as CountRow[];
 
   const messages = (await sql`
     SELECT count(*)::int AS total
-    FROM awcms_email_messages
-    WHERE tenant_id = ${tenantId}
-      AND status IN ('sent', 'failed', 'cancelled', 'suppressed')
-      AND updated_at < ${messageCutoff}
+    FROM awcms_email_messages m
+    WHERE m.tenant_id = ${tenantId}
+      AND m.status IN ('sent', 'failed', 'cancelled', 'suppressed')
+      AND m.updated_at < ${messageCutoff}
+      AND NOT EXISTS (
+        SELECT 1 FROM awcms_processing_restrictions pr
+        JOIN awcms_identities i
+          ON i.tenant_id = pr.tenant_id AND i.profile_id = pr.profile_id
+        WHERE pr.tenant_id = ${tenantId}
+          AND pr.status IN ('requested', 'applied')
+          AND m.to_address <> '[erased]'
+          AND lower(btrim(i.login_identifier)) = lower(btrim(m.to_address))
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM awcms_processing_restrictions pr
+        JOIN awcms_profile_identifiers pi
+          ON pi.tenant_id = pr.tenant_id AND pi.profile_id = pr.profile_id
+        WHERE pr.tenant_id = ${tenantId}
+          AND pr.status IN ('requested', 'applied')
+          AND m.to_address <> '[erased]'
+          AND pi.identifier_type = 'email'
+          AND pi.normalized_value = lower(btrim(m.to_address))
+      )
   `) as CountRow[];
 
   // Issue #1161 (audit L-4 of PR #1272): the same two windows the purge uses.

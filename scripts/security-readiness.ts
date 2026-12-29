@@ -2996,6 +2996,12 @@ export const WORKER_COLUMN_GRANTS: Record<
   awcms_processing_restrictions: {
     SELECT: ["tenant_id", "profile_id", "status"]
   },
+  // sql/1280 (Issue #2463): the email purge matches the addresses of a
+  // restricted person. A restrictive policy shows the worker email rows only
+  // (EMAIL_PURGE_IDENTIFIER_FLOOR_POLICY).
+  awcms_profile_identifiers: {
+    SELECT: ["tenant_id", "profile_id", "identifier_type", "normalized_value"]
+  },
   // sql/946 (Issue #1990): the same, over the aggregate cache (cursor
   // `computed_at`); the stored figures are not readable by the worker.
   awcms_hr_workforce_group_aggregates: {
@@ -3812,6 +3818,18 @@ export const EMAIL_TEST_RECIPIENT_RETENTION_FLOOR_POLICY: PinnedPolicy = {
   role: WORKER_ROLE,
   command: "d",
   expression: "(created_at < (now() - '30 days'::interval))"
+};
+
+/**
+ * sql/1280 (Issue #2463): the worker reads profile identifiers only to match an
+ * email address, so it sees no other type (phone, national or tax number).
+ */
+export const EMAIL_PURGE_IDENTIFIER_FLOOR_POLICY: PinnedPolicy = {
+  table: "awcms_profile_identifiers",
+  policy: "awcms_profile_identifiers_worker_email_only",
+  role: WORKER_ROLE,
+  command: "r",
+  expression: "(identifier_type = 'email'::text)"
 };
 
 /**
@@ -12494,6 +12512,13 @@ export async function checkWorkerSetupRoleGrants(
       );
 
       if (testRecipientFloor) findings.push(testRecipientFloor);
+
+      const identifierFloor = await pinPolicyExpression(
+        sql,
+        EMAIL_PURGE_IDENTIFIER_FLOOR_POLICY
+      );
+
+      if (identifierFloor) findings.push(identifierFloor);
 
       const submissionWithdrawal = await pinPolicyExpression(
         sql,

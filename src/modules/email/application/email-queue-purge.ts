@@ -33,6 +33,18 @@
  * message whose attempts still point at it fails on the foreign key, and a
  * purge that half-succeeds every night is worse than one that never runs: the
  * error is intermittent and the backlog still grows.
+ *
+ * ## A restricted person is skipped (Issue #2463, ADR-0203)
+ *
+ * An email row names an address and no person, so it is matched by address when
+ * the purge runs: while a request to restrict is `requested` or `applied`, the
+ * messages sent to a login identifier or an email identifier of that profile
+ * stay, and their attempts with them. Both sides are compared trimmed and in
+ * lower case. The question is part of each DELETE, before its LIMIT; when it
+ * cannot be answered the statement fails and the pass of the tenant deletes
+ * nothing. Known limits: mail sent to an address the person no longer has is
+ * not found, and mail to a shared address is kept longer. The dry run in
+ * `scripts/email-queue-purge.ts` carries the same condition.
  */
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import { recordAuditEvent } from "../../logging/application/audit-log";
@@ -151,9 +163,34 @@ export async function purgeEmailQueue(
         const deleted = (await tx`
           DELETE FROM awcms_email_delivery_attempts
           WHERE id IN (
-            SELECT id FROM awcms_email_delivery_attempts
-            WHERE tenant_id = ${tenantId} AND attempted_at < ${attemptCutoff}
-            ORDER BY attempted_at ASC
+            SELECT a.id FROM awcms_email_delivery_attempts a
+            WHERE a.tenant_id = ${tenantId} AND a.attempted_at < ${attemptCutoff}
+              -- Issue #2463: the message went to an address of a restricted
+              -- person (login identifier, then email identifier).
+              AND NOT EXISTS (
+                SELECT 1 FROM awcms_email_messages m
+                JOIN awcms_processing_restrictions pr
+                  ON pr.tenant_id = m.tenant_id
+                JOIN awcms_identities i
+                  ON i.tenant_id = pr.tenant_id AND i.profile_id = pr.profile_id
+                WHERE m.tenant_id = a.tenant_id AND m.id = a.message_id
+                  AND pr.status IN ('requested', 'applied')
+                  AND m.to_address <> '[erased]'
+                  AND lower(btrim(i.login_identifier)) = lower(btrim(m.to_address))
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM awcms_email_messages m
+                JOIN awcms_processing_restrictions pr
+                  ON pr.tenant_id = m.tenant_id
+                JOIN awcms_profile_identifiers pi
+                  ON pi.tenant_id = pr.tenant_id AND pi.profile_id = pr.profile_id
+                WHERE m.tenant_id = a.tenant_id AND m.id = a.message_id
+                  AND pr.status IN ('requested', 'applied')
+                  AND m.to_address <> '[erased]'
+                  AND pi.identifier_type = 'email'
+                  AND pi.normalized_value = lower(btrim(m.to_address))
+              )
+            ORDER BY a.attempted_at ASC
             LIMIT ${batchLimit}
           )
           RETURNING id
@@ -178,6 +215,26 @@ export async function purgeEmailQueue(
             WHERE m.tenant_id = ${tenantId}
               AND m.status IN ('sent', 'failed', 'cancelled', 'suppressed')
               AND m.updated_at < ${messageCutoff}
+              -- Issue #2463: sent to an address of a restricted person.
+              AND NOT EXISTS (
+                SELECT 1 FROM awcms_processing_restrictions pr
+                JOIN awcms_identities i
+                  ON i.tenant_id = pr.tenant_id AND i.profile_id = pr.profile_id
+                WHERE pr.tenant_id = ${tenantId}
+                  AND pr.status IN ('requested', 'applied')
+                  AND m.to_address <> '[erased]'
+                  AND lower(btrim(i.login_identifier)) = lower(btrim(m.to_address))
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM awcms_processing_restrictions pr
+                JOIN awcms_profile_identifiers pi
+                  ON pi.tenant_id = pr.tenant_id AND pi.profile_id = pr.profile_id
+                WHERE pr.tenant_id = ${tenantId}
+                  AND pr.status IN ('requested', 'applied')
+                  AND m.to_address <> '[erased]'
+                  AND pi.identifier_type = 'email'
+                  AND pi.normalized_value = lower(btrim(m.to_address))
+              )
               -- An attempt row still pointing here means step 1 was bounded by
               -- its batch limit, not that this message may stay. Skipping it
               -- this pass is what keeps the FK intact without widening step 1.

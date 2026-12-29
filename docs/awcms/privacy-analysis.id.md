@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](privacy-analysis.md)
 
-<!-- i18n-source-hash: sha256:d1203c9df70108699ed3392b3fe1cc8acef1355c72f21c026dbb6d797cf82c9e -->
+<!-- i18n-source-hash: sha256:edf06739bdca784cabffc002927d2c244c74e294c5a29a93ba79b524b938a41e -->
 
 # Analisis privasi (langkah 3 alur pengembangan)
 
@@ -173,11 +173,14 @@ pengendali data yang terpisah, dan FORCE RLS memodelkan hal yang benar.
   ([CRM-4](legal-basis-and-retention.id.md#crm-4-kewajiban-yang-sama-untuk-penghapusan-otomatis-lain)).
 - **Data yang dibatasi disimpan lebih lama.** Putusan lokasi milik orang yang meminta
   pembatasan pemrosesan tidak dihapus menurut umur sampai permintaan atau pembatasannya
-  berakhir (#2403), begitu juga akun dan profilnya, serta baris Telegram, push, dan WhatsApp miliknya yang
-  sudah selesai (#2463). Pemberitahuan privasi harus
+  berakhir (#2403), begitu juga akun dan profilnya, serta baris Telegram, push, WhatsApp, dan surel
+  miliknya yang sudah selesai (#2463). Surel dicocokkan lewat alamat, jadi surel ke alamat
+  yang tidak lagi dimiliki orangnya terlewat, dan surel ke alamat bersama disimpan lebih
+  lama untuk semua pemakainya. Pemberitahuan privasi harus
   menyebutkannya, misalnya: "Bila Anda meminta kami membatasi pemrosesan data Anda, hasil
-  cek lokasi absensi, akun, profil, dan catatan pesan yang dikirim kepada Anda (bukan
-  surel, dan bukan catatan WhatsApp yang hanya memuat nomor Anda) kami simpan sampai pembatasannya berakhir, juga
+  cek lokasi absensi, akun, profil, dan catatan pesan yang dikirim kepada Anda (bukan catatan
+  WhatsApp yang hanya memuat nomor Anda, dan bukan surel ke alamat yang tidak lagi Anda pakai
+  pada kami) kami simpan sampai pembatasannya berakhir, juga
   setelah masa simpan normalnya."
 - **Alamat buletin yang berhenti.** Disimpan satu tahun setelah hari orangnya berhenti,
   karena catatan itu menjawab keluhan di kemudian hari. Diputuskan pemilik pada

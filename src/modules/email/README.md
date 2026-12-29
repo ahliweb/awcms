@@ -478,6 +478,15 @@ pin the unkeyed shape.
   (`foreignKeyMaterialOf`), not only as base64: a hex secret holding a ring's bytes, or
   a token reused as a ring key, is now refused.
 
+## Retention and a processing restriction (Issue #2463, ADR-0203)
+
+`email:queue:purge` keeps the finished messages and the delivery attempts of a person whose
+processing is restricted, or asked to be, until the request has ended. A row names an
+address and no person, so the purge matches `to_address`, trimmed and in lower case, against
+the login identifiers and the email identifiers of those profiles. Mail to an address the
+person no longer has is not found. Mail to a shared address is kept longer. Provider events
+and test-send recipients are still purged by age. The dry run applies the same condition.
+
 ## Disabled / offline-LAN behavior
 
 `EMAIL_ENABLED=false` must never stop the app or any business path.

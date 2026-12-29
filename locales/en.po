@@ -15552,5 +15552,5 @@ msgstr[1] ""
 msgid "Past the time limit"
 msgstr ""
 
-msgid "Deletion of old Telegram, push and WhatsApp messages"
+msgid "Deletion of old email, Telegram, push and WhatsApp messages"
 msgstr ""

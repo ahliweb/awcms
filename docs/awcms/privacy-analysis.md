@@ -171,11 +171,14 @@ separate data controller, and FORCE RLS models the correct thing.
   ([CRM-4](legal-basis-and-retention.md#crm-4-the-same-duty-for-other-automatic-erasures)).
 - **Restricted data stays longer.** The location verdicts of a person who asked to restrict
   the processing are not erased by age until the request or the restriction ends (#2403),
-  and neither are their account or profile, nor their finished Telegram, push and WhatsApp
-  rows (#2463). The privacy notice has to say so, for
+  and neither are their account or profile, nor their finished Telegram, push, WhatsApp
+  and email rows (#2463). Email is matched by address, so mail to an address the person no
+  longer has is missed, and mail to a shared address is kept longer for everybody who uses
+  it. The privacy notice has to say so, for
   example: "If you ask us to restrict the processing of your data, we keep your attendance
-  location results, your account, your profile and records of messages sent to you (not
-  email, and not WhatsApp records that hold only your number) until the restriction ends, also after
+  location results, your account, your profile and records of messages sent to you (not WhatsApp
+  records that hold only your number, and not email sent to an address you no longer use
+  with us) until the restriction ends, also after
   their normal period."
 - **Newsletter addresses that left.** Kept for one year after the day the person left,
   because that record answers a later complaint. Decided by the owner on 27 December 2026.

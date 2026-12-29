@@ -15474,5 +15474,5 @@ msgstr[0] "Tersisa {count} jam penuh"
 msgid "Past the time limit"
 msgstr "Lewat batas waktu"
 
-msgid "Deletion of old Telegram, push and WhatsApp messages"
-msgstr "Penghapusan pesan Telegram, push, dan WhatsApp lama"
+msgid "Deletion of old email, Telegram, push and WhatsApp messages"
+msgstr "Penghapusan pesan email, Telegram, push, dan WhatsApp lama"
