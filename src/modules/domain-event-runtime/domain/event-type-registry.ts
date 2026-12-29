@@ -1,3 +1,11 @@
+import {
+  INBOX_SOURCE_CONSENT_CHANGED_EVENT_TYPE,
+  INBOX_SOURCE_CONTACT_ERASED_EVENT_TYPE,
+  INBOX_SOURCE_EVENT_VERSION,
+  INBOX_SOURCE_INTERACTION_RECEIVED_EVENT_TYPE,
+  INBOX_SOURCE_REPLY_RECORDED_EVENT_TYPE
+} from "../../_shared/inbox-source-contract";
+
 /**
  * The versioned catalog of event types this runtime is aware of ("runtime
  * registry and AsyncAPI event types/versions pass bidirectional parity
@@ -258,6 +266,31 @@ export const OMNICHANNEL_INBOX_CONTACT_REPLIED_EVENT_TYPE =
 
 export const DOMAIN_EVENT_TYPE_REGISTRY: readonly RegisteredDomainEventType[] =
   [
+    // The neutral inbox sources (Issue #2322, ADR-0206), owned as a contract by
+    // omnichannel_inbox and appended by a module that declares a source.
+    {
+      eventType: INBOX_SOURCE_INTERACTION_RECEIVED_EVENT_TYPE,
+      eventVersion: INBOX_SOURCE_EVENT_VERSION,
+      description:
+        "A person wrote on a channel another module owns. Opaque references and the receipt time only."
+    },
+    {
+      eventType: INBOX_SOURCE_REPLY_RECORDED_EVENT_TYPE,
+      eventVersion: INBOX_SOURCE_EVENT_VERSION,
+      description:
+        "A staff member answered a conversation of such a channel. The conversation reference and the time only."
+    },
+    {
+      eventType: INBOX_SOURCE_CONSENT_CHANGED_EVENT_TYPE,
+      eventVersion: INBOX_SOURCE_EVENT_VERSION,
+      description:
+        "A contact of such a channel may, or may no longer, be answered."
+    },
+    {
+      eventType: INBOX_SOURCE_CONTACT_ERASED_EVENT_TYPE,
+      eventVersion: INBOX_SOURCE_EVENT_VERSION,
+      description: "The source module erased a contact."
+    },
     ...CRM_LEADS_EVENT_DESCRIPTIONS.map(([eventType, description]) => ({
       eventType,
       eventVersion: CRM_LEADS_EVENT_VERSION,

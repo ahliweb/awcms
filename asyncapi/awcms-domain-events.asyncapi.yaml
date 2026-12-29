@@ -1069,6 +1069,46 @@ channels:
       actively linked to it and stops their staff cadence; the inbox itself
       learns no lead (it is a System module, ADR-0013). Where no consumer is
       active the event costs one outbox row.
+  awcms.inbox_source.interaction.received:
+    address: awcms.inbox_source.interaction.received
+    messages:
+      DomainEvent:
+        $ref: "#/components/messages/DomainEvent"
+    description: >-
+      A person wrote on a channel that a module of the app owns. Payload `InboxSourceInteractionReceived`. The aggregate is the conversation. Contract of the inbox conversation sources (ADR-0206, Issue #2322):
+      body-free, a closed payload that the outbox enforces, published only by
+      the module that declares the source. No consumer in this repository
+      yet.
+  awcms.inbox_source.reply.recorded:
+    address: awcms.inbox_source.reply.recorded
+    messages:
+      DomainEvent:
+        $ref: "#/components/messages/DomainEvent"
+    description: >-
+      A staff member answered that conversation through the source module's own route. Payload `InboxSourceReplyRecorded`. The aggregate is the conversation. Contract of the inbox conversation sources (ADR-0206, Issue #2322):
+      body-free, a closed payload that the outbox enforces, published only by
+      the module that declares the source. No consumer in this repository
+      yet.
+  awcms.inbox_source.consent.changed:
+    address: awcms.inbox_source.consent.changed
+    messages:
+      DomainEvent:
+        $ref: "#/components/messages/DomainEvent"
+    description: >-
+      Whether the contact may be answered changed. Payload `InboxSourceConsentChanged`. The aggregate is the contact. Contract of the inbox conversation sources (ADR-0206, Issue #2322):
+      body-free, a closed payload that the outbox enforces, published only by
+      the module that declares the source. No consumer in this repository
+      yet.
+  awcms.inbox_source.contact.erased:
+    address: awcms.inbox_source.contact.erased
+    messages:
+      DomainEvent:
+        $ref: "#/components/messages/DomainEvent"
+    description: >-
+      The source module erased the contact. Payload `InboxSourceContactErased`. The aggregate is the contact. Contract of the inbox conversation sources (ADR-0206, Issue #2322):
+      body-free, a closed payload that the outbox enforces, published only by
+      the module that declares the source. No consumer in this repository
+      yet.
 operations:
   publishDomainEventRuntimeSampleRecorded:
     action: send
@@ -1598,6 +1638,30 @@ operations:
       $ref: "#/channels/awcms.omnichannel_inbox.conversation.contact_replied"
     messages:
       - $ref: "#/channels/awcms.omnichannel_inbox.conversation.contact_replied/messages/DomainEvent"
+  publishInboxSourceInteractionReceived:
+    action: send
+    channel:
+      $ref: "#/channels/awcms.inbox_source.interaction.received"
+    messages:
+      - $ref: "#/channels/awcms.inbox_source.interaction.received/messages/DomainEvent"
+  publishInboxSourceReplyRecorded:
+    action: send
+    channel:
+      $ref: "#/channels/awcms.inbox_source.reply.recorded"
+    messages:
+      - $ref: "#/channels/awcms.inbox_source.reply.recorded/messages/DomainEvent"
+  publishInboxSourceConsentChanged:
+    action: send
+    channel:
+      $ref: "#/channels/awcms.inbox_source.consent.changed"
+    messages:
+      - $ref: "#/channels/awcms.inbox_source.consent.changed/messages/DomainEvent"
+  publishInboxSourceContactErased:
+    action: send
+    channel:
+      $ref: "#/channels/awcms.inbox_source.contact.erased"
+    messages:
+      - $ref: "#/channels/awcms.inbox_source.contact.erased/messages/DomainEvent"
 components:
   messages:
     DomainEvent:
@@ -2185,6 +2249,86 @@ components:
         changeRef: { type: string, pattern: "^[A-Za-z0-9._:-]{1,128}$" }
         occurredAt: { type: string, format: date-time }
         recordedAt: { type: string, format: date-time }
+    InboxSourceInteractionReceived:
+      type: object
+      additionalProperties: false
+      description: >-
+        The `payload` of `awcms.inbox_source.interaction.received`, eventVersion 1.0. `conversationRef` and `contactRef` are UUIDs the source module mints at random, never derived from a number, a name or a provider id. Without `channelAccountId` the conversation is tenant-wide.
+      required:
+        [
+          contractVersion,
+          privacyClass,
+          sourceKey,
+          conversationRef,
+          contactRef,
+          receivedAt
+        ]
+      properties:
+        contractVersion: { type: string, enum: ["1"] }
+        privacyClass: { type: string, enum: [pseudonymous] }
+        sourceKey:
+          type: string
+          pattern: "^[a-z][a-z0-9_]{2,39}$"
+          not: { enum: [telegram, website] }
+        conversationRef: { type: string, format: uuid }
+        contactRef: { type: string, format: uuid }
+        channelAccountId: { type: string, format: uuid }
+        receivedAt: { type: string, format: date-time }
+    InboxSourceReplyRecorded:
+      type: object
+      additionalProperties: false
+      description: >-
+        The `payload` of `awcms.inbox_source.reply.recorded`, eventVersion 1.0. Never the reply.
+      required:
+        [contractVersion, privacyClass, sourceKey, conversationRef, repliedAt]
+      properties:
+        contractVersion: { type: string, enum: ["1"] }
+        privacyClass: { type: string, enum: [pseudonymous] }
+        sourceKey:
+          type: string
+          pattern: "^[a-z][a-z0-9_]{2,39}$"
+          not: { enum: [telegram, website] }
+        conversationRef: { type: string, format: uuid }
+        repliedAt: { type: string, format: date-time }
+    InboxSourceConsentChanged:
+      type: object
+      additionalProperties: false
+      description: >-
+        The `payload` of `awcms.inbox_source.consent.changed`, eventVersion 1.0. `opt_out` means this contact may no longer be answered; publish it only for the consent that decides that.
+      required:
+        [
+          contractVersion,
+          privacyClass,
+          sourceKey,
+          contactRef,
+          action,
+          occurredAt
+        ]
+      properties:
+        contractVersion: { type: string, enum: ["1"] }
+        privacyClass: { type: string, enum: [consent] }
+        sourceKey:
+          type: string
+          pattern: "^[a-z][a-z0-9_]{2,39}$"
+          not: { enum: [telegram, website] }
+        contactRef: { type: string, format: uuid }
+        action: { type: string, enum: [opt_in, opt_out] }
+        occurredAt: { type: string, format: date-time }
+    InboxSourceContactErased:
+      type: object
+      additionalProperties: false
+      description: >-
+        The `payload` of `awcms.inbox_source.contact.erased`, eventVersion 1.0. Terminal for the contact.
+      required: [contractVersion, privacyClass, sourceKey, contactRef, erasedAt]
+      properties:
+        contractVersion: { type: string, enum: ["1"] }
+        privacyClass: { type: string, enum: [pseudonymous] }
+        sourceKey:
+          type: string
+          pattern: "^[a-z][a-z0-9_]{2,39}$"
+          not: { enum: [telegram, website] }
+        contactRef: { type: string, format: uuid }
+        erasedAt: { type: string, format: date-time }
     OmnichannelInboxContactReplied:
       type: object
       description: >-

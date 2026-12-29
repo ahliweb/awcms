@@ -1,7 +1,8 @@
 /**
  * extension-points-check.ts — `bun run extension-points:check`.
  *
- * ADR-0164 (Issue #1277). Pure code-registry gate: no database, no network. It
+ * ADR-0164 (Issue #1277). It also validates the inbox conversation sources a
+ * module declares (Issue #2322, ADR-0206). Pure code-registry gate: no database, no network. It
  * keeps the three descriptor-declared extension points of `email` and
  * `whatsapp_delivery` honest, all derived from `listModules()`, `src/`,
  * `scripts/` and `sql/`:
@@ -29,6 +30,7 @@ import { listModules } from "../src/modules";
 import {
   formatExtensionPointIssue,
   validateEmailCategoryDeclarations,
+  validateInboxConversationSourceDeclarations,
   validatePublicFormChallengeFormDeclarations,
   validatePublicFormChallengeProviderDeclarations,
   validateWhatsappAttachmentSourceDeclarations,
@@ -938,6 +940,7 @@ function main(): void {
     ...validateWhatsappInboundHandlerDeclarations(modules),
     ...validateWhatsappAttachmentSourceDeclarations(modules),
     ...validateWhatsappMediaReceiverDeclarations(modules),
+    ...validateInboxConversationSourceDeclarations(modules),
     ...validatePublicFormChallengeProviderDeclarations(modules),
     ...validatePublicFormChallengeFormDeclarations(modules)
   ]) {

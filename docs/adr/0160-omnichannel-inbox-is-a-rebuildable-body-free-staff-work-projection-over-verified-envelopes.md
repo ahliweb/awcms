@@ -99,3 +99,7 @@ The owner approved the orchestrator's recommendations on 24 November 2026 (mass 
 Dated note only: the Decision above is unchanged, and the answer below is the owner's, not an agent's.
 
 - **Q4: internal notes are built as closed codes, from a fixed platform list.** The code list lives in code (`NOTE_CODES`) and in a database CHECK, never as free text and never tenant-authored, so no free-text retention decision is needed. Adding a code is one PR. Implemented by Issue #1668 (`sql/600`, `sql/601`); see the module README, "Internal notes".
+
+## Note (29 December 2026, proposed amendment, Issue #2322)
+
+Dated note only; the Decision above is unchanged. [ADR-0206](0206-a-module-of-the-app-feeds-the-staff-inbox-through-four-body-free-events-and-a-declared-source.md), `Proposed`, adds sources another module declares and separates the contact from the conversation. Until it is accepted and its second slice lands, section 2 above describes what is projected.

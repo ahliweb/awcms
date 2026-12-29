@@ -10,6 +10,11 @@
  * so a composition CI never saw still fails loudly instead of silently
  * rendering an empty variable.
  */
+import {
+  INBOX_SOURCE_INTERACTION_RECEIVED_EVENT_TYPE,
+  INBOX_SOURCE_KEY_PATTERN,
+  RESERVED_INBOX_SOURCE_KEYS
+} from "./inbox-source-contract";
 import type { ModuleDescriptor } from "./module-contract";
 import type { ModulePublicFormChallengeProvider } from "./public-form-challenge-contract";
 
@@ -614,4 +619,67 @@ export function challengeRoutePatternToRegExp(route: string): RegExp {
     .join("/");
 
   return new RegExp(`^${source}$`);
+}
+
+/**
+ * Inbox conversation sources (Issue #2322, ADR-0206): a source key is unique
+ * across the composed registry and is never one of the inbox's own channels,
+ * and its module can actually publish for it. Pure.
+ */
+export function validateInboxConversationSourceDeclarations(
+  modules: readonly ModuleDescriptor[]
+): ExtensionPointIssue[] {
+  const issues: ExtensionPointIssue[] = [];
+  const owners = new Map<string, string>();
+
+  for (const module of modules) {
+    const declared = module.inboxConversationSources ?? [];
+    const report = (message: string) =>
+      issues.push({ moduleKey: module.key, message });
+
+    if (declared.length === 0) continue;
+
+    if (!dependsOnOrConsumes(module, "domain_event_runtime", false)) {
+      report(
+        `declares inboxConversationSources but does not list "domain_event_runtime" in dependencies.`
+      );
+    }
+
+    if (
+      !(module.events?.publishes ?? []).includes(
+        INBOX_SOURCE_INTERACTION_RECEIVED_EVENT_TYPE
+      )
+    ) {
+      report(
+        `declares inboxConversationSources but does not list "${INBOX_SOURCE_INTERACTION_RECEIVED_EVENT_TYPE}" in events.publishes.`
+      );
+    }
+
+    for (const source of declared) {
+      const label = `inbox source "${source.sourceKey}"`;
+
+      if (!INBOX_SOURCE_KEY_PATTERN.test(source.sourceKey)) {
+        report(
+          `${label} must have a lower-case snake case key of 3 to 40 characters.`
+        );
+      }
+
+      if (RESERVED_INBOX_SOURCE_KEYS.includes(source.sourceKey)) {
+        report(`${label} is a channel of the inbox itself.`);
+      }
+
+      const owner = owners.get(source.sourceKey);
+
+      if (owner !== undefined) {
+        report(`${label} is also declared by module "${owner}".`);
+      } else {
+        owners.set(source.sourceKey, module.key);
+      }
+
+      if (!source.label?.trim()) report(`${label} needs a label.`);
+      if (!source.description?.trim()) report(`${label} needs a description.`);
+    }
+  }
+
+  return issues;
 }

@@ -209,3 +209,7 @@ ADR-0159 has a second source of tasks since the same day: a dated task that a me
 - **The start of a cadence** counts the tasks of rules only. A staff task carries no event sequence, and a task without one makes the start unknown, which makes every stop apply. Without this rule, one staff task would change which replies stop the rules of the lead.
 
 The order rule is not asked for a staff task: any stop that reaches it applies, whenever it was recorded. An inbound consent stop still counts only while the opt-out is in force, and an opt-out in force refuses a staff task as it holds a cadence. One that is ordered before the start of the cadence is never recorded as a stop, so it cancels the reminder of an open staff task and leaves the task open.
+
+## Note (29 December 2026, proposed amendment, Issue #2322)
+
+Dated note only. [ADR-0206](0206-a-module-of-the-app-feeds-the-staff-inbox-through-four-body-free-events-and-a-declared-source.md), `Proposed`, gives a neutral inbox source a `contactRef` apart from its conversation. For such a source `contact_replied` would name the contact, not the conversation. Nothing changes for Telegram, and nothing is emitted for a neutral source yet.
