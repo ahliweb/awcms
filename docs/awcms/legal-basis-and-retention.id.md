@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:eb69401dded519b0a1ab9e40942ba2a5b20a85e727351f3ad6fc0aa4a65379dc -->
+<!-- i18n-source-hash: sha256:eb30567d66a67b824999253f5ed997aa50cc92442c285daf9dd07d56fea46de4 -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -727,8 +727,8 @@ pemusnahan.
   komentar, percakapan, undangan, dan sejenisnya) hanya disebut di pemberitahuan privasi.
   Daftarnya ada di
   [`data-lifecycle.id.md`](data-lifecycle.id.md#penghapusan-otomatis-dan-siapa-yang-diberi-tahu).
-- **Status:** sudah dibangun untuk profil tanpa akun: email sebelum dan sesudah (#2405,
-  `sql/1190`, `sql/1191`). Belum dibangun untuk akun.
+- **Status:** sudah dibangun: email sebelum dan sesudah, untuk profil tanpa akun (`sql/1190`,
+  `sql/1191`) dan untuk akun (`sql/1192`, `sql/1193`), #2405.
 
 #### FORM-1. Formulir kontak tanpa kotak persetujuan
 

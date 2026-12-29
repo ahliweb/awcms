@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0204-outbound-messages-of-a-restored-database-are-held-by-a-database-setting.md)
 
-<!-- i18n-source-hash: sha256:ea259ecf66db73467cdc4f9fe464c9f3f93b7a69f2b14acf1d71bd0a25a9315d -->
+<!-- i18n-source-hash: sha256:daed585f0ad063a79d9c95ff319caf2d9bda6efd0939cba394608b8d747d4cea -->
 
 # ADR-0204 — Pesan keluar dari basis data hasil pemulihan ditahan oleh setelan basis data
 
@@ -48,7 +48,10 @@ Pada PostgreSQL 18.7 dan 17.12 (container sekali pakai, 28 Desember 2026):
    dicatat tetapi tidak diantrekan, dan poll worker OMES menjawab `idle`.
    Penghapusan profil otomatis dan job pemberitahuannya (Issue #2405) tidak
    memberi tahu dan tidak menghapus siapa pun, karena 72 jam sebuah
-   pemberitahuan dimulai saat ia diantrekan.
+   pemberitahuan dimulai saat ia diantrekan. Karena alasan yang sama job
+   pemberitahuan akun tidak memberi tahu siapa pun, dan usulan retensi sebuah
+   akun tidak dapat disetujui (`409 OUTBOUND_HOLD_ACTIVE`): pemberitahuan yang
+   terbaca "queued" di backup bisa jadi tidak pernah terkirim.
    Pembacaan yang gagal adalah galat (`outbound.hold.read_failed`) dan, seperti
    nilai yang bukan waktu, menahan semuanya. Setiap job terjadwal didaftarkan
    sebagai ditahan atau tidak beserta alasannya, atau sebuah uji gagal.
@@ -73,7 +76,8 @@ Pada PostgreSQL 18.7 dan 17.12 (container sekali pakai, 28 Desember 2026):
    mencatat audit per tenant, dengan pelaku bila `--actor` diberikan, dan
    menghapus setelan paling akhir. Catatan pemberitahuan sebelum penghapusan
    otomatis yang emailnya dibatalkan ikut dihapus, sehingga orangnya diberi tahu
-   lagi dan penghapusan menunggu 72 jam lagi.
+   lagi dan penghapusan menunggu 72 jam lagi. Pemberitahuan sesudah yang masih
+   antre di backup dibatalkan dan tidak diulang.
 
 ## Alternatif
 
@@ -95,9 +99,8 @@ Pada PostgreSQL 18.7 dan 17.12 (container sekali pakai, 28 Desember 2026):
   mempertahankannya membuat penghapusan tetap berjalan bagi orang yang emailnya
   dibatalkan. Email yang dibatalkan masih menyimpan alamatnya sampai purge antrean
   email menghapusnya (`email.messages`, bawaan 90 hari).
-- Pemberitahuan tentang tindakan akun yang ditambahkan Issue #2405 di pull request
-  kedua belum ada di kode. Pull request itu harus menyebut apa yang dilakukan
-  penahanan dan pelepasan terhadapnya, di dua tempat yang sama.
+- Setelah pemulihan urutannya replay, lalu pelepasan, lalu persetujuan usulan
+  retensi akun (Issue #2405; runbook uji pemulihan).
 - Tidak terjangkau: `crm-follow-up:dispatch`, `omnichannel-inbox:sla`, dan
   `channel-accounts:authorization-notice` (pemberitahuan staf yang diantrekan
   selama penahanan dikirim sesudahnya),

@@ -58,12 +58,15 @@ export const ERASURE_NOTICE_FUNCTIONS: readonly (
   }
 ];
 
-/** `awcms_app` and the worker may put no mail of the two categories in the queue. */
+/**
+ * `awcms_app` and the worker may put no mail of the notice categories in the queue. Its
+ * body is that of sql/1192, which adds the two categories of the accounts.
+ */
 export const ERASURE_NOTICE_MAIL_TRIGGER: PinnedTrigger = {
   table: "awcms_email_messages",
   trigger: "awcms_email_messages_erasure_notice_guard",
   fn: "awcms_email_guard_erasure_notice",
-  body: "DECLARE v_reserved constant text[] := ARRAY['system.erasure_notice_before', 'system.erasure_notice_after']; BEGIN IF NEW.category = ANY (v_reserved) OR NEW.template_key = ANY (v_reserved) OR (TG_OP = 'UPDATE' AND (OLD.category = ANY (v_reserved) OR OLD.template_key = ANY (v_reserved))) THEN -- The owner of the functions does two things to a mail: it cancels one that still -- waits and leaves its text, or it removes the text and leaves the status. IF TG_OP = 'UPDATE' AND current_user = 'awcms_erasure_notifier' AND NOT ( (NEW.status = 'cancelled' AND OLD.status IN ('queued', 'retry_wait', 'sending') AND NEW.to_address IS NOT DISTINCT FROM OLD.to_address AND NEW.to_address_masked IS NOT DISTINCT FROM OLD.to_address_masked AND NEW.variables IS NOT DISTINCT FROM OLD.variables) OR (NEW.status = OLD.status AND NEW.to_address = '[erased]' AND NEW.to_address_masked = '[erased]' AND NEW.variables = '{}'::jsonb) ) THEN RAISE EXCEPTION 'awcms_email: EMAIL_ERASURE_NOTICE_CANCEL_OR_CLEAR' USING ERRCODE = '42501'; END IF; -- The dispatcher writes the status columns only, and those stay free. IF TG_OP = 'UPDATE' AND NEW.category IS NOT DISTINCT FROM OLD.category AND NEW.template_key IS NOT DISTINCT FROM OLD.template_key AND NEW.to_address IS NOT DISTINCT FROM OLD.to_address AND NEW.to_address_hash IS NOT DISTINCT FROM OLD.to_address_hash AND NEW.subject IS NOT DISTINCT FROM OLD.subject AND NEW.variables IS NOT DISTINCT FROM OLD.variables AND NEW.purpose IS NOT DISTINCT FROM OLD.purpose AND NEW.locale IS NOT DISTINCT FROM OLD.locale THEN RETURN NEW; END IF; IF current_user <> 'awcms_erasure_notifier' AND NOT EXISTS ( SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper ) THEN RAISE EXCEPTION 'awcms_email: EMAIL_ERASURE_NOTICE_RESERVED' USING ERRCODE = '42501'; END IF; END IF; RETURN NEW; END;"
+  body: "DECLARE v_profile constant text[] := ARRAY['system.erasure_notice_before', 'system.erasure_notice_after']; v_account constant text[] := ARRAY['system.account_erasure_notice_before', 'system.account_erasure_notice_after']; v_keys text[] := ARRAY[NEW.category, NEW.template_key]; BEGIN IF TG_OP = 'UPDATE' THEN v_keys := v_keys || ARRAY[OLD.category, OLD.template_key]; END IF; IF v_keys && (v_profile || v_account) THEN -- An owner of the functions does two things to a mail: it cancels one that still -- waits and leaves its text, or it removes the text and leaves the status. IF TG_OP = 'UPDATE' AND current_user IN ('awcms_erasure_notifier', 'awcms_account_erasure_notifier') AND NOT ( (NEW.status = 'cancelled' AND OLD.status IN ('queued', 'retry_wait', 'sending') AND NEW.to_address IS NOT DISTINCT FROM OLD.to_address AND NEW.to_address_masked IS NOT DISTINCT FROM OLD.to_address_masked AND NEW.variables IS NOT DISTINCT FROM OLD.variables) OR (NEW.status = OLD.status AND NEW.to_address = '[erased]' AND NEW.to_address_masked = '[erased]' AND NEW.variables = '{}'::jsonb) ) THEN RAISE EXCEPTION 'awcms_email: EMAIL_ERASURE_NOTICE_CANCEL_OR_CLEAR' USING ERRCODE = '42501'; END IF; -- The dispatcher writes the status columns only, and those stay free. IF TG_OP = 'UPDATE' AND NEW.category IS NOT DISTINCT FROM OLD.category AND NEW.template_key IS NOT DISTINCT FROM OLD.template_key AND NEW.to_address IS NOT DISTINCT FROM OLD.to_address AND NEW.to_address_hash IS NOT DISTINCT FROM OLD.to_address_hash AND NEW.subject IS NOT DISTINCT FROM OLD.subject AND NEW.variables IS NOT DISTINCT FROM OLD.variables AND NEW.purpose IS NOT DISTINCT FROM OLD.purpose AND NEW.locale IS NOT DISTINCT FROM OLD.locale THEN RETURN NEW; END IF; IF NOT (current_user = 'awcms_erasure_notifier' AND v_keys <@ v_profile) AND NOT (current_user = 'awcms_account_erasure_notifier' AND v_keys <@ v_account) AND NOT EXISTS ( SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper ) THEN RAISE EXCEPTION 'awcms_email: EMAIL_ERASURE_NOTICE_RESERVED' USING ERRCODE = '42501'; END IF; END IF; RETURN NEW; END;"
 };
 
 export const ERASURE_NOTIFIER_FLOOR_POLICIES: readonly PinnedPolicy[] = [
@@ -239,7 +242,9 @@ export const checkErasureNotifier = (db: Bun.SQL): Promise<string[]> =>
 export type ErasureNoticeState = {
   /** Deleted more than 91 days ago, nothing keeps the profile, and it is still there. */
   overdue: number;
-  /** Organizations with a profile that will be erased and no contact in their site profile. */
+  /** Accounts whose 90 days are over, without any record of an attempt to tell the holder. */
+  accountsNotTold: number;
+  /** Organizations with a profile or an account that will be erased and no contact in their site profile. */
   tenantsWithoutContact: number;
   /** Mails of erased people that kept the address for more than 7 days; a legal hold is a reason. */
   mailsNotCleared: number;
@@ -257,6 +262,7 @@ export async function readErasureNoticeState(
   `) as { id: string }[];
   const state: ErasureNoticeState = {
     overdue: 0,
+    accountsNotTold: 0,
     tenantsWithoutContact: 0,
     mailsNotCleared: 0,
     mailsWaiting: 0
@@ -272,10 +278,31 @@ export async function readErasureNoticeState(
               AND (display_name IS DISTINCT FROM '[erased]'
                    OR legal_name IS DISTINCT FROM '[erased]')
               AND ${due}) AS overdue,
-           EXISTS (SELECT 1 FROM awcms_profiles
-                   WHERE tenant_id = $1 AND deleted_at IS NOT NULL
-                     AND profile_type = 'person'
-                     AND display_name IS DISTINCT FROM '[erased]')
+           (SELECT count(*)::int
+            FROM awcms_retention_anonymization_eligible($1, NULL, false, 1000) e
+            WHERE NOT EXISTS (
+              SELECT 1 FROM awcms_data_lifecycle_erasure_notices n
+              WHERE n.tenant_id = $1 AND n.tenant_user_id = e.tenant_user_id
+                AND n.episode_started_at = e.deactivated_at
+            )
+            -- A rejected proposal is not made again, so nobody is told.
+            AND NOT EXISTS (
+              SELECT 1 FROM awcms_subject_requests r
+              WHERE r.tenant_id = $1 AND r.subject_tenant_user_id = e.tenant_user_id
+                AND r.origin = 'retention_sweep' AND r.status = 'rejected'
+                AND r.requested_at >= e.deactivated_at
+            )) AS accounts_not_told,
+           (EXISTS (SELECT 1 FROM awcms_profiles
+                    WHERE tenant_id = $1 AND deleted_at IS NOT NULL
+                      AND profile_type = 'person'
+                      AND display_name IS DISTINCT FROM '[erased]')
+            OR EXISTS (SELECT 1 FROM awcms_tenant_users u
+                       WHERE u.tenant_id = $1 AND u.status = 'inactive'
+                         AND NOT EXISTS (
+                           SELECT 1 FROM awcms_subject_requests r
+                           WHERE r.tenant_id = $1 AND r.subject_tenant_user_id = u.id
+                             AND r.request_type = 'erasure' AND r.status = 'completed'
+                         )))
            AND NOT EXISTS (
              SELECT 1 FROM awcms_site_profile s
              WHERE s.tenant_id = $1
@@ -284,33 +311,57 @@ export async function readErasureNoticeState(
            ) AS without_contact,
            (SELECT count(*)::int
             FROM awcms_data_lifecycle_erasure_notices n
-            JOIN awcms_profiles p ON p.tenant_id = n.tenant_id AND p.id = n.profile_id
-             AND p.display_name = '[erased]' AND p.legal_name = '[erased]'
             JOIN awcms_email_messages m ON m.tenant_id = n.tenant_id
              AND m.id IN (n.before_message_id, n.after_message_id)
             WHERE n.tenant_id = $1 AND m.to_address <> '[erased]'
               AND m.status IN ('sent', 'failed', 'cancelled', 'suppressed')
               AND coalesce(m.sent_at, m.updated_at) < now() - interval '7 days'
-              AND n.after_recorded_at < now() - interval '7 days') AS not_cleared,
+              AND CASE WHEN n.tenant_user_id IS NULL
+                       THEN n.after_recorded_at < now() - interval '7 days'
+                         AND EXISTS (
+                           SELECT 1 FROM awcms_profiles p
+                           WHERE p.tenant_id = $1 AND p.id = n.profile_id
+                             AND p.display_name = '[erased]'
+                             AND p.legal_name = '[erased]')
+                       ELSE EXISTS (
+                         SELECT 1 FROM awcms_subject_requests r
+                         WHERE r.tenant_id = $1
+                           AND r.subject_tenant_user_id = n.tenant_user_id
+                           AND r.request_type = 'erasure' AND r.status = 'completed'
+                           AND r.decided_at < now() - interval '7 days')
+                  END) AS not_cleared,
            (SELECT count(*)::int
             FROM awcms_data_lifecycle_erasure_notices n
-            JOIN awcms_profiles p ON p.tenant_id = n.tenant_id AND p.id = n.profile_id
-             AND p.display_name = '[erased]' AND p.legal_name = '[erased]'
             JOIN awcms_email_messages m ON m.tenant_id = n.tenant_id
              AND m.id IN (n.before_message_id, n.after_message_id)
             WHERE n.tenant_id = $1
               AND m.status IN ('queued', 'retry_wait', 'sending')
-              AND coalesce(n.after_recorded_at, n.before_recorded_at)
-                  < now() - interval '7 days') AS waiting`,
+              AND CASE WHEN n.tenant_user_id IS NULL
+                       THEN coalesce(n.after_recorded_at, n.before_recorded_at)
+                              < now() - interval '7 days'
+                         AND EXISTS (
+                           SELECT 1 FROM awcms_profiles p
+                           WHERE p.tenant_id = $1 AND p.id = n.profile_id
+                             AND p.display_name = '[erased]'
+                             AND p.legal_name = '[erased]')
+                       ELSE EXISTS (
+                         SELECT 1 FROM awcms_subject_requests r
+                         WHERE r.tenant_id = $1
+                           AND r.subject_tenant_user_id = n.tenant_user_id
+                           AND r.request_type = 'erasure' AND r.status = 'completed'
+                           AND r.decided_at < now() - interval '7 days')
+                  END) AS waiting`,
         [id]
       )) as {
         overdue: number;
+        accounts_not_told: number;
         without_contact: boolean;
         not_cleared: number;
         waiting: number;
       }[];
 
       state.overdue += rows[0]!.overdue;
+      state.accountsNotTold += rows[0]!.accounts_not_told;
       state.mailsNotCleared += rows[0]!.not_cleared;
       state.mailsWaiting += rows[0]!.waiting;
       if (rows[0]!.without_contact) state.tenantsWithoutContact += 1;

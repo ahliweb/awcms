@@ -123,6 +123,14 @@ import {
   findNonUtcDefaults
 } from "./lib/crm-lead-erasure-notice-readiness";
 import {
+  ACCOUNT_ERASURE_GATE_TRIGGER,
+  ACCOUNT_ERASURE_NOTICE_FUNCTIONS,
+  ACCOUNT_ERASURE_NOTIFIER_COLUMN_GRANTS,
+  ACCOUNT_ERASURE_NOTIFIER_FLOOR_POLICIES,
+  ACCOUNT_ERASURE_NOTIFIER_ROLE,
+  checkAccountErasureNotifier
+} from "./lib/account-erasure-notice-readiness";
+import {
   checkErasureNotifier,
   ERASURE_NOTICE_FUNCTIONS,
   ERASURE_NOTICE_MAIL_TRIGGER,
@@ -1088,7 +1096,7 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // `sql/1180` (Issue #2404): the ledger of executed erasures. Written only by
   // the recording functions; the runtime role reads it and nothing else.
   awcms_executed_erasures: ["SELECT"],
-  // `sql/1190` (Issue #2405): written only by awcms_record_profile_erasure_notice(). A
+  // `sql/1190` (Issue #2405): written only by the recording functions (`sql/1192` too). A
   // row written by hand would let an erasure start without its 72 hours.
   awcms_data_lifecycle_erasure_notices: ["SELECT"],
   awcms_telegram_engagement_consents: ["SELECT", "INSERT"],
@@ -1664,6 +1672,7 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     CRM_LEAD_RETAINER_COLUMN_GRANTS,
     CRM_LEAD_NOTICE_READER_COLUMN_GRANTS,
     ERASURE_NOTIFIER_COLUMN_GRANTS,
+    ACCOUNT_ERASURE_NOTIFIER_COLUMN_GRANTS,
     HR_LOCATION_SUBJECT_ERASER_COLUMN_GRANTS,
     CRM_LEAD_IDENTITY_ERASED_READER_COLUMN_GRANTS,
     CRM_LEAD_REKEY_COLUMN_GRANTS,
@@ -4390,24 +4399,32 @@ export const DEACTIVATION_CLOCK_TRIGGERS: readonly PinnedTrigger[] = [
   }
 ];
 
-/** sql/881 (Issue #1834): the owner of the two retention-proposal functions. */
+/** sql/881 (Issue #1834): the owner of the three functions of the retention proposal. */
 export const RETENTION_PROPOSER_ROLE = "awcms_retention_proposer";
 
 /**
- * sql/881: "who is due" (read only, STABLE, a set) and the proposer (a count,
- * VOLATILE). The proposer is executable by the worker alone; the eligibility
+ * sql/1192: the rule "who is due" with the days as an argument (read only, STABLE, a set),
+ * for the owner of the account notices alone. sql/881: "who is due" today, which calls it,
+ * and the proposer (a count, VOLATILE). The proposer is executable by the worker alone; the eligibility
  * function by the worker (the job and its dry run) and the app (the checker's
  * re-check at approval time).
  */
 export const RETENTION_ANONYMIZATION_FUNCTIONS: readonly PinnedDefinerFunction[] =
   [
     {
+      signature: "awcms_retention_anonymization_due(uuid,uuid,boolean,integer)",
+      owner: RETENTION_PROPOSER_ROLE,
+      executors: [ACCOUNT_ERASURE_NOTIFIER_ROLE],
+      returns: "set",
+      body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN -- Only the transaction's own tenant: a wrong argument is an error, not an empty -- answer that reads as \"nothing is due\". IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'retention candidates are read only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_lead_days IS NULL OR p_lead_days NOT BETWEEN 0 AND 7 THEN RAISE EXCEPTION 'the lead is 0 to 7 days' USING ERRCODE = '22023'; END IF; RETURN QUERY WITH grants AS ( SELECT ap.tenant_user_id AS holder, ap.role_id FROM awcms_access_policies ap WHERE ap.tenant_id = p_tenant_id AND ap.subject_type = 'tenant_user' AND ap.status = 'active' AND ap.effective_from <= now() AND (ap.effective_to IS NULL OR ap.effective_to > now()) UNION ALL SELECT m.tenant_user_id AS holder, ap.role_id FROM awcms_access_policies ap JOIN awcms_user_groups gr ON gr.id = ap.user_group_id AND gr.tenant_id = ap.tenant_id AND gr.deleted_at IS NULL JOIN awcms_user_group_members m ON m.user_group_id = gr.id AND m.tenant_id = gr.tenant_id WHERE ap.tenant_id = p_tenant_id AND ap.subject_type = 'user_group' AND ap.status = 'active' AND ap.effective_from <= now() AND (ap.effective_to IS NULL OR ap.effective_to > now()) ), administrators AS ( SELECT DISTINCT g.holder FROM grants g JOIN awcms_roles r ON r.id = g.role_id AND r.tenant_id = p_tenant_id WHERE r.is_system = true AND r.deleted_at IS NULL ) SELECT tu.id, tu.deactivated_at FROM awcms_tenant_users tu WHERE tu.tenant_id = p_tenant_id AND tu.status = 'inactive' AND tu.deactivated_at <= now() - make_interval(days => 90 - p_lead_days) AND (p_tenant_user_id IS NULL OR tu.id = p_tenant_user_id) -- Not the last administrator (setTenantUserStatus applies the same rule). AND NOT ( EXISTS (SELECT 1 FROM administrators a WHERE a.holder = tu.id) AND NOT EXISTS ( SELECT 1 FROM administrators a JOIN awcms_tenant_users other ON other.id = a.holder AND other.tenant_id = p_tenant_id WHERE a.holder <> tu.id AND other.status = 'active' ) ) -- No active legal hold that reaches the class (holds are per descriptor, not -- per person, so the whole class waits). AND NOT EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = p_tenant_id AND h.status = 'active' AND ( h.descriptor_key IS NULL OR h.descriptor_key LIKE 'identity\\_access.%' OR h.descriptor_key LIKE 'profile\\_identity.%' ) ) -- A person erased once is not erased again. AND NOT EXISTS ( SELECT 1 FROM awcms_subject_requests sr WHERE sr.tenant_id = p_tenant_id AND sr.subject_tenant_user_id = tu.id AND sr.request_type = 'erasure' AND sr.status = 'completed' ) AND ( NOT p_unhandled_only OR NOT EXISTS ( SELECT 1 FROM awcms_subject_requests sr WHERE sr.tenant_id = p_tenant_id AND sr.subject_tenant_user_id = tu.id AND sr.request_type = 'erasure' AND ( sr.status = 'pending_approval' OR (sr.origin = 'retention_sweep' AND sr.requested_at >= tu.deactivated_at) ) ) ); END;"
+    },
+    {
       signature:
         "awcms_retention_anonymization_eligible(uuid,uuid,boolean,integer)",
       owner: RETENTION_PROPOSER_ROLE,
       executors: [WORKER_ROLE, "awcms_app"],
       returns: "set",
-      body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN -- Only the transaction's own tenant. The tenant-isolation policies already -- confine every read below to it; this makes a wrong argument an error -- instead of an empty answer that reads as \"nothing is due\". IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'retention candidates are read only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_limit IS NULL OR p_limit < 1 THEN p_limit := 1; ELSIF p_limit > 1000 THEN p_limit := 1000; END IF; RETURN QUERY WITH grants AS ( SELECT ap.tenant_user_id AS holder, ap.role_id FROM awcms_access_policies ap WHERE ap.tenant_id = p_tenant_id AND ap.subject_type = 'tenant_user' AND ap.status = 'active' AND ap.effective_from <= now() AND (ap.effective_to IS NULL OR ap.effective_to > now()) UNION ALL SELECT m.tenant_user_id AS holder, ap.role_id FROM awcms_access_policies ap JOIN awcms_user_groups gr ON gr.id = ap.user_group_id AND gr.tenant_id = ap.tenant_id AND gr.deleted_at IS NULL JOIN awcms_user_group_members m ON m.user_group_id = gr.id AND m.tenant_id = gr.tenant_id WHERE ap.tenant_id = p_tenant_id AND ap.subject_type = 'user_group' AND ap.status = 'active' AND ap.effective_from <= now() AND (ap.effective_to IS NULL OR ap.effective_to > now()) ), administrators AS ( SELECT DISTINCT g.holder FROM grants g JOIN awcms_roles r ON r.id = g.role_id AND r.tenant_id = p_tenant_id WHERE r.is_system = true AND r.deleted_at IS NULL ) SELECT tu.id, tu.deactivated_at FROM awcms_tenant_users tu WHERE tu.tenant_id = p_tenant_id AND tu.status = 'inactive' AND tu.deactivated_at <= now() - interval '90 days' AND (p_tenant_user_id IS NULL OR tu.id = p_tenant_user_id) -- Not the last administrator (setTenantUserStatus applies the same rule). AND NOT ( EXISTS (SELECT 1 FROM administrators a WHERE a.holder = tu.id) AND NOT EXISTS ( SELECT 1 FROM administrators a JOIN awcms_tenant_users other ON other.id = a.holder AND other.tenant_id = p_tenant_id WHERE a.holder <> tu.id AND other.status = 'active' ) ) -- No active legal hold that reaches the class (holds are per descriptor, not -- per person, so the whole class waits). AND NOT EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = p_tenant_id AND h.status = 'active' AND ( h.descriptor_key IS NULL OR h.descriptor_key LIKE 'identity\\_access.%' OR h.descriptor_key LIKE 'profile\\_identity.%' ) ) -- A person erased once is not erased again. AND NOT EXISTS ( SELECT 1 FROM awcms_subject_requests sr WHERE sr.tenant_id = p_tenant_id AND sr.subject_tenant_user_id = tu.id AND sr.request_type = 'erasure' AND sr.status = 'completed' ) AND ( NOT p_unhandled_only OR NOT EXISTS ( SELECT 1 FROM awcms_subject_requests sr WHERE sr.tenant_id = p_tenant_id AND sr.subject_tenant_user_id = tu.id AND sr.request_type = 'erasure' AND ( sr.status = 'pending_approval' OR (sr.origin = 'retention_sweep' AND sr.requested_at >= tu.deactivated_at) ) ) ) ORDER BY tu.deactivated_at, tu.id LIMIT p_limit; END;"
+      body: "BEGIN RETURN QUERY SELECT d.tenant_user_id, d.deactivated_at FROM awcms_retention_anonymization_due( p_tenant_id, p_tenant_user_id, p_unhandled_only, 0 ) d ORDER BY d.deactivated_at, d.tenant_user_id LIMIT least(greatest(coalesce(p_limit, 1), 1), 1000); END;"
     },
     {
       signature: "awcms_propose_retention_anonymizations(uuid,integer)",
@@ -6938,7 +6955,7 @@ export async function probeRetentionAnonymizationSweep(
 /**
  * sql/881: the owner role of the retention-proposal functions holds EXACTLY the
  * reviewed column privileges (`RETENTION_PROPOSER_COLUMN_GRANTS`), no table-level
- * privilege, and owns exactly the two reviewed functions, so a function added to
+ * privilege, and owns exactly the reviewed functions, so a function added to
  * it later (which would run with those reads and that INSERT) is a finding.
  * Returns the findings.
  */
@@ -10463,7 +10480,8 @@ export type PinnedDefinerFunction = {
    * `integer` is a count (sql/881 proposer) and `set` is a `RETURNS TABLE`
    * (sql/881 eligibility), which PostgreSQL records as `record` with `proretset`.
    */
-  returns?: "text" | "integer" | "boolean" | "uuid" | "set" | "trigger";
+  returns?:
+    "text" | "integer" | "boolean" | "uuid" | "void" | "set" | "trigger";
   /**
    * The one `SET search_path` the function carries (default `public, pg_temp`,
    * every earlier pin). `pg_catalog, public, pg_temp` is the convention of the
@@ -18156,7 +18174,10 @@ export async function findProfileErasureNoticeFindings(
 ): Promise<string[]> {
   const findings: string[] = [];
 
-  for (const pin of ERASURE_NOTICE_FUNCTIONS) {
+  for (const pin of [
+    ...ERASURE_NOTICE_FUNCTIONS,
+    ...ACCOUNT_ERASURE_NOTICE_FUNCTIONS
+  ]) {
     const finding = await pinDefinerFunction(db, pin);
 
     if (finding) findings.push(finding);
@@ -18164,6 +18185,7 @@ export async function findProfileErasureNoticeFindings(
 
   for (const pin of [
     ...ERASURE_NOTIFIER_FLOOR_POLICIES,
+    ...ACCOUNT_ERASURE_NOTIFIER_FLOOR_POLICIES,
     ERASURE_NOTICE_RETENTION_FLOOR
   ]) {
     const finding = await pinPolicyExpression(db, pin);
@@ -18171,23 +18193,30 @@ export async function findProfileErasureNoticeFindings(
     if (finding) findings.push(finding);
   }
 
-  const trigger = await pinTriggerFunction(db, ERASURE_NOTICE_MAIL_TRIGGER);
+  for (const pin of [
+    ERASURE_NOTICE_MAIL_TRIGGER,
+    ACCOUNT_ERASURE_GATE_TRIGGER
+  ]) {
+    const finding = await pinTriggerFunction(db, pin);
 
-  if (trigger) findings.push(trigger);
+    if (finding) findings.push(finding);
+  }
 
   findings.push(...(await checkErasureNotifier(db)));
+  findings.push(...(await checkAccountErasureNotifier(db)));
 
   return findings;
 }
 
 /**
- * sql/1190 (Issue #2405): the notices about the automatic erasure of a profile. The
- * three functions, their owner role with its column privileges and five floors, and the
- * trigger that keeps the two mail categories for that role.
+ * sql/1190, sql/1192 and sql/1193 (Issue #2405): the notices about the automatic erasure
+ * of a profile and of an account. The functions, their two owner roles with their column
+ * privileges and floors, the trigger that keeps the mail categories for those roles, and
+ * the trigger that makes an approval wait for the notice.
  */
 export async function checkProfileErasureNotices(): Promise<SecurityCheckResult> {
   const name =
-    "Profile erasure notices: functions, owner role, column privileges, floors and mail guard pinned";
+    "Erasure notices of profiles and accounts: functions, owner roles, column privileges, floors, mail guard and approval gate pinned";
   const severity: CheckSeverity = "critical";
 
   try {
@@ -18203,7 +18232,7 @@ export async function checkProfileErasureNotices(): Promise<SecurityCheckResult>
           name,
           severity,
           status: "pass",
-          evidence: `The ${ERASURE_NOTICE_FUNCTIONS.length} functions match their pins and are executable by ${WORKER_ROLE} alone; ${ERASURE_NOTIFIER_ROLE} holds exactly its reviewed column privileges, is bounded by its RESTRICTIVE floors, and is the only role that can queue mail of the two notice categories (sql/1190).`
+          evidence: `Every function matches its pin and is executable only by the reviewed roles; ${ERASURE_NOTIFIER_ROLE} and ${ACCOUNT_ERASURE_NOTIFIER_ROLE} hold exactly their reviewed column privileges, are bounded by their RESTRICTIVE floors, and are the only roles that can queue mail of the notice categories (sql/1190, sql/1192); a retention proposal cannot be completed without the notice (sql/1193).`
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {
@@ -18211,7 +18240,7 @@ export async function checkProfileErasureNotices(): Promise<SecurityCheckResult>
       name,
       severity,
       status: "fail",
-      evidence: `Could not verify the profile erasure notices: ${errorMessage(error)}`
+      evidence: `Could not verify the erasure notices: ${errorMessage(error)}`
     };
   }
 }
@@ -18222,7 +18251,7 @@ export async function checkProfileErasureNotices(): Promise<SecurityCheckResult>
  */
 export async function checkProfileErasureNoticeState(): Promise<SecurityCheckResult> {
   const name =
-    "People are told about the automatic erasure of their profile, and it happens on time";
+    "People are told about the automatic erasure of their profile or account, and it happens on time";
   const severity: CheckSeverity = "warning";
 
   try {
@@ -18239,15 +18268,21 @@ export async function checkProfileErasureNoticeState(): Promise<SecurityCheckRes
       );
     }
 
+    if (state.accountsNotTold > 0) {
+      findings.push(
+        `${state.accountsNotTold} account(s) have been inactive for 90 days or more and nobody tried to tell the holder; schedule data-lifecycle:account-erasure-notices:queue (their erasure cannot be approved before)`
+      );
+    }
+
     if (state.tenantsWithoutContact > 0) {
       findings.push(
-        `${state.tenantsWithoutContact} organization(s) with a deleted profile have no contact e-mail or phone in their site profile, so the notice names the organization only`
+        `${state.tenantsWithoutContact} organization(s) with a deleted profile or an inactive account have no contact e-mail or phone in their site profile, so the notice names the organization only`
       );
     }
 
     if (state.mailsNotCleared > 0) {
       findings.push(
-        `${state.mailsNotCleared} mail(s) of erased people still hold the address after 7 days; schedule data-lifecycle:erasure-notices:queue (a legal hold on email.messages is a valid reason)`
+        `${state.mailsNotCleared} mail(s) of erased people still hold the address after 7 days; schedule data-lifecycle:erasure-notices:queue and data-lifecycle:account-erasure-notices:queue (a legal hold on email.messages is a valid reason)`
       );
     }
 
@@ -18263,7 +18298,7 @@ export async function checkProfileErasureNoticeState(): Promise<SecurityCheckRes
           severity,
           status: "pass",
           evidence:
-            "No profile is overdue, every organization with a deleted person gives a contact, and no mail of an erased person waits or holds the address for more than 7 days."
+            "No profile is overdue, every account that is due was told or could not be, every organization with a deleted person or an inactive account gives a contact, and no mail of an erased person waits or holds the address for more than 7 days."
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {

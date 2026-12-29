@@ -421,6 +421,25 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 2-59/5 * * * * AWCMS_JOB_INTERVAL_SECONDS=300 /usr/bin/flock -n -E 111 $AWCMS_LOCK/workflow-escalations-dispatch.lock $AWCMS_RUN_JOB workflow:escalations:dispatch >> $AWCMS_JOB_LOG/workflow-escalations-dispatch.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED workflow:escalations:dispatch: the previous run still holds the lock" >> $AWCMS_JOB_LOG/workflow-escalations-dispatch.log; else exit $s; fi; }
 
 # ===========================================================================
+# ACTIVE WITH A FIRST-RUN BACKLOG, switched on by an owner decision.
+#
+# Installing this file starts these. Run each with --dry-run and read the
+# counts BEFORE you install it. The reason is on every entry.
+# ===========================================================================
+
+# data_lifecycle — Tells people by e-mail, from 7 days before the date, that
+# the data of their inactive account will be erased (Issue #2405). Records who
+# cannot be told. Erases nothing: a person approves each erasure, at the
+# earliest 72 hours after the notice.
+#   FIRST RUN: The first run e-mails the holder of every account that has been
+#   inactive for 83 days or more, in passes of 100 and at most 5,000 per tenant;
+#   a later run takes the rest. E-mail cannot be recalled. Read `--dry-run` per
+#   production tenant before you install this line (it counts at most 1,000 per
+#   tenant and says so). Owner decision of 2026-12-29: the job ships switched
+#   on.
+35 3 * * * AWCMS_JOB_INTERVAL_SECONDS=86400 /usr/bin/flock -n -E 111 $AWCMS_LOCK/data-lifecycle-account-erasure-notices-queue.lock $AWCMS_RUN_JOB data-lifecycle:account-erasure-notices:queue >> $AWCMS_JOB_LOG/data-lifecycle-account-erasure-notices-queue.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED data-lifecycle:account-erasure-notices:queue: the previous run still holds the lock" >> $AWCMS_JOB_LOG/data-lifecycle-account-erasure-notices-queue.log; else exit $s; fi; }
+
+# ===========================================================================
 # DISABLED PENDING A FIRST-RUN REVIEW.
 #
 # Each of these is correct and each has a backlog behind it, because it has
