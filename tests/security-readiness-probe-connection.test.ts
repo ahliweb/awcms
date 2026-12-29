@@ -37,6 +37,37 @@ describe("redactProbeSecrets", () => {
     );
   });
 
+  test("a password that cannot be decoded is still removed as written", () => {
+    const raw = ["bad", "%zz", "escape"].join("-");
+    const env = { [NAME]: `postgres://probe_login:${raw}@db.invalid/awcms` };
+
+    expect(redactProbeSecrets(`failed for ${raw}`, env)).toBe(
+      "failed for [redacted]"
+    );
+  });
+
+  test("the password query parameter is removed", () => {
+    const raw = ["query", "fixture%21"].join("-");
+    const env = {
+      [NAME]: `postgres://probe_login@db.invalid/awcms?password=${raw}`
+    };
+
+    expect(redactProbeSecrets(`${raw} ${decodeURIComponent(raw)}`, env)).toBe(
+      "[redacted] [redacted]"
+    );
+    expect(redactProbeSecrets("?password=anything&x=1", env)).toBe(
+      "?password=[redacted]&x=1"
+    );
+  });
+
+  test("a short password does not rewrite an existing marker", () => {
+    const env = { [NAME]: "postgres://probe_login:act@db.invalid/awcms" };
+
+    expect(redactProbeSecrets("[redacted] act", env)).toBe(
+      "[redacted] [redacted]"
+    );
+  });
+
   test("unset: the text is unchanged", () => {
     expect(redactProbeSecrets("evidence", {})).toBe("evidence");
   });
@@ -137,6 +168,46 @@ describe("the probe login serves the probes and nothing else (static gate)", () 
 
     expect(missing).toEqual([]);
     expect(extra).toEqual([]);
+  });
+
+  /**
+   * The shapes by which a probe decides whether this connection may probe, or
+   * assumes the right to: each must take the probe connection AND record a skip.
+   */
+  const PRIVILEGE_SHAPE =
+    /FROM pg_roles WHERE rolname = current_user|pg_has_role\(current_user|has_\w+_privilege\(current_user|SET LOCAL (ROLE|session_replication_role)/;
+
+  /**
+   * Not probes: they judge the login itself, report which probes ran, or ask
+   * before an owner-only write of another command (`mayWriteOutboundHold`).
+   */
+  const JUDGES_A_LOGIN = [
+    "checkAppDbUserNotSuperuser",
+    "mayWriteOutboundHold",
+    REPORTER
+  ];
+
+  test("no function decides on privilege without the probe connection and a recorded skip", () => {
+    const silent: string[] = [];
+
+    for (const path of sources) {
+      for (const { name, body } of functions(path)) {
+        const code = body.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "");
+
+        if (!PRIVILEGE_SHAPE.test(code) || JUDGES_A_LOGIN.includes(name)) {
+          continue;
+        }
+
+        if (
+          !code.includes("probeConnection(") ||
+          !code.includes("skipProbe(")
+        ) {
+          silent.push(`${path}: ${name}`);
+        }
+      }
+    }
+
+    expect(silent).toEqual([]);
   });
 
   test("only the probe connection module reads the variable", () => {

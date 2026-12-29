@@ -14,6 +14,10 @@
  *    another database would prove nothing about this one, so a mismatch is a
  *    critical failure and the login is not used.
  *  - Unset, nothing changes: the probes get the connection they were given.
+ *  - Statements of that login have a `statement_timeout` and a short
+ *    `lock_timeout`. A probe reads an error as "the database refused this", so
+ *    a statement cut short is recorded here, whatever the probe made of it, and
+ *    fails the probe login check.
  *  - The URL and its password are removed from everything the command prints
  *    (`redactProbeSecrets`).
  */
@@ -21,10 +25,109 @@
 /** The result shape of `openProbeConnection`: `null` when the variable is unset. */
 export type ProbeLogin = { usable: boolean; evidence: string };
 
+/** Session limits of the probe login, in milliseconds. */
+export const PROBE_STATEMENT_TIMEOUT_MS = 30_000;
+export const PROBE_LOCK_TIMEOUT_MS = 5_000;
+
+/** SQLSTATEs of a statement that was cut short rather than refused. */
+const CUT_SHORT = new Set(["57014", "55P03", "40P01"]);
+
 let connection: Bun.SQL | null = null;
+const cutShort: string[] = [];
+
+/** SQLSTATEs of the probe statements cut short since the login was opened. */
+export function probeStatementsCutShort(): string[] {
+  return [...cutShort];
+}
+
+function noteCutShort(error: unknown): void {
+  const state = String((error as { errno?: unknown } | null)?.errno ?? "");
+
+  if (CUT_SHORT.has(state)) cutShort.push(state);
+}
+
+/** Record the SQLSTATE of a failed query; the caller still gets the error. */
+function watchResult(result: unknown): unknown {
+  const query = result as { then?: unknown } | null;
+
+  if (typeof query?.then !== "function") return result;
+
+  const then = query.then as Promise<unknown>["then"];
+
+  // Replaced on the object itself: a query stays lazy and keeps its identity.
+  query.then = function (
+    this: Promise<unknown>,
+    onFulfilled?: (value: unknown) => unknown,
+    onRejected?: (error: unknown) => unknown
+  ) {
+    return then.call(this, onFulfilled, (error: unknown) => {
+      noteCutShort(error);
+      if (onRejected) return onRejected(error);
+      throw error;
+    });
+  };
+
+  return result;
+}
+
+/** A `begin`/`savepoint` callback that is handed a watched transaction. */
+function watchArgument(argument: unknown): unknown {
+  if (typeof argument !== "function") return argument;
+
+  return (handle: object) => argument(watch(handle));
+}
+
+/** `client` with every query, transaction and savepoint of it watched. */
+function watch<T extends object>(client: T): T {
+  return new Proxy(client, {
+    apply: (target, self, args) =>
+      watchResult(
+        Reflect.apply(target as (...a: unknown[]) => unknown, self, args)
+      ),
+    get: (target, key) => {
+      const value: unknown = Reflect.get(target, key, target);
+
+      if (typeof value !== "function") return value;
+
+      return (...args: unknown[]) =>
+        watchResult(value.apply(target, args.map(watchArgument)));
+    }
+  });
+}
 
 function probeUrl(env: NodeJS.ProcessEnv): string {
   return (env.SECURITY_READINESS_PROBE_DATABASE_URL ?? "").trim();
+}
+
+const REDACTED = "[redacted]";
+
+/** Every spelling of the probe URL's secrets. */
+function probeSecrets(url: string): string[] {
+  const secrets = [url];
+  const add = (value: string): void => {
+    if (value === "") return;
+    secrets.push(value);
+
+    try {
+      secrets.push(decodeURIComponent(value));
+    } catch {
+      // Malformed escape: the raw spelling above is the only one.
+    }
+  };
+
+  // The `password` query parameter, as written and as decoded.
+  for (const match of url.matchAll(/[?&]password=([^&#]*)/g)) add(match[1]!);
+
+  try {
+    const parsed = new URL(url);
+
+    add(parsed.password);
+    add(parsed.searchParams.get("password") ?? "");
+  } catch {
+    // Not a URL: the whole value is redacted.
+  }
+
+  return secrets.filter((secret) => secret !== "");
 }
 
 /** `text` with the probe URL and its password replaced. */
@@ -36,22 +139,16 @@ export function redactProbeSecrets(
 
   if (url === "") return text;
 
-  const secrets = [url];
+  // One pass, longest first, the marker among the alternatives: a short
+  // password can then not rewrite an existing marker.
+  const pattern = [REDACTED, ...probeSecrets(url)]
+    .sort((a, b) => b.length - a.length)
+    .map((value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("|");
 
-  try {
-    const { password } = new URL(url);
-
-    if (password !== "") {
-      secrets.push(password, decodeURIComponent(password));
-    }
-  } catch {
-    // Not a URL: the whole value is redacted above.
-  }
-
-  return secrets.reduce(
-    (result, secret) => result.split(secret).join("[redacted]"),
-    text
-  );
+  return text
+    .replace(new RegExp(pattern, "g"), REDACTED)
+    .replace(/([?&]password=)[^&\s"']+/g, `$1${REDACTED}`);
 }
 
 /** The connection a probe runs on: the probe login when open, else `fallback`. */
@@ -78,7 +175,14 @@ async function connectToSameDatabase(
   url: string,
   primary: () => Bun.SQL
 ): Promise<Bun.SQL | null> {
-  const candidate = new Bun.SQL(url, { max: 2, connectionTimeout: 10 });
+  const candidate = new Bun.SQL(url, {
+    max: 2,
+    connectionTimeout: 10,
+    connection: {
+      statement_timeout: PROBE_STATEMENT_TIMEOUT_MS,
+      lock_timeout: PROBE_LOCK_TIMEOUT_MS
+    }
+  });
   let keep = false;
 
   try {
@@ -103,6 +207,7 @@ export async function openProbeConnection(
   const url = probeUrl(env);
 
   await closeProbeConnection();
+  cutShort.length = 0;
 
   if (url === "") return null;
 
@@ -134,7 +239,7 @@ export async function openProbeConnection(
     };
   }
 
-  connection = outcome.login;
+  connection = watch(outcome.login);
 
   return {
     usable: true,

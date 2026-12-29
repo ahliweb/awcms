@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](production-readiness.md)
 
-<!-- i18n-source-hash: sha256:ea308ea93b936e43714024a07a53f6d15d730dfb590b6461bf74826a37f80888 -->
+<!-- i18n-source-hash: sha256:f5dc6a4abdc4a0473eacaab7a7bee8c39b9c31f59533749ba5196722c5e1a234 -->
 
 # Production Security Readiness
 
@@ -170,6 +170,10 @@ SECURITY_READINESS_PROBE_DATABASE_URL='postgres://<superuser>:<secret>@<host>:54
 - Ini rahasia: URL dan kata sandinya dihapus dari laporan. Jangan menaruhnya di
   environment aplikasi atau job (`config:validate` menolak login runtime di
   dalamnya, dan runner job tidak pernah menyalinnya).
+- Pernyataannya dibatasi `statement_timeout` 30 detik dan `lock_timeout` 5 detik.
+  Pernyataan yang terpotong oleh salah satunya, atau oleh deadlock, membuat
+  pemeriksaan login probe gagal: jalankan lagi saat basis data tidak menahan
+  lock tersebut. Arahkan langsung ke PostgreSQL, bukan PgBouncer.
 - Bila kosong, probe dilaporkan dilewati, dan itu memblokir go-live di produksi.
 
 ### Probe perilaku: probe yang dilewati adalah kegagalan bernama di produksi (Issue #1837)

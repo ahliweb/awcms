@@ -46,6 +46,7 @@ import { safeErrorDetail } from "../src/lib/logging/error-sanitizer";
 import {
   closeProbeConnection,
   openProbeConnection,
+  probeStatementsCutShort,
   probeConnection,
   redactProbeSecrets
 } from "./lib/readiness-probe-connection";
@@ -19237,7 +19238,7 @@ export async function checkCrmFollowUpScopeReader(): Promise<SecurityCheckResult
           severity,
           status: "pass",
           evidence:
-            "awcms_crm_follow_up_recipient_coverage() is SECURITY DEFINER and STABLE with search_path public, pg_temp, owned by the NOLOGIN memberless awcms_crm_follow_up_scope_reader, executable only by its owner and awcms_worker, which holds a column SELECT of exactly the read columns of nine tables and nothing else; its coverage answers (key tenant-wide, scoped only, group, deleted role, own office, ancestor, sibling, tenant-wide pipeline, unknown pipeline, other scope type, not started, ended, revoked, deleted, inactive, cycle, cycle in the ancestors, foreign tenant) hold when probed on a superuser connection (skipped otherwise)."
+            "awcms_crm_follow_up_recipient_coverage() is SECURITY DEFINER and STABLE with search_path public, pg_temp, owned by the NOLOGIN memberless awcms_crm_follow_up_scope_reader, executable only by its owner and awcms_worker, which holds a column SELECT of exactly the read columns of nine tables and nothing else; its coverage answers (key tenant-wide, scoped only, group, deleted role, own office, ancestor, sibling, tenant-wide pipeline, unknown pipeline, other scope type, not started, ended, revoked, deleted, inactive, cycle, cycle in the ancestors, foreign tenant) hold when probed (a login that cannot run that probe reports it by name as skipped)."
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {
@@ -19275,7 +19276,7 @@ export async function checkTelegramConsentStateReader(): Promise<SecurityCheckRe
           severity,
           status: "pass",
           evidence:
-            "awcms_telegram_engagement_contact_opted_out() is SECURITY DEFINER and STABLE with search_path public, pg_temp, owned by the NOLOGIN memberless awcms_telegram_consent_state_reader, executable only by its owner, awcms_app and awcms_worker, which holds a column SELECT of exactly the read columns of the consent ledger and the contacts and nothing else; its answers (no row, opted in, opted out, any purpose, latest row decides, another account, malformed reference, foreign tenant) hold when probed on a superuser connection (skipped otherwise)."
+            "awcms_telegram_engagement_contact_opted_out() is SECURITY DEFINER and STABLE with search_path public, pg_temp, owned by the NOLOGIN memberless awcms_telegram_consent_state_reader, executable only by its owner, awcms_app and awcms_worker, which holds a column SELECT of exactly the read columns of the consent ledger and the contacts and nothing else; its answers (no row, opted in, opted out, any purpose, latest row decides, another account, malformed reference, foreign tenant) hold when probed (a login that cannot run that probe reports it by name as skipped)."
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {
@@ -19912,11 +19913,18 @@ export async function runSecurityReadinessChecks(): Promise<
     const results = await runChecks();
 
     if (probeLogin !== null) {
+      // Fails closed: a probe reads any error as a refusal, so one cut short
+      // statement makes its answers unreliable.
+      const cutShort = probeStatementsCutShort();
+
       results.push({
         name: "The probe login reaches the database under check",
         severity: "critical",
-        status: probeLogin.usable ? "pass" : "fail",
-        evidence: probeLogin.evidence
+        status: probeLogin.usable && cutShort.length === 0 ? "pass" : "fail",
+        evidence:
+          cutShort.length === 0
+            ? probeLogin.evidence
+            : `${cutShort.length} probe statement(s) were cut short by a timeout or a deadlock (SQLSTATE ${[...new Set(cutShort)].join(", ")}), so the probe results of this run are not proof. Run security:readiness again when the database is not holding those locks.`
       });
     }
 

@@ -9,6 +9,13 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 
 import {
+  PROBE_LOCK_TIMEOUT_MS,
+  closeProbeConnection,
+  openProbeConnection,
+  probeConnection,
+  probeStatementsCutShort
+} from "../../scripts/lib/readiness-probe-connection";
+import {
   EPHEMERAL_DATABASE_NAME,
   adminUrlForDatabase,
   appRoleActivated,
@@ -28,6 +35,8 @@ const PROBES_RAN =
 const DEDICATED_RAN =
   "Behavioural probes of the dedicated DB roles ran (not only the policy pins)";
 const LOGIN_CHECK = "The probe login reaches the database under check";
+const SCOPE_READER_CHECK =
+  "The follow-up scope reader is a narrow definer read and still answers as the hierarchy does";
 
 type Run = { report: string; status: Map<string, string> };
 
@@ -156,6 +165,96 @@ suite("security:readiness with a probe login (Issue #2421)", () => {
     expect(run.status.get(LOGIN_CHECK)).toBe("FAIL");
     expect(run.status.get(PROBES_RAN)).toBe("FAIL");
   }, 180_000);
+
+  test("a wrong reader function fails the run that has a probe login", async () => {
+    if (!appRoleActivated || !workerRoleActivated) return;
+
+    const admin = getAdminSql();
+    const readers = [
+      {
+        check:
+          "The consent-state reader is a narrow definer read of the consent ledger",
+        fn: "awcms_telegram_engagement_contact_opted_out(uuid,uuid,text)",
+        body: "BEGIN RETURN false; END"
+      },
+      {
+        check: SCOPE_READER_CHECK,
+        fn: "awcms_crm_follow_up_recipient_coverage(uuid,uuid,uuid,timestamptz)",
+        body: "BEGIN RETURN 'wrong'; END"
+      }
+    ];
+    const originals: string[] = [];
+
+    try {
+      for (const { fn, body } of readers) {
+        const rows = (await admin.unsafe(
+          `SELECT pg_get_functiondef('${fn}'::regprocedure) AS def`
+        )) as { def: string }[];
+        const original = rows[0]!.def;
+
+        originals.push(original);
+        // Same attributes, owner and grants: only the behavior is wrong.
+        await admin.unsafe(
+          original.replace(
+            /AS \$function\$[\s\S]*\$function\$/,
+            () => `AS $function$ ${body} $function$`
+          )
+        );
+      }
+
+      const run = await runReadiness(
+        adminUrlForDatabase(EPHEMERAL_DATABASE_NAME)
+      );
+
+      for (const { check } of readers) {
+        expect(run.status.get(check)).toBe("FAIL");
+      }
+      expect(run.report).toContain("Behavioural probes skipped: none.");
+    } finally {
+      for (const original of originals) await admin.unsafe(original);
+    }
+  }, 180_000);
+
+  test(
+    "a probe statement cut short by a lock is recorded, even when the probe swallows it",
+    async () => {
+      const admin = getAdminSql();
+      const env = {
+        SECURITY_READINESS_PROBE_DATABASE_URL: adminUrlForDatabase(
+          EPHEMERAL_DATABASE_NAME
+        )
+      };
+      const login = await openProbeConnection(() => admin, env);
+
+      try {
+        expect(login?.usable).toBe(true);
+        expect(probeStatementsCutShort()).toEqual([]);
+
+        const probe = probeConnection(admin);
+
+        await admin.begin(async (holder) => {
+          await holder`LOCK TABLE awcms_tenants IN EXCLUSIVE MODE`;
+
+          await probe.begin(async (tx) => {
+            try {
+              await tx.savepoint(async (sp) => {
+                await sp.unsafe(
+                  "LOCK TABLE awcms_tenants IN ROW EXCLUSIVE MODE"
+                );
+              });
+            } catch {
+              // What a probe does with an expected refusal.
+            }
+          });
+        });
+
+        expect(probeStatementsCutShort()).toEqual(["55P03"]);
+      } finally {
+        await closeProbeConnection();
+      }
+    },
+    PROBE_LOCK_TIMEOUT_MS + 30_000
+  );
 
   test("an unprivileged probe login leaves the probes skipped", async () => {
     if (!appRoleActivated || !workerRoleActivated) return;

@@ -165,6 +165,10 @@ SECURITY_READINESS_PROBE_DATABASE_URL='postgres://<superuser>:<secret>@<host>:54
 - It is a secret: the URL and its password are removed from the report. Do not put
   it in the environment of the application or of a job (`config:validate` refuses a
   runtime login in it, and the job runner never copies it).
+- Its statements have a 30 s `statement_timeout` and a 5 s `lock_timeout`. A
+  statement cut short by either, or by a deadlock, fails the probe login check:
+  run again when the database is not holding those locks. Point it at PostgreSQL
+  directly, not at PgBouncer.
 - Unset, the probes are reported as skipped, which blocks go-live in production.
 
 ### Behavioural probes: a skipped probe is a named failure in production (Issue #1837)
