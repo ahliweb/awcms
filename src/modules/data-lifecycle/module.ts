@@ -31,6 +31,8 @@ export const dataLifecycleModule = defineModule({
   // Issue #2405: the notices about an automatic erasure. Optional: with e-mail off the
   // person counts as somebody who cannot be told, and the erasure is on time.
   capabilities: {
+    // Issue #2403: `_shared/ports/processing-restriction-port.ts`.
+    provides: ["processing_restriction"],
     consumes: [
       // The subject export asks whether the caller may see the person's commission.
       { capability: "commission_subject_scope", providedBy: "hr_commission" },

@@ -200,7 +200,7 @@
       "status": "active",
       "type": "system",
       "dependencies": ["tenant_admin", "identity_access", "logging"],
-      "capabilitiesProvided": [],
+      "capabilitiesProvided": ["processing_restriction"],
       "capabilitiesConsumed": [
         {
           "capability": "commission_subject_scope",
@@ -213,7 +213,7 @@
           "optional": true
         }
       ],
-      "permissionCount": 10,
+      "permissionCount": 14,
       "navigationCount": 2,
       "jobCount": 5,
       "hasHealthCheck": false,
