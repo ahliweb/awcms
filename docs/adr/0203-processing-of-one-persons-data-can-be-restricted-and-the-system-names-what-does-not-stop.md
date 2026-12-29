@@ -197,8 +197,8 @@ The owner chose a fourth answer on 30 December 2026, in a choice dialogue, for e
    restriction is `requested` or `applied`. Both sides are compared trimmed and in lower
    case. An identifier that was removed (soft deleted) still counts. The question is part of
    each `DELETE`; when it cannot be answered, the pass of that tenant deletes nothing.
-   - Limit: mail sent to an address the person no longer has, such as a login that was
-     changed since, is not found and is purged by age.
+   - Limit: mail sent to an address the person no longer has, such as a login address that
+     was changed since, is not found and is purged by age.
    - Limit: mail to a shared address is kept longer, whoever else it was for.
    - Not covered: provider events and test-send recipients are still purged by age. Who
      needs that evidence places a legal hold.

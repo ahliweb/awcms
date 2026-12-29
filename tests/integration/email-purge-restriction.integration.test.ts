@@ -6,9 +6,15 @@
  *
  * MUTATION PROOFS each test is written against (not run locally; CI only):
  *
- * - Drop either address condition of a DELETE -> "stays, and goes afterwards"
- *   goes RED for that source of address.
- * - Move a condition after the LIMIT -> "takes no place in a batch" goes RED.
+ * - Drop either address condition of the attempt DELETE -> "stays, and goes
+ *   afterwards" goes RED for that source of address.
+ * - Drop either address condition of the message DELETE -> "a message without
+ *   attempts stays" goes RED. A message with an attempt cannot show this: the
+ *   foreign-key guard of the message step keeps it anyway.
+ * - Move a condition of the attempt DELETE after the LIMIT -> "takes no place
+ *   in a batch" goes RED; of the message DELETE -> "takes no place in a batch of
+ *   messages" goes RED.
+ * - Drop a condition of the dry run -> "the dry run counts" goes RED.
  * - Ask in a separate step that reads a failure as "nobody" -> "nothing is
  *   deleted when the question cannot be answered" goes RED.
  * - Drop the restrictive policy of sql/1280 -> "the worker sees email
@@ -38,6 +44,7 @@ import {
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { legalHoldGuardPortAdapter } from "../../src/modules/data-lifecycle/application/legal-hold-guard-port-adapter";
 import { purgeEmailQueue } from "../../src/modules/email/application/email-queue-purge";
+import { previewTenant } from "../../scripts/email-queue-purge";
 
 const T1 = "b2463100-0000-4000-8000-00000000000a";
 const T2 = "b2463100-0000-4000-8000-00000000000b";
@@ -119,16 +126,20 @@ async function identifier(
   `;
 }
 
-/** One ended, old message to `address` with one attempt. */
-async function oldMail(
+function daysAgo(days: number): Date {
+  return new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+}
+
+/** One ended, old message to `address` with no attempt. */
+async function oldMessage(
   tenant: string,
   address: string,
   days: number = OLD_DAYS
-): Promise<Mail> {
-  const admin = getAdminSql();
-  const at = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
-  const message = await insertedId(
-    await admin`
+): Promise<string> {
+  const at = daysAgo(days);
+
+  return insertedId(
+    await getAdminSql()`
       INSERT INTO awcms_email_messages
         (tenant_id, category, to_address, to_address_hash, to_address_masked,
          subject, status, created_at, updated_at)
@@ -137,8 +148,18 @@ async function oldMail(
       RETURNING id
     `
   );
+}
+
+/** One ended, old message to `address` with one attempt. */
+async function oldMail(
+  tenant: string,
+  address: string,
+  days: number = OLD_DAYS
+): Promise<Mail> {
+  const at = daysAgo(days);
+  const message = await oldMessage(tenant, address, days);
   const attempt = await insertedId(
-    await admin`
+    await getAdminSql()`
       INSERT INTO awcms_email_delivery_attempts
         (tenant_id, message_id, attempt_no, outcome, attempted_at)
       VALUES (${tenant}, ${message}, 1, 'success', ${at})
@@ -147,6 +168,21 @@ async function oldMail(
   );
 
   return { message, attempt };
+}
+
+/** How many of these messages still exist. */
+async function remainingMessages(...ids: string[]): Promise<number> {
+  let total = 0;
+
+  for (const id of ids) {
+    const rows = (await getAdminSql()`
+      SELECT 1 FROM awcms_email_messages WHERE id = ${id}
+    `) as unknown[];
+
+    total += rows.length;
+  }
+
+  return total;
 }
 
 /** How many of the two rows of `mail` still exist. */
@@ -267,6 +303,71 @@ suite("the email queue purge and a processing restriction", () => {
     expect(await remaining(byLogin)).toBe(0);
     expect(await remaining(byIdentifier)).toBe(0);
     expect(await remaining(byContact)).toBe(2);
+  });
+
+  test("a message without attempts stays, by login and by identifier", async () => {
+    if (!workerReady()) return;
+
+    const restricted = await person(T1);
+    await identifier(T1, restricted.profileId, "email", "second@example.test");
+
+    const byLogin = await oldMessage(T1, restricted.login);
+    const byIdentifier = await oldMessage(T1, "second@example.test");
+    const others = await oldMessage(T1, (await person(T1)).login);
+
+    const request = await restrict(T1, restricted.profileId);
+    await purge(T1);
+
+    expect(await remainingMessages(byLogin)).toBe(1);
+    expect(await remainingMessages(byIdentifier)).toBe(1);
+    expect(await remainingMessages(others)).toBe(0);
+
+    await lift(request);
+    await purge(T1);
+
+    expect(await remainingMessages(byLogin, byIdentifier)).toBe(0);
+  });
+
+  test("a restricted person takes no place in a batch of messages", async () => {
+    if (!workerReady()) return;
+
+    const restricted = await person(T1);
+    await identifier(T1, restricted.profileId, "email", "second@example.test");
+    // The oldest messages are the restricted person's, and have no attempt.
+    const byLogin = await oldMessage(T1, restricted.login, OLD_DAYS + 20);
+    const byIdentifier = await oldMessage(
+      T1,
+      "second@example.test",
+      OLD_DAYS + 10
+    );
+    const others = await oldMessage(T1, (await person(T1)).login);
+
+    await restrict(T1, restricted.profileId);
+    await purge(T1, 1);
+
+    expect(await remainingMessages(byLogin, byIdentifier)).toBe(2);
+    expect(await remainingMessages(others)).toBe(0);
+  });
+
+  test("the dry run counts what the purge would delete, not what is held", async () => {
+    if (!workerReady()) return;
+
+    const restricted = await person(T1);
+    await identifier(T1, restricted.profileId, "email", "second@example.test");
+    await oldMail(T1, restricted.login);
+    await oldMail(T1, "second@example.test");
+    await oldMail(T1, (await person(T1)).login);
+    await restrict(T1, restricted.profileId);
+
+    const preview = await withTenantOrThrow(
+      getWorkerRoleSql(),
+      T1,
+      (tx) => previewTenant(tx as unknown as Bun.SQL, T1, new Date()),
+      { workClass: "maintenance" }
+    );
+
+    expect(preview.attempts).toBe(1);
+    expect(preview.messages).toBe(1);
   });
 
   test("an erased address holds nothing", async () => {

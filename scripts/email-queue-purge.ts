@@ -56,7 +56,7 @@ type CountRow = { total: number };
  * builder, which this repo does not have. `tests/email-queue-purge.test.ts`
  * pins the two lists against each other instead.
  */
-async function previewTenant(
+export async function previewTenant(
   sql: Bun.SQL,
   tenantId: string,
   now: Date

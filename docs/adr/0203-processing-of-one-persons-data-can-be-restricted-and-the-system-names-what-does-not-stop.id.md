@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:3a9d67f8ee81aa0f99349e2db84940b31560a916dc90dd06e5b5dbd31e0b672e -->
+<!-- i18n-source-hash: sha256:c94d1745f1f82ef235f1a12103cefaf42de5304e1a937f4562012ff75a77849f -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -212,8 +212,8 @@ Pemilik memilih jawaban keempat pada 30 Desember 2026, lewat dialog pilihan, unt
    spasi tepi dan dalam huruf kecil. Identifier yang sudah dihapus (soft delete) tetap
    dihitung. Pertanyaannya bagian dari tiap `DELETE`; bila tidak bisa dijawab, putaran tenant
    itu tidak menghapus apa pun.
-   - Batas: surel yang dikirim ke alamat yang tidak lagi dimiliki orangnya, misalnya login
-     yang sejak itu diganti, tidak ditemukan dan dihapus menurut umur.
+   - Batas: surel yang dikirim ke alamat yang tidak lagi dimiliki orangnya, misalnya alamat
+     login yang sejak itu diganti, tidak ditemukan dan dihapus menurut umur.
    - Batas: surel ke alamat bersama disimpan lebih lama, untuk siapa pun lagi surel itu.
    - Tidak dicakup: event provider dan penerima uji kirim tetap dihapus menurut umur. Yang
      memerlukan bukti itu memasang legal hold.
