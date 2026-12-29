@@ -31,7 +31,7 @@ export const ERASURE_NOTICE_FUNCTIONS: readonly (
     owner: ERASURE_NOTIFIER_ROLE,
     executors: ["awcms_worker"],
     returns: "set",
-    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'erasure notices are read only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_phase IS NULL OR p_phase NOT IN ('before', 'after') THEN RAISE EXCEPTION 'unknown phase' USING ERRCODE = '22023'; END IF; RETURN QUERY SELECT p.id, a.id, a.normalized_value, coalesce(n.before_outcome = 'queued', false), p.profile_type = 'person' FROM awcms_profiles p LEFT JOIN awcms_data_lifecycle_erasure_notices n ON n.tenant_id = p.tenant_id AND n.profile_id = p.id AND n.episode_started_at = p.deleted_at LEFT JOIN LATERAL ( SELECT i.id, i.normalized_value FROM awcms_profile_identifiers i WHERE i.tenant_id = p.tenant_id AND i.profile_id = p.id ORDER BY i.is_primary DESC, (i.verification_status = 'verified') DESC, i.created_at DESC, i.id LIMIT 1 ) a ON true WHERE p.tenant_id = p_tenant_id AND (p.display_name IS DISTINCT FROM '[erased]' OR p.legal_name IS DISTINCT FROM '[erased]') AND CASE p_phase -- Somebody who could not be told is asked again, once per daily run. WHEN 'before' THEN n.before_outcome IS NULL OR (n.before_outcome <> 'queued' AND n.before_recorded_at <= now() - interval '12 hours') -- Everybody whose 90 days are over, without those still in their 72 hours. ELSE p.deleted_at <= now() - interval '90 days' AND (n.before_outcome IS DISTINCT FROM 'queued' OR n.before_recorded_at <= now() - interval '72 hours') END ORDER BY p.deleted_at, p.id LIMIT least(greatest(coalesce(p_limit, 1), 1), 1000); END;"
+    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'erasure notices are read only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_phase IS NULL OR p_phase NOT IN ('before', 'after') THEN RAISE EXCEPTION 'unknown phase' USING ERRCODE = '22023'; END IF; RETURN QUERY SELECT p.id, a.id, a.normalized_value, coalesce(n.before_outcome = 'queued', false), p.profile_type = 'person' FROM awcms_profiles p LEFT JOIN awcms_data_lifecycle_erasure_notices n ON n.tenant_id = p.tenant_id AND n.profile_id = p.id AND n.episode_started_at = p.deleted_at LEFT JOIN LATERAL ( SELECT i.id, i.normalized_value FROM awcms_profile_identifiers i WHERE i.tenant_id = p.tenant_id AND i.profile_id = p.id ORDER BY i.is_primary DESC, (i.verification_status = 'verified') DESC, i.created_at DESC, i.id LIMIT 1 ) a ON true WHERE p.tenant_id = p_tenant_id AND (p.display_name IS DISTINCT FROM '[erased]' OR p.legal_name IS DISTINCT FROM '[erased]') -- Issue #2463: a restricted person is not told and not erased. AND NOT EXISTS ( SELECT 1 FROM awcms_processing_restrictions pr WHERE pr.tenant_id = p_tenant_id AND pr.profile_id = p.id AND pr.status IN ('requested', 'applied') ) AND CASE p_phase -- Somebody who could not be told is asked again, once per daily run. WHEN 'before' THEN n.before_outcome IS NULL OR (n.before_outcome <> 'queued' AND n.before_recorded_at <= now() - interval '12 hours') -- Everybody whose 90 days are over, without those still in their 72 hours. ELSE p.deleted_at <= now() - interval '90 days' AND (n.before_outcome IS DISTINCT FROM 'queued' OR n.before_recorded_at <= now() - interval '72 hours') END ORDER BY p.deleted_at, p.id LIMIT least(greatest(coalesce(p_limit, 1), 1), 1000); END;"
   },
   {
     signature:
@@ -197,6 +197,10 @@ export const ERASURE_NOTIFIER_COLUMN_GRANTS: Readonly<
   awcms_procurement_suppliers: {
     SELECT: ["deleted_at", "profile_id", "tenant_id"]
   },
+  // sql/1250 (Issue #2463): a restricted person is not told.
+  awcms_processing_restrictions: {
+    SELECT: ["profile_id", "status", "tenant_id"]
+  },
   awcms_profile_entity_links: { SELECT: ["profile_id", "tenant_id"] },
   awcms_profile_identifiers: {
     SELECT: [
@@ -277,7 +281,12 @@ export async function readErasureNoticeState(
             WHERE tenant_id = $1 AND deleted_at <= now() - interval '91 days'
               AND (display_name IS DISTINCT FROM '[erased]'
                    OR legal_name IS DISTINCT FROM '[erased]')
-              AND ${due}) AS overdue,
+              AND ${due}
+              -- Waiting on a restriction is not overdue (Issue #2463).
+              AND NOT EXISTS (
+                SELECT 1 FROM awcms_processing_restrictions pr
+                WHERE pr.tenant_id = $1 AND pr.profile_id = awcms_profiles.id
+                  AND pr.status IN ('requested', 'applied'))) AS overdue,
            (SELECT count(*)::int
             FROM awcms_retention_anonymization_eligible($1, NULL, false, 1000) e
             WHERE NOT EXISTS (

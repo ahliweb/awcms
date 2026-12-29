@@ -65,6 +65,6 @@ export const PROFILE_REFERRER_EXEMPTIONS: readonly {
   {
     table: "awcms_processing_restrictions",
     reason:
-      "Only the deletion of location verdicts waits for a restriction today. This job is one of the 'other purges' that do not ask yet (ADR-0203 section 2, #2463). The row is not a referrer that keeps the profile. Its free-text note and reasons may contain anything, including a name, and this job leaves them as written."
+      "Not a referrer that keeps the profile for good. An open row makes the job wait (#2463, `sql/1250`); a row that has ended does not. Its free-text note and reasons may contain anything, including a name, and this job leaves them as written."
   }
 ];

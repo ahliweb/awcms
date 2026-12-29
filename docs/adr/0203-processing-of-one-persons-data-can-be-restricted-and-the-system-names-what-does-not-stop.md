@@ -8,9 +8,10 @@
 - **Related:** Issues #2403, #960, #2404 and #2437; [ADR-0094](0094-a-data-subject-is-answered-per-tenant.md), [ADR-0138](0138-geolocation-attendance-evidence-verdict-only-off-by-default.md), [ADR-0202](0202-executed-erasures-are-kept-in-a-ledger-and-listed-beside-the-backups.md); [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.md) P14.
 
 **Built so far:** the table, the steps, the API, the location verdict and its purge
-(slice 2 of #2403). **Not built:** the screen, the marks on the pages of the employee and
-the user, payroll (section 5), commission (#2462), the other purges (#2463), and the repeat after a restore
-(#2437). None of these is a safeguard until it is built.
+(slice 2 of #2403), and the automatic erasure of accounts and profiles (#2463, step 1,
+`sql/1250`). **Not built:** the screen, the marks on the pages of the employee and the
+user, payroll (section 5), commission (#2462), the other purges (#2463), and the repeat
+after a restore (#2437). None of these is a safeguard until it is built.
 
 ## Context
 
@@ -64,7 +65,7 @@ per request:
 | Workflow tasks, visits of a signed-in person | `workflow`, `visitor_analytics`          | Does not ask                                |
 | Reports, comments, media                     | `reporting`, `comments`, `media_library` | Does not ask                                |
 | Purge of location verdicts                   | `hr_workforce`                           | **Asks**: a restricted person is skipped    |
-| Automatic erasure of accounts and profiles   | `data_lifecycle`                         | Does not ask yet: #2463 (section 6)         |
+| Automatic erasure of accounts and profiles   | `data_lifecycle`                         | **Asks**, in the database (section 6)       |
 | Other retention purges                       | every module                             | Do not ask yet: #2463 (section 7)           |
 | Login, sessions, audit                       | `identity_access`, `logging`             | Never ask: security                         |
 
@@ -124,17 +125,24 @@ changes and the caller retries.
 - **Erasure the person asked for:** a restriction does not block it, because the person
   asked for both. The row stays.
 - **Automatic erasure (ADR-0184, ADR-0188):** nobody asked for it, so it is deletion by
-  age and section 7 point 1 applies. It does not ask yet (#2463, its first step). Until
-  then somebody stops it by hand: an approver leaves the proposal for that account
-  pending while the restriction is open. The erasure of a deleted profile without an
-  account has no approval, so only a legal hold stops it, and a hold covers more than
-  one person.
+  age and section 7 point 1 applies. From the request until it is refused, closed or lifted
+  (#2463, step 1, `sql/1250`):
+  - The holder of an account is not told about an erasure, no proposal is opened, and a
+    proposal that already waits cannot be approved (`409 SUBJECT_NOT_DUE`). It stays
+    pending. The database also refuses to complete it.
+  - A deleted profile without an account, and its identifiers, are neither told about nor
+    overwritten. Two RESTRICTIVE floors hold the role that erases to this.
+  - A restricted person takes no place in a batch, so the others still go.
+  - The question is part of the statement that lists or writes. When it cannot be answered,
+    the statement fails, that tenant loses nothing and the run reports it.
+  - Every pass that tells, proposes or erases takes the shared form of the retention lock of
+    the tenant before it reads, so recording a request (section 3) waits for it.
 - **Export:** goes on, and contains the restriction with its reason.
 - **Legal hold:** keeps rows; a restriction stops their use. Both can apply.
 - **Restore:** a restriction made after the backup is lost and processing would resume
   silently. It has to be repeated like an erasure. The list of ADR-0202 names accounts
   and erasures only, so this becomes part of #2437. Until then nothing outside the
-  database names the lost restrictions.
+  database names the lost restrictions, and the erasure by age takes such a person again.
 
 ### 7. Decided by the owner
 
@@ -161,6 +169,9 @@ dialogue. They are recorded on #2403.
   gap is named where the decision is made.
 - **Negative:** in the first version most processing still has to be stopped by hand.
 - **Negative:** data of a restricted person is kept longer than its normal period.
+- **Negative:** a person who was told about an erasure and then asked to restrict gets no
+  second notice. A profile goes with the first run after the restriction ends, later than
+  the date in the mail; an account still waits for an approval.
 - **Negative:** a restriction has no end date and can be forgotten. The screen shows its
   age.
 - **Negative:** one more query at a clock-in, only where location evidence is on.

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:e9c37595fc73ca720bff5ab56598bae6055894f1bf47e80ae842a2550d82916c -->
+<!-- i18n-source-hash: sha256:0f9d4da4c6d3e87ee4cd0169b6b5105036e8da487b5a0076e78ecb9ac6f13af6 -->
 
 # Data Lifecycle
 
@@ -368,6 +368,11 @@ satu baris terbuka per orang. Langkah untuk operator ada di
   kunci eksklusifnya, setelah kunci retensi tenant (mencatat permintaan juga mengambil kunci
   itu, sehingga sapuan yang sedang berjalan selesai dulu). Bila menunggu terlalu lama, jawabannya
   `503 RESTRICTION_BUSY` dan tidak ada yang berubah.
+- **Penghapusan otomatis bertanya di basis data** (`sql/1250`, #2463), bukan lewat port:
+  aturan jatuh tempo akun dan profil, daftar siapa yang diberi tahu, penjaga yang
+  menyelesaikan usulan, dan dua lantai pada `awcms_profile_anonymizer` melewati orang dengan
+  baris `requested` atau `applied`. Sebuah putaran mengambil kunci retensi bersama sebelum
+  membaca.
 - **Modul yang mulai bertanya** mengubah barisnya di `domain/processing-coverage.ts` dalam
   pull request yang sama. Bila tidak, `tests/processing-coverage.test.ts` gagal.
 - **Izin** (`sql/1234`): `data_lifecycle.processing_restriction.read`, `.create`,
