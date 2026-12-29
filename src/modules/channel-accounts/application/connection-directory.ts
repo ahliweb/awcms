@@ -1504,17 +1504,23 @@ export async function completeRefresh(
   tokens: {
     accessToken: string;
     refreshToken: string | null;
+    /** Of a ROTATED refresh token only; absent = the provider did not say. */
+    refreshExpiresAt?: Date | null;
     expiresAt: Date | null;
   }
 ): Promise<CompleteRefreshOutcome> {
   const held = (await tx`
-    SELECT access_secret_id, refresh_secret_id
+    SELECT access_secret_id, refresh_secret_id, refresh_expires_at
     FROM awcms_channel_provider_connections
     WHERE tenant_id = ${tenantId} AND id = ${connectionId}
       AND grant_state = 'active' AND version = ${leaseVersion}
       AND refresh_lease_until IS NOT NULL
     FOR UPDATE
-  `) as { access_secret_id: string | null; refresh_secret_id: string | null }[];
+  `) as {
+    access_secret_id: string | null;
+    refresh_secret_id: string | null;
+    refresh_expires_at: Date | null;
+  }[];
   const row = held[0];
 
   if (!row) return { outcome: "lease_lost" };
@@ -1542,6 +1548,11 @@ export async function completeRefresh(
       UPDATE awcms_channel_provider_connections
       SET access_secret_id = ${access.secretId},
           refresh_secret_id = ${rotated?.secretId ?? row.refresh_secret_id},
+          refresh_expires_at = ${
+            rotated && tokens.refreshExpiresAt !== undefined
+              ? tokens.refreshExpiresAt
+              : row.refresh_expires_at
+          },
           expires_at = ${tokens.expiresAt},
           refresh_lease_until = NULL, refresh_failure_count = 0,
           version = version + 1, updated_at = now()
@@ -1571,6 +1582,62 @@ export async function completeRefresh(
   }
 
   return { outcome: "refreshed" };
+}
+
+/**
+ * Erases the tokens of conversation grants that ended (ADR-0205): nothing may
+ * use them again, a person has to authorize anew. ONE statement moves both
+ * pointers and deletes both rows, as in {@link completeRefresh}: the delete
+ * policy of the token role sees a secret only through the pointer. The guard of
+ * sql/1111 admits exactly this change of an ended grant. A `publishing` grant
+ * keeps its tokens, as before.
+ */
+export async function eraseEndedConversationGrants(
+  tx: Bun.SQL,
+  tenantId: string,
+  limit: number
+): Promise<number> {
+  const rows = (await tx`
+    WITH due AS (
+      SELECT id, access_secret_id, refresh_secret_id
+      FROM awcms_channel_provider_connections
+      WHERE tenant_id = ${tenantId}
+        AND purpose = 'conversation' AND grant_state = 'expired'
+        AND (access_secret_id IS NOT NULL OR refresh_secret_id IS NOT NULL)
+      ORDER BY id
+      LIMIT ${limit}
+      FOR UPDATE SKIP LOCKED
+    ), moved AS (
+      UPDATE awcms_channel_provider_connections AS c
+      SET access_secret_id = NULL, refresh_secret_id = NULL,
+          version = c.version + 1, updated_at = now()
+      FROM due
+      WHERE c.tenant_id = ${tenantId} AND c.id = due.id
+      RETURNING c.id
+    ), erased AS (
+      DELETE FROM awcms_channel_secrets AS s
+      USING due
+      WHERE s.tenant_id = ${tenantId}
+        AND s.id IN (due.access_secret_id, due.refresh_secret_id)
+        AND EXISTS (SELECT 1 FROM moved WHERE moved.id = due.id)
+      RETURNING s.id
+    )
+    SELECT (SELECT count(*)::int FROM moved) AS moved,
+           (SELECT count(*)::int FROM erased) AS erased,
+           (SELECT count(access_secret_id)::int + count(refresh_secret_id)::int
+            FROM due) AS held
+  `) as { moved: number; erased: number; held: number }[];
+  const done = rows[0]!;
+
+  // A token this caller could not delete must not lose its pointer: it would
+  // stay behind with nothing that names it.
+  if (done.erased !== done.held) {
+    throw new Error(
+      "channel_accounts: the tokens of an ended grant could not all be erased"
+    );
+  }
+
+  return done.moved;
 }
 
 export type FailRefreshOutcome =

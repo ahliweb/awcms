@@ -92,6 +92,8 @@ const S3_FILE = "sql/830_awcms_social_token_refresh_hardening.sql";
 // sql/831 (Issue #1825) re-creates the audit insert policy once more.
 // sql/900 re-creates the audit policy again (Issue #1839): its text is the latest.
 const S4_FILE = "sql/900_awcms_social_token_audit_transition_binding.sql";
+// sql/1111 (Issue #2358) re-creates the transition guard; its text is the latest.
+const S5_FILE = "sql/1111_awcms_channel_authorization_end.sql";
 const REDIRECT =
   "https://budget.example/api/v1/channel-accounts/oauth/callback";
 const CORRELATION = "a1473c02-0000-4000-8000-0000000000cc";
@@ -393,7 +395,7 @@ async function readinessAround(
 /** The `CREATE ... ;` statement starting at `head` in sql/670 or sql/482 (a policy or a function). */
 async function s2Statement(head: string, end: string): Promise<string> {
   // sql/670 re-creates two of these; its text wins where it has the statement.
-  for (const file of [S4_FILE, S3_FILE, S2_FILE]) {
+  for (const file of [S5_FILE, S4_FILE, S3_FILE, S2_FILE]) {
     const text = await Bun.file(file).text();
     const from = text.indexOf(head);
     const to = text.indexOf(end, from);
@@ -401,7 +403,9 @@ async function s2Statement(head: string, end: string): Promise<string> {
     if (from >= 0 && to >= 0) return text.slice(from, to + end.length);
   }
 
-  throw new Error(`no ${head} in ${S4_FILE}, ${S3_FILE} or ${S2_FILE}`);
+  throw new Error(
+    `no ${head} in ${S5_FILE}, ${S4_FILE}, ${S3_FILE} or ${S2_FILE}`
+  );
 }
 
 const suite = integrationEnabled ? describe : describe.skip;

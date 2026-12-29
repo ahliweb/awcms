@@ -445,6 +445,7 @@ describe("the exit code", () => {
       activated: 0,
       failed: 1,
       connectionsRevoked: 0,
+      endedGrantsErased: 0,
       errors
     }
   });

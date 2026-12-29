@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.md)
 
-<!-- i18n-source-hash: sha256:ed009eabd98b4a9148da5a873cbd4825880ab879a12c29ff64db0743b005e51f -->
+<!-- i18n-source-hash: sha256:6a6a9f555da2be69792e8509ec7d0a354ba32ab533a2f2013eb4b23bde389893 -->
 
 # ADR-0148 — Fondasi omnichannel adalah lima kapabilitas yang digerbangi terpisah, bukan satu modul; kapabilitas provider bersifat fail-closed per akun
 
@@ -172,3 +172,5 @@ Setiap issue implementasi membutuhkan: Definition of Ready-nya sendiri; `bun run
 - **Bagian 5, kredensial balasan.** Role balasan hanya melihat token koneksi `conversation`, dan penerbit hanya token koneksi `publishing` (`sql/1110`). Akun pada koneksi bersama tidak lagi membuka token untuk keduanya.
 - **Bagian 3.** Di Facebook, Instagram, dan YouTube, kapabilitas untuk pesan atau komentar juga membutuhkan scope yang diberikan orangnya.
 - **Bagian 3, TikTok.** Pertanyaan bagaimana koneksi diikat ke satu jenis akun terjawab: `conversation` menerima `business_account`, `publishing` menerima `creator_account`.
+
+Akhir koneksi seperti itu (`sql/1111`, ADR yang sama): role balasan boleh menjalankan satu fungsi, yang melaporkan bahwa penyedia menolak token yang dipakainya. Itu mengakhiri grant, dan akun di atasnya menjadi `degraded`. Invarian I5 tetap: tidak ada akun lain yang menjawab sebagai gantinya.

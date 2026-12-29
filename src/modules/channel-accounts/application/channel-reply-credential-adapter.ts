@@ -23,6 +23,7 @@
 import { log } from "../../../lib/logging/logger";
 import type {
   ChannelReplyCredentialPort,
+  ReplyCredentialRejectionOutcome,
   ReplyCredentialUnavailableReason
 } from "../../_shared/ports/channel-account-port";
 import {
@@ -83,40 +84,54 @@ async function loadAccessSecret(
     : { reason: "CREDENTIAL_UNAVAILABLE" };
 }
 
+/**
+ * Both: a login that only assumed the role (`SET ROLE`), such as the one
+ * readiness uses, is not a reply job.
+ */
+async function isReplyJob(tx: Bun.SQL, tenantId: string): Promise<boolean> {
+  const role = (await tx`
+    SELECT session_user = ${CHANNEL_REPLY_ROLE_NAME}
+           AND current_user = ${CHANNEL_REPLY_ROLE_NAME} AS ok
+  `) as { ok: boolean }[];
+
+  if (role[0]?.ok) return true;
+
+  log("error", "channel_accounts.reply_credential.wrong_role", {
+    tenantId,
+    moduleKey: "channel_accounts"
+  });
+
+  return false;
+}
+
 export function createChannelReplyCredentialAdapter(
   options: { store?: SecretStorePort; env?: NodeJS.ProcessEnv } = {}
 ): ChannelReplyCredentialPort {
   const store = options.store ?? defaultSecretStore;
+  const evaluate = (
+    tx: Bun.SQL,
+    input: { tenantId: string; accountId: string },
+    capability: "reply" | "dm" | "comments"
+  ) =>
+    evaluateAccountForCapability(
+      tx,
+      options.env ?? process.env,
+      input,
+      capability,
+      {
+        isRightKind: (account) =>
+          isReplySenderShape(account.provider, account.account_kind),
+        wrongKindReason: "NOT_A_REPLY_SENDER"
+      }
+    );
 
   return {
     async resolveReplyCredential(tx, { tenantId, accountId }) {
-      // Both: a login that only assumed the role (`SET ROLE`), such as the one
-      // readiness uses, is not a reply job.
-      const role = (await tx`
-        SELECT session_user = ${CHANNEL_REPLY_ROLE_NAME}
-               AND current_user = ${CHANNEL_REPLY_ROLE_NAME} AS ok
-      `) as { ok: boolean }[];
-
-      if (!role[0]?.ok) {
-        log("error", "channel_accounts.reply_credential.wrong_role", {
-          tenantId,
-          moduleKey: "channel_accounts"
-        });
-
+      if (!(await isReplyJob(tx, tenantId))) {
         return { ok: false, reason: "NOT_THE_REPLY_ROLE" };
       }
 
-      const verdict = await evaluateAccountForCapability(
-        tx,
-        options.env ?? process.env,
-        { tenantId, accountId },
-        "reply",
-        {
-          isRightKind: (account) =>
-            isReplySenderShape(account.provider, account.account_kind),
-          wrongKindReason: "NOT_A_REPLY_SENDER"
-        }
-      );
+      const verdict = await evaluate(tx, { tenantId, accountId }, "reply");
 
       if (!verdict.usable) {
         return {
@@ -130,6 +145,12 @@ export function createChannelReplyCredentialAdapter(
       if (!account.connection_id) {
         return { ok: false, reason: "CREDENTIAL_UNAVAILABLE" };
       }
+
+      const answers = {
+        dm: (await evaluate(tx, { tenantId, accountId }, "dm")).usable,
+        comments: (await evaluate(tx, { tenantId, accountId }, "comments"))
+          .usable
+      };
 
       // A token refresh replaces the secret and deletes the old one between the
       // two reads below (sql/670): the pointer is followed once more, never in a
@@ -153,6 +174,8 @@ export function createChannelReplyCredentialAdapter(
               secretId: reference.secretId,
               purpose: "provider_access_token"
             }),
+            credentialRef: reference.secretId,
+            answers,
             account: {
               provider: account.provider,
               accountKind: account.account_kind,
@@ -175,6 +198,20 @@ export function createChannelReplyCredentialAdapter(
           return { ok: false, reason: "SECRET_STORE_UNAVAILABLE" };
         }
       }
+    },
+
+    async reportReplyCredentialRejected(
+      tx,
+      { tenantId, accountId, credentialRef }
+    ) {
+      if (!(await isReplyJob(tx, tenantId))) return "NOT_FOUND";
+
+      const rows = (await tx`
+        SELECT awcms_channel_report_reply_credential_rejected(
+          ${tenantId}, ${accountId}, ${credentialRef}) AS outcome
+      `) as { outcome: ReplyCredentialRejectionOutcome }[];
+
+      return rows[0]!.outcome;
     }
   };
 }
