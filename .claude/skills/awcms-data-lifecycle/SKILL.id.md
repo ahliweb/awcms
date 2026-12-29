@@ -5,7 +5,7 @@ description: Modul data_lifecycle SUDAH di-port ke repo ini (ADR-0037, dari awcm
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:1b66c85b78f1c7e8d54142ff0a266a75a88065fda58fe7d826a55882429ff559 -->
+<!-- i18n-source-hash: sha256:2a1c549bf3e0306f59f5982d7518cb2c26b2b85c56a113112ae0699ac8dfb1d7 -->
 
 # AWCMS — Data Lifecycle (Registry, Legal Hold, Dry-Run, Archive/Purge)
 
@@ -122,7 +122,7 @@ ownership matrix — "no shared-table write").
      boleh dihapus. `rows: "all"` menyebut setiap kolom yang tampak seperti
      status di `stateColumns`; `rows: "only"` berisi syarat bertipe dan
      menghitung dari AKHIR baris (`before: "cutoff"` pada `expires_at`,
-     `decided_at`…); `rows: "none"` menyimpan semuanya. Periksa foreign key
+     `decided_at`…, atau `olderThanDays` untuk masa simpan tetap); `rows: "none"` menyimpan semuanya. Periksa foreign key
      yang menunjuk ke tabel itu: `NO ACTION` menggagalkan seluruh batch
      (pakai `noRowIn`), `CASCADE` menghapus baris anak yang mungkin punya
      masa simpan lebih panjang. Beri `awcms_worker` SELECT pada setiap kolom

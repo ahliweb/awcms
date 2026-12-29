@@ -18,6 +18,7 @@ import type {
   LifecycleRowCondition
 } from "../../_shared/module-contract";
 import { cursorBoundSql } from "./cursor-boundary";
+import { isDayCount } from "./lifecycle-registry";
 
 const TABLE_NAME_PATTERN = /^awcms_[a-z][a-z0-9_]*$/;
 const COLUMN_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
@@ -120,6 +121,9 @@ export function purgeCandidates(
     }
     if ("before" in condition && condition.before === "cutoff") {
       return `${column} < $2::timestamptz`;
+    }
+    if ("olderThanDays" in condition && isDayCount(condition.olderThanDays)) {
+      return `${column} < now() - make_interval(days => $${params.push(condition.olderThanDays)}::int)`;
     }
     // Also a condition of an unknown shape: refuse it, never guess.
     if (!("in" in condition) || condition.in.length === 0) {

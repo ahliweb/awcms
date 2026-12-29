@@ -154,3 +154,28 @@ export async function enqueueDirectAddressEmail(
 
   return { enqueued: true };
 }
+
+/**
+ * Cancels the mails of one template to one address that still wait, and returns
+ * how many. For a caller that withdraws the reason of the mail. It compares the
+ * address and not its hash, so it also works without a key ring. A mail that is
+ * being sent, or was sent, stays as it is.
+ */
+export async function cancelQueuedDirectAddressEmail(
+  tx: Bun.SQL,
+  tenantId: string,
+  templateKey: string,
+  toAddress: string
+): Promise<number> {
+  const rows = (await tx`
+    UPDATE awcms_email_messages
+    SET status = 'cancelled', next_attempt_at = null
+    WHERE tenant_id = ${tenantId}
+      AND template_key = ${templateKey}
+      AND to_address = ${normalizeIdentifierValue("email", toAddress)}
+      AND status IN ('queued', 'retry_wait')
+    RETURNING id
+  `) as { id: string }[];
+
+  return rows.length;
+}

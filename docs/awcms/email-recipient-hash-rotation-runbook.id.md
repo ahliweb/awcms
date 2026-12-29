@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](email-recipient-hash-rotation-runbook.md)
 
-<!-- i18n-source-hash: sha256:34650b8f8848091a4fc414834f1b4a60eb6cfa53d91b37ce2e05f4e988b748f2 -->
+<!-- i18n-source-hash: sha256:857ba4941f63f3f38b5a6432565afaa60f914b4817eeb005f5f8452cb4e8f77d -->
 
 # Cincin hash penerima surel: runbook rotasi
 
@@ -26,7 +26,7 @@ Jalankan berurutan. Setiap fase **tuntas** (semua proses, web dan job, sudah di 
 3. **Fase A: `k1` aktif, `k2` dibaca.** Setel `EMAIL_RECIPIENT_HASH_KEYS=k1:<K1>,k2:<K2>` di **setiap** lingkungan pembawa cincin: lingkungan web dan `ops/awcms-jobs.env-global` / `ops/awcms-jobs.env-scoped` untuk tiga job pengantre. Restart atau gulirkan replika web dan biarkan setiap job mengambil berkasnya (satu run job memulai prosesnya sendiri, jadi run berikutnya cukup). Pastikan tak ada proses yang masih memakai nilai lama (daftar replika, log run job). Belum ada yang ditulis di bawah `k2`; fase ini hanya mengajari setiap proses membacanya.
 4. **Fase B: balik.** Setel `EMAIL_RECIPIENT_HASH_KEYS=k2:<K2>,k1:<K1>` di mana-mana, dengan cara sama. Baris baru memakai `k2`; setiap pencarian tetap cocok dengan `k1`. Armada campuran saat penggulirannya aman karena setiap proses sudah membaca keduanya.
 5. **Lanjutkan** pengantre yang dijeda.
-6. **Pensiunkan `k1`** hanya bila `security:readiness` menunjukkan **tak ada baris di `k1`** di basis data maupun cadangan yang disimpan (ADR-0137 bagian 2). Suppression tak punya nilai mentah untuk di-key ulang: ia pindah ke `k2` hanya saat operator menambah ulang alamat atau event provider untuknya dikonfirmasi (upgrade saat disentuh), sehingga `k1` mungkin harus tetap selama daftar suppression punya baris di dalamnya. Membuang kunci yang masih dipakai baris membuat suppression itu berhenti menekan; cek readiness GAGAL pada kasus itu.
+6. **Pensiunkan `k1`** hanya bila `security:readiness` menunjukkan **tak ada baris di `k1`** di basis data maupun cadangan yang disimpan (ADR-0137 bagian 2). Suppression tak punya nilai mentah untuk di-key ulang: ia pindah ke `k2` hanya saat operator menambah ulang alamat atau event provider untuknya dikonfirmasi (upgrade saat disentuh), sehingga `k1` mungkin harus tetap selama daftar suppression punya baris di dalamnya. Hal yang sama berlaku untuk alamat newsletter yang ditahan lalu dihapus (`awcms_newsletter_subscribers.email_hash`, Issue #2449): tak ada yang bisa meng-key ulangnya. Membuang kunci yang masih dipakai baris membuat suppression itu berhenti menekan; cek readiness GAGAL pada kasus itu.
 
 **Rollback** di fase mana pun dengan memulihkan nilai sebelumnya dalam urutan yang sama (di mana-mana, web dan job). Baris yang ditulis di bawah `k2` membutuhkan `k2` tetap di cincin sampai ia hilang; buang hanya setelah cek readiness yang sama menyatakan tak ada baris di sana.
 

@@ -29028,6 +29028,79 @@ paths:
                       code: RATE_LIMITED
                       message: Too many subscription requests from this source. Try again later.
                     meta: {}
+  /api/v1/newsletter/subscribers/{id}:
+    delete:
+      operationId: newsletterSubscriberRemove
+      tags:
+        - Newsletter
+      summary: Remove an address from the subscriber list
+      description: |-
+        Gated by `newsletter.subscribers.delete`, for a person who asks the tenant to delete their address. It cannot be undone, and it needs a signed-in person and an `Idempotency-Key`.
+
+        A `pending`, `active` or `unsubscribed` address is deleted, with its record of consent, and can be subscribed again. Of a `suppressed` address only a keyed hash stays: it keeps the address refused, and `POST /api/v1/newsletter/subscribe` answers for it as for any other one. A confirmation mail that still waits is cancelled. The audit entry names no address.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The address is removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - id
+                      - stillRefused
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      stillRefused:
+                        type: boolean
+                        description: "`true` when the address was suppressed: a keyed hash of it stays, and it cannot be subscribed again."
+              example:
+                success: true
+                data:
+                  id: 00000000-0000-4000-8000-000000000001
+                  stillRefused: false
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: "`LEGAL_HOLD_ACTIVE`: a legal hold applies to the list or to the tenant, nothing was removed. `SUBSCRIBER_ALREADY_REMOVED`: only the hash is left. `IDEMPOTENCY_CONFLICT`: the key was used for another request."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: "`KEY_RING_UNAVAILABLE`: a suppressed address can only be removed when `EMAIL_RECIPIENT_HASH_KEYS` is set. Nothing was removed."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/newsletter/subscribers/{id}/suppress:
     post:
       operationId: newsletterSubscriberSuppress
@@ -29035,7 +29108,7 @@ paths:
         - Newsletter
       summary: Suppress a subscriber
       description: |-
-        Gated by `newsletter.subscribers.configure`. The only authenticated write in this module, and the only one that needs to be — everything else a subscriber's state can do, the subscriber does.
+        Gated by `newsletter.subscribers.configure`. The operator's one change of a subscriber's state — everything else it can do, the subscriber does. An address that was removed answers 404.
 
         `unsubscribed` is the SUBSCRIBER's decision and they may reverse it by signing up again. `suppressed` is the OPERATOR's or the provider's — a hard bounce, an abuse report, a legal instruction — and re-subscribing must not clear it. That is why they are two states rather than one `inactive`, and why this endpoint exists rather than an admin-side call to the public unsubscribe.
 
