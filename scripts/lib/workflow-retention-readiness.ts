@@ -383,12 +383,20 @@ export async function pinWorkflowRetentionExpand(
 ): Promise<string[]> {
   const findings: string[] = [];
 
-  // The floors: exactly the reviewed rows.
-  const floors = (await db`
+  // The floors: exactly the reviewed rows. No application role may read this
+  // table (checked below), so the documented login of the readiness run cannot
+  // compare them: the read is then recorded as skipped, by name, instead of
+  // failing the whole check with "permission denied" (Issue #2421).
+  const readable = (await db`
+    SELECT has_table_privilege(current_user, ${WORKFLOW_RESOURCE_RETENTION_TABLE}, 'SELECT') AS can
+  `) as { can: boolean }[];
+  const floors = !readable[0]?.can
+    ? skipProbe("probeWorkflowRetentionFloorRows", null)
+    : ((await db`
     SELECT resource_type, min_retention_months
     FROM awcms_workflow_resource_retention ORDER BY resource_type
-  `) as { resource_type: string; min_retention_months: number }[];
-  const actualFloors = floors
+  `) as { resource_type: string; min_retention_months: number }[]);
+  const actualFloors = (floors ?? [])
     .map((row) => `${row.resource_type}=${row.min_retention_months}`)
     .join(",");
   const reviewedFloors = [...WORKFLOW_RESOURCE_FLOORS]
@@ -396,7 +404,7 @@ export async function pinWorkflowRetentionExpand(
     .map((floor) => `${floor.resourceType}=${floor.months}`)
     .join(",");
 
-  if (actualFloors !== reviewedFloors) {
+  if (floors !== null && actualFloors !== reviewedFloors) {
     findings.push(
       `${WORKFLOW_RESOURCE_RETENTION_TABLE} holds [${actualFloors}], not the reviewed floors [${reviewedFloors}] (a floor is changed by a migration AND an edit of the pin, on purpose)`
     );

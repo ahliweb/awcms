@@ -18260,7 +18260,7 @@ export async function checkWorkflowRetentionExpand(): Promise<SecurityCheckResul
           name,
           severity,
           status: "pass",
-          evidence: `The two eligibility functions, the two purge functions, the completion clock, tombstone and delete-exemption triggers, the trigger sets, the six RESTRICTIVE floors, the four floors of retention, the tombstone privileges, the clock CHECK and the purge scan index match their pins, awcms_workflow_purge_owner holds exactly its reviewed privileges${probe.ran && purgeProbe.ran ? ", and the rolled-back probes behaved as sql/755-sql/795 require" : " (the behavioural probes need a superuser connection and were skipped)"}.`
+          evidence: `The two eligibility functions, the two purge functions, the completion clock, tombstone and delete-exemption triggers, the trigger sets, the six RESTRICTIVE floors, the four floors of retention, the tombstone privileges, the clock CHECK and the purge scan index match their pins, awcms_workflow_purge_owner holds exactly its reviewed privileges${probe.ran && purgeProbe.ran ? ", and the rolled-back probes behaved as sql/755-sql/795 require" : " (the behavioural probes need a superuser connection and were skipped)"}${listSkippedProbes().includes("probeWorkflowRetentionFloorRows") ? ". Not checked: the retention floor rows, which this login cannot read" : ""}.`
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {

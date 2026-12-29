@@ -141,6 +141,10 @@ therefore gets the same answer for them.
 the status of every check between `awcms_app` and a superuser. Only the connection
 role check and the two "probes ran" checks may differ.
 
+No application role may read the workflow retention floor table, so on this login its
+rows are reported as not checked (`probeWorkflowRetentionFloorRows`). Before this, the
+workflow retention check failed there with "permission denied".
+
 **Open point (Issue #2421).** The behavioural probes below cannot run on this login.
 They are reported by name as not run, and the production rule of Issue #1837 still
 asks for a separate run on a superuser connection.

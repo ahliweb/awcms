@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](production-readiness.md)
 
-<!-- i18n-source-hash: sha256:c5a12c18e1a9a25b07bb80aec55a765a76ca38d035e4ec855cb0e579173dd33c -->
+<!-- i18n-source-hash: sha256:7a88fa60ef74626483cf8ef1a5a3f37c50c64e5c5e1773f72404f99de8f07616 -->
 
 # Production Security Readiness
 
@@ -142,6 +142,11 @@ mendapat jawaban yang sama untuk grant tersebut.
 `tests/integration/security-readiness-documented-login.integration.test.ts`
 membandingkan status setiap pemeriksaan antara `awcms_app` dan superuser. Hanya
 pemeriksaan role koneksi dan dua pemeriksaan "probe berjalan" yang boleh berbeda.
+
+Tidak ada role aplikasi yang boleh membaca tabel batas retensi workflow, sehingga
+dengan login ini barisnya dilaporkan tidak diperiksa
+(`probeWorkflowRetentionFloorRows`). Sebelumnya, pemeriksaan retensi workflow gagal
+di sana dengan "permission denied".
 
 **Hal terbuka (Issue #2421).** Probe perilaku di bawah tidak bisa berjalan dengan
 login ini. Probe itu dilaporkan per nama sebagai tidak berjalan, dan aturan

@@ -17,7 +17,9 @@ import {
   getAppRoleSql,
   integrationEnabled,
   setupIntegrationDatabase,
-  teardownIntegrationDatabase
+  teardownIntegrationDatabase,
+  workerRoleActivated,
+  workerRoleUrlForDatabase
 } from "./harness";
 import {
   readColumnGrants,
@@ -50,22 +52,25 @@ const GRANT_CHECKS: readonly ((db: Bun.SQL) => Promise<string[]>)[] = [
 
 /**
  * The only checks whose status may differ between the two logins. The first is
- * about the connecting role itself; the other two name the behavioural probes
- * that the documented login cannot run.
+ * about the connecting role itself; the other two name the probes that the
+ * documented login cannot run.
  */
 const LOGIN_DEPENDENT_CHECKS = new Set([
   "App DB connection role does not bypass RLS",
-  "Behavioural probes of the dedicated DB roles ran",
+  "Behavioural probes of the dedicated DB roles ran (not only the policy pins)",
   "No behavioural probe was skipped (every rolled-back probe ran, not only the pins)"
 ]);
 
-/** Runs the real command on `databaseUrl`; check name to `PASS` or `FAIL`. */
+/**
+ * Runs the real command on `databaseUrl`, as a deployment with its own worker
+ * login; check name to `PASS` or `FAIL`.
+ */
 async function runReadiness(databaseUrl: string): Promise<Map<string, string>> {
   const env: Record<string, string | undefined> = {
     ...process.env,
     DATABASE_URL: databaseUrl
   };
-  delete env.WORKER_DATABASE_URL;
+  env.WORKER_DATABASE_URL = workerRoleUrlForDatabase(EPHEMERAL_DATABASE_NAME);
   delete env.SETUP_DATABASE_URL;
 
   const child = Bun.spawn(["bun", "scripts/security-readiness.ts"], {
@@ -138,7 +143,7 @@ suite("security:readiness on the documented login (Issue #2421)", () => {
   });
 
   test("the whole command reports the same status on both logins", async () => {
-    if (!appRoleActivated) return;
+    if (!appRoleActivated || !workerRoleActivated) return;
 
     const app = await runReadiness(
       appRoleUrlForDatabase(EPHEMERAL_DATABASE_NAME)
