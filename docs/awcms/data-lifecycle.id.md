@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:33b04018680f27ae6af7073cbc34723ef4a586af72155b26ec189f824e4469dd -->
+<!-- i18n-source-hash: sha256:4150af2c44863b324d16f65c0de86d58505a75b65ccc0edf6c4c3f46619516c7 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -244,9 +244,13 @@ pemberitahuannya.
 Aturan di atas berlaku juga di sini, dengan perbedaan berikut:
 
 - `data-lifecycle:account-erasure-notices:queue` berjalan setiap hari dan menulis kepada
-  orangnya mulai 7 hari sebelum masa 90 hari berakhir. Job ini menyala sejak awal, karena
-  penghapusannya membutuhkan orang yang menyetujui dan persetujuannya membutuhkan
-  pemberitahuan.
+  orangnya mulai 7 hari sebelum masa 90 hari berakhir. Job ini menyala sejak awal (keputusan
+  pemilik, 29 Desember 2026), karena penghapusannya membutuhkan orang yang menyetujui dan
+  persetujuannya membutuhkan pemberitahuan. Selama job ini tidak berjalan, tidak satu pun
+  usulan retensi dapat disetujui.
+- **Run pertama mengirimi surel seluruh tumpukan** akun yang sudah 83 hari atau lebih tidak
+  aktif, paling banyak 5.000 per tenant dan sisanya pada run berikutnya. Surel tidak bisa
+  ditarik kembali: baca `--dry-run` per tenant produksi sebelum memasang crontab.
 - **Yang menunggu adalah persetujuannya, bukan job.** Usulan dapat disetujui paling cepat 72
   jam setelah email masuk antrean. Persetujuan yang lebih awal dijawab `409
 ERASURE_NOTICE_PENDING` dan tidak menghapus apa pun; `/admin/subject-requests` menunjukkan

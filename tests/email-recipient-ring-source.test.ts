@@ -38,6 +38,7 @@ const INSTALL = "installEmailRecipientRingFromEnv";
 /** The composition roots that may import the env file (outside tests). */
 const COMPOSITION_ROOTS: readonly string[] = [
   "src/middleware.ts",
+  "scripts/channel-accounts-authorization-notice.ts",
   "scripts/crm-follow-up-dispatch.ts",
   "scripts/data-lifecycle-account-erasure-notices.ts",
   "scripts/data-lifecycle-erasure-notices.ts",

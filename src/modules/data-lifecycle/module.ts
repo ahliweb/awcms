@@ -186,7 +186,13 @@ export const dataLifecycleModule = defineModule({
     },
     {
       command: "bun run data-lifecycle:account-erasure-notices:queue",
-      schedule: { mode: "cron", expression: "35 3 * * *", backlog: "bounded" },
+      schedule: {
+        mode: "cron",
+        expression: "35 3 * * *",
+        backlog: "active-with-backlog",
+        backlogNote:
+          "The first run e-mails the holder of every account that has been inactive for 83 days or more, in passes of 100 and at most 5,000 per tenant; a later run takes the rest. E-mail cannot be recalled. Read `--dry-run` per production tenant before you install this line (it counts at most 1,000 per tenant and says so). Owner decision of 2026-12-29: the job ships switched on."
+      },
       purpose:
         "Tells people by e-mail, from 7 days before the date, that the data of their inactive account will be erased (Issue #2405). Records who cannot be told. Erases nothing: a person approves each erasure, at the earliest 72 hours after the notice.",
       recommendedSchedule:

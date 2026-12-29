@@ -216,7 +216,7 @@ contracts:
   # DIHAPUS dari union `ModuleDeploymentProfile` — union yang menyempit adalah
   # penarikan kemampuan, jadi MAJOR (preseden 2.0.0, yang menghapus tipe
   # ekspor). Nilai ini di-cross-check gerbang terhadap MODULE_CONTRACT_VERSION.
-  moduleDescriptorContractVersion: "4.32.0"
+  moduleDescriptorContractVersion: "4.33.0"
   # Per-capability port SemVer for capabilities OWNED BY A BASE MODULE (matches
   # CAPABILITY_CONTRACT_VERSIONS). Only capabilities whose owning module actually
   # ships in this base belong here. `party_directory` is owned by the base
@@ -328,8 +328,10 @@ contracts:
     # token of an account that may reply, for the role awcms_channel_reply),
     # additively. 1.8.0 (#2332) adds the exported ChannelAppWebhookPort (webhooks
     # signed with the secret of a provider app: Facebook Page, Instagram,
-    # TikTok), additively.
-    channel_account: "1.8.0"
+    # TikTok), additively. 1.9.0 (#2358): the reply credential port also names
+    # the token it handed out and what it may answer, and adds
+    # reportReplyCredentialRejected, additively.
+    channel_account: "1.9.0"
     # social_publishing is owned (provided) by the base `social_publishing`
     # module (#1145, ADR-0157), port `_shared/ports/social-publishing-port.ts`,
     # consumed (optional) by `blog_content`. First assigned number: the port
@@ -427,10 +429,10 @@ stack:
       declared: "1.4.0"
       source: .github/workflows/ci.yml minimum-supported job setup-bun (== engines floor)
   astro:
-    declared: "^7.5.2"
+    declared: "^7.5.4"
     source: package.json dependencies.astro
   astroNode:
-    declared: "^11.2.1"
+    declared: "^11.2.3"
     source: package.json dependencies["@astrojs/node"]
   typescript:
     declared: "^7.1.2"

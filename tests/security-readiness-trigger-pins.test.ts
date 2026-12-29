@@ -297,14 +297,17 @@ describeOrSkip(
       });
     });
 
-    test("ALTER FUNCTION ... SECURITY DEFINER is a finding on every pinned trigger function; SECURITY INVOKER restores green", async () => {
+    test("ALTER FUNCTION ... to the other SECURITY mode is a finding on every pinned trigger function; the reviewed mode restores green", async () => {
       await rolledBack(async (tx) => {
         for (const { family, pin } of everyPin) {
-          await tx.unsafe(`ALTER FUNCTION ${pin.fn}() SECURITY DEFINER`);
-          expect(await pinTriggerFunction(tx, pin), family).toContain(
-            "SECURITY DEFINER"
-          );
-          await tx.unsafe(`ALTER FUNCTION ${pin.fn}() SECURITY INVOKER`);
+          // A definer BY DESIGN names its owner, so its other mode is INVOKER.
+          const [other, reviewed, finding] = pin.definerOwner
+            ? ["INVOKER", "DEFINER", "no longer SECURITY DEFINER"]
+            : ["DEFINER", "INVOKER", "SECURITY DEFINER (current_user"];
+
+          await tx.unsafe(`ALTER FUNCTION ${pin.fn}() SECURITY ${other}`);
+          expect(await pinTriggerFunction(tx, pin), family).toContain(finding);
+          await tx.unsafe(`ALTER FUNCTION ${pin.fn}() SECURITY ${reviewed}`);
           expect(await pinTriggerFunction(tx, pin), family).toBeNull();
         }
       });

@@ -241,8 +241,12 @@ days. No code deletes one like that today, so there is no notice for it.
 The rules above hold here too, with these differences:
 
 - `data-lifecycle:account-erasure-notices:queue` runs daily and writes to people from 7
-  days before the 90 days end. It is on by default, because the erasure needs a person who
-  approves it and the approval needs the notice.
+  days before the 90 days end. It is on by default (owner decision of 29 December 2026), because
+  the erasure needs a person who approves it and the approval needs the notice. While it
+  does not run, no retention proposal can be approved at all.
+- **The first run e-mails the whole backlog** of accounts inactive for 83 days or more, at
+  most 5,000 per tenant and the rest on later runs. E-mail cannot be recalled: read
+  `--dry-run` per production tenant before you install the crontab.
 - **The approval waits, not a job.** Somebody can approve the proposal at the earliest 72
   hours after the e-mail was queued. An earlier approval answers `409
 ERASURE_NOTICE_PENDING` and erases nothing; `/admin/subject-requests` shows from when

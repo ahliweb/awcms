@@ -18,7 +18,9 @@
  *      connection per Page and close the hand-off, activate a single grant,
  *      or fail it. A failed or unknown exchange is never retried: the code
  *      may be burned, so the person authorises again;
- *   3. the 24-hour unclaimed-Page sweep (S1 audit M3), bounded.
+ *   3. the 24-hour unclaimed-Page sweep (S1 audit M3), bounded;
+ *   4. the tokens of conversation grants that ended are erased (ADR-0205),
+ *      bounded.
  *
  * One connection's error never stops the next, and the caller isolates one
  * tenant's error from the others (audit lesson 7). Every outcome is audited
@@ -36,6 +38,7 @@ import {
   activateConnectionGrant,
   claimNextHandoff,
   deriveConnectionsFromGrant,
+  eraseEndedConversationGrants,
   failConnectionGrant,
   failOrphanedClaims,
   recordExchangeOutcome,
@@ -47,6 +50,7 @@ import { recordTokenExchangeOutcome } from "./token-metrics";
 
 export const DEFAULT_MAX_EXCHANGES_PER_TENANT = 10;
 export const DEFAULT_UNCLAIMED_SWEEP_LIMIT = 50;
+const ENDED_GRANT_ERASE_LIMIT = 50;
 
 export type TokenExchangeRunOptions = {
   store: SecretStorePort;
@@ -68,6 +72,8 @@ export type TenantExchangeResult = {
   activated: number;
   failed: number;
   connectionsRevoked: number;
+  /** Conversation grants that ended and whose tokens were erased. */
+  endedGrantsErased: number;
   /** Unexpected errors (not provider refusals): the job exits non-zero when any occurred. */
   errors: number;
 };
@@ -263,6 +269,7 @@ export async function runTokenExchangeForTenant(
     activated: 0,
     failed: 0,
     connectionsRevoked: 0,
+    endedGrantsErased: 0,
     errors: 0
   };
   const clock = options.now ?? (() => new Date());
@@ -414,6 +421,9 @@ export async function runTokenExchangeForTenant(
 
   result.connectionsRevoked = swept.connectionsRevoked;
   result.errors += swept.errors;
+  result.endedGrantsErased = await inTenantWork(sql, tenantId, (tx) =>
+    eraseEndedConversationGrants(tx, tenantId, ENDED_GRANT_ERASE_LIMIT)
+  );
 
   return result;
 }

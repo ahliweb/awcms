@@ -298,7 +298,7 @@ export const socialPublishingModule = defineModule({
         backlog: "bounded"
       },
       purpose:
-        "Finish OAuth hand-offs (ADR-0174 slice S2): claim the oldest pending hand-off (code and verifier decrypted then deleted, so a code is exchanged at most once), exchange it with the provider outside any transaction, derive one least-privilege connection per Facebook Page and discard the user token, or fail it; fail hand-offs a crashed run left claimed; revoke Page connections no account claimed within 24 hours, for every active tenant.",
+        "Finish OAuth hand-offs (ADR-0174 slice S2): claim the oldest pending hand-off (code and verifier decrypted then deleted, so a code is exchanged at most once), exchange it with the provider outside any transaction, derive one least-privilege connection per Facebook Page and discard the user token, or fail it; fail hand-offs a crashed run left claimed; revoke Page connections no account claimed within 24 hours; erase the tokens of conversation grants that ended (ADR-0205), for every active tenant.",
       recommendedSchedule: "Every minute via cron/systemd timer.",
       environmentNotes:
         'No-op when SOCIAL_PUBLISHING_ENABLED is not "true", or when SOCIAL_TOKEN_DATABASE_URL is unset and no connector is switched on. Connects ONLY as the dedicated role awcms_social_token through SOCIAL_TOKEN_DATABASE_URL (no fallback; the role ships NOLOGIN, must be a member of no other role, and is checked at start; it refuses to run next to another database login) and holds CHANNEL_SECRETS_ENCRYPTION_KEYS. Calls a provider only when that connector is switched on: SOCIAL_TOKEN_FACEBOOK_EXCHANGE_ENABLED (default off, refused unless APP_ENV is explicitly development or test, until Meta app review, ADR-0174 Q10) with SOCIAL_META_APP_ID and SOCIAL_META_APP_SECRET, the app secret living in this job only (ADR-0174 Q5). One run at a time (advisory lock). Exits non-zero when a tenant or a connection fails. Requires outbound HTTPS only with a connector on; on an offline/LAN deployment it stays a no-op.',
@@ -308,12 +308,12 @@ export const socialPublishingModule = defineModule({
       command: "bun run social-publishing:token-refresh",
       schedule: {
         mode: "cron",
-        expression: "17 * * * *",
+        expression: "*/5 * * * *",
         backlog: "bounded"
       },
       purpose:
-        "Keep live social connections ahead of token expiry (ADR-0174 slice S3): select the active connections whose token expires inside the refresh window (14 days by default), nearest expiry first, lease each (one winner), refresh through the connector with no transaction open and a per-provider circuit breaker, enforce the per-provider scope allow-list, and swap the tokens atomically (insert the new, repoint and delete the old in one statement); back off hourly or end the grant on failure with an audit row of closed values, for every active tenant.",
-      recommendedSchedule: "Hourly via cron/systemd timer.",
+        "Keep live social connections ahead of token expiry (ADR-0174 slice S3): select the active connections whose token expires inside the refresh window (14 days by default), nearest expiry first, lease each (one winner), refresh through the connector with no transaction open and a per-provider circuit breaker, enforce the per-provider scope allow-list, and swap the tokens atomically (insert the new, repoint and delete the old in one statement); back off (hourly unless the connector asks for less) or end the grant on failure with an audit row of closed values, for every active tenant.",
+      recommendedSchedule: "Every 5 minutes via cron/systemd timer.",
       environmentNotes:
         'No-op when SOCIAL_PUBLISHING_ENABLED is not "true", or when no refresher is composed (no connector registers one yet: a Facebook Page token has no refresh). Connects ONLY as the dedicated role awcms_social_token through SOCIAL_TOKEN_DATABASE_URL (no fallback; delivered by the job-only secret file /etc/awcms/job-secrets/social-publishing:token-refresh.env, never the web container; the role ships NOLOGIN, must be a member of no other role, and is checked at start; it refuses to run next to another database login) and holds CHANNEL_SECRETS_ENCRYPTION_KEYS. SOCIAL_TOKEN_REFRESH_WINDOW_DAYS (default 14, 1-180) and SOCIAL_TOKEN_REFRESH_RETRY_MINUTES (default 60, 1-120) are the initial owner values (Q7), configurable. One run at a time (advisory lock). Exits non-zero when a tenant or a connection fails unexpectedly. Requires outbound HTTPS only with a connector on; on an offline/LAN deployment it stays a no-op.',
       safeInOfflineLan: true

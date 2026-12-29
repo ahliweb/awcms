@@ -9,6 +9,11 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import { emailOffWarning } from "../scripts/lib/erasure-notice-dependencies";
+import {
+  collectScheduledJobs,
+  renderCrontab,
+  validateSchedules
+} from "../scripts/jobs-crontab";
 import { listModules } from "../src/modules";
 import {
   ACCOUNT_ERASURE_NOTICE_AFTER_CATEGORY,
@@ -229,4 +234,46 @@ describe("the inventory of automatic erasures", () => {
       expect(missing).toEqual([]);
     }
   );
+});
+
+describe("the schedule of the account notice job", () => {
+  const TARGET = "data-lifecycle:account-erasure-notices:queue";
+  const PROPOSE = "data-lifecycle:retention-anonymization:propose";
+  const { jobs } = collectScheduledJobs(listModules());
+  const job = jobs.find((entry) => entry.target === TARGET)!;
+
+  test("says that the first run has a backlog, and ships switched on", () => {
+    expect(job.schedule).toMatchObject({ backlog: "active-with-backlog" });
+
+    const lines = renderCrontab(jobs).split("\n");
+    const line = lines.find((entry) =>
+      entry.includes(`$AWCMS_RUN_JOB ${TARGET} `)
+    );
+
+    expect(line?.startsWith("35 3 ")).toBe(true);
+  });
+
+  test("a schedule with a backlog needs a note", () => {
+    const silent = {
+      ...job,
+      schedule: {
+        mode: "cron" as const,
+        expression: "35 3 * * *",
+        backlog: "active-with-backlog" as const
+      }
+    };
+
+    expect(validateSchedules([silent]).join(" ")).toContain("backlogNote");
+  });
+
+  test("the deployment crontab proposes the erasure it announces", () => {
+    const manifest = readFileSync("deploy/cron/awcms.crontab", "utf8");
+    const active = manifest
+      .split("\n")
+      .filter((line) => !line.trimStart().startsWith("#"));
+
+    for (const target of [TARGET, PROPOSE]) {
+      expect(active.some((line) => line.includes(` ${target} `))).toBe(true);
+    }
+  });
 });

@@ -288,8 +288,9 @@ no unkeyed fallback: with no usable ring the enqueue paths, the suppression writ
 and the provider callback refuse or queue nothing (details below).
 `config:validate` also refuses a malformed ring or one that shares a key with ANY
 other secret rule (the list is derived from the rules marked `secret: true`). It is
-held by the request role and by the six jobs that enqueue mail
-(`crm-follow-up:dispatch`, `omnichannel-inbox:sla`, `domain-events:dispatch-email`,
+held by the request role and by the seven jobs that enqueue mail
+(`crm-follow-up:dispatch`, `omnichannel-inbox:sla`,
+`channel-accounts:authorization-notice`, `domain-events:dispatch-email`,
 `data-lifecycle:erasure-notices:queue`,
 `data-lifecycle:account-erasure-notices:queue`,
 `data-lifecycle:retained-profile-anonymization:run`),

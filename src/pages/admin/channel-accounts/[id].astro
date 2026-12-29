@@ -93,6 +93,7 @@ import {
 } from "../../../modules/channel-accounts/application/capability-directory";
 import { asUuid } from "../../../modules/channel-accounts/application/channel-accounts-route-support";
 import { isWhatsappSenderShape } from "../../../modules/channel-accounts/application/channel-account-port-adapter";
+import { AUTHORIZATION_ENDED_REASON } from "../../../modules/channel-accounts/domain/connection-purpose";
 import { listConnectionRefreshFailures } from "../../../modules/channel-accounts/application/connection-token-status";
 import { isChannelAccountsEnabled } from "../../../modules/channel-accounts/domain/channel-accounts-constants";
 import { tokenExpiryStatus } from "../../../modules/channel-accounts/domain/channel-token-status";
@@ -422,6 +423,14 @@ function quota(health: AccountHealthView): string | null {
           tabindex="-1"
         >
           {notice}
+        </p>
+      )}
+      {account.statusReason === AUTHORIZATION_ENDED_REASON && (
+        <p class="state-notice" id="channel-account-authorization-ended">
+          {t(
+            "{provider} no longer accepts the authorization of this account, so messages and comments on it cannot be answered from here. Authorize it with that provider again and give this account the new authorization. If the account should stay disconnected, disconnect it here and also remove the app in the settings of that provider.",
+            { provider: providerName }
+          )}
         </p>
       )}
       <section

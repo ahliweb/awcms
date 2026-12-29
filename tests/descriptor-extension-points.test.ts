@@ -43,7 +43,7 @@ import { newsletterModule } from "../src/modules/newsletter/module";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 
-/** The base worker allowances the real descriptors claim (hr_workforce, crm_follow_up). */
+/** The base worker allowances the real descriptors claim (hr_workforce, crm_follow_up, channel_accounts). */
 const BASE_WORKER_CATEGORY_ALLOWANCES =
   collectBaseWorkerAllowances(listModules());
 
@@ -714,7 +714,8 @@ ON CONFLICT (category) DO NOTHING;`
     ]);
 
     expect(unparseable).toEqual([]);
-    expect([...seeded].sort()).toEqual(
+    // sql/410 seeds the six of its own time; sql/1111 adds one with its own row.
+    expect([...seeded, "channel.authorization_ended"].sort()).toEqual(
       Object.keys(BASE_WORKER_CATEGORY_ALLOWANCES).sort()
     );
   });
@@ -1042,6 +1043,7 @@ CREATE OR REPLACE FUNCTION awcms_email_guard_worker_insert() RETURNS trigger LAN
 
   test("each base worker row is claimed by a module descriptor, and an unclaimed claim or duplicate is flagged", () => {
     expect(Object.keys(BASE_WORKER_CATEGORY_ALLOWANCES).sort()).toEqual([
+      "channel.authorization_ended",
       "crm.follow_up_assigned",
       "crm.follow_up_due",
       "crm.follow_up_escalated",

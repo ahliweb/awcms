@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0184-the-ninety-day-account-anonymization-sweep-proposes-and-a-human-checker-decides.md)
 
-<!-- i18n-source-hash: sha256:9a1eaf298c95898a3552b28977690a11a7738b0b9beb44711002299a8325935c -->
+<!-- i18n-source-hash: sha256:07f30ca510df2fa819c89b35bf7079ab3b53398470eae6d30084d19e49f2a5a0 -->
 
 # ADR-0184 — Sapuan anonimisasi akun 90 hari MENGUSULKAN, dan checker manusia memutuskan
 
@@ -58,5 +58,6 @@ Tabel retensi pemilik menahan rekaman identitas dan profil selama akun aktif dan
 3. **"Jatuh tempo" tetap satu aturan** (Keputusan 3). Aturannya pindah ke `awcms_retention_anonymization_due` dengan jumlah hari sebagai argumen: 7 hari lebih awal untuk pemberitahuan, 0 untuk usulan dan persetujuan. `awcms_retention_anonymization_eligible` memanggilnya dan tetap memakai nama, argumen, dan pemanggil yang sama.
 4. **Role pemilik kedua.** `awcms_account_erasure_notifier` (NOLOGIN, tanpa anggota) memiliki fungsi-fungsi `sql/1192`. Batasnya hanya memperlihatkan akun yang sudah 83 hari tidak aktif, dengan login dan alamat emailnya, serta surel dari dua kategori akun. Pemberitahuan profil di ADR-0188 tetap memakai role sendiri: tidak satu pun dapat membaca atau mengantrekan milik yang lain.
 5. **Pemberitahuan sesudahnya masuk antrean oleh persetujuan**, jadi oleh `awcms_app` lewat sebuah fungsi, sebelum penghapusan membuang alamatnya. Bila penghapusannya gagal, pemberitahuannya ikut dibatalkan. Setelah penghapusan, transaksi yang sama membatalkan pemberitahuan pertama akun itu bila masih menunggu di antrean email, dan menghapus alamatnya dari situ (aturannya ada di butir 8 amendemen kedua tanggal 2026-12-27 di ADR-0188).
-6. **Biayanya.** Selama job itu tidak berjalan, usulan untuk orang yang punya alamat email tidak dapat disetujui. `security:readiness` memberi peringatan.
+6. **Biayanya.** Selama job itu tidak berjalan, tidak satu pun usulan retensi dapat disetujui: persetujuan memerlukan catatan yang hanya ditulis job itu, juga untuk orang yang tidak dapat diberi tahu. `security:readiness` memberi peringatan.
 7. **Setelah pemulihan** (ADR-0202) pemutaran ulang tidak menyelesaikan usulan yang masih terbuka di cadangan: tidak ada pemberitahuan yang bisa ditunjukkannya, dan pengecualian di trigger untuknya berarti pengecualian untuk `awcms_app`. Data akunnya dihapus dan usulannya diserahkan kepada seseorang, yang menyetujuinya lagi. Tidak ada yang dikirimi surel, karena alamatnya sudah tidak ada.
+8. **Job itu dikirim menyala** (keputusan pemilik, 29 Desember 2026, lewat dialog pilihan: "Tetap menyala"). Run pertamanya mengirimi surel pemegang setiap akun yang sudah 83 hari atau lebih tidak aktif, paling banyak 5.000 per tenant dan sisanya pada run berikutnya, dan surel tidak bisa ditarik kembali. Operator membaca `--dry-run` sebelum memasang crontab. Descriptor menyatakannya dengan `backlog: "active-with-backlog"` (kontrak modul 4.33.0): job ini punya tumpukan pada run pertama dan tidak dikomentari. Kedua crontab yang dikirim menjalankannya bersama `data-lifecycle:retention-anonymization:propose`.

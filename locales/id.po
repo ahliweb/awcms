@@ -9656,6 +9656,12 @@ msgstr "Akun tidak terhubung."
 msgid "The provider authorisation is not active."
 msgstr "Otorisasi penyedia tidak aktif."
 
+msgid "{provider} no longer accepts the authorization of this account, so messages and comments on it cannot be answered from here. Authorize it with that provider again and give this account the new authorization. If the account should stay disconnected, disconnect it here and also remove the app in the settings of that provider."
+msgstr "{provider} tidak lagi menerima otorisasi akun ini, jadi pesan dan komentar di akun ini tidak dapat dijawab dari sini. Beri otorisasi lagi di penyedia tersebut dan berikan otorisasi baru itu ke akun ini. Jika akun ini memang tidak akan dihubungkan lagi, putuskan di sini dan hapus juga aplikasinya di pengaturan penyedia tersebut."
+
+msgid "The authorization ended"
+msgstr "Otorisasinya berakhir"
+
 msgid "The provider authorization of this account does not cover this."
 msgstr "Otorisasi penyedia pada akun ini tidak mencakup hal ini."
 

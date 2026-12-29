@@ -43,6 +43,8 @@ const PRE_410_CATEGORIES = [
   "hr.attendance_correction_cancelled",
   "hr.attendance_correction_rejected"
 ];
+/** Added after sql/410, each by its own migration: sql/1111 (Issue #2358). */
+const LATER_CATEGORIES = ["channel.authorization_ended"];
 
 function workerInsert(
   category: string,
@@ -81,7 +83,7 @@ suite("worker e-mail category allow-list is data (#1277)", () => {
     `;
   });
 
-  test("the migrations seed the six categories of the sql/371 guard and the erasure notices a job queues", async () => {
+  test("the migrations seed the six categories of sql/371, the erasure notices a job queues, and the ones added since", async () => {
     const rows = (await getAdminSql()`
       SELECT category FROM awcms_email_worker_categories ORDER BY category
     `) as { category: string }[];
@@ -93,7 +95,8 @@ suite("worker e-mail category allow-list is data (#1277)", () => {
         ...PRE_410_CATEGORIES,
         ...ERASURE_NOTICE_CATEGORIES.filter(
           (category) => category !== "system.account_erasure_notice_after"
-        )
+        ),
+        ...LATER_CATEGORIES
       ].sort()
     );
   });

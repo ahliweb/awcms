@@ -221,3 +221,12 @@ S4 delivers the "Observability" and "Operator surface" bullets of section 4 that
 - The two token jobs pick the connector by provider AND purpose, and the connections derived for each Page copy the purpose of the hand-off.
 - An exchange ends the grant when the answer holds a scope the purpose does not allow (`EXCHANGE_SCOPE_WIDER`).
 - The deployment's app (Q4) stays for publishing. For conversations each tenant uses its own app, except for YouTube.
+
+### The end of a conversation grant (Issue #2358, `sql/1111`)
+
+[ADR-0205](0205-a-provider-connection-is-authorized-for-one-purpose-and-the-purpose-decides-who-may-read-its-token.md) (Proposed), decisions 11 to 15. For the jobs of this ADR it means:
+
+- The refresh job runs every five minutes. A grant with a refresh token survives seven days of failed attempts, not only its window.
+- A refresher may report when a replaced refresh token ends. The guard moves `refresh_expires_at` only together with a new refresh token.
+- The exchange job also erases the tokens of conversation grants that ended.
+- The open question of `sql/670`, who stops the accounts of a grant the job ends, is answered for conversation grants: a trigger. The token role still writes no account.

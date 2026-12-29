@@ -102,7 +102,7 @@ CRON_TZ=UTC
 
 AWCMS_RUN=docker run --rm --network container:eel59mczdlkidkm5a6fhbdeh -v /opt/awcms:/app -w /app --env-file /etc/awcms/worker.env oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645 bun run
 AWCMS_RUN_EMAIL_RING=docker run --rm --network container:eel59mczdlkidkm5a6fhbdeh -v /opt/awcms:/app -w /app --env-file /etc/awcms/worker.env --env-file /etc/awcms/email-ring.env oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645 bun run
-AWCMS_PGRUN=docker run --rm --network container:eel59mczdlkidkm5a6fhbdeh -v /var/backups/awcms:/backup -v /opt/awcms/deploy/backup:/scripts:ro --env-file /etc/awcms/backup.env postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579 bash
+AWCMS_PGRUN=docker run --rm --network container:eel59mczdlkidkm5a6fhbdeh -v /var/backups/awcms:/backup -v /opt/awcms/deploy/backup:/scripts:ro --env-file /etc/awcms/backup.env postgres:18.7@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc bash
 AWCMS_LOG=/var/log/awcms
 
 # CRON_TZ=UTC matters: `analytics:rollup` is declared as "daily (shortly after
@@ -275,7 +275,14 @@ AWCMS_LOG=/var/log/awcms
 # data_lifecycle — tells people by e-mail that their inactive account will be
 # erased (ADR-0184, Issue #2405). A person approves each erasure 72 hours later
 # at the earliest. Needs the ring.
+# FIRST RUN: e-mails the whole backlog of accounts inactive for 83 days or more,
+# and e-mail cannot be recalled. Run it with --dry-run before you install this
+# file. On by the owner decision of 2026-12-29.
 35 3 * * * $AWCMS_RUN_EMAIL_RING data-lifecycle:account-erasure-notices:queue >> $AWCMS_LOG/data-lifecycle-account-erasure-notices-queue.log 2>&1
+
+# data_lifecycle — proposes the erasure of accounts inactive for more than 90
+# days (ADR-0184, Issue #1834). Erases nothing: a person decides each proposal.
+45 3 * * * $AWCMS_RUN data-lifecycle:retention-anonymization:propose >> $AWCMS_LOG/data-lifecycle-retention-anonymization-propose.log 2>&1
 
 # data_lifecycle — erases deleted profiles after 90 days and tells the people by
 # e-mail, before and after (ADR-0188, Issue #2405). Read `--dry-run` of both

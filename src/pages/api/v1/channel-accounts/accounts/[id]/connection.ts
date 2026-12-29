@@ -29,6 +29,15 @@ type Prepared = {
   input: SetConnectionInput;
 };
 
+/** The refusals that answer 409, with their message. Every other one is 422. */
+const CONFLICTS: Partial<Record<string, string>> = {
+  ACCOUNT_STATE_INVALID: "Enable the account before you connect it.",
+  // The same answer as a registration, so it never says who holds the id.
+  ACCOUNT_ALREADY_REGISTERED: "This external account is already registered.",
+  ACCOUNT_CONNECTION_CHANGED:
+    "The connection of this account changed meanwhile. Load the account and try again."
+};
+
 /**
  * `PUT /api/v1/channel-accounts/accounts/{id}/connection` (Issue #2358,
  * ADR-0205) — points a registered account at another authorization of the SAME
@@ -47,15 +56,6 @@ type Prepared = {
  * `accounts.disconnect` as well when an old connection would be ended,
  * `Idempotency-Key`, a conditional step-up, and a `warning` audit row.
  */
-/** The refusals that answer 409, with their message. Every other one is 422. */
-const CONFLICTS: Partial<Record<string, string>> = {
-  ACCOUNT_STATE_INVALID: "Enable the account before you connect it.",
-  // The same answer as a registration, so it never says who holds the id.
-  ACCOUNT_ALREADY_REGISTERED: "This external account is already registered.",
-  ACCOUNT_CONNECTION_CHANGED:
-    "The connection of this account changed meanwhile. Load the account and try again."
-};
-
 export const PUT = defineTenantRoute<Prepared>({
   workClass: "interactive",
   machineWrite: {

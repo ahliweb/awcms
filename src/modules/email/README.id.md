@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:0b911b163496e0214429a60c8e8d4d769944bae8bd1b4f5f1b4ff7bb24916326 -->
+<!-- i18n-source-hash: sha256:e92fffa2614e6ae60dcff58762aaa6db06e4d3769e999c4db20da334b1cf0d47 -->
 
 # Email
 
@@ -297,9 +297,9 @@ penulisan suppression, dan callback provider menolak atau tidak mengantrekan
 apa pun (rincian di bawah). `config:validate` juga menolak cincin yang malformed
 atau berbagi kunci dengan rahasia APA PUN di aturan lingkungan (daftarnya
 diturunkan dari aturan bertanda `secret: true`). Cincin ini dipegang role request
-dan keenam job yang mengantrekan surel (`crm-follow-up:dispatch`,
-`omnichannel-inbox:sla`, `domain-events:dispatch-email`,
-`data-lifecycle:erasure-notices:queue`,
+dan ketujuh job yang mengantrekan surel (`crm-follow-up:dispatch`,
+`omnichannel-inbox:sla`, `channel-accounts:authorization-notice`,
+`domain-events:dispatch-email`, `data-lifecycle:erasure-notices:queue`,
 `data-lifecycle:account-erasure-notices:queue`,
 `data-lifecycle:retained-profile-anonymization:run`), tidak pernah oleh
 `email:dispatch` maupun `domain-events:dispatch` (konsumer yang mengantrekan
