@@ -1,3 +1,9 @@
+import type { LegalHoldGuardPort } from "../../_shared/ports/legal-hold-guard-port";
+import { cancelQueuedDirectAddressEmail } from "../../email/application/direct-address-notification";
+import {
+  emailRecipientHashesFor,
+  emailRecipientHashListParam
+} from "../../email/domain/email-recipient-hash";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import { maskIdentifierValue } from "../../profile-identity/domain/identifier";
 import {
@@ -5,6 +11,7 @@ import {
   keysetCursorCreatedAtSql,
   type KeysetCursor
 } from "../../_shared/keyset-pagination";
+import { NEWSLETTER_CONFIRMATION_TEMPLATE_KEY } from "../domain/newsletter-mail";
 import type { NewsletterSubscriberStatus } from "../domain/subscriber-status";
 import type { SubscriptionRequest } from "../domain/subscription-request";
 import {
@@ -29,15 +36,43 @@ import {
  *
  * An audit row outlives the subscriber it describes, including past an erasure
  * request. Writing the full address into it would make the audit trail a second
- * copy of the list that subject-rights erasure does not reach.
+ * copy of the list that subject-rights erasure does not reach. The entry of a
+ * removal has no address at all, not even the masked one.
  */
 
 const AUDIT_MODULE_KEY = "newsletter";
 const AUDIT_RESOURCE_TYPE = "newsletter_subscriber";
 
+/** The key of this table's `dataLifecycle` descriptor, which a legal hold names. */
+const LIFECYCLE_KEY = "newsletter.subscribers";
+
+/**
+ * What a removed row says in the two columns that may not be empty. Both held
+ * free text that could name the person.
+ */
+const REMOVED = "removed";
+
+/**
+ * Serialises a sign-up and a removal of one address until the transaction ends.
+ * Without it a sign-up that began a moment earlier does not see the hash that
+ * the removal is about to write, finds the address free and adds it again.
+ */
+async function lockAddress(
+  tx: Bun.SQL,
+  tenantId: string,
+  emailNormalized: string
+): Promise<void> {
+  await tx`
+    SELECT pg_advisory_xact_lock(
+      hashtextextended(${`newsletter_address:${tenantId}:${emailNormalized}`}, 0)
+    )
+  `;
+}
+
 export type NewsletterSubscriberView = {
   id: string;
-  email: string;
+  /** `null` once a suppressed address was removed: only its keyed hash is left. */
+  email: string | null;
   status: NewsletterSubscriberStatus;
   source: string;
   locale: string | null;
@@ -51,7 +86,7 @@ export type NewsletterSubscriberView = {
 
 type SubscriberRow = {
   id: string;
-  email: string;
+  email: string | null;
   status: NewsletterSubscriberStatus;
   source: string;
   locale: string | null;
@@ -110,6 +145,10 @@ export type SubscribeOutcome = {
  * applied for abuse, and doing it here rather than in a caller means no future
  * caller can forget.
  *
+ * A suppressed address that was removed (Issue #2449) has no row to conflict
+ * with, only a keyed hash. The same statement looks for every form of it, also
+ * those of older keys, so an unknown and a removed address cost the same.
+ *
  * ## A second confirmation to the same address waits for the cooldown
  *
  * The route's rate limiter is keyed on the client IP, so it bounds how fast one
@@ -141,15 +180,32 @@ export async function subscribe(
   const token = generateSubscriptionToken();
   const tokenHash = hashSubscriptionToken(token);
   const unsubscribeToken = generateSubscriptionToken();
+  // No key ring: nothing can be compared, and the caller sends no mail either. An
+  // address is then not stored at all as long as the tenant has a removed one: it
+  // could be that one, and nobody could confirm it anyway.
+  const hashes = emailRecipientHashesFor(tenantId, request.emailNormalized);
+  const removedForms = hashes ? emailRecipientHashListParam(hashes) : "";
+
+  await lockAddress(tx, tenantId, request.emailNormalized);
 
   const rows = (await tx`
     INSERT INTO awcms_newsletter_subscribers
       (tenant_id, email, email_normalized, status, source, locale,
        confirmation_token_hash, confirmation_sent_at, unsubscribe_token_hash)
-    VALUES
-      (${tenantId}, ${request.email}, ${request.emailNormalized}, 'pending',
-       ${source}, ${request.locale},
-       ${tokenHash}, now(), ${hashSubscriptionToken(unsubscribeToken)})
+    SELECT
+      ${tenantId}::uuid, ${request.email}::text,
+      ${request.emailNormalized}::text, 'pending',
+      ${source}::text, ${request.locale}::text,
+      ${tokenHash}::text, now(),
+      ${hashSubscriptionToken(unsubscribeToken)}::text
+    WHERE NOT EXISTS (
+      SELECT 1 FROM awcms_newsletter_subscribers AS removed
+      WHERE removed.tenant_id = ${tenantId}
+        AND (
+          removed.email_hash = ANY(string_to_array(${removedForms}, ','))
+          OR (${hashes === null}::boolean AND removed.email_hash IS NOT NULL)
+        )
+    )
     ON CONFLICT (tenant_id, email_normalized) DO UPDATE
       SET status = 'pending',
           email = EXCLUDED.email,
@@ -181,9 +237,9 @@ export async function subscribe(
     RETURNING id
   `) as { id: string }[];
 
-  // No row means the upsert's WHERE refused it: suppressed, already active, or
-  // inside the per-address cooldown. All three are cases where no mail should
-  // go out, and NONE of them is distinguishable to the caller — the cooldown
+  // No row means the statement refused it: suppressed (removed or not), already
+  // active, or inside the per-address cooldown. No mail should go out in any of
+  // these cases, and NONE of them is distinguishable to the caller — the cooldown
   // joins the existing branches rather than adding a new observable answer,
   // which is what keeps the endpoint from becoming an enumeration oracle.
   return { confirmationToken: rows.length > 0 ? token : null };
@@ -264,10 +320,13 @@ export async function confirmSubscription(
  * are first, which is hostile and unnecessary: the token already proves they
  * hold the link.
  *
- * The row is KEPT rather than deleted. "This person asked to stop on this date"
- * is the record that answers a later complaint, and deleting it would leave
- * nothing to answer with. Subject-rights erasure is the path that removes it,
- * and it is a different request made by a different person.
+ * The row is KEPT rather than deleted, for one year. "This person asked to stop
+ * on this date" is the record that answers a later complaint, and deleting it
+ * would leave nothing to answer with. {@link removeSubscriber} is for the person
+ * who wants it gone sooner.
+ *
+ * Using the link again changes nothing: the year counts from the day the person
+ * left, not from the last click.
  */
 export async function unsubscribeByToken(
   tx: Bun.SQL,
@@ -282,7 +341,7 @@ export async function unsubscribeByToken(
         updated_at = now()
     WHERE tenant_id = ${tenantId}
       AND unsubscribe_token_hash = ${tokenHash}
-      AND status <> 'suppressed'
+      AND status IN ('pending', 'active')
     RETURNING id, email
   `) as { id: string; email: string }[];
 
@@ -323,6 +382,8 @@ export async function suppressSubscriber(
         suppression_reason = ${reason},
         updated_at = now()
     WHERE tenant_id = ${tenantId} AND id = ${subscriberId}
+      -- A removed address: the reason would put a free text back into the row.
+      AND email_hash IS NULL
     RETURNING id, email
   `) as { id: string; email: string }[];
 
@@ -348,6 +409,130 @@ export async function suppressSubscriber(
   });
 
   return true;
+}
+
+export type RemoveSubscriberOutcome =
+  | { outcome: "not_found" | "held" | "already_removed" | "ring_unavailable" }
+  | {
+      outcome: "removed";
+      /** The address was suppressed, so a keyed hash of it stays and refuses it. */
+      stillRefused: boolean;
+    };
+
+/**
+ * Removes one address for good, at the person's request (Issue #2449).
+ *
+ * A `pending`, `active` or `unsubscribed` row is deleted: the person may sign up
+ * again. A `suppressed` one is emptied and keeps the keyed hash of the address.
+ * Without a key there would be nothing to refuse it by, so then nothing happens.
+ *
+ * A confirmation mail that still waits is cancelled. One that was sent keeps the
+ * address for the retention period of the mail queue.
+ *
+ * It does not know about older backups: a restore brings the address back.
+ */
+export async function removeSubscriber(
+  tx: Bun.SQL,
+  tenantId: string,
+  actorTenantUserId: string,
+  subscriberId: string,
+  legalHold: LegalHoldGuardPort,
+  correlationId?: string
+): Promise<RemoveSubscriberOutcome> {
+  const audit = {
+    tenantId,
+    actorTenantUserId,
+    moduleKey: AUDIT_MODULE_KEY,
+    resourceType: AUDIT_RESOURCE_TYPE,
+    resourceId: subscriberId,
+    severity: "warning",
+    correlationId
+  } as const;
+  const found = (await tx`
+    SELECT email_normalized FROM awcms_newsletter_subscribers
+    WHERE tenant_id = ${tenantId} AND id = ${subscriberId}
+  `) as { email_normalized: string | null }[];
+
+  if (!found[0]) return { outcome: "not_found" };
+
+  const address = found[0].email_normalized;
+
+  if (address === null) return { outcome: "already_removed" };
+
+  if (await legalHold.isDescriptorHeld(tx, tenantId, LIFECYCLE_KEY)) {
+    await recordAuditEvent(tx, {
+      ...audit,
+      action: "newsletter.subscriber.removal_refused_legal_hold",
+      message:
+        "Removal of a newsletter subscriber refused: an active legal hold applies."
+    });
+
+    return { outcome: "held" };
+  }
+
+  await lockAddress(tx, tenantId, address);
+
+  // Read again: the row may have changed while this waited for the lock.
+  const [current] = (await tx`
+    SELECT status, email_normalized FROM awcms_newsletter_subscribers
+    WHERE tenant_id = ${tenantId} AND id = ${subscriberId}
+    FOR UPDATE
+  `) as {
+    status: NewsletterSubscriberStatus;
+    email_normalized: string | null;
+  }[];
+
+  if (!current) return { outcome: "not_found" };
+  if (current.email_normalized === null) return { outcome: "already_removed" };
+
+  const stillRefused = current.status === "suppressed";
+
+  if (stillRefused) {
+    const hashes = emailRecipientHashesFor(tenantId, address);
+
+    if (!hashes) return { outcome: "ring_unavailable" };
+
+    await tx`
+      UPDATE awcms_newsletter_subscribers
+      SET email = NULL,
+          email_normalized = NULL,
+          email_hash = ${hashes.primary},
+          source = ${REMOVED},
+          suppression_reason = ${REMOVED},
+          locale = NULL,
+          confirmation_token_hash = NULL,
+          confirmation_sent_at = NULL,
+          confirmed_at = NULL,
+          consent_at = NULL,
+          consent_ip_hash = NULL,
+          unsubscribed_at = NULL,
+          -- The column may not be empty. Nobody ever gets this token.
+          unsubscribe_token_hash = ${hashSubscriptionToken(generateSubscriptionToken())},
+          updated_at = now()
+      WHERE tenant_id = ${tenantId} AND id = ${subscriberId}
+    `;
+  } else {
+    await tx`
+      DELETE FROM awcms_newsletter_subscribers
+      WHERE tenant_id = ${tenantId} AND id = ${subscriberId}
+    `;
+  }
+
+  const cancelledMails = await cancelQueuedDirectAddressEmail(
+    tx,
+    tenantId,
+    NEWSLETTER_CONFIRMATION_TEMPLATE_KEY,
+    address
+  );
+
+  await recordAuditEvent(tx, {
+    ...audit,
+    action: "newsletter.subscriber.removed",
+    message: "Newsletter subscriber removed.",
+    attributes: { statusBefore: current.status, stillRefused, cancelledMails }
+  });
+
+  return { outcome: "removed", stillRefused };
 }
 
 export const SUBSCRIBER_LIST_LIMIT = 50;

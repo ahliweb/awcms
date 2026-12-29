@@ -3013,7 +3013,14 @@ export const WORKER_COLUMN_GRANTS: Record<
     ]
   },
   awcms_newsletter_subscribers: {
-    SELECT: ["id", "tenant_id", "created_at", "status", "confirmation_sent_at"]
+    SELECT: [
+      "id",
+      "tenant_id",
+      "created_at",
+      "status",
+      "confirmation_sent_at",
+      "unsubscribed_at"
+    ]
   },
   // sql/325 (Issue #1153): the generic purge's candidate selection and delete
   // subquery need the key, the tenant and the cursor, nothing about the person.
@@ -4314,7 +4321,7 @@ export const AGE_PURGE_FLOOR_POLICIES: readonly PinnedPolicy[] = [
   {
     table: "awcms_newsletter_subscribers",
     expression:
-      "((status = 'pending'::text) AND (COALESCE(confirmation_sent_at, created_at) < (now() - '7 days'::interval)))"
+      "(((status = 'pending'::text) AND (COALESCE(confirmation_sent_at, created_at) < (now() - '7 days'::interval))) OR ((status = 'unsubscribed'::text) AND (unsubscribed_at < (now() - '365 days'::interval))))"
   },
   {
     table: "awcms_delegated_access_grants",
@@ -13259,6 +13266,8 @@ export const NON_CREDENTIAL_LOOKALIKES: Readonly<Record<string, string>> = {
     "keyed hash of the request body that binds a replay to its first request (ADR-0145); not a login secret",
   "awcms_idn_admin_regions.source_row_hash":
     "checksum of an imported public dataset row",
+  "awcms_newsletter_subscribers.email_hash":
+    "KEYED hash (HMAC-SHA256 under EMAIL_RECIPIENT_HASH_KEYS, stored as keyId:hex) that keeps a removed suppressed address refused (sql/1230, Issue #2449); the same kind of value as awcms_email_suppression_list.recipient_hash; not a login secret",
   "awcms_newsletter_subscribers.consent_ip_hash":
     "keyed hash of the IP recorded as consent evidence; not a login secret",
   "awcms_omes_worker_nonces.nonce":

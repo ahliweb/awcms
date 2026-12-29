@@ -334,6 +334,8 @@ describe("who may consult the legal hold guard", () => {
     "src/modules/hr-workforce/application/hr-location-evidence-erasure.ts",
     "src/modules/logging/application/audit-purge.ts",
     "src/modules/media-library/application/media-registry-purge.ts",
+    // Not a sweep: removing one address by hand asks, and erases in the same transaction (#2449).
+    "src/modules/newsletter/application/subscriber-directory.ts",
     "src/modules/push-delivery/application/push-queue-purge.ts",
     "src/modules/reporting/application/export-retention-purge.ts",
     "src/modules/social-publishing/application/social-publishing-retention-purge.ts",
