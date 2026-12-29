@@ -322,6 +322,8 @@ suite("the email queue purge and a processing restriction", () => {
     expect(await remainingMessages(byIdentifier)).toBe(1);
     expect(await remainingMessages(others)).toBe(0);
 
+    // Only an applied request can be lifted.
+    await apply(request);
     await lift(request);
     await purge(T1);
 
