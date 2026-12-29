@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0188-profiles-and-identifiers-no-account-owns-are-anonymised-autonomously-90-days-after-a-soft-delete-by-a-definer-function-floored-in-the-database.md)
 
-<!-- i18n-source-hash: sha256:b02702b2c9b09355e2e34a92b724370ed7f9f835e415ec823fa4ff5d37f73330 -->
+<!-- i18n-source-hash: sha256:a24b44019e92aa6cfce48dbeca1897c5bd1adf105364299e9db84db54e4865d8 -->
 
 # ADR-0188 — Profil dan pengenal yang tidak dimiliki akun dianonimkan SECARA OTONOM, 90 hari setelah soft delete, oleh fungsi definer yang dilantai di basis data
 
@@ -73,4 +73,18 @@ Tidak ada. (Rekomendasi dicatat dan diimplementasikan: aturan 90 hari berlaku un
 - Ini pembacaan proyek sendiri atas hukum, bukan nasihat hukum: [`legal-basis-and-retention.id.md`](../awcms/legal-basis-and-retention.id.md).
 
 - Mulai 16 Januari 2027, PP 33/2026 Pasal 87(3) dan (5) meminta pemberitahuan sebelum **dan** sesudah penghapusan pada akhir masa retensi. Sapuan di ADR ini tidak mengirim satu pun.
-- Profil di sini tidak dimiliki akun. Bila ada alamat yang dapat dipakai, orangnya mendapat pemberitahuan sebelum dan sesudah; bila tidak ada, pemberitahuan privasi permanen menyebut 90 hari itu. Separuh kedua adalah inferensi. **Diputuskan, belum dibangun** (#2405, tindak lanjut #1397). Angka 90 hari tidak berubah.
+- Profil di sini tidak dimiliki akun. Bila ada alamat yang dapat dipakai, orangnya mendapat pemberitahuan sebelum dan sesudah; bila tidak ada, pemberitahuan privasi permanen menyebut 90 hari itu. Separuh kedua adalah inferensi. **Sudah dibangun** (#2405), lihat amandemen berikutnya. Angka 90 hari tidak berubah.
+
+## Amandemen 2026-12-27 — cara pemberitahuan dibangun (#2405)
+
+- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-27: orang yang tidak dapat diberi tahu dihapus tepat waktu ("Hapus tepat waktu"), dan semua penghapusan otomatis lain hanya disebut di kebijakan privasi ("Cukup kebijakan privasi"). Selebihnya adalah rancangan pembangunannya.
+
+1. **Penghapusan menunggu pemberitahuan, di basis data.** `sql/1191` membuat ulang `awcms_retained_profile_eligible` dan menambah dua policy UPDATE RESTRICTIVE (jumlahnya menjadi enam). Profil dihapus hanya bila pemberitahuan sebelum sudah masuk antrean paling sedikit 72 jam lalu, atau bila transaksi itu sendiri menemukan bahwa orangnya tidak dapat diberi tahu; dalam kedua hal, pemberitahuan sesudah dicatat dalam transaksi yang sama. Pengenal milik profil dihapus bersama atau sesudah profilnya, karena pemberitahuan sesudah membutuhkan alamatnya.
+2. **Yang berubah pada Keputusan 5 dan 6.** Run pertama setelah rilis tidak lagi menghapus orang yang punya alamat email: run itu memberi tahu orangnya, dan run 72 jam kemudian yang menghapus. Worker tetap tidak punya hak atas tabel profil.
+3. **Satu catatan per penghapusan.** `awcms_data_lifecycle_erasure_notices` (`sql/1190`) memuat id profil, hasil sebelum dan sesudah, dan waktu menurut jam basis data; tanpa nama dan tanpa alamat. Profil yang dipulihkan lalu dihapus lagi mendapat catatan baru dan pemberitahuan baru.
+4. **Satu fungsi memasukkan email ke antrean.** `awcms_record_profile_erasure_notice` (SECURITY DEFINER, pemilik `awcms_erasure_notifier`, NOLOGIN) membaca sendiri alamat, bahasa, dan kontaknya, menulis catatan, dan memasukkan email ke antrean. Sebuah trigger pada `awcms_email_messages` menyediakan kedua kategori email itu hanya untuk pemilik tersebut. Jadi `data_lifecycle` menulis satu baris ke tabel milik `email`, lewat satu fungsi ini dan bukan di kode; teksnya milik `email` dan tenant tidak dapat mengubahnya.
+5. **Biayanya.** Selama job pemberitahuan tidak berjalan, sapuan sendiri yang memberi tahu orangnya lalu menunggu, sehingga penghapusan terjadi lebih lambat dari 90 hari. `security:readiness` memberi peringatan bila sebuah profil melewati 91 hari.
+6. **Tanpa saklar mati.** `EMAIL_ENABLED` sudah cukup. Job memberi peringatan bila tidak seorang pun dalam sebuah run diberi tahu karena email dimatikan.
+7. **Yang diterima basis data dari job.** Basis data menjaga 72 jam hanya setelah sebuah email masuk antrean. `suppressed` dan `email_off` adalah keterangan dari job; yang dilihatnya sendiri: alamat yang tidak ada, organisasi yang tidak aktif, dan profil yang merupakan organisasi (`not_a_person`: tanpa email).
+8. **Alamatnya keluar dari antrean email.** `awcms_clear_erasure_notice_mail` (pemilik yang sama) menimpa alamat dan variabel kedua email dengan `[erased]`, setelah profil dihapus dan emailnya mencapai status akhir; legal hold pada tabel email menang. Sebelumnya, fungsi itu membatalkan email pertama yang masih menunggu, dalam transaksi yang menghapus, dan email mana pun dari keduanya yang masih menunggu 7 hari setelah penghapusan, juga di bawah hold, karena baris dan teksnya tetap ada. Email yang dipegang dispatcher dengan lease yang masih berlaku ditinggalkan. Kedua job memanggilnya. Role itu hanya boleh mengubah status menjadi `cancelled`, dan hanya untuk email orang yang sudah dihapus. Hash berkuncinya tetap bersama barisnya sampai pembersihan antrean 90 hari, dan catatan pemberitahuan tetap sebagai bukti. Email tidak menyebut nama orangnya.
+9. **Pemberitahuan tidak dapat dibatalkan.** Penjaga email juga menolak pemindahan pesan keluar dari kedua kategori itu, dan endpoint pembatalan menjawab `409 ERASURE_NOTICE_NOT_CANCELLABLE`: bila tidak, 72 jam berjalan untuk orang yang tidak diberi tahu.

@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 477   |
-| `awcms_*` tables                    | 313   |
-| Tables with `FORCE` RLS             | 291   |
+| Migrations                          | 479   |
+| `awcms_*` tables                    | 314   |
+| Tables with `FORCE` RLS             | 292   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1500  |
+| Test files                          | 1502  |
 | Route files                         | 770   |
 | ADR                                 | 410   |
 
@@ -537,12 +537,14 @@
 | 469 | `sql/1172_awcms_tenant_service_end_permission.sql`                     |
 | 470 | `sql/1180_awcms_executed_erasures.sql`                                 |
 | 471 | `sql/1181_awcms_executed_erasures_backfill.sql`                        |
-| 472 | `sql/1200_awcms_blog_posts_schedule_held.sql`                          |
-| 473 | `sql/1201_awcms_media_switch_worker_read.sql`                          |
-| 474 | `sql/1202_awcms_edge_cache_purges_worker_enqueue.sql`                  |
-| 475 | `sql/1210_awcms_age_purge_spares_live_rows.sql`                        |
-| 476 | `sql/1230_awcms_newsletter_period_and_removal.sql`                     |
-| 477 | `sql/1231_awcms_newsletter_subscriber_delete_permission.sql`           |
+| 472 | `sql/1190_awcms_profile_erasure_notices.sql`                           |
+| 473 | `sql/1191_awcms_retained_profile_erasure_waits_for_the_notice.sql`     |
+| 474 | `sql/1200_awcms_blog_posts_schedule_held.sql`                          |
+| 475 | `sql/1201_awcms_media_switch_worker_read.sql`                          |
+| 476 | `sql/1202_awcms_edge_cache_purges_worker_enqueue.sql`                  |
+| 477 | `sql/1210_awcms_age_purge_spares_live_rows.sql`                        |
+| 478 | `sql/1230_awcms_newsletter_period_and_removal.sql`                     |
+| 479 | `sql/1231_awcms_newsletter_subscriber_delete_permission.sql`           |
 
 ### Tables & Row-Level Security
 
@@ -638,6 +640,7 @@
 | `awcms_crm_pipelines`                          | `sql/342_awcms_crm_leads_schema.sql`                       | yes | yes   |
 | `awcms_data_lifecycle_archive_manifests`       | `sql/055_awcms_data_lifecycle_schema.sql`                  | yes | yes   |
 | `awcms_data_lifecycle_cursors`                 | `sql/055_awcms_data_lifecycle_schema.sql`                  | yes | yes   |
+| `awcms_data_lifecycle_erasure_notices`         | `sql/1190_awcms_profile_erasure_notices.sql`               | yes | yes   |
 | `awcms_data_lifecycle_legal_holds`             | `sql/055_awcms_data_lifecycle_schema.sql`                  | yes | yes   |
 | `awcms_data_lifecycle_runs`                    | `sql/055_awcms_data_lifecycle_schema.sql`                  | yes | yes   |
 | `awcms_delegated_access_grants`                | `sql/117_awcms_delegated_access.sql`                       | yes | yes   |
@@ -866,9 +869,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 1000       |
+| `(root)`      | 1001       |
 | `e2e`         | 58         |
-| `integration` | 440        |
+| `integration` | 441        |
 | `unit`        | 2          |
 
 ### Routes

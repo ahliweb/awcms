@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](email-recipient-hash-rotation-runbook.md)
 
-<!-- i18n-source-hash: sha256:7e550335acc568727ccd616fe663d0974e60ab40721099ad2856edbe7599b16a -->
+<!-- i18n-source-hash: sha256:857ba4941f63f3f38b5a6432565afaa60f914b4817eeb005f5f8452cb4e8f77d -->
 
 # Cincin hash penerima surel: runbook rotasi
 
@@ -10,7 +10,7 @@
 
 `awcms_email_messages.to_address_hash`, `awcms_email_suppression_list.recipient_hash` dan `awcms_email_provider_events.recipient_hash` berisi `keyId:hex` di bawah cincin. Dispatcher (`email:dispatch`) **tidak** memegang cincin dan memutuskan "apakah pesan antrean ini boleh keluar" lewat **kesetaraan** antara hash yang dibawa pesan dan hash yang dibawa suppression. Kesetaraan hanya membuktikan "alamat sama" selama sebuah alamat punya satu bentuk. Dua hal menjaganya selama rotasi:
 
-- setiap proses yang **menulis** (aplikasi web dan tiga job yang mengantre surel: `crm-follow-up:dispatch`, `omnichannel-inbox:sla`, `domain-events:dispatch-email`) harus **membaca** setiap kunci cincin, agar pencariannya, penjaga cancel-on-suppress, dan pemeriksaan enqueue melihat setiap bentuk;
+- setiap proses yang **menulis** (aplikasi web dan lima job yang mengantre surel: `crm-follow-up:dispatch`, `omnichannel-inbox:sla`, `domain-events:dispatch-email`, `data-lifecycle:erasure-notices:queue`, `data-lifecycle:retained-profile-anonymization:run`) harus **membaca** setiap kunci cincin, agar pencariannya, penjaga cancel-on-suppress, dan pemeriksaan enqueue melihat setiap bentuk;
 - sebuah proses tidak boleh menjadi satu-satunya yang memegang kunci yang ditulis proses lain.
 
 Kunci yang belum dipegang suatu proses membuatnya buta pada baris yang ditulis di bawahnya. Penjaga cancel milik proses yang menambah suppression lalu melewatkan surel antrean di bentuk yang tak dikenal, dan kesetaraan dispatcher akan mengirimnya.

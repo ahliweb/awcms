@@ -5,11 +5,11 @@
  *
  * ## Why delegated and not `generic`
  *
- * `HighVolumeTableDescriptor` carries a `cursorColumn` and NO status predicate,
- * so the generic executor deletes purely by age. Pointed at this queue it would
- * delete uploads that have not happened yet — and `sending` in particular,
- * which is a row claimed by a dispatcher pass whose lease (`next_retry_at`) is
- * the only thing that recovers it if that pass died. The DELETE below names the
+ * When this was written the generic purge deleted by age alone; it can test the
+ * state of a row since Issue #2434 (`purgeableRows`). Age alone would delete
+ * uploads that have not happened yet, and `sending` in particular: a row
+ * claimed by a dispatcher pass whose lease (`next_retry_at`) is the only thing
+ * that recovers it if that pass died. The DELETE below names the
  * two terminal statuses.
  *
  * ## The cursor is `created_at`, and that is forced rather than chosen

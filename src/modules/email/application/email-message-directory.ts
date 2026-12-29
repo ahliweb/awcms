@@ -13,6 +13,7 @@ import {
   encodeKeysetCursor,
   type KeysetCursor
 } from "../../_shared/keyset-pagination";
+import { ERASURE_NOTICE_CATEGORIES } from "../domain/email-erasure-notice";
 
 export const EMAIL_MESSAGE_LIST_LIMIT = 100;
 
@@ -140,6 +141,8 @@ export async function fetchEmailMessageEntries(
 export type CancelEmailMessageResult =
   | { outcome: "cancelled"; entry: EmailMessageEntry }
   | { outcome: "not_found" }
+  /** Issue #2405: a notice about an erasure. Its 72 hours would run for somebody who was not told. */
+  | { outcome: "erasure_notice" }
   | { outcome: "not_cancellable"; currentStatus: EmailMessageStatus };
 
 /** Only a still-queued message (`queued`/`retry_wait`) can be cancelled — a message already `sending`/`sent`/`failed`/`cancelled`/`suppressed` is a no-op, reported distinctly so the caller can show a clear reason (doc 10 §incident response "accidental bulk send"). */
@@ -149,9 +152,9 @@ export async function cancelEmailMessage(
   id: string
 ): Promise<CancelEmailMessageResult> {
   const existingRows = (await tx`
-    SELECT status FROM awcms_email_messages
+    SELECT status, category FROM awcms_email_messages
     WHERE tenant_id = ${tenantId} AND id = ${id}
-  `) as { status: EmailMessageStatus }[];
+  `) as { status: EmailMessageStatus; category: string }[];
 
   const existing = existingRows[0];
 
@@ -161,6 +164,10 @@ export async function cancelEmailMessage(
 
   if (existing.status !== "queued" && existing.status !== "retry_wait") {
     return { outcome: "not_cancellable", currentStatus: existing.status };
+  }
+
+  if (ERASURE_NOTICE_CATEGORIES.includes(existing.category)) {
+    return { outcome: "erasure_notice" };
   }
 
   const rows = (await tx`

@@ -8,12 +8,11 @@
  *
  * ## Why delegated and not `generic`
  *
- * The generic executor deletes rows by age, one table at a time, with no status
- * predicate. Here that would be wrong three ways: it would delete a waiting job
- * (or one an operator must reconcile) because it is old, it would orphan
- * attempts or fail on the foreign keys, and it would split one piece of evidence
- * (a publication, its jobs, their attempts) into parts kept for different
- * lengths of time.
+ * The generic purge works on one table at a time. Here that would be wrong: it
+ * would orphan attempts or fail on the foreign keys, and it would split one
+ * piece of evidence (a publication, its jobs, their attempts) into parts kept
+ * for different lengths of time. A job that waits, or that an operator must
+ * reconcile, never goes because it is old.
  *
  * ## The unit is a whole publication
  *

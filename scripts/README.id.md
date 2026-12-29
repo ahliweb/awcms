@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:b426fb2c196038296cec8ce1353d365515ff60e78a8f4b06514ecded883ae4bf -->
+<!-- i18n-source-hash: sha256:141816eadd6687ea3e22cc2e1416246555d2ed76b63324af4959325bb589d9f6 -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-206 target menjalankan berkas di `scripts/`; 81 di antaranya
+207 target menjalankan berkas di `scripts/`; 81 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -101,6 +101,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `crm-leads:scope-impact:report`                     | `crm-leads-scope-impact-report.ts`                  | —    |
 | `crm-leads:scope:check`                             | `crm-leads-scope-check.ts`                          | ✅   |
 | `data-lifecycle:archive-purge`                      | `data-lifecycle-archive-purge.ts`                   | —    |
+| `data-lifecycle:erasure-notices:queue`              | `data-lifecycle-erasure-notices.ts`                 | —    |
 | `data-lifecycle:registry:check`                     | `data-lifecycle-registry-check.ts`                  | ✅   |
 | `data-lifecycle:retained-profile-anonymization:run` | `data-lifecycle-retained-profile-anonymization.ts`  | —    |
 | `data-lifecycle:retention-anonymization:propose`    | `data-lifecycle-retention-anonymization-propose.ts` | —    |
