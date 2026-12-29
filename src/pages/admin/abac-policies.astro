@@ -130,6 +130,9 @@ const canUpdate = canConfigure;
       <p class="form-legend">{t("Create a policy")}</p>
       <p
         id="policy-create-error"
+        data-msg-create-failed={t(
+          "Could not create the policy. Check the code is unique and try again."
+        )}
         class="admin-create-error"
         role="alert"
         hidden
@@ -167,6 +170,15 @@ const canUpdate = canConfigure;
   {canUpdate && (
     <p
       id="policy-update-error"
+      data-msg-effect-prompt={t('Effect for "{code}" (allow or deny):')}
+      data-msg-effect-invalid={t("Effect must be exactly 'allow' or 'deny'.")}
+      data-msg-description-prompt={t("Description (leave blank to clear):")}
+      data-msg-update-failed={t(
+        "Could not update the policy. Please try again."
+      )}
+      data-msg-state-failed={t(
+        "Could not change the policy state. Please try again."
+      )}
       class="admin-create-error"
       role="alert"
       hidden
@@ -303,6 +315,10 @@ const canUpdate = canConfigure;
 
   const createError = messageBox("policy-create-error");
   const updateError = messageBox("policy-update-error");
+  const createText: DOMStringMap =
+    document.getElementById("policy-create-error")?.dataset ?? {};
+  const updateText: DOMStringMap =
+    document.getElementById("policy-update-error")?.dataset ?? {};
 
   // --- Create ---------------------------------------------------------------
   onSubmit("policy-create-form", async ({ data, submit }) => {
@@ -320,7 +336,7 @@ const canUpdate = canConfigure;
           description: description.length > 0 ? description : null
         }),
       // Generic message only — never surface internal detail (Issue #540).
-      "Could not create the policy. Check the code is unique and try again."
+      createText.msgCreateFailed ?? ""
     );
   });
 
@@ -330,18 +346,21 @@ const canUpdate = canConfigure;
     if (!policyId) return;
 
     const nextEffect = window.prompt(
-      `Effect for "${button.dataset.policyCode}" (allow or deny):`,
+      (updateText.msgEffectPrompt ?? "").replace(
+        "{code}",
+        () => button.dataset.policyCode ?? ""
+      ),
       button.dataset.effect ?? "allow"
     );
     if (nextEffect === null) return; // cancelled
     const effect = nextEffect.trim();
     if (effect !== "allow" && effect !== "deny") {
-      updateError.show("Effect must be exactly 'allow' or 'deny'.");
+      updateError.show(updateText.msgEffectInvalid ?? "");
       return;
     }
 
     const nextDescription = window.prompt(
-      "Description (leave blank to clear):",
+      updateText.msgDescriptionPrompt ?? "",
       button.dataset.description ?? ""
     );
     if (nextDescription === null) return; // cancelled
@@ -359,7 +378,7 @@ const canUpdate = canConfigure;
               nextDescription.trim().length > 0 ? nextDescription.trim() : null
           }
         ),
-      "Could not update the policy. Please try again."
+      updateText.msgUpdateFailed ?? ""
     );
   });
 
@@ -377,7 +396,7 @@ const canUpdate = canConfigure;
           `/api/v1/abac/policies/${encodeURIComponent(policyId)}`,
           { isActive: button.dataset.active !== "true" }
         ),
-      "Could not change the policy state. Please try again."
+      updateText.msgStateFailed ?? ""
     );
   });
 

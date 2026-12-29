@@ -263,12 +263,45 @@ function isPending(invitation: InvitationView): boolean {
     <>
       <p
         id="invitations-action-error"
+        data-msg-please-wait={t("Please wait…")}
+        data-msg-identifier-taken={t(
+          "That address already has an account in this tenant."
+        )}
+        data-msg-already-pending={t(
+          "That address already has a pending invitation. Resend it instead."
+        )}
+        data-msg-system-role={t(
+          "A system role cannot be granted through an invitation."
+        )}
+        data-msg-unknown-role={t("One of those roles no longer exists here.")}
+        data-msg-access-denied={t(
+          "You may not invite with those roles, or skip confirmation for that address."
+        )}
+        data-msg-send-failed={t(
+          "Could not send that invitation. Please try again."
+        )}
+        data-msg-not-pending={t("That invitation is no longer pending.")}
+        data-msg-resend-limit={t(
+          "This invitation has been resent the maximum number of times. Revoke it and issue a new one."
+        )}
+        data-msg-resend-failed={t(
+          "Could not resend that invitation. Please try again."
+        )}
+        data-msg-revoke-failed={t(
+          "Could not revoke that invitation. Please try again."
+        )}
         class="state-notice"
         role="alert"
         hidden
       />
       <p
         id="invitations-notice"
+        data-msg-created-not-sent={t(
+          "Invitation created, but NOT sent — email delivery is not configured for this tenant. There is no way to retrieve the link, so configure delivery and invite again."
+        )}
+        data-msg-resend-not-sent={t(
+          "Nothing was sent — email delivery is not configured for this tenant."
+        )}
         class="state-notice"
         role="status"
         data-flash-created={t("Invitation sent.")}
@@ -565,6 +598,10 @@ function isPending(invitation: InvitationView): boolean {
 
   const actionError = messageBox("invitations-action-error");
   const noticeBox = messageBox("invitations-notice");
+  const text: DOMStringMap =
+    document.getElementById("invitations-action-error")?.dataset ?? {};
+  const noticeText: DOMStringMap =
+    document.getElementById("invitations-notice")?.dataset ?? {};
 
   // A success reloads the page, which used to say nothing: the invitation (or
   // its resend) had worked and the screen looked untouched. The reload now
@@ -585,7 +622,7 @@ function isPending(invitation: InvitationView): boolean {
     if (!submit) return;
     clearBoxes();
 
-    const unlock = lockElement(submit, "Please wait…");
+    const unlock = lockElement(submit, text.msgPleaseWait ?? "");
     const result = await sendJsonForData<{ delivery?: string }>(
       "POST",
       "/api/v1/invitations",
@@ -605,9 +642,7 @@ function isPending(invitation: InvitationView): boolean {
     );
 
     if (result.ok && result.data?.delivery === "unavailable") {
-      noticeBox.show(
-        "Invitation created, but NOT sent — email delivery is not configured for this tenant. There is no way to retrieve the link, so configure delivery and invite again."
-      );
+      noticeBox.show(noticeText.msgCreatedNotSent ?? "");
       unlock();
       return;
     }
@@ -619,16 +654,16 @@ function isPending(invitation: InvitationView): boolean {
 
     actionError.show(
       result.errorCode === "IDENTIFIER_TAKEN"
-        ? "That address already has an account in this tenant."
+        ? (text.msgIdentifierTaken ?? "")
         : result.errorCode === "INVITATION_ALREADY_PENDING"
-          ? "That address already has a pending invitation. Resend it instead."
+          ? (text.msgAlreadyPending ?? "")
           : result.errorCode === "ROLE_SYSTEM_PROTECTED"
-            ? "A system role cannot be granted through an invitation."
+            ? (text.msgSystemRole ?? "")
             : result.errorCode === "UNKNOWN_ROLE"
-              ? "One of those roles no longer exists here."
+              ? (text.msgUnknownRole ?? "")
               : result.errorCode === "ACCESS_DENIED"
-                ? "You may not invite with those roles, or skip confirmation for that address."
-                : "Could not send that invitation. Please try again."
+                ? (text.msgAccessDenied ?? "")
+                : (text.msgSendFailed ?? "")
     );
     unlock();
   });
@@ -641,7 +676,7 @@ function isPending(invitation: InvitationView): boolean {
     if (!resending && !(await confirmButtonAction(button))) return;
 
     clearBoxes();
-    const unlock = lockElement(button, "Please wait…");
+    const unlock = lockElement(button, text.msgPleaseWait ?? "");
     // NO `Idempotency-Key` on either, and that is the endpoints' decision
     // rather than an omission. `resend` documents refusing it: replaying one
     // would have to return a token it has already rotated away, or persist
@@ -656,9 +691,7 @@ function isPending(invitation: InvitationView): boolean {
     );
 
     if (result.ok && resending && result.data?.delivery === "unavailable") {
-      noticeBox.show(
-        "Nothing was sent — email delivery is not configured for this tenant."
-      );
+      noticeBox.show(noticeText.msgResendNotSent ?? "");
       unlock();
       return;
     }
@@ -670,12 +703,12 @@ function isPending(invitation: InvitationView): boolean {
 
     actionError.show(
       result.errorCode === "RESOURCE_NOT_FOUND"
-        ? "That invitation is no longer pending."
+        ? (text.msgNotPending ?? "")
         : result.errorCode === "INVITATION_RESEND_LIMIT"
-          ? "This invitation has been resent the maximum number of times. Revoke it and issue a new one."
+          ? (text.msgResendLimit ?? "")
           : resending
-            ? "Could not resend that invitation. Please try again."
-            : "Could not revoke that invitation. Please try again."
+            ? (text.msgResendFailed ?? "")
+            : (text.msgRevokeFailed ?? "")
     );
     unlock();
   });
