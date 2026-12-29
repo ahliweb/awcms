@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:eb30567d66a67b824999253f5ed997aa50cc92442c285daf9dd07d56fea46de4 -->
+<!-- i18n-source-hash: sha256:23912d0fbf0c0bb7840e77e34de4bece8b83234ee15a7bc421c1ae3f51582f55 -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -579,11 +579,13 @@ pemusnahan.
   pembatasan berlaku. "Hanya penyimpanan" menentangnya; kewajiban menghapus data
   yang tidak lagi diperlukan (UU PDP Pasal 43(1)(a)) mendukungnya. Pemilik memutuskan pada
   27 Desember 2026 bahwa purge seperti itu berhenti untuk orang yang dibatasi, bertahap
-  (#2403); belum dibangun.
-- **Status:** dijawab; butir di atas adalah keputusan pemilik. Belum ada saklar untuk
-  membatasi pemrosesan data satu orang: diusulkan di
-  [ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.id.md), belum
-  dibangun (#2403).
+  (#2403). Sudah dibangun untuk putusan lokasi; purge lainnya menyusul (#2463).
+- **Status:** dijawab; butir di atas adalah keputusan pemilik. Permintaan bisa dicatat dan
+  diputuskan, dan putusan lokasi berhenti sendiri. Selain itu semuanya masih harus
+  dihentikan manual, dan API menyebutkannya:
+  [ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.id.md)
+  (usulan, #2403). Penolakan yang sah juga harus menyebut konsekuensinya: tulis di
+  alasannya.
 
 #### ADR142-a. Komisi milik sendiri dalam ekspor
 

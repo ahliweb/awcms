@@ -193,6 +193,8 @@ export const CROSS_OWNER_FK_PAIRS: readonly string[] = [
   "crm_follow_up -> identity_access",
   "crm_leads -> identity_access",
   "data_lifecycle -> identity_access",
+  // sql/1233 (Issue #2403, ADR-0203 section 1): a restriction belongs to a person.
+  "data_lifecycle -> profile_identity",
   "email -> channel_accounts",
   "email -> identity_access",
   "hr_commission -> hr_workforce",

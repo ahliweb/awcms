@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:fe8e42e9c6563159eff3f6520eb7bb24d9c1118edd215609ecba9d89d49c98ee -->
+<!-- i18n-source-hash: sha256:c174e435df4e08ae0e76abf547478ebb26f4f294edfc6ac1ecc893cfc0f5bcc2 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -2214,7 +2214,7 @@ komentar dukungan keputusan 24 Oktober 2026).
 | PS-01  | §7.5 ("Penerima bayar tidak pernah menjadi aktor"), §9 (baris trigger), §12 S10a, SOD23 dan SOD24                            | Separuh database dibangun di #957; route dan tesnya di #960                                                      |
 | PS-02  | §7.4 (pembalikan run berbayar), §7.5 (R × C, R × A, rantai pembalikan), §9 (kolom, `recovery`), §12 S10b, SOD25 sampai SOD27 | Separuh database dibangun di #957 menurut Amendemen A1 ADR-0136; route dan tesnya di #960; akrual komisi di #962 |
 | PS-03  | §7.5 ("Persetujuan terikat pada perhitungan"), §9 (`calculation_revision`, `totals_digest`), §12 S10c, SOD28, SOD29          | Separuh database dibangun di #957; route dan tesnya di #960                                                      |
-| PS-04  | [Draf DPIA 2.0](dpia-hr-payroll-phase-3.id.md)                                                                               | Adopsi oleh pengendali (#976), sebelum tenant mengaktifkan payroll                                               |
+| PS-04  | [Draf DPIA 2.1](dpia-hr-payroll-phase-3.id.md)                                                                               | Adopsi oleh pengendali (#976), sebelum tenant mengaktifkan payroll                                               |
 
 Amendemen A1 sudah diterima, jadi #957 boleh menetapkan kolom pembalikannya. Yang tersisa
 sebelum go-live: §17.4.

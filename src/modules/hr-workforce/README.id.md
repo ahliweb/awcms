@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:653cc705c9e6c1dfc38b6b774d932e842b3c5a1c17ea3776a65c6dfc345d9ffb -->
+<!-- i18n-source-hash: sha256:1552891cfb00aee32e2a57d9eb89530ed23815ec8eac6f824c1b26321e92cc70 -->
 
 # `hr_workforce`
 
@@ -49,7 +49,9 @@ diamandemen ADR-0201). Menyetujui permintaan penghapusan
 menghapus setiap putusan orang itu di transaksi yang sama
 (`application/hr-location-evidence-erasure.ts`, `sql/1160`); penahanan hukum atas
 tabel itu atau tenant menghentikan persetujuannya (`409 ERASURE_BLOCKED`). Respons
-absen yang tersimpan tidak memuat putusan: replay membacanya dari tabel bukti. Jawaban hukumnya
+absen yang tersimpan tidak memuat putusan: replay membacanya dari tabel bukti. Untuk orang
+yang pemrosesannya dibatasi tidak ada putusan yang dibuat, absensinya tetap tercatat, dan
+putusan lama disimpan sampai pembatasannya berakhir (Issue #2403). Jawaban hukumnya
 adalah pembacaan proyek atas hukum, bukan nasihat hukum:
 [`legal-basis-and-retention.id.md`](../../../docs/awcms/legal-basis-and-retention.id.md).
 

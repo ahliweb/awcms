@@ -5,7 +5,7 @@ description: Modul data_lifecycle SUDAH di-port ke repo ini (ADR-0037, dari awcm
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:2a1c549bf3e0306f59f5982d7518cb2c26b2b85c56a113112ae0699ac8dfb1d7 -->
+<!-- i18n-source-hash: sha256:398891a9e28ebb8beb66edf6cba538fe1def07501d545f0ad0b1d808576bde25 -->
 
 # AWCMS — Data Lifecycle (Registry, Legal Hold, Dry-Run, Archive/Purge)
 
@@ -126,7 +126,8 @@ ownership matrix — "no shared-table write").
      yang menunjuk ke tabel itu: `NO ACTION` menggagalkan seluruh batch
      (pakai `noRowIn`), `CASCADE` menghapus baris anak yang mungkin punya
      masa simpan lebih panjang. Beri `awcms_worker` SELECT pada setiap kolom
-     yang dibaca syarat.
+     yang dibaca syarat. Tabel dengan data seseorang memakai `personVia`, supaya
+     baris milik orang yang dibatasi tetap ada (Issue #2403).
 
 3. `bun run data-lifecycle:registry:check` — perbaiki error yang
    dilaporkan (menyebut field dan alasan persis).

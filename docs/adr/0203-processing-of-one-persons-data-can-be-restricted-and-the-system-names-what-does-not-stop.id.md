@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:adf05a79255a9c6b7228d15a12970f97573ecf3ca3ed5fe6604f4ee1399bc9b7 -->
+<!-- i18n-source-hash: sha256:cabbbdd6c3889a69eb8eb3dfce7d75538f459fd80dd9b671fccc26d268e2e816 -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -9,8 +9,10 @@
 - **Pengambil keputusan:** pemilik memutuskan tiga hal pada 27 Desember 2026 (bagian 7). ADR ini secara keseluruhan belum diterima.
 - **Terkait:** Issue #2403, #960, #2404, dan #2437; [ADR-0094](0094-a-data-subject-is-answered-per-tenant.id.md), [ADR-0138](0138-geolocation-attendance-evidence-verdict-only-off-by-default.id.md), [ADR-0202](0202-executed-erasures-are-kept-in-a-ledger-and-listed-beside-the-backups.id.md); [`legal-basis-and-retention.id.md`](../awcms/legal-basis-and-retention.id.md) P14.
 
-**Hanya dokumen.** Tidak ada yang di bawah ini sudah dibangun. Sebelum dibangun, ini
-bukan pengaman.
+**Yang sudah dibangun:** tabelnya, langkah-langkahnya, API-nya, putusan lokasi, dan
+purge-nya (potongan 2 dari #2403). **Belum dibangun:** layarnya, tanda di halaman karyawan
+dan halaman pengguna, penggajian (bagian 5), komisi (#2462), purge lainnya (#2463), dan pengulangan setelah
+pemulihan (#2437). Semua itu bukan pengaman sebelum dibangun.
 
 ## Konteks
 
@@ -45,7 +47,9 @@ permintaan:
   orangnya, atau identitas tidak terverifikasi); `applied`, lalu `lifted`. Setiap langkah
   menyimpan siapa dan kapan. Baris itu juga menyimpan kapan orangnya diberi tahu.
 - **Sebagian pemrosesan:** baris itu menyebut pemrosesan yang tetap berjalan, masing-masing
-  dengan salah satu dari tiga dasar hukum. Bila tidak menyebut apa pun, semuanya dibatasi.
+  dengan salah satu dari tiga dasar hukum, atau dengan `not_requested` bila orangnya tidak
+  meminta pemrosesan itu dihentikan. Bila tidak menyebut apa pun, semuanya dibatasi. Purge
+  menurut umur tidak bisa disebut.
 - **Riwayat:** paling banyak satu baris terbuka per orang. Permintaan baru adalah baris
   baru. Role aplikasi tidak bisa menghapus baris, sebuah trigger hanya mengizinkan langkah
   di atas, dan tidak ada purge yang membuang barisnya.
@@ -58,14 +62,15 @@ permintaan:
 | Putusan lokasi saat absen                     | `hr_workforce`                           | **Bertanya**, sebelum posisinya dinilai       |
 | Run penggajian                                | `hr_payroll`                             | Kontrak di bagian 5; dibangun bersama #960    |
 | Usulan dan persetujuan gaji                   | `hr_payroll`                             | Tidak bertanya                                |
-| Komisi: catat, setujui, cairkan, bayar        | `hr_commission`                          | Belum bertanya: issue sendiri (bagian 7)      |
+| Komisi: catat, setujui, cairkan, bayar        | `hr_commission`                          | Belum bertanya: #2462 (bagian 7)              |
 | Absensi, koreksi, shift, hubungan kerja       | `hr_workforce`                           | Tidak bertanya: catatan absensinya disimpan   |
 | Angka kerja; staf yang dijadwalkan di booking | `hr_workforce`, `booking`                | Tidak bertanya                                |
 | Pesan email, push, Telegram, dan WhatsApp     | modul pengiriman                         | Tidak bertanya; email keamanan selalu dikirim |
 | Tugas workflow, kunjungan orang yang login    | `workflow`, `visitor_analytics`          | Tidak bertanya                                |
 | Laporan, komentar, media                      | `reporting`, `comments`, `media_library` | Tidak bertanya                                |
 | Purge putusan lokasi                          | `hr_workforce`                           | **Bertanya**: orang yang dibatasi dilewati    |
-| Purge retensi lainnya                         | setiap modul                             | Belum bertanya: issue sendiri (bagian 7)      |
+| Penghapusan otomatis akun dan profil          | `data_lifecycle`                         | Belum bertanya: #2463 (bagian 6)              |
+| Purge retensi lainnya                         | setiap modul                             | Belum bertanya: #2463 (bagian 7)              |
 | Login, sesi, audit                            | `identity_access`, `logging`             | Tidak pernah bertanya: keamanan               |
 
 Yang juga tidak tercakup: rekan kerja tetap bisa membuka dan mengekspor datanya; cadangan;
@@ -83,6 +88,11 @@ selesai, dan penerapan pembatasan mengambil kunci eksklusifnya, jadi pekerjaan y
 berjalan selesai dulu. Bila pertanyaannya gagal, putusan lokasi tidak dibuat, absensinya
 tetap tercatat, dan purge tidak menghapus apa pun.
 
+Purge sudah menunggu sejak **permintaannya**, bukan hanya sejak keputusannya: yang terhapus
+dalam 72 jam itu tidak bisa dikembalikan. Karena itu mencatat permintaan, seperti menerapkannya,
+mengambil kunci retensi tenant: sapuan yang sedang berjalan selesai dulu, dan bila terlalu
+lama tidak ada yang berubah dan pemanggilnya mencoba lagi.
+
 ### 4. Siapa yang memutuskan, dan jamnya
 
 - Empat izin `data_lifecycle.processing_restriction`: `read`, `create` (mencatat
@@ -92,7 +102,9 @@ tetap tercatat, dan purge tidak menghapus apa pun.
   pembatasan atas dirinya. Menolak, menutup, atau mencabut miliknya sendiri ditolak dengan
   pesan yang jelas, kecuali tidak ada akun aktif lain di tenant itu yang memegang izinnya.
   Baris auditnya menandai keputusan seperti itu.
-- Kredensial mesin dan sesi bantuan tidak bisa memutuskan atau mencabut.
+- Kredensial mesin tidak bisa melakukan satu pun langkah ini. Sesi bantuan boleh mencatat
+  permintaan, tetapi tidak bisa memutuskan, mencabut, atau mencatat bahwa orangnya sudah
+  diberi tahu.
 - Penolakan wajib menyebut alasan dan salah satu dari tiga dasar hukum. Pencabutan menyebut
   apakah orangnya yang mengakhiri atau dasarnya sudah berakhir.
 - **Jam:** 72 jam sejak permintaan diterima untuk memutuskan, lalu 72 jam untuk memberi tahu
@@ -117,8 +129,14 @@ tetap tercatat, dan purge tidak menghapus apa pun.
 
 ### 6. Di samping mekanisme lain
 
-- **Penghapusan:** tidak dihalangi pembatasan, karena orangnya meminta keduanya. Barisnya
-  tetap ada.
+- **Penghapusan yang diminta orangnya:** tidak dihalangi pembatasan, karena orangnya
+  meminta keduanya. Barisnya tetap ada.
+- **Penghapusan otomatis (ADR-0184, ADR-0188):** tidak ada yang memintanya, jadi ini
+  penghapusan menurut umur dan bagian 7 butir 1 berlaku. Ia belum bertanya (#2463,
+  langkah pertamanya). Sebelum itu seseorang menghentikannya manual: pemberi persetujuan
+  membiarkan usulan untuk akun itu tetap menunggu selama pembatasannya terbuka.
+  Penghapusan profil terhapus tanpa akun tidak punya persetujuan, jadi hanya legal hold
+  yang menghentikannya, dan hold mencakup lebih dari satu orang.
 - **Ekspor:** tetap berjalan, dan memuat pembatasannya beserta alasannya.
 - **Penahanan hukum:** menyimpan baris; pembatasan menghentikan pemakaiannya. Keduanya bisa
   berlaku bersamaan.
@@ -133,7 +151,7 @@ Pemilik memilih tiga jawaban ini pada 27 Desember 2026, sekitar pukul 23.00 WIB,
 pilihan. Ketiganya tercatat di #2403.
 
 1. **Penghapusan menurut umur juga berhenti untuk orang yang dibatasi, bertahap.** Putusan
-   lokasi lebih dulu, jenis data lainnya dalam issue masing-masing.
+   lokasi lebih dulu, jenis data lainnya di #2463.
    - Alasannya: "hanya menyimpan" mendukungnya, dan seseorang bisa meminta justru karena ia
      memerlukan buktinya. Tanpa ini hanya penahanan hukum yang menyimpan buktinya, dan
      penahanan berlaku untuk seluruh tabel, bukan satu orang.
@@ -143,7 +161,7 @@ pilihan. Ketiganya tercatat di #2403.
 2. **Upah orang yang dibatasi boleh dihitung dengan keputusan tercatat di setiap run**,
    seperti bagian 5, dengan alasan dan dasar hukum. Tanpa ini orangnya menunggu sampai
    pembatasannya berakhir, dan upah bisa terlambat.
-3. **Komisi mengikuti aturan yang sama, dalam issue sendiri, sebelum penggajian bisa
+3. **Komisi mengikuti aturan yang sama (#2462) sebelum penggajian bisa
    dinyalakan.** Sebelum itu dibangun, komisi tetap berjalan untuk orang yang dibatasi dan
    harus dihentikan manual.
 

@@ -122,7 +122,8 @@ ownership matrix — "no shared-table write").
      `expires_at`, `decided_at`…, or `olderThanDays` for a fixed period); `rows: "none"` keeps everything. Look at the
      foreign keys that point at the table: `NO ACTION` fails the batch (use
      `noRowIn`), `CASCADE` deletes a child that may have a longer period. Grant
-     `awcms_worker` SELECT on each column a condition reads.
+     `awcms_worker` SELECT on each column a condition reads. A table with data of a
+     person uses `personVia`, so that rows of a restricted person stay (Issue #2403).
 
 3. `bun run data-lifecycle:registry:check` — fix the errors it
    reports (they name the exact field and reason).

@@ -105,7 +105,9 @@ of** the age:
 A condition is typed, never SQL: a column with a list of values, a time that lies
 before the cutoff (`before: "cutoff"`), a time that lies more than a fixed number
 of days back (`olderThanDays`), an empty column, or a row that does or does
-not exist in another table of the same tenant (`rowIn`, `noRowIn`).
+not exist in another table of the same tenant (`rowIn`, `noRowIn`), or a row of another
+table that names the person of this row (`personVia`): that row waits while the person has
+a request to restrict processing or a restriction (Issue #2403).
 
 - **Count from the end.** Where a row has an end (`expires_at`, `decided_at`, the
   `updated_at` of a finished job), the retention period counts from there. No
@@ -286,7 +288,7 @@ write" boundary (ADR-0013 §6) applies during a restore.
 ## Schema (migration `055_awcms_data_lifecycle_schema.sql`)
 
 Four tenant-scoped tables (`ENABLE`+`FORCE ROW LEVEL SECURITY`, `tenant_isolation`
-policy) — this module owns exactly these:
+policy) in this migration:
 
 - **`awcms_data_lifecycle_legal_holds`** — the one genuine runtime/tenant
   override this system needs.
@@ -325,9 +327,32 @@ Verbatim match to `domain/data-lifecycle-permissions.ts`'s
 - `GET /api/v1/data-lifecycle/runs` — run history.
 - `GET`/`POST /api/v1/data-lifecycle/legal-holds` — list/create.
 - `POST /api/v1/data-lifecycle/legal-holds/{id}/release` — release.
+- `GET`/`POST /api/v1/data-lifecycle/processing-restrictions`, and `POST …/{id}/decide`,
+  `…/informed` and `…/lift` — requests to restrict processing (below).
 
 Real archive/purge execution is deliberately **not** exposed over HTTP — an
 unattended maintenance operation, not a user action.
+
+## Requests to restrict processing (Issue #2403, ADR-0203 Proposed)
+
+One row per request in `awcms_processing_restrictions` (`sql/1233`), at most one open row
+per person. The steps for an operator are in
+[`docs/awcms/data-lifecycle.md`](../../../docs/awcms/data-lifecycle.md#requests-to-restrict-processing-issue-2403).
+
+- **The database keeps the steps.** A trigger refuses every change that is not the next
+  step, `awcms_app` has no `DELETE`, and a profile with an open row cannot be merged away.
+  `security:readiness` pins the trigger and the grants.
+- **How a module asks:** `_shared/ports/processing-restriction-port.ts`. The one who asks
+  holds a shared lock on the person until its transaction ends; applying takes the
+  exclusive one, after the retention lock of the tenant (recording a request takes that one
+  too, so a purge under way ends first). When the wait is too long the
+  answer is `503 RESTRICTION_BUSY` and nothing changed.
+- **A module that starts to ask** changes its line in `domain/processing-coverage.ts` in the
+  same pull request. `tests/processing-coverage.test.ts` fails otherwise.
+- **Permissions** (`sql/1234`): `data_lifecycle.processing_restriction.read`, `.create`,
+  `.approve`, `.release`. They are in the catalog and given to no role.
+- **One's own request** may be applied, but refused, closed or lifted only when no other
+  active account of the tenant could do it.
 
 ## 90-day account anonymisation proposals (Issue #1834, ADR-0184 Accepted)
 

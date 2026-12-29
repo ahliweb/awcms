@@ -79,6 +79,12 @@ import {
   releaseLegalHold
 } from "../../src/modules/data-lifecycle/application/legal-hold-service";
 
+import {
+  decideRestriction,
+  liftRestriction,
+  recordRestriction
+} from "../../src/modules/data-lifecycle/application/processing-restriction-service";
+
 // Built at runtime: GitGuardian scans every committed literal.
 const OWNER_PASSWORD = randomBytes(12).toString("hex") + "-Aa1!";
 
@@ -2010,5 +2016,81 @@ suite("hr_workforce geolocation evidence (Issue #970, ADR-0138)", () => {
         })
       ).status
     ).toBe(200);
+  });
+
+  // Issue #2403, ADR-0203 section 3.
+  test("10. a restricted person: the clock-in is kept, no verdict is made", async () => {
+    if (!handlerReady) return;
+    const hr = await configurer();
+    const emp = await employee("restricted", [CLOCK]);
+    const noticeId = await enable(hr.token);
+    expect(
+      (await acknowledgeNotice(emp.employmentId, noticeId, emp.token)).status
+    ).toBe(201);
+    const inside = async () => {
+      const response = await clock(
+        emp.employmentId,
+        { officeId: env.officeId, positionSample: aroundSite(0) },
+        emp.token
+      );
+      expect(response.status).toBe(201);
+      return response.body.data!.locationVerdict;
+    };
+    const step = <T>(fn: (tx: Bun.TransactionSQL) => Promise<T>) =>
+      withTenantOrThrow(getHandlerDatabaseClient(), env.tenantId, (tx) =>
+        fn(tx as Bun.TransactionSQL)
+      );
+    const actor = { tenantUserId: env.ownerTenantUserId };
+    const restrict = async (continues: Record<string, "law_forbids">) => {
+      const id = await step(async (tx) => {
+        const recorded = await recordRestriction(tx, env.tenantId, actor, {
+          profileId: emp.profileId,
+          receivedAt: new Date(),
+          note: "Asked in person, identity checked."
+        });
+        if (!recorded.ok) throw new Error(recorded.refused);
+        return recorded.restriction.id;
+      });
+      await step((tx) =>
+        decideRestriction(tx, env.tenantId, actor, id, {
+          decision: "apply",
+          reason: "The request is complete.",
+          continues
+        })
+      );
+      return id;
+    };
+
+    expect(await inside()).toBe("inside");
+
+    const id = await restrict({});
+    expect(await inside()).toBeNull();
+    expect(await evidenceRows()).toHaveLength(1);
+
+    await step((tx) =>
+      liftRestriction(tx, env.tenantId, actor, id, {
+        cause: "ground_ended",
+        reason: "The dispute has ended."
+      })
+    );
+    expect(await inside()).toBe("inside");
+
+    // A restriction that names this processing as going on does not stop it.
+    await restrict({ location_verdict: "law_forbids" });
+    expect(await inside()).toBe("inside");
+
+    // The question fails: no verdict, and the clock-in is still recorded.
+    await admin()`ALTER TABLE awcms_processing_restrictions RENAME COLUMN continues TO broken`;
+    try {
+      expect(await inside()).toBeNull();
+    } finally {
+      await admin()`ALTER TABLE awcms_processing_restrictions RENAME COLUMN broken TO continues`;
+    }
+    expect(await evidenceRows()).toHaveLength(3);
+    const events = (await admin()`
+      SELECT count(*)::int AS n FROM awcms_hr_attendance_events
+      WHERE employment_id = ${emp.employmentId}
+    `) as { n: number }[];
+    expect(events[0]!.n).toBe(5);
   });
 });

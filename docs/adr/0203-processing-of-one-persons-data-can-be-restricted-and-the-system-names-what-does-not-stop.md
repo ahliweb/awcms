@@ -7,7 +7,10 @@
 - **Decision maker:** the owner decided three points on 27 December 2026 (section 7). The ADR as a whole is not yet accepted.
 - **Related:** Issues #2403, #960, #2404 and #2437; [ADR-0094](0094-a-data-subject-is-answered-per-tenant.md), [ADR-0138](0138-geolocation-attendance-evidence-verdict-only-off-by-default.md), [ADR-0202](0202-executed-erasures-are-kept-in-a-ledger-and-listed-beside-the-backups.md); [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.md) P14.
 
-**Docs only.** Nothing below is built. It is not a safeguard until it is.
+**Built so far:** the table, the steps, the API, the location verdict and its purge
+(slice 2 of #2403). **Not built:** the screen, the marks on the pages of the employee and
+the user, payroll (section 5), commission (#2462), the other purges (#2463), and the repeat after a restore
+(#2437). None of these is a safeguard until it is built.
 
 ## Context
 
@@ -40,7 +43,8 @@ per request:
   person, or identity not verified); `applied`, then `lifted`. Every step stores who
   and when. The row also stores when the person was told.
 - **Part of the processing:** the row names the processing that goes on, each with one
-  of the three legal grounds. When it names none, everything is restricted.
+  of the three legal grounds, or with `not_requested` when the person did not ask to stop
+  it. When it names none, everything is restricted. The purge by age cannot be named.
 - **History:** at most one open row per person. A new request is a new row. The
   application role cannot delete a row, a trigger allows only the steps above, and no
   purge removes rows.
@@ -53,14 +57,15 @@ per request:
 | Location verdict at a clock-in               | `hr_workforce`                           | **Asks**, before the position is evaluated  |
 | Payroll run                                  | `hr_payroll`                             | Contract in section 5; built with #960      |
 | Pay proposals and approvals                  | `hr_payroll`                             | Does not ask                                |
-| Commission: post, approve, release, pay      | `hr_commission`                          | Does not ask yet: own issue (section 7)     |
+| Commission: post, approve, release, pay      | `hr_commission`                          | Does not ask yet: #2462 (section 7)         |
 | Attendance, corrections, shifts, employment  | `hr_workforce`                           | Does not ask: the attendance record is kept |
 | Work figures; staff planned on bookings      | `hr_workforce`, `booking`                | Does not ask                                |
 | Email, push, Telegram and WhatsApp messages  | the delivery modules                     | Does not ask; security mail always goes     |
 | Workflow tasks, visits of a signed-in person | `workflow`, `visitor_analytics`          | Does not ask                                |
 | Reports, comments, media                     | `reporting`, `comments`, `media_library` | Does not ask                                |
 | Purge of location verdicts                   | `hr_workforce`                           | **Asks**: a restricted person is skipped    |
-| Other retention purges                       | every module                             | Do not ask yet: own issues (section 7)      |
+| Automatic erasure of accounts and profiles   | `data_lifecycle`                         | Does not ask yet: #2463 (section 6)         |
+| Other retention purges                       | every module                             | Do not ask yet: #2463 (section 7)           |
 | Login, sessions, audit                       | `identity_access`, `logging`             | Never ask: security                         |
 
 Also not covered: colleagues can still open and export the data; backups; data already
@@ -78,6 +83,11 @@ transaction ends, and applying a restriction takes the exclusive one, so work un
 ends first. When the question fails, a location verdict is not made, the clock-in is still
 recorded, and a purge deletes nothing.
 
+The purge already waits from the **request**, not only from the decision: what is deleted
+in those 72 hours cannot be brought back. So recording a request, like applying one, takes the
+tenant's retention lock: a purge under way ends first, and when that takes too long nothing
+changes and the caller retries.
+
 ### 4. Who decides, and the clock
 
 - Four permissions of `data_lifecycle.processing_restriction`: `read`, `create`
@@ -87,7 +97,8 @@ recorded, and a purge deletes nothing.
   themselves. Refusing, closing or lifting one's own is refused with a clear message,
   unless no other active account of the tenant holds that permission. The audit row
   marks such a decision.
-- Machine credentials and support sessions cannot decide or lift.
+- Machine credentials cannot take any of these steps. Support sessions may record a
+  request, and can neither decide, lift, nor record that the person was told.
 - A refusal needs a reason and one of the three legal grounds. A lift says whether the
   person ended the restriction or its ground ended.
 - **Clock:** 72 hours from the receipt of the request to decide, then 72 hours to tell
@@ -110,8 +121,14 @@ recorded, and a purge deletes nothing.
 
 ### 6. Next to the other mechanisms
 
-- **Erasure:** a restriction does not block it, because the person asked for both. The
-  row stays.
+- **Erasure the person asked for:** a restriction does not block it, because the person
+  asked for both. The row stays.
+- **Automatic erasure (ADR-0184, ADR-0188):** nobody asked for it, so it is deletion by
+  age and section 7 point 1 applies. It does not ask yet (#2463, its first step). Until
+  then somebody stops it by hand: an approver leaves the proposal for that account
+  pending while the restriction is open. The erasure of a deleted profile without an
+  account has no approval, so only a legal hold stops it, and a hold covers more than
+  one person.
 - **Export:** goes on, and contains the restriction with its reason.
 - **Legal hold:** keeps rows; a restriction stops their use. Both can apply.
 - **Restore:** a restriction made after the backup is lost and processing would resume
@@ -125,7 +142,7 @@ The owner chose these three answers on 27 December 2026, about 23:00 WIB, in a c
 dialogue. They are recorded on #2403.
 
 1. **Deletion by age also stops for a restricted person, step by step.** Location verdicts
-   come first, the other kinds of data in issues of their own.
+   come first, the other kinds of data in #2463.
    - Why: "only store" speaks for it, and a person may ask because they need the evidence.
      Without it, only a legal hold keeps the evidence, and a hold covers a whole table, not
      one person.
@@ -134,7 +151,7 @@ dialogue. They are recorded on #2403.
 2. **Wages of a restricted person may be calculated by a recorded decision in each run**, as
    in section 5, with a reason and a legal ground. Otherwise the person would wait until the
    restriction ends, and wages could be late.
-3. **Commission follows the same rule, in an issue of its own, before payroll can be switched
+3. **Commission follows the same rule (#2462) before payroll can be switched
    on.** Until that is built, commission goes on for a restricted person and has to be
    stopped by hand.
 

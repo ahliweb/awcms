@@ -1101,6 +1101,9 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // `sql/1180` (Issue #2404): the ledger of executed erasures. Written only by
   // the recording functions; the runtime role reads it and nothing else.
   awcms_executed_erasures: ["SELECT"],
+  // `sql/1233` (Issue #2403): requests to restrict processing. No DELETE, and a
+  // trigger allows only the real steps (`checkProcessingRestrictionSteps`).
+  awcms_processing_restrictions: ["SELECT", "INSERT", "UPDATE"],
   // `sql/1190` (Issue #2405): written only by the recording functions (`sql/1192` too). A
   // row written by hand would let an erasure start without its 72 hours.
   awcms_data_lifecycle_erasure_notices: ["SELECT"],
@@ -2983,8 +2986,13 @@ export const WORKER_COLUMN_GRANTS: Record<
   },
   // sql/306 (Issue #970): the generic purge's candidate selection and delete
   // subquery need the key, the tenant and the cursor, nothing about the verdict.
+  // sql/1233 (Issue #2403): and whose verdict it is, to skip a restricted person.
   awcms_hr_attendance_location_evidence: {
-    SELECT: ["id", "tenant_id", "evaluated_at"]
+    SELECT: ["id", "tenant_id", "evaluated_at", "employment_id"]
+  },
+  // sql/1233: who is restricted. No note and no reason.
+  awcms_processing_restrictions: {
+    SELECT: ["tenant_id", "profile_id", "status"]
   },
   // sql/946 (Issue #1990): the same, over the aggregate cache (cursor
   // `computed_at`); the stored figures are not readable by the worker.
@@ -4193,6 +4201,28 @@ export const OMES_ENROLLMENT_SCHEME_TRIGGERS: readonly PinnedTrigger[] = [
 ];
 
 /**
+ * sql/1233 (Issue #2403): the steps of a restriction of processing. Without this
+ * trigger the runtime role could end one, or change its answer, with no trace in
+ * the row. And the guard that keeps a restricted profile from being merged away.
+ */
+export const PROCESSING_RESTRICTION_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_processing_restrictions",
+    trigger: "awcms_processing_restrictions_step_guard",
+    fn: "awcms_guard_processing_restriction_step",
+    body: "DECLARE decision text[] := ARRAY['status', 'decided_by', 'decided_at', 'decision_reason', 'continues', 'refusal_ground', 'close_cause']; lift text[] := ARRAY['status', 'lifted_by', 'lifted_at', 'lift_cause', 'lift_reason']; told text[] := ARRAY['informed_by', 'informed_at']; allowed text[]; BEGIN IF TG_OP = 'INSERT' THEN IF NEW.status <> 'requested' OR NEW.informed_at IS NOT NULL THEN RAISE EXCEPTION 'a processing restriction starts as a request' USING ERRCODE = '55000'; END IF; RETURN NEW; END IF; IF OLD.status = 'requested' AND NEW.status IN ('applied', 'refused', 'closed') THEN allowed := decision; ELSIF OLD.status = 'applied' AND NEW.status = 'lifted' THEN allowed := lift; ELSIF OLD.status = NEW.status AND OLD.status <> 'requested' AND OLD.informed_at IS NULL THEN allowed := told; END IF; IF allowed IS NULL OR (to_jsonb(NEW) - allowed) IS DISTINCT FROM (to_jsonb(OLD) - allowed) THEN RAISE EXCEPTION 'this step of a processing restriction is not allowed' USING ERRCODE = '55000'; END IF; RETURN NEW; END;"
+  },
+  {
+    table: "awcms_profiles",
+    trigger: "awcms_profiles_restriction_merge_guard",
+    fn: "awcms_guard_restricted_profile_merge",
+    events: "update",
+    columns: ["merged_into_profile_id"],
+    body: "BEGIN IF NEW.merged_into_profile_id IS NOT NULL AND NEW.merged_into_profile_id IS DISTINCT FROM OLD.merged_into_profile_id AND EXISTS ( SELECT 1 FROM awcms_processing_restrictions r WHERE r.tenant_id = NEW.tenant_id AND r.profile_id = NEW.id AND r.status IN ('requested', 'applied') ) THEN RAISE EXCEPTION 'a profile with an open processing restriction cannot be merged' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+  }
+];
+
+/**
  * sql/710 (Issue #1918): the legal-hold register is a state machine. A hold is
  * born `active` with the release columns empty and the clock stamped by the
  * database (INSERT guard), is released (and then final) and never edited, so
@@ -5155,6 +5185,17 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
     triggers: [
       "awcms_engagement_submissions_evidence_guard",
       "awcms_engagement_submissions_record_erasure"
+    ]
+  },
+  {
+    table: "awcms_processing_restrictions",
+    triggers: ["awcms_processing_restrictions_step_guard"]
+  },
+  {
+    table: "awcms_profiles",
+    triggers: [
+      "awcms_hr_profiles_merge_guard",
+      "awcms_profiles_restriction_merge_guard"
     ]
   },
   {
@@ -17177,6 +17218,7 @@ export const EVERY_PINNED_TRIGGER_FAMILY: Readonly<
   LEGAL_HOLD_GUARD_TRIGGERS,
   MEDIA_REGISTRY_RETENTION_TRIGGERS,
   OMES_ENROLLMENT_SCHEME_TRIGGERS,
+  PROCESSING_RESTRICTION_TRIGGERS,
   REPORTING_EXPORT_RUNS_EXPIRY_TRIGGERS,
   SOCIAL_DISPATCH_TRIGGERS,
   SOCIAL_TERMINAL_STAMP_TRIGGERS,
@@ -19162,6 +19204,55 @@ export async function checkLegalHoldIntegrity(): Promise<SecurityCheckResult> {
 }
 
 /**
+ * Issue #2403 (`sql/1233`): the step trigger of a restriction of processing is the
+ * reviewed one and the only one on its table, and so is the merge guard on
+ * `awcms_profiles`. The rights on the table are `checkRuntimeRoleGrants`.
+ */
+export async function checkProcessingRestrictionSteps(): Promise<SecurityCheckResult> {
+  const name = "A restriction of processing changes only by its reviewed steps";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = getDatabaseClient();
+    const findings: string[] = [];
+
+    for (const pin of PROCESSING_RESTRICTION_TRIGGERS) {
+      const finding = await pinTriggerFunction(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+    for (const pin of GUARDED_TABLE_TRIGGER_SETS.filter(({ table }) =>
+      PROCESSING_RESTRICTION_TRIGGERS.some((pin) => pin.table === table)
+    )) {
+      const finding = await pinTriggerSet(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence:
+            "The step guard and the merge guard match the reviewed ones."
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the guards of a restriction: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
  * sql/190 (Issue #1975): the two primary runtime roles carry their own
  * transaction bounds.
  *
@@ -19981,6 +20072,7 @@ async function runChecks(): Promise<SecurityCheckResult[]> {
     await checkCrmFollowUpStampGuards(),
     await checkProfileLinkEvidenceCleanupGuards(),
     await checkLegalHoldIntegrity(),
+    await checkProcessingRestrictionSteps(),
     await checkErasureRecorders(),
     await checkCrmFollowUpScopeReader(),
     await checkTelegramConsentStateReader(),

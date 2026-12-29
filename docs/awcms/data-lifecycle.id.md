@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:4150af2c44863b324d16f65c0de86d58505a75b65ccc0edf6c4c3f46619516c7 -->
+<!-- i18n-source-hash: sha256:a559651504af7ad80e880cb02bfaeb5eaa82f5c0e67042913f01f090ab042638 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -338,6 +338,39 @@ nilai yang sudah dihapus tidak muncul lagi; lihat [ADR-0094](../adr/0094-a-data-
 Pengulangan dicatat sebagai pengungkapan (`replay: true`), dan tabel yang
 barisnya tidak punya `id` disebut di `withheld`. `sql/1170` menghapus jawaban
 yang disimpan sebelum perubahan ini dan sejak itu menolak baris di scope ini.
+
+## Permintaan membatasi pemrosesan (Issue #2403)
+
+Seseorang boleh meminta agar datanya hanya disimpan dan tidak dipakai lagi. Aturannya di
+[ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.id.md)
+(usulan). Layarnya belum ada; API-nya di `/api/v1/data-lifecycle/processing-restrictions`.
+
+| Langkah                                   | Panggilan                                          | Izin `data_lifecycle.processing_restriction.` |
+| ----------------------------------------- | -------------------------------------------------- | --------------------------------------------- |
+| Mencatat permintaan                       | `POST …` dengan `profileId`, waktunya, dan catatan | `create`                                      |
+| Memutuskan                                | `POST …/{id}/decide`: terapkan, tolak, tutup       | `approve`                                     |
+| Mencatat bahwa orangnya sudah diberi tahu | `POST …/{id}/informed`                             | `approve`                                     |
+| Mengakhiri                                | `POST …/{id}/lift`                                 | `release`                                     |
+| Melihat                                   | `GET …`, yang terlambat lebih dulu                 | `read`                                        |
+
+- **Tidak ada role yang mendapat izin ini dengan sendirinya.** Berikan dulu ke sebuah role.
+  Tanpa orang yang bisa memutuskan, permintaannya hanya menunggu.
+- **Dua jam masing-masing 72 jam:** dari penerimaan sampai keputusan, dan dari keputusan
+  sampai orangnya diberi tahu. Permintaan yang terlambat tetap bertanda terlambat.
+- **Baca `coverage` di jawabannya.** Baris dengan `asks: false` tidak berhenti sendiri.
+  Hentikan manual, atau sebut di `continues` beserta dasarnya.
+- **Berhenti sendiri:** putusan lokasi saat absen (absensinya tetap tercatat), dan purge
+  putusan lokasi lama, yang menunggu sejak permintaannya dicatat.
+- **Penghapusan otomatis belum bertanya** (#2463). Sebelum menyetujui usulan penghapusan
+  sebuah akun, periksa apakah orang itu punya pembatasan yang terbuka
+  (`GET …?profileId=`). Bila ada, biarkan usulannya menunggu: usulan yang ditolak tidak
+  dibuat lagi untuk penonaktifan yang sama. Penghapusan profil terhapus tanpa akun tidak
+  perlu persetujuan; hanya legal hold yang menghentikannya.
+- **Jangan ditulis di catatan atau alasan:** data kesehatan dan rincian lain yang tidak
+  diperlukan untuk keputusannya. Teks ini ikut dalam ekspor data orangnya.
+- **Setelah pemulihan**, pembatasan yang dibuat sesudah cadangan hilang, dan tidak ada apa
+  pun di luar basis data yang menyebutnya (#2437). Sebelum itu dibangun, simpan daftar
+  sendiri berisi pembatasan yang terbuka dan masukkan lagi.
 
 ## Legal hold
 

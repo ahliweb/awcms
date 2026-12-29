@@ -167,7 +167,10 @@ export const hrWorkforceModule = defineModule({
         capability: "workflow_notification",
         providedBy: "email",
         optional: true
-      }
+      },
+      // Issue #2403: asked before a location verdict is made. Not optional: a
+      // restriction holds also where the tenant switched data_lifecycle off.
+      { capability: "processing_restriction", providedBy: "data_lifecycle" }
     ]
   },
   type: "domain",
@@ -544,8 +547,17 @@ export const hrWorkforceModule = defineModule({
         "Included in ordinary full-database backup/restore. A restore brings back verdicts that already aged out of the live table; the next purge run removes them again. No coordinate is in any backup, by construction (ADR-0138 section 1).",
       executionMode: "generic",
       purgeableRows: {
-        rows: "all",
-        reason: "The result of one check at one moment."
+        rows: "only",
+        anyOf: [
+          [
+            {
+              personVia: "awcms_hr_employments",
+              match: { id: "employment_id" }
+            }
+          ]
+        ],
+        reason:
+          "The result of one check at one moment. The verdicts of a person who asked to restrict the processing of their data stay until the restriction ends (ADR-0203)."
       }
     },
     // Issue #1990: the closed-week aggregate cache. A DERIVED table (figures

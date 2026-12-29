@@ -566,6 +566,37 @@ export function tenantWidePermissionHolders(
 }
 
 /**
+ * Whether an active account of ANOTHER person holds `permissionKey`, through
+ * any grant in force (Issue #2403). For a rule such as "not about yourself,
+ * unless nobody else could": a grant confined to a scope counts, because the
+ * chokepoint lets it through too. Accounts of `profileId` and support sessions do
+ * not count.
+ */
+export async function otherAccountHoldsPermission(
+  tx: Bun.SQL,
+  tenantId: string,
+  permissionKey: string,
+  profileId: string
+): Promise<boolean> {
+  const rows = (await tx`
+    SELECT 1
+    FROM (${activeRoleGrants(tx, tenantId)}) grants
+    JOIN awcms_role_permissions rp ON rp.role_id = grants.role_id AND rp.tenant_id = ${tenantId}
+    JOIN awcms_permissions p ON p.id = rp.permission_id
+    JOIN awcms_roles r ON r.id = grants.role_id AND r.tenant_id = ${tenantId}
+    JOIN awcms_tenant_users tu ON tu.id = grants.tenant_user_id AND tu.tenant_id = ${tenantId}
+    JOIN awcms_identities i ON i.id = tu.identity_id AND i.tenant_id = ${tenantId}
+    WHERE r.deleted_at IS NULL
+      AND tu.status = 'active' AND tu.principal_kind = 'user'
+      AND i.status = 'active' AND i.profile_id <> ${profileId}
+      AND (p.module_key || '.' || p.activity_code || '.' || p.action) = ${permissionKey}
+    LIMIT 1
+  `) as unknown[];
+
+  return rows.length > 0;
+}
+
+/**
  * Whether `tenantUserId` holds `permissionKey` through a TENANT-WIDE grant
  * (`scope_type = 'tenant'`), as opposed to through a grant confined to a
  * business scope — Issue #1215 LOW-1, ADR-0080.

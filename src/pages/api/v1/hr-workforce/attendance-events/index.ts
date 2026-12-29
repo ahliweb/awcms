@@ -9,6 +9,7 @@ import {
   recordEvent,
   type ReadBasis
 } from "../../../../../modules/hr-workforce/application/hr-attendance-directory";
+import { processingRestrictionPortAdapter } from "../../../../../modules/data-lifecycle/application/processing-restriction-port-adapter";
 import { recordSensitiveRead } from "../../../../../modules/logging/application/sensitive-read-audit";
 import {
   captureLocationEvidence,
@@ -330,7 +331,8 @@ export const POST = defineTenantRoute<CreatePrepared>({
                 tx,
                 tenantId,
                 result.event,
-                input.positionSample
+                input.positionSample,
+                processingRestrictionPortAdapter
               );
             }
 
