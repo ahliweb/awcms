@@ -590,7 +590,7 @@ This section gives the reasons. A legal hold always stops a purge.
 - **Answer:** it is data about the person and belongs in the answer, after a check that it
   reveals nobody else.
 - **Status:** answered and built (#2407). A holder of `hr_workforce.corrections.read`
-  declares it per correction through the API; until then the export withholds the reason
+  and `hr_workforce.corrections.release` declares it per correction through the API; until then the export withholds the reason
   and counts it. There is no screen for the declaration.
 
 #### P15. Records of processing and of destruction

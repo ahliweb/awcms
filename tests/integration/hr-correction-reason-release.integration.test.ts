@@ -50,6 +50,7 @@ const OTHER_REASON = "SENTINEL-reason-second a relative was in hospital";
 const COLLEAGUE_REASON = "SENTINEL-reason-colleague";
 
 const READ = "hr_workforce.corrections.read";
+const RELEASE = "hr_workforce.corrections.release";
 const EXPORT = "data_lifecycle.subject_request.export";
 
 type Env = { tenantId: string; token: string; ownerTenantUserId: string };
@@ -421,7 +422,7 @@ suite("release of an attendance correction reason (Issue #2407)", () => {
     await publishWorkflow([env.ownerTenantUserId]);
     subject = await employee("subject", [READ]);
     const colleague = await employee("colleague", []);
-    reviewer = await seedUser(env.tenantId, "reviewer", [READ]);
+    reviewer = await seedUser(env.tenantId, "reviewer", [READ, RELEASE]);
     exporter = await seedUser(env.tenantId, "exporter", [EXPORT]);
     first = await requestCorrection(subject.employmentId, REASON);
     second = await requestCorrection(subject.employmentId, OTHER_REASON);
@@ -529,9 +530,47 @@ suite("release of an attendance correction reason (Issue #2407)", () => {
     expect(row!.reason_released_at).toBeNull();
   });
 
+  test("reading alone, or releasing alone, is not enough", async () => {
+    if (!handlerReady) return;
+    const reader = await seedUser(env.tenantId, "reader", [READ]);
+    const releaser = await seedUser(env.tenantId, "releaser", [RELEASE]);
+
+    for (const token of [reader.token, releaser.token]) {
+      const answer = await release(first, token);
+      expect(answer.status).toBe(403);
+    }
+
+    expect((await release(first, reviewer.token)).status).toBe(200);
+
+    for (const token of [reader.token, releaser.token]) {
+      expect((await withhold(first, token)).status).toBe(403);
+    }
+    expect(
+      reasonsIn(await exportOf(subject.tenantUserId, exporter.token))
+    ).toEqual([REASON]);
+  });
+
+  test("the person the correction is about takes a release back with the read permission alone", async () => {
+    if (!handlerReady) return;
+    expect((await release(first, reviewer.token)).status).toBe(200);
+    expect((await withhold(first, subject.token)).status).toBe(200);
+    expect(
+      reasonsIn(await exportOf(subject.tenantUserId, exporter.token))
+    ).toEqual([]);
+  });
+
+  test("the author of a reason may release it", async () => {
+    if (!handlerReady) return;
+    // The owner filed the corrections in `beforeEach`, so wrote the reasons.
+    expect((await release(first)).status).toBe(200);
+  });
+
   test("the employee the correction is about cannot declare, in the route or in the database", async () => {
     if (!handlerReady) return;
-    const own = await release(first, subject.token);
+    // Both permissions, so that the refusal is the rule and not a missing one.
+    const both = await employee("self-reviewer", [READ, RELEASE]);
+    const mine = await requestCorrection(both.employmentId, REASON);
+    const own = await release(mine, both.token);
     expect(own.status).toBe(409);
     expect(own.body.error!.code).toBe("REASON_SELF_RELEASE");
 
@@ -539,9 +578,9 @@ suite("release of an attendance correction reason (Issue #2407)", () => {
       (async () =>
         await admin()`
           UPDATE awcms_hr_attendance_corrections
-             SET reason_released_by = ${subject.tenantUserId},
+             SET reason_released_by = ${both.tenantUserId},
                  reason_released_at = now()
-           WHERE id = ${first}`)()
+           WHERE id = ${mine}`)()
     ).rejects.toThrow("HR_REASON_SELF_RELEASE");
   });
 

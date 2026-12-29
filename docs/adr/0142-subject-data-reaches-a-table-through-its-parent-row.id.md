@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0142-subject-data-reaches-a-table-through-its-parent-row.md)
 
-<!-- i18n-source-hash: sha256:57345c075d91d692d0a83b28f654a5b10ea0f729576e02fae6b019da050faf96 -->
+<!-- i18n-source-hash: sha256:8e290d6fc133fb933fcce9b9730cec71475a219124a7fd1dd7b0c61618d917c9 -->
 
 # ADR-0142 — Deskriptor data-subjek boleh menjangkau orangnya lewat SATU baris induk
 
@@ -112,8 +112,9 @@ Tiga pertanyaan yang dibiarkan terbuka oleh §Konsekuensi. Diputuskan sebagai be
 Ini membangun jawaban (b) dari amandemen 2026-12-27. Pemilik memutuskan alasan dibuka setelah diperiksa; butir di bawah yang melampaui keputusan itu adalah pilihan implementasi, yang boleh diubah pemilik.
 
 - **Tempat pernyataan disimpan:** di koreksinya sendiri, `reason_released_by` dan `reason_released_at` (`sql/1270`). Keduanya kosong adalah bawaan. Alasan tidak dapat diubah, jadi pernyataan tetap berbicara tentang teks yang dibaca. Log audit menyimpan setiap pernyataan dan setiap penarikan, hanya dengan ID.
-- **Siapa yang boleh membuatnya:** orang yang perannya memberi `hr_workforce.corrections.read`, lewat `POST .../attendance-corrections/{id}/release-reason`. `data_lifecycle.subject_request.export` saja tidak cukup. Bukan kredensial mesin, bukan sesi dukungan, dan bukan karyawan yang dikoreksi (database mengulang penolakan yang terakhir). Tidak ada izin baru. Masing-masing dari kedua langkah juga dicatat sebagai pembacaan sensitif atas koreksi itu di bawah izin tersebut.
-- **Bisa ditarik:** `.../withhold-reason` mengosongkan kedua kolom. Ekspor berikutnya, dan pemutaran ulang ekspor sebelumnya, menahan alasannya lagi. Yang sudah diserahkan tidak dapat ditarik.
+- **Siapa yang boleh membuatnya (keputusan pemilik 30 Desember 2026):** orang yang perannya memberi `hr_workforce.corrections.release`, izin berisiko tinggi tersendiri (`sql/1271`), bersama `hr_workforce.corrections.read`, lewat `POST .../attendance-corrections/{id}/release-reason`. Membaca alasan, atau `data_lifecycle.subject_request.export`, tidak cukup. Bukan kredensial mesin, bukan sesi dukungan, dan bukan karyawan yang dikoreksi (database mengulang penolakan yang terakhir). `sql/1271` tidak memberikan izin ini ke peran yang sudah ada: peran owner tenant baru mendapatkannya bersama semua izin tenant lain, tenant lama lewat `bun run identity-access:permissions:backfill`. Masing-masing dari kedua langkah juga dicatat sebagai pembacaan sensitif atas koreksi itu di bawah izin baca.
+- **Penulis alasan boleh meloloskannya (keputusan pemilik 30 Desember 2026):** tidak diminta dua pasang mata; hanya karyawan yang dikoreksi yang ditolak.
+- **Bisa ditarik:** `.../withhold-reason` mengosongkan kedua kolom. Menariknya memerlukan dua izin yang sama, kecuali bagi karyawan yang dikoreksi, yang cukup `corrections.read`, karena langkah ini hanya menutup. Ekspor berikutnya, dan pemutaran ulang ekspor sebelumnya, menahan alasannya lagi. Yang sudah diserahkan tidak dapat ditarik.
 - **Yang dikatakan ekspor:** `SubjectDataDescriptor.releasableColumns` (`MODULE_CONTRACT_VERSION` **4.36.0**) membuat kolomnya tetap diredaksi dan hanya membacanya dari baris yang sudah dibuka. Laporan menghitung baris yang masih menahannya (`withheldValues`). `subject-data:registry:check` menolak kolom yang dapat dibuka tetapi tidak terdaftar di `RELEASABLE_COLUMN_KEYS`.
 - **Penjaga status `sql/198`** kini menyala untuk pembaruan kolom yang memang ditulis untuknya, supaya ia tidak menolak pernyataan pada koreksi yang sudah diputuskan. Kolom yang kelak ditambahkan ke tabel harus masuk daftar itu; sebuah uji membandingkannya dengan katalog.
 - **Tidak dibangun:** layar untuk pemeriksa, pemeriksaan otomatis atas teksnya, dan penyuntingan atau penyamaran sebagian teks.

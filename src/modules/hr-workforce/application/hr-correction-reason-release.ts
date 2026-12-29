@@ -63,6 +63,27 @@ async function lockCorrection(
   return rows[0] ?? null;
 }
 
+/**
+ * True only for an existing correction about somebody other than the actor: the
+ * case in which taking a declaration back needs `corrections.release` (the
+ * person it is about closes their own without it).
+ */
+export async function isSomebodyElsesCorrection(
+  tx: Bun.SQL,
+  tenantId: string,
+  correctionId: string,
+  actorTenantUserId: string
+): Promise<boolean> {
+  const row = await lockCorrection(
+    tx,
+    tenantId,
+    correctionId,
+    actorTenantUserId
+  );
+
+  return row !== null && !row.own;
+}
+
 async function audit(
   tx: Bun.SQL,
   tenantId: string,

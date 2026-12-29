@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:60dd06248e014db2b21c519db2a8e3c6dd8a51f6d07da13178d19c462f481e2a -->
+<!-- i18n-source-hash: sha256:7bb5e1955da06a7b18092e20d85226bfee0a97bf99a9dea357b6fdf94844526d -->
 
 # `hr_workforce`
 
@@ -400,10 +400,12 @@ Terbuka (dilacak, tidak disembunyikan):
   bawaan** dan ekspor menghitungnya (`withheldValues`): ia diketik pemohon, dapat
   menggambarkan kondisi kesehatan atau keluarga (termasuk pihak ketiga) dan sensitif
   di tempat lain pada modul ini. Ia data tentang karyawan itu (ADR-0201), jadi
-  pemeriksa yang memegang `corrections.read` boleh, setelah membacanya, menyatakan
+  pemeriksa yang memegang `corrections.read` dan `corrections.release` boleh
+  (termasuk penulis alasan itu, keputusan pemilik), setelah membacanya, menyatakan
   per koreksi bahwa isinya tidak mengungkap orang lain
   (`POST .../attendance-corrections/{id}/release-reason`); ekspor lalu memuatnya.
-  `.../withhold-reason` menariknya kembali. Siapa dan kapan disimpan pada koreksinya
+  `.../withhold-reason` menariknya kembali (karyawan yang dikoreksi cukup memegang
+  `corrections.read` untuk itu). Siapa dan kapan disimpan pada koreksinya
   (`sql/1270`), kedua langkah diaudit hanya dengan ID, dan karyawan yang dikoreksi,
   sesi dukungan, maupun kredensial mesin tidak dapat menyatakannya (ADR-0142,
   amandemen #2407). Belum ada layar untuk langkah ini.
@@ -415,7 +417,8 @@ Terbuka (dilacak, tidak disembunyikan):
   (consumer domain-event, #998) dengan `settle` sebagai jalur manual cadangan, dan
   pemohon tidak diberi tahu hasilnya; rantai atasan hanya memberi akses
   baca, sehingga atasan tetap tidak bisa mencatat untuk bawahan tanpa
-  `attendance.create`; **tanpa scope per kantor** pada `attendance.read`/`create`
+  `attendance.create`; **tanpa scope per kantor** pada `attendance.read`/`create` maupun
+  `corrections.read`/`release`
   (adapter scope adalah issue berikutnya, seperti employments); tanpa domain event;
   tanpa layar admin; penyetuju workflow koreksi adalah assignee tetap definisi,
   bukan "atasan pemohon" (engine tidak punya tipe assignee seperti itu).

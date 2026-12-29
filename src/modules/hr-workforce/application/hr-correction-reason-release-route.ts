@@ -3,17 +3,20 @@
  * `withhold-reason` takes it back. Each route file declares its own
  * `defineTenantRoute`, so the route gates read its guard where it is.
  *
- * Both are gated on `hr_workforce.corrections.read`, the permission to read the
- * reason (export permission alone opens neither). The guard is a `read`, so the
- * refusals the chokepoint gives a write by its action are spelled out: no
- * machine credential (`machineWrite: "refuse"` in the route), and no support
- * session (here). Somebody has to have read the reason, so each route also
- * records a sensitive read under that permission (ids only; it coalesces with
- * the read the reviewer just made).
+ * Declaring needs `hr_workforce.corrections.release` AND `.corrections.read`
+ * (export permission alone opens neither). Taking a declaration back needs the
+ * same two, except for the person the correction is about, who needs only the
+ * read permission, because it only closes. The author of the reason may release
+ * it (owner decision, ADR-0142 amendment). No machine credential
+ * (`machineWrite: "refuse"` in the route) and no support session (here).
+ * Somebody has to have read the reason, so each step also records a sensitive
+ * read under the read permission (ids only; it coalesces with the read the
+ * reviewer just made).
  */
 import { fail } from "../../_shared/api-response";
 import { validateEmptyBody } from "../domain/hr-workforce-validation";
 import {
+  isSomebodyElsesCorrection,
   releaseCorrectionReason,
   withholdCorrectionReason,
   type ReasonReleaseResult
@@ -98,7 +101,14 @@ export async function handleReasonStep(
     locals: { correlationId?: string };
     now: Date;
   },
-  recordAccess: (employmentId: string) => Promise<unknown>
+  {
+    requireSecondPermission,
+    recordAccess
+  }: {
+    /** The refusal, or `null` when the caller also holds the other permission. */
+    requireSecondPermission: () => Promise<Response | null>;
+    recordAccess: (employmentId: string) => Promise<unknown>;
+  }
 ): Promise<Response> {
   if (auth.context.principalKind === "delegated") {
     return fail(
@@ -112,6 +122,21 @@ export async function handleReasonStep(
     actorTenantUserId: auth.context.tenantUserId,
     correlationId: locals.correlationId
   };
+
+  // Before the idempotency replay, so a lost permission also stops a retry.
+  if (
+    step === "release" ||
+    (await isSomebodyElsesCorrection(
+      tx,
+      tenantId,
+      prepared.id,
+      actor.actorTenantUserId
+    ))
+  ) {
+    const denied = await requireSecondPermission();
+
+    if (denied) return denied;
+  }
 
   return runIdempotent(
     tx,

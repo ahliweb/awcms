@@ -395,10 +395,12 @@ Open (tracked, not hidden):
   `reason` is withheld by default** and the export counts it (`withheldValues`): it
   is typed by the requester, may describe health or family circumstances (a third
   party's included) and is sensitive everywhere else in this module. It is data
-  about the employee (ADR-0201), so a reviewer who holds `corrections.read` may,
+  about the employee (ADR-0201), so a reviewer who holds `corrections.read` and
+  `corrections.release` may (the author of the reason included, an owner decision),
   after reading it, declare per correction that it reveals nobody else
   (`POST .../attendance-corrections/{id}/release-reason`); the export then carries
-  it. `.../withhold-reason` takes it back. Who and when are on the correction
+  it. `.../withhold-reason` takes it back (the employee the correction is about needs
+  only `corrections.read` for that). Who and when are on the correction
   (`sql/1270`), both steps are audited with ids only, and neither the employee the
   correction is about, nor a support session, nor a machine credential can declare
   it (ADR-0142, amendment for #2407). There is no screen for this step yet.
@@ -410,7 +412,8 @@ Open (tracked, not hidden):
   domain-event consumer, #998) with `settle` as the manual fallback, and the
   requester is not notified of the outcome; the manager chain gives read access
   only, so a supervisor still cannot record for a report without
-  `attendance.create`; **no per-office scope** on `attendance.read`/`create` (the
+  `attendance.create`; **no per-office scope** on `attendance.read`/`create` or
+  `corrections.read`/`release` (the
   scope adapter is a later issue, as for employments); no domain event; no admin
   screen; the correction workflow's approvers are the definition's fixed assignees,
   not "the requester's manager" (the engine has no such assignee type).

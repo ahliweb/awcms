@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:d6da39f1b409bb27f2f6a2bc38c8e18b37a93074b69973bfbcecdbbbe7d11561 -->
+<!-- i18n-source-hash: sha256:9a3e5dd8aa23b97847aa0684d4440dfc180f9b4be917ea71aeb4eb1769a9d81f -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -600,7 +600,7 @@ pemusnahan.
 - **Jawaban:** itu data tentang orangnya dan termasuk dalam jawaban, setelah diperiksa
   bahwa tidak membuka data orang lain.
 - **Status:** dijawab dan dibangun (#2407). Pemegang `hr_workforce.corrections.read`
-  menyatakannya per koreksi lewat API; sebelum itu ekspor menahan alasannya dan
+  dan `hr_workforce.corrections.release` menyatakannya per koreksi lewat API; sebelum itu ekspor menahan alasannya dan
   menghitungnya. Belum ada layar untuk pernyataan itu.
 
 #### P15. Catatan pemrosesan dan pemusnahan

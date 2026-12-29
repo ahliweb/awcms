@@ -13072,7 +13072,7 @@ Gated by `hr_workforce.corrections.read`, EXCEPT for the REQUESTER, a workflow A
 - **operationId**: `hrWorkforceAttendanceCorrectionReleaseReason`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_workforce.corrections.read`; `data_lifecycle.subject_request.export` alone is not enough. The caller declares that the reason of this correction reveals nobody else, after reading it, and the data export of the person it is about then carries it (ADR-0142 amendment, ADR-0201). Who and when are stored. Refused for a machine credential, for a support session (403 SUPPORT_SESSION_FORBIDDEN) and for the employee the correction is about (409 REASON_SELF_RELEASE). Requires an Idempotency-Key. Audited with ids only.
+Requires `hr_workforce.corrections.release` and `hr_workforce.corrections.read`; `data_lifecycle.subject_request.export` alone is not enough. The author of the reason may release it. The caller declares that the reason of this correction reveals nobody else, after reading it, and the data export of the person it is about then carries it (ADR-0142 amendment, ADR-0201). Who and when are stored. Refused for a machine credential, for a support session (403 SUPPORT_SESSION_FORBIDDEN) and for the employee the correction is about (409 REASON_SELF_RELEASE). Requires an Idempotency-Key. Audited with ids only.
 
 **Parameters**
 
@@ -13153,7 +13153,7 @@ Gated by `hr_workforce.corrections.cancel` (high-risk). The REQUESTER only withd
 - **operationId**: `hrWorkforceAttendanceCorrectionWithholdReason`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_workforce.corrections.read`. Takes the declaration back: the next data export, and a replay of an earlier one, withholds the reason again. What was already handed out cannot be recalled. Refused for a machine credential and for a support session. Requires an Idempotency-Key. Audited with ids only.
+Requires `hr_workforce.corrections.read`, and `hr_workforce.corrections.release` unless the correction is about the caller. Takes the declaration back: the next data export, and a replay of an earlier one, withholds the reason again. What was already handed out cannot be recalled. Refused for a machine credential and for a support session. Requires an Idempotency-Key. Audited with ids only.
 
 **Parameters**
 

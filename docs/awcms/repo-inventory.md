@@ -8,7 +8,7 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 488   |
+| Migrations                          | 489   |
 | `awcms_*` tables                    | 317   |
 | Tables with `FORCE` RLS             | 295   |
 | RLS-free tables (global, by design) | 22    |
@@ -554,6 +554,7 @@
 | 486 | `sql/1240_awcms_hr_pay_rules_schema.sql`                                  |
 | 487 | `sql/1250_awcms_automatic_erasure_waits_for_a_processing_restriction.sql` |
 | 488 | `sql/1270_awcms_hr_correction_reason_release.sql`                         |
+| 489 | `sql/1271_awcms_hr_correction_reason_release_permission.sql`              |
 
 ### Tables & Row-Level Security
 

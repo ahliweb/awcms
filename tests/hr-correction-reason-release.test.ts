@@ -95,16 +95,20 @@ describe("the registry", () => {
 });
 
 describe("the two routes", () => {
-  for (const step of ["release", "withhold"]) {
-    test(`${step}-reason is gated on reading corrections and refuses machines`, () => {
+  for (const [step, first, second] of [
+    ["release", "release", "read"],
+    ["withhold", "read", "release"]
+  ]) {
+    test(`${step}-reason asks for both permissions and refuses machines`, () => {
       const source = readFileSync(
         `src/pages/api/v1/hr-workforce/attendance-corrections/[id]/${step}-reason.ts`,
         "utf8"
       );
 
       expect(source).toContain(
-        "authorize: HR_WORKFORCE_GUARDS.corrections.read"
+        `authorize: HR_WORKFORCE_GUARDS.corrections.${first}`
       );
+      expect(source).toContain(`...HR_WORKFORCE_GUARDS.corrections.${second},`);
       expect(source).toContain('machineWrite: "refuse"');
     });
   }
