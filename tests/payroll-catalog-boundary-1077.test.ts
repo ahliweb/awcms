@@ -266,7 +266,7 @@ describe("M1 - a payroll table renamed out of the family", () => {
     const files = [
       {
         name: "1.sql",
-        sql: "CREATE TABLE awcms_hr_commission_rules (id uuid); CREATE TABLE awcms_hr_commission_accruals (id uuid); CREATE TABLE awcms_hr_commission_intents (id uuid); CREATE TABLE awcms_hr_commission_intake_settings (tenant_id uuid);"
+        sql: "CREATE TABLE awcms_hr_commission_rules (id uuid); CREATE TABLE awcms_hr_commission_accruals (id uuid); CREATE TABLE awcms_hr_commission_intents (id uuid); CREATE TABLE awcms_hr_commission_intake_settings (tenant_id uuid); CREATE TABLE awcms_hr_pay_rule_sets (id uuid); CREATE TABLE awcms_hr_pay_rule_versions (id uuid);"
       }
     ];
 
@@ -277,7 +277,10 @@ describe("M1 - a payroll table renamed out of the family", () => {
           { table: "awcms_hr_commission_rules", source: "b" },
           // ADR-0147 / Issue #1189: owned by hr_commission, deliberately not pay data.
           { table: "awcms_hr_commission_intents", source: "c" },
-          { table: "awcms_hr_commission_intake_settings", source: "d" }
+          { table: "awcms_hr_commission_intake_settings", source: "d" },
+          // Issue #958: owned by hr_payroll, the terms of everybody.
+          { table: "awcms_hr_pay_rule_sets", source: "e" },
+          { table: "awcms_hr_pay_rule_versions", source: "f" }
         ],
         files
       )
@@ -301,7 +304,10 @@ describe("M1 - a payroll table renamed out of the family", () => {
       // ADR-0147 / Issue #1189: the intake queue and its switch are owned by
       // hr_commission but are not pay data; PAYROLL_CATALOG_EXEMPTIONS is still empty.
       "awcms_hr_commission_intents",
-      "awcms_hr_commission_intake_settings"
+      "awcms_hr_commission_intake_settings",
+      // Issue #958: the terms a tenant applies to everybody, nobody's pay.
+      "awcms_hr_pay_rule_sets",
+      "awcms_hr_pay_rule_versions"
     ]);
   });
 });
