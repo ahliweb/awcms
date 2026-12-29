@@ -10,6 +10,8 @@
  *   that table.
  * - Move a clause after the LIMIT -> "takes no place in a batch" goes RED.
  * - Drop `requested` from the status list -> the request tests go RED.
+ * - Ask in a separate step that reads a failure as "nobody" -> "nothing is
+ *   deleted when the question cannot be answered" goes RED.
  *
  * Gated on `DATABASE_URL` (harness §Gating).
  */
@@ -23,6 +25,7 @@ import {
 } from "bun:test";
 
 import {
+  assertRejected,
   getAdminSql,
   getWorkerRoleSql,
   integrationEnabled,
@@ -339,5 +342,33 @@ suite("the message purges and a processing restriction", () => {
 
     expect(await remaining(kept)).toEqual([...TABLES]);
     expect(await remaining(others)).toEqual([]);
+  });
+
+  test("nothing is deleted when the question cannot be answered", async () => {
+    if (!workerReady()) return;
+
+    const rows = await oldRows(T1, await person(T1));
+    const sql = getWorkerRoleSql();
+    const admin = getAdminSql();
+
+    await admin.unsafe(
+      "REVOKE SELECT (tenant_id, profile_id, status) ON awcms_processing_restrictions FROM awcms_worker"
+    );
+
+    try {
+      for (const run of [
+        purgePushQueue,
+        purgeTelegramQueue,
+        purgeWhatsappQueue
+      ]) {
+        await assertRejected(run(sql, T1, legalHoldGuardPortAdapter), run.name);
+      }
+
+      expect(await remaining(rows)).toEqual([...TABLES]);
+    } finally {
+      await admin.unsafe(
+        "GRANT SELECT (tenant_id, profile_id, status) ON awcms_processing_restrictions TO awcms_worker"
+      );
+    }
   });
 });
