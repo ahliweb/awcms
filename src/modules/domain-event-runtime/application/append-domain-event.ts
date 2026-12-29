@@ -1,3 +1,7 @@
+import {
+  inboxSourceShapeErrors,
+  isInboxSourceEventType
+} from "../../_shared/inbox-source-contract";
 import { deriveOrderKey, validateDomainEventPayload } from "../domain/envelope";
 import { isRegisteredDomainEventType } from "../domain/event-type-registry";
 import { getConsumersForEventType } from "../infrastructure/consumer-registry";
@@ -77,6 +81,17 @@ export async function appendDomainEvent(
       input.eventType,
       input.eventVersion
     );
+  }
+
+  // The neutral inbox source events have CLOSED payloads (ADR-0206). The check
+  // is here, not only in their builder, so a text or a number cannot reach the
+  // event log through these types whoever assembles the input.
+  if (isInboxSourceEventType(input.eventType)) {
+    const errors = inboxSourceShapeErrors(input);
+
+    if (errors.length > 0) {
+      throw new InvalidDomainEventPayloadError(errors);
+    }
   }
 
   const orderKey =

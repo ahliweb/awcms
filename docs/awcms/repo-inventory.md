@@ -8,13 +8,13 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 482   |
+| Migrations                          | 483   |
 | `awcms_*` tables                    | 314   |
 | Tables with `FORCE` RLS             | 292   |
 | RLS-free tables (global, by design) | 22    |
 | Test files                          | 1511  |
 | Route files                         | 770   |
-| ADR                                 | 412   |
+| ADR                                 | 414   |
 
 ### Modules
 
@@ -548,6 +548,7 @@
 | 480 | `sql/1210_awcms_age_purge_spares_live_rows.sql`                        |
 | 481 | `sql/1230_awcms_newsletter_period_and_removal.sql`                     |
 | 482 | `sql/1231_awcms_newsletter_subscriber_delete_permission.sql`           |
+| 483 | `sql/1232_awcms_inbox_conversation_sources.sql`                        |
 
 ### Tables & Row-Level Security
 
