@@ -110,7 +110,8 @@ export const GET = defineTenantRoute<IdPrepared>({
     }
 
     const correction = await getCorrection(tx, tenantId, prepared.id, {
-      includeReason
+      includeReason,
+      includeReleaseState: includeReason
     });
 
     return correction

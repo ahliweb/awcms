@@ -176,10 +176,12 @@ describe("validateCreateCorrection", () => {
 });
 
 describe("the permission catalogue", () => {
-  const seed = readFileSync(
+  const seed = [
     "sql/199_awcms_hr_attendance_permissions.sql",
-    "utf8"
-  );
+    "sql/1271_awcms_hr_correction_reason_release_permission.sql"
+  ]
+    .map((file) => readFileSync(file, "utf8"))
+    .join("\n");
   const seeded = [
     ...seed.matchAll(
       /\('hr_workforce', '([a-z_]+)', '([a-z_]+)',\s*'((?:[^']|'')*)'\)/g
@@ -194,7 +196,7 @@ describe("the permission catalogue", () => {
   );
 
   test("the module descriptor and the SQL seed agree verbatim", () => {
-    expect(seeded.length).toBe(7);
+    expect(seeded.length).toBe(8);
     expect(
       [...declared].sort((a, b) =>
         `${a.activityCode}.${a.action}`.localeCompare(
@@ -218,7 +220,8 @@ describe("the permission catalogue", () => {
       HR_WORKFORCE_GUARDS.corrections.read,
       HR_WORKFORCE_GUARDS.corrections.create,
       HR_WORKFORCE_GUARDS.corrections.cancel,
-      HR_WORKFORCE_GUARDS.corrections.approve
+      HR_WORKFORCE_GUARDS.corrections.approve,
+      HR_WORKFORCE_GUARDS.corrections.release
     ];
 
     for (const guard of guards) {

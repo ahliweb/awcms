@@ -1352,12 +1352,22 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/hr-workforce/attendance-corrections/[id]/release-reason.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/hr-workforce/attendance-corrections/[id]/settle.ts",
       "workClass": "interactive",
       "source": "factory"
     },
     {
       "path": "src/pages/api/v1/hr-workforce/attendance-corrections/[id]/withdraw.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-workforce/attendance-corrections/[id]/withhold-reason.ts",
       "workClass": "interactive",
       "source": "factory"
     },

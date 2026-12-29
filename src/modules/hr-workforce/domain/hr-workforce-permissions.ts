@@ -8,7 +8,7 @@
  * `moduleKey`, `activityCode` and `action` together as string literals in one
  * object.
  *
- * `delete`, `restore`, `assign`, `configure`, `publish`, `cancel` and `approve` are HIGH-RISK actions
+ * `delete`, `restore`, `assign`, `configure`, `publish`, `cancel`, `approve` and `release` are HIGH-RISK actions
  * (`identity-access/domain/access-control.ts`).
  */
 export const HR_WORKFORCE_MODULE_KEY = "hr_workforce";
@@ -129,6 +129,11 @@ export const HR_WORKFORCE_GUARDS = {
       moduleKey: "hr_workforce",
       activityCode: "corrections",
       action: "approve" as const
+    },
+    release: {
+      moduleKey: "hr_workforce",
+      activityCode: "corrections",
+      action: "release" as const
     }
   },
   workforceMetrics: {

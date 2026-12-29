@@ -1353,6 +1353,126 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /api/v1/hr-workforce/attendance-corrections/{id}/release-reason:
+    post:
+      operationId: hrWorkforceAttendanceCorrectionReleaseReason
+      tags:
+        - HR Workforce
+      summary: Declare a correction reason releasable
+      description: "Requires `hr_workforce.corrections.release` and `hr_workforce.corrections.read`; `data_lifecycle.subject_request.export` alone is not enough. The author of the reason may release it. The caller declares that the reason of this correction reveals nobody else, after reading it, and the data export of the person it is about then carries it (ADR-0142 amendment, ADR-0201). Who and when are stored. Refused for a machine credential, for a support session (403 SUPPORT_SESSION_FORBIDDEN) and for the employee the correction is about (409 REASON_SELF_RELEASE). Requires an Idempotency-Key. Audited with ids only."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The declaration as it now stands. No reason text.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrCorrectionReasonRelease"
+                  meta:
+                    type: object
+                required: [success, data]
+              example:
+                success: true
+                data:
+                  id: 33333333-3333-4333-8333-333333333333
+                  reasonReleasedAt: "2026-12-29T03:00:00.000Z"
+                  reasonReleasedByTenantUserId: 44444444-4444-4444-8444-444444444444
+                meta: {}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT, REASON_SELF_RELEASE or REASON_ALREADY_RELEASED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/hr-workforce/attendance-corrections/{id}/withhold-reason:
+    post:
+      operationId: hrWorkforceAttendanceCorrectionWithholdReason
+      tags:
+        - HR Workforce
+      summary: Take back the release of a correction reason
+      description: "Requires `hr_workforce.corrections.read`, and `hr_workforce.corrections.release` unless the correction is about the caller. Takes the declaration back: the next data export, and a replay of an earlier one, withholds the reason again. What was already handed out cannot be recalled. Refused for a machine credential and for a support session. Requires an Idempotency-Key. Audited with ids only."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The declaration as it now stands. No reason text.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrCorrectionReasonRelease"
+                  meta:
+                    type: object
+                required: [success, data]
+              example:
+                success: true
+                data:
+                  id: 33333333-3333-4333-8333-333333333333
+                  reasonReleasedAt: null
+                  reasonReleasedByTenantUserId: null
+                meta: {}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT or REASON_NOT_RELEASED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/attendance-corrections/{id}/withdraw:
     post:
       operationId: hrWorkforceAttendanceCorrectionWithdraw
@@ -2301,6 +2421,19 @@ paths:
                     type: object
 components:
   schemas:
+    HrCorrectionReasonRelease:
+      type: object
+      required: [id, reasonReleasedAt, reasonReleasedByTenantUserId]
+      properties:
+        id:
+          type: string
+          format: uuid
+        reasonReleasedAt:
+          type: [string, "null"]
+          format: date-time
+        reasonReleasedByTenantUserId:
+          type: [string, "null"]
+          format: uuid
     HrWorkforceFacts:
       type: object
       description: "The transparent business facts of one employment (or the sum of a group) over a window. Counts, minutes and ratios only; no score. Definitions: docs/awcms/workforce-metrics.md section 4."
@@ -3256,6 +3389,19 @@ components:
         createdAt:
           type: string
           format: date-time
+        reasonReleasedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: >-
+            When a reviewer declared that the reason may be in the person's data
+            export; null means it is withheld there. Present only on the single
+            read, and only beside `reason`.
+        reasonReleasedByTenantUserId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Who declared it. Present as `reasonReleasedAt` is.
         appliedEventId:
           type: string
           format: uuid

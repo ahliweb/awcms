@@ -5,7 +5,7 @@
 - **Status:** Accepted
 - **Date:** 2026-10-15
 - **Decision maker:** @ahliweb
-- **Amended:** 2026-12-27 by [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md), see the amendment at the end; and by Issue #2402, see the last amendment.
+- **Amended:** 2026-12-27 by [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md), see the amendment at the end; by Issue #2402 and by Issue #2407, see the last two amendments.
 - **Related:** Issue #985 (this ADR and its implementation; follow-up of #945 and #946); [ADR-0094](0094-a-data-subject-is-answered-per-tenant.md) (the subject-data model this extends); [ADR-0108](0108-what-an-export-withholds-and-what-an-erasure-destroys-are-different-questions.md) (the erasure semantics this must not weaken); [ADR-0132](0132-hr-payroll-module-family-admission.md) §13.2 (the employer's retention obligations over HR rows)
 
 ## Context
@@ -104,3 +104,15 @@ Three questions §Consequences left open. Decided as follows; the first two are 
 - **The generic engine still does not follow a join.** It writes nothing to such a table and reports the count that the eraser returns. A planted descriptor without an eraser is not a target, and the executor throws if it is handed one.
 - `subject-data:registry:check` refuses every other combination: `anonymize`, `severed_with_subject_row` or `status_transition_then_purge` with `subjectVia`; `hard_delete` without an eraser; and an eraser beside `retain_under_obligation`. It also asks for the key in `JOINED_ERASURE_KEYS`, a list with one entry today, so a second table needs a decision of its own. It does not demand DELETE for the application role here, because the rows are deleted by a function of the module that holds the right.
 - **Every other table that is reached through a parent keeps its answer.** Terms, shifts, clock-ins, corrections, acknowledgments and commission accruals are retained.
+
+## Amendment 2026-12-29 — a reviewer releases a correction reason, row by row (#2407)
+
+This builds answer (b) of the amendment of 2026-12-27. The owner decided that the reason is released after a check; the points below that go beyond that decision are choices of the implementation, open to the owner to change.
+
+- **Where the declaration is stored:** on the correction itself, `reason_released_by` and `reason_released_at` (`sql/1270`). Both empty is the default. The reason is immutable, so a declaration keeps speaking about the text that was read. The audit log keeps every declaration and every withdrawal, with ids only.
+- **Who may make it (owner decision of 30 December 2026):** a person whose roles grant `hr_workforce.corrections.release`, a high-risk permission of its own (`sql/1271`), together with `hr_workforce.corrections.read`, through `POST .../attendance-corrections/{id}/release-reason`. Reading reasons, or `data_lifecycle.subject_request.export`, is not enough. Not a machine credential, not a support session, and not the employee the correction is about (the database repeats that last refusal). `sql/1271` gives the permission to no existing role: the owner role of a new tenant gets it with every other tenant permission, an existing tenant through `bun run identity-access:permissions:backfill`. Each of the two steps is also recorded as a sensitive read of the correction under the read permission.
+- **The author of the reason may release it (owner decision of 30 December 2026):** no second pair of eyes is asked for; only the employee the correction is about is refused.
+- **It can be taken back:** `.../withhold-reason` empties both columns. It needs the same two permissions, except for the employee the correction is about, who needs only `corrections.read`, because it only closes. A later export, and a replay of an earlier one, withholds the reason again. What was already handed out cannot be recalled.
+- **What the export says:** `SubjectDataDescriptor.releasableColumns` (`MODULE_CONTRACT_VERSION` **4.36.0**) keeps the column redacted and reads it only from a released row. The report counts the rows that still hold it back (`withheldValues`). `subject-data:registry:check` refuses a releasable column that is not listed in `RELEASABLE_COLUMN_KEYS`.
+- **The status guard of `sql/198`** now fires for updates of the columns it was written for, so that it does not refuse a declaration on a decided correction. A column added to the table later has to join that list; a test compares it with the catalogue.
+- **Not built:** a screen for the reviewer, any automatic check of the text, and editing or masking part of it.

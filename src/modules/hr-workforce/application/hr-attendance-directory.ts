@@ -576,6 +576,9 @@ export type AttendanceCorrection = {
   appliedEventId: string | null;
   /** Present only on the single-correction READ and only for a caller who may see it (the requester, a workflow assignee, a `corrections.read` holder); no write response carries it. */
   reason?: string;
+  /** Only on the single read, beside the reason: the declaration of Issue #2407 (`null`: withheld from the data export). */
+  reasonReleasedAt?: string | null;
+  reasonReleasedByTenantUserId?: string | null;
 };
 
 type CorrectionRow = {
@@ -593,6 +596,8 @@ type CorrectionRow = {
   created_at: Date | string;
   applied_event_id: string | null;
   reason?: string;
+  reason_released_at?: Date | string | null;
+  reason_released_by?: string | null;
 };
 
 const CORRECTION_SELECT = `
@@ -620,7 +625,15 @@ function mapCorrection(
     decidedAt: optional(row.decided_at),
     createdAt: iso(row.created_at),
     appliedEventId: row.applied_event_id,
-    ...(includeReason && row.reason !== undefined ? { reason: row.reason } : {})
+    ...(includeReason && row.reason !== undefined
+      ? { reason: row.reason }
+      : {}),
+    ...(row.reason_released_at !== undefined
+      ? {
+          reasonReleasedAt: optional(row.reason_released_at),
+          reasonReleasedByTenantUserId: row.reason_released_by ?? null
+        }
+      : {})
   };
 }
 
@@ -629,11 +642,16 @@ export async function getCorrection(
   tx: Bun.SQL,
   tenantId: string,
   correctionId: string,
-  options: { includeReason: boolean }
+  options: { includeReason: boolean; includeReleaseState?: boolean }
 ): Promise<AttendanceCorrection | null> {
   const reasonSql = options.includeReason ? ", c.reason" : "";
+  // Asked for by the single read only: the settle worker calls this function
+  // too and holds no privilege on the release columns (sql/280, sql/1270).
+  const releaseSql = options.includeReleaseState
+    ? ", reason_released_at, reason_released_by"
+    : "";
   const rows = (await tx`
-    SELECT ${tx.unsafe(CORRECTION_SELECT + reasonSql)}
+    SELECT ${tx.unsafe(CORRECTION_SELECT + reasonSql + releaseSql)}
     FROM awcms_hr_attendance_corrections c
     WHERE c.tenant_id = ${tenantId} AND c.id = ${correctionId}
   `) as CorrectionRow[];
