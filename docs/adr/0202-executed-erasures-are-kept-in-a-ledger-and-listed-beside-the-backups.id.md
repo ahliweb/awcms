@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0202-executed-erasures-are-kept-in-a-ledger-and-listed-beside-the-backups.md)
 
-<!-- i18n-source-hash: sha256:0e90a2c27540b1f5c68ae809c84876db07cb93ccd0b06b0f80b070eea7bb94df -->
+<!-- i18n-source-hash: sha256:1838eec7b95f2762e8d67f2d4047a0ee9371c241acfbea411bd001b0a87529ec -->
 
 # ADR-0202 — Penghapusan yang sudah dijalankan dicatat di buku catatan dan didaftar di samping cadangan
 
@@ -67,7 +67,10 @@ data itu pernah dihapus.
    `executed_at` miliknya, yang ditulis lewat koneksi pemilik basis data,
    sesudah penghapusan ter-commit, dengan `ON CONFLICT DO NOTHING`; bila gagal,
    perintah menyebut jumlahnya dan berakhir dengan kode gagal. Entri yang
-   ditulis trigger saat pengulangan memakai waktu pengulangan. Ditolak: seluruh
+   ditulis trigger saat pengulangan memakai waktu pengulangan. Lewat koneksi itu
+   perintah juga menulis hasilnya pada penahanan pesan keluar sebuah pemulihan
+   ([ADR-0204](0204-outbound-messages-of-a-restored-database-are-held-by-a-database-setting.id.md)).
+   Ditolak: seluruh
    pengulangan sebagai pemilik (row-level security tidak lagi membatasinya);
    hak baru agar aplikasi menulis buku besar (aplikasi jadi bisa memalsukan
    entri).
