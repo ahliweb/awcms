@@ -1063,6 +1063,7 @@ export const ID_CATALOG: CompiledCatalog = {
   "Deleting an object stops every reference to it resolving immediately — a published page pointing at it loses its image. That is the point when the object should not be served, and restore is how it comes back. Purging removes the registry row only; the stored file is removed later by the reconciliation job, which owns the bucket.": ["Menghapus sebuah objek langsung menghentikan setiap rujukan kepadanya terselesaikan — halaman terbit yang menunjuk kepadanya kehilangan gambarnya. Itulah saat objek tidak boleh disajikan, dan pulihkan adalah cara ia kembali. Membersihkan hanya menghapus baris registri; berkas tersimpan dihapus kemudian oleh job rekonsiliasi, yang memiliki bucket itu."],
   "Deleting…": ["Menghapus…"],
   "Deletion": ["Penghapusan"],
+  "Deletion of old Telegram, push and WhatsApp messages": ["Penghapusan pesan Telegram, push, dan WhatsApp lama"],
   "Deletion of old location checks": ["Penghapusan pemeriksaan lokasi lama"],
   "Delivered": ["Terkirim"],
   "Deliveries": ["Pengiriman"],
