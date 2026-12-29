@@ -214,7 +214,8 @@ type LeaseOutcome =
  */
 function policyOf(
   refresher: ChannelTokenRefresher,
-  options: TokenRefreshRunOptions
+  options: TokenRefreshRunOptions,
+  hasRefreshToken = false
 ): { windowSeconds: number; retrySeconds: number; maxFailures: number } {
   const windowSeconds =
     refresher.windowSeconds ??
@@ -228,7 +229,11 @@ function policyOf(
   return {
     windowSeconds,
     retrySeconds,
-    maxFailures: maxRefreshFailures(windowSeconds, retrySeconds)
+    maxFailures: maxRefreshFailures(
+      windowSeconds,
+      retrySeconds,
+      hasRefreshToken
+    )
   };
 }
 
@@ -489,6 +494,7 @@ type Verdict =
       tokens: {
         accessToken: string;
         refreshToken: string | null;
+        refreshExpiresAt?: Date | null;
         expiresAt: Date | null;
       };
     }
@@ -532,10 +538,14 @@ function judge(
     return { kind: "fail", code: "TOKEN_SHAPE_REFUSED", permanent: rotates };
   }
 
+  const outOfBounds = (date: Date | null | undefined) =>
+    date instanceof Date &&
+    (date.getTime() <= dbNow.getTime() ||
+      date.getTime() > dbNow.getTime() + MAX_EXPIRY_SECONDS * 1000);
+
   if (
-    result.expiresAt !== null &&
-    (result.expiresAt.getTime() <= dbNow.getTime() ||
-      result.expiresAt.getTime() > dbNow.getTime() + MAX_EXPIRY_SECONDS * 1000)
+    outOfBounds(result.expiresAt) ||
+    (result.refreshToken !== null && outOfBounds(result.refreshExpiresAt))
   ) {
     return { kind: "fail", code: "EXPIRY_OUT_OF_BOUNDS", permanent: rotates };
   }
@@ -545,6 +555,7 @@ function judge(
     tokens: {
       accessToken: result.accessToken,
       refreshToken: result.refreshToken,
+      refreshExpiresAt: result.refreshExpiresAt,
       expiresAt: result.expiresAt
     }
   };
@@ -561,7 +572,7 @@ async function settle(
   lease: Leased,
   result: TokenRefreshResult
 ): Promise<Settled> {
-  const policy = policyOf(refresher, options);
+  const policy = policyOf(refresher, options, lease.refreshToken !== null);
 
   return inTenantWork(sql, tenantId, async (tx) => {
     const clock = (await tx`SELECT now() AS now`) as { now: Date }[];

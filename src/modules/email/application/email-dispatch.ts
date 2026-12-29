@@ -35,6 +35,10 @@
 import { getProviderCircuitBreaker } from "../../../lib/database/circuit-breaker";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import { log } from "../../../lib/logging/logger";
+import {
+  readOutboundHold,
+  type OutboundHold
+} from "../../../lib/database/outbound-hold";
 import type {
   ChannelEmailCredentialPort,
   ChannelEmailSenderPort
@@ -234,6 +238,21 @@ function toStringVariables(
 }
 
 /**
+ * Under the outbound hold of a restore (Issue #2437) the only mail that may
+ * leave is a password reset queued after the hold began: a person who must set
+ * a new password needs it. Everything restored with the dump stays queued.
+ */
+function onlyHeldException(tx: Bun.SQL, hold: OutboundHold) {
+  if (!hold.held) return tx``;
+
+  // Nothing until the replay has written its mark: before that the accounts in
+  // this database are those of the backup. `> NULL` matches no row.
+  const since = hold.openErasures === null ? null : hold.since;
+
+  return tx`AND category = 'auth.password_reset' AND created_at > ${since}`;
+}
+
+/**
  * Issue #143 — the claim predicate must mirror the lease it writes.
  * `next_attempt_at = ${leaseExpiry}` is the claim lease; a worker that dies
  * between CLAIM and FINALIZE leaves the row `sending` forever, and since
@@ -265,6 +284,10 @@ async function claimEligibleEntries(
     sql,
     tenantId,
     async (tx) => {
+      const hold = await readOutboundHold(tx);
+
+      if (hold.held && hold.since === null) return [];
+
       // `MATERIALIZED` is load-bearing: an inlined locking sub-select can be
       // re-run per outer row on stale statistics and claim more than `limit`
       // (Issue #1007). The CTE computes the locked, limited id set once.
@@ -275,6 +298,7 @@ async function claimEligibleEntries(
             -- Issue #1160: the DEPLOYMENT lane only. A tenant sender's row is
             -- claimed by its own lane, never sent with the deployment token.
             AND sender_account_id IS NULL
+            ${onlyHeldException(tx, hold)}
             AND (
               (status IN ('queued', 'retry_wait')
                 AND (next_attempt_at IS NULL OR next_attempt_at <= ${now}))
@@ -369,6 +393,12 @@ async function claimSenderLane(
     sql,
     tenantId,
     async (tx) => {
+      const hold = await readOutboundHold(tx);
+
+      if (hold.held && hold.since === null) {
+        return { rows: [], quotaReached: false };
+      }
+
       let take = limit;
 
       if (quotaEnv !== null) {
@@ -391,6 +421,7 @@ async function claimSenderLane(
           SELECT id, (status = 'sending') AS reclaimed FROM awcms_email_messages
           WHERE tenant_id = ${tenantId}
             AND sender_account_id = ${senderAccountId}::uuid
+            ${onlyHeldException(tx, hold)}
             AND (
               (status IN ('queued', 'retry_wait')
                 AND (next_attempt_at IS NULL OR next_attempt_at <= ${now}))
@@ -1525,4 +1556,26 @@ function senderLogField(
     .sender_account_id;
 
   return senderAccountId ? { senderAccountId } : {};
+}
+
+/**
+ * For `outbound:release` after a restore (Issue #2437): what the restored
+ * database still has queued is cancelled, never sent. Returns the ids, for the
+ * records that claim one of these mails left.
+ */
+export async function cancelEmailQueuedBefore(
+  tx: Bun.SQL,
+  tenantId: string,
+  before: Date
+): Promise<string[]> {
+  const rows = (await tx`
+    UPDATE awcms_email_messages
+    SET status = 'cancelled', next_attempt_at = NULL
+    WHERE tenant_id = ${tenantId}
+      AND status IN ('queued', 'retry_wait', 'sending')
+      AND created_at < ${before}
+    RETURNING id
+  `) as { id: string }[];
+
+  return rows.map((row) => row.id);
 }

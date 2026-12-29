@@ -96,6 +96,8 @@ const S3_FILE = "sql/830_awcms_social_token_refresh_hardening.sql";
 // sql/831 (Issue #1825) re-creates the audit insert policy; its text is current.
 // sql/900 re-creates the audit policy again (Issue #1839): its text is the latest.
 const S4_FILE = "sql/900_awcms_social_token_audit_transition_binding.sql";
+// sql/1111 (Issue #2358) re-creates the transition guard; its text is the latest.
+const S5_FILE = "sql/1111_awcms_channel_authorization_end.sql";
 const CORRELATION = "a1473c03-0000-4000-8000-0000000000cc";
 const NEW_ACCESS = "NEWaccessTOKEN-0000000000000001";
 const NEW_REFRESH = "NEWrefreshTOKEN-000000000000002";
@@ -423,7 +425,7 @@ async function readinessAround(
 /** The statement starting at `head` and ending at `end` in the current text (sql/830). */
 async function s3Statement(head: string, end: string): Promise<string> {
   // sql/831 re-creates the audit policy; its text wins where it has the statement.
-  for (const file of [S4_FILE, S3_FILE]) {
+  for (const file of [S5_FILE, S4_FILE, S3_FILE]) {
     const text = await Bun.file(file).text();
     const from = text.indexOf(head);
     const to = text.indexOf(end, from);
@@ -431,7 +433,7 @@ async function s3Statement(head: string, end: string): Promise<string> {
     if (from >= 0 && to >= 0) return text.slice(from, to + end.length);
   }
 
-  throw new Error(`no ${head} in ${S4_FILE} or ${S3_FILE}`);
+  throw new Error(`no ${head} in ${S5_FILE}, ${S4_FILE} or ${S3_FILE}`);
 }
 
 const suite = integrationEnabled ? describe : describe.skip;
@@ -810,8 +812,13 @@ suite("ADR-0174 S3: the token-refresh job as awcms_social_token", () => {
       expect(again.calls).toHaveLength(0);
     });
 
-    test("the grant survives as many attempts as cover its window, then ends", async () => {
-      const live = await seedLive(TENANT_A, { expiresIn: "5 minutes" });
+    // A grant WITH a refresh token gets seven days (ADR-0205); that is
+    // tests/integration/channel-authorization-end.integration.test.ts.
+    test("a grant without a refresh token survives as many attempts as cover its window, then ends", async () => {
+      const live = await seedLive(TENANT_A, {
+        expiresIn: "5 minutes",
+        refresh: false
+      });
       const youtube = refresher(() => failed("PROVIDER_UNAVAILABLE"));
       const options = { windowSeconds: 1200, retrySeconds: 120 };
 

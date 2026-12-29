@@ -115,6 +115,9 @@ function fakePushSql(claimed: PushRow[]) {
   };
 
   run.unsafe = () => Promise.resolve([]);
+  // The dispatcher reads the outbound hold in a savepoint; none is set here.
+  run.savepoint = (callback: (sp: unknown) => Promise<unknown>) =>
+    callback(run);
   run.begin = (callback: (tx: Bun.TransactionSQL) => Promise<unknown>) =>
     callback(run as unknown as Bun.TransactionSQL);
 

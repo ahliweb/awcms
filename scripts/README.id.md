@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:deb6b2e41f5aaf66b25724541384d88d1081ad4eb1e146fae456585a5085c336 -->
+<!-- i18n-source-hash: sha256:5622752b44ac61f94857fd58299a02d2f3284abf7bc7ab1adfdb41895ef7457d -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-207 target menjalankan berkas di `scripts/`; 81 di antaranya
+209 target menjalankan berkas di `scripts/`; 81 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -77,6 +77,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `build:preview-overlay`                             | `build-preview-overlay.ts`                          | —    |
 | `build:preview-overlay:check`                       | `build-preview-overlay.ts`                          | ✅   |
 | `changesets:policy:check`                           | `changeset-policy-check.ts`                         | —    |
+| `channel-accounts:authorization-notice`             | `channel-accounts-authorization-notice.ts`          | —    |
 | `channel-accounts:oauth-state:sweep`                | `channel-accounts-oauth-state-sweep.ts`             | —    |
 | `channel-accounts:secrets:rekey`                    | `channel-accounts-secrets-rekey.ts`                 | —    |
 | `check:agent-doc-tables`                            | `check-agent-doc-tables.mjs`                        | ✅   |
@@ -188,6 +189,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `omnichannel-inbox:sla`                             | `omnichannel-inbox-sla.ts`                          | —    |
 | `openapi:bundle`                                    | `openapi-bundle.ts`                                 | —    |
 | `ops:restore-drill`                                 | `restore-drill.ts`                                  | —    |
+| `outbound:release`                                  | `outbound-release.ts`                               | —    |
 | `payroll:catalog-boundary:check`                    | `payroll-catalog-boundary-check.ts`                 | —    |
 | `payroll:catalog-boundary:job`                      | `payroll-catalog-boundary-job.ts`                   | —    |
 | `payroll:sql-boundary:check`                        | `payroll-sql-boundary-check.ts`                     | ✅   |

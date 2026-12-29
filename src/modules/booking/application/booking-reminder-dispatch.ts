@@ -42,6 +42,7 @@
  * that intent alone and counts an attempt; after `BOOKING_REMINDER_MAX_ATTEMPTS`
  * it is settled `refused` so it cannot be retried forever.
  */
+import { readOutboundHold } from "../../../lib/database/outbound-hold";
 import { log } from "../../../lib/logging/logger";
 import type { BookingReminderRecipientPort } from "../../_shared/ports/booking-reminder-recipient-port";
 import type { WhatsappDeliveryPort } from "../../_shared/ports/whatsapp-delivery-port";
@@ -415,6 +416,10 @@ export async function runBookingReminderPass(
     `SET LOCAL statement_timeout = '${BOOKING_REMINDER_STATEMENT_TIMEOUT_MS}ms'`
   );
 
+  // A restored database (Issue #2437): a due intent may have been sent after the
+  // backup. Intents are still recorded, for `outbound:release` to settle.
+  if ((await readOutboundHold(tx as Bun.TransactionSQL)).held) return result;
+
   const due = (await tx`
     SELECT * FROM awcms_booking_reminders_due(
       ${tenantId}::uuid, ${BOOKING_REMINDER_DISPATCH_BATCH_LIMIT})
@@ -445,4 +450,24 @@ export async function countDueReminders(
   `) as unknown[];
 
   return due.length;
+}
+
+/**
+ * For `outbound:release` after a restore (Issue #2437): the intents that were
+ * already due when the restore began are cancelled, not sent a second time.
+ */
+export async function cancelBookingRemindersDueBefore(
+  tx: Bun.SQL,
+  tenantId: string,
+  before: Date
+): Promise<number> {
+  const rows = (await tx`
+    UPDATE awcms_booking_reminder_intents
+    SET status = 'cancelled', outcome_code = 'restore_hold',
+        settled_at = now(), updated_at = now()
+    WHERE tenant_id = ${tenantId} AND status = 'pending' AND due_at < ${before}
+    RETURNING id
+  `) as { id: string }[];
+
+  return rows.length;
 }

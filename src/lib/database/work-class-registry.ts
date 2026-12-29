@@ -105,6 +105,11 @@ export const JOB_WORK_CLASS_REGISTRY: Readonly<
     rationale:
       'Scheduled reminder/confirmation dispatcher (booking:reminders:dispatch, Issue #943, ADR-0131/ADR-0133), every minute — database-only: each tenant pass reads through three narrow SECURITY DEFINER functions (sql/285), settles intents (sql/284) and writes the delivery module\'s queue row through its port (one INSERT; the provider is called by whatsapp:dispatch, another process). A late pass delays a notice by a minute and never touches a booking. Both its pass and its --dry-run count pass workClass: "maintenance" explicitly.'
   },
+  "scripts/channel-accounts-authorization-notice.ts": {
+    workClass: "maintenance",
+    rationale:
+      'Scheduled notice about a conversation authorization that the provider ended (channel-accounts:authorization-notice, Issue #2358, ADR-0205), every five minutes — database-only: one short transaction per grant queues an e-mail through the workflow_notification port and writes the stamp (the provider is called by email:dispatch, another process). A late pass delays that e-mail by minutes; the admin screen shows the same fact meanwhile. Every pass, --dry-run included, passes workClass: "maintenance" explicitly.'
+  },
   "scripts/crm-follow-up-dispatch.ts": {
     workClass: "maintenance",
     rationale:

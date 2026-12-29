@@ -251,10 +251,33 @@ export type ResolveReplyCredentialResult =
   | {
       ok: true;
       credential: string;
+      /**
+       * Names this token, never its value. Hand it back in
+       * `reportReplyCredentialRejected` when the provider refuses the token.
+       */
+      credentialRef: string;
+      /**
+       * What the person allowed (ADR-0205): a private message, a comment. A
+       * caller answers only what is `true` here.
+       */
+      answers: { dm: boolean; comments: boolean };
       /** The account's own address, so a caller never takes it from a request. */
       account: { provider: string; accountKind: string; externalId: string };
     }
   | { ok: false; reason: ReplyCredentialUnavailableReason };
+
+/** What a report of a refused token did (sql/1111). */
+export type ReplyCredentialRejectionOutcome =
+  /** The grant ended and its accounts stopped; a person must authorize again. */
+  | "ENDED"
+  /** Another token is stored by now: resolve again and use that one. */
+  | "STALE"
+  /** A refresh is under way: resolve again a little later. */
+  | "REFRESHING"
+  /** The grant had already ended. */
+  | "NOT_ACTIVE"
+  /** Not an account this job may reply from. */
+  | "NOT_FOUND";
 
 export interface ChannelReplyCredentialPort {
   /**
@@ -270,6 +293,17 @@ export interface ChannelReplyCredentialPort {
     tx: Bun.SQL,
     input: { tenantId: string; accountId: string }
   ): Promise<ResolveReplyCredentialResult>;
+
+  /**
+   * The provider refused the token itself (invalid, expired, permission taken
+   * back). NEVER for a closed reply window, a rate limit, an outage or a lost
+   * answer: this ends the grant for good, and only a person can renew it. No
+   * other account is ever used instead (ADR-0148 I5).
+   */
+  reportReplyCredentialRejected(
+    tx: Bun.SQL,
+    input: { tenantId: string; accountId: string; credentialRef: string }
+  ): Promise<ReplyCredentialRejectionOutcome>;
 }
 
 // ---------------------------------------------------------------------------

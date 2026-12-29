@@ -52,6 +52,10 @@ const coord = (
 });
 
 export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
+  "src/lib/database/outbound-hold.ts#reported": pure(
+    "A warn-once flag for the log line that says the outbound hold is active.",
+    "Flag peringatan sekali untuk baris log bahwa penahanan pesan keluar aktif."
+  ),
   "src/modules/hr-workforce/domain/hr-geolocation-availability.ts#erasureLinked":
     pure(
       "A constant of the build (Issue #2401): the same value in every process. Only tests reassign it, and a test refuses any caller under src/ or scripts/.",

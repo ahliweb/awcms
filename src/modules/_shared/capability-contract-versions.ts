@@ -196,7 +196,11 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // reply, for the role `awcms_channel_reply`). Additive. `1.8.0` (Issue
     // #2332) ADDS the exported `ChannelAppWebhookPort` (webhooks signed with the
     // secret of a provider app: Facebook Page, Instagram, TikTok). Additive.
-    channel_account: "1.8.0",
+    // `1.9.0` (Issue #2358): the reply credential port also names the token it
+    // handed out and what it may answer, and ADDS
+    // `reportReplyCredentialRejected` (the provider refused that token).
+    // Additive for a caller; no fake or second implementation exists.
+    channel_account: "1.9.0",
     // social_publishing is provided by the base `social_publishing` module
     // (Issue #1145, ADR-0157), port `_shared/ports/social-publishing-port.ts`,
     // which `blog_content` already consumed (optional) while the provider was a

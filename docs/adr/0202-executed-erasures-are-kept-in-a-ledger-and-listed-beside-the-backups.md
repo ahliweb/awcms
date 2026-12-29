@@ -63,7 +63,10 @@ and the restored database no longer says that it was erased.
    `executed_at`, is written over the owner connection, after the erasure
    committed, with `ON CONFLICT DO NOTHING`; when that fails the command names
    the count and ends with a failure code. An entry that a trigger wrote during
-   the replay keeps the time of the replay. Rejected: the whole replay as the
+   the replay keeps the time of the replay. The command also writes its result on
+   the outbound hold of a restore over that connection
+   ([ADR-0204](0204-outbound-messages-of-a-restored-database-are-held-by-a-database-setting.md)).
+   Rejected: the whole replay as the
    owner (row-level security would no longer confine it); a new grant that lets
    the application write the ledger (the application could then forge entries).
 10. A repeated form withdrawal is recorded with the reason `controller_decision`,

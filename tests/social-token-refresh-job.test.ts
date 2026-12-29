@@ -118,11 +118,16 @@ describe("the bounded values", () => {
     expect(parseBoundedSeconds(undefined, 1, 180)).toBeNull();
   });
 
-  test("the attempt cap covers the whole window, never below five, never above a thousand", () => {
+  test("the attempt cap covers the whole window, never below five; seven days with a refresh token (ADR-0205)", () => {
     expect(maxRefreshFailures(14 * 86_400, 3600)).toBe(336);
     expect(maxRefreshFailures(600, 120)).toBe(5);
     expect(maxRefreshFailures(60, 3600)).toBe(5);
-    expect(maxRefreshFailures(180 * 86_400, 60)).toBe(1000);
+    expect(maxRefreshFailures(3600, 3600, true)).toBe(7 * 24);
+    expect(maxRefreshFailures(14 * 86_400, 3600, true)).toBe(336);
+    // Seven days at the shortest interval; a cap of a thousand would end a
+    // grant after 17 hours there.
+    expect(maxRefreshFailures(1800, 60, true)).toBe(10_080);
+    expect(maxRefreshFailures(180 * 86_400, 60)).toBe(10_080);
   });
 
   test("the policy defaults to the owner's initial values (Q7) and refuses a value outside its bounds", () => {

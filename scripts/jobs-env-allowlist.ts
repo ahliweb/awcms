@@ -1409,6 +1409,13 @@ export const REACHES_WITHOUT_READING: readonly {
     readerCalls: ["resolveChannelSecretsRing"],
     reason:
       "reaches channel-accounts-config.ts through connection-directory.ts (the OAuth redirect URI resolver) but only DELETES expired state and ciphertext through a delete-only store; it encrypts and decrypts nothing and is deliberately given no key ring (Issue #1215 N2)"
+  },
+  {
+    name: "CHANNEL_SECRETS_ENCRYPTION_KEYS",
+    target: "channel-accounts:authorization-notice",
+    readerCalls: ["resolveChannelSecretsRing"],
+    reason:
+      "imports channel-accounts-config.ts for the switch of the module only (isChannelAccountsEnabled); awcms_worker may read no social token and the job decrypts nothing (Issue #2358)"
   }
 ];
 
@@ -1458,6 +1465,12 @@ export const OPERATOR_ONLY_TARGETS: readonly {
     kind: "tooling",
     reason:
       "operator-run PgBouncer isolation check (Issue #1286); needs a privileged direct URL no job container holds and writes a scratch table, so it is never a scheduled job"
+  },
+  {
+    target: "outbound:release",
+    kind: "tooling",
+    reason:
+      "operator-run release of the outbound hold after a restore (Issue #2437); needs the database owner URL, which no job container holds, so it is never a scheduled job"
   },
   {
     target: "security:readiness",

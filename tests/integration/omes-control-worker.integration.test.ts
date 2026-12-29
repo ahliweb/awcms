@@ -597,6 +597,67 @@ suite(
       expect(nonceRows).toHaveLength(1);
     });
 
+    test("poll: answers idle and queues nothing while an outbound hold is active (Issue #2437)", async () => {
+      if (!ready) return;
+      await seedServer(TENANT_A, SERVER_ID, "online");
+      const { publicKeyPem, privateKeyPem } = keypair();
+      await seedEnrolledWorker(
+        TENANT_A,
+        SERVER_ID,
+        "worker_held",
+        publicKeyPem
+      );
+      await seedApprovedOperation(TENANT_A, SERVER_ID, "status");
+
+      const poll = async () => {
+        const envelope = buildEnvelope(privateKeyPem, {
+          method: "POST",
+          path: "/api/v1/omes/worker/poll",
+          tenantId: TENANT_A,
+          serverId: SERVER_ID,
+          workerId: "worker_held",
+          body: {
+            tenant_id: TENANT_A,
+            server_id: SERVER_ID,
+            worker_id: "worker_held",
+            capabilities: ["status"]
+          },
+          nonceInBody: true,
+          timestampInBody: true
+        });
+        const result = await invoke(pollPOST, {
+          method: "POST",
+          path: "/api/v1/omes/worker/poll",
+          body: envelope.body,
+          headers: envelope.headers
+        });
+        return (result.body as { status: string }).status;
+      };
+
+      const [database] = (await getHandlerAdminSql()`
+        SELECT quote_ident(current_database()) AS name
+      `) as { name: string }[];
+      const setHold = (clause: string) =>
+        getHandlerAdminSql().unsafe(
+          `ALTER DATABASE ${database!.name} ${clause}`
+        );
+
+      await setHold(
+        `SET awcms.outbound_hold = '${new Date().toISOString()};open=0'`
+      );
+      try {
+        expect(await poll()).toBe("idle");
+        const jobs = (await getHandlerAdminSql()`
+          SELECT id FROM awcms_omes_jobs WHERE tenant_id = ${TENANT_A}
+        `) as unknown[];
+        expect(jobs).toHaveLength(0);
+      } finally {
+        await setHold("RESET awcms.outbound_hold");
+      }
+
+      expect(await poll()).toBe("job_available");
+    });
+
     test("poll: promotes an approved operation request and leases it, then result ingestion is idempotent under a REAL race and never marks the job reconciled", async () => {
       if (!ready) return;
       await seedServer(TENANT_A, SERVER_ID, "online");
