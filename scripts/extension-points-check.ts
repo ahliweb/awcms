@@ -37,6 +37,7 @@ import {
   validateWhatsappTemplateDeclarations
 } from "../src/modules/_shared/extension-point-declarations";
 import type { ModuleDescriptor } from "../src/modules/_shared/module-contract";
+import { ERASURE_NOTICE_CATEGORIES } from "../src/modules/email/domain/email-erasure-notice";
 import { BASE_EMAIL_TEMPLATE_CATEGORIES } from "../src/modules/email/domain/email-template-categories";
 import { listWhatsappTemplates } from "../src/modules/whatsapp-delivery/domain/whatsapp-templates";
 import { installExtensionPointSource } from "../src/modules/_shared/extension-point-source";
@@ -667,6 +668,9 @@ export function findWorkerCategoryProblems(
 
   for (const category of seeded) {
     if (declaredWorker.has(category) || category in baseAllowances) continue;
+    // Issue #2405: on the list because the session is the worker's; a trigger keeps
+    // them for `awcms_erasure_notifier`, so the worker itself can queue neither.
+    if (ERASURE_NOTICE_CATEGORIES.includes(category)) continue;
 
     problems.push(
       `${WORKER_CATEGORY_TABLE} seeds "${category}", which is ${

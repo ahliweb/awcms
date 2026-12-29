@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0204-outbound-messages-of-a-restored-database-are-held-by-a-database-setting.md)
 
-<!-- i18n-source-hash: sha256:ff9652ad9d44655856ea1d949d341514af51d22a13d417d4e4a699e6956f4bf6 -->
+<!-- i18n-source-hash: sha256:113cadd68bd76cf39916d0bf3b174fad83b4f05c9bc73d340fd28cad01a96239 -->
 
 # ADR-0204 — Pesan keluar dari basis data hasil pemulihan ditahan oleh setelan basis data
 
@@ -46,6 +46,9 @@ Pada PostgreSQL 18.7 dan 17.12 (container sekali pakai, 28 Desember 2026):
    berhenti, bukan hanya yang mengirim. Penerbitan terjadwal tidak membuat job
    sosial untuk artikel yang jatuh tempo sebelum waktu mulai, pengingat booking
    dicatat tetapi tidak diantrekan, dan poll worker OMES menjawab `idle`.
+   Penghapusan profil otomatis dan job pemberitahuannya (Issue #2405) tidak
+   memberi tahu dan tidak menghapus siapa pun, karena 72 jam sebuah
+   pemberitahuan dimulai saat ia diantrekan.
    Pembacaan yang gagal adalah galat (`outbound.hold.read_failed`) dan, seperti
    nilai yang bukan waktu, menahan semuanya. Setiap job terjadwal didaftarkan
    sebagai ditahan atau tidak beserta alasannya, atau sebuah uji gagal.

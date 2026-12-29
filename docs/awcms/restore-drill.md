@@ -411,7 +411,10 @@ add the check ids to `REQUIRED_CHECK_IDS` and implement them in
 
 `restore-postgres.sh --target` sets `awcms.outbound_hold` before it restores
 (ADR-0204, `deploy/backup/README.md`). While it is active the dispatch jobs send
-nothing, `booking:reminders:dispatch` queues nothing and the OMES worker poll
+nothing, `booking:reminders:dispatch` queues nothing, the two jobs of the
+automatic profile erasure (`data-lifecycle:erasure-notices:queue` and
+`data-lifecycle:retained-profile-anonymization:run`) tell and erase nobody, and
+the OMES worker poll
 answers `idle`. Then:
 
 1. **Until the release, keep `crm-follow-up:dispatch` stopped**: what it queues
@@ -443,6 +446,11 @@ answers `idle`. Then:
    booking reminders already due, and the pending deliveries of the consumers
    that would send again. It keeps an approved attendance correction, which
    counts for pay: the requester can get that outcome e-mail a second time.
+   A notice about an automatic erasure that was queued in the backup is
+   cancelled too, while its record still says it was queued: the erasure can
+   follow 72 hours after that time. Before the release, check the queued mail of
+   the categories `system.erasure_notice_before` and
+   `system.erasure_notice_after` against the mail provider.
    Where the replay cannot be run at all,
    `--without-replay --reason=<text>` releases anyway and is audited: erased
    people may be back. Do not put personal data in the reason.

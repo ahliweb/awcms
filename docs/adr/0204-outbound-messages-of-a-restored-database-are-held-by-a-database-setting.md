@@ -42,7 +42,9 @@ On PostgreSQL 18.7 and 17.12 (throwaway containers, 28 December 2026):
    and both domain event dispatchers. While held, **all** domain event consumers
    pause, not only those that send. Scheduled publishing makes no social job for
    an article that was due before the start, booking reminders are recorded and
-   not queued, and the OMES worker poll answers `idle`. A read that fails is an
+   not queued, and the OMES worker poll answers `idle`. The automatic profile
+   erasure and its notice job (Issue #2405) tell and erase nobody, because the
+   72 hours of a notice start when it is queued. A read that fails is an
    error (`outbound.hold.read_failed`) and, like a value that is not a time,
    holds everything. Every scheduled job is listed as held or not held with a
    reason, or a test fails.

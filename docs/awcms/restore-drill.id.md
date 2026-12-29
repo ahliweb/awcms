@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:fc08681ec64c62afc3b7e0f06e3bd14cbc60c0aa12429e8d8275a648e1d89054 -->
+<!-- i18n-source-hash: sha256:8328dc177a225ed13240e9ad3334e30eea2f34e6c3a1b27fc80a3fd5fc4e90a0 -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -421,8 +421,10 @@ saat itu pemeriksaannya tetap `deferred`.
 
 `restore-postgres.sh --target` memasang `awcms.outbound_hold` sebelum memulihkan
 (ADR-0204, `deploy/backup/README.md`). Selama aktif, job pengirim tidak mengirim
-apa pun, `booking:reminders:dispatch` tidak mengantrekan apa pun, dan poll worker
-OMES menjawab `idle`. Lalu:
+apa pun, `booking:reminders:dispatch` tidak mengantrekan apa pun, dua job
+penghapusan profil otomatis (`data-lifecycle:erasure-notices:queue` dan
+`data-lifecycle:retained-profile-anonymization:run`) tidak memberi tahu dan tidak
+menghapus siapa pun, dan poll worker OMES menjawab `idle`. Lalu:
 
 1. **Sampai dilepas, hentikan `crm-follow-up:dispatch`**: yang diantrekannya
    selama penahanan akan dikirim setelah dilepas. Pemberitahuannya untuk staf;
@@ -454,7 +456,11 @@ OMES menjawab `idle`. Lalu:
    dimulai, pengingat booking yang sudah jatuh tempo, dan delivery tertunda milik
    consumer yang akan mengirim lagi. Koreksi kehadiran yang sudah disetujui tetap
    diterapkan karena memengaruhi gaji: pemohonnya bisa menerima email hasilnya dua
-   kali. Bila replay sama sekali tidak bisa
+   kali. Pemberitahuan penghapusan otomatis yang masih antre di backup juga
+   dibatalkan, sedangkan catatannya tetap menyatakan sudah diantrekan:
+   penghapusan bisa menyusul 72 jam sesudah waktu itu. Sebelum dilepas,
+   cocokkan email antre berkategori `system.erasure_notice_before` dan
+   `system.erasure_notice_after` dengan penyedia email. Bila replay sama sekali tidak bisa
    dijalankan, `--without-replay --reason=<teks>` tetap melepas dan diaudit:
    orang yang sudah dihapus bisa kembali. Jangan menaruh data pribadi di alasan.
 6. **Verdict OMES yang dilewati.** Pelepasan membiarkan permintaan dari delivery

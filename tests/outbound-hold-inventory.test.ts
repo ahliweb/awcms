@@ -58,6 +58,16 @@ const HELD: Record<string, { claimedIn: string; claims: number }> = {
     claimedIn: "src/modules/blog-content/application/blog-scheduled-publish.ts",
     claims: 1
   },
+  "data-lifecycle:erasure-notices:queue": {
+    claimedIn:
+      "src/modules/data-lifecycle/application/profile-erasure-notices-job.ts",
+    claims: 1
+  },
+  "data-lifecycle:retained-profile-anonymization:run": {
+    claimedIn:
+      "src/modules/data-lifecycle/application/retained-profile-anonymization-job.ts",
+    claims: 1
+  },
   "booking:reminders:dispatch": {
     claimedIn: "src/modules/booking/application/booking-reminder-dispatch.ts",
     claims: 1
@@ -103,7 +113,6 @@ const NOT_HELD: Record<string, string> = {
   "crm-leads:funnel:refresh": "database only",
   "crm-leads:retention:sweep": "database only",
   "data-lifecycle:archive-purge": "database and archive files only",
-  "data-lifecycle:retained-profile-anonymization:run": "database only",
   "data-lifecycle:retention-anonymization:propose": "database only",
   "domain-events:deliveries:purge": "database only",
   "domain-events:events:purge": "database only",

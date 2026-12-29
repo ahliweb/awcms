@@ -499,11 +499,10 @@ export const blogContentModule = defineModule({
    * that predates the rule and sits on the coverage gate's legacy ledger.
    *
    * Both descriptors are `delegated` rather than `generic`, and that is the
-   * whole point of them. `generic` is age-only with no status predicate, so it
-   * would delete an institution for being OLD — DPRD Kalteng, created once,
-   * correct ever since, referenced by thousands of archived articles. What
-   * removes a row here is an operator purging one they already soft-deleted,
-   * which is a decision, not an age.
+   * whole point of them. An age-based purge would delete an institution for
+   * being OLD — DPRD Kalteng, created once, correct ever since, referenced by
+   * thousands of archived articles. What removes a row here is an operator
+   * purging one they already soft-deleted, which is a decision, not an age.
    */
   dataLifecycle: [
     {
