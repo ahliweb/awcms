@@ -9,9 +9,10 @@
 
 **Built so far:** the table, the steps, the API, the location verdict and its purge
 (slice 2 of #2403), and the automatic erasure of accounts and profiles (#2463, step 1,
-`sql/1250`). **Not built:** the screen, the marks on the pages of the employee and the
-user, payroll (section 5), commission (#2462), the other purges (#2463), and the repeat
-after a restore (#2437). None of these is a safeguard until it is built.
+`sql/1250`) and commission (#2462, section 5a, `sql/1260`). **Not built:** the screen, the
+marks on the pages of the employee and the user, payroll (section 5), the other purges
+(#2463), and the repeat after a restore (#2437). None of these is a safeguard until it is
+built.
 
 ## Context
 
@@ -58,7 +59,7 @@ per request:
 | Location verdict at a clock-in               | `hr_workforce`                           | **Asks**, before the position is evaluated  |
 | Payroll run                                  | `hr_payroll`                             | Contract in section 5; built with #960      |
 | Pay proposals and approvals                  | `hr_payroll`                             | Does not ask                                |
-| Commission: post, approve, release, pay      | `hr_commission`                          | Does not ask yet: #2462 (section 7)         |
+| Commission: post, approve, release, pay      | `hr_commission`                          | **Asks**, and the step waits (section 5a)   |
 | Attendance, corrections, shifts, employment  | `hr_workforce`                           | Does not ask: the attendance record is kept |
 | Work figures; staff planned on bookings      | `hr_workforce`, `booking`                | Does not ask                                |
 | Email, push, Telegram and WhatsApp messages  | the delivery modules                     | Does not ask; security mail always goes     |
@@ -120,6 +121,29 @@ changes and the caller retries.
    listed as wages still open. Wages never disappear silently.
 5. When the restriction names payroll as processing that goes on, there is no finding.
 
+### 5a. Commission (#2462)
+
+- Post (also the intake job), approve, release and pay ask inside the writing transaction. A
+  void does not ask: it takes a commission back and moves nothing forward.
+- A step of a restricted person waits, shown with the reason "processing restricted". The
+  request answers `409`; a queued request stays `pending` and marked as waiting.
+- A holder of `hr_commission.accruals.approve` decides the waiting step, with a reason and one
+  of the three legal grounds: let it go on, or leave it until the restriction ends. The
+  decision counts for that step of that item under that restriction only. It never lifts the
+  restriction. Nobody decides a step of their own commission.
+- When the restriction ends, the step goes on without a new intake.
+- When the question fails, the step does not go on (`503`, or the queued request is looked at
+  again).
+- Payroll cannot be switched on while the coverage list says that commission does not ask.
+- There is no screen for the approver yet; the two API routes are used. The screen is the
+  follow-up issue #2494.
+- Decided by the owner (choice dialog, 30 December 2026):
+  - Who decides stays as above: a holder of `hr_commission.accruals.approve`, and only the
+    person the commission belongs to is barred. The person who asked for a step may decide it
+    and then take it, payment included.
+  - The free text of the reason is withheld from the subject export. The export keeps the
+    decision and the legal ground, and names the column as withheld.
+
 ### 6. Next to the other mechanisms
 
 - **Erasure the person asked for:** a restriction does not block it, because the person
@@ -160,8 +184,7 @@ dialogue. They are recorded on #2403.
    in section 5, with a reason and a legal ground. Otherwise the person would wait until the
    restriction ends, and wages could be late.
 3. **Commission follows the same rule (#2462) before payroll can be switched
-   on.** Until that is built, commission goes on for a restricted person and has to be
-   stopped by hand.
+   on.** Built as section 5a describes.
 
 ## Consequences
 
@@ -175,6 +198,14 @@ dialogue. They are recorded on #2403.
 - **Negative:** a restriction has no end date and can be forgotten. The screen shows its
   age.
 - **Negative:** one more query at a clock-in, only where location evidence is on.
+- **Negative (commission):** a queued request that waits for months is judged by the rules as
+  they are when it is posted. A rule retired without a successor, or an employment removed,
+  during the restriction ends it as `refused`. It is listed with the exceptions and purged
+  with its base amount after the normal retention of refused rows (90 days by default).
+- **Negative (commission):** a waiting request counts towards the cap of 10,000 live rows per
+  tenant. A restriction of a person with much volume can make the intake of the whole tenant
+  answer `full`; the alarm on the age of the queue leaves waiting rows out, and the number
+  that waits is shown by the API only.
 - **Rollback:** revert the change. The table stays as a record.
 
 ## Rejected alternatives

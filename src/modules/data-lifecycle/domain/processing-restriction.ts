@@ -5,6 +5,10 @@
  * The steps themselves are enforced by the trigger of `sql/1233`.
  */
 import { parseRealInstant } from "../../_shared/calendar-date";
+import {
+  RESTRICTION_LEGAL_GROUNDS,
+  type RestrictionLegalGround
+} from "../../_shared/ports/processing-restriction-port";
 import { CONTINUABLE_PROCESSING } from "./processing-coverage";
 
 export const RESTRICTION_STATUSES = [
@@ -17,12 +21,8 @@ export const RESTRICTION_STATUSES = [
 export type RestrictionStatus = (typeof RESTRICTION_STATUSES)[number];
 
 /** UU PDP Pasal 41(2), PP 33/2026 Pasal 99(2): the only grounds to refuse. */
-export const REFUSAL_GROUNDS = [
-  "law_forbids",
-  "safety_of_others",
-  "written_agreement"
-] as const;
-export type RefusalGround = (typeof REFUSAL_GROUNDS)[number];
+export const REFUSAL_GROUNDS = RESTRICTION_LEGAL_GROUNDS;
+export type RefusalGround = RestrictionLegalGround;
 
 /**
  * Why one kind of processing goes on: a ground to refuse that part, or the

@@ -15825,7 +15825,7 @@ Gated by `hr_commission.accruals.read`. Newest first, keyset paginated (`cursor`
 - **operationId**: `hrCommissionAccrualCreate`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_commission.accruals.accrue` (high-risk, its own action so the action-time SoD check can be authored over who may post). Accrues the commission a source event earns an EMPLOYMENT, exactly once per `(source type, source ref, source line, employment)` (a database unique key, race-safe). The AMOUNT is computed from the PUBLISHED version of `ruleKey` whose window contains `occurredOn` (never now()), by exact decimal arithmetic; the body can never assert an amount, a rule version, a status or a stamp, and money is a decimal string (a JSON number is 400). `source.type` must equal the rule's source type and `currencyCode` its currency. A redelivery of the same canonical request returns the ORIGINAL with `replayed: true` (200) whatever Idempotency-Key it arrives under, also after the accrual was voided; the same source with a different amount, date, rule or currency is 409 `SOURCE_CONFLICT`. The employment must be live and employed on `occurredOn`, and the event at most 730 days old; the database recomputes the stored amount from the rule version and refuses a mismatch. Requires an Idempotency-Key. A NEW accrual is audited at info severity (employment, rule key and version, source type; never an amount, a base, a rate or a source reference); a replay audits nothing. The response, and the body stored for the Idempotency-Key, is the MASKED receipt `HrCommissionAccrualMutationReceipt` (no amount, beneficiary, source reference or payment reference; Issue #1095): the full values are readable only through the audited `GET /api/v1/hr-commission/accruals/{id}`, and a replay of a body stored before the masking is projected onto the receipt keys. The in-process adapter contract is `_shared/ports/commission-accrual-port.ts`. Employee commission only: affiliate and referral commission is not here. For a caller limited to an office, an employee of another office is the 404 of one who does not exist. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
+Gated by `hr_commission.accruals.accrue` (high-risk, its own action so the action-time SoD check can be authored over who may post). Accrues the commission a source event earns an EMPLOYMENT, exactly once per `(source type, source ref, source line, employment)` (a database unique key, race-safe). The AMOUNT is computed from the PUBLISHED version of `ruleKey` whose window contains `occurredOn` (never now()), by exact decimal arithmetic; the body can never assert an amount, a rule version, a status or a stamp, and money is a decimal string (a JSON number is 400). `source.type` must equal the rule's source type and `currencyCode` its currency. A redelivery of the same canonical request returns the ORIGINAL with `replayed: true` (200) whatever Idempotency-Key it arrives under, also after the accrual was voided; the same source with a different amount, date, rule or currency is 409 `SOURCE_CONFLICT`. The employment must be live and employed on `occurredOn`, and the event at most 730 days old; the database recomputes the stored amount from the rule version and refuses a mismatch. Requires an Idempotency-Key. A NEW accrual is audited at info severity (employment, rule key and version, source type; never an amount, a base, a rate or a source reference); a replay audits nothing. The response, and the body stored for the Idempotency-Key, is the MASKED receipt `HrCommissionAccrualMutationReceipt` (no amount, beneficiary, source reference or payment reference; Issue #1095): the full values are readable only through the audited `GET /api/v1/hr-commission/accruals/{id}`, and a replay of a body stored before the masking is projected onto the receipt keys. The in-process adapter contract is `_shared/ports/commission-accrual-port.ts`. Employee commission only: affiliate and referral commission is not here. For a caller limited to an office, an employee of another office is the 404 of one who does not exist. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds. When the processing of the beneficiary's data is restricted (ADR-0203), this step answers `409 PROCESSING_RESTRICTED` until an approver lets it go on or the restriction ends; `error.details[0]` names the waiting row (`holdId`) and its `state` (`waiting` or `left`). When that cannot be checked it answers `503 PROCESSING_RESTRICTION_UNKNOWN` and changes nothing.
 
 **Parameters**
 
@@ -15838,16 +15838,17 @@ Gated by `hr_commission.accruals.accrue` (high-risk, its own action so the actio
 
 **Responses**
 
-| Status | Description                                                                                                                                   | Schema                                                             |
-| ------ | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| 200    | The same source was already accrued for this employment with the same request; the original's masked receipt is returned (`replayed: true`).  | [`HrCommissionAccrualCreated`](#schema-hrcommissionaccrualcreated) |
-| 201    | The masked receipt of a new accrual, status `pending`.                                                                                        | [`HrCommissionAccrualCreated`](#schema-hrcommissionaccrualcreated) |
-| 400    | Validation error.                                                                                                                             | [`ApiError`](#standard-error-envelope)                             |
-| 401    | Missing or invalid session.                                                                                                                   | [`ApiError`](#standard-error-envelope)                             |
-| 403    | Forbidden, or SUPPORT_SESSION_FORBIDDEN.                                                                                                      | [`ApiError`](#standard-error-envelope)                             |
-| 404    | EMPLOYMENT_NOT_FOUND.                                                                                                                         | [`ApiError`](#standard-error-envelope)                             |
-| 409    | IDEMPOTENCY_CONFLICT, SOURCE_CONFLICT, NO_EFFECTIVE_RULE, RULE_AMBIGUOUS, SOURCE_TYPE_MISMATCH, CURRENCY_MISMATCH or EMPLOYMENT_NOT_ELIGIBLE. | [`ApiError`](#standard-error-envelope)                             |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                | [`ApiError`](#standard-error-envelope)                             |
+| Status | Description                                                                                                                                                               | Schema                                                             |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| 200    | The same source was already accrued for this employment with the same request; the original's masked receipt is returned (`replayed: true`).                              | [`HrCommissionAccrualCreated`](#schema-hrcommissionaccrualcreated) |
+| 201    | The masked receipt of a new accrual, status `pending`.                                                                                                                    | [`HrCommissionAccrualCreated`](#schema-hrcommissionaccrualcreated) |
+| 400    | Validation error.                                                                                                                                                         | [`ApiError`](#standard-error-envelope)                             |
+| 401    | Missing or invalid session.                                                                                                                                               | [`ApiError`](#standard-error-envelope)                             |
+| 403    | Forbidden, or SUPPORT_SESSION_FORBIDDEN.                                                                                                                                  | [`ApiError`](#standard-error-envelope)                             |
+| 404    | EMPLOYMENT_NOT_FOUND.                                                                                                                                                     | [`ApiError`](#standard-error-envelope)                             |
+| 409    | IDEMPOTENCY_CONFLICT, SOURCE_CONFLICT, NO_EFFECTIVE_RULE, RULE_AMBIGUOUS, SOURCE_TYPE_MISMATCH, CURRENCY_MISMATCH or EMPLOYMENT_NOT_ELIGIBLE. Also PROCESSING_RESTRICTED. | [`ApiError`](#standard-error-envelope)                             |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                            | [`ApiError`](#standard-error-envelope)                             |
+| 503    | PROCESSING_RESTRICTION_UNKNOWN.                                                                                                                                           | [`ApiError`](#standard-error-envelope)                             |
 
 ### `GET /api/v1/hr-commission/accruals/{id}` — Get a commission accrual with its transition history
 
@@ -15878,7 +15879,7 @@ Gated by `hr_commission.accruals.read`. For a caller limited to an office, an ac
 - **operationId**: `hrCommissionAccrualApprove`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_commission.accruals.approve` (high-risk). `pending` -> `approved`. Segregation of duties, also enforced by a database trigger: the beneficiary (the employment's own login) cannot approve their own accrual (`403 APPROVE_OWN_ACCRUAL_FORBIDDEN`) and whoever created the accrual cannot approve it (`403 SEGREGATION_OF_DUTIES`). Body: none. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). The beneficiary is identified by the employment's login now AND the login snapshotted when the accrual was created, so unlinking the login changes nothing; when the employment has neither, the transition is refused as 409 `BENEFICIARY_LOGIN_UNRESOLVED` until a login is linked (fail closed). For a caller limited to an office, an accrual of an employee of another office is the 404 of one that does not exist. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
+Gated by `hr_commission.accruals.approve` (high-risk). `pending` -> `approved`. Segregation of duties, also enforced by a database trigger: the beneficiary (the employment's own login) cannot approve their own accrual (`403 APPROVE_OWN_ACCRUAL_FORBIDDEN`) and whoever created the accrual cannot approve it (`403 SEGREGATION_OF_DUTIES`). Body: none. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). The beneficiary is identified by the employment's login now AND the login snapshotted when the accrual was created, so unlinking the login changes nothing; when the employment has neither, the transition is refused as 409 `BENEFICIARY_LOGIN_UNRESOLVED` until a login is linked (fail closed). For a caller limited to an office, an accrual of an employee of another office is the 404 of one that does not exist. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds. When the processing of the beneficiary's data is restricted (ADR-0203), this step answers `409 PROCESSING_RESTRICTED` until an approver lets it go on or the restriction ends; `error.details[0]` names the waiting row (`holdId`) and its `state` (`waiting` or `left`). When that cannot be checked it answers `503 PROCESSING_RESTRICTION_UNKNOWN` and changes nothing.
 
 **Parameters**
 
@@ -15899,15 +15900,16 @@ Gated by `hr_commission.accruals.approve` (high-risk). `pending` -> `approved`. 
 | 401    | Missing or invalid session.                                                                                                                                                                                                        | [`ApiError`](#standard-error-envelope) |
 | 403    | Forbidden, SUPPORT_SESSION_FORBIDDEN, APPROVE_OWN_ACCRUAL_FORBIDDEN or SEGREGATION_OF_DUTIES.                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
 | 404    | RESOURCE_NOT_FOUND.                                                                                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
-| 409    | IDEMPOTENCY_CONFLICT, ACCRUAL_INVALID_STATE or BENEFICIARY_LOGIN_UNRESOLVED.                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, ACCRUAL_INVALID_STATE or BENEFICIARY_LOGIN_UNRESOLVED. Also PROCESSING_RESTRICTED.                                                                                                                           | [`ApiError`](#standard-error-envelope) |
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 503    | PROCESSING_RESTRICTION_UNKNOWN.                                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/hr-commission/accruals/{id}/pay` — Record that a payable accrual has been paid
 
 - **operationId**: `hrCommissionAccrualPay`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_commission.accruals.pay` (high-risk). `payable` -> `paid`, terminal: an accrual is paid once. Whoever approved the accrual, and the beneficiary, cannot pay it (`403 SEGREGATION_OF_DUTIES`). Optional `paymentReference` is an opaque reference (a payout batch), never an account number. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). The beneficiary is identified by the employment's login now AND the login snapshotted when the accrual was created, so unlinking the login changes nothing; when the employment has neither, the transition is refused as 409 `BENEFICIARY_LOGIN_UNRESOLVED` until a login is linked (fail closed). For a caller limited to an office, an accrual of an employee of another office is the 404 of one that does not exist. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
+Gated by `hr_commission.accruals.pay` (high-risk). `payable` -> `paid`, terminal: an accrual is paid once. Whoever approved the accrual, and the beneficiary, cannot pay it (`403 SEGREGATION_OF_DUTIES`). Optional `paymentReference` is an opaque reference (a payout batch), never an account number. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). The beneficiary is identified by the employment's login now AND the login snapshotted when the accrual was created, so unlinking the login changes nothing; when the employment has neither, the transition is refused as 409 `BENEFICIARY_LOGIN_UNRESOLVED` until a login is linked (fail closed). For a caller limited to an office, an accrual of an employee of another office is the 404 of one that does not exist. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds. When the processing of the beneficiary's data is restricted (ADR-0203), this step answers `409 PROCESSING_RESTRICTED` until an approver lets it go on or the restriction ends; `error.details[0]` names the waiting row (`holdId`) and its `state` (`waiting` or `left`). When that cannot be checked it answers `503 PROCESSING_RESTRICTION_UNKNOWN` and changes nothing.
 
 **Parameters**
 
@@ -15928,15 +15930,16 @@ Gated by `hr_commission.accruals.pay` (high-risk). `payable` -> `paid`, terminal
 | 401    | Missing or invalid session.                                                                                                                                                                                                        | [`ApiError`](#standard-error-envelope) |
 | 403    | Forbidden, SUPPORT_SESSION_FORBIDDEN, or SEGREGATION_OF_DUTIES.                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
 | 404    | RESOURCE_NOT_FOUND.                                                                                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
-| 409    | IDEMPOTENCY_CONFLICT, ACCRUAL_INVALID_STATE or BENEFICIARY_LOGIN_UNRESOLVED.                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, ACCRUAL_INVALID_STATE or BENEFICIARY_LOGIN_UNRESOLVED. Also PROCESSING_RESTRICTED.                                                                                                                           | [`ApiError`](#standard-error-envelope) |
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 503    | PROCESSING_RESTRICTION_UNKNOWN.                                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/hr-commission/accruals/{id}/release` — Release an approved accrual as payable
 
 - **operationId**: `hrCommissionAccrualRelease`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_commission.accruals.release` (high-risk). `approved` -> `payable`: from here payroll may pay it. The beneficiary cannot release their own accrual (`403 SEGREGATION_OF_DUTIES`). Body: none. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). The beneficiary is identified by the employment's login now AND the login snapshotted when the accrual was created, so unlinking the login changes nothing; when the employment has neither, the transition is refused as 409 `BENEFICIARY_LOGIN_UNRESOLVED` until a login is linked (fail closed). For a caller limited to an office, an accrual of an employee of another office is the 404 of one that does not exist. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
+Gated by `hr_commission.accruals.release` (high-risk). `approved` -> `payable`: from here payroll may pay it. The beneficiary cannot release their own accrual (`403 SEGREGATION_OF_DUTIES`). Body: none. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). The beneficiary is identified by the employment's login now AND the login snapshotted when the accrual was created, so unlinking the login changes nothing; when the employment has neither, the transition is refused as 409 `BENEFICIARY_LOGIN_UNRESOLVED` until a login is linked (fail closed). For a caller limited to an office, an accrual of an employee of another office is the 404 of one that does not exist. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds. When the processing of the beneficiary's data is restricted (ADR-0203), this step answers `409 PROCESSING_RESTRICTED` until an approver lets it go on or the restriction ends; `error.details[0]` names the waiting row (`holdId`) and its `state` (`waiting` or `left`). When that cannot be checked it answers `503 PROCESSING_RESTRICTION_UNKNOWN` and changes nothing.
 
 **Parameters**
 
@@ -15957,8 +15960,9 @@ Gated by `hr_commission.accruals.release` (high-risk). `approved` -> `payable`: 
 | 401    | Missing or invalid session.                                                                                                                                                                                                        | [`ApiError`](#standard-error-envelope) |
 | 403    | Forbidden, SUPPORT_SESSION_FORBIDDEN, or SEGREGATION_OF_DUTIES.                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
 | 404    | RESOURCE_NOT_FOUND.                                                                                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
-| 409    | IDEMPOTENCY_CONFLICT, ACCRUAL_INVALID_STATE or BENEFICIARY_LOGIN_UNRESOLVED.                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, ACCRUAL_INVALID_STATE or BENEFICIARY_LOGIN_UNRESOLVED. Also PROCESSING_RESTRICTED.                                                                                                                           | [`ApiError`](#standard-error-envelope) |
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 503    | PROCESSING_RESTRICTION_UNKNOWN.                                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/hr-commission/accruals/{id}/void` — Void a pending or approved accrual
 
@@ -16107,6 +16111,60 @@ Gated by `hr_commission.my_accruals.read`. An id that does not exist and an id t
 | 401    | Missing or invalid session.                      | [`ApiError`](#standard-error-envelope) |
 | 403    | Forbidden, or SUPPORT_SESSION_FORBIDDEN.         | [`ApiError`](#standard-error-envelope) |
 | 404    | RESOURCE_NOT_FOUND (missing, or not yours).      | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/hr-commission/restriction-holds` — List the commission steps that wait because processing is restricted
+
+- **operationId**: `hrCommissionRestrictionHoldsList`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_commission.accruals.read` (Issue #2462, ADR-0203). The commission steps (post, approve, release, pay) that were attempted while the processing of the person was restricted and have not been taken, newest first, keyset paginated (`cursor`). `state` is `waiting` (no decision), `left` (an approver left it), `cleared` (an approver let it go on; the step is not taken yet) or `restriction_ended` (the step no longer waits: a queued request is posted by the next run, another step is requested again). No amount and no reason text. Recorded as a sensitive read. A caller limited to an office gets the rows of the employees of that office, or of one below it, today. A support session is refused with 403 `SUPPORT_SESSION_FORBIDDEN`.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description |
+| ------------------ | ------ | -------- | ------ | ----------- |
+| `cursor`           | query  | no       | string |             |
+| `X-Correlation-ID` | header | no       | string |             |
+
+**Responses**
+
+| Status | Description                              | Schema                                 |
+| ------ | ---------------------------------------- | -------------------------------------- |
+| 200    | A page of waiting steps.                 | object                                 |
+| 400    | Validation error.                        | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.              | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, or SUPPORT_SESSION_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
+| 503    | PROCESSING_RESTRICTION_UNKNOWN.          | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/hr-commission/restriction-holds/{id}/decide` — Let a waiting commission step go on, or leave it
+
+- **operationId**: `hrCommissionRestrictionHoldDecide`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_commission.accruals.approve` (high-risk, Issue #2462, ADR-0203). `proceed` lets that one step go on; the step itself is then requested again (a queued request is posted by the next run). `leave` keeps it where it is until the restriction ends. The decision counts for that step, that commission and that restriction only, and never lifts the restriction. Nobody decides a step of their own commission (`403 DECIDE_OWN_COMMISSION_FORBIDDEN`, also enforced by a database trigger). Requires an Idempotency-Key. Audited at warning severity with ids, the step, the decision and the legal ground; never an amount or the reason. For a caller limited to an office, a row of another office is the 404 of one that does not exist. A support session is refused with 403 `SUPPORT_SESSION_FORBIDDEN`.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`HrCommissionRestrictionDecisionInput`](#schema-hrcommissionrestrictiondecisioninput)
+
+**Responses**
+
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The decision as recorded.                                                                                      | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, SUPPORT_SESSION_FORBIDDEN or DECIDE_OWN_COMMISSION_FORBIDDEN.                                       | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, RESTRICTION_HOLD_DECIDED or RESTRICTION_HOLD_CLOSED.                                     | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| 503    | PROCESSING_RESTRICTION_UNKNOWN.                                                                                | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/hr-commission/rules` — List commission rule versions
 
@@ -24088,6 +24146,24 @@ Enum values: `pending`, `approved`, `payable`, `paid`, `voided`.
 {
   "expectedContentDigest": "string",
   "backdatedReason": "string"
+}
+```
+
+### Schema: HrCommissionRestrictionDecisionInput
+
+| Field         | Type                                                         | Required | Nullable | Description |
+| ------------- | ------------------------------------------------------------ | -------- | -------- | ----------- |
+| `decision`    | enum(`proceed`, `leave`)                                     | yes      | no       |             |
+| `legalGround` | enum(`law_forbids`, `safety_of_others`, `written_agreement`) | yes      | no       |             |
+| `reason`      | string                                                       | yes      | no       |             |
+
+**Example**
+
+```json
+{
+  "decision": "proceed",
+  "legalGround": "law_forbids",
+  "reason": "string"
 }
 ```
 

@@ -174,7 +174,20 @@ export type CommissionAccrualOutcome =
   | { outcome: "currency_mismatch"; expectedCurrencyCode: string }
   | { outcome: "employment_not_found" }
   | { outcome: "employment_not_eligible" }
-  | { outcome: "input_invalid"; message: string };
+  | { outcome: "input_invalid"; message: string }
+  /**
+   * The processing of this person is restricted (Issue #2462, ADR-0203). Nothing
+   * was accrued. `waiting` until an approver decides `holdId`, `left` when the
+   * approver decided to leave it. The caller keeps the sale fact and reports it
+   * again after the decision or after the restriction.
+   */
+  | {
+      outcome: "processing_restricted";
+      holdId: string;
+      state: "waiting" | "left";
+    }
+  /** The restriction could not be asked about. Nothing was accrued; try again. */
+  | { outcome: "restriction_unknown" };
 
 export type CommissionVoidRequest = {
   /** The same source identity the accrual was posted with. */

@@ -106,8 +106,10 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // consumed, optionally, by `booking` (Issue #949). First assigned number.
     staff_availability: "1.0.0",
     // processing_restriction is provided by `data_lifecycle` (Issue #2403,
-    // ADR-0203) and consumed by `hr_workforce`. First assigned number.
-    processing_restriction: "1.0.0",
+    // ADR-0203) and consumed by `hr_workforce` and `hr_commission`. 2.0.0 (Issue
+    // #2462, MAJOR): `restrictedProfiles` returns a map from profile to the id of
+    // the restriction in force, not a set.
+    processing_restriction: "2.0.0",
     // commission_accrual is provided by `hr_commission` (Issue #951, ADR-0132) and
     // bound by a downstream sale-attribution adapter. The port shipped with
     // `accrue` alone and was not listed here; Issue #1109 adds `void` (a new
@@ -116,7 +118,9 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // 2.0.0 (Issue #1095, MAJOR): the record the port returns is MASKED. The
     // `amount` and `employmentId` fields were REMOVED, because the port performs
     // no sensitive-read audit and earnings are financial data about a person.
-    commission_accrual: "2.0.0",
+    // 2.1.0 (Issue #2462): two outcomes were ADDED to `accrue`,
+    // `processing_restricted` and `restriction_unknown`.
+    commission_accrual: "2.1.0",
     // commission_intake is provided by `hr_commission` (Issue #1189, ADR-0147): the
     // port an EVENT-DRIVEN consumer (one running as `awcms_worker`) submits a
     // commission request through, because the worker may not touch the accrual

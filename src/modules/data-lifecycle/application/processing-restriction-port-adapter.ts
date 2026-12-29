@@ -30,7 +30,7 @@ export const processingRestrictionPortAdapter: ProcessingRestrictionPort = {
   async restrictedProfiles(tx, tenantId, profileIds, processing) {
     const ids = [...new Set(profileIds)].sort();
 
-    if (ids.length === 0) return new Set();
+    if (ids.length === 0) return new Map();
 
     // Row level security would answer "nobody" for another tenant.
     const [context] = (await tx`
@@ -52,13 +52,13 @@ export const processingRestrictionPortAdapter: ProcessingRestrictionPort = {
     }
 
     const rows = (await tx`
-      SELECT profile_id FROM awcms_processing_restrictions
+      SELECT profile_id, id FROM awcms_processing_restrictions
       WHERE tenant_id = ${tenantId}
         AND profile_id = ANY(${tx.array(ids, "uuid")})
         AND status = 'applied'
         AND NOT jsonb_exists(continues, ${processing})
-    `) as { profile_id: string }[];
+    `) as { profile_id: string; id: string }[];
 
-    return new Set(rows.map((row) => row.profile_id));
+    return new Map(rows.map((row) => [row.profile_id, row.id]));
   }
 };

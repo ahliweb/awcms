@@ -821,6 +821,15 @@ suite("hr_workforce database invariants (Issue #945, ADR-0132)", () => {
         // on `void` rows (a CHECK makes it NULL on `accrue` rows) and is kept out of
         // every audit row (the intake audit carries the outcome code only).
         .filter((c) => c !== "awcms_hr_commission_intents.reason")
+        // Issue #2462 (ADR-0203): the MANDATORY reason an approver gives when a
+        // commission step of a restricted person goes on or is left. Free text by
+        // requirement, kept in this one column, in no list response, audit row
+        // or log. `waiting_reason` is a code held by a CHECK (sql/1260).
+        .filter(
+          (c) =>
+            c !== "awcms_hr_commission_restriction_holds.reason" &&
+            c !== "awcms_hr_commission_intents.waiting_reason"
+        )
         // Issue #970 (ADR-0138): the centre of a tenant's WORK SITE. A geofence
         // describes a place of business, not a person, and it is the ONLY table
         // with a coordinate; the evidence table keeps just a reference to it, and

@@ -30,6 +30,13 @@
  * is refused (`invalid_state`). The transition log row is written by the
  * database, not here (`sql/188`), so status and log cannot diverge.
  *
+ * ## A restriction of processing
+ *
+ * `accrueCommission` and the edges `approve`, `release` and `pay` ask through the
+ * port the composition root passes in, inside the writing transaction
+ * (Issue #2462, `hr-commission-restriction.ts`). `void` does not ask: it takes a
+ * commission back and moves nothing forward.
+ *
  * ## Audit and masking
  *
  * Audit rows carry what happened, to which accrual and which rule version —
@@ -50,6 +57,7 @@ import type {
   CommissionVoidOutcome,
   CommissionVoidRequest
 } from "../../_shared/ports/commission-accrual-port";
+import type { ProcessingRestrictionPort } from "../../_shared/ports/processing-restriction-port";
 import { appendDomainEvent } from "../../domain-event-runtime/application/append-domain-event";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import {
@@ -79,6 +87,11 @@ import {
 } from "../domain/hr-commission-evaluation";
 import { HR_COMMISSION_MODULE_KEY } from "../domain/hr-commission-permissions";
 import type { CommissionCalculation } from "../domain/hr-commission-types";
+import {
+  askRestrictionForStep,
+  closeRestrictionHolds,
+  type StepGate
+} from "./hr-commission-restriction";
 import { employmentsOfOffices } from "./office-employments";
 
 export const ACCRUAL_PAGE_SIZE = 100;
@@ -103,7 +116,12 @@ export type LedgerAccrualRecord = CommissionAccrualRecord & {
 /** What `accrueCommission` returns to a caller INSIDE the ledger's trust boundary. */
 export type LedgerAccrueOutcome =
   | Exclude<CommissionAccrualOutcome, { accrual: unknown }>
-  | { outcome: "accrued" | "replayed"; accrual: LedgerAccrualRecord };
+  | {
+      outcome: "accrued" | "replayed";
+      accrual: LedgerAccrualRecord;
+      /** The restriction hold under whose decision this accrual was posted. */
+      restrictionHoldId?: string;
+    };
 
 /** What `voidCommissionBySource` returns to a caller INSIDE the ledger's trust boundary. */
 export type LedgerVoidOutcome =
@@ -568,13 +586,15 @@ function answerExisting(row: AccrualRow, digest: string): LedgerAccrueOutcome {
 /**
  * Accrue a commission for one sale fact. See the file header and
  * `_shared/ports/commission-accrual-port.ts` for the contract. Writes the ledger
- * row only: authorization and the audit row are the caller's.
+ * row only: authorization and the audit row are the caller's. For a restricted
+ * person it writes no accrual, only the waiting row.
  */
 export async function accrueCommission(
   tx: Bun.SQL,
   tenantId: string,
   actorTenantUserId: string | null,
   rawRequest: CommissionAccrualRequest,
+  restrictions: ProcessingRestrictionPort,
   now: Date = new Date()
 ): Promise<LedgerAccrueOutcome> {
   const validation = validateAccrualRequest(rawRequest, now);
@@ -627,6 +647,27 @@ export async function accrueCommission(
     )
   ) {
     return { outcome: "employment_not_eligible" };
+  }
+
+  const subject = {
+    employmentId: request.employmentId,
+    sourceType: request.source.type,
+    sourceRef: request.source.ref,
+    sourceLine: request.source.line ?? ""
+  };
+  // Before anything is calculated.
+  const gate = await askRestrictionForStep(
+    tx,
+    tenantId,
+    restrictions,
+    "post",
+    subject,
+    null,
+    actorTenantUserId
+  );
+
+  if (gate.outcome !== "go") {
+    return gate;
   }
 
   const published = (await tx`
@@ -725,7 +766,13 @@ export async function accrueCommission(
   `) as AccrualRow[];
 
   if (inserted[0]) {
-    return { outcome: "accrued", accrual: toRecord(mapAccrual(inserted[0])) };
+    await closeRestrictionHolds(tx, tenantId, "post", subject);
+
+    return {
+      outcome: "accrued",
+      accrual: toRecord(mapAccrual(inserted[0])),
+      restrictionHoldId: gate.holdId
+    };
   }
 
   // A racing delivery won the unique key; it has committed (ON CONFLICT waited
@@ -747,7 +794,8 @@ export async function auditAccrued(
   tenantId: string,
   actor: Actor,
   accrual: LedgerAccrualRecord,
-  sourceType: string
+  sourceType: string,
+  restrictionHoldId?: string
 ): Promise<void> {
   await recordAuditEvent(tx, {
     tenantId,
@@ -763,7 +811,8 @@ export async function auditAccrued(
       ruleKey: accrual.ruleKey,
       ruleVersion: accrual.ruleVersion,
       sourceType,
-      operation: "accrue"
+      operation: "accrue",
+      ...(restrictionHoldId ? { restrictionHoldId } : {})
     },
     correlationId: actor.correlationId
   });
@@ -781,12 +830,14 @@ export type TransitionOutcome =
   | { outcome: "not_found" }
   | { outcome: "invalid_state"; status: AccrualStatus }
   | { outcome: "sod_violation"; kind: SodRefusal }
-  | { outcome: "actor_required" };
+  | { outcome: "actor_required" }
+  | Exclude<StepGate, { outcome: "go" }>;
 
 /**
  * Applies one edge of the accrual machine under `FOR UPDATE`. `actor` must be a
  * person: every edge stamps who did it (a system actor is refused here as it is
- * by the lifecycle CHECK).
+ * by the lifecycle CHECK). Every edge but `void` asks about a restriction of
+ * processing, after every other refusal.
  */
 export async function transitionAccrual(
   tx: Bun.SQL,
@@ -794,6 +845,7 @@ export async function transitionAccrual(
   id: string,
   action: AccrualAction,
   actor: Actor,
+  restrictions: ProcessingRestrictionPort,
   extras: TransitionExtras = {}
 ): Promise<TransitionOutcome> {
   if (actor.actorTenantUserId === null) {
@@ -802,7 +854,8 @@ export async function transitionAccrual(
 
   const locked = (await tx`
     SELECT status, employment_id, rule_key, rule_version::int AS rule_version,
-           source_type, created_by, approved_by, beneficiary_tenant_user_id
+           source_type, source_ref, source_line, created_by, approved_by,
+           beneficiary_tenant_user_id
     FROM awcms_hr_commission_accruals
     WHERE tenant_id = ${tenantId} AND id = ${id}
     FOR UPDATE
@@ -815,6 +868,8 @@ export async function transitionAccrual(
     rule_key: string;
     rule_version: number;
     source_type: string;
+    source_ref: string;
+    source_line: string;
   }[];
 
   const row = locked[0];
@@ -830,6 +885,15 @@ export async function transitionAccrual(
   }
 
   const userId = actor.actorTenantUserId;
+  const subject = {
+    employmentId: row.employment_id,
+    sourceType: row.source_type,
+    sourceRef: row.source_ref,
+    sourceLine: row.source_line
+  };
+
+  // Set when this step goes on under an approver's decision, for its audit row.
+  let restrictionHoldId: string | undefined;
 
   if (action !== "void") {
     // The beneficiary's own login. FOR SHARE: the link cannot be re-pointed
@@ -850,6 +914,22 @@ export async function transitionAccrual(
     if (kind !== null) {
       return { outcome: "sod_violation", kind };
     }
+
+    const gate = await askRestrictionForStep(
+      tx,
+      tenantId,
+      restrictions,
+      action,
+      subject,
+      id,
+      userId
+    );
+
+    if (gate.outcome !== "go") {
+      return gate;
+    }
+
+    restrictionHoldId = gate.holdId;
   }
 
   switch (action) {
@@ -885,6 +965,14 @@ export async function transitionAccrual(
       break;
   }
 
+  // A void leaves nothing to take, so it closes every waiting step.
+  await closeRestrictionHolds(
+    tx,
+    tenantId,
+    action === "void" ? null : action,
+    subject
+  );
+
   await recordAuditEvent(tx, {
     tenantId,
     actorTenantUserId: userId,
@@ -899,7 +987,8 @@ export async function transitionAccrual(
       ruleKey: row.rule_key,
       ruleVersion: Number(row.rule_version),
       fromStatus: row.status,
-      toStatus: target
+      toStatus: target,
+      ...(restrictionHoldId ? { restrictionHoldId } : {})
     },
     correlationId: actor.correlationId
   });
@@ -932,6 +1021,13 @@ export async function transitionAccrual(
 
   return { outcome: "ok", accrual: fetched!.accrual };
 }
+
+/** `void` never asks about a restriction; asking here would be a defect. */
+const VOID_ASKS_NOTHING: ProcessingRestrictionPort = {
+  restrictedProfiles: async () => {
+    throw new Error("a commission void asks about no restriction");
+  }
+};
 
 /**
  * `CommissionAccrualPort.void` (Issue #1109): reverse the accrual posted for a
@@ -1010,6 +1106,7 @@ export async function voidCommissionBySource(
       actorTenantUserId,
       correlationId: request.correlationId
     },
+    VOID_ASKS_NOTHING,
     { reasonCode: request.reason }
   );
 

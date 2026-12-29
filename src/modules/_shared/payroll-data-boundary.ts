@@ -193,6 +193,8 @@ export const PAYROLL_OWNED_NON_PAYROLL_TABLES: Readonly<
     "the tenant's commercial terms (a rule version, a rate); it names no employee and no amount earned by one. Accruals cite it but it carries no per-person pay (subject-data rationale in hr-commission/module.ts)",
   awcms_hr_commission_intents:
     "ADR-0147 / Issue #1189: the TRANSIENT intake queue an event-driven consumer (awcms_worker) INSERTs into and the awcms_app poster drains into the ledger. Deliberately outside the family: the worker's only privilege is INSERT on it, which is the whole point of the design, and listing it here is not a catalog exemption (PAYROLL_CATALOG_EXEMPTIONS stays empty). It is derived data (a base amount and an employment id) for a short retention window and carries no settled pay; the accrual it becomes is the payroll-family record.",
+  awcms_hr_commission_restriction_holds:
+    "Issue #2462, ADR-0203: the commission steps that wait for a person whose processing is restricted, with the approver's decision. No amount, rate or base: an employment id, the source identity, the step, a legal ground and a reason. awcms_worker holds no privilege on it (sql/1260), and the subject export reads it behind the accruals read guard.",
   awcms_hr_commission_intake_settings:
     "ADR-0147 / Issue #1189: one boolean per tenant (commission_intake_enabled), readable by awcms_worker so the port can answer disabled. It names no person and no amount.",
   awcms_hr_pay_rule_sets:

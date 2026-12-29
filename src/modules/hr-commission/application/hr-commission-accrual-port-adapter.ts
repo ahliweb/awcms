@@ -15,6 +15,7 @@
  * refuses this file if it stops calling them.
  */
 import type { CommissionAccrualPort } from "../../_shared/ports/commission-accrual-port";
+import type { ProcessingRestrictionPort } from "../../_shared/ports/processing-restriction-port";
 import {
   accrueCommission,
   voidCommissionBySource
@@ -24,11 +25,19 @@ import {
   maskVoidOutcome
 } from "./hr-commission-accrual-receipt";
 
-export function createCommissionAccrualPort(): CommissionAccrualPort {
+export function createCommissionAccrualPort(
+  restrictions: ProcessingRestrictionPort
+): CommissionAccrualPort {
   return {
     accrue: async (tx, tenantId, actorTenantUserId, request) =>
       maskAccrueOutcome(
-        await accrueCommission(tx, tenantId, actorTenantUserId, request)
+        await accrueCommission(
+          tx,
+          tenantId,
+          actorTenantUserId,
+          request,
+          restrictions
+        )
       ),
     void: async (tx, tenantId, actorTenantUserId, request) =>
       maskVoidOutcome(

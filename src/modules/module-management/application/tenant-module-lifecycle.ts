@@ -6,6 +6,7 @@
 import packageJson from "../../../../package.json";
 import { listModules } from "../..";
 import type { ModuleDescriptor } from "../../_shared/module-contract";
+import { evaluatePayrollCommissionRestriction } from "../../_shared/payroll-commission-restriction-gate";
 import { evaluatePayrollAddendumRequirement } from "../../_shared/payroll-dpia-addendum-gate";
 import { syncModuleDescriptors } from "./descriptor-sync";
 import {
@@ -191,6 +192,20 @@ export async function enableTenantModule(
         valid: false,
         code: "PAYROLL_DPIA_ADDENDUM_REQUIRED",
         message: addendumDenial.reason
+      }
+    };
+  }
+
+  // Issue #2462: and commission has to ask about a processing restriction.
+  const commissionDenial = evaluatePayrollCommissionRestriction(moduleKey);
+
+  if (commissionDenial) {
+    return {
+      outcome: "rejected",
+      validation: {
+        valid: false,
+        code: "PAYROLL_COMMISSION_RESTRICTION_REQUIRED",
+        message: commissionDenial.reason
       }
     };
   }

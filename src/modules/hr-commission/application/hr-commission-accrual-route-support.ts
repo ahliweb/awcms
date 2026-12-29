@@ -15,6 +15,38 @@ const VERB: Record<AccrualAction, string> = {
   pay: "paid"
 };
 
+/**
+ * The 409 of a step that waits for a person whose processing is restricted, and
+ * the 503 of a question that could not be answered.
+ */
+export function restrictionRefusal(
+  result:
+    | {
+        outcome: "processing_restricted";
+        holdId: string;
+        state: "waiting" | "left";
+      }
+    | { outcome: "restriction_unknown" }
+): Response {
+  if (result.outcome === "restriction_unknown") {
+    return fail(
+      503,
+      "PROCESSING_RESTRICTION_UNKNOWN",
+      "It could not be checked whether this person's processing is restricted. Nothing was changed; try again."
+    );
+  }
+
+  return fail(
+    409,
+    "PROCESSING_RESTRICTED",
+    result.state === "left"
+      ? "Processing restricted. An approver decided to leave this step; it can be taken when the restriction ends."
+      : "Processing restricted. This step waits until an approver decides it, or until the restriction ends.",
+    {},
+    [{ holdId: result.holdId, state: result.state }]
+  );
+}
+
 /** The refusal `Response` of a transition, or `null` for `ok`. */
 export function transitionRefusal(
   action: AccrualAction,
@@ -57,6 +89,9 @@ export function transitionRefusal(
             ? "Whoever created an accrual cannot approve it; a second person must."
             : "Whoever approved an accrual cannot pay it; a different person must."
       );
+    case "processing_restricted":
+    case "restriction_unknown":
+      return restrictionRefusal(result);
     case "actor_required":
       return fail(
         403,
@@ -114,5 +149,8 @@ export function accrueRefusal(
       );
     case "input_invalid":
       return fail(400, "VALIDATION_ERROR", result.message);
+    case "processing_restricted":
+    case "restriction_unknown":
+      return restrictionRefusal(result);
   }
 }

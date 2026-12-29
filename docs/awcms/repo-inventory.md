@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 487   |
-| `awcms_*` tables                    | 317   |
-| Tables with `FORCE` RLS             | 295   |
+| Migrations                          | 488   |
+| `awcms_*` tables                    | 318   |
+| Tables with `FORCE` RLS             | 296   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1519  |
-| Route files                         | 774   |
+| Test files                          | 1521  |
+| Route files                         | 776   |
 | ADR                                 | 414   |
 
 ### Modules
@@ -51,7 +51,7 @@
 | `hr_workforce`         | 0.2.0   | active       | domain | no   | `tenant_admin`, `profile_identity`, `domain_event_runtime`                                                                     |
 | `whatsapp_delivery`    | 0.1.0   | active       | system | no   | `tenant_admin`, `profile_identity`, `logging`, `domain_event_runtime`                                                          |
 | `booking`              | 0.3.0   | active       | —      | no   | `tenant_admin`, `identity_access`, `logging`, `domain_event_runtime`                                                           |
-| `hr_commission`        | 0.5.0   | active       | domain | no   | `tenant_admin`, `identity_access`, `hr_workforce`, `domain_event_runtime`                                                      |
+| `hr_commission`        | 0.6.0   | active       | domain | no   | `tenant_admin`, `identity_access`, `hr_workforce`, `domain_event_runtime`                                                      |
 | `hr_payroll`           | 0.4.0   | experimental | domain | no   | `tenant_admin`, `identity_access`, `hr_workforce`                                                                              |
 | `telegram_delivery`    | 0.1.0   | active       | system | no   | `tenant_admin`, `identity_access`, `logging`                                                                                   |
 | `channel_accounts`     | 0.1.0   | active       | system | no   | `tenant_admin`, `identity_access`, `logging`                                                                                   |
@@ -553,6 +553,7 @@
 | 485 | `sql/1234_awcms_processing_restriction_permissions.sql`                   |
 | 486 | `sql/1240_awcms_hr_pay_rules_schema.sql`                                  |
 | 487 | `sql/1250_awcms_automatic_erasure_waits_for_a_processing_restriction.sql` |
+| 488 | `sql/1260_awcms_hr_commission_restriction_holds.sql`                      |
 
 ### Tables & Row-Level Security
 
@@ -681,6 +682,7 @@
 | `awcms_hr_commission_accruals`                 | `sql/188_awcms_hr_commission_accruals_schema.sql`          | yes | yes   |
 | `awcms_hr_commission_intake_settings`          | `sql/316_awcms_hr_commission_intake.sql`                   | yes | yes   |
 | `awcms_hr_commission_intents`                  | `sql/316_awcms_hr_commission_intake.sql`                   | yes | yes   |
+| `awcms_hr_commission_restriction_holds`        | `sql/1260_awcms_hr_commission_restriction_holds.sql`       | yes | yes   |
 | `awcms_hr_commission_rules`                    | `sql/182_awcms_hr_commission_rules_schema.sql`             | yes | yes   |
 | `awcms_hr_commission_transitions`              | `sql/188_awcms_hr_commission_accruals_schema.sql`          | yes | yes   |
 | `awcms_hr_compensation`                        | `sql/1151_awcms_hr_payroll_foundation_schema.sql`          | yes | yes   |
@@ -880,16 +882,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 1008       |
+| `(root)`      | 1009       |
 | `e2e`         | 59         |
-| `integration` | 450        |
+| `integration` | 451        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 631   |
+| `/api/v1/**`    | 633   |
 | `/admin/**`     | 111   |
 | publik / anonim | 32    |
 

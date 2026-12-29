@@ -42,6 +42,7 @@ import {
   teardownIntegrationDatabase
 } from "./harness";
 import { resetDatabaseCircuitBreakerForTests } from "../../src/lib/database/circuit-breaker";
+import { processingRestrictionPortAdapter } from "../../src/modules/data-lifecycle/application/processing-restriction-port-adapter";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import type { CommissionAccrualRequest } from "../../src/modules/_shared/ports/commission-accrual-port";
 import {
@@ -254,7 +255,13 @@ function accrue(
   actor: string | null = null
 ) {
   return inTenant(tenantId, (tx) =>
-    accrueCommission(tx, tenantId, actor, request)
+    accrueCommission(
+      tx,
+      tenantId,
+      actor,
+      request,
+      processingRestrictionPortAdapter
+    )
   );
 }
 
@@ -283,7 +290,14 @@ function transition(
   userId: string
 ) {
   return inTenant(tenantId, (tx) =>
-    transitionAccrual(tx, tenantId, id, action, actorOf(userId))
+    transitionAccrual(
+      tx,
+      tenantId,
+      id,
+      action,
+      actorOf(userId),
+      processingRestrictionPortAdapter
+    )
   );
 }
 
@@ -598,7 +612,9 @@ suite("hr_commission accrual ledger database invariants (Issue #951)", () => {
     });
 
     test("the port adapter is the same core", async () => {
-      const port = createCommissionAccrualPort();
+      const port = createCommissionAccrualPort(
+        processingRestrictionPortAdapter
+      );
       const outcome = await inTenant(TENANT_A, (tx) =>
         port.accrue(tx, TENANT_A, null, sale(employment))
       );
@@ -1444,10 +1460,17 @@ suite("hr_commission accrual ledger database invariants (Issue #951)", () => {
       expect(
         (
           await inTenant(TENANT_A, (tx) =>
-            transitionAccrual(tx, TENANT_A, id, "approve", {
-              actorTenantUserId: null,
-              correlationId: undefined
-            })
+            transitionAccrual(
+              tx,
+              TENANT_A,
+              id,
+              "approve",
+              {
+                actorTenantUserId: null,
+                correlationId: undefined
+              },
+              processingRestrictionPortAdapter
+            )
           )
         ).outcome
       ).toBe("actor_required");
@@ -1462,9 +1485,17 @@ suite("hr_commission accrual ledger database invariants (Issue #951)", () => {
         "p1"
       );
       const paid = await inTenant(TENANT_A, (tx) =>
-        transitionAccrual(tx, TENANT_A, id, "pay", actorOf(payer), {
-          paymentReference: "batch-1"
-        })
+        transitionAccrual(
+          tx,
+          TENANT_A,
+          id,
+          "pay",
+          actorOf(payer),
+          processingRestrictionPortAdapter,
+          {
+            paymentReference: "batch-1"
+          }
+        )
       );
 
       expect(paid.outcome).toBe("ok");
@@ -1542,9 +1573,17 @@ suite("hr_commission accrual ledger database invariants (Issue #951)", () => {
       const id = await accrued(TENANT_A, sale(employment));
 
       await inTenant(TENANT_A, (tx) =>
-        transitionAccrual(tx, TENANT_A, id, "void", actorOf(manager), {
-          reasonCode: "sale_cancelled"
-        })
+        transitionAccrual(
+          tx,
+          TENANT_A,
+          id,
+          "void",
+          actorOf(manager),
+          processingRestrictionPortAdapter,
+          {
+            reasonCode: "sale_cancelled"
+          }
+        )
       );
 
       const found = await inTenant(TENANT_A, (tx) =>
@@ -2271,7 +2310,10 @@ suite("hr_commission accrual ledger database invariants (Issue #951)", () => {
             tx,
             TENANT_A,
             creator,
-            sale(employment, { source: { type: "sale_line", ref: `sod-${n}` } })
+            sale(employment, {
+              source: { type: "sale_line", ref: `sod-${n}` }
+            }),
+            processingRestrictionPortAdapter
           )
         );
 
@@ -2368,7 +2410,8 @@ suite("hr_commission accrual ledger database invariants (Issue #951)", () => {
           tx,
           TENANT_A,
           creator,
-          sale(employment, { source: { type: "sale_line", ref: "v-b" } })
+          sale(employment, { source: { type: "sale_line", ref: "v-b" } }),
+          processingRestrictionPortAdapter
         )
       );
 

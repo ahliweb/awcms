@@ -348,7 +348,7 @@ describe.skipIf(!integrationEnabled)("restriction of processing", () => {
     );
     expect([
       ...(await asTenant((tx) => restricted(tx, person.profileId)))
-    ]).toEqual([person.profileId]);
+    ]).toEqual([[person.profileId, id]]);
 
     expect((await informed(officer, id)).status).toBe(200);
     expect((await lift(officer, id)).status).toBe(200);

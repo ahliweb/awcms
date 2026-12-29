@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:bb75e276ced30245709d91bc1bc10c58493c9d312bdf2a75622816501d5799f6 -->
+<!-- i18n-source-hash: sha256:16bbaa5bc2feed0171073ed510d8080d0b5241d5c2b850f010725292d49381c9 -->
 
 # `hr_commission`
 
@@ -286,6 +286,41 @@ LOCKED`, PS-19), dan `paid` berarti pembayaran tercatat. Belum ada mekanisme
   diklaim dua kali. Catatan klaimnya sendiri (id run; dilepas saat run dibatalkan)
   milik #962 karena pelepasan klaim bergantung pada keputusan pemulihan yang belum
   dibuat PS-02.
+
+## Pembatasan pemrosesan (Issue #2462, ADR-0203 bagian 5a)
+
+- **Apa yang bertanya.** Pencatatan (juga poster intake), persetujuan, pencairan, dan pembayaran
+  bertanya ke `data_lifecycle` lewat `ProcessingRestrictionPort`, di dalam transaksi yang menulis.
+  Transisi bertanya setelah semua penolakan lain untuk langkah itu; pencatatan bertanya sebelum
+  aturannya dibaca dan jumlahnya dihitung. Kunci atas orangnya membuat pembatasan yang
+  diterapkan selama sebuah langkah menunggu langkah itu selesai. Pembatalan (void) tidak bertanya.
+- **Apa yang menunggu.** Rutenya menjawab `409 PROCESSING_RESTRICTED` beserta id langkah yang
+  menunggu; port dalam proses (kontrak `commission_accrual` 2.1.0) menjawab
+  `processing_restricted`. Permintaan yang antre tetap `pending` dengan `waiting_reason`, dilihat
+  lagi setelah jeda penundaan, tidak menghabiskan percobaan ulang, dan tidak dihitung dalam umur
+  antrean.
+- **Memutuskan.** `GET /api/v1/hr-commission/restriction-holds` (`accruals.read`, dibatasi ke
+  kantor pemanggil) dan `POST .../{id}/decide` (`accruals.approve`, `Idempotency-Key`): `proceed`
+  atau `leave`, dengan alasan dan dasar hukum. Keputusan tidak menjalankan langkah apa pun,
+  berlaku untuk satu langkah di bawah satu pembatasan, dan dibuat sekali. `leave` bertahan sampai
+  pembatasannya berakhir. Tidak ada yang memutuskan langkah komisinya sendiri (basis data juga
+  menolaknya). Orang yang meminta sebuah langkah boleh memutuskannya.
+- **Gagal tertutup.** Bila pertanyaannya tidak bisa dijawab, langkahnya tidak berjalan
+  (`503 PROCESSING_RESTRICTION_UNKNOWN`). Baris lognya memuat id tenant, kelas galat, dan
+  SQLSTATE.
+- **Catatan.** `awcms_hr_commission_restriction_holds` (`sql/1260`) tidak memuat jumlah dan tidak
+  pernah dihapus. Baris audit `hr_commission.restriction_step.decided` memuat id, langkah,
+  keputusan, dan dasar hukum, bukan alasannya. Barisnya ikut ekspor subjek, di balik gerbang yang
+  sama dengan akrual, tanpa teks bebas alasannya: ekspor menyebut kolom itu sebagai ditahan.
+  Baris audit sebuah langkah yang diambil di bawah keputusan `proceed` (dicatat, disetujui,
+  dicairkan, dibayar) memuat `restrictionHoldId`.
+- **Pembatasan yang lama.** Permintaan antre yang menunggu dinilai dengan aturan yang berlaku saat
+  ia dicatat: aturan yang di-retire tanpa pengganti, atau hubungan kerja yang dihapus, membuatnya
+  berakhir `refused`, dan barisnya dihapus beserta jumlah dasarnya setelah bawaan 90 hari. Baris
+  yang menunggu ikut dihitung dalam batas 10.000 baris hidup per tenant, sehingga intake tenant
+  bisa menjawab `full`; alarm umur antrean tidak menghitung baris yang menunggu. Lihat angka
+  `waiting` di ringkasan intake.
+- **Karyawan** melihat pemberitahuan di "Komisi saya", dan tanda "Pemrosesan dibatasi" pada setiap komisi yang belum dibayar. Belum ada layar untuk penyetuju (#2494).
 
 ## Peta
 
