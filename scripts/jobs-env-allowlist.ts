@@ -1691,6 +1691,11 @@ export const UNTRACEABLE_EXECUTION_SITES: readonly {
       "developer or CI gate that shells out to a tool in the repository checkout (`restore-drill` runs `pg_dump`/`pg_restore` and `db:migrate` against throwaway loopback clusters, Issue #968); it is not a job and nothing a job imports reaches it"
   })),
   {
+    file: "scripts/edge-cache-vcl-smoke.ts",
+    reason:
+      "CI gate that runs `docker` and `curl` against a throwaway Varnish container (Issue #2220); it is not a job and nothing a job imports reaches it"
+  },
+  {
     file: "tests/integration/harness.ts",
     reason:
       "the integration-test harness (reached by bench:booking) starts a database helper process; a benchmark, not a job"
