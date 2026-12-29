@@ -1741,6 +1741,11 @@ export const UNTRACEABLE_EXECUTION_SITES: readonly {
  */
 export const WEB_ONLY: readonly { name: string; reason: string }[] = [
   {
+    name: "SECURITY_READINESS_PROBE_DATABASE_URL",
+    reason:
+      "a secret: the privileged login of the rolled-back probes of security:readiness (Issue #2421), set by the operator for that command only. No job may hold it."
+  },
+  {
     name: "BACKUP_ALLOW_PLAINTEXT",
     reason:
       "An operator switch of the backup scripts and erasures:replay, which no registry job runs."

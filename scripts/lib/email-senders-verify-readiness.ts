@@ -12,6 +12,7 @@
  * `telegram-engagement-dispatch-probe.ts`, and keeping the pins here leaves
  * `security-readiness.ts` to wrap them in one check.
  */
+import { probeConnection } from "./readiness-probe-connection";
 import { createHash } from "node:crypto";
 import { skipProbe } from "./readiness-probe-skips";
 
@@ -430,6 +431,8 @@ export async function probeEmailSendersVerifyRole(
   sql: Bun.SQL
 ): Promise<string[] | null> {
   const role = EMAIL_SENDERS_VERIFY_ROLE;
+  sql = probeConnection(sql);
+
   const can = (await sql`
     SELECT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
            OR pg_has_role(current_user, ${role}, 'MEMBER') AS can

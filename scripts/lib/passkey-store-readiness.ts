@@ -28,6 +28,7 @@
  * there. Takes the SQL client as an argument.
  */
 
+import { probeConnection } from "./readiness-probe-connection";
 import { skipProbe } from "./readiness-probe-skips";
 
 /** Whitespace collapsed, schema qualification dropped (the deparse differs by search_path). */
@@ -485,6 +486,8 @@ export async function findChallengePurgeFloorDrift(
       `policy ${PASSKEY_CHALLENGE_PURGE_FLOOR_POLICY} is no longer the reviewed restrictive worker-only DELETE floor (expires_at older than one day)`
     );
   }
+
+  db = probeConnection(db);
 
   const can = (await db`
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user

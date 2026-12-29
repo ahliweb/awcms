@@ -5,6 +5,7 @@
  * which keeps every other readiness check outside the transaction gate.
  */
 
+import { probeConnection } from "./readiness-probe-connection";
 import { skipProbe } from "./readiness-probe-skips";
 
 class ProbeRollback extends Error {}
@@ -26,6 +27,8 @@ class ProbeRollback extends Error {}
 export async function probeWorkerSecretVisibility(
   sql: Bun.SQL
 ): Promise<string | null> {
+  sql = probeConnection(sql);
+
   const can = (await sql`
     SELECT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
            OR pg_has_role(current_user, 'awcms_worker', 'MEMBER') AS can

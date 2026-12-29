@@ -19,6 +19,7 @@
  *
  * Returns the findings (empty when clean).
  */
+import { probeConnection } from "./readiness-probe-connection";
 import { skipProbe } from "./readiness-probe-skips";
 
 export const CONSENT_LEDGER_DOMAIN = "awcms_crm_follow_up_contactable";
@@ -98,6 +99,8 @@ export async function probeConsentLedgerAnswers(
   sql: Bun.SQL,
   ledgers: readonly { name: string; call: string }[]
 ): Promise<string[]> {
+  sql = probeConnection(sql);
+
   const can = (await sql`
     SELECT EXISTS (SELECT 1 FROM pg_roles r
                     WHERE r.rolname = 'awcms_worker'

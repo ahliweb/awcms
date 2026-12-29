@@ -145,9 +145,27 @@ No application role may read the workflow retention floor table, so on this logi
 rows are reported as not checked (`probeWorkflowRetentionFloorRows`). Before this, the
 workflow retention check failed there with "permission denied".
 
-**Open point (Issue #2421).** The behavioural probes below cannot run on this login.
-They are reported by name as not run, and the production rule of Issue #1837 still
-asks for a separate run on a superuser connection.
+#### Probe login
+
+The behavioural probes below cannot run on the application login. Set
+`SECURITY_READINESS_PROBE_DATABASE_URL` to a privileged (superuser) login of the
+**same database** for that one command:
+
+```bash
+SECURITY_READINESS_PROBE_DATABASE_URL='postgres://<superuser>:<secret>@<host>:5432/awcms' \
+  bun run security:readiness
+```
+
+- It is used for the rolled-back behavioural probes, and for the report of which
+  probes could run. Every other check keeps the application login, so "App DB
+  connection role does not bypass RLS" still judges `awcms_app`.
+- It must reach the same server, database and schema as `DATABASE_URL`. If it does
+  not, or cannot connect, the check "The probe login reaches the database under
+  check" fails (critical) and the login is not used.
+- It is a secret: the URL and its password are removed from the report. Do not put
+  it in the environment of the application or of a job (`config:validate` refuses a
+  runtime login in it, and the job runner never copies it).
+- Unset, the probes are reported as skipped, which blocks go-live in production.
 
 ### Behavioural probes: a skipped probe is a named failure in production (Issue #1837)
 
@@ -162,17 +180,16 @@ Every skip now goes through `skipProbe` (`scripts/lib/readiness-probe-skips.ts`)
 which records the probe by name, and the check **"No behavioural probe was
 skipped"** reads that register after every probing check has run:
 
-| `APP_ENV`                       | A probe could not run                                                                                                    |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `production` (strict)           | **`critical` failure that names each skipped probe: `GO-LIVE DIBLOKIR`**. Run readiness from a connection that can probe |
-| anything else (development, CI) | `warning` failure that names each skipped probe; allowed, and visible in every run                                       |
+| `APP_ENV`                       | A probe could not run                                                                                 |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `production` (strict)           | **`critical` failure that names each skipped probe: `GO-LIVE DIBLOKIR`**. Set the probe login (above) |
+| anything else (development, CI) | `warning` failure that names each skipped probe; allowed, and visible in every run                    |
 
 The aggregate check "Behavioural probes of the dedicated DB roles ran" escalates the
 same way. The report prints a `Behavioural probes skipped: none.` (or the count and
 names) line on **every** run. Strict mode is `APP_ENV=production` and nothing else:
-there is no switch that turns the gate off. Run the production readiness from a
-superuser or migrator connection (`DATABASE_URL` pointing at it for that one run,
-never the runtime role); a deployment that cannot provide one is an exception to be
+there is no switch that turns the gate off. Run the production readiness with the
+probe login set; a deployment that cannot provide one is an exception to be
 recorded, not a quiet pass.
 
 `tests/security-readiness-probe-skips.test.ts` fails on a bare `return { ran: false }` /

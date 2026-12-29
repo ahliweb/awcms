@@ -44,6 +44,7 @@
  * a member), the probe is not run (`ran: false`); the exact pins still apply.
  */
 
+import { probeConnection } from "./readiness-probe-connection";
 import { seedProbePerson } from "./channel-accounts-access-guards";
 import { skipProbe } from "./readiness-probe-skips";
 
@@ -59,6 +60,8 @@ const ENVELOPE = "v2:probe:aa:bb:cc";
 export async function probeSocialTokenRole(
   sql: Bun.SQL
 ): Promise<SocialTokenProbeResult> {
+  sql = probeConnection(sql);
+
   const can = (await sql`
     SELECT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
            OR pg_has_role(current_user, ${PROBED_ROLE}, 'MEMBER') AS can

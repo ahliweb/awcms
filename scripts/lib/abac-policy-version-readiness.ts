@@ -12,6 +12,7 @@
  * version, and the runtime role must be refused a direct write).
  */
 
+import { probeConnection } from "./readiness-probe-connection";
 import { skipProbe } from "./readiness-probe-skips";
 
 /** Same normalisation as `normalizePolicyExpression` in security-readiness. */
@@ -226,6 +227,8 @@ class ProbeRollback extends Error {}
 export async function probeAbacPolicyVersionBump(
   db: Bun.SQL
 ): Promise<{ finding: string | null; ranAsApp: boolean }> {
+  db = probeConnection(db);
+
   let finding: string | null = null;
   let ranAsApp = false;
 

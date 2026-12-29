@@ -34,12 +34,20 @@
  * Deliberately: the DB-backed checks need a real, migrated database, and
  * `.github/workflows/ci.yml` has no Postgres service. This is an operator/
  * go-live command (run it with the APP's `DATABASE_URL`, not a privileged
- * migration/superuser URL — see `checkAppDbUserNotSuperuser`), and it is
+ * migration/superuser URL — see `checkAppDbUserNotSuperuser`; a privileged
+ * login for the rolled-back behavioural probes goes in
+ * `SECURITY_READINESS_PROBE_DATABASE_URL`), and it is
  * wired into the `logging` module's job descriptor list, not into the
  * per-commit lint gate. `OUT_OF_SCOPE_ITEMS` below records the checklist
  * items that genuinely cannot be automated from this repo alone, with a
  * reason each — never silently dropped.
  */
+import {
+  closeProbeConnection,
+  openProbeConnection,
+  probeConnection,
+  redactProbeSecrets
+} from "./lib/readiness-probe-connection";
 import { readColumnGrants, readTableGrants } from "./lib/catalog-grants";
 import {
   PROFILE_REFERRERS,
@@ -5420,6 +5428,8 @@ export async function probeSocialDispatchSecretVisibility(
   // A superuser, not merely a member that may SET the role: the seed below
   // creates bots already authorised to publish, which the guard of sql/660
   // refuses for every role but a superuser (Issue #1712).
+  db = probeConnection(db);
+
   const can = (await db`
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
@@ -5850,6 +5860,8 @@ export async function probeSocialTelegramChannelCheck(
 ): Promise<{ ran: boolean; finding?: string }> {
   // A superuser, as for the secret visibility probe: it seeds bots already
   // authorised to publish (sql/660 refuses that for every other role).
+  db = probeConnection(db);
+
   const can = (await db`
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
@@ -6170,6 +6182,8 @@ export async function probeSocialTelegramChannelCheck(
 export async function probeEmailProviderEventRetentionFloor(
   db: Bun.SQL
 ): Promise<{ ran: boolean; finding?: string }> {
+  db = probeConnection(db);
+
   const can = (await db`
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
@@ -6307,6 +6321,8 @@ export async function probeEmailProviderEventRetentionFloor(
 export async function probeCrmFollowUpRetentionFloors(
   db: Bun.SQL
 ): Promise<{ ran: boolean; finding?: string }> {
+  db = probeConnection(db);
+
   const can = (await db`
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
@@ -6493,6 +6509,8 @@ export async function probeCrmFollowUpRetentionFloors(
 export async function probeTemporaryCredentialRetentionFloors(
   db: Bun.SQL
 ): Promise<{ ran: boolean; finding?: string }> {
+  db = probeConnection(db);
+
   const can = (await db`
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
@@ -6683,6 +6701,8 @@ export async function probeTemporaryCredentialRetentionFloors(
 export async function probeRetentionAnonymizationSweep(
   db: Bun.SQL
 ): Promise<{ ran: boolean; finding?: string }> {
+  db = probeConnection(db);
+
   const can = (await db`
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
@@ -7609,6 +7629,8 @@ export async function checkCrmLeadWorkerGrants(db: Bun.SQL): Promise<string[]> {
 export async function probeCrmLeadRetention(
   db: Bun.SQL
 ): Promise<{ ran: boolean; finding?: string }> {
+  db = probeConnection(db);
+
   const can = (await db`
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
@@ -8191,6 +8213,8 @@ export async function checkProfileAnonymizerPrivileges(
 export async function probeRetainedProfileAnonymization(
   db: Bun.SQL
 ): Promise<{ ran: boolean; finding?: string }> {
+  db = probeConnection(db);
+
   const can = (await db`
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
@@ -8587,6 +8611,8 @@ export async function probeRetainedProfileAnonymization(
 export async function probeCommentsReportRetentionFloors(
   db: Bun.SQL
 ): Promise<{ ran: boolean; finding?: string }> {
+  db = probeConnection(db);
+
   const can = (await db`
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
@@ -8802,6 +8828,8 @@ export async function probeCommentsReportRetentionFloors(
 export async function probeVisitorSessionRetentionFloors(
   db: Bun.SQL
 ): Promise<{ ran: boolean; finding?: string }> {
+  db = probeConnection(db);
+
   const can = (await db`
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
@@ -8980,6 +9008,8 @@ export async function probeVisitorSessionRetentionFloors(
 export async function probeMediaRegistryRetentionFloors(
   db: Bun.SQL
 ): Promise<{ ran: boolean; finding?: string }> {
+  db = probeConnection(db);
+
   const can = (await db`
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
@@ -9272,6 +9302,8 @@ export async function probeMediaRegistryRetentionFloors(
 export async function probeWorkerPurgeDeleteFloors(
   db: Bun.SQL
 ): Promise<{ ran: boolean; finding?: string }> {
+  db = probeConnection(db);
+
   const can = (await db`
     SELECT rolsuper OR pg_has_role(current_user, 'awcms_worker', 'SET') AS can
     FROM pg_roles WHERE rolname = current_user
@@ -9444,6 +9476,8 @@ export async function probeWorkerPurgeDeleteFloors(
 export async function probeSocialDispatchWriteBoundary(
   db: Bun.SQL
 ): Promise<{ ran: boolean; finding?: string }> {
+  db = probeConnection(db);
+
   const can = (await db`
     SELECT rolsuper OR pg_has_role(current_user, ${SOCIAL_DISPATCH_ROLE}, 'SET') AS can
     FROM pg_roles WHERE rolname = current_user
@@ -10131,6 +10165,8 @@ export async function probeSocialDispatchWriteBoundary(
 export async function probeSocialDispatchInstagramBoundary(
   db: Bun.SQL
 ): Promise<{ ran: boolean; finding?: string }> {
+  db = probeConnection(db);
+
   const can = (await db`
     SELECT rolsuper OR pg_has_role(current_user, ${SOCIAL_DISPATCH_ROLE}, 'SET') AS can
     FROM pg_roles WHERE rolname = current_user
@@ -11340,6 +11376,8 @@ export async function pinDefinerFunction(
 export async function probeSocialSourceRecheck(
   db: Bun.SQL
 ): Promise<{ ran: boolean; finding?: string }> {
+  db = probeConnection(db);
+
   const can = (await db`
     SELECT rolsuper OR pg_has_role(current_user, ${SOCIAL_DISPATCH_ROLE}, 'SET') AS can
     FROM pg_roles WHERE rolname = current_user
@@ -19270,7 +19308,7 @@ export async function checkDedicatedRoleProbesRan(): Promise<SecurityCheckResult
       throw new Error("DATABASE_URL is not set.");
     }
 
-    const sql = getDatabaseClient();
+    const sql = probeConnection(getDatabaseClient());
     const rows = (await sql`
       SELECT r.rolname AS role,
              (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
@@ -19313,7 +19351,7 @@ export async function checkDedicatedRoleProbesRan(): Promise<SecurityCheckResult
           name,
           severity,
           status: "fail",
-          evidence: `The readiness connection cannot assume ${skipped.join(", ")}: their rolled-back behavioural probes did NOT run and only the exact policy pins guarded them. Run security:readiness once with a superuser, or with a member of those roles that is listed in SECURITY_READINESS_DEDICATED_ROLE_MEMBERS (any other member of a dedicated role is itself a finding), to prove what the policies allow and refuse.`
+          evidence: `The readiness connection cannot assume ${skipped.join(", ")}: their rolled-back behavioural probes did NOT run and only the exact policy pins guarded them. Run security:readiness once with a superuser, or with a member of those roles that is listed in SECURITY_READINESS_DEDICATED_ROLE_MEMBERS (any other member of a dedicated role is itself a finding), to prove what the policies allow and refuse: set SECURITY_READINESS_PROBE_DATABASE_URL to such a login.`
         };
   } catch (error) {
     return {
@@ -19817,7 +19855,7 @@ export function checkBehaviouralProbesRan(
     name,
     severity,
     status: "fail",
-    evidence: `${skipped.length} behavioural probe(s) did NOT run, so only the exact catalogue pins stood for them: ${skipped.join(", ")}. A probe seeds rows in a rolled-back transaction and assumes the role it checks, which needs a superuser connection (or a member of that role); ${strict ? "APP_ENV=production is strict, so this blocks go-live: run security:readiness from a connection that can probe" : "outside production this is a warning: run security:readiness from a superuser connection once to prove them"}.`
+    evidence: `${skipped.length} behavioural probe(s) did NOT run, so only the exact catalogue pins stood for them: ${skipped.join(", ")}. A probe seeds rows in a rolled-back transaction and assumes the role it checks, which needs a superuser connection (or a member of that role); ${strict ? "APP_ENV=production is strict, so this blocks go-live: set SECURITY_READINESS_PROBE_DATABASE_URL to a login that can probe" : "outside production this is a warning: set SECURITY_READINESS_PROBE_DATABASE_URL to a superuser login once to prove them"}.`
   };
 }
 
@@ -19831,6 +19869,33 @@ export async function runSecurityReadinessChecks(): Promise<
   // The skip register is per run: a stale entry must not outlive its run.
   resetSkippedProbes();
 
+  // Before every check: the probes ask `probeConnection` for their login.
+  const probeLogin = await openProbeConnection(getDatabaseClient);
+
+  try {
+    const results = await runChecks();
+
+    if (probeLogin !== null) {
+      results.push({
+        name: "The probe login reaches the database under check",
+        severity: "critical",
+        status: probeLogin.usable ? "pass" : "fail",
+        evidence: probeLogin.evidence
+      });
+    }
+
+    // A probe reports the database's own error text, so the whole report is
+    // cleaned of the probe login's secrets, whatever produced a line.
+    return results.map((result) => ({
+      ...result,
+      evidence: redactProbeSecrets(result.evidence)
+    }));
+  } finally {
+    await closeProbeConnection();
+  }
+}
+
+async function runChecks(): Promise<SecurityCheckResult[]> {
   return [
     await checkNoHardcodedSecret(),
     checkEnvNotTracked(),
@@ -19982,10 +20047,16 @@ export function printReport(results: SecurityCheckResult[]): boolean {
 }
 
 async function main() {
-  const results = await runSecurityReadinessChecks();
-  const passed = printReport(results);
+  try {
+    const results = await runSecurityReadinessChecks();
+    const passed = printReport(results);
 
-  if (!passed) {
+    if (!passed) {
+      process.exitCode = 1;
+    }
+  } catch (error) {
+    // Never the raw error object: it may carry the probe login's URL.
+    console.error(redactProbeSecrets(errorMessage(error)));
     process.exitCode = 1;
   }
 }
