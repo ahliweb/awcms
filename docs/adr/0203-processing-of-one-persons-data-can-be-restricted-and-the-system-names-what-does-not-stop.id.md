@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:c94d1745f1f82ef235f1a12103cefaf42de5304e1a937f4562012ff75a77849f -->
+<!-- i18n-source-hash: sha256:1273c6914e96beb0783bb59e359f8498877d1f6ec738db7f7b29221fbd865d33 -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -11,9 +11,10 @@
 
 **Yang sudah dibangun:** tabelnya, langkah-langkahnya, API-nya, putusan lokasi dan
 purge-nya (potongan 2 dari #2403), serta penghapusan otomatis akun dan profil (#2463,
-langkah 1, `sql/1250`), purge baris Telegram, push, WhatsApp, dan surel (#2463, langkah 2; `sql/1280`),
-serta komisi (#2462, bagian 5a, `sql/1260`). **Belum dibangun:**
-layarnya, tanda di halaman karyawan dan halaman pengguna, penggajian (bagian 5), purge
+langkah 1, `sql/1250`), purge baris Telegram, push, WhatsApp, dan surel (#2463, langkah 2;
+`sql/1280`), komisi (#2462, bagian 5a, `sql/1260`), serta layarnya dengan tanda di daftar
+pengguna dan daftar tenaga kerja (potongan 3 dari #2403; pembacaan permintaan dicatat sebagai
+pembacaan sensitif). **Belum dibangun:** penggajian (bagian 5), purge
 lainnya (#2463), dan pengulangan setelah pemulihan (#2437). Semua itu bukan pengaman sebelum
 dibangun.
 
@@ -202,10 +203,19 @@ pilihan. Ketiganya tercatat di #2403.
 3. **Komisi mengikuti aturan yang sama (#2462) sebelum penggajian bisa
    dinyalakan.** Sudah dibangun seperti bagian 5a.
 
-Pemilik memilih jawaban keempat pada 30 Desember 2026, lewat dialog pilihan, untuk surel
+Pemilik juga memilih dua jawaban ini pada 30 Desember 2026, lewat dialog pilihan, untuk layar
+potongan 3.
+
+4. **Tanda "Pemrosesan dibatasi" terlihat oleh setiap pembaca daftar** (daftar pengguna dan
+   daftar tenaga kerja). Isinya hanya ya atau tidak: catatan dan alasannya tetap di balik izin
+   `read` pada bagian 4.
+5. **Catatan dan alasan pembatasan tetap ikut ke ekspor subjek** (bagian 6). Ini berbeda dengan
+   teks bebas alasan keputusan komisi (bagian 5a), yang ditahan.
+
+Pemilik memilih satu jawaban lagi pada 30 Desember 2026, lewat dialog pilihan, untuk surel
 (#2463):
 
-4. **Surel dicocokkan lewat alamat saat purge berjalan.** Baris surel menyebut alamat dan
+6. **Surel dicocokkan lewat alamat saat purge berjalan.** Baris surel menyebut alamat dan
    tidak menyebut orang. `email:queue:purge` menahan pesan yang sudah selesai, beserta
    percobaan kirimnya, bila `to_address` sama dengan identitas login atau identifier email
    milik orang yang pembatasannya `requested` atau `applied`. Kedua sisi dibandingkan tanpa

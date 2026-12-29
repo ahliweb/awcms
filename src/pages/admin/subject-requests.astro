@@ -19,6 +19,12 @@
  * NOBODY sees both the request form and the decide buttons. The page is built
  * for that to be the normal state rather than treating it as an edge case.
  *
+ * ## Restrictions of processing (Issue #2403)
+ *
+ * The same page shows them, with their own four permissions. The note and the
+ * reasons are read only with `processing_restriction.read`, and that read is
+ * recorded as a sensitive read, like the API route does.
+ *
  * ## The export result is shown, not offered for download
  *
  * The report is rendered into the page — no download, no server-side file, no
@@ -35,6 +41,7 @@
 import AdminLayout from "../../layouts/AdminLayout.astro";
 import AdminTime from "../../components/AdminTime.astro";
 import AdminFormCard from "../../components/AdminFormCard.astro";
+import ProcessingRestrictions from "../../components/admin/ProcessingRestrictions.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -47,6 +54,10 @@ import {
   readAccountErasureApprovals,
   type AccountErasureApproval
 } from "../../modules/data-lifecycle/application/account-erasure-notices";
+import { listRestrictions } from "../../modules/data-lifecycle/application/processing-restriction-service";
+import { namesOfProfiles } from "../../modules/data-lifecycle/application/processing-restriction-marks";
+import { isUuid } from "../../modules/data-lifecycle/application/processing-restriction-route-support";
+import { recordSensitiveRead } from "../../modules/logging/application/sensitive-read-audit";
 import { listModules } from "../../modules";
 import { collectSubjectDataDescriptors } from "../../modules/data-lifecycle/domain/subject-data-registry";
 import {
@@ -113,6 +124,10 @@ const REQUEST_STATUS_TONE: Record<SubjectRequestStatus, string> = {
   completed: "success"
 };
 
+// The record form can be opened for one person from the lists of people.
+const recordParam = Astro.url.searchParams.get("record");
+const recordFor = isUuid(recordParam) ? recordParam.toLowerCase() : null;
+
 const screen = await loadAdminScreen({
   ssr,
   workClass: "interactive",
@@ -121,25 +136,80 @@ const screen = await loadAdminScreen({
     activityCode: "subject_request",
     action: "read"
   },
-  load: async ({ tx, can, canShow }) => ({
-    requests: await listSubjectRequests(tx, ssr.tenantId, { limit: 50 }),
-    approvals: await readAccountErasureApprovals(tx, ssr.tenantId),
-    canExport: await canShow({
+  load: async ({ tx, auth, can, canShow }) => {
+    // `can`, not `canShow`: it gates a query.
+    const restrictions = (await can({
       moduleKey: "data_lifecycle",
-      activityCode: "subject_request",
-      action: "export"
-    }),
-    canRequestErasure: await canShow({
-      moduleKey: "data_lifecycle",
-      activityCode: "subject_erasure",
-      action: "create"
-    }),
-    canDecide: await canShow({
-      moduleKey: "data_lifecycle",
-      activityCode: "subject_erasure",
-      action: "approve"
-    })
-  }),
+      activityCode: "processing_restriction",
+      action: "read"
+    }))
+      ? await listRestrictions(tx, ssr.tenantId, {
+          status: null,
+          profileId: null
+        })
+      : null;
+
+    if (restrictions && restrictions.restrictions.length > 0) {
+      await recordSensitiveRead(tx, {
+        tenantId: ssr.tenantId,
+        actorTenantUserId: auth.context.tenantUserId,
+        permission: "data_lifecycle.processing_restriction.read",
+        itemCount: restrictions.restrictions.length,
+        resourceIds: restrictions.restrictions.map((row) => row.id),
+        correlationId: Astro.locals.correlationId
+      });
+    }
+
+    // Names are `profile_identity` data.
+    const canReadNames = await can({
+      moduleKey: "profile_identity",
+      activityCode: "profile_management",
+      action: "read"
+    });
+    const names = canReadNames
+      ? await namesOfProfiles(tx, ssr.tenantId, [
+          ...(restrictions?.restrictions.map((row) => row.profileId) ?? []),
+          ...(recordFor ? [recordFor] : [])
+        ])
+      : new Map<string, string>();
+
+    return {
+      restrictions,
+      names,
+      canRecordRestriction: await canShow({
+        moduleKey: "data_lifecycle",
+        activityCode: "processing_restriction",
+        action: "create"
+      }),
+      canDecideRestriction: await canShow({
+        moduleKey: "data_lifecycle",
+        activityCode: "processing_restriction",
+        action: "approve"
+      }),
+      canLiftRestriction: await canShow({
+        moduleKey: "data_lifecycle",
+        activityCode: "processing_restriction",
+        action: "release"
+      }),
+      requests: await listSubjectRequests(tx, ssr.tenantId, { limit: 50 }),
+      approvals: await readAccountErasureApprovals(tx, ssr.tenantId),
+      canExport: await canShow({
+        moduleKey: "data_lifecycle",
+        activityCode: "subject_request",
+        action: "export"
+      }),
+      canRequestErasure: await canShow({
+        moduleKey: "data_lifecycle",
+        activityCode: "subject_erasure",
+        action: "create"
+      }),
+      canDecide: await canShow({
+        moduleKey: "data_lifecycle",
+        activityCode: "subject_erasure",
+        action: "approve"
+      })
+    };
+  },
   onError: (error) => {
     logAdminPageError(
       "admin/subject-requests.astro: failed to list subject requests",
@@ -157,6 +227,7 @@ const canExport = screen.state === "allowed" && screen.data.canExport;
 const canRequestErasure =
   screen.state === "allowed" && screen.data.canRequestErasure;
 const canDecide = screen.state === "allowed" && screen.data.canDecide;
+const restrictionData = screen.state === "allowed" ? screen.data : null;
 
 const pending = requests.filter(
   (request) => request.status === "pending_approval"
@@ -241,6 +312,16 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
         class="state-notice"
         role="status"
         hidden
+      />
+
+      <ProcessingRestrictions
+        restrictions={restrictionData?.restrictions?.restrictions ?? null}
+        truncated={restrictionData?.restrictions?.truncated ?? false}
+        names={restrictionData?.names ?? new Map()}
+        canRecord={restrictionData?.canRecordRestriction ?? false}
+        canDecide={restrictionData?.canDecideRestriction ?? false}
+        canLift={restrictionData?.canLiftRestriction ?? false}
+        recordFor={recordFor}
       />
 
       {canExport && (

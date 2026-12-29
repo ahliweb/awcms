@@ -115,6 +115,17 @@ export const WRITE_SHAPED_ACTIONS: readonly string[] = [
 
 export const SENSITIVE_READ_POLICIES: readonly SensitiveReadPolicy[] = [
   {
+    // Issue #2403: the list carries the note and the reasons as free text, which
+    // can name anything about the person who asked and about others.
+    permission: "data_lifecycle.processing_restriction.read",
+    kind: "sensitive_read.processing_restriction",
+    resourceType: "processing_restriction",
+    coalesceWindowSeconds: 300,
+    severity: "info",
+    rationale:
+      "Who asked to have the processing of their data restricted, with the free text of the note and the reasons"
+  },
+  {
     permission: "hr_payroll.compensation.read",
     kind: "sensitive_read.compensation",
     resourceType: "compensation",

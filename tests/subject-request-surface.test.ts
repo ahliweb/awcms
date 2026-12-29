@@ -235,15 +235,19 @@ describe("/admin/subject-requests permission gates", () => {
     expect(keys.has(SUBJECT_REQUEST_PERMISSIONS.erasureApprove)).toBe(true);
   });
 
-  test("every key the page names is declared by the module, so a migration seeds it", () => {
+  test("every key the page names is declared by its module, so a migration seeds it", () => {
+    // `profile_identity` since Issue #2403: names of restricted people are its data.
     const declared = new Set(
-      (
-        listModules().find((module) => module.key === "data_lifecycle")
-          ?.permissions ?? []
-      ).map(
-        (permission) =>
-          `data_lifecycle.${permission.activityCode}.${permission.action}`
-      )
+      listModules()
+        .filter((module) =>
+          ["data_lifecycle", "profile_identity"].includes(module.key)
+        )
+        .flatMap((module) =>
+          (module.permissions ?? []).map(
+            (permission) =>
+              `${module.key}.${permission.activityCode}.${permission.action}`
+          )
+        )
     );
 
     expect([...pageTriples(PAGE)].filter((key) => !declared.has(key))).toEqual(

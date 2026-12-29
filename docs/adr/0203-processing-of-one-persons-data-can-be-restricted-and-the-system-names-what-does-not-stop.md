@@ -9,8 +9,10 @@
 
 **Built so far:** the table, the steps, the API, the location verdict and its purge
 (slice 2 of #2403), and the automatic erasure of accounts and profiles (#2463, step 1,
-`sql/1250`), the purge of Telegram, push, WhatsApp and email rows (#2463, step 2; `sql/1280`) and commission (#2462, section 5a, `sql/1260`). **Not built:** the screen, the
-marks on the pages of the employee and the user, payroll (section 5), the other purges
+`sql/1250`), the purge of Telegram, push, WhatsApp and email rows (#2463, step 2;
+`sql/1280`), commission (#2462, section 5a, `sql/1260`), and the screen with the marks on the
+user list and the workforce list (slice 3 of #2403; reading the requests is recorded as a
+sensitive read). **Not built:** payroll (section 5), the other purges
 (#2463), and the repeat after a restore (#2437). None of these is a safeguard until it is
 built.
 
@@ -188,10 +190,19 @@ dialogue. They are recorded on #2403.
 3. **Commission follows the same rule (#2462) before payroll can be switched
    on.** Built as section 5a describes.
 
-The owner chose a fourth answer on 30 December 2026, in a choice dialogue, for email
+The owner also chose these two answers on 30 December 2026, in a choice dialogue, for the
+screen of slice 3.
+
+4. **The mark "Processing restricted" is visible to every reader of the list** (the user list
+   and the workforce list). It says yes or no only: the note and the reason stay behind the
+   `read` permission of section 4.
+5. **The note and the reason of a restriction stay in the subject export** (section 6). This
+   differs from the free-text reason of a commission decision (section 5a), which is withheld.
+
+The owner chose one more answer on 30 December 2026, in a choice dialogue, for email
 (#2463):
 
-4. **Email is matched by address when the purge runs.** An email row names an address and no
+6. **Email is matched by address when the purge runs.** An email row names an address and no
    person. `email:queue:purge` keeps a finished message, and its delivery attempts, when
    `to_address` equals a login identifier or an email identifier of a person whose
    restriction is `requested` or `applied`. Both sides are compared trimmed and in lower

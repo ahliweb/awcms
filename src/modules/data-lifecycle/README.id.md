@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:19b8e70af3a970e3fa40ac0d4517c1025482d3daf04e098ecc1166ac3e2977a2 -->
+<!-- i18n-source-hash: sha256:1349543127445e7f4486d8bc9221e8ec5229db75e253e709f0a30585a1fb6abc -->
 
 # Data Lifecycle
 
@@ -387,6 +387,12 @@ satu baris terbuka per orang. Langkah untuk operator ada di
   `.approve`, `.release`. Izinnya ada di katalog dan tidak diberikan ke role mana pun.
 - **Permintaan atas diri sendiri** boleh diterapkan, tetapi hanya boleh ditolak, ditutup,
   atau dicabut bila tidak ada akun aktif lain di tenant itu yang bisa melakukannya.
+- **Layar:** `src/components/admin/ProcessingRestrictions.astro` di `/admin/subject-requests`.
+  Tanda membaca lewat `application/processing-restriction-marks.ts`, yang tidak mengembalikan
+  teks bebas dan tidak mengambil kunci, jadi untuk ditampilkan dan tidak pernah untuk
+  memutuskan boleh tidaknya memproses.
+- **Membaca daftarnya adalah pembacaan sensitif** (`_shared/sensitive-reads.ts`), di layar dan
+  di rute `GET`.
 
 ## Usulan anonimisasi akun 90 hari (Issue #1834, ADR-0184 Diterima)
 

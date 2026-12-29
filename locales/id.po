@@ -15237,3 +15237,242 @@ msgstr "Tidak dapat menyetujui pengecualian. Silakan coba lagi."
 
 msgid "Reason for rejecting this request (optional — recorded with it):"
 msgstr "Alasan menolak permintaan ini (opsional, dicatat bersamanya):"
+
+msgid "Location check at a clock-in"
+msgstr "Pemeriksaan lokasi saat absen"
+
+msgid "Deletion of old location checks"
+msgstr "Penghapusan pemeriksaan lokasi lama"
+
+msgid "Payroll run"
+msgstr "Proses penggajian"
+
+msgid "Pay proposals and approvals"
+msgstr "Usulan dan persetujuan gaji"
+
+msgid "Commission"
+msgstr "Komisi"
+
+msgid "Attendance, corrections, shifts and employment records"
+msgstr "Absensi, koreksi, sif, dan data hubungan kerja"
+
+msgid "Work figures and staff planned on bookings"
+msgstr "Angka kerja dan staf yang dijadwalkan pada pemesanan"
+
+msgid "Email, push, Telegram and WhatsApp messages"
+msgstr "Pesan email, push, Telegram, dan WhatsApp"
+
+msgid "Workflow tasks and visit records"
+msgstr "Tugas alur kerja dan catatan kunjungan"
+
+msgid "Reports, comments and media"
+msgstr "Laporan, komentar, dan media"
+
+msgid "Automatic erasure of accounts and profiles"
+msgstr "Penghapusan otomatis akun dan profil"
+
+msgid "Other deletion by age"
+msgstr "Penghapusan lain berdasarkan umur data"
+
+msgid "Sign-in, sessions and audit"
+msgstr "Masuk, sesi, dan audit"
+
+msgid "Waiting for a decision"
+msgstr "Menunggu keputusan"
+
+msgid "Restricted"
+msgstr "Dibatasi"
+
+msgid "Lifted"
+msgstr "Dicabut"
+
+msgid "A law forbids restricting it"
+msgstr "Undang-undang melarang pembatasannya"
+
+msgid "Restricting it would endanger other people"
+msgstr "Pembatasannya akan membahayakan orang lain"
+
+msgid "A written agreement with the person excludes it"
+msgstr "Perjanjian tertulis dengan orang itu mengecualikannya"
+
+msgid "The person did not ask to stop it"
+msgstr "Orang itu tidak meminta pemrosesan ini dihentikan"
+
+msgid "The person withdrew the request"
+msgstr "Orang itu menarik permintaannya"
+
+msgid "The identity could not be verified"
+msgstr "Identitas tidak dapat diverifikasi"
+
+msgid "The person ended the restriction"
+msgstr "Orang itu mengakhiri pembatasan"
+
+msgid "The reason for the restriction has ended"
+msgstr "Alasan pembatasan sudah berakhir"
+
+msgid "Decide by"
+msgstr "Putuskan paling lambat"
+
+msgid "Tell the person by"
+msgstr "Beri tahu orangnya paling lambat"
+
+msgid "This is about your own data. Another account with this permission has to do it."
+msgstr "Ini tentang data Anda sendiri. Akun lain yang punya izin ini harus melakukannya."
+
+msgid "This person already has a request that waits or a restriction in force."
+msgstr "Orang ini sudah punya permintaan yang menunggu atau pembatasan yang berlaku."
+
+msgid "The request has changed in the meantime. Reload the page and look again."
+msgstr "Permintaan ini sudah berubah. Muat ulang halaman dan periksa lagi."
+
+msgid "Work with the data of this tenant is still running, so nothing was changed. Try again shortly."
+msgstr "Pekerjaan dengan data tenant ini masih berjalan, jadi tidak ada yang diubah. Coba lagi sebentar lagi."
+
+msgid "No profile of this tenant in use has this id."
+msgstr "Tidak ada profil yang dipakai di tenant ini dengan id tersebut."
+
+msgid "A support session cannot decide about a restriction of processing."
+msgstr "Sesi dukungan tidak dapat memutuskan pembatasan pemrosesan."
+
+msgid "Check the fields. A text needs 8 to 2000 characters, a time cannot be in the future or before the decision, and some processing has to stay restricted."
+msgstr "Periksa isian. Teks memerlukan 8 sampai 2000 karakter, waktu tidak boleh di masa depan atau sebelum keputusan, dan sebagian pemrosesan harus tetap dibatasi."
+
+msgid "Restrictions of processing"
+msgstr "Pembatasan pemrosesan"
+
+msgid "A person can ask to have the processing of their data restricted. Decide within 72 hours of the request, then tell the person within 72 hours. The system decides nothing and ends nothing by itself."
+msgstr "Seseorang dapat meminta pemrosesan datanya dibatasi. Putuskan dalam 72 jam sejak permintaan, lalu beri tahu orangnya dalam 72 jam. Sistem tidak memutuskan dan tidak mengakhiri apa pun dengan sendirinya."
+
+msgid "What stops by itself, and what does not"
+msgstr "Apa yang berhenti sendiri, dan apa yang tidak"
+
+msgid "Stops by itself"
+msgstr "Berhenti sendiri"
+
+msgid "Stop this by hand"
+msgstr "Hentikan secara manual"
+
+msgid "Sign-in, sessions and audit never stop. Colleagues can still open and export the data, and backups and data already with a provider are not covered."
+msgstr "Masuk, sesi, dan audit tidak pernah berhenti. Rekan kerja masih dapat membuka dan mengekspor datanya, serta cadangan dan data yang sudah ada di penyedia tidak tercakup."
+
+msgid "Record a restriction request"
+msgstr "Catat permintaan pembatasan"
+
+msgid "Recording restricts nothing yet. It starts the 72 hours, and some deletion by age waits from now on."
+msgstr "Pencatatan belum membatasi apa pun. Ia memulai hitungan 72 jam, dan sebagian penghapusan berdasarkan umur data menunggu mulai sekarang."
+
+msgid "Person:"
+msgstr "Orang:"
+
+msgid "Profile id"
+msgstr "Id profil"
+
+msgid "Choose the person from the user list or the workforce list to fill this in."
+msgstr "Pilih orangnya dari daftar pengguna atau daftar tenaga kerja untuk mengisinya."
+
+msgid "Request received (your local time)"
+msgstr "Permintaan diterima (waktu setempat Anda)"
+
+msgid "What the person asked"
+msgstr "Permintaan orang itu"
+
+msgid "The person receives this text in an export of their data. Do not name other people."
+msgstr "Orang itu menerima teks ini dalam ekspor datanya. Jangan menyebut orang lain."
+
+msgid "Record request"
+msgstr "Catat permintaan"
+
+msgid "No restriction has been requested in this tenant."
+msgstr "Belum ada permintaan pembatasan di tenant ini."
+
+msgid "Time limit"
+msgstr "Batas waktu"
+
+msgid "Details and steps"
+msgstr "Rincian dan langkah"
+
+msgid "Due soon"
+msgstr "Segera jatuh tempo"
+
+msgid "Was late"
+msgstr "Pernah terlambat"
+
+msgid "Open {person}"
+msgstr "Buka {person}"
+
+msgid "Recorded by"
+msgstr "Dicatat oleh"
+
+msgid "Reason for the decision"
+msgstr "Alasan keputusan"
+
+msgid "Legal ground"
+msgstr "Dasar hukum"
+
+msgid "Closed because"
+msgstr "Ditutup karena"
+
+msgid "Processing that goes on"
+msgstr "Pemrosesan yang tetap berjalan"
+
+msgid "Person told"
+msgstr "Orang itu diberi tahu"
+
+msgid "Refuse this request? The processing goes on."
+msgstr "Tolak permintaan ini? Pemrosesan tetap berjalan."
+
+msgid "Restrict"
+msgstr "Batasi"
+
+msgid "Refuse"
+msgstr "Tolak"
+
+msgid "Close the request"
+msgstr "Tutup permintaan"
+
+msgid "Refusal"
+msgstr "Penolakan"
+
+msgid "Closing"
+msgstr "Penutupan"
+
+msgid "Save decision"
+msgstr "Simpan keputusan"
+
+msgid "Person told on (your local time)"
+msgstr "Orang itu diberi tahu pada (waktu setempat Anda)"
+
+msgid "This only records the time. Nothing is sent to the person."
+msgstr "Ini hanya mencatat waktunya. Tidak ada yang dikirim ke orang itu."
+
+msgid "Record that the person was told"
+msgstr "Catat bahwa orangnya sudah diberi tahu"
+
+msgid "Lift this restriction? The processing of this person's data resumes."
+msgstr "Cabut pembatasan ini? Pemrosesan data orang ini berjalan kembali."
+
+msgid "Lifted because"
+msgstr "Dicabut karena"
+
+msgid "Reason for lifting"
+msgstr "Alasan pencabutan"
+
+msgid "Lift the restriction"
+msgstr "Cabut pembatasan"
+
+msgid "Only the first 200 requests are shown: what waits first, then the newest."
+msgstr "Hanya 200 permintaan pertama yang ditampilkan: yang menunggu lebih dulu, lalu yang terbaru."
+
+msgid "{count} hour overdue"
+msgid_plural "{count} hours overdue"
+msgstr[0] "Terlambat {count} jam"
+
+msgid "{count} full hour left"
+msgid_plural "{count} full hours left"
+msgstr[0] "Tersisa {count} jam penuh"
+
+msgid "Past the time limit"
+msgstr "Lewat batas waktu"
+
+msgid "Deletion of old email, Telegram, push and WhatsApp messages"
+msgstr "Penghapusan pesan email, Telegram, push, dan WhatsApp lama"

@@ -81,6 +81,10 @@ import {
   type TenantUsersPage,
   type TenantUserSortKey
 } from "../../modules/identity-access/application/access-directory";
+import {
+  personsOfTenantUsers,
+  type TenantUserPerson
+} from "../../modules/data-lifecycle/application/processing-restriction-marks";
 import { resolveGranterBoundMode } from "../../modules/identity-access/application/granter-bounds";
 import {
   rolePickerDisabled,
@@ -147,20 +151,43 @@ const screen = await loadAdminScreen({
       action: "assign"
     });
 
+    const usersPage = await listTenantUsersPage(tx, ssr.tenantId, {
+      includeNames: canReadNames,
+      q: searchTerm,
+      status: statusFilter,
+      role: roleFilter,
+      sort: sortKey,
+      dir: query.dir,
+      cursor: pageCursor,
+      limit: query.limit
+    });
+    // The mark "processing restricted" is a yes or no about a row the reader
+    // already sees (ADR-0203 section 4), so it has no gate of its own.
+    const persons = await personsOfTenantUsers(
+      tx,
+      ssr.tenantId,
+      usersPage.items.map((user) => user.id)
+    );
+    // The link to the record form: the form is on a page with its own read gate.
+    const canRecordRestriction =
+      (await canShow({
+        moduleKey: "data_lifecycle",
+        activityCode: "processing_restriction",
+        action: "create"
+      })) &&
+      (await canShow({
+        moduleKey: "data_lifecycle",
+        activityCode: "subject_request",
+        action: "read"
+      }));
+
     return {
       // One transaction, one awaited query at a time. Concurrent queries on a
       // single transaction connection leak it, so nothing here runs in parallel.
       canReadNames,
-      usersPage: await listTenantUsersPage(tx, ssr.tenantId, {
-        includeNames: canReadNames,
-        q: searchTerm,
-        status: statusFilter,
-        role: roleFilter,
-        sort: sortKey,
-        dir: query.dir,
-        cursor: pageCursor,
-        limit: query.limit
-      }),
+      usersPage,
+      persons,
+      canRecordRestriction,
       // The actor is always passed: a `canShow` flag must never gate a query
       // (decision-log quiet-allow rule), and the flag costs a few reads.
       roles: await listRoles(tx, ssr.tenantId, ssr.tenantUserId),
@@ -218,6 +245,10 @@ const usersPage: TenantUsersPage =
     : { items: [], nextCursor: null, prevCursor: null };
 const pageUsers: TenantUserPageItem[] = usersPage.items;
 const canReadNames = screen.state === "allowed" && screen.data.canReadNames;
+const persons: ReadonlyMap<string, TenantUserPerson> =
+  screen.state === "allowed" ? screen.data.persons : new Map();
+const canRecordRestriction =
+  screen.state === "allowed" && screen.data.canRecordRestriction;
 const roles: RoleView[] = screen.state === "allowed" ? screen.data.roles : [];
 const canConfigure = screen.state === "allowed" && screen.data.canConfigure;
 const canAssign = screen.state === "allowed" && screen.data.canAssign;
@@ -456,7 +487,26 @@ const summary = filtered
                           aria-hidden="true"
                         />
                         {userStatusLabel(user.status)}
-                      </span>
+                      </span>{" "}
+                      {persons.get(user.id)?.restricted ? (
+                        <span class="admin-status-pill" data-tone="warning">
+                          <span
+                            class="admin-status-pill-dot"
+                            aria-hidden="true"
+                          />
+                          {t("Processing restricted")}
+                        </span>
+                      ) : (
+                        canRecordRestriction &&
+                        persons.has(user.id) && (
+                          <a
+                            data-restriction-record
+                            href={`/admin/subject-requests?record=${persons.get(user.id)!.profileId}#restriction-record`}
+                          >
+                            {t("Record a restriction request")}
+                          </a>
+                        )
+                      )}
                     </td>
                     <td data-label={t("Roles")} class="stacked-block">
                       {user.roles.length === 0 ? (

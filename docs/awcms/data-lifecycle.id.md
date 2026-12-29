@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:c79e7925e2d6c961e54a700ad414c2ca93acefd0d95f11aa68dc25f7bc724195 -->
+<!-- i18n-source-hash: sha256:cebc7324b7718e0b5fdc5f701af6b1b2b7e37496a7526c64719d4929cafc4925 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -343,7 +343,19 @@ yang disimpan sebelum perubahan ini dan sejak itu menolak baris di scope ini.
 
 Seseorang boleh meminta agar datanya hanya disimpan dan tidak dipakai lagi. Aturannya di
 [ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.id.md)
-(usulan). Layarnya belum ada; API-nya di `/api/v1/data-lifecycle/processing-restrictions`.
+(usulan). Layarnya adalah bagian "Pembatasan pemrosesan" di `/admin/subject-requests`
+(membukanya juga memerlukan `data_lifecycle.subject_request.read`); API-nya di
+`/api/v1/data-lifecycle/processing-restrictions`.
+
+- **Mencatat untuk satu orang:** pakai "Catat permintaan pembatasan" di daftar pengguna atau
+  daftar tenaga kerja. Formulirnya terbuka dengan id profil terisi; perlu `create`.
+- **Tanda "Pemrosesan dibatasi"** tampil di kedua daftar itu bagi siapa pun yang boleh melihat
+  barisnya. Isinya hanya ya atau tidak, tanpa catatan dan alasan, dan muncul setelah
+  permintaan diterapkan.
+- **Membaca permintaan dicatat** sebagai pembacaan sensitif
+  (`sensitive_read.processing_restriction`), di layar maupun lewat API, karena catatan dan
+  alasannya teks bebas. Nama tampil hanya dengan
+  `profile_identity.profile_management.read`.
 
 | Langkah                                   | Panggilan                                          | Izin `data_lifecycle.processing_restriction.` |
 | ----------------------------------------- | -------------------------------------------------- | --------------------------------------------- |
