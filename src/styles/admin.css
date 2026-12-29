@@ -1711,6 +1711,11 @@ html {
   opacity: 0.6;
 }
 
+/* `[hidden]` loses to the `display` rule above. */
+.admin-form fieldset[hidden] {
+  display: none;
+}
+
 .admin-form legend {
   padding: 0;
   margin-bottom: var(--sp-1);

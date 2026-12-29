@@ -15313,3 +15313,244 @@ msgstr ""
 
 msgid "Reason for rejecting this request (optional — recorded with it):"
 msgstr ""
+
+msgid "Location check at a clock-in"
+msgstr ""
+
+msgid "Deletion of old location checks"
+msgstr ""
+
+msgid "Payroll run"
+msgstr ""
+
+msgid "Pay proposals and approvals"
+msgstr ""
+
+msgid "Commission"
+msgstr ""
+
+msgid "Attendance, corrections, shifts and employment records"
+msgstr ""
+
+msgid "Work figures and staff planned on bookings"
+msgstr ""
+
+msgid "Email, push, Telegram and WhatsApp messages"
+msgstr ""
+
+msgid "Workflow tasks and visit records"
+msgstr ""
+
+msgid "Reports, comments and media"
+msgstr ""
+
+msgid "Automatic erasure of accounts and profiles"
+msgstr ""
+
+msgid "Other deletion by age"
+msgstr ""
+
+msgid "Sign-in, sessions and audit"
+msgstr ""
+
+msgid "Waiting for a decision"
+msgstr ""
+
+msgid "Restricted"
+msgstr ""
+
+msgid "Lifted"
+msgstr ""
+
+msgid "A law forbids restricting it"
+msgstr ""
+
+msgid "Restricting it would endanger other people"
+msgstr ""
+
+msgid "A written agreement with the person excludes it"
+msgstr ""
+
+msgid "The person did not ask to stop it"
+msgstr ""
+
+msgid "The person withdrew the request"
+msgstr ""
+
+msgid "The identity could not be verified"
+msgstr ""
+
+msgid "The person ended the restriction"
+msgstr ""
+
+msgid "The reason for the restriction has ended"
+msgstr ""
+
+msgid "Decide by"
+msgstr ""
+
+msgid "Tell the person by"
+msgstr ""
+
+msgid "This is about your own data. Another account with this permission has to do it."
+msgstr ""
+
+msgid "This person already has a request that waits or a restriction in force."
+msgstr ""
+
+msgid "The request has changed in the meantime. Reload the page and look again."
+msgstr ""
+
+msgid "Work with the data of this tenant is still running, so nothing was changed. Try again shortly."
+msgstr ""
+
+msgid "No profile of this tenant in use has this id."
+msgstr ""
+
+msgid "A support session cannot decide about a restriction of processing."
+msgstr ""
+
+msgid "Check the fields. A text needs 8 to 2000 characters, a time cannot be in the future or before the decision, and some processing has to stay restricted."
+msgstr ""
+
+msgid "Restrictions of processing"
+msgstr ""
+
+msgid "A person can ask to have the processing of their data restricted. Decide within 72 hours of the request, then tell the person within 72 hours. The system decides nothing and ends nothing by itself."
+msgstr ""
+
+msgid "What stops by itself, and what does not"
+msgstr ""
+
+msgid "Stops by itself"
+msgstr ""
+
+msgid "Stop this by hand"
+msgstr ""
+
+msgid "Sign-in, sessions and audit never stop. Colleagues can still open and export the data, and backups and data already with a provider are not covered."
+msgstr ""
+
+msgid "Record a restriction request"
+msgstr ""
+
+msgid "Recording restricts nothing yet. It starts the 72 hours, and some deletion by age waits from now on."
+msgstr ""
+
+msgid "Person:"
+msgstr ""
+
+msgid "Profile id"
+msgstr ""
+
+msgid "Choose the person from the user list or the workforce list to fill this in."
+msgstr ""
+
+msgid "Request received (your local time)"
+msgstr ""
+
+msgid "What the person asked"
+msgstr ""
+
+msgid "The person receives this text in an export of their data. Do not name other people."
+msgstr ""
+
+msgid "Record request"
+msgstr ""
+
+msgid "No restriction has been requested in this tenant."
+msgstr ""
+
+msgid "Time limit"
+msgstr ""
+
+msgid "Details and steps"
+msgstr ""
+
+msgid "Due soon"
+msgstr ""
+
+msgid "Was late"
+msgstr ""
+
+msgid "Open {person}"
+msgstr ""
+
+msgid "Recorded by"
+msgstr ""
+
+msgid "Reason for the decision"
+msgstr ""
+
+msgid "Legal ground"
+msgstr ""
+
+msgid "Closed because"
+msgstr ""
+
+msgid "Processing that goes on"
+msgstr ""
+
+msgid "Person told"
+msgstr ""
+
+msgid "Refuse this request? The processing goes on."
+msgstr ""
+
+msgid "Restrict"
+msgstr ""
+
+msgid "Refuse"
+msgstr ""
+
+msgid "Close the request"
+msgstr ""
+
+msgid "Refusal"
+msgstr ""
+
+msgid "Closing"
+msgstr ""
+
+msgid "Save decision"
+msgstr ""
+
+msgid "Person told on (your local time)"
+msgstr ""
+
+msgid "This only records the time. Nothing is sent to the person."
+msgstr ""
+
+msgid "Record that the person was told"
+msgstr ""
+
+msgid "Lift this restriction? The processing of this person's data resumes."
+msgstr ""
+
+msgid "Lifted because"
+msgstr ""
+
+msgid "Reason for lifting"
+msgstr ""
+
+msgid "Lift the restriction"
+msgstr ""
+
+msgid "Only the first 200 requests are shown: what waits first, then the newest."
+msgstr ""
+
+msgid "{count} hour overdue"
+msgid_plural "{count} hours overdue"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "{count} full hour left"
+msgid_plural "{count} full hours left"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Past the time limit"
+msgstr ""
+
+msgid "Deletion of old Telegram, push and WhatsApp messages"
+msgstr ""

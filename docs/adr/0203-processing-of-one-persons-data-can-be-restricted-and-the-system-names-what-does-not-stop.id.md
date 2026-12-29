@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:96127460a98d0526af139d3302d0d8633e9585dc8a0c8f697d7451abec95aaaf -->
+<!-- i18n-source-hash: sha256:82e53d6c4cdc3bb254882facf04c60a9319e162c64a12fc571277970fd5924a0 -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -12,8 +12,9 @@
 **Yang sudah dibangun:** tabelnya, langkah-langkahnya, API-nya, putusan lokasi dan
 purge-nya (potongan 2 dari #2403), serta penghapusan otomatis akun dan profil (#2463,
 langkah 1, `sql/1250`), purge baris Telegram, push, dan WhatsApp (#2463, langkah 2),
-serta komisi (#2462, bagian 5a, `sql/1260`). **Belum dibangun:**
-layarnya, tanda di halaman karyawan dan halaman pengguna, penggajian (bagian 5), purge
+komisi (#2462, bagian 5a, `sql/1260`), serta layarnya dengan tanda di daftar pengguna dan
+daftar tenaga kerja (potongan 3 dari #2403; pembacaan permintaan dicatat sebagai pembacaan
+sensitif). **Belum dibangun:** penggajian (bagian 5), purge
 lainnya (#2463), dan pengulangan setelah pemulihan (#2437). Semua itu bukan pengaman sebelum
 dibangun.
 
@@ -200,6 +201,15 @@ pilihan. Ketiganya tercatat di #2403.
    pembatasannya berakhir, dan upah bisa terlambat.
 3. **Komisi mengikuti aturan yang sama (#2462) sebelum penggajian bisa
    dinyalakan.** Sudah dibangun seperti bagian 5a.
+
+Pemilik juga memilih dua jawaban ini pada 30 Desember 2026, lewat dialog pilihan, untuk layar
+potongan 3.
+
+4. **Tanda "Pemrosesan dibatasi" terlihat oleh setiap pembaca daftar** (daftar pengguna dan
+   daftar tenaga kerja). Isinya hanya ya atau tidak: catatan dan alasannya tetap di balik izin
+   `read` pada bagian 4.
+5. **Catatan dan alasan pembatasan tetap ikut ke ekspor subjek** (bagian 6). Ini berbeda dengan
+   teks bebas alasan keputusan komisi (bagian 5a), yang ditahan.
 
 ## Konsekuensi
 

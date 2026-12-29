@@ -111,8 +111,8 @@ describe("/admin/data-lifecycle permission gates", () => {
     // 10 since ADR-0094 wave 2 (#557) added the four subject-rights keys. They
     // are gated by `/admin/subject-requests`, which has its own contract test —
     // this one only needs every key THIS page names to be declared.
-    // 14 since #2403 added the four `processing_restriction` keys, which have no
-    // screen yet.
+    // 14 since #2403 added the four `processing_restriction` keys, which are
+    // claimed by `/admin/subject-requests`.
     expect(declared.size).toBe(14);
 
     const missing = [...pageTriplesFrom(await readFile(PAGE, "utf8"))].filter(

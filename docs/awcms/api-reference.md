@@ -8855,7 +8855,7 @@ Gated by data_lifecycle.legal_hold.release — a DISTINCT permission from create
 - **operationId**: `dataLifecycleProcessingRestrictionsList`
 - **Security**: bearerAuth + tenantHeader
 
-ADR-0203 (Issue #2403). Gated by data_lifecycle.processing_restriction.read. What is overdue comes first, then what waits, then the newest (limit 200; `truncated` says when there are more). `coverage` names what stops by itself for a restricted person and what has to be stopped by hand. Any other query parameter is refused.
+ADR-0203 (Issue #2403). Gated by data_lifecycle.processing_restriction.read. What is overdue comes first, then what waits, then the newest (limit 200; `truncated` says when there are more). The rows carry free text, so a call that returns any is recorded as a sensitive read (`sensitive_read.processing_restriction`). `coverage` names what stops by itself for a restricted person and what has to be stopped by hand. Any other query parameter is refused.
 
 **Parameters**
 

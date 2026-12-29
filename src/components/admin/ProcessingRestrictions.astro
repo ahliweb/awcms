@@ -1,0 +1,756 @@
+---
+/**
+ * The restrictions of processing on `/admin/subject-requests` (Issue #2403,
+ * ADR-0203): the requests with their 72-hour clock, the steps, and the list of
+ * what stops by itself and what has to be stopped by hand.
+ *
+ * The page decides who sees what and passes it in; this component reads nothing.
+ * `restrictions` is null when the reader may not read them, and then no note and
+ * no reason reaches the page. Each control is rendered only for the permission
+ * its route asks, and the route remains the authority.
+ *
+ * The note and the reasons are free text. They are written by Astro as text, and
+ * the script never builds markup from them.
+ */
+import AdminFormCard from "../AdminFormCard.astro";
+import AdminTime from "../AdminTime.astro";
+import { getTranslatorFor } from "../../lib/i18n";
+import type { RestrictionDetail } from "../../modules/data-lifecycle/application/processing-restriction-service";
+import { PROCESSING_COVERAGE } from "../../modules/data-lifecycle/domain/processing-coverage";
+import {
+  CLOSE_CAUSES,
+  CONTINUE_GROUNDS,
+  LIFT_CAUSES,
+  MAX_RESTRICTION_TEXT,
+  MIN_RESTRICTION_TEXT,
+  REFUSAL_GROUNDS,
+  type CloseCause,
+  type ContinueGround,
+  type LiftCause,
+  type RestrictionStatus
+} from "../../modules/data-lifecycle/domain/processing-restriction";
+
+type Props = {
+  restrictions: RestrictionDetail[] | null;
+  truncated: boolean;
+  /** Profile id to display name; empty when the reader may not read profiles. */
+  names: ReadonlyMap<string, string>;
+  canRecord: boolean;
+  canDecide: boolean;
+  canLift: boolean;
+  /** The profile the record form is opened for, from a list of people. */
+  recordFor: string | null;
+};
+
+const {
+  restrictions,
+  truncated,
+  names,
+  canRecord,
+  canDecide,
+  canLift,
+  recordFor
+} = Astro.props;
+const { t, tn, tx } = getTranslatorFor(Astro.locals.locale);
+
+type Processing = (typeof PROCESSING_COVERAGE)[number]["processing"];
+
+// Keyed by the whole union, so a new line of the list fails the type check
+// until it has words here.
+const PROCESSING_LABEL: Record<Processing, string> = {
+  location_verdict: t("Location check at a clock-in"),
+  location_verdict_purge: t("Deletion of old location checks"),
+  payroll_run: t("Payroll run"),
+  pay_proposals: t("Pay proposals and approvals"),
+  commission: t("Commission"),
+  attendance_and_employment: t(
+    "Attendance, corrections, shifts and employment records"
+  ),
+  work_figures_and_planning: t("Work figures and staff planned on bookings"),
+  messages: t("Email, push, Telegram and WhatsApp messages"),
+  tasks_and_visits: t("Workflow tasks and visit records"),
+  reports_comments_media: t("Reports, comments and media"),
+  automatic_erasure: t("Automatic erasure of accounts and profiles"),
+  message_purge: t("Deletion of old Telegram, push and WhatsApp messages"),
+  other_purges: t("Other deletion by age"),
+  security: t("Sign-in, sessions and audit")
+};
+const processingLabel = (value: string): string =>
+  (PROCESSING_LABEL as Record<string, string>)[value] ?? value;
+
+const stopsByItself = PROCESSING_COVERAGE.filter((entry) => entry.asks);
+const stoppedByHand = PROCESSING_COVERAGE.filter(
+  (entry) => !entry.asks && entry.processing !== "security"
+);
+const continuable = PROCESSING_COVERAGE.filter((entry) => entry.mayContinue);
+
+const STATUS_LABEL: Record<RestrictionStatus, string> = {
+  requested: t("Waiting for a decision"),
+  applied: t("Restricted"),
+  refused: t("Refused"),
+  closed: t("Closed"),
+  lifted: t("Lifted")
+};
+const STATUS_TONE: Record<RestrictionStatus, string> = {
+  requested: "warning",
+  applied: "primary",
+  refused: "danger",
+  closed: "neutral",
+  lifted: "neutral"
+};
+const GROUND_LABEL: Record<ContinueGround, string> = {
+  law_forbids: t("A law forbids restricting it"),
+  safety_of_others: t("Restricting it would endanger other people"),
+  written_agreement: t("A written agreement with the person excludes it"),
+  not_requested: t("The person did not ask to stop it")
+};
+const CLOSE_LABEL: Record<CloseCause, string> = {
+  withdrawn: t("The person withdrew the request"),
+  identity_not_verified: t("The identity could not be verified")
+};
+const LIFT_LABEL: Record<LiftCause, string> = {
+  person_ended: t("The person ended the restriction"),
+  ground_ended: t("The reason for the restriction has ended")
+};
+
+const HOUR_MS = 60 * 60 * 1000;
+const now = Date.now();
+
+type Clock = { label: string; deadline: string; left: string; soon: boolean };
+
+/** The term that is running for a row, if one is. */
+function clockOf(row: RestrictionDetail): Clock | null {
+  const waiting =
+    row.status === "requested"
+      ? { label: t("Decide by"), deadline: row.decideBy }
+      : row.informBy !== null && row.informedAt === null
+        ? { label: t("Tell the person by"), deadline: row.informBy }
+        : null;
+
+  if (!waiting) return null;
+
+  const rest = new Date(waiting.deadline).getTime() - now;
+  const hours = Math.floor(Math.abs(rest) / HOUR_MS);
+
+  return {
+    ...waiting,
+    left:
+      rest < 0
+        ? tn("{count} hour overdue", "{count} hours overdue", hours, {
+            count: hours
+          })
+        : tn("{count} full hour left", "{count} full hours left", hours, {
+            count: hours
+          }),
+    soon: rest >= 0 && rest < 24 * HOUR_MS
+  };
+}
+
+const person = (profileId: string): string => names.get(profileId) ?? profileId;
+
+const messages = {
+  "data-msg-own": t(
+    "This is about your own data. Another account with this permission has to do it."
+  ),
+  "data-msg-open": t(
+    "This person already has a request that waits or a restriction in force."
+  ),
+  "data-msg-step": t(
+    "The request has changed in the meantime. Reload the page and look again."
+  ),
+  "data-msg-busy": t(
+    "Work with the data of this tenant is still running, so nothing was changed. Try again shortly."
+  ),
+  "data-msg-profile": t("No profile of this tenant in use has this id."),
+  "data-msg-support": t(
+    "A support session cannot decide about a restriction of processing."
+  ),
+  "data-msg-invalid": t(
+    "Check the fields. A text needs 8 to 2000 characters, a time cannot be in the future or before the decision, and some processing has to stay restricted."
+  ),
+  "data-msg-failed": t("The change could not be saved. Please try again."),
+  "data-busy": t("Saving…")
+};
+---
+
+<section
+  class="fade-in-up"
+  id="processing-restrictions"
+  aria-labelledby="restriction-heading"
+  {...messages}
+>
+  <h2 id="restriction-heading">{t("Restrictions of processing")}</h2>
+  <p class="admin-card-hint">
+    {t(
+      "A person can ask to have the processing of their data restricted. Decide within 72 hours of the request, then tell the person within 72 hours. The system decides nothing and ends nothing by itself."
+    )}
+  </p>
+  <p id="restriction-error" class="state-notice" role="alert" hidden />
+
+  <details>
+    <summary>{t("What stops by itself, and what does not")}</summary>
+    <h3>{t("Stops by itself")}</h3>
+    <ul>
+      {stopsByItself.map((entry) => (
+        <li>{processingLabel(entry.processing)}</li>
+      ))}
+    </ul>
+    <h3>{t("Stop this by hand")}</h3>
+    <ul>
+      {stoppedByHand.map((entry) => (
+        <li>{processingLabel(entry.processing)}</li>
+      ))}
+    </ul>
+    <p class="admin-card-hint">
+      {t(
+        "Sign-in, sessions and audit never stop. Colleagues can still open and export the data, and backups and data already with a provider are not covered."
+      )}
+    </p>
+  </details>
+
+  {canRecord && (
+    <div id="restriction-record">
+      <AdminFormCard
+        formId="restriction-record-form"
+        headingId="restriction-record-heading"
+        headingLevel={3}
+        title={t("Record a restriction request")}
+      >
+        <p class="admin-card-hint">
+          {t(
+            "Recording restricts nothing yet. It starts the 72 hours, and some deletion by age waits from now on."
+          )}
+        </p>
+        {recordFor && names.has(recordFor) && (
+          <p>
+            {t("Person:")} <strong>{names.get(recordFor)}</strong>
+          </p>
+        )}
+        <label for="restriction-profile">{t("Profile id")}</label>
+        <input
+          id="restriction-profile"
+          name="profileId"
+          type="text"
+          required
+          autocomplete="off"
+          value={recordFor ?? ""}
+          readonly={recordFor !== null}
+          aria-describedby="restriction-profile-hint"
+        />
+        <p class="admin-field-hint" id="restriction-profile-hint">
+          {t(
+            "Choose the person from the user list or the workforce list to fill this in."
+          )}
+        </p>
+        <label for="restriction-received">
+          {t("Request received (your local time)")}
+        </label>
+        <input
+          id="restriction-received"
+          name="receivedAt"
+          type="datetime-local"
+          required
+        />
+        <label for="restriction-note">{t("What the person asked")}</label>
+        <textarea
+          id="restriction-note"
+          name="note"
+          rows="3"
+          required
+          minlength={MIN_RESTRICTION_TEXT}
+          maxlength={MAX_RESTRICTION_TEXT}
+          aria-describedby="restriction-note-hint"
+        />
+        <p class="admin-field-hint" id="restriction-note-hint">
+          {t(
+            "The person receives this text in an export of their data. Do not name other people."
+          )}
+        </p>
+        <Fragment slot="actions">
+          <button class="btn-primary" type="submit">
+            {t("Record request")}
+          </button>
+        </Fragment>
+      </AdminFormCard>
+    </div>
+  )}
+
+  {restrictions !== null && restrictions.length === 0 && (
+    <div class="empty-state">
+      <p id="restriction-empty">
+        {t("No restriction has been requested in this tenant.")}
+      </p>
+    </div>
+  )}
+
+  {restrictions !== null && restrictions.length > 0 && (
+    <div
+      class="data-table-scroll"
+      role="region"
+      tabindex="0"
+      aria-labelledby="restriction-heading"
+    >
+      <table class="data-table data-table--stack">
+        <thead>
+          <tr>
+            <th scope="col">{tx("assignee", "Person")}</th>
+            <th scope="col">{t("Status")}</th>
+            <th scope="col">{t("Received")}</th>
+            <th scope="col">{t("Time limit")}</th>
+            <th scope="col">{t("Details and steps")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {restrictions.map((row) => {
+            const clock = clockOf(row);
+
+            return (
+              <tr data-restriction-id={row.id}>
+                <td data-label={tx("assignee", "Person")}>
+                  {person(row.profileId)}
+                </td>
+                <td data-label={t("Status")} data-status={row.status}>
+                  <span
+                    class="admin-status-pill"
+                    data-tone={STATUS_TONE[row.status]}
+                  >
+                    <span class="admin-status-pill-dot" aria-hidden="true" />
+                    {STATUS_LABEL[row.status]}
+                  </span>
+                </td>
+                <td data-label={t("Received")}>
+                  <AdminTime value={row.receivedAt} />
+                </td>
+                <td class="stacked-block" data-label={t("Time limit")}>
+                  {clock && (
+                    <div>
+                      {clock.label} <AdminTime value={clock.deadline} />
+                      <br />
+                      {clock.left}
+                    </div>
+                  )}
+                  {row.overdue ? (
+                    <span class="admin-status-pill" data-tone="danger">
+                      <span class="admin-status-pill-dot" aria-hidden="true" />
+                      {t("Past the time limit")}
+                    </span>
+                  ) : clock?.soon ? (
+                    <span class="admin-status-pill" data-tone="warning">
+                      <span class="admin-status-pill-dot" aria-hidden="true" />
+                      {t("Due soon")}
+                    </span>
+                  ) : row.late ? (
+                    <span class="admin-status-pill" data-tone="warning">
+                      <span class="admin-status-pill-dot" aria-hidden="true" />
+                      {t("Was late")}
+                    </span>
+                  ) : (
+                    !clock && "—"
+                  )}
+                </td>
+                <td class="stacked-block" data-label={t("Details and steps")}>
+                  <details>
+                    <summary>
+                      {t("Open {person}", { person: person(row.profileId) })}
+                    </summary>
+                    <dl>
+                      <dt>{t("What the person asked")}</dt>
+                      <dd>{row.note}</dd>
+                      <dt>{t("Recorded by")}</dt>
+                      <dd>{row.recordedBy}</dd>
+                      {row.decidedAt && (
+                        <>
+                          <dt>{t("Decided")}</dt>
+                          <dd>
+                            <AdminTime value={row.decidedAt} /> {row.decidedBy}
+                          </dd>
+                          <dt>{t("Reason for the decision")}</dt>
+                          <dd>{row.decisionReason}</dd>
+                        </>
+                      )}
+                      {row.refusalGround && (
+                        <>
+                          <dt>{t("Legal ground")}</dt>
+                          <dd>{GROUND_LABEL[row.refusalGround]}</dd>
+                        </>
+                      )}
+                      {row.closeCause && (
+                        <>
+                          <dt>{t("Closed because")}</dt>
+                          <dd>{CLOSE_LABEL[row.closeCause]}</dd>
+                        </>
+                      )}
+                      {row.continues.length > 0 && (
+                        <>
+                          <dt>{t("Processing that goes on")}</dt>
+                          <dd>
+                            <ul>
+                              {row.continues.map((entry) => (
+                                <li>
+                                  {processingLabel(entry.processing)}:{" "}
+                                  {GROUND_LABEL[entry.ground]}
+                                </li>
+                              ))}
+                            </ul>
+                          </dd>
+                        </>
+                      )}
+                      {row.informedAt && (
+                        <>
+                          <dt>{t("Person told")}</dt>
+                          <dd>
+                            <AdminTime value={row.informedAt} />{" "}
+                            {row.informedBy}
+                          </dd>
+                        </>
+                      )}
+                      {row.liftedAt && row.liftCause && (
+                        <>
+                          <dt>{t("Lifted")}</dt>
+                          <dd>
+                            <AdminTime value={row.liftedAt} /> {row.liftedBy}
+                            <br />
+                            {LIFT_LABEL[row.liftCause]}
+                            <br />
+                            {row.liftReason}
+                          </dd>
+                        </>
+                      )}
+                    </dl>
+
+                    {canDecide && row.status === "requested" && (
+                      <form
+                        method="post"
+                        class="admin-form"
+                        data-restriction-step="decide"
+                        data-restriction-id={row.id}
+                        data-confirm={t(
+                          "Refuse this request? The processing goes on."
+                        )}
+                      >
+                        <label for={`decision-${row.id}`}>
+                          {t("Decision")}
+                        </label>
+                        <select id={`decision-${row.id}`} name="decision">
+                          <option value="apply">{t("Restrict")}</option>
+                          <option value="refuse">{t("Refuse")}</option>
+                          <option value="close">
+                            {t("Close the request")}
+                          </option>
+                        </select>
+                        <fieldset data-decision-for="apply">
+                          <legend>{t("Processing that goes on")}</legend>
+                          {continuable.map((entry) => (
+                            <>
+                              <label
+                                for={`continue-${entry.processing}-${row.id}`}
+                              >
+                                {processingLabel(entry.processing)}
+                              </label>
+                              <select
+                                id={`continue-${entry.processing}-${row.id}`}
+                                data-processing={entry.processing}
+                              >
+                                <option value="">{t("Restricted")}</option>
+                                {CONTINUE_GROUNDS.map((ground) => (
+                                  <option value={ground}>
+                                    {GROUND_LABEL[ground]}
+                                  </option>
+                                ))}
+                              </select>
+                            </>
+                          ))}
+                        </fieldset>
+                        <fieldset data-decision-for="refuse" hidden disabled>
+                          <legend>{t("Refusal")}</legend>
+                          <label for={`ground-${row.id}`}>
+                            {t("Legal ground")}
+                          </label>
+                          <select id={`ground-${row.id}`} name="ground">
+                            {REFUSAL_GROUNDS.map((ground) => (
+                              <option value={ground}>
+                                {GROUND_LABEL[ground]}
+                              </option>
+                            ))}
+                          </select>
+                        </fieldset>
+                        <fieldset data-decision-for="close" hidden disabled>
+                          <legend>{t("Closing")}</legend>
+                          <label for={`cause-${row.id}`}>
+                            {t("Closed because")}
+                          </label>
+                          <select id={`cause-${row.id}`} name="cause">
+                            {CLOSE_CAUSES.map((cause) => (
+                              <option value={cause}>
+                                {CLOSE_LABEL[cause]}
+                              </option>
+                            ))}
+                          </select>
+                        </fieldset>
+                        <label for={`reason-${row.id}`}>
+                          {t("Reason for the decision")}
+                        </label>
+                        <textarea
+                          id={`reason-${row.id}`}
+                          name="reason"
+                          rows="3"
+                          required
+                          minlength={MIN_RESTRICTION_TEXT}
+                          maxlength={MAX_RESTRICTION_TEXT}
+                          aria-describedby={`reason-hint-${row.id}`}
+                        />
+                        <p
+                          class="admin-field-hint"
+                          id={`reason-hint-${row.id}`}
+                        >
+                          {t(
+                            "The person receives this text in an export of their data. Do not name other people."
+                          )}
+                        </p>
+                        <button class="btn-secondary" type="submit">
+                          {t("Save decision")}
+                        </button>
+                      </form>
+                    )}
+
+                    {canDecide &&
+                      row.status !== "requested" &&
+                      row.informBy !== null &&
+                      row.informedAt === null && (
+                        <form
+                          method="post"
+                          class="admin-form"
+                          data-restriction-step="informed"
+                          data-restriction-id={row.id}
+                        >
+                          <label for={`informed-${row.id}`}>
+                            {t("Person told on (your local time)")}
+                          </label>
+                          <input
+                            id={`informed-${row.id}`}
+                            type="datetime-local"
+                            required
+                            aria-describedby={`informed-hint-${row.id}`}
+                          />
+                          <p
+                            class="admin-field-hint"
+                            id={`informed-hint-${row.id}`}
+                          >
+                            {t(
+                              "This only records the time. Nothing is sent to the person."
+                            )}
+                          </p>
+                          <button class="btn-secondary" type="submit">
+                            {t("Record that the person was told")}
+                          </button>
+                        </form>
+                      )}
+
+                    {canLift && row.status === "applied" && (
+                      <form
+                        method="post"
+                        class="admin-form"
+                        data-restriction-step="lift"
+                        data-restriction-id={row.id}
+                        data-confirm={t(
+                          "Lift this restriction? The processing of this person's data resumes."
+                        )}
+                      >
+                        <label for={`lift-cause-${row.id}`}>
+                          {t("Lifted because")}
+                        </label>
+                        <select id={`lift-cause-${row.id}`} name="cause">
+                          {LIFT_CAUSES.map((cause) => (
+                            <option value={cause}>{LIFT_LABEL[cause]}</option>
+                          ))}
+                        </select>
+                        <label for={`lift-reason-${row.id}`}>
+                          {t("Reason for lifting")}
+                        </label>
+                        <textarea
+                          id={`lift-reason-${row.id}`}
+                          name="reason"
+                          rows="3"
+                          required
+                          minlength={MIN_RESTRICTION_TEXT}
+                          maxlength={MAX_RESTRICTION_TEXT}
+                          aria-describedby={`lift-reason-hint-${row.id}`}
+                        />
+                        <p
+                          class="admin-field-hint"
+                          id={`lift-reason-hint-${row.id}`}
+                        >
+                          {t(
+                            "The person receives this text in an export of their data. Do not name other people."
+                          )}
+                        </p>
+                        <button class="btn-secondary" type="submit">
+                          {t("Lift the restriction")}
+                        </button>
+                      </form>
+                    )}
+                  </details>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  )}
+
+  {truncated && (
+    <p class="admin-card-hint" role="status">
+      {t(
+        "Only the first 200 requests are shown: what waits first, then the newest."
+      )}
+    </p>
+  )}
+</section>
+
+<script>
+  // The import makes Astro emit this as an external file, which the CSP allows.
+  import {
+    holdForNavigation,
+    localDateTimeToInstant,
+    lockElement,
+    messageBox,
+    onSubmit,
+    onSubmitAll,
+    sendJson,
+    type SubmitContext
+  } from "../../lib/ui/admin-form-client";
+  import { confirmAction } from "../../lib/ui/confirm-dialog-client";
+
+  const BASE = "/api/v1/data-lifecycle/processing-restrictions";
+  const errors = messageBox("restriction-error");
+  const texts: Record<string, string | undefined> = {
+    ...document.getElementById("processing-restrictions")?.dataset
+  };
+
+  function failureText(code: string | null): string {
+    const known: Record<string, string | undefined> = {
+      OWN_RESTRICTION: texts.msgOwn,
+      RESTRICTION_ALREADY_OPEN: texts.msgOpen,
+      RESTRICTION_STEP_NOT_ALLOWED: texts.msgStep,
+      RESTRICTION_BUSY: texts.msgBusy,
+      PROFILE_NOT_FOUND: texts.msgProfile,
+      SUPPORT_SESSION_FORBIDDEN: texts.msgSupport,
+      VALIDATION_ERROR: texts.msgInvalid
+    };
+
+    return known[code ?? ""] ?? texts.msgFailed ?? "";
+  }
+
+  async function send(
+    url: string,
+    body: Record<string, unknown>,
+    submit: HTMLButtonElement,
+    done: () => void
+  ): Promise<void> {
+    errors.clear();
+    const unlock = lockElement(submit, texts.busy ?? "");
+    const result = await sendJson("POST", url, body, {
+      "Idempotency-Key": crypto.randomUUID()
+    });
+
+    if (result.ok) {
+      holdForNavigation();
+      done();
+      return;
+    }
+
+    errors.show(failureText(result.errorCode));
+    unlock();
+  }
+
+  const value = (data: FormData, name: string): string =>
+    String(data.get(name) ?? "").trim();
+
+  onSubmit("restriction-record-form", async ({ data, submit }) => {
+    if (!submit) return;
+    await send(
+      BASE,
+      {
+        profileId: value(data, "profileId"),
+        receivedAt: localDateTimeToInstant("restriction-received"),
+        note: value(data, "note")
+      },
+      submit,
+      // Without the query, so that the form is empty again.
+      () => window.location.assign("/admin/subject-requests")
+    );
+  });
+
+  // Only the fields of the chosen decision are shown and sent.
+  document.addEventListener("change", (event) => {
+    const select = event.target;
+    if (!(select instanceof HTMLSelectElement) || select.name !== "decision") {
+      return;
+    }
+
+    select.form
+      ?.querySelectorAll<HTMLFieldSetElement>("fieldset[data-decision-for]")
+      .forEach((fieldset) => {
+        const chosen = fieldset.dataset.decisionFor === select.value;
+        fieldset.hidden = !chosen;
+        fieldset.disabled = !chosen;
+      });
+  });
+
+  function stepBody({
+    form,
+    data
+  }: SubmitContext): Record<string, unknown> | null {
+    const step = form.dataset.restrictionStep;
+
+    if (step === "informed") {
+      const input = form.querySelector<HTMLInputElement>(
+        "input[type='datetime-local']"
+      );
+
+      return input ? { informedAt: localDateTimeToInstant(input.id) } : null;
+    }
+
+    const reason = value(data, "reason");
+
+    if (step === "lift") return { cause: value(data, "cause"), reason };
+
+    const decision = value(data, "decision");
+
+    if (decision === "refuse") {
+      return { decision, reason, ground: value(data, "ground") };
+    }
+    if (decision === "close") {
+      return { decision, reason, cause: value(data, "cause") };
+    }
+
+    const continues = [
+      ...form.querySelectorAll<HTMLSelectElement>("select[data-processing]")
+    ]
+      .filter((select) => select.value !== "")
+      .map((select) => ({
+        processing: select.dataset.processing,
+        ground: select.value
+      }));
+
+    return { decision, reason, continues };
+  }
+
+  onSubmitAll("form[data-restriction-step]", async (context) => {
+    const { form, data, submit } = context;
+    const id = form.dataset.restrictionId;
+    const step = form.dataset.restrictionStep;
+    const body = stepBody(context);
+    if (!submit || !id || !step || !body) return;
+
+    // Refusing and lifting let processing go on, so they are asked twice.
+    const asks = step === "lift" || data.get("decision") === "refuse";
+
+    if (asks && !(await confirmAction(form.dataset.confirm ?? ""))) return;
+
+    await send(`${BASE}/${id}/${step}`, body, submit, () =>
+      window.location.reload()
+    );
+  });
+</script>

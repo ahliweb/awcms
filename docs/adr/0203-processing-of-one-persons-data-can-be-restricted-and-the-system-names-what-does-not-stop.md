@@ -9,9 +9,10 @@
 
 **Built so far:** the table, the steps, the API, the location verdict and its purge
 (slice 2 of #2403), and the automatic erasure of accounts and profiles (#2463, step 1,
-`sql/1250`), the purge of Telegram, push and WhatsApp rows (#2463, step 2) and
-commission (#2462, section 5a, `sql/1260`). **Not built:** the screen, the
-marks on the pages of the employee and the user, payroll (section 5), the other purges
+`sql/1250`), the purge of Telegram, push and WhatsApp rows (#2463, step 2),
+commission (#2462, section 5a, `sql/1260`), and the screen with the marks on the user list
+and the workforce list (slice 3 of #2403; reading the requests is recorded as a sensitive
+read). **Not built:** payroll (section 5), the other purges
 (#2463), and the repeat after a restore (#2437). None of these is a safeguard until it is
 built.
 
@@ -187,6 +188,15 @@ dialogue. They are recorded on #2403.
    restriction ends, and wages could be late.
 3. **Commission follows the same rule (#2462) before payroll can be switched
    on.** Built as section 5a describes.
+
+The owner also chose these two answers on 30 December 2026, in a choice dialogue, for the
+screen of slice 3.
+
+4. **The mark "Processing restricted" is visible to every reader of the list** (the user list
+   and the workforce list). It says yes or no only: the note and the reason stay behind the
+   `read` permission of section 4.
+5. **The note and the reason of a restriction stay in the subject export** (section 6). This
+   differs from the free-text reason of a commission decision (section 5a), which is withheld.
 
 ## Consequences
 

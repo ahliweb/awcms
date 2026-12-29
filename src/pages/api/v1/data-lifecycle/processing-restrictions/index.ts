@@ -1,5 +1,6 @@
 import { fail, ok } from "../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
+import { recordSensitiveRead } from "../../../../../modules/logging/application/sensitive-read-audit";
 import {
   isUuid,
   readStep,
@@ -58,11 +59,23 @@ export const GET = defineTenantRoute<{
     return { status: status as RestrictionStatus | null, profileId };
   },
   authorize: PROCESSING_RESTRICTION_GUARDS.read,
-  handler: async ({ tx, tenantId, prepared }) =>
-    ok({
-      ...(await listRestrictions(tx, tenantId, prepared)),
-      coverage: PROCESSING_COVERAGE
-    })
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const listed = await listRestrictions(tx, tenantId, prepared);
+
+    // The rows carry free text, so reading them is recorded.
+    if (listed.restrictions.length > 0) {
+      await recordSensitiveRead(tx, {
+        tenantId,
+        actorTenantUserId: auth.context.tenantUserId,
+        permission: "data_lifecycle.processing_restriction.read",
+        itemCount: listed.restrictions.length,
+        resourceIds: listed.restrictions.map((row) => row.id),
+        correlationId: locals.correlationId
+      });
+    }
+
+    return ok({ ...listed, coverage: PROCESSING_COVERAGE });
+  }
 });
 
 /**
