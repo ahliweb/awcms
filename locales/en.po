@@ -15554,3 +15554,280 @@ msgstr ""
 
 msgid "Deletion of old email, Telegram, push and WhatsApp messages"
 msgstr ""
+
+#. Operations and platform screens: text written by browser scripts (Issue #2232)
+msgid "A reason is required — it is recorded in the audit trail."
+msgstr ""
+
+msgid "Reason for this approval (recorded against the task):"
+msgstr ""
+
+msgid "Reason for this rejection (recorded against the task):"
+msgstr ""
+
+msgid "You are not an eligible decider for this task."
+msgstr ""
+
+msgid "Could not record the decision. Please try again."
+msgstr ""
+
+msgid "Reassign to which tenant user id? (find it on /admin/users)"
+msgstr ""
+
+msgid "Reason for the reassignment:"
+msgstr ""
+
+msgid "Could not reassign the task. Please try again."
+msgstr ""
+
+msgid "Reassigning…"
+msgstr ""
+
+msgid "Force which decision — type \"approve\" or \"reject\"?"
+msgstr ""
+
+msgid "Force-approve this task? This overrides the assigned deciders and is recorded as an administrative override."
+msgstr ""
+
+msgid "Force-reject this task? This overrides the assigned deciders and is recorded as an administrative override."
+msgstr ""
+
+msgid "Reason for the override:"
+msgstr ""
+
+msgid "Could not force the decision. Please try again."
+msgstr ""
+
+msgid "Overriding…"
+msgstr ""
+
+msgid "Cancel this workflow instance? Its pending tasks are cancelled with it and it cannot be resumed."
+msgstr ""
+
+msgid "Reason for cancelling the instance:"
+msgstr ""
+
+msgid "Could not cancel the instance. Please try again."
+msgstr ""
+
+msgid "Revoke this delegation? The delegate stops being eligible immediately."
+msgstr ""
+
+msgid "Could not revoke the delegation. Please try again."
+msgstr ""
+
+msgid "Revoking…"
+msgstr ""
+
+msgid "Could not create the delegation. Please check the tenant user id and try again."
+msgstr ""
+
+msgid "Creating…"
+msgstr ""
+
+msgid "this node"
+msgstr ""
+
+msgid "Deactivate {code}? It stops syncing immediately. Its queued objects and past conflicts are kept."
+msgstr ""
+
+msgid "Could not update the node. Please try again."
+msgstr ""
+
+msgid "Activating…"
+msgstr ""
+
+msgid "Deactivating…"
+msgstr ""
+
+msgid "Resolve this conflict as \"{resolution}\"? This decides which version of the data stands and cannot be undone here."
+msgstr ""
+
+msgid "Note for the resolution (optional — recorded with it):"
+msgstr ""
+
+msgid "Could not resolve the conflict. Please try again."
+msgstr ""
+
+msgid "Resolving…"
+msgstr ""
+
+msgid "Could not requeue the object. Please try again."
+msgstr ""
+
+msgid "Retrying…"
+msgstr ""
+
+msgid "You do not have permission to change the sidebar arrangement."
+msgstr ""
+
+msgid "Could not save the sidebar arrangement."
+msgstr ""
+
+msgid "Could not reset the sidebar arrangement."
+msgstr ""
+
+msgid "Resetting…"
+msgstr ""
+
+msgid "That partner is already engaged for this tenant."
+msgstr ""
+
+msgid "No such partner. Check the tenant id with them — it is not something this page can look up."
+msgstr ""
+
+msgid "Could not engage that partner. Please try again."
+msgstr ""
+
+msgid "That partner is no longer engaged, or that role no longer exists here."
+msgstr ""
+
+msgid "Check the date and the reason — access cannot start in the past or run past the maximum."
+msgstr ""
+
+msgid "Could not approve access. Please try again."
+msgstr ""
+
+msgid "Could not sever that partnership. Please try again."
+msgstr ""
+
+msgid "That access was already revoked or has expired."
+msgstr ""
+
+msgid "Could not revoke that access. Please try again."
+msgstr ""
+
+msgid "No tenant on this deployment has that id. It must already exist — this screen does not create one."
+msgstr ""
+
+msgid "That tenant is already a partner, that code is taken, or you named the platform tenant itself."
+msgstr ""
+
+msgid "Check the id, the code and the name. The code is lower-case letters, digits and hyphens."
+msgstr ""
+
+msgid "Could not register that partner. Please try again."
+msgstr ""
+
+msgid "this partner"
+msgstr ""
+
+msgid "That partner is no longer registered. Reload the page."
+msgstr ""
+
+msgid "Suspend {code}? Every delegated actor it placed stops being served at their next request, in every customer tenant. No grant is deleted — reinstating restores all of it."
+msgstr ""
+
+msgid "Suspending…"
+msgstr ""
+
+msgid "Could not suspend that partner. Please try again."
+msgstr ""
+
+msgid "Reinstate {code}? Its surviving grants start applying again."
+msgstr ""
+
+msgid "Reinstating…"
+msgstr ""
+
+msgid "Could not reinstate that partner. Please try again."
+msgstr ""
+
+msgid "Could not create the office. Check the code is unique and try again."
+msgstr ""
+
+msgid "Could not save the office. Please try again."
+msgstr ""
+
+msgid "this office"
+msgstr ""
+
+msgid "Could not delete the office. Please try again."
+msgstr ""
+
+msgid "Cannot restore: another office already uses this code."
+msgstr ""
+
+msgid "Could not restore the office. Please try again."
+msgstr ""
+
+msgid "Restoring…"
+msgstr ""
+
+msgid "That tenant code is already taken. Choose another."
+msgstr ""
+
+msgid "Check the fields and try again — the owner password must be at least 12 characters and not a commonly used password."
+msgstr ""
+
+msgid "Could not provision the tenant. Please try again."
+msgstr ""
+
+msgid "Provisioning…"
+msgstr ""
+
+msgid "Could not add the domain. Check the hostname and try again."
+msgstr ""
+
+msgid "The DNS TXT record was not found. Publish the record shown beside the hostname, then verify again."
+msgstr ""
+
+msgid "DNS could not be reached. Nothing changed — try again shortly."
+msgstr ""
+
+msgid "Too many attempts. Wait a minute, then try again."
+msgstr ""
+
+msgid "Could not verify the domain. Try again."
+msgstr ""
+
+msgid "Verifying…"
+msgstr ""
+
+msgid "Could not set the domain as primary. Only a verified domain can be primary."
+msgstr ""
+
+msgid "Setting…"
+msgstr ""
+
+msgid "Could not enable the module. It may have dependencies that block this change."
+msgstr ""
+
+msgid "That is not valid JSON. Check for a trailing comma."
+msgstr ""
+
+msgid "Settings must be a JSON object, not an array or a value."
+msgstr ""
+
+msgid "One of those keys looks like a secret. Provider credentials belong in an environment variable, not in tenant settings."
+msgstr ""
+
+msgid "One of those values looks like a credential, whatever the field is called. Put it in an environment variable instead."
+msgstr ""
+
+msgid "No module is registered under that key."
+msgstr ""
+
+msgid "The endpoint refused that patch. Settings must be a JSON object."
+msgstr ""
+
+msgid "Could not apply those changes. Please try again."
+msgstr ""
+
+msgid "this draft"
+msgstr ""
+
+msgid "Delete the {label} draft? Any progress it holds is discarded."
+msgstr ""
+
+msgid "Could not delete the draft. Please try again."
+msgstr ""
+
+msgid "Could not create the profile. Check your details and try again."
+msgstr ""
+
+msgid "Could not resume the consumer. Please try again."
+msgstr ""
+
+msgid "Resuming…"
+msgstr ""

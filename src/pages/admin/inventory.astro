@@ -427,6 +427,7 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
     <>
       <p
         id="inventory-action-error"
+        data-msg-please-wait={t("Please wait…")}
         class="state-notice"
         role="alert"
         hidden
@@ -1601,6 +1602,9 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
   import { createIdempotencyKeySource } from "../../lib/ui/admin-idempotency-key";
 
   const errorBox = messageBox("inventory-action-error");
+  const pleaseWait =
+    document.getElementById("inventory-action-error")?.dataset.msgPleaseWait ??
+    "";
   const errorElement = document.getElementById("inventory-action-error");
   const nextKey = createIdempotencyKeySource();
 
@@ -1792,7 +1796,7 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
     // Clear the previous report so a new run is announced afresh. The element
     // stays un-hidden (empty) so the role="status" live region is reliable.
     if (result) result.textContent = "";
-    const unlock = submit ? lockElement(submit, "Please wait…") : () => {};
+    const unlock = submit ? lockElement(submit, pleaseWait) : () => {};
     const outcome = await sendJsonForData<{
       repaired?: unknown[];
       truncated?: boolean;

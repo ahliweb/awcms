@@ -172,7 +172,40 @@ const maxExpiry = new Date(
 
   {canRead && !loadError && (
     <>
-      <p id="partners-action-error" class="state-notice" role="alert" hidden />
+      <p
+        id="partners-action-error"
+        data-msg-already-engaged={t(
+          "That partner is already engaged for this tenant."
+        )}
+        data-msg-no-such-partner={t(
+          "No such partner. Check the tenant id with them — it is not something this page can look up."
+        )}
+        data-msg-engage-failed={t(
+          "Could not engage that partner. Please try again."
+        )}
+        data-msg-please-wait={t("Please wait…")}
+        data-msg-grant-target-gone={t(
+          "That partner is no longer engaged, or that role no longer exists here."
+        )}
+        data-msg-grant-invalid={t(
+          "Check the date and the reason — access cannot start in the past or run past the maximum."
+        )}
+        data-msg-approve-failed={t(
+          "Could not approve access. Please try again."
+        )}
+        data-msg-sever-failed={t(
+          "Could not sever that partnership. Please try again."
+        )}
+        data-msg-already-revoked={t(
+          "That access was already revoked or has expired."
+        )}
+        data-msg-revoke-failed={t(
+          "Could not revoke that access. Please try again."
+        )}
+        class="state-notice"
+        role="alert"
+        hidden
+      />
 
       <section
         class="fade-in-up"
@@ -448,6 +481,8 @@ const maxExpiry = new Date(
   } from "../../lib/ui/admin-form-client";
 
   const actionError = messageBox("partners-action-error");
+  const text: DOMStringMap =
+    document.getElementById("partners-action-error")?.dataset ?? {};
   const codeBox = document.getElementById("partners-access-code");
 
   onSubmit("engage-partner-form", async ({ data, submit }) => {
@@ -460,10 +495,10 @@ const maxExpiry = new Date(
         }),
       (errorCode) =>
         errorCode === "CONFLICT"
-          ? "That partner is already engaged for this tenant."
+          ? (text.msgAlreadyEngaged ?? "")
           : errorCode === "NOT_FOUND"
-            ? "No such partner. Check the tenant id with them — it is not something this page can look up."
-            : "Could not engage that partner. Please try again."
+            ? (text.msgNoSuchPartner ?? "")
+            : (text.msgEngageFailed ?? "")
     );
   });
 
@@ -475,7 +510,7 @@ const maxExpiry = new Date(
 
     const expiresAt = field(data, "expiresAt");
     actionError.clear();
-    const unlock = lockElement(submit, "Please wait…");
+    const unlock = lockElement(submit, text.msgPleaseWait ?? "");
 
     const result = await sendJsonForData<{ accessCode?: string }>(
       "POST",
@@ -502,10 +537,10 @@ const maxExpiry = new Date(
 
     actionError.show(
       result.errorCode === "NOT_FOUND"
-        ? "That partner is no longer engaged, or that role no longer exists here."
+        ? (text.msgGrantTargetGone ?? "")
         : result.errorCode === "VALIDATION_ERROR"
-          ? "Check the date and the reason — access cannot start in the past or run past the maximum."
-          : "Could not approve access. Please try again."
+          ? (text.msgGrantInvalid ?? "")
+          : (text.msgApproveFailed ?? "")
     );
     unlock();
   });
@@ -523,7 +558,7 @@ const maxExpiry = new Date(
           "DELETE",
           `/api/v1/access/partner-engagements/${engagementId}`
         ),
-      "Could not sever that partnership. Please try again."
+      text.msgSeverFailed ?? ""
     );
   });
 
@@ -538,8 +573,8 @@ const maxExpiry = new Date(
       () => sendJson("DELETE", `/api/v1/access/delegated-grants/${grantId}`),
       (errorCode) =>
         errorCode === "NOT_FOUND"
-          ? "That access was already revoked or has expired."
-          : "Could not revoke that access. Please try again."
+          ? (text.msgAlreadyRevoked ?? "")
+          : (text.msgRevokeFailed ?? "")
     );
   });
 </script>

@@ -272,7 +272,33 @@ const queueColumns = canRetryQueue ? 7 : 6;
   )}
 
   {canSeeAnything && !loadError && (
-    <p id="sync-action-error" class="admin-create-error" role="alert" hidden />
+    <p
+      id="sync-action-error"
+      data-msg-this-node={t("this node")}
+      data-msg-deactivate-question={t(
+        "Deactivate {code}? It stops syncing immediately. Its queued objects and past conflicts are kept."
+      )}
+      data-msg-node-failed={t("Could not update the node. Please try again.")}
+      data-msg-activating={t("Activating…")}
+      data-msg-deactivating={t("Deactivating…")}
+      data-msg-resolve-question={t(
+        'Resolve this conflict as "{resolution}"? This decides which version of the data stands and cannot be undone here.'
+      )}
+      data-msg-resolve-note-prompt={t(
+        "Note for the resolution (optional — recorded with it):"
+      )}
+      data-msg-resolve-failed={t(
+        "Could not resolve the conflict. Please try again."
+      )}
+      data-msg-resolving={t("Resolving…")}
+      data-msg-retry-failed={t(
+        "Could not requeue the object. Please try again."
+      )}
+      data-msg-retrying={t("Retrying…")}
+      class="admin-create-error"
+      role="alert"
+      hidden
+    />
   )}
 
   {canSeeAnything && !loadError && (
@@ -725,20 +751,21 @@ const queueColumns = canRetryQueue ? 7 : 6;
   import { confirmAction } from "../../lib/ui/confirm-dialog-client";
 
   const actionError = messageBox("sync-action-error");
+  const text: DOMStringMap =
+    document.getElementById("sync-action-error")?.dataset ?? {};
 
   onAction(".node-status-btn", async (button) => {
     const nodeId = button.dataset.nodeId;
     const nextStatus = button.dataset.nextStatus;
     if (!nodeId || !nextStatus) return;
-    const code = button.dataset.nodeCode ?? "this node";
+    const code = button.dataset.nodeCode ?? text.msgThisNode ?? "";
 
-    if (
-      nextStatus === "inactive" &&
-      !(await confirmAction(
-        `Deactivate ${code}? It stops syncing immediately. Its queued objects and past conflicts are kept.`
-      ))
-    ) {
-      return;
+    if (nextStatus === "inactive") {
+      const question = (text.msgDeactivateQuestion ?? "").replace(
+        "{code}",
+        () => code
+      );
+      if (!question || !(await confirmAction(question))) return;
     }
 
     await mutateAndReload(
@@ -752,8 +779,10 @@ const queueColumns = canRetryQueue ? 7 : 6;
           status: nextStatus
         }),
       // Generic copy only — never surface internal detail.
-      "Could not update the node. Please try again.",
-      nextStatus === "active" ? "Activating…" : "Deactivating…"
+      text.msgNodeFailed ?? "",
+      nextStatus === "active"
+        ? (text.msgActivating ?? "")
+        : (text.msgDeactivating ?? "")
     );
   });
 
@@ -764,17 +793,14 @@ const queueColumns = canRetryQueue ? 7 : 6;
 
     // Resolving is a decision about which version of the data wins, and it
     // cannot be undone from this screen — confirm, then capture why.
-    if (
-      !(await confirmAction(
-        `Resolve this conflict as "${resolution}"? This decides which version of the data stands and cannot be undone here.`
-      ))
-    ) {
-      return;
-    }
-
-    const note = window.prompt(
-      "Note for the resolution (optional — recorded with it):"
+    const question = (text.msgResolveQuestion ?? "").replace(
+      "{resolution}",
+      () => resolution
     );
+    if (!question || !(await confirmAction(question))) return;
+
+    if (!text.msgResolveNotePrompt) return;
+    const note = window.prompt(text.msgResolveNotePrompt);
     if (note === null) return;
 
     // `note` is optional on this endpoint, and an empty string is not the
@@ -787,8 +813,8 @@ const queueColumns = canRetryQueue ? 7 : 6;
       actionError,
       () =>
         sendJson("POST", `/api/v1/sync/conflicts/${conflictId}/resolve`, body),
-      "Could not resolve the conflict. Please try again.",
-      "Resolving…"
+      text.msgResolveFailed ?? "",
+      text.msgResolving ?? ""
     );
   });
 
@@ -803,8 +829,8 @@ const queueColumns = canRetryQueue ? 7 : 6;
         // Bodyless and keyless: the endpoint takes no request body, and
         // returning a failed entry to `pending` twice has the same end state.
         sendJson("POST", `/api/v1/sync/object-queue/${id}/retry`),
-      "Could not requeue the object. Please try again.",
-      "Retrying…"
+      text.msgRetryFailed ?? "",
+      text.msgRetrying ?? ""
     );
   });
 </script>

@@ -159,6 +159,9 @@ const showActions = canUpdate || canDelete;
       <p class="form-legend">{t("Create an office")}</p>
       <p
         id="office-create-error"
+        data-msg-create-failed={t(
+          "Could not create the office. Check the code is unique and try again."
+        )}
         class="admin-create-error"
         role="alert"
         hidden
@@ -200,6 +203,21 @@ const showActions = canUpdate || canDelete;
   {canRead && !loadError && (
     <p
       id="office-action-error"
+      data-msg-save-failed={t("Could not save the office. Please try again.")}
+      data-msg-saving={t("Saving…")}
+      data-msg-this-office={t("this office")}
+      data-msg-delete-question={t("Delete {code}? It can be restored later.")}
+      data-msg-delete-failed={t(
+        "Could not delete the office. Please try again."
+      )}
+      data-msg-deleting={t("Deleting…")}
+      data-msg-code-taken={t(
+        "Cannot restore: another office already uses this code."
+      )}
+      data-msg-restore-failed={t(
+        "Could not restore the office. Please try again."
+      )}
+      data-msg-restoring={t("Restoring…")}
       class="admin-create-error"
       role="alert"
       hidden
@@ -433,6 +451,8 @@ const showActions = canUpdate || canDelete;
   initRowActions();
 
   const createError = messageBox("office-create-error");
+  const createText: DOMStringMap =
+    document.getElementById("office-create-error")?.dataset ?? {};
 
   onSubmit("office-create-form", async ({ data, submit }) => {
     await mutateAndReload(
@@ -445,7 +465,7 @@ const showActions = canUpdate || canDelete;
           officeType: field(data, "officeType")
         }),
       // Generic message only — never surface internal detail (Issue #540).
-      "Could not create the office. Check the code is unique and try again."
+      createText.msgCreateFailed ?? ""
     );
   });
 
@@ -455,6 +475,8 @@ const showActions = canUpdate || canDelete;
   // viewer who lacks them. The endpoint guard is the real authority; these
   // gates are UX-only.
   const actionError = messageBox("office-action-error");
+  const text: DOMStringMap =
+    document.getElementById("office-action-error")?.dataset ?? {};
 
   // Save: PATCH the row's current name + status.
   onAction(".office-save-btn", async (button) => {
@@ -476,8 +498,8 @@ const showActions = canUpdate || canDelete;
           officeName: nameInput?.value.trim() ?? "",
           status: statusSelect?.value ?? ""
         }),
-      "Could not save the office. Please try again.",
-      "Saving…"
+      text.msgSaveFailed ?? "",
+      text.msgSaving ?? ""
     );
   });
 
@@ -485,16 +507,19 @@ const showActions = canUpdate || canDelete;
   onAction(".office-delete-btn", async (button) => {
     const id = button.dataset.officeId;
     if (!id) return;
-    const code = button.dataset.officeCode ?? "this office";
-    if (!(await confirmAction(`Delete ${code}? It can be restored later.`)))
-      return;
+    const code = button.dataset.officeCode ?? text.msgThisOffice ?? "";
+    const question = (text.msgDeleteQuestion ?? "").replace(
+      "{code}",
+      () => code
+    );
+    if (!question || !(await confirmAction(question))) return;
 
     await mutateAndReload(
       button,
       actionError,
       () => sendJson("DELETE", `/api/v1/offices/${id}`),
-      "Could not delete the office. Please try again.",
-      "Deleting…"
+      text.msgDeleteFailed ?? "",
+      text.msgDeleting ?? ""
     );
   });
 
@@ -509,9 +534,9 @@ const showActions = canUpdate || canDelete;
       () => sendJson("POST", `/api/v1/offices/${id}/restore`),
       (errorCode) =>
         errorCode === "OFFICE_CODE_ALREADY_EXISTS"
-          ? "Cannot restore: another office already uses this code."
-          : "Could not restore the office. Please try again.",
-      "Restoring…"
+          ? (text.msgCodeTaken ?? "")
+          : (text.msgRestoreFailed ?? ""),
+      text.msgRestoring ?? ""
     );
   });
 </script>
