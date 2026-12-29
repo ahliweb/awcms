@@ -73,6 +73,8 @@ Without `WHATSAPP_ENABLED=true`, `enqueue` answers `refused: DISABLED` and write
 
 The purge first expires stale non-terminal rows (clearing an OTP), then deletes only terminal ones. Its DELETEs name the terminal statuses (`sent`, `failed`, `cancelled`, `expired`) and uses `updated_at` as the cursor, so a message waiting out a provider outage — or a reminder scheduled days ahead — is never deleted. Attempts go before messages (FK order). Consents and suppressions are never purged: they are privacy decisions, and deleting a suppression would resume sending to someone who asked to stop. It also deletes requests for files people sent ([below](#a-file-somebody-sent-issue-2359)) after eight days, whatever their status.
 
+**A restricted person is skipped** (#2463, [ADR-0203](../../../docs/adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)). While a request to restrict is `requested` or `applied`, the messages that name that profile and their attempts are not deleted. Rows that name only a number or a hash of one (a message without a profile, service windows, receipts, media requests) cannot be matched and go by their periods. Expiry, and the clearing of secrets with it, goes on.
+
 ## Admin surface
 
 `/admin/whatsapp` (navigation entry gated on `whatsapp_delivery.messages.read`): delivery status, recent messages with cancel, recent attempts, the consent store, the suppression list and the registered templates. Each panel is gated on its own permission. The ten permissions are seeded by `sql/179`; the two sender-routing permissions (`senders.read`, `sender_policy.configure`, API only, no screen yet) by `sql/323`.

@@ -46,6 +46,8 @@ When this was written the generic purge deleted by age alone; it can test the st
 
 All three are deleted in FK order — attempts, messages, subscriptions — because each is the child of the next.
 
+**A restricted person is skipped** (#2463, [ADR-0203](../../../docs/adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)). While a request to restrict is `requested` or `applied`, the attempts, messages and subscriptions of that account stay; others still go in the same batch. They go with the first run after the request is refused, closed or lifted. A failed question deletes nothing of the tenant.
+
 ## FCM HTTP v1 adapter
 
 `PUSH_PROVIDER=fcm` — server → Google, for **native** Android/iOS clients. It never touches the browser, so zero bytes in the client asset budget and zero new CSP origins; that is why ADR-0074 kept FCM HTTP v1 while rejecting the FCM Web SDK.

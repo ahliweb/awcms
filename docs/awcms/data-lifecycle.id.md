@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:a37c6d98eab8cb6d0715f2379e2a38ad381eaf30ff021433aade4d6c2ade5bc8 -->
+<!-- i18n-source-hash: sha256:6ef2281c37410d879b75ec4ee8fd59f466b3d6f27cad665552875b34cf5fe055 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -367,6 +367,11 @@ Seseorang boleh meminta agar datanya hanya disimpan dan tidak dipakai lagi. Atur
   pertama setelah permintaannya ditolak, ditutup, atau dicabut. Jangan menolak usulan yang
   menunggu: usulan yang ditolak tidak dibuat lagi untuk penonaktifan yang sama. Keluaran job
   tidak menghitung orang yang menunggu; `GET …` menampilkan pembatasan yang terbuka.
+- **Baris lama Telegram, push, dan WhatsApp juga tetap ada** (#2463), sejak permintaannya
+  dicatat: pesan yang sudah selesai, percobaan kirimnya, ikatan Telegram yang sudah
+  berakhir, dan langganan push yang dinonaktifkan. Baris surel **masih** dihapus menurut
+  umur, begitu juga pesan WhatsApp yang tidak menyebut profil. Kedaluwarsa pesan yang
+  menunggu tetap berjalan. Bila Anda memerlukan bukti surel, pasang legal hold.
 - **Jangan ditulis di catatan atau alasan:** data kesehatan dan rincian lain yang tidak
   diperlukan untuk keputusannya. Teks ini ikut dalam ekspor data orangnya.
 - **Setelah pemulihan**, pembatasan yang dibuat sesudah cadangan hilang, dan tidak ada apa

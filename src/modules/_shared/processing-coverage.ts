@@ -104,6 +104,14 @@ export const PROCESSING_COVERAGE = [
     asks: true,
     mayContinue: false
   },
+  // #2463, step 2: Telegram, push and WhatsApp. Email rows name an address and
+  // no person, so their purge is still under `other_purges`.
+  {
+    processing: "message_purge",
+    modules: ["push_delivery", "telegram_delivery", "whatsapp_delivery"],
+    asks: true,
+    mayContinue: false
+  },
   // #2463
   {
     processing: "other_purges",

@@ -360,6 +360,11 @@ A person may ask that their data is only stored and no longer used. The rules ar
   the first run after the request is refused, closed or lifted. Do not reject a waiting
   proposal: a rejected proposal is not made again for the same deactivation. The job output
   does not count the people who wait; `GET …` shows the open restrictions.
+- **Old Telegram, push and WhatsApp rows stay too** (#2463), from the moment of the
+  request: finished messages, their delivery attempts, ended Telegram bindings and disabled
+  push subscriptions. Email rows are **still** purged by age, and so is a WhatsApp message
+  that names no profile. Expiry of waiting messages goes on. If you need email evidence,
+  place a legal hold.
 - **Not in the note or the reasons:** health data and other details that the decision does
   not need. These texts are part of the person's export.
 - **After a restore** a restriction made after the backup is gone, and nothing outside the
