@@ -3003,6 +3003,27 @@ msgstr ""
 msgid "What approving writes"
 msgstr ""
 
+msgid "Approval possible"
+msgstr ""
+
+msgid "Now"
+msgstr ""
+
+msgid "From {time}"
+msgstr ""
+
+msgid "Not told yet. The daily run tells them, and the approval is possible 72 hours after that."
+msgstr ""
+
+msgid "Now. The person could not be told by e-mail."
+msgstr ""
+
+msgid "This proposal cannot be approved yet. Nothing was erased and the request stays pending. The person has to be told by e-mail at least 72 hours earlier. The list shows from when you can approve it."
+msgstr ""
+
+msgid "This proposal cannot be approved while the messages of a restored database are held. Nothing was erased and the request stays pending. Approve it after the operator has released the hold."
+msgstr ""
+
 msgid "table(s)"
 msgstr ""
 

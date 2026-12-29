@@ -454,9 +454,12 @@ export type ModuleJobSchedule =
        *
        * `bounded` — the first run costs no more than any later run.
        * `review-before-first-run` — do a `--dry-run` and read the counts first.
+       * `active-with-backlog` — the first run does act on a backlog, and the
+       * owner decided that the job ships switched on all the same (Issue #2405).
+       * Read `--dry-run` before installing the schedule.
        */
-      backlog: "bounded" | "review-before-first-run";
-      /** Required when `backlog` is `review-before-first-run`: what the first run would do. */
+      backlog: "bounded" | "review-before-first-run" | "active-with-backlog";
+      /** Required unless `backlog` is `bounded`: what the first run would do. */
       backlogNote?: string;
     };
 
@@ -2003,6 +2006,10 @@ export type SubjectDataDescriptor = {
  * quantity (the first user is `booking`: unit-nights and seconds booked) through
  * the same `cursor_table` engine instead of a second one.
  *
+ * `4.33.0` (Issue #2405): a job schedule may declare
+ * `backlog: "active-with-backlog"`, a job whose first run acts on a backlog and
+ * ships switched on. MINOR: a new alternative, no descriptor changes meaning.
+ *
  * `4.32.0` (Issue #2449): a `purgeableRows` condition may be
  * `{ column, olderThanDays }`. MINOR: a new alternative, no descriptor changes.
  *
@@ -2172,7 +2179,7 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  */
-export const MODULE_CONTRACT_VERSION = "4.32.0";
+export const MODULE_CONTRACT_VERSION = "4.33.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

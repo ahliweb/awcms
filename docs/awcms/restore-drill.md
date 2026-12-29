@@ -270,6 +270,14 @@ pg_class WHERE relrowsecurity` for FORCE.
      the command refuses it after a later restore of a newer backup: then compare it by
      hand. Delete the copies when nothing is open;
 
+   - a retention proposal that was still open in the backup is erased but stays open, because
+     only an approval with its notices completes it (#2405). It cannot be approved while the
+     hold is active (`409 OUTBOUND_HOLD_ACTIVE`): the order is this replay, then
+     `outbound:release` (section 8), then the approval. Without a recorded notice (none in
+     the backup, or removed by the release), run
+     `data-lifecycle:account-erasure-notices:queue` after the release and before the
+     approval; it finds no address any more and sends nothing to that person;
+
    - repeat by hand what is counted as `manual` (a WhatsApp erasure with no hash). Keep the
      old keys in `WHATSAPP_RECIPIENT_HASH_KEYS` (ADR-0202 explains a rotated key);
    - check every `unknown_tenant` and `unconfirmed` line. They stay open on every run by
@@ -413,7 +421,9 @@ add the check ids to `REQUIRED_CHECK_IDS` and implement them in
 (ADR-0204, `deploy/backup/README.md`). While it is active the dispatch jobs send
 nothing, `booking:reminders:dispatch` queues nothing, the two jobs of the
 automatic profile erasure (`data-lifecycle:erasure-notices:queue` and
-`data-lifecycle:retained-profile-anonymization:run`) tell and erase nobody, and
+`data-lifecycle:retained-profile-anonymization:run`) tell and erase nobody,
+`data-lifecycle:account-erasure-notices:queue` tells nobody, no retention
+proposal of an account can be approved, and
 the OMES worker poll
 answers `idle`. Then:
 
@@ -451,6 +461,8 @@ answers `idle`. Then:
    A notice before an automatic erasure that was queued in the backup is
    cancelled like any mail, and its record is removed: the next run of the
    notice jobs tells the person again, and the erasure waits 72 hours from then.
+   A notice after that was queued in the backup is cancelled and not repeated.
+   Approve the retention proposals that the replay left open only after this step.
    Where the replay cannot be run at all,
    `--without-replay --reason=<text>` releases anyway and is audited: erased
    people may be back. Do not put personal data in the reason.

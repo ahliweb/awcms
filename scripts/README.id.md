@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:5622752b44ac61f94857fd58299a02d2f3284abf7bc7ab1adfdb41895ef7457d -->
+<!-- i18n-source-hash: sha256:4983a1d3152265af797bba87dbfef3a3a4a6b59b1f49492be88ad17596c49741 -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-209 target menjalankan berkas di `scripts/`; 81 di antaranya
+211 target menjalankan berkas di `scripts/`; 81 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -101,6 +101,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `crm-leads:retention:sweep`                         | `crm-leads-retention-sweep.ts`                      | —    |
 | `crm-leads:scope-impact:report`                     | `crm-leads-scope-impact-report.ts`                  | —    |
 | `crm-leads:scope:check`                             | `crm-leads-scope-check.ts`                          | ✅   |
+| `data-lifecycle:account-erasure-notices:queue`      | `data-lifecycle-account-erasure-notices.ts`         | —    |
 | `data-lifecycle:archive-purge`                      | `data-lifecycle-archive-purge.ts`                   | —    |
 | `data-lifecycle:erasure-notices:queue`              | `data-lifecycle-erasure-notices.ts`                 | —    |
 | `data-lifecycle:registry:check`                     | `data-lifecycle-registry-check.ts`                  | ✅   |
@@ -137,6 +138,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `domain-events:events:purge`                        | `domain-event-events-purge.ts`                      | —    |
 | `edge-cache:purge`                                  | `edge-cache-purge.ts`                               | —    |
 | `edge-cache:surfaces:check`                         | `edge-cache-surfaces-check.ts`                      | ✅   |
+| `edge-cache:vcl:smoke`                              | `edge-cache-vcl-smoke.ts`                           | —    |
 | `email:dispatch`                                    | `email-dispatch.ts`                                 | —    |
 | `email:provider:health`                             | `email-provider-health.ts`                          | —    |
 | `email:queue:purge`                                 | `email-queue-purge.ts`                              | —    |

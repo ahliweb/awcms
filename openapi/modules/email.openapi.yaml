@@ -813,8 +813,10 @@ paths:
                   description: >-
                     The message tells a person about the erasure of their data
                     (`system.erasure_notice_before`,
-                    `system.erasure_notice_after`) and cannot be cancelled in
-                    any state.
+                    `system.erasure_notice_after`,
+                    `system.account_erasure_notice_before`,
+                    `system.account_erasure_notice_after`) and cannot be
+                    cancelled in any state.
                   value:
                     success: false
                     error:

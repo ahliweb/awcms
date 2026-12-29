@@ -34,8 +34,10 @@ import { CONSUMERS_SKIPPED_AT_RELEASE } from "./lib/outbound-release-consumers";
 
 /**
  * A notice before an automatic erasure that reads `queued` counts as told
- * (`sql/1191`). Where the release cancelled its mail, the record goes, so the
- * next run tells the person again and waits its 72 hours again.
+ * (`sql/1191` for a profile, `sql/1193` for an account; both are rows of the same
+ * table). Where the release cancelled its mail, the record goes, so the next run
+ * tells the person again and waits its 72 hours again. A queued notice after
+ * keeps its record: the erasure happened, and the mail is not repeated.
  */
 async function forgetCancelledErasureNotices(
   tx: Bun.SQL,

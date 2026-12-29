@@ -98,6 +98,10 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // 1.1.0 (#1165 audit, additive): `enqueueNotification` returns
     // `{ queued }` so a caller can tell "no template, nothing queued" from sent.
     workflow_notification: "1.1.0",
+    // erasure_notice_mail is provided by `email` and consumed, optionally, by
+    // `data_lifecycle` (Issue #2405): whether a notice about an automatic erasure can go
+    // to an address. First assigned number.
+    erasure_notice_mail: "1.0.0",
     // staff_availability is provided by `hr_workforce` (Issue #946, ADR-0132) and
     // consumed, optionally, by `booking` (Issue #949). First assigned number.
     staff_availability: "1.0.0",

@@ -28,10 +28,17 @@ export const dataLifecycleModule = defineModule({
   description:
     "Module-contributed high-volume table registry and safe lifecycle engine: retention/partition/archive/legal-hold/purge descriptors declared by owning modules, dry-run planning, bounded archive/purge on the shared worker runner, a provider-neutral archive port, and legal holds that override ordinary retention/purge (ported from awcms-micro Issue #745, ADR-0037). Provides the LegalHoldGuardPort (_shared/ports/legal-hold-guard-port.ts) that logging and visitor_analytics consume at their purge composition roots so an active legal hold blocks their purge; real archive/purge is never exposed over HTTP (job only).",
   dependencies: ["tenant_admin", "identity_access", "logging"],
+  // Issue #2405: the notices about an automatic erasure. Optional: with e-mail off the
+  // person counts as somebody who cannot be told, and the erasure is on time.
   capabilities: {
-    // The subject export asks whether the caller may see the person's commission.
     consumes: [
-      { capability: "commission_subject_scope", providedBy: "hr_commission" }
+      // The subject export asks whether the caller may see the person's commission.
+      { capability: "commission_subject_scope", providedBy: "hr_commission" },
+      {
+        capability: "erasure_notice_mail",
+        providedBy: "email",
+        optional: true
+      }
     ]
   },
   type: "system",
@@ -178,6 +185,23 @@ export const dataLifecycleModule = defineModule({
       safeInOfflineLan: true
     },
     {
+      command: "bun run data-lifecycle:account-erasure-notices:queue",
+      schedule: {
+        mode: "cron",
+        expression: "35 3 * * *",
+        backlog: "active-with-backlog",
+        backlogNote:
+          "The first run e-mails the holder of every account that has been inactive for 83 days or more, in passes of 100 and at most 5,000 per tenant; a later run takes the rest. E-mail cannot be recalled. Read `--dry-run` per production tenant before you install this line (it counts at most 1,000 per tenant and says so). Owner decision of 2026-12-29: the job ships switched on."
+      },
+      purpose:
+        "Tells people by e-mail, from 7 days before the date, that the data of their inactive account will be erased (Issue #2405). Records who cannot be told. Erases nothing: a person approves each erasure, at the earliest 72 hours after the notice.",
+      recommendedSchedule:
+        "Daily via cron/systemd timer, with data-lifecycle:retention-anonymization:propose.",
+      environmentNotes:
+        "Database-only operation; email:dispatch sends the mail. With EMAIL_ENABLED=true it needs EMAIL_RECIPIENT_HASH_KEYS and stops without it. SECURITY DEFINER functions of sql/1192 (owner awcms_account_erasure_notifier, NOLOGIN) list the people, queue the mail, and after the erasure cancel what still waits and remove the address from the rest: awcms_worker has EXECUTE and cannot write a notice or such a mail itself.",
+      safeInOfflineLan: true
+    },
+    {
       command: "bun run data-lifecycle:retained-profile-anonymization:run",
       schedule: {
         mode: "cron",
@@ -292,12 +316,17 @@ export const dataLifecycleModule = defineModule({
       key: "data_lifecycle.erasure_notices",
       tableName: "awcms_data_lifecycle_erasure_notices",
       ownerModuleKey: "data_lifecycle",
-      unreachableBySubject: true,
-      subjectColumns: [],
-      exportable: false,
+      subjectColumns: [
+        {
+          column: "tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        }
+      ],
+      exportable: true,
       erasure: "retain_under_obligation",
       rationale:
-        "Whether the person of a deleted profile was told before and after its erasure (Issue #2405): a profile id, outcomes and times. Such a profile belongs to no account, so no subject request reaches it. The row proves the notice, so it outlives the erasure."
+        "Whether a person was told before and after the erasure of their account or of their deleted profile (Issue #2405): an id, outcomes and times. A profile without an account has no tenant_user_id, so no subject request reaches its row. The row proves the notice, so it outlives the erasure."
     },
     {
       key: "data_lifecycle.cursors",
@@ -383,12 +412,13 @@ export const dataLifecycleModule = defineModule({
       defaultRetentionDays: 2555,
       partition: {
         eligible: false,
-        rationale: "One short row per deleted profile."
+        rationale:
+          "One short row per deleted profile and per deactivation of an account."
       },
       archive: {
         archivable: false,
         rationale:
-          "The audit event of each run keeps the counts. A row names a profile id only, and that profile is erased by then."
+          "The audit event of each run keeps the counts. A row names the id of a profile or of an account, and that is erased by then."
       },
       deletion: {
         mode: "hard_delete",
