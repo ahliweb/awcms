@@ -115,6 +115,11 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // commission request through, because the worker may not touch the accrual
     // ledger. `commission_accrual` is unchanged. First assigned number.
     commission_intake: "1.0.0",
+    // commission_subject_scope is provided by `hr_commission` and consumed by
+    // `data_lifecycle`: whether the caller of a subject export may see the
+    // commission of that person (port `commission-subject-scope-port.ts`). First
+    // assigned number.
+    commission_subject_scope: "1.0.0",
     // tenant_admin provides (ADR-0060) — the office hierarchy resolver behind
     // `business_scope_hierarchy`. The port itself is unchanged from the day it
     // landed (#180); what changed is that a BASE module finally provides an

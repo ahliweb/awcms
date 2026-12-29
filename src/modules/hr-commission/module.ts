@@ -57,7 +57,12 @@ export const hrCommissionModule = defineModule({
   status: "active",
   description:
     "Versioned commission rules (Issue #950, ADR-0132): jurisdiction-neutral, tenant-authored terms saying how a share of a source amount becomes a commission — a percent of a base amount or a fixed amount per unit, in one currency, rounded under one explicit mode and scale, with an optional floor and ceiling. A rule changes only by a new version; the database enforces that a draft may be edited, a published or retired version is immutable (a published one may only become retired), no two published versions of one rule overlap (race-safe, advisory-locked), and no row is ever deleted. The version in force for an event is the one whose half-open window contains the event's own date, never now(). Evaluation is a pure function over bigint decimal strings: no float, no expression or script, no tiers, bounded by construction. Publish and retire are high-risk, separately grantable, idempotency-keyed and audited without any rate or amount; publish is bound to the content digest the reviewer saw and refuses the draft's creator and last editor (maker / checker), and a row is born a draft. A rule references no person or employment and carries no personal data. Issue #951 adds the accrual LEDGER: a commission earned by an employment from a source event is one row whose monetary facts (rule version, inputs, rate snapshot, amount, currency, instants) are immutable by trigger and whose status advances pending -> approved -> payable -> paid, or to voided from pending or approved (a voided accrual can never be paid); the transition log is append-only and written only by the accrual's own triggers, so status and log cannot diverge and a reconciliation proves it. The same source for the same employment is accrued exactly once (a database unique key, race-safe), a downstream adapter reports a sale through a neutral port (this module imports nothing from commerce) and a redelivery returns the original; the amount is computed from the published rule in force on the event's own date and can never be asserted by the caller; the employment and rule are validated under FOR SHARE by trigger; the beneficiary cannot approve their own accrual. Approve, release, void and pay are high-risk, separately grantable, idempotency-keyed and audited without any amount. A back-dated publish of a rule now needs a stated reason. Employee commission only (not affiliate); reversal and events are later phases. Self-service (Issue #952): an employee reads their OWN accruals, read-only, at /admin/hr/my-commission through GET /api/v1/hr-commission/my-accruals, which joins the live employment linked to their login in the query itself (another person's accrual is a 404, never a 403, and there is no filter to widen it); the view carries no approver, payer or payment reference. No screen exports anyone's data. Intake (Issue #1189, ADR-0147): an event-driven consumer that runs as the worker role, and so may touch no accrual, submits a commission or a void through the `commission_intake` port (one INSERT into awcms_hr_commission_intents, default-deny per tenant behind `hr_commission.intake.configure`), and the job `hr-commission:intents:post`, which runs as awcms_app, posts it through the one posting core; refused and failed requests are listed for a human (an outcome code and masked ids, never an amount).",
-  dependencies: ["tenant_admin", "hr_workforce", "domain_event_runtime"],
+  dependencies: [
+    "tenant_admin",
+    "identity_access",
+    "hr_workforce",
+    "domain_event_runtime"
+  ],
   /**
    * #1109: the accrual port (`_shared/ports/commission-accrual-port.ts`; adapter
    * `application/hr-commission-accrual-port-adapter.ts`). A downstream adapter
@@ -70,9 +75,16 @@ export const hrCommissionModule = defineModule({
    * worker may not touch the accrual ledger, so it INSERTs an intake record and
    * the job `hr-commission:intents:post` (as `awcms_app`) posts it through the one
    * posting core. `commission_accrual` is unchanged.
+   *
+   * `commission_subject_scope` (`_shared/ports/commission-subject-scope-port.ts`):
+   * whether the caller of a subject export may see the commission of that person.
    */
   capabilities: {
-    provides: ["commission_accrual", "commission_intake"]
+    provides: [
+      "commission_accrual",
+      "commission_intake",
+      "commission_subject_scope"
+    ]
   },
   events: {
     asyncApiPath: "asyncapi/awcms-domain-events.asyncapi.yaml",

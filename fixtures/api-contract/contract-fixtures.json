@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "64ae78dc79667b498ad8a4fb3f8b554eec0dd25146e57f21265f492dcbe7794b",
-  "contentSha256": "64aa50a7cfd22357d6d78ea844e6aa3c8d784f2030c4be9246a37b74642ce7d5",
+  "contractSha256": "ea3cf4ef43c339d6e432af533d09695e9cd81699b1d7e9a5079b9730b707d8f3",
+  "contentSha256": "218a104bb4c9d8156838728d1dbb8629bd07e8ddd55aaacd62d8c61dbaa422b3",
   "summary": {
-    "operations": 814,
-    "fixtures": 2063,
-    "declared": 107,
-    "generated": 1956,
+    "operations": 815,
+    "fixtures": 2066,
+    "declared": 109,
+    "generated": 1957,
     "skipped": 9
   },
   "sharedResponses": {
@@ -21512,16 +21512,12 @@
         },
         "409": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": false,
             "error": {
-              "code": "example",
-              "message": "example"
-            },
-            "meta": {
-              "correlationId": "example",
-              "requestId": "example"
+              "code": "ERASURE_NOTICE_NOT_CANCELLABLE",
+              "message": "This message tells a person that their data will be or was erased. It cannot be cancelled. Restore the profile or place a legal hold to stop the erasure itself."
             }
           }
         },
@@ -32680,6 +32676,67 @@
           "turnstileToken": "example"
         }
       }
+    },
+    "DELETE /api/v1/newsletter/subscribers/{id}": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "stillRefused": false
+            }
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "newsletterSubscriberRemove"
     },
     "POST /api/v1/newsletter/subscribers/{id}/suppress": {
       "responses": {

@@ -8,10 +8,9 @@
  *
  * ## Why delegated and not `generic`
  *
- * The generic executor deletes by age, one table at a time, with no status
- * predicate: it would delete an OPEN task because it is old, fail on the foreign
- * keys of the actions and notifications, and keep the three tables for different
- * lengths of time.
+ * The generic purge works on one table at a time: it would fail on the foreign
+ * keys of the actions and notifications, and keep the three tables for
+ * different lengths of time. An OPEN task never goes because it is old.
  *
  * ## The unit is a whole CLOSED task
  *

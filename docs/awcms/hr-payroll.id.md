@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:68e2014e222dbb9c969641aa7b1a95a414d4a16c58a0eab84045de04d5e4fd0c -->
+<!-- i18n-source-hash: sha256:b11d8f315910014ce112db44c91ac8226650d7773309d8a559d136c265deaeed -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -857,6 +857,11 @@ buat run baru. Route yang memakai pemeriksaan ini adalah #958 dan #960.
   kompensasi, tanggal mulainya. Baris audit tidak pernah memuat jumlah. Halaman
   peristiwa domain memperlihatkan jejak yang sama untuk komisi yang dibatalkan, juga tanpa
   jumlah.
+- **Daftar komisi mengikuti kantor pemanggil.** Gaji hanya untuk pemegang izin seluruh tenant;
+  komisi terbuka bagi pemanggil yang terbatas pada satu kantor, untuk pegawai yang hari ini
+  berada di kantor itu atau di kantor di bawahnya. Yang berlaku untuk semua kantor, yaitu aturan
+  dan saklar intake, dibaca oleh pemanggil seperti itu dan diubah oleh pemegang izin seluruh
+  tenant. Aturannya ada di README `hr_commission`.
 - **Aturan per-instance di database.** `approved_by <> calculated_by` dan
   `approved_by <> paid_by` berlaku **di kedua mode, tanpa syarat**.
   `finalized_by <> calculated_by` dan `paid_by` berbeda dari `calculated_by` dan

@@ -1,6 +1,10 @@
 import { fail, ok } from "../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
+  commissionCaller,
+  refuseUnlessTenantWide
+} from "../../../../../modules/hr-commission/application/commission-scope";
+import {
   getRule,
   updateDraftRule
 } from "../../../../../modules/hr-commission/application/hr-commission-rule-directory";
@@ -63,7 +67,15 @@ export const PUT = defineTenantRoute<UpdatePrepared>({
     return input instanceof Response ? input : { id, input };
   },
   authorize: HR_COMMISSION_GUARDS.rules.update,
-  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+  handler: async (context) => {
+    const { tx, tenantId, auth, prepared, locals } = context;
+    const refused = await refuseUnlessTenantWide(
+      commissionCaller(context),
+      HR_COMMISSION_GUARDS.rules.update
+    );
+
+    if (refused) return refused;
+
     const result = await updateDraftRule(
       tx,
       tenantId,

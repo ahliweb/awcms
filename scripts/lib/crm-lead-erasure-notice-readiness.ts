@@ -105,7 +105,7 @@ export const CRM_LEAD_NOTICE_READER_COLUMN_GRANTS: Readonly<
  *   - it cannot log in, is no superuser, does not bypass RLS, creates no role or
  *     database, has no member and belongs to no role;
  *   - it holds EXACTLY its reviewed column grants and nothing on a whole table;
- *   - it owns the one reviewed function and no relation;
+ *   - it owns the reviewed functions, nothing else, and no relation;
  *   - the policies that name it, and those for everybody on a table it reads, are
  *     EXACTLY its reviewed floors and the tenant isolation of each table. One
  *     more PERMISSIVE policy would widen it. One more RESTRICTIVE policy, or no
@@ -113,15 +113,17 @@ export const CRM_LEAD_NOTICE_READER_COLUMN_GRANTS: Readonly<
  *     sql/1081 says "erased" when it sees no contact point;
  *   - row security is forced on those tables.
  */
-async function checkReader(
+export async function checkDefinerOwner(
   db: Bun.SQL,
   reader: {
     role: string;
     grants: Readonly<
-      Record<string, Readonly<Record<"SELECT", readonly string[]>>>
+      Record<string, Readonly<Record<string, readonly string[]>>>
     >;
     floors: readonly PinnedPolicy[];
-    signature: string;
+    signatures: readonly string[];
+    /** Tables in `grants` that hold no tenant's rows, so they have no isolation to check. */
+    globalTables?: readonly string[];
   }
 ): Promise<string[]> {
   const { role } = reader;
@@ -159,7 +161,9 @@ async function checkReader(
   const actual = new Set(columns.map((row) => row.held));
   const expected = new Set(
     Object.entries(reader.grants).flatMap(([table, grants]) =>
-      grants.SELECT.map((column) => `SELECT ${table}.${column}`)
+      Object.entries(grants).flatMap(([privilege, columns]) =>
+        columns.map((column) => `${privilege} ${table}.${column}`)
+      )
     )
   );
 
@@ -179,8 +183,11 @@ async function checkReader(
     SELECT 'function ' || p.oid::regprocedure::text AS what
     FROM pg_proc p
     WHERE p.proowner = to_regrole(${role})::oid
-      AND p.oid IS DISTINCT FROM
-          to_regprocedure(${reader.signature})::oid
+      AND p.oid <> ALL (ARRAY(
+        SELECT to_regprocedure(s)::oid
+        FROM unnest(${db.array([...reader.signatures], "text")}) AS s
+        WHERE to_regprocedure(s) IS NOT NULL
+      ))
     UNION ALL
     SELECT 'relation ' || c.oid::regclass::text
     FROM pg_class c WHERE c.relowner = to_regrole(${role})::oid
@@ -190,7 +197,9 @@ async function checkReader(
     findings.push(`${role} owns ${what}, which is not reviewed`);
   }
 
-  const tables = Object.keys(reader.grants);
+  const tables = Object.keys(reader.grants).filter(
+    (table) => !reader.globalTables?.includes(table)
+  );
   const policies = (await db`
     SELECT c.relname AS table_name, p.polname AS policy,
            p.polpermissive AS permissive, p.polcmd::text AS command,
@@ -257,11 +266,11 @@ async function checkReader(
 }
 
 export const checkCrmLeadNoticeReader = (db: Bun.SQL): Promise<string[]> =>
-  checkReader(db, {
+  checkDefinerOwner(db, {
     role: CRM_LEAD_NOTICE_READER_ROLE,
     grants: CRM_LEAD_NOTICE_READER_COLUMN_GRANTS,
     floors: CRM_LEAD_NOTICE_READER_FLOOR_POLICIES,
-    signature: CRM_LEAD_ERASURE_NOTICE_FUNCTION.signature
+    signatures: [CRM_LEAD_ERASURE_NOTICE_FUNCTION.signature]
   });
 
 /**
@@ -319,11 +328,11 @@ export const CRM_LEAD_IDENTITY_ERASED_READER_COLUMN_GRANTS: Readonly<
 export const checkCrmLeadIdentityErasedReader = (
   db: Bun.SQL
 ): Promise<string[]> =>
-  checkReader(db, {
+  checkDefinerOwner(db, {
     role: CRM_LEAD_IDENTITY_ERASED_READER_ROLE,
     grants: CRM_LEAD_IDENTITY_ERASED_READER_COLUMN_GRANTS,
     floors: CRM_LEAD_IDENTITY_ERASED_FLOOR_POLICIES,
-    signature: CRM_LEAD_IDENTITY_ERASED_FUNCTION.signature
+    signatures: [CRM_LEAD_IDENTITY_ERASED_FUNCTION.signature]
   });
 
 /** The names of UTC. "UTC+12" is not one: it is twelve hours behind. */

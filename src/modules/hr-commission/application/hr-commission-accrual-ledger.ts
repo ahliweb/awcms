@@ -79,6 +79,7 @@ import {
 } from "../domain/hr-commission-evaluation";
 import { HR_COMMISSION_MODULE_KEY } from "../domain/hr-commission-permissions";
 import type { CommissionCalculation } from "../domain/hr-commission-types";
+import { employmentsOfOffices } from "./office-employments";
 
 export const ACCRUAL_PAGE_SIZE = 100;
 
@@ -249,9 +250,11 @@ export type AccrualListFilters = {
   sourceType?: string;
 };
 
+/** `officeIds` is `coveredOfficeIds(...)`: `null` is no limit, `[]` shows nothing. */
 export async function listAccruals(
   tx: Bun.SQL,
   tenantId: string,
+  officeIds: readonly string[] | null,
   filters: AccrualListFilters,
   cursor?: KeysetCursor
 ): Promise<{ accruals: CommissionAccrual[]; nextCursor: string | null }> {
@@ -266,6 +269,11 @@ export async function listAccruals(
            ${tx.unsafe(keysetCursorCreatedAtSql("a"))} AS created_at_cursor
     FROM awcms_hr_commission_accruals a
     WHERE a.tenant_id = ${tenantId}
+      AND ${
+        officeIds
+          ? tx`a.employment_id IN (${employmentsOfOffices(tx, tenantId, officeIds)})`
+          : tx`true`
+      }
       AND (${employmentId}::uuid IS NULL OR a.employment_id = ${employmentId}::uuid)
       AND (${status}::text IS NULL OR a.status = ${status}::text)
       AND (${sourceType}::text IS NULL OR a.source_type = ${sourceType}::text)
@@ -286,6 +294,20 @@ export async function listAccruals(
         ? encodeKeysetCursor(last.created_at_cursor, last.id)
         : null
   };
+}
+
+/** Whose accrual this is; it never changes (`sql/188`). An id only, no figure. */
+export async function employmentOfAccrual(
+  tx: Bun.SQL,
+  tenantId: string,
+  id: string
+): Promise<string | null> {
+  const rows = (await tx`
+    SELECT employment_id FROM awcms_hr_commission_accruals
+    WHERE tenant_id = ${tenantId} AND id = ${id}
+  `) as { employment_id: string }[];
+
+  return rows[0]?.employment_id ?? null;
 }
 
 export async function getAccrual(

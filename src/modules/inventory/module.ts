@@ -394,9 +394,8 @@ export const inventoryModule = defineModule({
       }
     },
     // The three NON-ledger tables. They are not high-volume and no age-based
-    // purge would be correct for any of them — `executionMode: 'generic'` deletes
-    // by age with no status predicate, so it would delete a LIVE location, a
-    // live balance or the tenant's policy for being old. They are registered
+    // purge would be correct for any of them: it would delete a LIVE location,
+    // a live balance or the tenant's policy for being old. They are registered
     // here rather than argued into `BOUNDED_BY_DESIGN` because that list's bar
     // is "a net shrink, not an argument"; what they need is the same honest
     // statement the ledgers make — nothing purges them (ADR-0126 §7).

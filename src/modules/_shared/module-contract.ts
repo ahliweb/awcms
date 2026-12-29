@@ -1448,6 +1448,11 @@ export type LifecycleColumnCondition =
   | { column: string; in: readonly string[] }
   /** The row's end lies before the retention cutoff. An empty value never does. */
   | { column: string; before: "cutoff" }
+  /**
+   * The row's end lies more than this many days back: a fixed period of its own
+   * beside the retention period of the table. An empty value never does.
+   */
+  | { column: string; olderThanDays: number }
   | { column: string; isNull: true };
 
 /**
@@ -1998,6 +2003,9 @@ export type SubjectDataDescriptor = {
  * quantity (the first user is `booking`: unit-nights and seconds booked) through
  * the same `cursor_table` engine instead of a second one.
  *
+ * `4.32.0` (Issue #2449): a `purgeableRows` condition may be
+ * `{ column, olderThanDays }`. MINOR: a new alternative, no descriptor changes.
+ *
  * `4.31.0` (Issue #2402, ADR-0142 and ADR-0108 amendments): a descriptor with
  * `subjectVia` may answer `erasure: "hard_delete"` when it has an `eraser`, which
  * then is the whole deletion. MINOR: no shape changed, and the registry gate
@@ -2164,7 +2172,7 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  */
-export const MODULE_CONTRACT_VERSION = "4.31.0";
+export const MODULE_CONTRACT_VERSION = "4.32.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

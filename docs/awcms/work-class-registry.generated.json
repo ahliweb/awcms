@@ -1727,6 +1727,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/newsletter/subscribers/[id]/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/newsletter/subscribers/[id]/suppress.ts",
       "workClass": "interactive",
       "source": "factory"
@@ -2934,6 +2939,12 @@
       "workClass": "maintenance",
       "source": "registry",
       "rationale": "Scheduled bounded archive/purge (data-lifecycle:archive-purge, Issue #745) — same tolerant-of-delay, never-latency-sensitive profile as audit-log-purge/form-draft-purge; every withTenantOrThrow call inside archive-purge-job.ts already passes workClass: \"maintenance\" explicitly."
+    },
+    {
+      "path": "scripts/data-lifecycle-erasure-notices.ts",
+      "workClass": "maintenance",
+      "source": "registry",
+      "rationale": "Scheduled notices before the automatic erasure of a profile (data-lifecycle:erasure-notices:queue, Issue #2405), from 7 days before the date. A late pass moves the erasure of the people it did not reach, never erases somebody untold: the database asks for 72 hours after the notice. The pass and its --dry-run count pass workClass: \"maintenance\" explicitly."
     },
     {
       "path": "scripts/data-lifecycle-retained-profile-anonymization.ts",
