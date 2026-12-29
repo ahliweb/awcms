@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "6a4b9045cc3edcb4747a4b78d074f8744b8d1a962398719a13830a8fb94dbee3",
-  "contentSha256": "53f6d1cc47f843cf09ee42c594a2ad3a1cabcabf197b32d90b577a63d0c3e860",
+  "contractSha256": "2537e658238f20f083f511056f0179609f598ddcd396e4bfa571ee494ab0adae",
+  "contentSha256": "c179efd545a4337baf60fc26612dd76e4f359b4c1bb1c5249f627d196e5df2ca",
   "summary": {
     "operations": 822,
     "fixtures": 2097,
-    "declared": 114,
-    "generated": 1983,
+    "declared": 116,
+    "generated": 1981,
     "skipped": 9
   },
   "sharedResponses": {
@@ -24773,31 +24773,30 @@
       "responses": {
         "200": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": true,
             "data": {
               "holds": [
                 {
-                  "id": "00000000-0000-4000-8000-000000000000",
+                  "id": "0f8e2b6a-1c3d-4e5f-8a9b-0c1d2e3f4a5b",
                   "waitingReason": "processing_restricted",
                   "state": "waiting",
-                  "step": "post",
-                  "employmentId": "00000000-0000-4000-8000-000000000000",
-                  "sourceType": "example",
-                  "sourceRef": "example",
-                  "sourceLine": "example",
-                  "accrualId": "00000000-0000-4000-8000-000000000000",
-                  "decision": "proceed",
-                  "legalGround": "law_forbids",
-                  "decidedBy": "00000000-0000-4000-8000-000000000000",
-                  "decidedAt": "2026-01-01T00:00:00Z",
-                  "createdAt": "2026-01-01T00:00:00Z"
+                  "step": "approve",
+                  "employmentId": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+                  "sourceType": "sale_line",
+                  "sourceRef": "ORD-1",
+                  "sourceLine": "1",
+                  "accrualId": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+                  "decision": null,
+                  "legalGround": null,
+                  "decidedBy": null,
+                  "decidedAt": null,
+                  "createdAt": "2026-12-29T08:00:00.000Z"
                 }
               ],
-              "nextCursor": "example"
-            },
-            "meta": {}
+              "nextCursor": null
+            }
           }
         },
         "400": {
@@ -24843,15 +24842,14 @@
       "responses": {
         "200": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": true,
             "data": {
-              "id": "00000000-0000-4000-8000-000000000000",
-              "step": "post",
+              "id": "0f8e2b6a-1c3d-4e5f-8a9b-0c1d2e3f4a5b",
+              "step": "approve",
               "decision": "proceed"
-            },
-            "meta": {}
+            }
           }
         },
         "400": {

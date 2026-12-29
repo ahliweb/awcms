@@ -1060,6 +1060,9 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - success
+                  - data
                 properties:
                   success:
                     type: boolean
@@ -1069,6 +1072,25 @@ paths:
                     $ref: "#/components/schemas/HrCommissionRestrictionHoldPage"
                   meta:
                     type: object
+              example:
+                success: true
+                data:
+                  holds:
+                    - id: "0f8e2b6a-1c3d-4e5f-8a9b-0c1d2e3f4a5b"
+                      waitingReason: processing_restricted
+                      state: waiting
+                      step: approve
+                      employmentId: "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+                      sourceType: sale_line
+                      sourceRef: ORD-1
+                      sourceLine: "1"
+                      accrualId: "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e"
+                      decision: null
+                      legalGround: null
+                      decidedBy: null
+                      decidedAt: null
+                      createdAt: "2026-12-29T08:00:00.000Z"
+                  nextCursor: null
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -1114,6 +1136,9 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - success
+                  - data
                 properties:
                   success:
                     type: boolean
@@ -1121,6 +1146,10 @@ paths:
                       - true
                   data:
                     type: object
+                    required:
+                      - id
+                      - step
+                      - decision
                     properties:
                       id:
                         type: string
@@ -1139,6 +1168,12 @@ paths:
                           - leave
                   meta:
                     type: object
+              example:
+                success: true
+                data:
+                  id: "0f8e2b6a-1c3d-4e5f-8a9b-0c1d2e3f4a5b"
+                  step: approve
+                  decision: proceed
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -1173,6 +1208,21 @@ components:
   schemas:
     HrCommissionRestrictionHold:
       type: object
+      required:
+        - id
+        - waitingReason
+        - state
+        - step
+        - employmentId
+        - sourceType
+        - sourceRef
+        - sourceLine
+        - accrualId
+        - decision
+        - legalGround
+        - decidedBy
+        - decidedAt
+        - createdAt
       properties:
         id:
           type: string
@@ -1205,44 +1255,43 @@ components:
         sourceLine:
           type: string
         accrualId:
-          type: string
+          type: [string, "null"]
           format: uuid
-          nullable: true
           description: "Null for the step `post`: there is no accrual yet."
         decision:
-          type: string
-          nullable: true
+          type: [string, "null"]
           enum:
             - proceed
             - leave
+            - null
         legalGround:
-          type: string
-          nullable: true
+          type: [string, "null"]
           enum:
             - law_forbids
             - safety_of_others
             - written_agreement
+            - null
         decidedBy:
-          type: string
+          type: [string, "null"]
           format: uuid
-          nullable: true
         decidedAt:
-          type: string
+          type: [string, "null"]
           format: date-time
-          nullable: true
         createdAt:
           type: string
           format: date-time
     HrCommissionRestrictionHoldPage:
       type: object
+      required:
+        - holds
+        - nextCursor
       properties:
         holds:
           type: array
           items:
             $ref: "#/components/schemas/HrCommissionRestrictionHold"
         nextCursor:
-          type: string
-          nullable: true
+          type: [string, "null"]
     HrCommissionRestrictionDecisionInput:
       type: object
       additionalProperties: false
