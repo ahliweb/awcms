@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:08a8ae76e5781c7721c70ff1e899064227c0d75ac0509ccda56d07df7e25a74c -->
+<!-- i18n-source-hash: sha256:8469b82477800596ac267e1adc92ffb922ecd0bd72634db22a1ac47ba2410bd7 -->
 
 # `push_delivery`
 
@@ -48,7 +48,7 @@ Ketika bagian ini ditulis, purge generik menghapus berdasarkan umur saja; sejak 
 
 Ketiganya dihapus dalam urutan FK — attempts, messages, subscriptions — karena masing-masing anak dari berikutnya.
 
-**Orang yang dibatasi dilewati** (#2463, [ADR-0203](../../../docs/adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.id.md)). Selama permintaan pembatasan berstatus `requested` atau `applied`, percobaan kirim, pesan, dan langganan akun itu tetap ada; milik orang lain tetap dihapus dalam batch yang sama. Semuanya dihapus pada run pertama setelah permintaannya ditolak, ditutup, atau dicabut. Pertanyaan yang gagal tidak menghapus apa pun dari tenant itu.
+**Orang yang dibatasi dilewati** (#2463, [ADR-0203](../../../docs/adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.id.md)). Selama permintaan pembatasan berstatus `requested` atau `applied`, percobaan kirim, pesan, dan langganan akun itu tetap ada; milik orang lain tetap dihapus dalam batch yang sama. Semuanya dihapus pada run pertama setelah permintaannya ditolak, ditutup, atau dicabut. Bila pertanyaannya gagal, seluruh putaran tenant itu dibatalkan dan job berhenti: tenant berikutnya tidak diproses pada run itu.
 
 ## Adapter FCM HTTP v1
 

@@ -362,9 +362,16 @@ A person may ask that their data is only stored and no longer used. The rules ar
   does not count the people who wait; `GET …` shows the open restrictions.
 - **Old Telegram, push and WhatsApp rows stay too** (#2463), from the moment of the
   request: finished messages, their delivery attempts, ended Telegram bindings and disabled
-  push subscriptions. Email rows are **still** purged by age, and so is a WhatsApp message
-  that names no profile. Expiry of waiting messages goes on. If you need email evidence,
-  place a legal hold.
+  push subscriptions. **Telegram link codes are still deleted.** Email rows are still purged
+  by age. WhatsApp rows that hold only a number or a hash of one (a message without a
+  profile, service windows, webhook receipts, media requests) are not matched here and are
+  still purged. Expiry of waiting messages goes on. If you need email evidence, place a
+  legal hold.
+- **When the restriction question fails** in one of these three jobs (for example a missing
+  grant), the whole pass of that tenant is rolled back: nothing is deleted, and for Telegram
+  and WhatsApp the expiry of waiting messages, the clearing of their content and the ending
+  of Telegram bindings are undone too. The job stops, so later tenants are not processed in
+  that run. Fix the cause and run the job again.
 - **Not in the note or the reasons:** health data and other details that the decision does
   not need. These texts are part of the person's export.
 - **After a restore** a restriction made after the backup is gone, and nothing outside the

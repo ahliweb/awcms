@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](privacy-analysis.md)
 
-<!-- i18n-source-hash: sha256:de3251d5ee46c675f058f6feeb20f0896008c3c4ea4a5188452e69f6f2692adb -->
+<!-- i18n-source-hash: sha256:d1203c9df70108699ed3392b3fe1cc8acef1355c72f21c026dbb6d797cf82c9e -->
 
 # Analisis privasi (langkah 3 alur pengembangan)
 
@@ -177,7 +177,7 @@ pengendali data yang terpisah, dan FORCE RLS memodelkan hal yang benar.
   sudah selesai (#2463). Pemberitahuan privasi harus
   menyebutkannya, misalnya: "Bila Anda meminta kami membatasi pemrosesan data Anda, hasil
   cek lokasi absensi, akun, profil, dan catatan pesan yang dikirim kepada Anda (bukan
-  surel) kami simpan sampai pembatasannya berakhir, juga
+  surel, dan bukan catatan WhatsApp yang hanya memuat nomor Anda) kami simpan sampai pembatasannya berakhir, juga
   setelah masa simpan normalnya."
 - **Alamat buletin yang berhenti.** Disimpan satu tahun setelah hari orangnya berhenti,
   karena catatan itu menjawab keluhan di kemudian hari. Diputuskan pemilik pada

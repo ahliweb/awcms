@@ -175,7 +175,7 @@ separate data controller, and FORCE RLS models the correct thing.
   rows (#2463). The privacy notice has to say so, for
   example: "If you ask us to restrict the processing of your data, we keep your attendance
   location results, your account, your profile and records of messages sent to you (not
-  email) until the restriction ends, also after
+  email, and not WhatsApp records that hold only your number) until the restriction ends, also after
   their normal period."
 - **Newsletter addresses that left.** Kept for one year after the day the person left,
   because that record answers a later complaint. Decided by the owner on 27 December 2026.

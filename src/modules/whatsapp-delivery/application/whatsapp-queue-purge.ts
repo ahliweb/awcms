@@ -31,8 +31,8 @@
  *
  * While a request to restrict is `requested` or `applied`, the attempts and the
  * messages that name that profile stay. The question is part of each DELETE,
- * before its LIMIT. Rows that name only a number, or a hash of one, cannot be
- * matched to a person. Expiry, and the clearing of secrets with it, goes on.
+ * before its LIMIT. Rows that hold only a number, or a hash of one, are not
+ * matched here. Expiry, and the clearing of secrets with it, goes on.
  */
 import { lockTenantRetentionShared } from "../../../lib/database/tenant-retention-lock";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";

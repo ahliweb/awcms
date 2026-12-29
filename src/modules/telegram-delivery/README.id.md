@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:f7aab3868609499afef197bfbb83d6e1f8fe8a83135b058f1e8cc76dfc3b040d -->
+<!-- i18n-source-hash: sha256:757b27ee5729ac4a8add23d8d0ef038d697869d5902243fadf1bd0e1c777b061 -->
 
 # `telegram_delivery`
 
@@ -74,7 +74,7 @@ Dua pencarian lintas-tenant sempit yang dibutuhkan webhook tanpa sesi (kode ke t
 
 `bun run telegram:queue:purge` (berjalan **terlepas dari** `TELEGRAM_ENABLED`, untuk setiap tenant): mengedarluwarsakan pesan non-terminal yang melewati `expires_at` (independen dari dispatcher), mengakhiri binding pending yang melewati jendelanya, lalu menghapus hanya pesan **terminal** (14 hari setelah berhenti bergerak), attempt yang sudah habis, binding yang dicabut (90 hari, setelah tidak ada yang merujuknya) dan kode tautan (1 hari setelah kedaluwarsa). Jendela adalah setelan di dalam batas deskriptor. Legal hold melewati penghapusan. Binding hidup dan pesan yang menunggu tidak pernah dihapus job mana pun. Setiap tabel punya deskriptor `dataLifecycle` dan jawaban `subjectData` ADR-0094; penghapusan seseorang menimpa ciphertext dan hash dengan sentinel penghapusan (skema mengizinkannya), setelah itu binding tidak dapat didekripsi.
 
-**Orang yang dibatasi dilewati** (#2463, [ADR-0203](../../../docs/adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.id.md)). Selama permintaan pembatasan berstatus `requested` atau `applied`, percobaan kirim, pesan, dan ikatan yang sudah berakhir milik akun itu tidak dihapus. Kode tautan adalah bahan login sekali pakai dan tidak bertanya. Kedaluwarsa dan pengakhiran ikatan, yang menghapus isi dan id chat, tetap berjalan.
+**Orang yang dibatasi dilewati** (#2463, [ADR-0203](../../../docs/adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.id.md)). Selama permintaan pembatasan berstatus `requested` atau `applied`, percobaan kirim, pesan, dan ikatan yang sudah berakhir milik akun itu tidak dihapus. Kode tautan adalah bahan login sekali pakai dan tidak bertanya. Kedaluwarsa dan pengakhiran ikatan, yang menghapus isi dan id chat, tetap berjalan. Bila pertanyaannya gagal, seluruh putaran tenant itu dibatalkan, termasuk kedaluwarsa, pengakhiran ikatan, dan penghapusan kode tautan, dan job berhenti: tenant berikutnya tidak diproses pada run itu.
 
 ## Progres real-time (Issue #1597, ADR-0178)
 
