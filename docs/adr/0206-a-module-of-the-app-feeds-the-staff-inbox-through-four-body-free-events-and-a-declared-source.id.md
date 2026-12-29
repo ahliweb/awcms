@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0206-a-module-of-the-app-feeds-the-staff-inbox-through-four-body-free-events-and-a-declared-source.md)
 
-<!-- i18n-source-hash: sha256:8fcdaf99bf8a9301e0b4cc2dcda5a3434148634927a41916d1c7233049269f32 -->
+<!-- i18n-source-hash: sha256:7b4d611f27b9aa7e2166fa765d4ab42db4f4d35ad02f91c19419896b68637c62 -->
 
 # ADR-0206 — Modul aplikasi mengisi inbox staf lewat empat event tanpa isi dan sebuah sumber yang dideklarasikan
 
