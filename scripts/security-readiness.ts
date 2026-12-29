@@ -42,6 +42,7 @@
  * items that genuinely cannot be automated from this repo alone, with a
  * reason each — never silently dropped.
  */
+import { safeErrorDetail } from "../src/lib/logging/error-sanitizer";
 import {
   closeProbeConnection,
   openProbeConnection,
@@ -20056,7 +20057,7 @@ async function main() {
     }
   } catch (error) {
     // Never the raw error object: it may carry the probe login's URL.
-    console.error(redactProbeSecrets(errorMessage(error)));
+    console.error(redactProbeSecrets(safeErrorDetail(error)));
     process.exitCode = 1;
   }
 }
