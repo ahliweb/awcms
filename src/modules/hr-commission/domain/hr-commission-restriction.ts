@@ -19,6 +19,18 @@ export const MAX_DECISION_REASON = 2000;
 
 const DECISION_FIELDS = ["decision", "legalGround", "reason"];
 
+/** Counted in characters, as the database counts them. */
+function isDecisionReason(text: string): boolean {
+  const length = [...text].length;
+
+  return (
+    length >= MIN_DECISION_REASON &&
+    length <= MAX_DECISION_REASON &&
+    !text.includes("\u0000") &&
+    text.isWellFormed()
+  );
+}
+
 export function validateRestrictionDecision(raw: unknown): Validated<{
   decision: RestrictionDecision;
   legalGround: RestrictionLegalGround;
@@ -63,17 +75,9 @@ export function validateRestrictionDecision(raw: unknown): Validated<{
     });
   }
 
-  const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+  const reason = body.reason;
 
-  // Counted in characters, as the database counts them.
-  const length = [...reason].length;
-
-  if (
-    length < MIN_DECISION_REASON ||
-    length > MAX_DECISION_REASON ||
-    reason.includes("\u0000") ||
-    !reason.isWellFormed()
-  ) {
+  if (typeof reason !== "string" || !isDecisionReason(reason.trim())) {
     errors.push({
       field: "reason",
       message: `reason must be a text of ${MIN_DECISION_REASON} to ${MAX_DECISION_REASON} characters.`
@@ -82,5 +86,8 @@ export function validateRestrictionDecision(raw: unknown): Validated<{
 
   return errors.length > 0
     ? { valid: false, errors }
-    : { valid: true, value: { decision, legalGround, reason } };
+    : {
+        valid: true,
+        value: { decision, legalGround, reason: (reason as string).trim() }
+      };
 }
