@@ -301,7 +301,10 @@ describe("M1 - a payroll table renamed out of the family", () => {
       // ADR-0147 / Issue #1189: the intake queue and its switch are owned by
       // hr_commission but are not pay data; PAYROLL_CATALOG_EXEMPTIONS is still empty.
       "awcms_hr_commission_intents",
-      "awcms_hr_commission_intake_settings"
+      "awcms_hr_commission_intake_settings",
+      // Issue #958: the terms a tenant applies to everybody, nobody's pay.
+      "awcms_hr_pay_rule_sets",
+      "awcms_hr_pay_rule_versions"
     ]);
   });
 });

@@ -281,6 +281,16 @@ export const BOUNDED_BY_DESIGN: readonly {
       "ADR-0132 / Issue #950. Every row is AUTHORED by an administrator — a draft saved, then published — never accumulated by traffic: a tenant has a handful of rules and a version is added only when its terms actually change, so the ceiling is rules x the number of times the scheme changed. Never purged today. ADR-0201 section 3 lists no period of its own for these commercial terms; later commission accruals cite them, so a version has to be kept at least as long as the accruals that cite it. An age-based purge would be actively WRONG rather than merely unnecessary: `executionMode: 'generic'` deletes purely by age with no status predicate, so it would delete the version CURRENTLY IN FORCE for any rule that has not changed in years (the healthy case). A published version is immutable and every row undeletable by trigger and by privileges (`sql/182`), the opposite of what a purge needs. A reviewed, privileged archive-then-purge job, with a period decided for these terms, is a recorded follow-up (docs/awcms/hr-payroll.md section 15)."
   },
   {
+    table: "awcms_hr_pay_rule_sets",
+    reason:
+      "ADR-0132 / Issue #958. A unique code per tenant, authored by an administrator: the ceiling is the number of rules a tenant names. Its versions cite it, so it stays as long as they do; every row is undeletable by trigger (`sql/1240`). Never purged by age."
+  },
+  {
+    table: "awcms_hr_pay_rule_versions",
+    reason:
+      "ADR-0132 / Issue #958. Every row is AUTHORED by an administrator, never accumulated by traffic: a version is added only when a tenant's rule changes. ADR-0201 section 3 lists no period of its own for these terms; a payroll run records the versions it used, so a version has to be kept at least as long as those runs. An age-based purge would be actively WRONG: it would delete the version still in force for a rule that has not changed in years. Undeletable by trigger (`sql/1240`); a reviewed archive-then-purge is the same follow-up as for the commission rules (docs/awcms/hr-payroll.md section 15)."
+  },
+  {
     table: "awcms_hr_commission_accruals",
     reason:
       "ADR-0132 / Issue #951. One row per (source event, employee) that a commission rule covers, written only through a permissioned, audited, idempotent call (`accruals.accrue`) or the neutral port from an authenticated adapter, and held to one row by a database unique key: growth is the number of commissionable business events, a business quantity and not a request loop (a redelivery is a no-op). Never purged today. ADR-0201 section 3 keeps paid commission until 10 years after the end of the financial year in which the employment ended; that is decided, not built (Issue #1447). It lists no period for an accrual that is voided. A generic age-based purge would be actively WRONG: it deletes by age with no status predicate, so it would delete accruals still pending, approved or payable, i.e. earnings not yet paid. The rows are undeletable by trigger and by privileges (`sql/188`). A reviewed, privileged archive-then-purge of PAID and VOIDED accruals is a recorded follow-up (docs/awcms/hr-payroll.md section 15)."
