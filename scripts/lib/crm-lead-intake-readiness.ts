@@ -11,6 +11,7 @@
  * and the behavioural probe proves the FLOORS and the FUNCTION, not their text.
  */
 
+import { readColumnGrants, readTableGrants } from "./catalog-grants";
 import { skipProbe } from "./readiness-probe-skips";
 
 export const CRM_LEAD_INTAKER_ROLE = "awcms_crm_lead_intaker";
@@ -544,19 +545,15 @@ export async function checkCrmLeadIntakerPrivileges(
     findings.push(...(await checkIntakerRole(db, normalize, spec)));
   }
 
-  const workerWrites = (await db`
-    SELECT table_name, privilege_type
-    FROM information_schema.role_table_grants
-    WHERE grantee = ${WORKER_ROLE} AND table_schema = current_schema()
-      AND table_name = ANY (${db.array([...LEAD_WRITE_TABLES], "text")})
-      AND (privilege_type <> 'SELECT' OR table_name = 'awcms_crm_lead_intake_rules')
-    UNION ALL
-    SELECT table_name, privilege_type
-    FROM information_schema.column_privileges
-    WHERE grantee = ${WORKER_ROLE} AND table_schema = current_schema()
-      AND table_name = ANY (${db.array([...LEAD_WRITE_TABLES], "text")})
-      AND (privilege_type <> 'SELECT' OR table_name = 'awcms_crm_lead_intake_rules')
-  `) as { table_name: string; privilege_type: string }[];
+  const workerWrites = [
+    ...(await readTableGrants(db, WORKER_ROLE)),
+    ...(await readColumnGrants(db, WORKER_ROLE))
+  ].filter(
+    (row) =>
+      (LEAD_WRITE_TABLES as readonly string[]).includes(row.table_name) &&
+      (row.privilege_type !== "SELECT" ||
+        row.table_name === "awcms_crm_lead_intake_rules")
+  );
 
   for (const row of workerWrites) {
     findings.push(
@@ -566,15 +563,14 @@ export async function checkCrmLeadIntakerPrivileges(
 
   // Neither writer role may reach the other kind's source tables: the website
   // role reads no Telegram table, and the inbound role reads no submission.
-  const crossed = (await db`
-    SELECT grantee, table_name, column_name
-    FROM information_schema.column_privileges
-    WHERE table_schema = current_schema()
-      AND (
-        (grantee = ${CRM_LEAD_INTAKER_ROLE} AND table_name LIKE 'awcms_telegram_engagement_%')
-        OR (grantee = ${CRM_LEAD_INBOUND_INTAKER_ROLE} AND table_name = 'awcms_engagement_submissions')
-      )
-  `) as { grantee: string; table_name: string; column_name: string }[];
+  const crossed = [
+    ...(await readColumnGrants(db, CRM_LEAD_INTAKER_ROLE))
+      .filter((row) => row.table_name.startsWith("awcms_telegram_engagement_"))
+      .map((row) => ({ ...row, grantee: CRM_LEAD_INTAKER_ROLE })),
+    ...(await readColumnGrants(db, CRM_LEAD_INBOUND_INTAKER_ROLE))
+      .filter((row) => row.table_name === "awcms_engagement_submissions")
+      .map((row) => ({ ...row, grantee: CRM_LEAD_INBOUND_INTAKER_ROLE }))
+  ];
 
   for (const row of crossed) {
     findings.push(
@@ -640,16 +636,8 @@ async function checkIntakerRole(
     );
   }
 
-  const held = (await db`
-    SELECT table_name, column_name, privilege_type
-    FROM information_schema.column_privileges
-    WHERE grantee = ${intakerRole} AND table_schema = current_schema()
-  `) as { table_name: string; column_name: string; privilege_type: string }[];
-  const tableLevel = (await db`
-    SELECT table_name, privilege_type
-    FROM information_schema.role_table_grants
-    WHERE grantee = ${intakerRole} AND table_schema = current_schema()
-  `) as { table_name: string; privilege_type: string }[];
+  const held = await readColumnGrants(db, intakerRole);
+  const tableLevel = await readTableGrants(db, intakerRole);
 
   if (tableLevel.length > 0) {
     findings.push(
@@ -1833,10 +1821,7 @@ export async function checkCrmLeadConsistencyRole(
     );
   }
 
-  const tableLevel = (await db`
-    SELECT table_name, privilege_type FROM information_schema.role_table_grants
-    WHERE grantee = ${CRM_LEAD_CONSISTENCY_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; privilege_type: string }[];
+  const tableLevel = await readTableGrants(db, CRM_LEAD_CONSISTENCY_ROLE);
 
   if (tableLevel.length > 0) {
     findings.push(
@@ -1844,10 +1829,7 @@ export async function checkCrmLeadConsistencyRole(
     );
   }
 
-  const held = (await db`
-    SELECT table_name, column_name, privilege_type FROM information_schema.column_privileges
-    WHERE grantee = ${CRM_LEAD_CONSISTENCY_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; column_name: string; privilege_type: string }[];
+  const held = await readColumnGrants(db, CRM_LEAD_CONSISTENCY_ROLE);
   const expected = new Set<string>();
 
   for (const [table, grants] of Object.entries(

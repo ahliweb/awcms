@@ -21,6 +21,7 @@
  * `tests/crm-leads-erasure-notice.test.ts` compares the pinned texts, so a new
  * condition of the sweep fails there until it is repeated here.
  */
+import { readColumnGrants, readTableGrants } from "./catalog-grants";
 import type {
   PinnedDefinerFunction,
   PinnedPolicy
@@ -142,10 +143,7 @@ export async function checkDefinerOwner(
     if (value) findings.push(`role ${role} has ${name} (${value})`);
   }
 
-  const wholeTable = (await db`
-    SELECT table_name, privilege_type FROM information_schema.role_table_grants
-    WHERE grantee = ${role} AND table_schema = current_schema()
-  `) as { table_name: string; privilege_type: string }[];
+  const wholeTable = await readTableGrants(db, role);
 
   for (const grant of wholeTable) {
     findings.push(
@@ -153,12 +151,12 @@ export async function checkDefinerOwner(
     );
   }
 
-  const columns = (await db`
-    SELECT privilege_type || ' ' || table_name || '.' || column_name AS held
-    FROM information_schema.column_privileges
-    WHERE grantee = ${role} AND table_schema = current_schema()
-  `) as { held: string }[];
-  const actual = new Set(columns.map((row) => row.held));
+  const columns = await readColumnGrants(db, role);
+  const actual = new Set(
+    columns.map(
+      (row) => `${row.privilege_type} ${row.table_name}.${row.column_name}`
+    )
+  );
   const expected = new Set(
     Object.entries(reader.grants).flatMap(([table, grants]) =>
       Object.entries(grants).flatMap(([privilege, columns]) =>

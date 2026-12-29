@@ -40,6 +40,7 @@
  * items that genuinely cannot be automated from this repo alone, with a
  * reason each — never silently dropped.
  */
+import { readColumnGrants, readTableGrants } from "./lib/catalog-grants";
 import {
   PROFILE_REFERRERS,
   PROFILE_REFERRER_EXEMPTIONS
@@ -6909,16 +6910,8 @@ export async function checkRetentionProposerPrivileges(
   db: Bun.SQL
 ): Promise<string[]> {
   const findings: string[] = [];
-  const held = (await db`
-    SELECT table_name, column_name, privilege_type
-    FROM information_schema.column_privileges
-    WHERE grantee = ${RETENTION_PROPOSER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; column_name: string; privilege_type: string }[];
-  const tableLevel = (await db`
-    SELECT table_name, privilege_type
-    FROM information_schema.role_table_grants
-    WHERE grantee = ${RETENTION_PROPOSER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; privilege_type: string }[];
+  const held = await readColumnGrants(db, RETENTION_PROPOSER_ROLE);
+  const tableLevel = await readTableGrants(db, RETENTION_PROPOSER_ROLE);
 
   if (tableLevel.length > 0) {
     findings.push(
@@ -7367,16 +7360,8 @@ export async function checkCrmLeadRetainerPrivileges(
   db: Bun.SQL
 ): Promise<string[]> {
   const findings: string[] = [];
-  const held = (await db`
-    SELECT table_name, column_name, privilege_type
-    FROM information_schema.column_privileges
-    WHERE grantee = ${CRM_LEAD_RETAINER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; column_name: string; privilege_type: string }[];
-  const tableLevel = (await db`
-    SELECT table_name, privilege_type
-    FROM information_schema.role_table_grants
-    WHERE grantee = ${CRM_LEAD_RETAINER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; privilege_type: string }[];
+  const held = await readColumnGrants(db, CRM_LEAD_RETAINER_ROLE);
+  const tableLevel = await readTableGrants(db, CRM_LEAD_RETAINER_ROLE);
 
   if (tableLevel.length > 0) {
     findings.push(
@@ -7529,18 +7514,12 @@ export async function checkCrmLeadWorkerGrants(db: Bun.SQL): Promise<string[]> {
       table.startsWith("awcms_crm_lead") ||
       table === "awcms_contact_link_evidence"
   );
-  const columnPrivileges = (await db`
-    SELECT table_name, column_name, privilege_type
-    FROM information_schema.column_privileges
-    WHERE grantee = ${WORKER_ROLE} AND table_schema = current_schema()
-      AND table_name = ANY (${db.array(tables, "text")})
-  `) as { table_name: string; column_name: string; privilege_type: string }[];
-  const tablePrivileges = (await db`
-    SELECT table_name, privilege_type
-    FROM information_schema.role_table_grants
-    WHERE grantee = ${WORKER_ROLE} AND table_schema = current_schema()
-      AND table_name = ANY (${db.array(tables, "text")})
-  `) as { table_name: string; privilege_type: string }[];
+  const columnPrivileges = (await readColumnGrants(db, WORKER_ROLE)).filter(
+    (row) => tables.includes(row.table_name)
+  );
+  const tablePrivileges = (await readTableGrants(db, WORKER_ROLE)).filter(
+    (row) => tables.includes(row.table_name)
+  );
 
   for (const row of tablePrivileges) {
     findings.push(
@@ -8066,16 +8045,8 @@ export async function checkProfileAnonymizerPrivileges(
   db: Bun.SQL
 ): Promise<string[]> {
   const findings: string[] = [];
-  const held = (await db`
-    SELECT table_name, column_name, privilege_type
-    FROM information_schema.column_privileges
-    WHERE grantee = ${PROFILE_ANONYMIZER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; column_name: string; privilege_type: string }[];
-  const tableLevel = (await db`
-    SELECT table_name, privilege_type
-    FROM information_schema.role_table_grants
-    WHERE grantee = ${PROFILE_ANONYMIZER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; privilege_type: string }[];
+  const held = await readColumnGrants(db, PROFILE_ANONYMIZER_ROLE);
+  const tableLevel = await readTableGrants(db, PROFILE_ANONYMIZER_ROLE);
 
   if (tableLevel.length > 0) {
     findings.push(
@@ -17494,16 +17465,8 @@ export async function checkInventoryReconcilerPrivileges(
   db: Bun.SQL
 ): Promise<string[]> {
   const findings: string[] = [];
-  const held = (await db`
-    SELECT table_name, column_name, privilege_type
-    FROM information_schema.column_privileges
-    WHERE grantee = ${INVENTORY_RECONCILER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; column_name: string; privilege_type: string }[];
-  const tableLevel = (await db`
-    SELECT table_name, privilege_type
-    FROM information_schema.role_table_grants
-    WHERE grantee = ${INVENTORY_RECONCILER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; privilege_type: string }[];
+  const held = await readColumnGrants(db, INVENTORY_RECONCILER_ROLE);
+  const tableLevel = await readTableGrants(db, INVENTORY_RECONCILER_ROLE);
 
   for (const row of tableLevel) {
     findings.push(
@@ -17719,16 +17682,8 @@ export async function checkCrmLeadFunnelBuilderPrivileges(
   db: Bun.SQL
 ): Promise<string[]> {
   const findings: string[] = [];
-  const held = (await db`
-    SELECT table_name, column_name, privilege_type
-    FROM information_schema.column_privileges
-    WHERE grantee = ${CRM_LEAD_FUNNEL_BUILDER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; column_name: string; privilege_type: string }[];
-  const tableLevel = (await db`
-    SELECT table_name, privilege_type
-    FROM information_schema.role_table_grants
-    WHERE grantee = ${CRM_LEAD_FUNNEL_BUILDER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; privilege_type: string }[];
+  const held = await readColumnGrants(db, CRM_LEAD_FUNNEL_BUILDER_ROLE);
+  const tableLevel = await readTableGrants(db, CRM_LEAD_FUNNEL_BUILDER_ROLE);
   const heldTable = new Set(
     tableLevel.map((row) => `${row.privilege_type} ${row.table_name}`)
   );

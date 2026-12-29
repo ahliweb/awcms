@@ -10,6 +10,7 @@
  * Read-only. The behaviour is proved by
  * `tests/integration/hr-location-evidence-erasure.integration.test.ts`.
  */
+import { readColumnGrants, readTableGrants } from "./catalog-grants";
 import type {
   DigestPinnedDefinerFunction,
   PinnedDefinerFunction
@@ -109,16 +110,14 @@ export async function checkHrLocationEraserRoles(
       if (value) findings.push(`role ${role} has ${name} (${value})`);
     }
 
-    const held = (await db`
-      SELECT privilege_type || ' ' || table_name AS privilege
-      FROM information_schema.role_table_grants
-      WHERE grantee = ${role} AND table_schema = current_schema()
-      UNION
-      SELECT privilege_type || ' ' || table_name || '.' || column_name
-      FROM information_schema.column_privileges
-      WHERE grantee = ${role} AND table_schema = current_schema()
-    `) as { privilege: string }[];
-    const actual = new Set(held.map((row) => row.privilege));
+    const actual = new Set([
+      ...(await readTableGrants(db, role)).map(
+        (row) => `${row.privilege_type} ${row.table_name}`
+      ),
+      ...(await readColumnGrants(db, role)).map(
+        (row) => `${row.privilege_type} ${row.table_name}.${row.column_name}`
+      )
+    ]);
 
     for (const privilege of actual) {
       if (!reviewed.includes(privilege)) {
