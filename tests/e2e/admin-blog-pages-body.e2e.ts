@@ -387,7 +387,7 @@ test.describe("the body of a page", () => {
     expect(second!.children![0]!.text).toBe("Paragraf tambahan.");
   });
 
-  test("a refusal names the field and keeps what was typed", async ({
+  test("a refusal names the block and the reason, and keeps what was typed", async ({
     page
   }) => {
     const id = await createPage(page, "tolak", [
@@ -403,7 +403,8 @@ test.describe("the body of a page", () => {
     expect(await send(page, "PATCH", "#page-edit-submit")).toBe(400);
     const error = page.locator("#page-edit-error");
     await expect(error).toBeVisible();
-    await expect(error).toContainText("Body");
+    await expect(error).toContainText(/(Block|Blok) 1/);
+    await expect(error).toContainText(/link address|alamat tautan/);
     await expect(error).not.toContainText("bodyPortableText");
     await expect(page.locator("#edit-title-field")).toHaveValue("Judul baru");
     await expect(blocks(page).first()).toHaveText("Kata tautan");

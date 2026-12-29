@@ -16,6 +16,7 @@
  * same transaction cancels a notice before that still waits, and removes the address from
  * the mails of erased people, so that the sweep does not depend on the other job.
  */
+import { readOutboundHold } from "../../../lib/database/outbound-hold";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import {
@@ -88,6 +89,19 @@ async function anonymizationPass(
       const before: ErasureNoticeCounts = {};
       const after: ErasureNoticeCounts = {};
       let told = 0;
+
+      // A restored database (Issue #2437): a notice queued now would not leave
+      // while its 72 hours run, so nothing is told or erased until the release.
+      if ((await readOutboundHold(tx)).held) {
+        return {
+          count: 0,
+          before,
+          after,
+          mail: { cancelled: 0, cleared: 0 },
+          profiles: 0,
+          identifiers: 0
+        };
+      }
 
       for (const candidate of await listProfileErasureNoticeCandidates(
         tx,

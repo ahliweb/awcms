@@ -50,6 +50,13 @@ import type { MediaLibraryPort } from "../../_shared/ports/media-library-port";
 export type NewsMediaReferenceValidationError = {
   field: string;
   message: string;
+  /** A code a screen can translate; `message` is English for API callers. */
+  reason?:
+    GalleryImageReferenceViolation["reason"] | "media_object_not_verified";
+  /** 0-based place of the block in the body named by `field`. */
+  blockIndex?: number;
+  /** 0-based place of the item in that gallery. */
+  itemIndex?: number;
 };
 
 export type NewsMediaReferenceValidationResult =
@@ -133,11 +140,19 @@ export async function validateNewsMediaReferencesForFullOnlineR2Mode(
     }
   }
 
-  for (const { field, images } of collectBodyMediaReferences(input)) {
-    const { mediaObjectIds, violations } = images;
+  for (const { field, images, byBlock } of collectBodyMediaReferences(input)) {
+    const { mediaObjectIds } = images;
 
-    for (const violation of violations) {
-      errors.push({ field, message: violationMessage(field, violation) });
+    for (const block of byBlock) {
+      for (const violation of block.images.violations) {
+        errors.push({
+          field,
+          message: violationMessage(field, violation),
+          reason: violation.reason,
+          blockIndex: block.blockIndex,
+          itemIndex: violation.itemIndex
+        });
+      }
     }
 
     for (const mediaObjectId of mediaObjectIds) {
@@ -150,7 +165,11 @@ export async function validateNewsMediaReferencesForFullOnlineR2Mode(
       if (!safe) {
         errors.push({
           field,
-          message: `${field} references mediaObjectId "${mediaObjectId}" which does not exist, does not belong to this tenant, or is not a verified R2 media object.`
+          message: `${field} references mediaObjectId "${mediaObjectId}" which does not exist, does not belong to this tenant, or is not a verified R2 media object.`,
+          reason: "media_object_not_verified",
+          blockIndex: byBlock.find((block) =>
+            block.images.mediaObjectIds.includes(mediaObjectId)
+          )?.blockIndex
         });
       }
     }

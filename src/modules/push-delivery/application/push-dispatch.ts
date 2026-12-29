@@ -37,6 +37,7 @@
 import { getProviderCircuitBreaker } from "../../../lib/database/circuit-breaker";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import { log } from "../../../lib/logging/logger";
+import { readOutboundHold } from "../../../lib/database/outbound-hold";
 import {
   PUSH_CIRCUIT_BREAKER_KEY,
   isPushEnabled,
@@ -123,6 +124,8 @@ async function claimEligibleMessages(
     sql,
     tenantId,
     async (tx) => {
+      if ((await readOutboundHold(tx)).held) return [];
+
       // `MATERIALIZED` is load-bearing: an inlined locking sub-select can be
       // re-run per outer row on stale statistics and claim more than `limit`
       // (Issue #1007). The CTE computes the locked, limited id set once.
@@ -679,4 +682,25 @@ export async function dispatchPushQueue(
   }
 
   return result;
+}
+
+/**
+ * For `outbound:release` after a restore (Issue #2437): what the restored
+ * database still has queued is cancelled, never sent.
+ */
+export async function cancelPushQueuedBefore(
+  tx: Bun.SQL,
+  tenantId: string,
+  before: Date
+): Promise<number> {
+  const rows = (await tx`
+    UPDATE awcms_push_messages
+    SET status = 'cancelled', next_attempt_at = NULL, updated_at = now()
+    WHERE tenant_id = ${tenantId}
+      AND status IN ('queued', 'retry_wait', 'sending')
+      AND created_at < ${before}
+    RETURNING id
+  `) as { id: string }[];
+
+  return rows.length;
 }

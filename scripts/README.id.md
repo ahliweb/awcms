@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:d44bc8e8edaf192be8c23bc35ba3cacbc8ca38c94143a857808d0172254dd75f -->
+<!-- i18n-source-hash: sha256:5622752b44ac61f94857fd58299a02d2f3284abf7bc7ab1adfdb41895ef7457d -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-208 target menjalankan berkas di `scripts/`; 81 di antaranya
+209 target menjalankan berkas di `scripts/`; 81 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -189,6 +189,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `omnichannel-inbox:sla`                             | `omnichannel-inbox-sla.ts`                          | —    |
 | `openapi:bundle`                                    | `openapi-bundle.ts`                                 | —    |
 | `ops:restore-drill`                                 | `restore-drill.ts`                                  | —    |
+| `outbound:release`                                  | `outbound-release.ts`                               | —    |
 | `payroll:catalog-boundary:check`                    | `payroll-catalog-boundary-check.ts`                 | —    |
 | `payroll:catalog-boundary:job`                      | `payroll-catalog-boundary-job.ts`                   | —    |
 | `payroll:sql-boundary:check`                        | `payroll-sql-boundary-check.ts`                     | ✅   |
@@ -250,15 +251,15 @@ Rantai `check` harus aman dijalankan di checkout lokal mana pun tanpa database,
 tanpa server, dan tanpa konteks PR. Yang di luar rantai ada karena melanggar
 salah satu syarat itu:
 
-| Target                                                                                               | Kenapa di luar `check`                                                                                         |
-| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `security:readiness`                                                                                 | Butuh database termigrasi — memeriksa RLS `FORCE`, role app non-superuser, grant worker/setup                  |
-| `config:validate`                                                                                    | Butuh environment nyata (`process.env`, atau `--file <path>`). Jalankan sebelum deploy                         |
-| `db:migrate`, `db:pool:health`, `database:pgbouncer:verify`, `redis:health`, `email:provider:health` | Butuh database/Redis/provider yang berjalan                                                                    |
-| Seluruh worker terjadwal                                                                             | Butuh database, dan dijalankan cron/systemd — lihat `ModuleDescriptor.jobs` + `GET /api/v1/modules/{key}/jobs` |
-| `changesets:policy:check`                                                                            | Berbentuk PR-diff (`origin/main...HEAD`); dijalankan `.github/workflows/changesets.yml`                        |
-| `release:verify`                                                                                     | Hanya bermakna pada commit ber-tag `vX.Y.Z`; dijalankan job `validate` di `.github/workflows/release.yml`      |
-| `*:generate`                                                                                         | Pasangan tulis dari sebuah `*:check`. Yang menggerbangi CI adalah `:check`-nya                                 |
+| Target                                                                                               | Kenapa di luar `check`                                                                                                             |
+| ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `security:readiness`                                                                                 | Butuh database termigrasi, sebagai role aplikasi (`awcms_app`) — memeriksa RLS `FORCE`, role app non-superuser, grant worker/setup |
+| `config:validate`                                                                                    | Butuh environment nyata (`process.env`, atau `--file <path>`). Jalankan sebelum deploy                                             |
+| `db:migrate`, `db:pool:health`, `database:pgbouncer:verify`, `redis:health`, `email:provider:health` | Butuh database/Redis/provider yang berjalan                                                                                        |
+| Seluruh worker terjadwal                                                                             | Butuh database, dan dijalankan cron/systemd — lihat `ModuleDescriptor.jobs` + `GET /api/v1/modules/{key}/jobs`                     |
+| `changesets:policy:check`                                                                            | Berbentuk PR-diff (`origin/main...HEAD`); dijalankan `.github/workflows/changesets.yml`                                            |
+| `release:verify`                                                                                     | Hanya bermakna pada commit ber-tag `vX.Y.Z`; dijalankan job `validate` di `.github/workflows/release.yml`                          |
+| `*:generate`                                                                                         | Pasangan tulis dari sebuah `*:check`. Yang menggerbangi CI adalah `:check`-nya                                                     |
 
 Urutan otoritatif rantai `check` ada di `package.json` langsung — sengaja tidak
 diduplikasi di sini supaya tidak drift.

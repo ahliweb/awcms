@@ -1,4 +1,5 @@
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
+import { readOutboundHold } from "../../../lib/database/outbound-hold";
 import { sanitizeErrorForLog } from "../../../lib/logging/error-sanitizer";
 import { toPersistableErrorMessage } from "../domain/persisted-error";
 import { log } from "../../../lib/logging/logger";
@@ -103,6 +104,14 @@ async function readConsumerPassStates(
     sql,
     tenantId,
     async (tx) => {
+      // Under the outbound hold of a restore (Issue #2437) every consumer
+      // counts as paused: the restored deliveries stay pending.
+      if ((await readOutboundHold(tx)).held) {
+        return new Map(
+          consumerNames.map((name) => [name, { isPaused: true, hasDue: false }])
+        );
+      }
+
       const rows = (await tx`
         SELECT c.name AS consumer_name,
                COALESCE(s.is_paused, false) AS is_paused,
@@ -635,4 +644,32 @@ export async function collectDomainEventBacklogRows(
   );
 
   return rows as DomainEventBacklogRow[];
+}
+
+/**
+ * For `outbound:release` after a restore (Issue #2437): the restored deliveries
+ * of the named consumers are skipped, so that an old event does not send again.
+ * The caller says which (`scripts/lib/outbound-release-consumers.ts`).
+ */
+export async function skipDeliveriesRecordedBefore(
+  tx: Bun.SQL,
+  tenantId: string,
+  consumerNames: readonly string[],
+  before: Date
+): Promise<number> {
+  if (consumerNames.length === 0) return 0;
+
+  const rows = (await tx`
+    UPDATE awcms_domain_event_deliveries
+    SET status = 'skipped', updated_at = now(),
+        last_error_code = 'restore_hold',
+        last_error_message = 'Cancelled at the release of the outbound hold of a restore.'
+    WHERE tenant_id = ${tenantId}
+      AND status = 'pending'
+      AND consumer_name = ANY (${tx.array([...consumerNames], "text")}::text[])
+      AND created_at < ${before}
+    RETURNING id
+  `) as { id: string }[];
+
+  return rows.length;
 }

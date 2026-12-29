@@ -63,6 +63,7 @@
  */
 import { getProviderCircuitBreaker } from "../../../lib/database/circuit-breaker";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
+import { readOutboundHold } from "../../../lib/database/outbound-hold";
 import { log } from "../../../lib/logging/logger";
 import {
   isTelegramEnabled,
@@ -152,6 +153,8 @@ async function claimEligibleMessages(
     sql,
     tenantId,
     async (tx) => {
+      if ((await readOutboundHold(tx)).held) return [];
+
       // A MATERIALIZED CTE, not `WHERE id IN (SELECT ... LIMIT n FOR UPDATE SKIP
       // LOCKED)`. With the subquery inline the planner may re-run it as the inner
       // side of a nested loop, and each re-run can lock and return a DIFFERENT set
@@ -1039,4 +1042,26 @@ export async function dispatchTelegramQueue(
     });
     result.failed += 1;
   }
+}
+
+/**
+ * For `outbound:release` after a restore (Issue #2437): what the restored
+ * database still has queued is cancelled, never sent.
+ */
+export async function cancelTelegramQueuedBefore(
+  tx: Bun.SQL,
+  tenantId: string,
+  before: Date
+): Promise<number> {
+  const rows = (await tx`
+    UPDATE awcms_telegram_messages
+    SET status = 'cancelled', next_attempt_at = NULL, body = '',
+        variables = '{}'::jsonb, updated_at = now()
+    WHERE tenant_id = ${tenantId}
+      AND status IN ('queued', 'retry_wait', 'sending')
+      AND created_at < ${before}
+    RETURNING id
+  `) as { id: string }[];
+
+  return rows.length;
 }

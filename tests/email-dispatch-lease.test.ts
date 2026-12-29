@@ -117,6 +117,9 @@ function createFakeSql(
 
   run.unsafe = () => Promise.resolve([]);
   run.array = (values: unknown[], type: string) => ({ values, type });
+  // The dispatcher reads the outbound hold in a savepoint; none is set here.
+  run.savepoint = (callback: (sp: unknown) => Promise<unknown>) =>
+    callback(run);
   run.begin = (callback: (tx: Bun.TransactionSQL) => Promise<unknown>) =>
     callback(run as unknown as Bun.TransactionSQL);
 

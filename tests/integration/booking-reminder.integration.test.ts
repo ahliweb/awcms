@@ -33,8 +33,10 @@ import {
   integrationEnabled,
   resetDatabase,
   setupIntegrationDatabase,
-  teardownIntegrationDatabase
+  teardownIntegrationDatabase,
+  setOutboundHold
 } from "./harness";
+import { cancelBookingRemindersDueBefore } from "../../src/modules/booking/application/booking-reminder-dispatch";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import {
   runBookingReminderPass,
@@ -1156,6 +1158,40 @@ suite("booking reminder intents (Issue #943, ADR-0131, ADR-0133)", () => {
       await workerPass(TENANT_B, deps(resolverTo(null)));
       expect(await intentState(reservation.id, "confirmation")).toMatchObject({
         status: "skipped"
+      });
+    });
+  });
+
+  describe("under an outbound hold (Issue #2437)", () => {
+    test("intents are recorded and nothing is queued; the release cancels those already due", async () => {
+      env = ENABLED;
+      const reservation = await confirmedReservation(TENANT_A, {
+        hours: 30,
+        ref: "cust-held"
+      });
+
+      await setOutboundHold(new Date().toISOString());
+      try {
+        await workerPass(TENANT_A, deps(resolverTo(PHONE)));
+      } finally {
+        await setOutboundHold(null);
+      }
+
+      expect(await messagesOf(reservation.id)).toHaveLength(0);
+
+      const cancel = (before: Date) =>
+        // The release runs as the database owner, not as a request.
+        cancelBookingRemindersDueBefore(getAdminSql(), TENANT_A, before);
+
+      // Only what was already due when the restore began.
+      expect(await cancel(new Date(Date.now() - 24 * HOUR))).toBe(0);
+      expect(await cancel(new Date(Date.now() + 1000))).toBeGreaterThan(0);
+
+      const intents = await intentsOf(reservation.id);
+
+      expect(intents.find((row) => row.kind === "confirmation")).toMatchObject({
+        status: "cancelled",
+        outcome_code: "restore_hold"
       });
     });
   });

@@ -40,6 +40,7 @@
  * items that genuinely cannot be automated from this repo alone, with a
  * reason each — never silently dropped.
  */
+import { readColumnGrants, readTableGrants } from "./lib/catalog-grants";
 import {
   PROFILE_REFERRERS,
   PROFILE_REFERRER_EXEMPTIONS
@@ -6924,16 +6925,8 @@ export async function checkRetentionProposerPrivileges(
   db: Bun.SQL
 ): Promise<string[]> {
   const findings: string[] = [];
-  const held = (await db`
-    SELECT table_name, column_name, privilege_type
-    FROM information_schema.column_privileges
-    WHERE grantee = ${RETENTION_PROPOSER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; column_name: string; privilege_type: string }[];
-  const tableLevel = (await db`
-    SELECT table_name, privilege_type
-    FROM information_schema.role_table_grants
-    WHERE grantee = ${RETENTION_PROPOSER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; privilege_type: string }[];
+  const held = await readColumnGrants(db, RETENTION_PROPOSER_ROLE);
+  const tableLevel = await readTableGrants(db, RETENTION_PROPOSER_ROLE);
 
   if (tableLevel.length > 0) {
     findings.push(
@@ -7382,16 +7375,8 @@ export async function checkCrmLeadRetainerPrivileges(
   db: Bun.SQL
 ): Promise<string[]> {
   const findings: string[] = [];
-  const held = (await db`
-    SELECT table_name, column_name, privilege_type
-    FROM information_schema.column_privileges
-    WHERE grantee = ${CRM_LEAD_RETAINER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; column_name: string; privilege_type: string }[];
-  const tableLevel = (await db`
-    SELECT table_name, privilege_type
-    FROM information_schema.role_table_grants
-    WHERE grantee = ${CRM_LEAD_RETAINER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; privilege_type: string }[];
+  const held = await readColumnGrants(db, CRM_LEAD_RETAINER_ROLE);
+  const tableLevel = await readTableGrants(db, CRM_LEAD_RETAINER_ROLE);
 
   if (tableLevel.length > 0) {
     findings.push(
@@ -7544,18 +7529,12 @@ export async function checkCrmLeadWorkerGrants(db: Bun.SQL): Promise<string[]> {
       table.startsWith("awcms_crm_lead") ||
       table === "awcms_contact_link_evidence"
   );
-  const columnPrivileges = (await db`
-    SELECT table_name, column_name, privilege_type
-    FROM information_schema.column_privileges
-    WHERE grantee = ${WORKER_ROLE} AND table_schema = current_schema()
-      AND table_name = ANY (${db.array(tables, "text")})
-  `) as { table_name: string; column_name: string; privilege_type: string }[];
-  const tablePrivileges = (await db`
-    SELECT table_name, privilege_type
-    FROM information_schema.role_table_grants
-    WHERE grantee = ${WORKER_ROLE} AND table_schema = current_schema()
-      AND table_name = ANY (${db.array(tables, "text")})
-  `) as { table_name: string; privilege_type: string }[];
+  const columnPrivileges = (await readColumnGrants(db, WORKER_ROLE)).filter(
+    (row) => tables.includes(row.table_name)
+  );
+  const tablePrivileges = (await readTableGrants(db, WORKER_ROLE)).filter(
+    (row) => tables.includes(row.table_name)
+  );
 
   for (const row of tablePrivileges) {
     findings.push(
@@ -8081,16 +8060,8 @@ export async function checkProfileAnonymizerPrivileges(
   db: Bun.SQL
 ): Promise<string[]> {
   const findings: string[] = [];
-  const held = (await db`
-    SELECT table_name, column_name, privilege_type
-    FROM information_schema.column_privileges
-    WHERE grantee = ${PROFILE_ANONYMIZER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; column_name: string; privilege_type: string }[];
-  const tableLevel = (await db`
-    SELECT table_name, privilege_type
-    FROM information_schema.role_table_grants
-    WHERE grantee = ${PROFILE_ANONYMIZER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; privilege_type: string }[];
+  const held = await readColumnGrants(db, PROFILE_ANONYMIZER_ROLE);
+  const tableLevel = await readTableGrants(db, PROFILE_ANONYMIZER_ROLE);
 
   if (tableLevel.length > 0) {
     findings.push(
@@ -15764,6 +15735,54 @@ export async function checkResponseCompressionOwnership(
 }
 
 /**
+ * Issue #2437: `restore-postgres.sh --target` sets the outbound hold as the
+ * database owner and refuses when it may not. Say so in quiet times, not during
+ * an incident. A warning: a deployment where nobody can run the grant restores
+ * with `--without-outbound-hold`.
+ */
+export async function checkOutboundHoldSettable(): Promise<SecurityCheckResult> {
+  const name = "The database owner can set the outbound hold of a restore";
+  const severity: CheckSeverity = "warning";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const [row] = (await getDatabaseClient()`
+      SELECT quote_ident(r.rolname) AS owner,
+             r.rolsuper
+             OR has_parameter_privilege(r.rolname, 'awcms.outbound_hold', 'SET')
+               AS settable
+      FROM pg_database AS d
+      JOIN pg_roles AS r ON r.oid = d.datdba
+      WHERE d.datname = current_database()
+    `) as { owner: string; settable: boolean }[];
+
+    return row!.settable
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `${row!.owner} may set awcms.outbound_hold.`
+        }
+      : {
+          name,
+          severity,
+          status: "fail",
+          evidence: `A restore would refuse. A superuser runs once: GRANT SET ON PARAMETER awcms.outbound_hold TO ${row!.owner};`
+        };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not check: ${error instanceof Error ? error.message : String(error)}`
+    };
+  }
+}
+
+/**
  * ADR-0084 — who stops being served the moment an entitlement descriptor lands.
  *
  * Not a security control; a BLAST-RADIUS report, and it lives here because this
@@ -17640,16 +17659,8 @@ export async function checkInventoryReconcilerPrivileges(
   db: Bun.SQL
 ): Promise<string[]> {
   const findings: string[] = [];
-  const held = (await db`
-    SELECT table_name, column_name, privilege_type
-    FROM information_schema.column_privileges
-    WHERE grantee = ${INVENTORY_RECONCILER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; column_name: string; privilege_type: string }[];
-  const tableLevel = (await db`
-    SELECT table_name, privilege_type
-    FROM information_schema.role_table_grants
-    WHERE grantee = ${INVENTORY_RECONCILER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; privilege_type: string }[];
+  const held = await readColumnGrants(db, INVENTORY_RECONCILER_ROLE);
+  const tableLevel = await readTableGrants(db, INVENTORY_RECONCILER_ROLE);
 
   for (const row of tableLevel) {
     findings.push(
@@ -17865,16 +17876,8 @@ export async function checkCrmLeadFunnelBuilderPrivileges(
   db: Bun.SQL
 ): Promise<string[]> {
   const findings: string[] = [];
-  const held = (await db`
-    SELECT table_name, column_name, privilege_type
-    FROM information_schema.column_privileges
-    WHERE grantee = ${CRM_LEAD_FUNNEL_BUILDER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; column_name: string; privilege_type: string }[];
-  const tableLevel = (await db`
-    SELECT table_name, privilege_type
-    FROM information_schema.role_table_grants
-    WHERE grantee = ${CRM_LEAD_FUNNEL_BUILDER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; privilege_type: string }[];
+  const held = await readColumnGrants(db, CRM_LEAD_FUNNEL_BUILDER_ROLE);
+  const tableLevel = await readTableGrants(db, CRM_LEAD_FUNNEL_BUILDER_ROLE);
   const heldTable = new Set(
     tableLevel.map((row) => `${row.privilege_type} ${row.table_name}`)
   );
@@ -18451,7 +18454,7 @@ export async function checkWorkflowRetentionExpand(): Promise<SecurityCheckResul
           name,
           severity,
           status: "pass",
-          evidence: `The two eligibility functions, the two purge functions, the completion clock, tombstone and delete-exemption triggers, the trigger sets, the six RESTRICTIVE floors, the four floors of retention, the tombstone privileges, the clock CHECK and the purge scan index match their pins, awcms_workflow_purge_owner holds exactly its reviewed privileges${probe.ran && purgeProbe.ran ? ", and the rolled-back probes behaved as sql/755-sql/795 require" : " (the behavioural probes need a superuser connection and were skipped)"}.`
+          evidence: `The two eligibility functions, the two purge functions, the completion clock, tombstone and delete-exemption triggers, the trigger sets, the six RESTRICTIVE floors, the four floors of retention, the tombstone privileges, the clock CHECK and the purge scan index match their pins, awcms_workflow_purge_owner holds exactly its reviewed privileges${probe.ran && purgeProbe.ran ? ", and the rolled-back probes behaved as sql/755-sql/795 require" : " (the behavioural probes need a superuser connection and were skipped)"}${listSkippedProbes().includes("probeWorkflowRetentionFloorRows") ? ". Not checked: the retention floor rows, which this login cannot read" : ""}.`
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {
@@ -19914,6 +19917,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkWebsiteEngagementTokenKeyIds(),
     await checkWebsiteEngagementContactKeyIds(),
     await checkEmailRecipientHashKeyIds(),
+    await checkOutboundHoldSettable(),
     // After EVERY probing check (it reads the skip register), and before the
     // pool-closing check below.
     checkBehaviouralProbesRan(),

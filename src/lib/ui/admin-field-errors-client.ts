@@ -39,6 +39,10 @@ import {
 export type ApiFieldError = {
   field: string;
   message: string;
+  /** Sent by the media gates of a body: a code the screen can translate. */
+  reason?: string;
+  blockIndex?: number;
+  itemIndex?: number;
 };
 
 export type FieldErrorResult = {
@@ -128,6 +132,28 @@ export function describeRejectedFields(
 }
 
 /**
+ * A screen's own sentence for some of the field errors, and `rest`: the errors
+ * that sentence does not cover, which are still to be named.
+ */
+export type OwnRefusal = { text: string; rest: readonly ApiFieldError[] };
+
+/**
+ * The screen's own sentence, followed by the names of every other rejected
+ * field, or `null` when there is nothing to say.
+ */
+export function describeRefusal(
+  fieldErrors: readonly ApiFieldError[],
+  labels: Readonly<Record<string, string>>,
+  describe?: (fieldErrors: readonly ApiFieldError[]) => OwnRefusal | null
+): string | null {
+  const own = describe?.(fieldErrors);
+  if (!own) return describeRejectedFields(fieldErrors, labels);
+
+  const others = describeRejectedFields(own.rest, labels);
+  return others ? `${own.text} ${others}` : own.text;
+}
+
+/**
  * The `mutateAndReload` lifecycle for a form that wants the REJECTED FIELDS
  * named — the four content forms on `/admin/blog` and `/admin/blog-pages`
  * (Issue #552).
@@ -156,6 +182,11 @@ export async function submitWithFieldErrors(
      * instead of doing the work twice.
      */
     idempotent?: boolean;
+    /**
+     * The screen's own sentence for the errors it can explain better than by
+     * field names. `null` falls back to the names.
+     */
+    describe?: (fieldErrors: readonly ApiFieldError[]) => OwnRefusal | null;
   }
 ): Promise<void> {
   let rejected: ApiFieldError[] = [];
@@ -178,7 +209,8 @@ export async function submitWithFieldErrors(
     (errorCode) =>
       errorCode === "SLUG_CONFLICT" || errorCode === "CONFLICT"
         ? options.conflict
-        : (describeRejectedFields(rejected, options.labels) ?? options.failure),
+        : (describeRefusal(rejected, options.labels, options.describe) ??
+          options.failure),
     options.busyLabel
   );
 }

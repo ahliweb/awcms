@@ -23,6 +23,7 @@ import {
   getWorkerRoleSql,
   integrationEnabled,
   resetDatabase,
+  setOutboundHold,
   setupIntegrationDatabase,
   teardownIntegrationDatabase,
   workerRoleActivated
@@ -186,6 +187,36 @@ suite("articles that the publish check holds back", () => {
     await run();
 
     expect(await statusOf("ready-1")).toBe("published");
+  });
+
+  test("under an outbound hold, an article that was due before it gets no social job (Issue #2437)", async () => {
+    await seedDue("old", 1, 2, null);
+    await seedDue("new", 1, 0, null);
+    const posted: string[] = [];
+    const publish = () =>
+      publishDueScheduledPosts(
+        workerRoleActivated ? getWorkerRoleSql() : getRuntimeSql(),
+        TENANT,
+        mediaLibraryPortAdapter,
+        {},
+        {
+          onArticlePublished: async (_tx, _tenantId, event) => {
+            posted.push(event.slug);
+            return { jobsCreated: 1 };
+          }
+        }
+      );
+
+    await setOutboundHold(new Date(Date.now() - 3_600_000).toISOString());
+    try {
+      const result = await publish();
+
+      expect(result.publishedCount).toBe(2);
+      expect(result.socialSkippedCount).toBe(1);
+      expect(posted).toEqual(["new-1"]);
+    } finally {
+      await setOutboundHold(null);
+    }
   });
 
   test("a held article is reported once while nothing changes", async () => {

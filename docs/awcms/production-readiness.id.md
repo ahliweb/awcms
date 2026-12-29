@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](production-readiness.md)
 
-<!-- i18n-source-hash: sha256:2c6511cc1a10cc7b373d239f5bec1c9fb120ff59797c648e95cd10d3b583f195 -->
+<!-- i18n-source-hash: sha256:7a88fa60ef74626483cf8ef1a5a3f37c50c64e5c5e1773f72404f99de8f07616 -->
 
 # Production Security Readiness
 
@@ -128,6 +128,29 @@ Exit non-zero bila **ada satu saja** check `critical` berstatus `fail`.
 | Security response headers (CSP/HSTS/dst.)          | **Otomatis** (warning) — hit server nyata, cek `content-security-policy`/`x-content-type-options`/`x-frame-options`/`referrer-policy`/`permissions-policy` di respons `GET /login`                                                                                    |
 | Login rate limiting (sumber+tenant)                | **Otomatis** (warning) — `checkRateLimit()` murni, menegaskan percobaan ke-4 ditolak setelah `maxAttempts=3`                                                                                                                                                          |
 | Email provider config lengkap bila diaktifkan      | **Otomatis** (critical) — `checkEmailProviderConfigReady` menggunakan ulang `checkEmailConfig`; skip (pass) bila `EMAIL_ENABLED` bukan `"true"`                                                                                                                       |
+
+### Login basis data
+
+Login untuk `bun run security:readiness` adalah role aplikasi: `DATABASE_URL` yang
+dipakai aplikasi (`awcms_app`), bukan URL migrasi atau superuser. Pemeriksaan
+"App DB connection role does not bypass RLS" memeriksa login itu.
+
+Grant milik role lain dibaca dari katalog `pg_*` (`scripts/lib/catalog-grants.ts`,
+Issue #2421), bukan dari `information_schema`, karena view hak aksesnya hanya
+menampilkan grant kepada anggota role pemberi atau penerima. Jadi setiap login
+mendapat jawaban yang sama untuk grant tersebut.
+`tests/integration/security-readiness-documented-login.integration.test.ts`
+membandingkan status setiap pemeriksaan antara `awcms_app` dan superuser. Hanya
+pemeriksaan role koneksi dan dua pemeriksaan "probe berjalan" yang boleh berbeda.
+
+Tidak ada role aplikasi yang boleh membaca tabel batas retensi workflow, sehingga
+dengan login ini barisnya dilaporkan tidak diperiksa
+(`probeWorkflowRetentionFloorRows`). Sebelumnya, pemeriksaan retensi workflow gagal
+di sana dengan "permission denied".
+
+**Hal terbuka (Issue #2421).** Probe perilaku di bawah tidak bisa berjalan dengan
+login ini. Probe itu dilaporkan per nama sebagai tidak berjalan, dan aturan
+produksi Issue #1837 masih meminta run terpisah dengan koneksi superuser.
 
 ### Probe perilaku: probe yang dilewati adalah kegagalan bernama di produksi (Issue #1837)
 

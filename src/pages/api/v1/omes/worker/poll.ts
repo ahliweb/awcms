@@ -19,6 +19,7 @@
  * required (wrong tenant, expired signature window, replay, revoked
  * identity, unknown worker — all fold to the same response).
  */
+import { readOutboundHold } from "../../../../../lib/database/outbound-hold";
 import type { APIRoute } from "astro";
 
 import { jsonResponse } from "../../../../../modules/_shared/api-response";
@@ -158,6 +159,11 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
       if (!verification.ok) {
         return { kind: "denied" as const };
       }
+
+      // A restored database (Issue #2437): its queue may already have been
+      // carried out, so nothing is queued or leased until the release.
+      const { held } = await readOutboundHold(tx as Bun.TransactionSQL);
+      if (held) return { kind: "ok" as const, leased: null };
 
       // Best-effort: promote at most one approved-but-not-yet-jobbed operation
       // request into the queue before attempting to lease. A promotion

@@ -282,7 +282,7 @@ describe("/admin/blog-pages permission gates", () => {
       expect(source).toContain("<PortableTextEditor rows={editorRows} />");
       expect(source).toContain("wirePortableTextEditor(editBodyEditor)");
       // Sent only when it was changed, so a title can be saved on its own.
-      expect(source).toContain("const bodyPortableText = readChangedBody?.();");
+      expect(source).toContain("const bodyPortableText = bodyEditor?.read();");
       expect(source).toContain("buildPortableTextFromBodyText(");
       expect(source).toContain('bodyPortableText: "Body"');
     }
