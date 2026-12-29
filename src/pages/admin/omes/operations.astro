@@ -167,6 +167,13 @@ function approvalsLink(request: OperationRequestSummary): string {
         id="omes-operations-action-error"
         class="admin-create-error"
         role="alert"
+        data-msg-submitting={t("Submitting…")}
+        data-msg-no-workflow={t(
+          "This tenant has not published an active approval workflow for destructive OMES operations. Publish one under workflow key “omes_control.destructive_operation” on the Approvals screen before submitting this operation."
+        )}
+        data-msg-failed={t(
+          "Could not submit the operation. Please check the fields and try again."
+        )}
         hidden
       />
     )}
@@ -371,6 +378,9 @@ function approvalsLink(request: OperationRequestSummary): string {
   } from "../../../lib/ui/admin-form-client";
 
   const actionError = messageBox("omes-operations-action-error");
+  // The sentences: the server translated them onto the error box.
+  const text =
+    document.getElementById("omes-operations-action-error")?.dataset ?? {};
 
   onSubmit("operation-submit-form", async ({ data, submit }) => {
     const deploymentId = field(data, "deploymentId");
@@ -388,10 +398,10 @@ function approvalsLink(request: OperationRequestSummary): string {
           "Idempotency-Key": crypto.randomUUID()
         }),
       (errorCode) =>
-        errorCode === "APPROVAL_WORKFLOW_NOT_CONFIGURED"
-          ? "This tenant has not published an active approval workflow for destructive OMES operations. Publish one under workflow key “omes_control.destructive_operation” on the Approvals screen before submitting this operation."
-          : "Could not submit the operation. Please check the fields and try again.",
-      "Submitting…"
+        (errorCode === "APPROVAL_WORKFLOW_NOT_CONFIGURED"
+          ? text.msgNoWorkflow
+          : text.msgFailed) ?? "",
+      text.msgSubmitting ?? ""
     );
   });
 </script>

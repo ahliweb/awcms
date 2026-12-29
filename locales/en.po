@@ -15002,3 +15002,106 @@ msgstr ""
 
 msgid "The body holds something that is not allowed, such as a script or an embedded frame, or it has too many blocks."
 msgstr ""
+
+#. OMES screens: text written by browser scripts (Issue #2232)
+msgid "Approving…"
+msgstr ""
+
+msgid "Denying…"
+msgstr ""
+
+msgid "No active approval workflow is published for AI egress decisions yet."
+msgstr ""
+
+msgid "That request cannot be approved."
+msgstr ""
+
+msgid "Could not submit the approval decision."
+msgstr ""
+
+msgid "Submitting…"
+msgstr ""
+
+msgid "This tenant has not published an active approval workflow for destructive OMES operations. Publish one under workflow key “omes_control.destructive_operation” on the Approvals screen before requesting a restore."
+msgstr ""
+
+msgid "Could not submit the restore request. Please try again."
+msgstr ""
+
+msgid "Restore server state from backup {code}? This is always destructive and requires an approved workflow decision before it can dispatch."
+msgstr ""
+
+msgid "Issuing…"
+msgstr ""
+
+msgid "That server already has a worker, or is decommissioned."
+msgstr ""
+
+msgid "That server no longer exists."
+msgstr ""
+
+msgid "Could not issue a token."
+msgstr ""
+
+msgid "That enrollment no longer exists."
+msgstr ""
+
+msgid "Could not revoke that token."
+msgstr ""
+
+msgid "Token (worker {workerId}, expires {expiresAt}) — copy now, reload after: {token}"
+msgstr ""
+
+msgid "Revoke {workerId}? Cannot be undone."
+msgstr ""
+
+msgid "Approve this failed job for retry? It will be requeued for the OMES worker."
+msgstr ""
+
+msgid "Could not approve the job for retry. Please try again."
+msgstr ""
+
+msgid "Cancel this queued job? This cannot be undone."
+msgstr ""
+
+msgid "Cancelling…"
+msgstr ""
+
+msgid "Could not cancel the job. Please try again."
+msgstr ""
+
+msgid "This tenant has not published an active approval workflow for destructive OMES operations. Publish one under workflow key “omes_control.destructive_operation” on the Approvals screen before submitting this operation."
+msgstr ""
+
+msgid "Could not submit the operation. Please check the fields and try again."
+msgstr ""
+
+msgid "Could not refresh the activity stream — showing the last known state."
+msgstr ""
+
+msgid "Could not save the repository configuration. Check the owner/name and try again."
+msgstr ""
+
+msgid "Clear the configured repository? The current projection will be removed too."
+msgstr ""
+
+msgid "Clearing…"
+msgstr ""
+
+msgid "Could not clear the repository configuration. Please try again."
+msgstr ""
+
+msgid "Registering…"
+msgstr ""
+
+msgid "Could not register the server. Please check the fields and try again."
+msgstr ""
+
+msgid "Decommissioning…"
+msgstr ""
+
+msgid "Could not decommission the server. Please try again."
+msgstr ""
+
+msgid "Decommission {hostname}? It stops appearing as an active fleet member. Enrollment and audit history are kept."
+msgstr ""

@@ -285,6 +285,9 @@ const events: ProjectedOrchestrationEvent[] =
           id="omes-orkestrasi-activity-connectivity"
           class="admin-create-error"
           role="status"
+          data-msg-refresh-failed={t(
+            "Could not refresh the activity stream — showing the last known state."
+          )}
           hidden
         />
 
@@ -351,6 +354,10 @@ const events: ProjectedOrchestrationEvent[] =
   import { messageBox, utcDateTime } from "../../../lib/ui/admin-form-client";
 
   const connectivity = messageBox("omes-orkestrasi-activity-connectivity");
+  // The server translated the failure sentence onto the notice.
+  const connectivityText =
+    document.getElementById("omes-orkestrasi-activity-connectivity")?.dataset ??
+    {};
 
   const depthFilter = document.getElementById(
     "omes-depth-filter"
@@ -389,7 +396,7 @@ const events: ProjectedOrchestrationEvent[] =
   // own SSR block for the same "last reported: X" / neutral-dot treatment.
   const LAST_REPORTED_LABEL =
     document.getElementById("omes-orkestrasi-activity-list")?.dataset
-      .lastReportedLabel ?? "last reported: {state}";
+      .lastReportedLabel ?? "{state}";
 
   // Translated `effectiveState` labels, serialised server-side from the same
   // `STATE_LABEL` map the SSR rows use (Issue #861) — parsed once so a
@@ -451,9 +458,7 @@ const events: ProjectedOrchestrationEvent[] =
         headers: { accept: "application/json", "x-awcms-background": "1" }
       });
       if (!response.ok) {
-        connectivity.show(
-          "Could not refresh the activity stream — showing the last known state."
-        );
+        connectivity.show(connectivityText.msgRefreshFailed ?? "");
         return;
       }
       const body = (await response.json()) as {
@@ -469,9 +474,7 @@ const events: ProjectedOrchestrationEvent[] =
       // healthy state; the connectivity notice makes that explicit rather
       // than a silent stall an operator could mistake for "nothing new
       // happened".
-      connectivity.show(
-        "Could not refresh the activity stream — showing the last known state."
-      );
+      connectivity.show(connectivityText.msgRefreshFailed ?? "");
     }
   }
 

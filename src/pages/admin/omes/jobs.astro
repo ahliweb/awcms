@@ -157,6 +157,20 @@ const columns = 7 + (showActions ? 1 : 0);
         id="omes-jobs-action-error"
         class="admin-create-error"
         role="alert"
+        data-msg-approve-confirm={t(
+          "Approve this failed job for retry? It will be requeued for the OMES worker."
+        )}
+        data-msg-approving={t("Approving…")}
+        data-msg-approve-failed={t(
+          "Could not approve the job for retry. Please try again."
+        )}
+        data-msg-cancel-confirm={t(
+          "Cancel this queued job? This cannot be undone."
+        )}
+        data-msg-cancelling={t("Cancelling…")}
+        data-msg-cancel-failed={t(
+          "Could not cancel the job. Please try again."
+        )}
         hidden
       />
     )}
@@ -387,16 +401,14 @@ const columns = 7 + (showActions ? 1 : 0);
   initRowActions();
 
   const actionError = messageBox("omes-jobs-action-error");
+  // The sentences: the server translated them onto the error box.
+  const text = document.getElementById("omes-jobs-action-error")?.dataset ?? {};
 
   onAction(".job-approve-btn", async (button) => {
     const jobId = button.dataset.jobId;
     if (!jobId) return;
 
-    if (
-      !(await confirmAction(
-        "Approve this failed job for retry? It will be requeued for the OMES worker."
-      ))
-    ) {
+    if (!(await confirmAction(text.msgApproveConfirm ?? ""))) {
       return;
     }
 
@@ -407,8 +419,8 @@ const columns = 7 + (showActions ? 1 : 0);
         sendJson("POST", `/api/v1/omes/jobs/${jobId}/approve`, undefined, {
           "Idempotency-Key": crypto.randomUUID()
         }),
-      "Could not approve the job for retry. Please try again.",
-      "Approving…"
+      text.msgApproveFailed ?? "",
+      text.msgApproving ?? ""
     );
   });
 
@@ -416,9 +428,7 @@ const columns = 7 + (showActions ? 1 : 0);
     const jobId = button.dataset.jobId;
     if (!jobId) return;
 
-    if (
-      !(await confirmAction("Cancel this queued job? This cannot be undone."))
-    ) {
+    if (!(await confirmAction(text.msgCancelConfirm ?? ""))) {
       return;
     }
 
@@ -429,8 +439,8 @@ const columns = 7 + (showActions ? 1 : 0);
         sendJson("POST", `/api/v1/omes/jobs/${jobId}/cancel`, undefined, {
           "Idempotency-Key": crypto.randomUUID()
         }),
-      "Could not cancel the job. Please try again.",
-      "Cancelling…"
+      text.msgCancelFailed ?? "",
+      text.msgCancelling ?? ""
     );
   });
 </script>
