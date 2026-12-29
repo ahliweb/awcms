@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0142-subject-data-reaches-a-table-through-its-parent-row.md)
 
-<!-- i18n-source-hash: sha256:22201b62423a26fbdfbb8c34cde39ec6a0f1ecec35e37d68e11b128c8a0fbb40 -->
+<!-- i18n-source-hash: sha256:57345c075d91d692d0a83b28f654a5b10ea0f729576e02fae6b019da050faf96 -->
 
 # ADR-0142 — Deskriptor data-subjek boleh menjangkau orangnya lewat SATU baris induk
 
