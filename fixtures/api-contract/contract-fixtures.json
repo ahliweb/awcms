@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "bad3d7f19494a66a1aabd1a8210b9a13d735599eb3d0d75acf8e35b6b9101c82",
-  "contentSha256": "71dd59dfb1389c17892139c27a1a243d1da011aef1e3213d23a6ebcc8ec13b74",
+  "contractSha256": "029a01ffc92a4c47b2fd5ed281b47ddce2d619f44757db1da3d8e683dab9ae5f",
+  "contentSha256": "64705e348fc65365e105d2c3203f9782ec70a0ba8f4b768b9b68e39385385830",
   "summary": {
     "operations": 822,
     "fixtures": 2090,
-    "declared": 114,
-    "generated": 1976,
+    "declared": 116,
+    "generated": 1974,
     "skipped": 9
   },
   "sharedResponses": {
@@ -26653,13 +26653,13 @@
       "responses": {
         "200": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": true,
             "data": {
-              "id": "00000000-0000-4000-8000-000000000000",
-              "reasonReleasedAt": "2026-01-01T00:00:00Z",
-              "reasonReleasedByTenantUserId": "00000000-0000-4000-8000-000000000000"
+              "id": "33333333-3333-4333-8333-333333333333",
+              "reasonReleasedAt": "2026-12-29T03:00:00.000Z",
+              "reasonReleasedByTenantUserId": "44444444-4444-4444-8444-444444444444"
             },
             "meta": {}
           }
@@ -26859,13 +26859,13 @@
       "responses": {
         "200": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": true,
             "data": {
-              "id": "00000000-0000-4000-8000-000000000000",
-              "reasonReleasedAt": "2026-01-01T00:00:00Z",
-              "reasonReleasedByTenantUserId": "00000000-0000-4000-8000-000000000000"
+              "id": "33333333-3333-4333-8333-333333333333",
+              "reasonReleasedAt": null,
+              "reasonReleasedByTenantUserId": null
             },
             "meta": {}
           }

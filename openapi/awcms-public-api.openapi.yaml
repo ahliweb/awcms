@@ -23626,6 +23626,16 @@ paths:
                     $ref: "#/components/schemas/HrCorrectionReasonRelease"
                   meta:
                     type: object
+                required:
+                  - success
+                  - data
+              example:
+                success: true
+                data:
+                  id: 33333333-3333-4333-8333-333333333333
+                  reasonReleasedAt: 2026-12-29T03:00:00.000Z
+                  reasonReleasedByTenantUserId: 44444444-4444-4444-8444-444444444444
+                meta: {}
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -23782,6 +23792,16 @@ paths:
                     $ref: "#/components/schemas/HrCorrectionReasonRelease"
                   meta:
                     type: object
+                required:
+                  - success
+                  - data
+              example:
+                success: true
+                data:
+                  id: 33333333-3333-4333-8333-333333333333
+                  reasonReleasedAt: null
+                  reasonReleasedByTenantUserId: null
+                meta: {}
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -54901,18 +54921,24 @@ components:
               description: The `contentDigest` of the version this edit is based on; a mismatch is 409 RULE_CHANGED.
     HrCorrectionReasonRelease:
       type: object
+      required:
+        - id
+        - reasonReleasedAt
+        - reasonReleasedByTenantUserId
       properties:
         id:
           type: string
           format: uuid
         reasonReleasedAt:
-          type: string
+          type:
+            - string
+            - "null"
           format: date-time
-          nullable: true
         reasonReleasedByTenantUserId:
-          type: string
+          type:
+            - string
+            - "null"
           format: uuid
-          nullable: true
     HrEmployment:
       type: object
       description: An employment. It REFERENCES a profile_identity party by `profileId`; the person's name and identifiers are read from profile_identity, never from here. `accountLinked` says whether a login is attached; the login's id is not returned.

@@ -1385,6 +1385,14 @@ paths:
                     $ref: "#/components/schemas/HrCorrectionReasonRelease"
                   meta:
                     type: object
+                required: [success, data]
+              example:
+                success: true
+                data:
+                  id: 33333333-3333-4333-8333-333333333333
+                  reasonReleasedAt: "2026-12-29T03:00:00.000Z"
+                  reasonReleasedByTenantUserId: 44444444-4444-4444-8444-444444444444
+                meta: {}
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -1437,6 +1445,14 @@ paths:
                     $ref: "#/components/schemas/HrCorrectionReasonRelease"
                   meta:
                     type: object
+                required: [success, data]
+              example:
+                success: true
+                data:
+                  id: 33333333-3333-4333-8333-333333333333
+                  reasonReleasedAt: null
+                  reasonReleasedByTenantUserId: null
+                meta: {}
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -2407,18 +2423,17 @@ components:
   schemas:
     HrCorrectionReasonRelease:
       type: object
+      required: [id, reasonReleasedAt, reasonReleasedByTenantUserId]
       properties:
         id:
           type: string
           format: uuid
         reasonReleasedAt:
-          type: string
+          type: [string, "null"]
           format: date-time
-          nullable: true
         reasonReleasedByTenantUserId:
-          type: string
+          type: [string, "null"]
           format: uuid
-          nullable: true
     HrWorkforceFacts:
       type: object
       description: "The transparent business facts of one employment (or the sum of a group) over a window. Counts, minutes and ratios only; no score. Definitions: docs/awcms/workforce-metrics.md section 4."
