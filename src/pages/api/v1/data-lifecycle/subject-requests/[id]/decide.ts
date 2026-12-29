@@ -42,6 +42,7 @@ import {
   listLiveCredentialsCreatedBy,
   type CreatedCredentialsReport
 } from "../../../../../../modules/identity-access/application/machine-credential-directory";
+import { readOutboundHold } from "../../../../../../lib/database/outbound-hold";
 import {
   clearAccountErasureNoticeMail,
   recordAccountErasureNoticeAfter
@@ -84,6 +85,10 @@ import {
  * the notice after, in this transaction. `sql/1193` refuses the claim without it. A
  * person's own request needs no notice. After either erasure, a notice before that still
  * waits in the mail queue is cancelled, and a mail that was sent loses the address.
+ *
+ * While the outbound hold of a restore is active (Issue #2437), a retention proposal
+ * cannot be approved (`409 OUTBOUND_HOLD_ACTIVE`): a notice that reads "queued" in the
+ * backup may never have left, until `outbound:release` removes those records.
  *
  * ## What the erasure leaves live is REPORTED (Issue #1845, F-4)
  *
@@ -350,6 +355,18 @@ export const POST = defineTenantRoute<Prepared>({
     const sweepApproval =
       pending?.origin === "retention_sweep" && prepared.decision === "approve";
     const emailEnabled = process.env.EMAIL_ENABLED?.trim() === "true";
+
+    // A restored database (Issue #2437): see the header. Nothing was written yet.
+    if (
+      sweepApproval &&
+      (await readOutboundHold(tx as Bun.TransactionSQL)).held
+    ) {
+      return fail(
+        409,
+        "OUTBOUND_HOLD_ACTIVE",
+        "Outbound messages of a restored database are held, so the holder of the account may not have been told. Nothing was erased and the request stays pending; approve it after the hold is released."
+      );
+    }
 
     // Asked first, like every admin route that queues mail: without the ring there is no
     // hash for the notice after.

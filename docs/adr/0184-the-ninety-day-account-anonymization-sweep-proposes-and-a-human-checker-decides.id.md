@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0184-the-ninety-day-account-anonymization-sweep-proposes-and-a-human-checker-decides.md)
 
-<!-- i18n-source-hash: sha256:07f30ca510df2fa819c89b35bf7079ab3b53398470eae6d30084d19e49f2a5a0 -->
+<!-- i18n-source-hash: sha256:44c06e5f25d8e46da28fea8996097ded786f46a894442119123eb6568dc13106 -->
 
 # ADR-0184 — Sapuan anonimisasi akun 90 hari MENGUSULKAN, dan checker manusia memutuskan
 
@@ -61,3 +61,4 @@ Tabel retensi pemilik menahan rekaman identitas dan profil selama akun aktif dan
 6. **Biayanya.** Selama job itu tidak berjalan, tidak satu pun usulan retensi dapat disetujui: persetujuan memerlukan catatan yang hanya ditulis job itu, juga untuk orang yang tidak dapat diberi tahu. `security:readiness` memberi peringatan.
 7. **Setelah pemulihan** (ADR-0202) pemutaran ulang tidak menyelesaikan usulan yang masih terbuka di cadangan: tidak ada pemberitahuan yang bisa ditunjukkannya, dan pengecualian di trigger untuknya berarti pengecualian untuk `awcms_app`. Data akunnya dihapus dan usulannya diserahkan kepada seseorang, yang menyetujuinya lagi. Tidak ada yang dikirimi surel, karena alamatnya sudah tidak ada.
 8. **Job itu dikirim menyala** (keputusan pemilik, 29 Desember 2026, lewat dialog pilihan: "Tetap menyala"). Run pertamanya mengirimi surel pemegang setiap akun yang sudah 83 hari atau lebih tidak aktif, paling banyak 5.000 per tenant dan sisanya pada run berikutnya, dan surel tidak bisa ditarik kembali. Operator membaca `--dry-run` sebelum memasang crontab. Descriptor menyatakannya dengan `backlog: "active-with-backlog"` (kontrak modul 4.33.0): job ini punya tumpukan pada run pertama dan tidak dikomentari. Kedua crontab yang dikirim menjalankannya bersama `data-lifecycle:retention-anonymization:propose`.
+9. **Selama penahanan keluar setelah pemulihan** (ADR-0204) job pemberitahuan tidak memberi tahu siapa pun dan usulan retensi tidak dapat disetujui (`409 OUTBOUND_HOLD_ACTIVE`): pemberitahuan "queued" yang ikut dipulihkan bisa jadi tidak pernah terkirim. Pelepasan membatalkan surel seperti itu dan menghapus catatannya, sehingga orangnya diberi tahu lagi dan persetujuan menunggu 72 jam lagi. Trigger basis data tidak memeriksa penahanan itu; endpoint yang memeriksanya.

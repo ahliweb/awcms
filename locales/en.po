@@ -3021,6 +3021,9 @@ msgstr ""
 msgid "This proposal cannot be approved yet. Nothing was erased and the request stays pending. The person has to be told by e-mail at least 72 hours earlier. The list shows from when you can approve it."
 msgstr ""
 
+msgid "This proposal cannot be approved while the messages of a restored database are held. Nothing was erased and the request stays pending. Approve it after the operator has released the hold."
+msgstr ""
+
 msgid "table(s)"
 msgstr ""
 

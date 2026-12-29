@@ -12,6 +12,7 @@
  * Every tenant is visited, whatever its status: somebody of a suspended tenant cannot be
  * told, and that has to be on record.
  */
+import { readOutboundHold } from "../../../lib/database/outbound-hold";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import { lockTenantRetentionShared } from "../../../lib/database/tenant-retention-lock";
 import {
@@ -241,6 +242,10 @@ export async function runAccountErasureNotices(
         sql,
         tenantId,
         async (tx) => {
+          // A restored database (Issue #2437): the 72 hours of a notice start
+          // when it is queued, so none is queued while mail is held.
+          if (!ctx.dryRun && (await readOutboundHold(tx)).held) return;
+
           const candidates = await listAccountErasureNoticeCandidates(
             tx,
             tenantId,

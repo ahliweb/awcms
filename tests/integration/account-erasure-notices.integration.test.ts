@@ -27,7 +27,10 @@ import {
   getWorkerRoleSql,
   integrationEnabled,
   invoke,
+  grantOutboundHoldToOwner,
+  ownerDatabaseUrl,
   resetDatabase,
+  setOutboundHold,
   setupIntegrationDatabase,
   teardownIntegrationDatabase,
   workerRoleActivated
@@ -843,6 +846,85 @@ suite("notices about the erasure of an account (#2405)", () => {
           (entry as { from: Date }).from.getTime() - Date.now() - 62 * 3_600_000
         )
       ).toBeLessThan(60_000);
+    });
+  });
+
+  describe("a restored database (Issue #2437)", () => {
+    test("under an outbound hold nobody is told, and a proposal that reads as told cannot be approved", async () => {
+      const due = await account(T1, "held", 91 * DAY);
+      const other = await account(T1, "untold", 91 * DAY);
+      const requestId = await propose(T1, due.id);
+
+      await notify();
+      await toldHoursAgo(due.id, 73);
+      await getAdminSql()`
+        DELETE FROM awcms_data_lifecycle_erasure_notices
+        WHERE tenant_user_id = ${other.id}
+      `;
+      await setOutboundHold(new Date().toISOString());
+
+      try {
+        await notify();
+        expect(await notices(other.id)).toEqual([]);
+
+        expect(await answer(T1, requestId)).toEqual([
+          409,
+          "OUTBOUND_HOLD_ACTIVE",
+          undefined
+        ]);
+        expect(await isErased(due)).toBe(false);
+        expect(await requestStatus(requestId)).toBe("pending_approval");
+        expect(await notices(due.id)).toMatchObject([{ after_outcome: null }]);
+      } finally {
+        await setOutboundHold(null);
+      }
+
+      expect(await answer(T1, requestId)).toEqual([200]);
+    });
+
+    test("a notice the release cancels is given again, and the approval waits its 72 hours again", async () => {
+      const due = await account(T1, "restored", 91 * DAY);
+      const requestId = await propose(T1, due.id);
+
+      await notify();
+      // Without the release forgetting it, the approval would pass.
+      await toldHoursAgo(due.id, 73);
+      await setOutboundHold(
+        `${new Date(Date.now() + 1000).toISOString()};open=0`
+      );
+      await grantOutboundHoldToOwner(true);
+
+      try {
+        const released = Bun.spawnSync(["bun", "scripts/outbound-release.ts"], {
+          env: {
+            PATH: process.env.PATH ?? "/usr/bin:/bin",
+            HOME: process.env.HOME ?? "/tmp",
+            DATABASE_URL: ownerDatabaseUrl()
+          }
+        });
+
+        expect(released.stderr.toString()).toBe("");
+        expect(released.exitCode).toBe(0);
+      } finally {
+        await grantOutboundHoldToOwner(false);
+        await setOutboundHold(null);
+      }
+
+      expect(await notices(due.id)).toEqual([]);
+      expect(await answer(T1, requestId)).toEqual([
+        409,
+        "ERASURE_NOTICE_PENDING",
+        { approvableFrom: null }
+      ]);
+      expect(await isErased(due)).toBe(false);
+
+      await notify();
+
+      expect((await answer(T1, requestId))[1]).toBe("ERASURE_NOTICE_PENDING");
+      expect((await mails(BEFORE)).map((mail) => mail.status).sort()).toEqual([
+        "cancelled",
+        "queued"
+      ]);
     });
   });
 

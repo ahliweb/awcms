@@ -420,6 +420,9 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
                             data-msg-erasure-blocked={t(
                               "This person's data is under a legal hold. Nothing was erased and the request stays pending. Approve it again after the hold is released."
                             )}
+                            data-msg-outbound-hold={t(
+                              "This proposal cannot be approved while the messages of a restored database are held. Nothing was erased and the request stays pending. Approve it after the operator has released the hold."
+                            )}
                             data-msg-notice-pending={t(
                               "This proposal cannot be approved yet. Nothing was erased and the request stays pending. The person has to be told by e-mail at least 72 hours earlier. The list shows from when you can approve it."
                             )}
@@ -759,9 +762,11 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
               ? (button.dataset.msgErasureBlocked ?? "")
               : result.errorCode === "ERASURE_NOTICE_PENDING"
                 ? (button.dataset.msgNoticePending ?? "")
-                : result.errorCode === "SUBJECT_NOT_DUE"
-                  ? (button.dataset.msgSubjectNotDue ?? "")
-                  : "Could not record that decision. Please try again."
+                : result.errorCode === "OUTBOUND_HOLD_ACTIVE"
+                  ? (button.dataset.msgOutboundHold ?? "")
+                  : result.errorCode === "SUBJECT_NOT_DUE"
+                    ? (button.dataset.msgSubjectNotDue ?? "")
+                    : "Could not record that decision. Please try again."
     );
     unlock();
   });

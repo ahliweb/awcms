@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:81f56f3027af2d91535c0c4b13e9a829acf8048b6214f814845bde487de787e3 -->
+<!-- i18n-source-hash: sha256:2bd24d0d357c3d4fe89cfe775814744b2c437deec5324d96391352245f922cf3 -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-209 target menjalankan berkas di `scripts/`; 81 di antaranya
+210 target menjalankan berkas di `scripts/`; 81 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -190,6 +190,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `omnichannel-inbox:sla`                             | `omnichannel-inbox-sla.ts`                          | —    |
 | `openapi:bundle`                                    | `openapi-bundle.ts`                                 | —    |
 | `ops:restore-drill`                                 | `restore-drill.ts`                                  | —    |
+| `outbound:release`                                  | `outbound-release.ts`                               | —    |
 | `payroll:catalog-boundary:check`                    | `payroll-catalog-boundary-check.ts`                 | —    |
 | `payroll:catalog-boundary:job`                      | `payroll-catalog-boundary-job.ts`                   | —    |
 | `payroll:sql-boundary:check`                        | `payroll-sql-boundary-check.ts`                     | ✅   |

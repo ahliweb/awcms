@@ -69,3 +69,20 @@ describe("subject requests screen, ERASURE_NOTICE_PENDING", () => {
     }
   });
 });
+
+/** A restored database (Issue #2437): no proposal is approved under the outbound hold. */
+describe("subject requests screen, OUTBOUND_HOLD_ACTIVE", () => {
+  const HELD =
+    "This proposal cannot be approved while the messages of a restored database are held. Nothing was erased and the request stays pending. Approve it after the operator has released the hold.";
+
+  test("the refusal has its own message in both catalogs", async () => {
+    expect(await Bun.file(SCREEN).text()).toMatch(
+      /"OUTBOUND_HOLD_ACTIVE"\s*\?\s*\(button\.dataset\.msgOutboundHold/
+    );
+    for (const locale of ["en", "id"]) {
+      expect(await Bun.file(`locales/${locale}.po`).text()).toContain(
+        `msgid "${HELD}"`
+      );
+    }
+  });
+});
