@@ -22,6 +22,7 @@
  * condition of the sweep fails there until it is repeated here.
  */
 import { readColumnGrants, readTableGrants } from "./catalog-grants";
+import { CANONICAL_TENANT_ISOLATION_EXPRESSIONS } from "./schema-create-and-tenant-policy-readiness";
 import type {
   PinnedDefinerFunction,
   PinnedPolicy
@@ -226,8 +227,9 @@ export async function checkDefinerOwner(
       !row.named &&
       row.policy === `${row.table_name}_tenant_isolation` &&
       row.command === "*" &&
-      row.expression?.replace(/\s+/g, " ").trim() ===
-        "(tenant_id = (current_setting('app.current_tenant_id'::text))::uuid)";
+      CANONICAL_TENANT_ISOLATION_EXPRESSIONS.includes(
+        row.expression?.replace(/\s+/g, " ").trim() ?? ""
+      );
 
     if (isolation) {
       isolated.add(row.table_name);

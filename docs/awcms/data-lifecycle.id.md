@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:a559651504af7ad80e880cb02bfaeb5eaa82f5c0e67042913f01f090ab042638 -->
+<!-- i18n-source-hash: sha256:a37c6d98eab8cb6d0715f2379e2a38ad381eaf30ff021433aade4d6c2ade5bc8 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -361,11 +361,12 @@ Seseorang boleh meminta agar datanya hanya disimpan dan tidak dipakai lagi. Atur
   Hentikan manual, atau sebut di `continues` beserta dasarnya.
 - **Berhenti sendiri:** putusan lokasi saat absen (absensinya tetap tercatat), dan purge
   putusan lokasi lama, yang menunggu sejak permintaannya dicatat.
-- **Penghapusan otomatis belum bertanya** (#2463). Sebelum menyetujui usulan penghapusan
-  sebuah akun, periksa apakah orang itu punya pembatasan yang terbuka
-  (`GET …?profileId=`). Bila ada, biarkan usulannya menunggu: usulan yang ditolak tidak
-  dibuat lagi untuk penonaktifan yang sama. Penghapusan profil terhapus tanpa akun tidak
-  perlu persetujuan; hanya legal hold yang menghentikannya.
+- **Penghapusan otomatis juga berhenti sendiri** (#2463), sejak permintaannya dicatat:
+  pemberitahuan dan usulan untuk akun yang tidak aktif, persetujuan usulan yang sudah
+  menunggu, dan penghapusan profil terhapus tanpa akun. Semuanya berjalan lagi pada run
+  pertama setelah permintaannya ditolak, ditutup, atau dicabut. Jangan menolak usulan yang
+  menunggu: usulan yang ditolak tidak dibuat lagi untuk penonaktifan yang sama. Keluaran job
+  tidak menghitung orang yang menunggu; `GET …` menampilkan pembatasan yang terbuka.
 - **Jangan ditulis di catatan atau alasan:** data kesehatan dan rincian lain yang tidak
   diperlukan untuk keputusannya. Teks ini ikut dalam ekspor data orangnya.
 - **Setelah pemulihan**, pembatasan yang dibuat sesudah cadangan hilang, dan tidak ada apa

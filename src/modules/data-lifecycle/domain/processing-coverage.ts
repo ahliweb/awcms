@@ -92,12 +92,12 @@ export const PROCESSING_COVERAGE = [
     mayContinue: true
   },
   // #2463, step 1. Deletion by age too, but it removes who the person is, so it
-  // has a line of its own: the approver of a proposed account erasure has to
-  // see it. A legal hold is the only stop for a profile without an account.
+  // has a line of its own. It asks in the database (`sql/1250`): no notice, no
+  // proposal, no approval and no sweep while a request is open.
   {
     processing: "automatic_erasure",
     modules: ["data_lifecycle"],
-    asks: false,
+    asks: true,
     mayContinue: false
   },
   // #2463
