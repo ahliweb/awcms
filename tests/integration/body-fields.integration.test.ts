@@ -736,6 +736,13 @@ suite("the fields of a body", () => {
     ["policy", () => post("policy", { description: "a\0b" })],
     ["legal hold", () => post("hold", { reason: "Long enough, but a\0b" })],
     ["assignment", () => post("assignment", { reason: "a\0b" })],
+    // Half of a surrogate pair: an error in jsonb, another character in text.
+    [
+      "evaluation, half a pair in a key",
+      () => evaluate({ resourceAttributes: { "\ud83d": 1 } })
+    ],
+    ["policy, half a pair", () => post("policy", { description: "\ude00" })],
+    ["assignment, half", () => post("assignment", { reason: "a\ud83d" })],
     [
       "sidebar",
       () =>

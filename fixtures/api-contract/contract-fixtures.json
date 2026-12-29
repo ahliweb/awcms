@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "12af0600bc59d4f52a0fc59eb939f4e34767ec64a36a37c3d69344070d853f45",
-  "contentSha256": "defabc3ee47d714bae6464ad8349098cb7a59f8ecbc20fadac57c0d3df79bc0e",
+  "contractSha256": "bf1f47dd29b60a03ca518b67ff5f02346f5e9064d10033ba47a1d47e4e534198",
+  "contentSha256": "dcf07986444683aee60b10314103a384d83f4b8560219e131be9c7348b36464a",
   "summary": {
-    "operations": 813,
-    "fixtures": 2057,
-    "declared": 106,
-    "generated": 1951,
+    "operations": 814,
+    "fixtures": 2063,
+    "declared": 107,
+    "generated": 1956,
     "skipped": 9
   },
   "sharedResponses": {
@@ -12651,6 +12651,97 @@
         }
       }
     },
+    "PUT /api/v1/channel-accounts/accounts/{id}/connection": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "00000000-0000-4000-8000-000000000000",
+              "provider": "instagram",
+              "accountKind": "professional_account",
+              "externalId": "17841400000000001",
+              "displayName": "Example shop",
+              "authMode": "oauth2",
+              "status": "connected",
+              "connectionId": "00000000-0000-4000-8000-000000000001",
+              "previousConnectionRevoked": true
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "422": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "setChannelAccountConnection",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "connectionId": "00000000-0000-4000-8000-000000000000"
+        }
+      }
+    },
     "PUT /api/v1/channel-accounts/accounts/{id}/credential": {
       "responses": {
         "200": {
@@ -13121,6 +13212,7 @@
                 {
                   "id": "00000000-0000-4000-8000-000000000000",
                   "provider": "example",
+                  "purpose": "publishing",
                   "authMode": "oauth2",
                   "grantState": "pending",
                   "label": "example",
@@ -13305,6 +13397,7 @@
           "scopes": [
             "example"
           ],
+          "purpose": "publishing",
           "businessScope": {
             "type": "example",
             "id": "00000000-0000-4000-8000-000000000000"
@@ -23024,7 +23117,14 @@
           "$ref": "#/sharedResponses/NotFound"
         }
       },
-      "operationId": "deleteFormDraft"
+      "operationId": "deleteFormDraft",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "reason": "example"
+        }
+      }
     },
     "POST /api/v1/form-drafts/{id}/submit": {
       "responses": {
@@ -49148,7 +49248,9 @@
           "description": "example",
           "graph": {},
           "factsSchema": [
-            {}
+            {
+              "description": "example"
+            }
           ]
         }
       }
@@ -49222,7 +49324,9 @@
           "description": "example",
           "graph": {},
           "factsSchema": [
-            {}
+            {
+              "description": "example"
+            }
           ]
         }
       }

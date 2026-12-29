@@ -110,8 +110,9 @@ function refusalResponse(
  * so a `pending` registration holds nothing against other tenants and the first
  * to verify wins. A duplicate that IS refused is `409 ACCOUNT_ALREADY_REGISTERED`
  * whether this tenant or another holds it (one answer, so the conflict is not an
- * oracle). The account starts `pending`; it becomes `connected` only when a
- * connector verifies it. No credential is accepted here: that is
+ * oracle). The account starts `pending`; it becomes `connected` when a connector
+ * verifies it, or at once when it is registered on a connection whose subject
+ * the provider named as this very account (ADR-0205). No credential is accepted here: that is
  * `PUT /accounts/{id}/credential`.
  */
 export const POST = defineTenantRoute<Prepared>({
@@ -211,6 +212,7 @@ export const POST = defineTenantRoute<Prepared>({
             provider: result.account.provider,
             accountKind: result.account.accountKind,
             authMode: result.account.authMode,
+            status: result.account.status,
             scoped: result.account.businessScope !== null,
             // The internal id of the connection the account borrows a token
             // from (a UUID, never an external identifier): who bound what.

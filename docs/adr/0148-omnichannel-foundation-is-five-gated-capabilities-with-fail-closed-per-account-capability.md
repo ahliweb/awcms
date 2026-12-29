@@ -162,3 +162,11 @@ Every implementation issue needs: its own Definition of Ready; `bun run check` c
 
 - The StarSender text and the provider agreements need the **business owner**, who is the contracting party. A review by counsel is optional. The DPIA and the consent copy need the controller.
 - LinkedIn: a person approves each post, and each deployment registers its own app. The operator is the processor of the tenant (O5).
+
+## Amendment 2026-12-28 — a connection has one purpose (Issue #2358)
+
+[ADR-0205](0205-a-provider-connection-is-authorized-for-one-purpose-and-the-purpose-decides-who-may-read-its-token.md) (Proposed) changes three things in this ADR:
+
+- **Section 5, the reply credential.** The reply role sees the token of a `conversation` connection only, and the publisher that of a `publishing` connection only (`sql/1110`). An account on a shared connection no longer opens a token to both.
+- **Section 3.** On Facebook, Instagram and YouTube a capability for messages or comments also needs the scopes the person granted.
+- **Section 3, TikTok.** The open question how a connection is tied to one kind is closed: `conversation` admits a `business_account`, `publishing` a `creator_account`.

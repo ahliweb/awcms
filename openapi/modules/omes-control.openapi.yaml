@@ -1909,7 +1909,8 @@ paths:
                     When true, the poller resolves the ONE supported v1
                     secret_ref shape ({"store":"env","key":
                     "OMES_REPOSITORY_PROGRESS_GITHUB_TOKEN"}) — never a raw
-                    token in this request or any response.
+                    token in this request or any response. A value that is
+                    not a boolean is refused with 400.
       responses:
         "200":
           description: Configuration saved.

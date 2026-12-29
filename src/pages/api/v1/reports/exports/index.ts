@@ -101,10 +101,6 @@ export const POST = defineTenantRoute<CreatePrepared>({
       typeof body.scheduleIntervalMinutes === "number"
         ? body.scheduleIntervalMinutes
         : NaN;
-    const filter =
-      body.filter && typeof body.filter === "object"
-        ? (body.filter as Record<string, unknown>)
-        : {};
 
     const descriptor = findProjectionDescriptor(projectionKey);
     const requestHash = computeRequestHash(body);
@@ -142,6 +138,17 @@ export const POST = defineTenantRoute<CreatePrepared>({
         `scheduleIntervalMinutes must be an integer between ${MIN_EXPORT_INTERVAL_MINUTES} and ${MAX_EXPORT_INTERVAL_MINUTES}.`
       );
     }
+
+    if (
+      body.filter !== undefined &&
+      (typeof body.filter !== "object" ||
+        body.filter === null ||
+        Array.isArray(body.filter))
+    ) {
+      return fail(400, "VALIDATION_ERROR", "filter must be an object.");
+    }
+
+    const filter = (body.filter ?? {}) as Record<string, unknown>;
 
     if (Object.keys(filter).length > 0) {
       // `filter` is accepted/persisted/documented in OpenAPI (a deliberately

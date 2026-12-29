@@ -678,7 +678,11 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         "/api/v1/abac/policies":
           "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
         "/api/v1/roles/{id}":
-          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)"
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/workflows/definitions":
+          "Issue #2430 documented the optional `factsSchema[].description` (additive)",
+        "/api/v1/workflows/definitions/{id}":
+          "Issue #2430 documented the optional `factsSchema[].description` (additive)"
       };
 
       // Per-operation contract: every pre-migration path is byte-identical now,

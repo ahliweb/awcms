@@ -78,7 +78,7 @@ const REPORT_FILE = "sql/775_awcms_social_dispatch_instagram.sql";
 const BOUNDS_FILE = "sql/775_awcms_social_dispatch_instagram.sql";
 // Issue #1712: sql/661 re-created the secret policy (now requiring the bot's
 // "may publish" marker); the CURRENT definition is what a mutation is restored to.
-const SECRETS_POLICY_FILE = "sql/775_awcms_social_dispatch_instagram.sql";
+const SECRETS_POLICY_FILE = "sql/1110_awcms_channel_connection_purpose.sql";
 
 const bytes = (mul: number) =>
   Buffer.from(

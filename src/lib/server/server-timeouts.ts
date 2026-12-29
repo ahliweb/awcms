@@ -1,7 +1,7 @@
 /**
  * Connection timeouts of the standalone server.
  *
- * Measured against `node:http` under Bun 1.4.5 (the pinned runtime):
+ * Measured against `node:http` under Bun 1.4.5 (the runtime pinned when measured):
  *
  * - `headersTimeout`, `requestTimeout` and `keepAliveTimeout` are applied, but
  *   the first two only when the server checks its connections, every
