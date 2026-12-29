@@ -101,7 +101,9 @@ Usage: restore-postgres.sh <dump-file> [--target=<dbname>] [--yes] [--keep]
                   touches a live database.
   --target=<db>   DESTRUCTIVE restore into an existing database using
                   `pg_restore --clean --if-exists`. Refused when <db> is the
-                  database named in DATABASE_URL.
+                  database named in DATABASE_URL. Afterwards every session,
+                  reset link, invitation and one-time code of <db> is ended
+                  (end-restored-access.sql, next to this script).
   --yes           Skip the type-the-database-name confirmation for --target.
                   Required for non-interactive use; there is no other way to
                   make this script destructive without a human present.
@@ -335,6 +337,21 @@ decrypt_and_verify() {
   printf '%s' "$plain_path"
 }
 
+# A restore brings back sessions, reset links, invitations and one-time codes
+# that were ended after the backup (Issue #2437). The SQL only takes access
+# away, so there is nothing to opt out of.
+end_restored_access() {
+  local target="$1"
+  local sql_file="$2"
+  local ended
+
+  ended="$(psql --dbname="$target" --no-password --quiet --no-psqlrc \
+    --set=ON_ERROR_STOP=1 --tuples-only --no-align --file="$sql_file")" ||
+    die "'${target}' was restored, but its sessions, links and codes were NOT ended. Do not point traffic at it until this has succeeded: psql <owner-role-url of ${target}> --set=ON_ERROR_STOP=1 -f ${sql_file}"
+
+  info "ended the sessions, links and codes the backup brought back: ${ended}"
+}
+
 # The three questions a restored AWCMS database has to answer. Counting rows is
 # not the point; the point is that the migration ledger, the tenant table, and
 # FORCE RLS all survived the round trip. A restore that silently loses
@@ -557,6 +574,12 @@ main() {
   # The restore rolls the ledger back with everything else, so it is exported
   # first (Issue #2404).
   export_erasures_before_overwrite "$target" "$erasure_list"
+
+  local access_sql
+  access_sql="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/end-restored-access.sql"
+  [ -f "$access_sql" ] ||
+    die "end-restored-access.sql not found next to restore-postgres.sh. Nothing was changed."
+
   info "before serving anybody: stop the scheduled export-erasures.sh, then run bun run erasures:replay with the list named above (or, without one, with the newest list written BEFORE this restore). The ledger now holds only what the backup held."
 
   if [ -z "$without_hold" ]; then
@@ -567,9 +590,10 @@ main() {
 
   info "restoring into '${target}' with --clean --if-exists"
   pg_restore --dbname="$target" --no-password --clean --if-exists "$dump_path" ||
-    die "pg_restore reported errors restoring into '${target}'. The database is now in an UNKNOWN state — do not point traffic at it until the errors above are understood."
+    die "pg_restore reported errors restoring into '${target}'. The database is now in an UNKNOWN state — do not point traffic at it until the errors above are understood. Sessions, links and codes were not ended: end-restored-access.sql does that once the database is usable."
 
   verify_restored_database "$target"
+  end_restored_access "$target" "$access_sql"
 
   trap - EXIT
   info "restore into '${target}' complete"
