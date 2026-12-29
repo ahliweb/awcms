@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:3e4564ce5023ca6f2f7a36379c3cf3919b75575f45dbaa18f07b6bc4c866f5b9 -->
+<!-- i18n-source-hash: sha256:8fac9814633e8f0b2bfebb0cf96746591ec62a7e599edff415d0e3cbc33472fb -->
 
 # `channel_accounts`
 
@@ -86,6 +86,15 @@ Refresh dijaga **lease** (`acquireRefreshLease`, compare-and-set pada baris kone
 - **Jawaban yang lebih luas.** Pada koneksi percakapan, setiap scope yang tidak diminta mengakhiri grant (`EXCHANGE_SCOPE_WIDER`); pada koneksi penerbitan hanya scope pesan atau komentar.
 - **Tersambung.** Mendaftarkan akun pada, atau mengarahkannya ke, koneksi aktif yang subjeknya akun itu akan menyambungkannya. Tidak ada job atau migrasi yang melakukannya. Tidak ada yang diantrekan untuk akun `pending`, jadi menyambungkannya tidak mengirim apa pun.
 - **Otorisasi baru.** `PUT accounts/{id}/connection` mengakhiri koneksi lama kecuali akun hidup lain memakainya. Akun yang pernah dicabut kembali tanpa kapabilitasnya. Klaim yang kalah (`409 ACCOUNT_ALREADY_REGISTERED`) dan koneksi yang berubah selama panggilan (`409 ACCOUNT_CONNECTION_CHANGED`) tidak mengubah apa pun. Menyebut koneksi yang sekarang sekali lagi menyambungkan akun `pending` dan membiarkan akun `degraded` tetap begitu.
+
+### Bila otorisasi percakapan berakhir (Issue #2358, ADR-0205, `sql/1111`)
+
+- **Akun berhenti.** Sebuah trigger mengubah akun terhubung dari grant itu menjadi `degraded` dengan `AUTHORIZATION_ENDED`. Halaman akun dan daftarnya mengatakan hal itu.
+- **Melaporkan token yang ditolak.** `reportReplyCredentialRejected` menerima `credentialRef` yang diberikan resolver. `STALE` dan `REFRESHING` berarti: resolve lagi. Laporkan hanya token yang ditolak penyedia, tidak pernah jendela yang tertutup, batas laju, atau gangguan.
+- **Apa yang boleh dijawab token.** Resolver mengembalikan `answers.dm` dan `answers.comments`.
+- **Penghapusan.** Job penukaran token menghapus token dalam satu atau dua menit.
+- **Surel.** `channel-accounts:authorization-notice` (tiap 5 menit, sebagai `awcms_worker`) mengantrekan satu surel per grant kepada owner akun, atau kepada orang yang menghubungkannya. Kategori `channel.authorization_ended`. Tenant yang sudah ada mendapat templatnya lewat `bun run email:templates:seed-defaults`; tanpa itu job melaporkan `undelivered` dan mencoba lagi selama tujuh hari.
+- **Di penyedia.** Tidak ada yang ditarik di sana. Orangnya menghapus app di pengaturan penyedia.
 
 ## Role balasan `awcms_channel_reply` (Issue #2333)
 
@@ -299,7 +308,7 @@ Mendaftarkan id jenis berdasar `registration` (setiap pasangan pada tabel di ata
 
 ## Job refresh token (ADR-0174 slice S3, Issue #1473)
 
-`social-publishing:token-refresh` (tiap jam; deskriptor job ada di `social_publishing`, keputusan pemilik Q8 (a)) menjaga koneksi sosial yang hidup tetap di depan masa kedaluwarsa token, sebagai role yang sama `awcms_social_token` (`sql/670` menambah dua batas di bawah, tanpa grant). **Ia no-op sampai sebuah konektor mendaftarkan refresher, dan belum ada**: token Page Facebook tidak punya refresh (hanya diturunkan ulang lewat otorisasi ulang, ADR-0174 bagian 4), dan konektor tiap penyedia yang tersisa (#1147, #1157, #1151, #1149, #1148) menambahkan pabriknya sendiri ke `social-token-refreshers.ts`. Yang dikirim di sini adalah mesin netral-penyedia beserta kontrolnya, dibuktikan terhadap refresher berskrip pada login sungguhan sebagai role itu.
+`social-publishing:token-refresh` (tiap 5 menit; deskriptor job ada di `social_publishing`, keputusan pemilik Q8 (a)) menjaga koneksi sosial yang hidup tetap di depan masa kedaluwarsa token, sebagai role yang sama `awcms_social_token` (`sql/670` menambah dua batas di bawah, tanpa grant). **Ia no-op sampai sebuah konektor mendaftarkan refresher, dan belum ada**: token Page Facebook tidak punya refresh (hanya diturunkan ulang lewat otorisasi ulang, ADR-0174 bagian 4), dan konektor tiap penyedia yang tersisa (#1147, #1157, #1151, #1149, #1148) menambahkan pabriknya sendiri ke `social-token-refreshers.ts`. Yang dikirim di sini adalah mesin netral-penyedia beserta kontrolnya, dibuktikan terhadap refresher berskrip pada login sungguhan sebagai role itu.
 
 - **Job dedicated-role, berkas secret sendiri.** Ia menolak mulai di samping login database lain mana pun (sebelum tersambung, dan sebelum lompatan "tak ada kerja", sehingga run yang salah-provisi tampak bahkan selagi belum ada konektor), memeriksa bahwa login dan current user-nya adalah `awcms_social_token`, dan membaca `SOCIAL_TOKEN_DATABASE_URL` hanya dari berkas host khusus job MILIKNYA `/etc/awcms/job-secrets/social-publishing:token-refresh.env` (`JOB_SECRET_FILE`, `docs/awcms/deploy-coolify.md`). Ia memegang `CHANNEL_SECRETS_ENCRYPTION_KEYS` dan tidak ada secret klien penyedia: secret yang kelak dibutuhkan konektor ditambahkan ke entri berkas itu dalam perubahan konektornya. Satu run pada satu waktu (advisory lock sesi).
 - **Pemilihan murni SQL dan tidak pernah kelaparan.** Koneksi `active`, oauth2 dari penyedia yang tersusun yang tokennya kedaluwarsa di dalam jendela penyedia itu (14 hari bawaan, `SOCIAL_TOKEN_REFRESH_WINDOW_DAYS`, 1-180; refresher boleh menimpa, tetapi jendela di luar 60 detik sampai 180 hari ditolak saat penyusunan), yang lease-nya bebas, kedaluwarsa terdekat dulu, dalam batch 25 hingga `maxRefreshesPerTenant` (100). Baris yang gagal langsung keluar dari filter (lease-nya didorong sejauh interval retry), yang berakhir keluar selamanya, penyedia yang circuit breaker-nya terbuka dikecualikan selama sisa run, dan tiap koneksi dicoba paling banyak sekali per run, sehingga penyedia mati maupun antrean di atas batas tidak dapat menahan kepala antrean. Uji di atas batas dan di balik banyak baris tak layak ada di berkas integrasi.

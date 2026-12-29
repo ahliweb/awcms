@@ -116,6 +116,7 @@ export async function runTokenExchangeJob(
     activated: 0,
     failed: 0,
     connectionsRevoked: 0,
+    endedGrantsErased: 0,
     errors: 0
   };
   let failedTenants = 0;
@@ -235,7 +236,8 @@ async function main(): Promise<void> {
         `connectors=${composed.exchangers.map((e) => e.provider).join(",") || "none"} ` +
         `orphansFailed=${t.orphansFailed} claimed=${t.claimed} ` +
         `derivedConnections=${t.derivedConnections} activated=${t.activated} ` +
-        `failed=${t.failed} unclaimedRevoked=${t.connectionsRevoked} errors=${t.errors}`
+        `failed=${t.failed} unclaimedRevoked=${t.connectionsRevoked} ` +
+        `endedErased=${t.endedGrantsErased} errors=${t.errors}`
     );
 
     if (tokenExchangeExitCode(summary, composed.refused.length) !== 0) {

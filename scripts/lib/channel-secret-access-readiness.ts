@@ -120,7 +120,7 @@ export const CHANNEL_SECRET_GUARD_TRIGGERS: readonly PinnedTrigger[] = [
   }
 ];
 
-type RoleRule = {
+export type NarrowRoleRule = {
   role: string;
   grants: ColumnGrants;
   /** `regprocedure` texts the role may own; it may own no relation. */
@@ -129,7 +129,7 @@ type RoleRule = {
   mayLogIn: boolean;
 };
 
-const ROLE_RULES: readonly RoleRule[] = [
+const ROLE_RULES: readonly NarrowRoleRule[] = [
   {
     role: CHANNEL_WEBHOOK_SECRET_READER_ROLE,
     grants: CHANNEL_WEBHOOK_SECRET_READER_COLUMN_GRANTS,
@@ -144,9 +144,10 @@ const ROLE_RULES: readonly RoleRule[] = [
   }
 ];
 
-async function findRoleFindings(
+/** Attributes, exact privileges, ownership and named policies of ONE narrow role, against the catalog. */
+export async function findNarrowRoleFindings(
   db: Bun.SQL,
-  rule: RoleRule
+  rule: NarrowRoleRule
 ): Promise<string[]> {
   const { role } = rule;
   const findings: string[] = [];
@@ -273,7 +274,7 @@ export async function findChannelSecretRoleFindings(
   const findings: string[] = [];
 
   for (const rule of ROLE_RULES) {
-    findings.push(...(await findRoleFindings(db, rule)));
+    findings.push(...(await findNarrowRoleFindings(db, rule)));
   }
 
   findings.push(

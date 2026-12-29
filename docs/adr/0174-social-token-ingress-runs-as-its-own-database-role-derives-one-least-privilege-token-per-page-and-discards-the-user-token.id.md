@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0174-social-token-ingress-runs-as-its-own-database-role-derives-one-least-privilege-token-per-page-and-discards-the-user-token.md)
 
-<!-- i18n-source-hash: sha256:7afb953084eb49b5ddf5b263b42527d349b2b30af5f58cae2b1246cfc10d53e9 -->
+<!-- i18n-source-hash: sha256:6354d15e44cd994f15d4f476c85dfb9255dd418a89662ee4c5af9470e4a494ea -->
 
 # ADR-0174 — Token ingress sosial berjalan sebagai role database sendiri, menurunkan satu token berhak-akses-minimum per Page, dan membuang token pengguna
 
@@ -223,3 +223,12 @@ S4 menyerahkan butir "Observabilitas" dan "Permukaan operator" bagian 4 yang dit
 - Kedua job token memilih konektor menurut penyedia DAN tujuan, dan koneksi yang diturunkan untuk tiap Page menyalin tujuan dari hand-off.
 - Penukaran mengakhiri grant bila jawabannya memuat scope yang tidak diizinkan tujuan itu (`EXCHANGE_SCOPE_WIDER`).
 - App milik deployment (Q4) tetap untuk penerbitan. Untuk percakapan, setiap tenant memakai app sendiri, kecuali YouTube.
+
+### Akhir sebuah grant percakapan (Issue #2358, `sql/1111`)
+
+[ADR-0205](0205-a-provider-connection-is-authorized-for-one-purpose-and-the-purpose-decides-who-may-read-its-token.id.md) (Usulan), keputusan 11 sampai 15. Untuk job di ADR ini artinya:
+
+- Job refresh berjalan tiap lima menit. Grant yang punya refresh token bertahan selama tujuh hari percobaan gagal, bukan hanya selama jendelanya.
+- Sebuah refresher boleh melaporkan kapan refresh token pengganti berakhir. Guard memindahkan `refresh_expires_at` hanya bersama refresh token baru.
+- Job penukaran juga menghapus token grant percakapan yang berakhir.
+- Pertanyaan terbuka dari `sql/670`, siapa yang menghentikan akun dari grant yang diakhiri job, terjawab untuk grant percakapan: sebuah trigger. Role token tetap tidak menulis akun.

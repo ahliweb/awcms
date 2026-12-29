@@ -170,3 +170,5 @@ Every implementation issue needs: its own Definition of Ready; `bun run check` c
 - **Section 5, the reply credential.** The reply role sees the token of a `conversation` connection only, and the publisher that of a `publishing` connection only (`sql/1110`). An account on a shared connection no longer opens a token to both.
 - **Section 3.** On Facebook, Instagram and YouTube a capability for messages or comments also needs the scopes the person granted.
 - **Section 3, TikTok.** The open question how a connection is tied to one kind is closed: `conversation` admits a `business_account`, `publishing` a `creator_account`.
+
+The end of such a connection (`sql/1111`, same ADR): the reply role may execute one function, which reports that the provider refused the token it used. That ends the grant, and the accounts on it become `degraded`. Invariant I5 stays: no other account answers instead.

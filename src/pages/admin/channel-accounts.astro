@@ -111,6 +111,7 @@ import {
   listAccountSummaries,
   type AccountSummary
 } from "../../modules/channel-accounts/application/account-summary";
+import { AUTHORIZATION_ENDED_REASON } from "../../modules/channel-accounts/domain/connection-purpose";
 import { listConnectionRefreshFailures } from "../../modules/channel-accounts/application/connection-token-status";
 import { tokenExpiryStatus } from "../../modules/channel-accounts/domain/channel-token-status";
 import {
@@ -723,6 +724,12 @@ function scopeText(scope: { type: string; id: string } | null): string {
                         />
                         {statusLabel(account.status)}
                       </span>
+                      {account.statusReason === AUTHORIZATION_ENDED_REASON && (
+                        <span class="cell-muted">
+                          {" "}
+                          {t("The authorization ended")}
+                        </span>
+                      )}
                     </td>
                     <td data-label={t("Health")}>
                       {summaries[account.id]?.health ? (

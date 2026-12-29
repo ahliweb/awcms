@@ -64,6 +64,11 @@ export type TokenRefreshResult =
       accessToken: string;
       /** A refresh token the provider ROTATED; `null` keeps the stored one. */
       refreshToken: string | null;
+      /**
+       * When the ROTATED refresh token ends; `null` = never, absent = not said
+       * (the stored date stays). Ignored without a rotated token.
+       */
+      refreshExpiresAt?: Date | null;
       /** `null` = the new token does not expire (or the provider gave no expiry). */
       expiresAt: Date | null;
       /** The scopes the provider says the new token carries; `null` = not reported. */
@@ -254,13 +259,30 @@ export function parseBoundedSeconds(
  * whatever the interval is) retries to cover the WHOLE refresh window, because
  * after the window the token itself is dead anyway. A short fixed cap would let
  * a one-hour provider outage end every 60-day grant (Q7: hourly retry).
+ *
+ * A grant WITH a refresh token outlives its access token, so it survives at
+ * least {@link REFRESH_TOKEN_OUTAGE_SECONDS} whatever the window is (ADR-0205):
+ * a token of one hour would else end after one bad hour.
  */
 export function maxRefreshFailures(
   windowSeconds: number,
-  retrySeconds: number
+  retrySeconds: number,
+  hasRefreshToken = false
 ): number {
-  return Math.min(1000, Math.max(5, Math.ceil(windowSeconds / retrySeconds)));
+  const covered = hasRefreshToken
+    ? Math.max(windowSeconds, REFRESH_TOKEN_OUTAGE_SECONDS)
+    : windowSeconds;
+
+  return Math.min(
+    MAX_REFRESH_ATTEMPTS,
+    Math.max(5, Math.ceil(covered / retrySeconds))
+  );
 }
+
+/** The provider outage a grant with a refresh token survives: seven days. */
+export const REFRESH_TOKEN_OUTAGE_SECONDS = 7 * 86_400;
+/** Seven days at the shortest retry interval a refresher may ask for (60 s). */
+const MAX_REFRESH_ATTEMPTS = REFRESH_TOKEN_OUTAGE_SECONDS / 60;
 
 export type ScopeVerdict =
   | { ok: true }
