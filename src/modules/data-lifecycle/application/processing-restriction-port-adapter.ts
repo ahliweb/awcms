@@ -32,6 +32,17 @@ export const processingRestrictionPortAdapter: ProcessingRestrictionPort = {
 
     if (ids.length === 0) return new Set();
 
+    // Row level security would answer "nobody" for another tenant.
+    const [context] = (await tx`
+      SELECT current_setting('app.current_tenant_id', true) AS tenant_id
+    `) as { tenant_id: string | null }[];
+
+    if (context?.tenant_id?.toLowerCase() !== tenantId.toLowerCase()) {
+      throw new Error(
+        "a restriction is asked only for the tenant of the transaction"
+      );
+    }
+
     // One order for everybody, so two callers cannot wait for each other.
     for (const id of ids) {
       await tx`

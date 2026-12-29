@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:7703a58ea8d126961c4564bdad63d6201cc60b9ea2d669a238b35524ee3a91be -->
+<!-- i18n-source-hash: sha256:cabbbdd6c3889a69eb8eb3dfce7d75538f459fd80dd9b671fccc26d268e2e816 -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -89,7 +89,9 @@ berjalan selesai dulu. Bila pertanyaannya gagal, putusan lokasi tidak dibuat, ab
 tetap tercatat, dan purge tidak menghapus apa pun.
 
 Purge sudah menunggu sejak **permintaannya**, bukan hanya sejak keputusannya: yang terhapus
-dalam 72 jam itu tidak bisa dikembalikan.
+dalam 72 jam itu tidak bisa dikembalikan. Karena itu mencatat permintaan, seperti menerapkannya,
+mengambil kunci retensi tenant: sapuan yang sedang berjalan selesai dulu, dan bila terlalu
+lama tidak ada yang berubah dan pemanggilnya mencoba lagi.
 
 ### 4. Siapa yang memutuskan, dan jamnya
 

@@ -344,7 +344,8 @@ per person. The steps for an operator are in
   `security:readiness` pins the trigger and the grants.
 - **How a module asks:** `_shared/ports/processing-restriction-port.ts`. The one who asks
   holds a shared lock on the person until its transaction ends; applying takes the
-  exclusive one, after the retention lock of the tenant. When the wait is too long the
+  exclusive one, after the retention lock of the tenant (recording a request takes that one
+  too, so a purge under way ends first). When the wait is too long the
   answer is `503 RESTRICTION_BUSY` and nothing changed.
 - **A module that starts to ask** changes its line in `domain/processing-coverage.ts` in the
   same pull request. `tests/processing-coverage.test.ts` fails otherwise.

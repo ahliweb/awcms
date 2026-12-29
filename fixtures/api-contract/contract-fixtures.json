@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "fac046cd4b612f7c1d19fc9e3d1b5aef91650aa32392173cc5cd5ff63bfd25aa",
-  "contentSha256": "3d8748804f1cf0169c878049ff02e77dde7e218f9bd752ef90cda91c6db8332f",
+  "contractSha256": "c2421150156986675880b8ad1ebef7da97aee3fa547fa91727e5cfe96296c504",
+  "contentSha256": "40678e414550a9319291f619e886a1f654763a08ca391b55d14ce3506bb79086",
   "summary": {
     "operations": 820,
-    "fixtures": 2083,
+    "fixtures": 2084,
     "declared": 114,
-    "generated": 1969,
+    "generated": 1970,
     "skipped": 9
   },
   "sharedResponses": {
@@ -20759,6 +20759,21 @@
         },
         "429": {
           "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         }
       },
       "operationId": "dataLifecycleProcessingRestrictionsRecord",

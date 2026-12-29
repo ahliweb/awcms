@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:0b37d6527b7f9ff9dfee6c5ebe7326a8f1925426536a70ce39672f7df6377020 -->
+<!-- i18n-source-hash: sha256:e9c37595fc73ca720bff5ab56598bae6055894f1bf47e80ae842a2550d82916c -->
 
 # Data Lifecycle
 
@@ -365,7 +365,8 @@ satu baris terbuka per orang. Langkah untuk operator ada di
   digabungkan ke profil lain. `security:readiness` mem-pin trigger dan grant-nya.
 - **Cara modul bertanya:** `_shared/ports/processing-restriction-port.ts`. Yang bertanya
   memegang kunci bersama atas orang itu sampai transaksinya selesai; penerapan mengambil
-  kunci eksklusifnya, setelah kunci retensi tenant. Bila menunggu terlalu lama, jawabannya
+  kunci eksklusifnya, setelah kunci retensi tenant (mencatat permintaan juga mengambil kunci
+  itu, sehingga sapuan yang sedang berjalan selesai dulu). Bila menunggu terlalu lama, jawabannya
   `503 RESTRICTION_BUSY` dan tidak ada yang berubah.
 - **Modul yang mulai bertanya** mengubah barisnya di `domain/processing-coverage.ts` dalam
   pull request yang sama. Bila tidak, `tests/processing-coverage.test.ts` gagal.

@@ -14,6 +14,7 @@
  * The pinned bodies below are the bodies of the migrations, verbatim.
  */
 
+import { probeConnection } from "./readiness-probe-connection";
 import { skipProbe } from "./readiness-probe-skips";
 
 const AWCMS_CHANNEL_ACCOUNTS_IDENTITY_GUARD_BODY = `
@@ -513,6 +514,8 @@ export async function probeChannelAccountsAccessGuards(
   // The probe seeds a throwaway tenant, so it needs a connection that may. The
   // runtime role (`awcms_app`) is not meant to create tenants: it skips, and
   // the exact pins stand alone, exactly as the other rolled-back probes do.
+  sql = probeConnection(sql);
+
   const can = (await sql`
     SELECT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
            OR (

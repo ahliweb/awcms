@@ -796,6 +796,58 @@ describe.skipIf(!integrationEnabled)("restriction of processing", () => {
       await purge;
       expect((await decide(officer, id, APPLY)).status).toBe(200);
     });
+
+    test("recording a request waits for a purge, and says so when it takes too long", async () => {
+      const locked = gate();
+      const finish = gate();
+      const purge = asTenant(async (tx) => {
+        await lockTenantRetentionShared(tx, TENANT);
+        locked.open();
+        await finish.opened;
+      });
+      await locked.opened;
+
+      const add = (timeout: string) =>
+        asTenant(async (tx) => {
+          await tx.unsafe(`SET LOCAL statement_timeout = '${timeout}'`);
+          const answer = await recordRestriction(
+            tx,
+            TENANT,
+            { tenantUserId: officer.id },
+            { profileId: person.profileId, receivedAt: new Date(), note: NOTE }
+          );
+          // The transaction still works after a refusal.
+          await tx`SELECT 1`;
+          return answer;
+        });
+
+      expect(await add("300ms")).toEqual({ ok: false, refused: "busy" });
+
+      let done = false;
+      const recording = add("10s").then((answer) => {
+        done = true;
+        return answer;
+      });
+      await lockWaiter();
+      expect(done).toBe(false);
+
+      finish.open();
+      await purge;
+      expect((await recording).ok).toBe(true);
+    });
+
+    test("the port refuses a tenant that is not the one of the transaction", async () => {
+      await expect(
+        asTenant((tx) =>
+          processingRestrictionPortAdapter.restrictedProfiles(
+            tx,
+            OTHER_TENANT,
+            [person.profileId],
+            "location_verdict"
+          )
+        )
+      ).rejects.toThrow("tenant of the transaction");
+    });
   });
 
   describe("the database", () => {

@@ -12,6 +12,7 @@
  * says they DO what the review assumed, whatever the text says.
  */
 
+import { probeConnection } from "./readiness-probe-connection";
 import { skipProbe } from "./readiness-probe-skips";
 
 /** Whitespace- and case-insensitive; local so this file does not import the readiness script back. */
@@ -237,6 +238,8 @@ class ProbeRollback extends Error {}
 export async function probeMediaVisibilityGuards(
   sql: Bun.SQL
 ): Promise<string[] | null> {
+  sql = probeConnection(sql);
+
   const can = (await sql`
     SELECT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
            OR (

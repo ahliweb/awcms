@@ -15,6 +15,7 @@
  * is readiness code that opens a transaction (always rolled back).
  */
 
+import { probeConnection } from "./readiness-probe-connection";
 import { skipProbe } from "./readiness-probe-skips";
 
 /** The NOLOGIN owner of the locator. */
@@ -314,6 +315,8 @@ type DbError = { errno?: string; code?: string };
 export async function probeChannelAccountsClaimGuards(
   sql: Bun.SQL
 ): Promise<string[] | null> {
+  sql = probeConnection(sql);
+
   const can = (await sql`
     SELECT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
            OR has_table_privilege(current_user, 'awcms_tenants', 'INSERT') AS can

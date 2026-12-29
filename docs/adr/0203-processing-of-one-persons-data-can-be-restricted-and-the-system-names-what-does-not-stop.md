@@ -84,7 +84,9 @@ ends first. When the question fails, a location verdict is not made, the clock-i
 recorded, and a purge deletes nothing.
 
 The purge already waits from the **request**, not only from the decision: what is deleted
-in those 72 hours cannot be brought back.
+in those 72 hours cannot be brought back. So recording a request, like applying one, takes the
+tenant's retention lock: a purge under way ends first, and when that takes too long nothing
+changes and the caller retries.
 
 ### 4. Who decides, and the clock
 

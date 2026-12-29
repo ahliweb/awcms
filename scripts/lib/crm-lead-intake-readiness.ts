@@ -11,6 +11,7 @@
  * and the behavioural probe proves the FLOORS and the FUNCTION, not their text.
  */
 
+import { probeConnection } from "./readiness-probe-connection";
 import { readColumnGrants, readTableGrants } from "./catalog-grants";
 import { skipProbe } from "./readiness-probe-skips";
 
@@ -741,6 +742,8 @@ type Probe = { ran: boolean; finding?: string };
  *     transition) is refused.
  */
 export async function probeCrmLeadWebsiteIntake(db: Bun.SQL): Promise<Probe> {
+  db = probeConnection(db);
+
   const can = (await db`
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
@@ -1279,6 +1282,8 @@ export async function probeCrmLeadWebsiteIntake(db: Bun.SQL): Promise<Probe> {
  *     kind's source tables are refused.
  */
 export async function probeCrmLeadInboundIntake(db: Bun.SQL): Promise<Probe> {
+  db = probeConnection(db);
+
   const can = (await db`
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];

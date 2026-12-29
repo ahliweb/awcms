@@ -15,6 +15,7 @@
  * a member), the probe is not run; the exact pins still apply.
  */
 
+import { probeConnection } from "./readiness-probe-connection";
 import { skipProbe } from "./readiness-probe-skips";
 
 class ProbeRollback extends Error {}
@@ -25,6 +26,8 @@ const ROLE = "awcms_telegram_engagement_dispatch";
 export async function probeTelegramEngagementDispatchRole(
   sql: Bun.SQL
 ): Promise<string[] | null> {
+  sql = probeConnection(sql);
+
   const can = (await sql`
     SELECT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
            OR pg_has_role(current_user, ${ROLE}, 'MEMBER') AS can

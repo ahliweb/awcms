@@ -8879,7 +8879,7 @@ ADR-0203 (Issue #2403). Gated by data_lifecycle.processing_restriction.read. Wha
 - **operationId**: `dataLifecycleProcessingRestrictionsRecord`
 - **Security**: bearerAuth + tenantHeader
 
-ADR-0203 (Issue #2403). Gated by data_lifecycle.processing_restriction.create; no machine credential. It restricts nothing yet, but the deletion of the person's attendance location verdicts by age waits from now on. The 72 hours to decide count from `receivedAt`. Requires Idempotency-Key. Audited without the note.
+ADR-0203 (Issue #2403). Gated by data_lifecycle.processing_restriction.create; no machine credential. It restricts nothing yet, but the deletion of the person's attendance location verdicts by age waits from now on. The 72 hours to decide count from `receivedAt`. A purge under way ends first. Requires Idempotency-Key. Audited without the note.
 
 **Parameters**
 
@@ -8892,15 +8892,16 @@ ADR-0203 (Issue #2403). Gated by data_lifecycle.processing_restriction.create; n
 
 **Responses**
 
-| Status | Description                                                                                                                                                            | Schema                                                                                             |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| 201    | The request was recorded, or replay of a prior identical request.                                                                                                      | [`DataLifecycleProcessingRestrictionResponse`](#schema-datalifecycleprocessingrestrictionresponse) |
-| 400    | Validation error.                                                                                                                                                      | [`ApiError`](#standard-error-envelope)                                                             |
-| 401    | Missing or invalid session.                                                                                                                                            | [`ApiError`](#standard-error-envelope)                                                             |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                                            | [`ApiError`](#standard-error-envelope)                                                             |
-| 404    | The profile does not exist in this tenant or was merged (PROFILE_NOT_FOUND).                                                                                           | [`ApiError`](#standard-error-envelope)                                                             |
-| 409    | The person already has an open request or a restriction (RESTRICTION_ALREADY_OPEN), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT). | [`ApiError`](#standard-error-envelope)                                                             |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                         | [`ApiError`](#standard-error-envelope)                                                             |
+| Status | Description                                                                                                                                                                    | Schema                                                                                             |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| 201    | The request was recorded, or replay of a prior identical request.                                                                                                              | [`DataLifecycleProcessingRestrictionResponse`](#schema-datalifecycleprocessingrestrictionresponse) |
+| 400    | Validation error.                                                                                                                                                              | [`ApiError`](#standard-error-envelope)                                                             |
+| 401    | Missing or invalid session.                                                                                                                                                    | [`ApiError`](#standard-error-envelope)                                                             |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                    | [`ApiError`](#standard-error-envelope)                                                             |
+| 404    | The profile does not exist in this tenant or was merged (PROFILE_NOT_FOUND).                                                                                                   | [`ApiError`](#standard-error-envelope)                                                             |
+| 409    | The person already has an open request or a restriction (RESTRICTION_ALREADY_OPEN), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).         | [`ApiError`](#standard-error-envelope)                                                             |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                 | [`ApiError`](#standard-error-envelope)                                                             |
+| 503    | `RESTRICTION_BUSY`: a purge of this tenant is still running and the wait took too long. Nothing was recorded; retry after `Retry-After` seconds with the same Idempotency-Key. | [`ApiError`](#standard-error-envelope)                                                             |
 
 ### `POST /api/v1/data-lifecycle/processing-restrictions/{id}/decide` — Apply, refuse or close a request to restrict processing
 

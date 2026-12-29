@@ -26,6 +26,9 @@
  *
  * Returns the findings (empty when clean).
  */
+import { probeConnection } from "./readiness-probe-connection";
+import { skipProbe } from "./readiness-probe-skips";
+
 export const CONSENT_STATE_ROLE = "awcms_telegram_consent_state_reader";
 export const CONSENT_STATE_FUNCTION =
   "awcms_telegram_engagement_contact_opted_out(uuid, uuid, text)";
@@ -172,11 +175,13 @@ export async function pinTelegramConsentStateReader(
 export async function probeConsentStateBehaviour(
   sql: Bun.SQL
 ): Promise<string[]> {
+  sql = probeConnection(sql);
+
   const who = (await sql`
     SELECT rolsuper FROM pg_roles WHERE rolname = current_user
   `) as { rolsuper: boolean }[];
 
-  if (!who[0]?.rolsuper) return [];
+  if (!who[0]?.rolsuper) return skipProbe("probeConsentStateBehaviour", []);
 
   const findings: string[] = [];
   const expect = (label: string, actual: unknown, wanted: unknown): void => {

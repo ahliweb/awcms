@@ -17870,7 +17870,7 @@ paths:
       tags:
         - Data Lifecycle
       summary: Record that a person asked to restrict the processing of their data
-      description: "ADR-0203 (Issue #2403). Gated by data_lifecycle.processing_restriction.create; no machine credential. It restricts nothing yet, but the deletion of the person's attendance location verdicts by age waits from now on. The 72 hours to decide count from `receivedAt`. Requires Idempotency-Key. Audited without the note."
+      description: "ADR-0203 (Issue #2403). Gated by data_lifecycle.processing_restriction.create; no machine credential. It restricts nothing yet, but the deletion of the person's attendance location verdicts by age waits from now on. The 72 hours to decide count from `receivedAt`. A purge under way ends first. Requires Idempotency-Key. Audited without the note."
       operationId: dataLifecycleProcessingRestrictionsRecord
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -17944,6 +17944,17 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "503":
+          description: "`RESTRICTION_BUSY`: a purge of this tenant is still running and the wait took too long. Nothing was recorded; retry after `Retry-After` seconds with the same Idempotency-Key."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/data-lifecycle/processing-restrictions/{id}/decide:
     post:
       tags:

@@ -166,12 +166,39 @@ async function audit(
   });
 }
 
+/**
+ * Takes locks in a savepoint, so that a wait that takes too long is an answer
+ * and not a broken transaction. `false` when it took too long.
+ */
+async function lockedInTime(
+  tx: Bun.TransactionSQL,
+  lock: (sp: Bun.SQL) => Promise<void>
+): Promise<boolean> {
+  try {
+    await tx.savepoint(lock);
+    return true;
+  } catch (error) {
+    if (isLockWaitFailure(error)) return false;
+    throw error;
+  }
+}
+
 export async function recordRestriction(
-  tx: Bun.SQL,
+  tx: Bun.TransactionSQL,
   tenantId: string,
   actor: RestrictionActor,
   input: RecordRestrictionInput
 ): Promise<RestrictionResult> {
+  // A request already stops the purge by age, so a purge batch under way has
+  // to end first.
+  if (
+    !(await lockedInTime(tx, (sp) =>
+      lockTenantRetentionExclusive(sp, tenantId)
+    ))
+  ) {
+    return refuse("busy");
+  }
+
   // FOR SHARE: a merge of this profile has to wait, and then sees the request.
   const profiles = (await tx`
     SELECT id FROM awcms_profiles
@@ -251,28 +278,6 @@ async function ownRequest(
   };
 }
 
-/**
- * The two locks of an application: the retention lock of the tenant, so that a
- * purge under way ends first, then the lock of the person. In a savepoint, so
- * that a wait that takes too long is an answer and not a broken transaction.
- */
-async function lockForApplying(
-  tx: Bun.TransactionSQL,
-  tenantId: string,
-  profileId: string
-): Promise<boolean> {
-  try {
-    await tx.savepoint(async (sp) => {
-      await lockTenantRetentionExclusive(sp, tenantId);
-      await lockPersonExclusive(sp, tenantId, profileId);
-    });
-    return true;
-  } catch (error) {
-    if (isLockWaitFailure(error)) return false;
-    throw error;
-  }
-}
-
 export async function decideRestriction(
   tx: Bun.TransactionSQL,
   tenantId: string,
@@ -296,9 +301,14 @@ export async function decideRestriction(
   // Anybody may restrict the processing of their own data.
   if (!allowed && input.decision !== "apply") return refuse("own_request");
 
+  // Applying: the retention lock of the tenant, so that a purge under way ends
+  // first, then the lock of the person.
   if (
     input.decision === "apply" &&
-    !(await lockForApplying(tx, tenantId, existing.profile_id))
+    !(await lockedInTime(tx, async (sp) => {
+      await lockTenantRetentionExclusive(sp, tenantId);
+      await lockPersonExclusive(sp, tenantId, existing.profile_id);
+    }))
   ) {
     return refuse("busy");
   }

@@ -33,6 +33,9 @@
  *
  * Returns the findings (empty when clean).
  */
+import { probeConnection } from "./readiness-probe-connection";
+import { skipProbe } from "./readiness-probe-skips";
+
 export const SCOPE_READER_ROLE = "awcms_crm_follow_up_scope_reader";
 export const SCOPE_READER_FUNCTION =
   "awcms_crm_follow_up_recipient_coverage(uuid, uuid, uuid, timestamptz)";
@@ -191,11 +194,13 @@ export async function pinCrmFollowUpScopeReader(
 export async function probeScopeReaderBehaviour(
   sql: Bun.SQL
 ): Promise<string[]> {
+  sql = probeConnection(sql);
+
   const who = (await sql`
     SELECT rolsuper FROM pg_roles WHERE rolname = current_user
   `) as { rolsuper: boolean }[];
 
-  if (!who[0]?.rolsuper) return [];
+  if (!who[0]?.rolsuper) return skipProbe("probeScopeReaderBehaviour", []);
 
   const findings: string[] = [];
   const expect = (label: string, actual: unknown, wanted: unknown): void => {
