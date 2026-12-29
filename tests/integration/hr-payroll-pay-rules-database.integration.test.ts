@@ -28,6 +28,7 @@ import {
   asActor,
   assertRejected,
   seedLogin,
+  seedProfile,
   shareAPrincipal,
   type Login
 } from "./hr-payroll-run-fixtures";
@@ -213,11 +214,12 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
 
   test("the last editor does not publish, also when the logins were split since", async () => {
     const id = await draft(await createSet());
-    const second = await seedLogin(TENANT_A);
-    await shareAPrincipal(author, second);
+    // Joined by a profile: a principal is linked once and cannot be split.
+    const second = await seedLogin(TENANT_A, author.profileId);
     await change(second.userId, id, "citation = 'Invented clause 2'");
+    const own = await seedProfile(TENANT_A);
     await getAdminSql()`
-      UPDATE awcms_identities SET principal_id = NULL
+      UPDATE awcms_identities SET profile_id = ${own}
       WHERE id = ${second.identityId}
     `;
 
