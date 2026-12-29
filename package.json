@@ -298,7 +298,7 @@
     "undici": "^8.10.2"
   },
   "dependencies": {
-    "@astrojs/node": "^11.2.1",
+    "@astrojs/node": "^11.2.2",
     "astro": "^7.5.2"
   }
 }
