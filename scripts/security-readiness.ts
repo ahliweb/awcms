@@ -13128,7 +13128,7 @@ export async function checkWorkerJobsReachableWithoutWorkerUrl(options?: {
         name,
         severity,
         status: "pass",
-        evidence: `The web connection is not "${LEAST_PRIVILEGE_APP_ROLE}" (it is the schema owner), so the WORKER_DATABASE_URL fallback holds every verb. Nothing to verify.`
+        evidence: `Not checked: this run is not connected as "${LEAST_PRIVILEGE_APP_ROLE}", so whether that login holds every verb the worker jobs use was not examined. Run security:readiness with the application's DATABASE_URL to check it.`
       };
     }
 
