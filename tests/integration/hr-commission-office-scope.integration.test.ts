@@ -62,6 +62,8 @@ import {
   GET as getRule,
   PUT as putRule
 } from "../../src/pages/api/v1/hr-commission/rules/[id]";
+import { POST as decideHold } from "../../src/pages/api/v1/hr-commission/restriction-holds/[id]/decide";
+import { GET as listHolds } from "../../src/pages/api/v1/hr-commission/restriction-holds/index";
 import { POST as publishRule } from "../../src/pages/api/v1/hr-commission/rules/[id]/publish";
 import { POST as retireRule } from "../../src/pages/api/v1/hr-commission/rules/[id]/retire";
 
@@ -89,6 +91,8 @@ const TREATMENT: Record<string, "filtered" | "refused" | "own" | "no office"> =
     "PUT intake/settings.ts": "refused",
     "GET my-accruals/index.ts": "own",
     "GET my-accruals/[id].ts": "own",
+    "GET restriction-holds/index.ts": "filtered",
+    "POST restriction-holds/[id]/decide.ts": "filtered",
     "GET rules/index.ts": "no office",
     "POST rules/index.ts": "refused",
     "GET rules/[id].ts": "no office",
@@ -707,6 +711,51 @@ suite("commission follows the office of the caller", () => {
     }
 
     expect(await listed(caller)).toEqual(expected.sort());
+  });
+
+  test("waiting steps of a restriction are listed and decided for the own office only", async () => {
+    if (!handlerReady) return;
+    const own = await seedEmployment([[office.a, -300, null]]);
+    const other = await seedEmployment([[office.c, -300, null]]);
+    const holdOf = (employmentId: string) =>
+      firstId(admin()`
+        INSERT INTO awcms_hr_commission_restriction_holds
+          (tenant_id, restriction_id, step, employment_id, source_type,
+           source_ref)
+        VALUES (${tenantId}, gen_random_uuid(), 'post', ${employmentId},
+                'sale_line', 'H-1')
+        RETURNING id`);
+    const ownHold = await holdOf(own.id);
+    const otherHold = await holdOf(other.id);
+    const caller = await seedCaller("limited", { assigned: office.a });
+    const page = await call<{ holds: { id: string }[] }>(
+      listHolds,
+      caller,
+      "restriction-holds"
+    );
+
+    expect(page.body.data!.holds.map((hold) => hold.id)).toEqual([ownHold]);
+
+    const decide = (id: string) =>
+      call(decideHold, caller, `restriction-holds/${id}/decide`, {
+        method: "POST",
+        id,
+        body: {
+          decision: "proceed",
+          legalGround: "law_forbids",
+          reason: "Checked against the duty to pay."
+        }
+      });
+    const hidden = await decide(otherHold);
+
+    expect([hidden.status, hidden.body.error?.code]).toEqual([
+      404,
+      "RESOURCE_NOT_FOUND"
+    ]);
+    // Past the office rule: here no restriction is in force any more.
+    expect((await decide(ownHold)).body.error?.code).toBe(
+      "RESTRICTION_HOLD_CLOSED"
+    );
   });
 
   test("one accrual of another office, of no office, and one that does not exist are the same 404", async () => {

@@ -10,7 +10,9 @@
 -- The row holds ids, codes and the reason of the approver. It holds no amount.
 --
 -- Additive: one table with a guard on its steps, and one column on the intake
--- queue that marks a request which waits.
+-- queue that marks a request which waits. The update guard of that queue
+-- (sql/321) allowed only a void to be deferred; an accrual that waits for a
+-- restricted person is deferred the same way.
 
 CREATE TABLE IF NOT EXISTS awcms_hr_commission_restriction_holds (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -171,3 +173,81 @@ ALTER TABLE awcms_hr_commission_intents
       OR (waiting_reason = 'processing_restricted'
           AND status IN ('pending', 'posting'))
     );
+
+-- The update guard of sql/321, with one change: a deferral is no longer for a
+-- void only.
+CREATE OR REPLACE FUNCTION awcms_hr_commission_intents_guard_update()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $function$
+BEGIN
+  IF NEW.id IS DISTINCT FROM OLD.id
+     OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+     OR NEW.kind IS DISTINCT FROM OLD.kind
+     OR NEW.source_type IS DISTINCT FROM OLD.source_type
+     OR NEW.source_ref IS DISTINCT FROM OLD.source_ref
+     OR NEW.source_line IS DISTINCT FROM OLD.source_line
+     OR NEW.employment_id IS DISTINCT FROM OLD.employment_id
+     OR NEW.rule_key IS DISTINCT FROM OLD.rule_key
+     OR NEW.base_amount IS DISTINCT FROM OLD.base_amount
+     OR NEW.units IS DISTINCT FROM OLD.units
+     OR NEW.currency_code IS DISTINCT FROM OLD.currency_code
+     OR NEW.occurred_at IS DISTINCT FROM OLD.occurred_at
+     OR NEW.occurred_on IS DISTINCT FROM OLD.occurred_on
+     OR NEW.reason IS DISTINCT FROM OLD.reason
+     OR NEW.claimed_by_tenant_user_id IS DISTINCT FROM OLD.claimed_by_tenant_user_id
+     OR NEW.correlation_id IS DISTINCT FROM OLD.correlation_id
+     OR NEW.request_digest IS DISTINCT FROM OLD.request_digest
+     OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+    RAISE EXCEPTION
+      'awcms_hr_commission: the request of an intake row is immutable (%)', OLD.id
+      USING ERRCODE = '55000';
+  END IF;
+
+  IF OLD.status IN ('posted', 'refused', 'failed') THEN
+    RAISE EXCEPTION
+      'awcms_hr_commission: intake row % is %, and a settled row does not change',
+      OLD.id, OLD.status
+      USING ERRCODE = '55000';
+  END IF;
+
+  IF NOT (
+       (OLD.status = 'pending' AND NEW.status IN ('pending', 'posting'))
+    OR (OLD.status = 'posting'
+        AND NEW.status IN ('posting', 'pending', 'posted', 'refused', 'failed'))
+  ) THEN
+    RAISE EXCEPTION
+      'awcms_hr_commission: intake row % may not move from % to %',
+      OLD.id, OLD.status, NEW.status
+      USING ERRCODE = '55000';
+  END IF;
+
+  IF NEW.deferrals < OLD.deferrals THEN
+    RAISE EXCEPTION
+      'awcms_hr_commission: deferrals of intake row % never go down', OLD.id
+      USING ERRCODE = '55000';
+  END IF;
+
+  -- A deferral (posting -> pending) gives back the claim's 1 attempt and counts
+  -- in deferrals, which stops at its CHECK: a restriction has no end date. A
+  -- void waits for its accrual, an accrual for a restricted person (Issue #2462).
+  -- Nothing else lowers attempts or raises deferrals.
+  IF (NEW.attempts < OLD.attempts OR NEW.deferrals > OLD.deferrals)
+     AND NOT (
+       OLD.status = 'posting'
+       AND NEW.status = 'pending'
+       AND NEW.attempts = OLD.attempts - 1
+       AND NEW.deferrals = LEAST(OLD.deferrals + 1, 100000)
+     ) THEN
+    RAISE EXCEPTION
+      'awcms_hr_commission: intake row % changes its counters only on a deferral',
+      OLD.id
+      USING ERRCODE = '55000';
+  END IF;
+
+  NEW.updated_at := now();
+
+  RETURN NEW;
+END;
+$function$;
