@@ -40,6 +40,7 @@ import {
   test
 } from "bun:test";
 
+import { accountToldHoursAgo } from "./account-erasure-notice-fixture";
 import {
   createCookieJar,
   ensureHandlerDatabaseReady,
@@ -264,6 +265,9 @@ async function openProposal(
             'Retention policy proposal', 'retention_sweep', 'account_class')
     RETURNING id
   `) as { id: string }[];
+
+  // The person was told in time (Issue #2405).
+  await accountToldHoursAgo(getHandlerAdminSql(), subject.tenantUserId);
 
   return rows[0]!.id;
 }

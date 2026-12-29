@@ -200,20 +200,23 @@ rewrite a queued row's recipient, subject, variables, template or category
 
 ## Notices about an automatic erasure (Issue #2405)
 
-`domain/email-erasure-notice.ts` holds two fixed texts, in English and Indonesian, for the
-categories `system.erasure_notice_before` and `system.erasure_notice_after`. Like the test
+`domain/email-erasure-notice.ts` holds four fixed texts, in English and Indonesian: for a
+deleted profile the categories `system.erasure_notice_before` and
+`system.erasure_notice_after`, for an inactive account
+`system.account_erasure_notice_before` and `system.account_erasure_notice_after`. Like the test
 message they are not template categories: a tenant cannot change them. They go out from the
 deployment's own sender as `security` mail, so an unsubscribe does not stop them; a block
 by an administrator, a complaint or a hard bounce does.
 
-No code inserts such a message. The function `awcms_record_profile_erasure_notice`
-(`sql/1190`, called by `data_lifecycle`) does, and a trigger refuses the two categories
-from anybody else, also as a change of a queued message. The adapter
+No code inserts such a message. The functions `awcms_record_profile_erasure_notice`
+(`sql/1190`), `awcms_record_account_erasure_notice_before` and
+`awcms_record_account_erasure_notice_after` (`sql/1192`), called by `data_lifecycle`, do,
+and a trigger refuses the four categories from anybody else, also as a change of a queued message. The adapter
 `application/erasure-notice-mail-adapter.ts` only answers whether an address may be used,
 with its keyed hash. The messages do not name the person. An administrator cannot cancel
 one (`409 ERASURE_NOTICE_NOT_CANCELLABLE`), because the wait before the erasure would run for
-somebody who was not told. Once the person is erased, `awcms_clear_erasure_notice_mail`
-cancels a notice before that still waits (and any notice that still waits after 7 days),
+somebody who was not told. Once the person is erased, `awcms_clear_erasure_notice_mail` or
+`awcms_clear_account_erasure_notice_mail` cancels a notice before that still waits (and any notice that still waits after 7 days),
 but none that a dispatcher holds under a live lease. When a message has its final state,
 the same function overwrites address and variables with `[erased]`; the keyed hash stays
 until the queue is purged.
@@ -285,10 +288,11 @@ no unkeyed fallback: with no usable ring the enqueue paths, the suppression writ
 and the provider callback refuse or queue nothing (details below).
 `config:validate` also refuses a malformed ring or one that shares a key with ANY
 other secret rule (the list is derived from the rules marked `secret: true`). It is
-held by the request role and by the six jobs that enqueue mail
+held by the request role and by the seven jobs that enqueue mail
 (`crm-follow-up:dispatch`, `omnichannel-inbox:sla`,
 `channel-accounts:authorization-notice`, `domain-events:dispatch-email`,
 `data-lifecycle:erasure-notices:queue`,
+`data-lifecycle:account-erasure-notices:queue`,
 `data-lifecycle:retained-profile-anonymization:run`),
 never by `email:dispatch` and never by `domain-events:dispatch` (the consumers that
 enqueue mail are declared `requiresEmailRing` and run in the `-email` job, Issue

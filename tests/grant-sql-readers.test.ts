@@ -26,6 +26,8 @@ const ROOT = path.resolve(import.meta.dir, "..");
 
 /** Migrations that define a function whose body reads a grant table, and why. */
 const SQL_GRANT_READERS: Record<string, string> = {
+  "1192_awcms_account_erasure_notices.sql":
+    "the rule of sql/881 with a lead of 0 to 7 days (Issue #2405): it reads who the last administrator is, so that this person is neither told nor erased; sql/881 now calls it, and it does not grant or widen anything.",
   "217_awcms_telegram_delivery_bootstrap.sql":
     "the bootstrap of the Telegram delivery module reads the grants of the tenant owner it seeds (sql/217 pattern); no role decision is taken from it.",
   "768_awcms_crm_follow_up_scope_reader.sql":
