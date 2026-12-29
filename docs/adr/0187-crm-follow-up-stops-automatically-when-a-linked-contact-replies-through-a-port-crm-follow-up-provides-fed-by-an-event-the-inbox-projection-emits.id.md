@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0187-crm-follow-up-stops-automatically-when-a-linked-contact-replies-through-a-port-crm-follow-up-provides-fed-by-an-event-the-inbox-projection-emits.md)
 
-<!-- i18n-source-hash: sha256:67f8b6a9df8fd54252755180da4b4dfab0a292b8d830e48f0a0bc6470db599e3 -->
+<!-- i18n-source-hash: sha256:f543f105ed6ff379466df459c230e151bb7b197c9f8ebefcab31e6a2986e7bdf -->
 
 # ADR-0187 — Follow-up CRM berhenti otomatis ketika kontak yang tertaut membalas, lewat port yang disediakan `crm_follow_up`, diumpan oleh event yang dipancarkan proyeksi inbox
 
@@ -211,3 +211,7 @@ Sejak hari yang sama ADR-0159 punya sumber tugas kedua: tugas bertanggal buatan 
 - **Awal sebuah cadence** hanya menghitung tugas aturan. Tugas staf tidak membawa urutan event, dan tugas tanpa urutan membuat awalnya tidak diketahui, sehingga setiap penghentian berlaku. Tanpa aturan ini, satu tugas staf akan mengubah balasan mana yang menghentikan aturan pada lead itu.
 
 Aturan urutan tidak ditanyakan untuk tugas staf: setiap penghentian yang menjangkaunya berlaku, kapan pun dicatat. Penghentian consent dari event masuk tetap hanya berlaku selama opt-out-nya berlaku, dan opt-out yang berlaku menolak tugas staf sebagaimana ia menahan cadence. Opt-out yang urutannya sebelum awal cadence tidak pernah dicatat sebagai penghentian, jadi ia membatalkan pengingat tugas staf yang terbuka dan membiarkan tugasnya terbuka.
+
+## Catatan (29 Desember 2026, usulan amandemen, Issue #2322)
+
+Hanya catatan bertanggal. [ADR-0206](0206-a-module-of-the-app-feeds-the-staff-inbox-through-four-body-free-events-and-a-declared-source.id.md), berstatus `Usulan`, memberi sumber inbox netral sebuah `contactRef` terpisah dari percakapannya. Untuk sumber seperti itu `contact_replied` akan menyebut kontak, bukan percakapan. Tidak ada yang berubah untuk Telegram, dan belum ada yang diterbitkan untuk sumber netral.

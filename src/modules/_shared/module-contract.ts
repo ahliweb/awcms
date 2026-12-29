@@ -4,6 +4,7 @@
  * `module.ts`, never user/tenant-controlled, never carries a runtime secret.
  */
 
+import type { ModuleInboxConversationSource } from "./inbox-source-contract";
 import type { SubjectDataEraser } from "./subject-data-eraser-contract";
 import type { ModuleDomainEventConsumer } from "./domain-event-consumer-contract";
 import type { ModuleWhatsappAttachmentSource } from "./whatsapp-attachment-contract";
@@ -801,6 +802,15 @@ export type ModuleDescriptor = {
    * `dependencies` or in `capabilities.consumes`.
    */
   whatsappTemplates?: ModuleWhatsappTemplate[];
+  /**
+   * Conversation sources this module feeds into the staff inbox (Issue #2322,
+   * ADR-0206): each is one `source_kind` of `omnichannel_inbox`, fed by the
+   * neutral body-free events of `inbox-source-contract.ts`. The platform
+   * declares none. A declaring module must list `domain_event_runtime` in
+   * `dependencies` and `awcms.inbox_source.interaction.received` in
+   * `events.publishes`.
+   */
+  inboxConversationSources?: ModuleInboxConversationSource[];
   /**
    * Handlers that take the CONTENT of inbound WhatsApp messages (Issue #2323,
    * ADR-0150 addendum). The Meta webhook calls them in its own transaction; the
@@ -2012,9 +2022,14 @@ export type SubjectDataDescriptor = {
  * quantity (the first user is `booking`: unit-nights and seconds booked) through
  * the same `cursor_table` engine instead of a second one.
  *
- * `4.34.0` (Issue #2403, ADR-0203): `purgeableRows` accepts the condition
+ * `4.35.0` (Issue #2403, ADR-0203): `purgeableRows` accepts the condition
  * `personVia`, which keeps the rows of a person whose processing is restricted.
  * MINOR: every existing condition means what it meant.
+ *
+ * `4.34.0` (Issue #2322, ADR-0206): added the optional
+ * `ModuleDescriptor.inboxConversationSources`
+ * (`inbox-source-contract.ts`). MINOR: purely additive; omitting it means
+ * "this module feeds no inbox source", which every existing module meant.
  *
  * `4.33.0` (Issue #2405): a job schedule may declare
  * `backlog: "active-with-backlog"`, a job whose first run acts on a backlog and
@@ -2189,7 +2204,7 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  */
-export const MODULE_CONTRACT_VERSION = "4.34.0";
+export const MODULE_CONTRACT_VERSION = "4.35.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

@@ -1,3 +1,4 @@
+import { INBOX_SOURCE_EVENT_TYPES } from "../_shared/inbox-source-contract";
 import { defineModule } from "../_shared/module-contract";
 import type {
   HighVolumeTableDescriptor,
@@ -146,7 +147,10 @@ export const omnichannelInboxModule = defineModule({
   // slice S2 (`application/contact-replied-emitter.ts`).
   events: {
     asyncApiPath: "asyncapi/awcms-domain-events.asyncapi.yaml",
-    publishes: [CONTACT_REPLIED_EVENT_TYPE]
+    // The `awcms.inbox_source.*` types are listed because the inbox OWNS that
+    // contract (ADR-0206): the event registry requires a module to name every
+    // type. The inbox appends none of them; a source module does.
+    publishes: [CONTACT_REPLIED_EVENT_TYPE, ...INBOX_SOURCE_EVENT_TYPES]
   },
   api: {
     openApiPath: "openapi/modules/omnichannel-inbox.openapi.yaml",

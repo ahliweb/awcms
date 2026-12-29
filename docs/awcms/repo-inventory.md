@@ -8,13 +8,13 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 484   |
+| Migrations                          | 485   |
 | `awcms_*` tables                    | 315   |
 | Tables with `FORCE` RLS             | 293   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1512  |
+| Test files                          | 1514  |
 | Route files                         | 774   |
-| ADR                                 | 412   |
+| ADR                                 | 414   |
 
 ### Modules
 
@@ -548,8 +548,9 @@
 | 480 | `sql/1210_awcms_age_purge_spares_live_rows.sql`                        |
 | 481 | `sql/1230_awcms_newsletter_period_and_removal.sql`                     |
 | 482 | `sql/1231_awcms_newsletter_subscriber_delete_permission.sql`           |
-| 483 | `sql/1233_awcms_processing_restrictions.sql`                           |
-| 484 | `sql/1234_awcms_processing_restriction_permissions.sql`                |
+| 483 | `sql/1232_awcms_inbox_conversation_sources.sql`                        |
+| 484 | `sql/1233_awcms_processing_restrictions.sql`                           |
+| 485 | `sql/1234_awcms_processing_restriction_permissions.sql`                |
 
 ### Tables & Row-Level Security
 
@@ -875,9 +876,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 1005       |
+| `(root)`      | 1006       |
 | `e2e`         | 59         |
-| `integration` | 446        |
+| `integration` | 447        |
 | `unit`        | 2          |
 
 ### Routes

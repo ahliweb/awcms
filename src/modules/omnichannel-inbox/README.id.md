@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:95d4796118997f02c8e75210b47bf7c3c1a0c6b58b808429fd546230aa6d7a5c -->
+<!-- i18n-source-hash: sha256:e99495771527e19234bb3c0e3566305d7001c0cab70be8199320f7c8a8576fd2 -->
 
 # `omnichannel_inbox`
 
@@ -276,6 +276,21 @@ Biaya hitungan mengikuti pekerjaan aktif (`awcms_inbox_conversations_active_work
 Consumer proyektor memancarkan SATU event tanpa isi pesan, `awcms.omnichannel_inbox.conversation.contact_replied` (versi 1.0), saat ia menerapkan inbound terverifikasi untuk pertama kalinya, agar `crm_follow_up` dapat menghentikan cadence staf dari lead yang tertaut ke kontak itu. Inbox tidak membaca tabel `crm_*` dan tidak mengenal lead: event itu hanya menghabiskan satu baris outbox bila tak ada yang mengonsumsi (ADR-0013: modul System memancarkan, modul domain mengonsumsi). Payload: hanya id, `sourceKind`, `channelAccountId`, `contactRef` (referensi opak yang sudah dibawa event sumber), `sourceEventId` (event amplop inbound asalnya; consumer mengurutkan menurut `event_sequence` event ITU) dan `inboundAt`; tidak pernah isi pesan, nama, id Telegram, atau nilai kontak. Tidak pernah saat rebuild atau replay; tidak pernah untuk respons staf, gema outbound, atau notifikasi.
 
 **Status: dipancarkan (irisan S2).** SATU-satunya titik panggilnya adalah consumer proyektor di `module.ts`, tepat setelah `projectEvent` (`application/contact-replied-emitter.ts`). Rebuild (`rebuildProjection`) dan sapuan SLA memanggil `projectEvent` langsung dan tidak pernah sampai ke sana, sehingga memutar ulang riwayat tidak memancarkan apa pun; ledger efek (`runtime_effect_once`) menjadikan delivery yang dikirim ulang atau di-replay operator sebagai no-op. Emitter membaca amplop dengan pembaca milik proyeksi sendiri, sehingga hanya inbound terverifikasi yang dihitung: pembaruan keanggotaan, perubahan consent, penarikan submission website, respons staf, gema outbound, dan notifikasi tidak pernah menghasilkannya. **Submission website juga tidak dipancarkan**: kontrak payload mewajibkan `channelAccountId` (tautan mengikat lead, AKUN, dan kontak, ADR-0148 bagian 6) dan sebuah submission tidak menyebut akun; ia satu pesan dan lead yang dibuatnya dibuat OLEH pesan itu. Aggregate event adalah percakapan, `causationId`-nya adalah event inbound, dan ia di-append di transaksi consumer sendiri sebagai `awcms_worker` (haknya ada sejak `sql/022`, diverifikasi tes sebagai role itu): append yang gagal membatalkan proyeksi dan delivery dicoba ulang, sehingga tidak ada percakapan tanpa event-nya. Dengan inbox dimatikan, atau modulnya mati untuk tenant, consumer kembali sebelum memproyeksikan dan tidak ada yang dipancarkan. Bila deployment tidak punya consumer event itu, biayanya satu baris outbox, dibatasi retensi log event.
+
+## Sumber milik modul lain (Issue #2322, ADR-0206 `Usulan`)
+
+Irisan 1 dari 2: kontrak dan skema. **Proyektor belum mengonsumsi event ini**, jadi event yang diterbitkan dicatat dan tidak memproyeksikan apa pun.
+
+Modul aplikasi mendeklarasikan sumber di `module.ts` miliknya (`inboxConversationSources`: `sourceKey`, `label`, `description`), mencantumkan `domain_event_runtime` di `dependencies` dan event yang dikirimnya di `events.publishes`, lalu menambahkannya dengan `buildInboxSourceEvent` (`_shared/inbox-source-contract.ts`) dalam transaksi perubahannya sendiri, diserialkan per kontak untuk keempat tipe; pembacaannya hanya lewat `readInboxSourceEvent`:
+
+| Event (versi 1.0)                         | Payload selain `contractVersion`, `privacyClass`, `sourceKey`              |
+| ----------------------------------------- | -------------------------------------------------------------------------- |
+| `awcms.inbox_source.interaction.received` | `conversationRef`, `contactRef`, `receivedAt`, opsional `channelAccountId` |
+| `awcms.inbox_source.reply.recorded`       | `conversationRef`, `repliedAt`                                             |
+| `awcms.inbox_source.consent.changed`      | `contactRef`, `action` (`opt_in`, `opt_out`), `occurredAt`                 |
+| `awcms.inbox_source.contact.erased`       | `contactRef`, `erasedAt`                                                   |
+
+Payload-nya tertutup: outbox menolak field lain. Referensinya UUID versi 4 atau 7 yang dibuat acak oleh modul sumber, tidak pernah dibentuk dari nomor, nama, atau id penyedia. `sql/1232` menerima sumber seperti itu di `source_kind` dan menyimpan kontaknya di `contact_ref`; ia tidak menambah grant.
 
 ## Tindak lanjut
 
