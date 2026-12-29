@@ -17,6 +17,8 @@
  *   - no per-person productivity facts: HR's `all`-mode metrics read is an audit
  *     decision owned by Issue #1083 (M3), and a page that read them here would
  *     bypass it, so they stay API-only until that lands;
+ *   - no note or reason of a restriction of processing: only the mark
+ *     "Processing restricted" (Issue #2403);
  *   - no export or download of anyone's data. An export of another person's
  *     data needs its own high-risk permission and an audit row; none exists.
  */
@@ -25,6 +27,7 @@ import "../../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../../lib/auth/admin-screen";
 import { recordSensitiveRead } from "../../../modules/logging/application/sensitive-read-audit";
 import { loadWorkforce } from "../../../lib/hr-self-service-loaders";
+import { restrictedProfileIds } from "../../../modules/data-lifecycle/application/processing-restriction-marks";
 import { logAdminPageError } from "../../../lib/logging/error-log";
 import {
   formatDate,
@@ -73,8 +76,8 @@ const screen = await loadAdminScreen({
     activityCode: "employments",
     action: "read"
   },
-  load: async ({ tx, auth, can }) =>
-    loadWorkforce({
+  load: async ({ tx, auth, can, canShow }) => {
+    const workforce = await loadWorkforce({
       tx,
       tenantId: ssr.tenantId,
       tenantUserId: auth.context.tenantUserId,
@@ -119,7 +122,32 @@ const screen = await loadAdminScreen({
           action: "read"
         }
       }
-    }),
+    });
+
+    return {
+      ...workforce,
+      // The mark is a yes or no about a row the reader already sees
+      // (ADR-0203 section 4).
+      restricted: await restrictedProfileIds(
+        tx,
+        ssr.tenantId,
+        workforce.employments.map((employment) => employment.profileId)
+      ),
+      // The link to the record form: the form is on a page with its own read
+      // gate.
+      canRecordRestriction:
+        (await canShow({
+          moduleKey: "data_lifecycle",
+          activityCode: "processing_restriction",
+          action: "create"
+        })) &&
+        (await canShow({
+          moduleKey: "data_lifecycle",
+          activityCode: "subject_request",
+          action: "read"
+        }))
+    };
+  },
   onError: (error) => {
     logAdminPageError(
       "admin/hr/workforce.astro: failed to load the workforce",
@@ -258,7 +286,25 @@ const filters: { value: string | null; label: string }[] = [
                     >
                       {employment.currentTerm
                         ? labelOf(STATUS_LABEL, employment.currentTerm.status)
-                        : "—"}
+                        : "—"}{" "}
+                      {data?.restricted.has(employment.profileId) ? (
+                        <span class="admin-status-pill" data-tone="warning">
+                          <span
+                            class="admin-status-pill-dot"
+                            aria-hidden="true"
+                          />
+                          {t("Processing restricted")}
+                        </span>
+                      ) : (
+                        data?.canRecordRestriction && (
+                          <a
+                            data-restriction-record
+                            href={`/admin/subject-requests?record=${employment.profileId}#restriction-record`}
+                          >
+                            {t("Record a restriction request")}
+                          </a>
+                        )
+                      )}
                     </td>
                     <td data-label={t("Hired on")}>
                       <time datetime={employment.hiredOn}>

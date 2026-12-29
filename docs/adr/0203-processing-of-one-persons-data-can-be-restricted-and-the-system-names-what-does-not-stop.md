@@ -9,8 +9,9 @@
 
 **Built so far:** the table, the steps, the API, the location verdict and its purge
 (slice 2 of #2403), and the automatic erasure of accounts and profiles (#2463, step 1,
-`sql/1250`) and commission (#2462, section 5a, `sql/1260`). **Not built:** the screen, the
-marks on the pages of the employee and the user, payroll (section 5), the other purges
+`sql/1250`), commission (#2462, section 5a, `sql/1260`), and the screen with the marks on the
+user list and the workforce list (slice 3 of #2403; reading the requests is recorded as a
+sensitive read). **Not built:** payroll (section 5), the other purges
 (#2463), and the repeat after a restore (#2437). None of these is a safeguard until it is
 built.
 

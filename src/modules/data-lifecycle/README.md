@@ -357,6 +357,11 @@ per person. The steps for an operator are in
   `.approve`, `.release`. They are in the catalog and given to no role.
 - **One's own request** may be applied, but refused, closed or lifted only when no other
   active account of the tenant could do it.
+- **Screen:** `src/components/admin/ProcessingRestrictions.astro` on `/admin/subject-requests`.
+  The marks read through `application/processing-restriction-marks.ts`, which returns no free
+  text and takes no lock, so it is for showing and never for deciding whether to process.
+- **Reading the list is a sensitive read** (`_shared/sensitive-reads.ts`), on the screen and
+  in the `GET` route.
 
 ## 90-day account anonymisation proposals (Issue #1834, ADR-0184 Accepted)
 

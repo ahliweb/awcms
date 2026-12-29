@@ -168,12 +168,6 @@ export const dataLifecycleModule = defineModule({
       description: "Lift a restriction of processing"
     }
   ],
-  screensPending: (["read", "create", "approve", "release"] as const).map(
-    (action) => ({
-      permission: `data_lifecycle.processing_restriction.${action}`,
-      reason: "The screen is the next step of Issue #2403 (ADR-0203)."
-    })
-  ),
   jobs: [
     {
       command: "bun run data-lifecycle:archive-purge",

@@ -336,7 +336,18 @@ before this change and refuses rows in this scope from then on.
 
 A person may ask that their data is only stored and no longer used. The rules are in
 [ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
-(proposed). There is no screen yet; the API is under `/api/v1/data-lifecycle/processing-restrictions`.
+(proposed). The screen is the section "Restrictions of processing" on `/admin/subject-requests`
+(it also needs `data_lifecycle.subject_request.read` to open); the API is under
+`/api/v1/data-lifecycle/processing-restrictions`.
+
+- **Recording for a person:** use "Record a restriction request" in the user list or the
+  workforce list. It opens the form with the profile id filled in; it needs `create`.
+- **The mark "Processing restricted"** shows on those two lists to whoever may see the row.
+  It is a yes or no, with no note and no reason, and it appears once a request is applied.
+- **Reading the requests is recorded** as a sensitive read
+  (`sensitive_read.processing_restriction`), on the screen and through the API, because the
+  note and the reasons are free text. Names show only with
+  `profile_identity.profile_management.read`.
 
 | Step                    | Call                                       | Permission `data_lifecycle.processing_restriction.` |
 | ----------------------- | ------------------------------------------ | --------------------------------------------------- |

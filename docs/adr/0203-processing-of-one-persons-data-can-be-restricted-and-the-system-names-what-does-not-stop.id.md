@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:f66e5df52d7b8c71e650c99d94aff02fa79624a5148e7c168d9538033ddf9700 -->
+<!-- i18n-source-hash: sha256:54eeee4b0dea006ce4146e1390d79bde8f17640b043c8029934e1d08e8dd7b65 -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -11,8 +11,9 @@
 
 **Yang sudah dibangun:** tabelnya, langkah-langkahnya, API-nya, putusan lokasi dan
 purge-nya (potongan 2 dari #2403), serta penghapusan otomatis akun dan profil (#2463,
-langkah 1, `sql/1250`) serta komisi (#2462, bagian 5a, `sql/1260`). **Belum dibangun:**
-layarnya, tanda di halaman karyawan dan halaman pengguna, penggajian (bagian 5), purge
+langkah 1, `sql/1250`), komisi (#2462, bagian 5a, `sql/1260`), serta layarnya dengan tanda
+di daftar pengguna dan daftar tenaga kerja (potongan 3 dari #2403; pembacaan permintaan
+dicatat sebagai pembacaan sensitif). **Belum dibangun:** penggajian (bagian 5), purge
 lainnya (#2463), dan pengulangan setelah pemulihan (#2437). Semua itu bukan pengaman sebelum
 dibangun.
 
