@@ -1,12 +1,12 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ci-local.md)
 
-<!-- i18n-source-hash: sha256:d2831efc7d1f64c1defaee859e79b3ab68e90c57007cee39a37b4fba264bdd65 -->
+<!-- i18n-source-hash: sha256:b5034114c7112a46719788b620b3a9b3d5196b91bf6e02fb14ffc135d40c2fd7 -->
 
 # Menjalankan setiap job CI secara lokal (`bun run ci:local`)
 
 > **Apa ini.** Satu perintah yang menjalankan, di mesin Anda, job-job yang
 > dijalankan GitHub Actions untuk sebuah pull request — `ci.yml` (`quality`,
-> `hygiene`, `integration-tests`, `minimum-supported`, `e2e-smoke`) dan
+> `hygiene`, `integration-tests`, `minimum-supported`, `varnish-vcl`, `e2e-smoke`) dan
 > `changesets.yml` (`policy-check`) — dengan perintah yang sama dalam urutan yang
 > sama, lalu mencetak tabel ringkasan. Issue #1001.
 >
@@ -38,14 +38,15 @@ memperingatkan bila working tree kotor.
 Job berjalan **berurutan**, yang paling murah lebih dulu (urutan di bawah),
 karena semuanya berbagi `dist/` dan mesin yang sama.
 
-| Job lokal           | Mencerminkan (`workflow` > job)                         | Yang dijalankan                                                                                                                                                                                                                                                        | Butuh                          |
-| ------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| `hygiene`           | `ci.yml` > `hygiene`                                    | grep Bun-only atas script `package.json`; tidak ada berkas `.env` ter-track. (Pemindaian manifes peluncuran yang lebih luas, `tests/bun-only-launch-manifests.test.ts`, adalah `bun test` dan berjalan di `quality`.) Shell workflow, apa adanya.                      | bash, git                      |
-| `changesets`        | `changesets.yml` > `policy-check`                       | Fetch base, `bun install --frozen-lockfile`, `bun run changesets:policy:check` dengan `CHANGESET_POLICY_BASE_REF=<--base>`.                                                                                                                                            | riwayat git dengan merge-base  |
-| `quality`           | `ci.yml` > `quality`                                    | Fetch tag (gerbang `version:check` membutuhkannya), install frozen, `bun run check` **penuh** dengan `DATABASE_URL` kosong.                                                                                                                                            | —                              |
-| `integration`       | `ci.yml` > `integration-shards` (+ `integration-tests`) | Database sementara, install frozen, `bun run db:migrate`, batas katalog payroll, `bun test tests/integration/ --timeout 60000` (di CI dijalankan sebagai lima job `--shard=<i>/5`; lokal satu proses menjalankan gabungannya), lalu daftar berkas suite legacy ad-hoc. | superuser PostgreSQL           |
-| `minimum-supported` | `ci.yml` > `minimum-supported`                          | Di atas **Bun 1.4.0**: install frozen, `typecheck`, `build`, `family:conformance:check`, tes passkey/WebAuthn, dan tes kontrak TLS pin alamat SSRF (`test:ssrf-pin-tls`).                                                                                              | Bun 1.4.0 (lihat di bawah)     |
-| `e2e`               | `ci.yml` > `e2e-smoke`                                  | Database sementara, migrate, build, menyalakan server, seed lewat `POST /api/v1/setup/initialize`, `bun run test:e2e`.                                                                                                                                                 | superuser PostgreSQL, Chromium |
+| Job lokal           | Mencerminkan (`workflow` > job)                         | Yang dijalankan                                                                                                                                                                                                                                                        | Butuh                            |
+| ------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `hygiene`           | `ci.yml` > `hygiene`                                    | grep Bun-only atas script `package.json`; tidak ada berkas `.env` ter-track. (Pemindaian manifes peluncuran yang lebih luas, `tests/bun-only-launch-manifests.test.ts`, adalah `bun test` dan berjalan di `quality`.) Shell workflow, apa adanya.                      | bash, git                        |
+| `changesets`        | `changesets.yml` > `policy-check`                       | Fetch base, `bun install --frozen-lockfile`, `bun run changesets:policy:check` dengan `CHANGESET_POLICY_BASE_REF=<--base>`.                                                                                                                                            | riwayat git dengan merge-base    |
+| `quality`           | `ci.yml` > `quality`                                    | Fetch tag (gerbang `version:check` membutuhkannya), install frozen, `bun run check` **penuh** dengan `DATABASE_URL` kosong.                                                                                                                                            | —                                |
+| `integration`       | `ci.yml` > `integration-shards` (+ `integration-tests`) | Database sementara, install frozen, `bun run db:migrate`, batas katalog payroll, `bun test tests/integration/ --timeout 60000` (di CI dijalankan sebagai lima job `--shard=<i>/5`; lokal satu proses menjalankan gabungannya), lalu daftar berkas suite legacy ad-hoc. | superuser PostgreSQL             |
+| `minimum-supported` | `ci.yml` > `minimum-supported`                          | Di atas **Bun 1.4.0**: install frozen, `typecheck`, `build`, `family:conformance:check`, tes passkey/WebAuthn, dan tes kontrak TLS pin alamat SSRF (`test:ssrf-pin-tls`).                                                                                              | Bun 1.4.0 (lihat di bawah)       |
+| `varnish-vcl`       | `ci.yml` > `varnish-vcl`                                | `bun run edge-cache:vcl:smoke`: VCL di image Varnish yang di-pin, di depan aplikasi tiruan.                                                                                                                                                                            | Docker, `curl`, port 4321 kosong |
+| `e2e`               | `ci.yml` > `e2e-smoke`                                  | Database sementara, migrate, build, menyalakan server, seed lewat `POST /api/v1/setup/initialize`, `bun run test:e2e`.                                                                                                                                                 | superuser PostgreSQL, Chromium   |
 
 Id job workflow (`policy-check`, `integration-tests`, `integration-shards`,
 `e2e-smoke`) diterima

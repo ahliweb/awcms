@@ -632,6 +632,28 @@ jobs:
           fi
           echo "OK: tidak ada berkas .env yang ter-track."
 
+  # Issue #2220: the only job that runs `infra/varnish/default.vcl` in the
+  # pinned image. No database and no dependencies: the script stands in for the
+  # application. Not a required check of the ruleset.
+  varnish-vcl:
+    name: Varnish VCL (pinned image)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.5.0"
+
+      - name: Compile and exercise the VCL
+        run: bun run edge-cache:vcl:smoke
+
   # Per-commit CI evidence (Issue #2056). Owner decision 2026-12-16: the record
   # of what ran for a commit is a JSON ARTIFACT of this hosted run, never a file
   # committed to the repository. This job only RECORDS; it adds no required
@@ -649,7 +671,8 @@ jobs:
         integration-shards,
         integration-tests,
         minimum-supported,
-        hygiene
+        hygiene,
+        varnish-vcl
       ]
     if: always()
     runs-on: ubuntu-latest
