@@ -218,9 +218,9 @@ export const pushDeliveryModule = defineModule({
    * module is not allowed to join them.
    *
    * All three are `delegated`, not `generic`, and the reason is in
-   * `application/push-queue-purge.ts`'s header: the generic executor deletes by
-   * age with no status predicate, which pointed at a queue would silently drop
-   * undelivered work and look like housekeeping while doing it.
+   * `application/push-queue-purge.ts`'s header: a purge by age alone, pointed
+   * at a queue, would silently drop undelivered work and look like housekeeping
+   * while doing it.
    */
   /**
    * ADR-0094 wave 2 (Issue #557) — a push subscription is a DEVICE belonging to

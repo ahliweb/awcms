@@ -335,7 +335,10 @@ describe("scripts/** is scanned (Issue #1268)", () => {
       // Issue #2404: database triggers and one function write it, the readiness
       // check holds their pinned bodies, and `erasures:replay` puts an entry
       // back over the owner connection. No module writes it.
-      "awcms_executed_erasures"
+      "awcms_executed_erasures",
+      // Issue #2405: one function of sql/1190 writes it; the readiness check holds
+      // its pinned body.
+      "awcms_data_lifecycle_erasure_notices"
     ]);
 
     for (const table of TOOLING_OWNED) {

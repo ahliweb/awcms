@@ -26,6 +26,7 @@ import type {
   EmailSenderCapability,
   EmailSenderUnavailableReason
 } from "../../_shared/ports/channel-account-port";
+import { erasureNoticeTemplate } from "./email-erasure-notice";
 
 /** How a sender was chosen; the value of `awcms_email_messages.sender_selection`. */
 export type EmailSenderSelection = "deployment" | "explicit" | "policy";
@@ -89,11 +90,14 @@ export function emailSenderScopeAllows(
 /**
  * The purpose of a message, from its template category. Classified by the
  * calling module's category at enqueue (ADR-0151 Q8, recommended option): the
- * `auth.*` categories and `system.security_notice` are `security`; everything
- * else this repository enqueues is `transactional`.
+ * `auth.*` categories, `system.security_notice` and the notices about an automatic
+ * erasure are `security`; everything else this repository enqueues is
+ * `transactional`.
  */
 export function purposeForEmailCategory(category: string): EmailPurpose {
-  return category.startsWith("auth.") || category === "system.security_notice"
+  return category.startsWith("auth.") ||
+    category === "system.security_notice" ||
+    erasureNoticeTemplate(category) !== undefined
     ? "security"
     : "transactional";
 }

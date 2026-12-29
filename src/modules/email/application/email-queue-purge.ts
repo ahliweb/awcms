@@ -12,12 +12,12 @@
  *
  * ## Why delegated and not `generic`
  *
- * `HighVolumeTableDescriptor` carries a `cursorColumn` and NO status predicate,
- * so the generic executor deletes purely by age: `WHERE tenant_id = ? AND
- * <cursor> < ?`. Pointed at this table it deletes mail that has NOT been sent —
- * a message stuck behind a provider outage for longer than the retention window
- * would be dropped, and the drop would look exactly like successful
- * housekeeping. Every DELETE here names the terminal statuses explicitly.
+ * When this was written the generic purge deleted by age alone; it can test the
+ * state of a row since Issue #2434 (`purgeableRows`). Age alone would delete
+ * mail that has NOT been sent: a message stuck behind a provider outage for
+ * longer than the retention window would be dropped, and the drop would look
+ * exactly like successful housekeeping. Every DELETE here names the terminal
+ * statuses explicitly.
  *
  * ## `suppressed` is terminal; `sending` is not
  *

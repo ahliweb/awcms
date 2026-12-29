@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "64ae78dc79667b498ad8a4fb3f8b554eec0dd25146e57f21265f492dcbe7794b",
-  "contentSha256": "64aa50a7cfd22357d6d78ea844e6aa3c8d784f2030c4be9246a37b74642ce7d5",
+  "contractSha256": "2e45a49fdcbe92355e44cb600c7b802bc495e0756ba56f837379526859309001",
+  "contentSha256": "02b627780fcd175930817b193c2c1065714912faa5f40bde9c84967c9ce92821",
   "summary": {
     "operations": 814,
     "fixtures": 2063,
-    "declared": 107,
-    "generated": 1956,
+    "declared": 108,
+    "generated": 1955,
     "skipped": 9
   },
   "sharedResponses": {
@@ -21512,16 +21512,12 @@
         },
         "409": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": false,
             "error": {
-              "code": "example",
-              "message": "example"
-            },
-            "meta": {
-              "correlationId": "example",
-              "requestId": "example"
+              "code": "ERASURE_NOTICE_NOT_CANCELLABLE",
+              "message": "This message tells a person that their data will be or was erased. It cannot be cancelled. Restore the profile or place a legal hold to stop the erasure itself."
             }
           }
         },

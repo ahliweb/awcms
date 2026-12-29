@@ -7,12 +7,12 @@
  *
  * ## Why delegated and not `generic`
  *
- * `HighVolumeTableDescriptor` carries a `cursorColumn` and NO status predicate,
- * so the generic executor deletes purely by age: `WHERE tenant_id = ? AND
- * <cursor> < ?`. Pointed at a QUEUE, that deletes rows that are still waiting
- * to be delivered — a message stuck behind a provider outage for longer than
- * the retention window would be silently dropped, and the drop would look
- * exactly like successful housekeeping. Every DELETE here therefore names the
+ * When this was written the generic purge deleted by age alone; it can test the
+ * state of a row since Issue #2434 (`purgeableRows`). Pointed at a QUEUE, age
+ * alone deletes rows that are still waiting to be delivered: a message stuck
+ * behind a provider outage for longer than the retention window would be
+ * silently dropped, and the drop would look exactly like successful
+ * housekeeping. Every DELETE here therefore names the
  * TERMINAL statuses explicitly, and the cursor is `updated_at`, the moment a
  * row stopped moving, not `created_at`, which would make a long-retried message
  * look older than it is.
