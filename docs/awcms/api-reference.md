@@ -16117,7 +16117,7 @@ Gated by `hr_commission.my_accruals.read`. An id that does not exist and an id t
 - **operationId**: `hrCommissionRestrictionHoldsList`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_commission.accruals.read` (Issue #2462, ADR-0203). The commission steps (post, approve, release, pay) that were attempted while the processing of the person was restricted and have not been taken, newest first, keyset paginated (`cursor`). `state` is `waiting` (no decision), `left` (an approver left it), `cleared` (an approver let it go on; the step is not taken yet) or `restriction_ended` (the step goes on by itself). No amount and no reason text. Recorded as a sensitive read. A caller limited to an office gets the rows of the employees of that office, or of one below it, today. A support session is refused with 403 `SUPPORT_SESSION_FORBIDDEN`.
+Gated by `hr_commission.accruals.read` (Issue #2462, ADR-0203). The commission steps (post, approve, release, pay) that were attempted while the processing of the person was restricted and have not been taken, newest first, keyset paginated (`cursor`). `state` is `waiting` (no decision), `left` (an approver left it), `cleared` (an approver let it go on; the step is not taken yet) or `restriction_ended` (the step no longer waits: a queued request is posted by the next run, another step is requested again). No amount and no reason text. Recorded as a sensitive read. A caller limited to an office gets the rows of the employees of that office, or of one below it, today. A support session is refused with 403 `SUPPORT_SESSION_FORBIDDEN`.
 
 **Parameters**
 

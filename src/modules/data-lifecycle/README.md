@@ -351,7 +351,7 @@ per person. The steps for an operator are in
   the due rules of accounts and profiles, the list of who is told, the guard that completes a
   proposal, and two floors on `awcms_profile_anonymizer` leave out a person with a
   `requested` or `applied` row. A pass takes the shared retention lock before it reads.
-- **A module that starts to ask** changes its line in `domain/processing-coverage.ts` in the
+- **A module that starts to ask** changes its line in `_shared/processing-coverage.ts` in the
   same pull request. `tests/processing-coverage.test.ts` fails otherwise.
 - **Permissions** (`sql/1234`): `data_lifecycle.processing_restriction.read`, `.create`,
   `.approve`, `.release`. They are in the catalog and given to no role.

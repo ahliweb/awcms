@@ -135,7 +135,14 @@ changes and the caller retries.
 - When the question fails, the step does not go on (`503`, or the queued request is looked at
   again).
 - Payroll cannot be switched on while the coverage list says that commission does not ask.
-- There is no screen for the approver yet; the two API routes are used.
+- There is no screen for the approver yet; the two API routes are used. The screen is the
+  follow-up issue #2494.
+- Decided by the owner (choice dialog, 30 December 2026):
+  - Who decides stays as above: a holder of `hr_commission.accruals.approve`, and only the
+    person the commission belongs to is barred. The person who asked for a step may decide it
+    and then take it, payment included.
+  - The free text of the reason is withheld from the subject export. The export keeps the
+    decision and the legal ground, and names the column as withheld.
 
 ### 6. Next to the other mechanisms
 
@@ -191,6 +198,14 @@ dialogue. They are recorded on #2403.
 - **Negative:** a restriction has no end date and can be forgotten. The screen shows its
   age.
 - **Negative:** one more query at a clock-in, only where location evidence is on.
+- **Negative (commission):** a queued request that waits for months is judged by the rules as
+  they are when it is posted. A rule retired without a successor, or an employment removed,
+  during the restriction ends it as `refused`. It is listed with the exceptions and purged
+  with its base amount after the normal retention of refused rows (90 days by default).
+- **Negative (commission):** a waiting request counts towards the cap of 10,000 live rows per
+  tenant. A restriction of a person with much volume can make the intake of the whole tenant
+  answer `full`; the alarm on the age of the queue leaves waiting rows out, and the number
+  that waits is shown by the API only.
 - **Rollback:** revert the change. The table stays as a record.
 
 ## Rejected alternatives

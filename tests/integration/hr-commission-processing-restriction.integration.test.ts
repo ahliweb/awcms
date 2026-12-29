@@ -46,6 +46,7 @@ import { createCommissionIntakePort } from "../../src/modules/hr-commission/appl
 import { runIntakePosterForTenant } from "../../src/modules/hr-commission/application/hr-commission-intake-poster";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
 import { POST as authLogin } from "../../src/pages/api/v1/auth/login";
+import { POST as exportSubject } from "../../src/pages/api/v1/data-lifecycle/subject-requests/export";
 import { POST as decideRestrictionRoute } from "../../src/pages/api/v1/data-lifecycle/processing-restrictions/[id]/decide";
 import { POST as informedRoute } from "../../src/pages/api/v1/data-lifecycle/processing-restrictions/[id]/informed";
 import { POST as liftRoute } from "../../src/pages/api/v1/data-lifecycle/processing-restrictions/[id]/lift";
@@ -383,6 +384,23 @@ type Intent = {
   attempts: number;
 };
 
+const VERB_AUDIT: Record<Exclude<Verb, "void">, string> = {
+  approve: "hr_commission.accrual.approved",
+  release: "hr_commission.accrual.released",
+  pay: "hr_commission.accrual.paid"
+};
+
+/** The hold named by the one audit row of `action`. */
+async function holdOfAudit(action: string): Promise<unknown> {
+  const rows = (await admin()`
+    SELECT attributes->>'restrictionHoldId' AS hold_id FROM awcms_audit_events
+    WHERE tenant_id = ${tenantId} AND action = ${action}
+  `) as { hold_id: string | null }[];
+
+  expect(rows).toHaveLength(1);
+  return rows[0]!.hold_id;
+}
+
 async function intent(): Promise<Intent> {
   const [row] = (await admin()`
     SELECT status, waiting_reason, attempts::int AS attempts
@@ -514,6 +532,7 @@ suite("commission and a restriction of processing (Issue #2462)", () => {
       );
       expect((await act(verb, id)).status).toBe(200);
       expect(await holds()).toEqual([]);
+      expect(await holdOfAudit(VERB_AUDIT[verb])).toBe(holdId);
       before = await status(id);
     }
 
@@ -612,6 +631,78 @@ suite("commission and a restriction of processing (Issue #2462)", () => {
     expect((await decideHold(hold!.id, "proceed")).status).toBe(200);
     expect((await runPoster()).posted).toBe(1);
     expect((await intent()).status).toBe("posted");
+    expect(await holdOfAudit("hr_commission.accrual.accrued")).toBe(hold!.id);
+  });
+
+  test("a queued request cannot be born waiting", async () => {
+    if (!handlerReady) return;
+    // Switches the intake on, which the first insert guard asks for.
+    await queueSale("ORD-Q3");
+
+    await expect(
+      admin().begin(async (tx) => {
+        await tx`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`;
+        await tx`
+          INSERT INTO awcms_hr_commission_intents
+            (tenant_id, kind, source_type, source_ref, source_line,
+             employment_id, rule_key, base_amount, currency_code, occurred_at,
+             occurred_on, request_digest, waiting_reason)
+          VALUES (${tenantId}, 'accrue', 'sale_line', 'ORD-Q4', '1',
+                  ${employmentId}, 'upsell', 1, 'XTS', now(), current_date,
+                  encode(sha256('ord-q4'::bytea), 'hex'),
+                  'processing_restricted')
+        `;
+      })
+    ).rejects.toThrow("born not waiting");
+  });
+
+  test("the subject export keeps the decision and the legal ground, and withholds the reason", async () => {
+    if (!handlerReady) return;
+    const id = await accrued("ORD-1");
+    await applyRestriction();
+    const refused = await act("approve", id);
+    const holdId = refused.body.error!.details![0]!.holdId;
+    await decideHold(holdId, "proceed");
+    // The export finds the employment by the profile of the person asked for.
+    await admin()`
+      UPDATE awcms_identities SET profile_id = ${profileId}
+      WHERE id = (SELECT identity_id FROM awcms_tenant_users
+                  WHERE id = ${beneficiary.tenantUserId})`;
+
+    const answer = await call(
+      exportSubject,
+      owner,
+      "/api/v1/data-lifecycle/subject-requests/export",
+      {
+        body: {
+          tenantUserId: beneficiary.tenantUserId,
+          reason: "access request"
+        }
+      }
+    );
+
+    expect(answer.status).toBe(200);
+    const data = answer.body.data as unknown as {
+      tables: {
+        tableName: string;
+        redactedColumns: string[];
+        rows: Record<string, unknown>[];
+      }[];
+    };
+    const table = data.tables.find(
+      (entry) => entry.tableName === "awcms_hr_commission_restriction_holds"
+    )!;
+
+    expect(table.redactedColumns).toContain("reason");
+    expect(table.rows).toEqual([
+      expect.objectContaining({
+        id: holdId,
+        decision: "proceed",
+        legal_ground: "law_forbids"
+      })
+    ]);
+    expect(table.rows[0]).not.toHaveProperty("reason");
+    expect(JSON.stringify(answer.body)).not.toContain(DECISION_REASON);
   });
 
   test("nobody decides a step of their own commission, by the route or in the database", async () => {

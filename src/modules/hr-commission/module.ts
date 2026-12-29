@@ -428,11 +428,12 @@ export const hrCommissionModule = defineModule({
         parentColumns: ["profile_id"]
       },
       exportable: true,
-      // Who asked and who decided: the actors' data, not the subject's.
-      redactedColumns: ["requested_by", "decided_by"],
+      // Who asked and who decided: the actors' data, not the subject's. The
+      // approver's free text may name somebody else, so it stays withheld.
+      redactedColumns: ["requested_by", "decided_by", "reason"],
       erasure: "retain_under_obligation",
       rationale:
-        "ADR-0203, Issue #2462: each commission step of this person that waited because their processing was restricted, with the decision, its reason and its legal ground. Exported, because it is about them, behind the same gate as their commission (`hr_commission.accruals.read` and the office rule). No amount. Kept after an erasure: it proves why a step of their pay went on or was left while they were restricted."
+        "ADR-0203, Issue #2462: each commission step of this person that waited because their processing was restricted, with the decision and its legal ground; the free text of the approver's reason is withheld, and the export names the column as withheld. Exported, because it is about them, behind the same gate as their commission (`hr_commission.accruals.read` and the office rule). No amount. Kept after an erasure: it proves why a step of their pay went on or was left while they were restricted."
     }
   ]
 });

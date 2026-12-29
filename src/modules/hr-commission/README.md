@@ -274,8 +274,9 @@ employmentId, reason, correlationId? })` is keyed by the SAME source identity
 ## A restriction of processing (Issue #2462, ADR-0203 section 5a)
 
 - **What asks.** Posting (also the intake poster), approving, releasing and paying ask
-  `data_lifecycle` through `ProcessingRestrictionPort`, inside the writing transaction and after
-  every other refusal of the step. The lock on the person makes a restriction applied during a
+  `data_lifecycle` through `ProcessingRestrictionPort`, inside the writing transaction. A
+  transition asks after every other refusal of the step; posting asks before the rule is read and
+  the amount calculated. The lock on the person makes a restriction applied during a
   step wait for it. A void does not ask.
 - **What waits.** The route answers `409 PROCESSING_RESTRICTED` with the id of the waiting step;
   the in-process port (contract `commission_accrual` 2.1.0) answers `processing_restricted`. A
@@ -293,8 +294,16 @@ employmentId, reason, correlationId? })` is keyed by the SAME source identity
 - **Records.** `awcms_hr_commission_restriction_holds` (`sql/1260`) holds no amount and is never
   deleted. The audit row `hr_commission.restriction_step.decided` holds ids, the step, the
   decision and the legal ground, not the reason. The rows are part of the subject export, behind
-  the same gate as the accruals.
-- **The employee** sees a notice on "My commission", and the mark "Processing restricted" on each commission that is not paid. There is no screen for the approver yet.
+  the same gate as the accruals, without the free text of the reason: the export names that
+  column as withheld. The audit row of a step taken under a `proceed` decision (accrued,
+  approved, released, paid) carries `restrictionHoldId`.
+- **A long restriction.** A queued request that waits is judged by the rules as they are when it
+  is posted: a rule retired without a successor, or a removed employment, ends it as `refused`,
+  and the row is purged with its base amount after 90 days by default. A waiting row counts
+  towards the cap of 10,000 live rows per tenant, so the intake of the tenant can answer `full`;
+  the queue-age alarm leaves waiting rows out. Look at the `waiting` number of the intake
+  summary.
+- **The employee** sees a notice on "My commission", and the mark "Processing restricted" on each commission that is not paid. There is no screen for the approver yet (#2494).
 
 ## Map
 

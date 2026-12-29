@@ -116,7 +116,12 @@ export type LedgerAccrualRecord = CommissionAccrualRecord & {
 /** What `accrueCommission` returns to a caller INSIDE the ledger's trust boundary. */
 export type LedgerAccrueOutcome =
   | Exclude<CommissionAccrualOutcome, { accrual: unknown }>
-  | { outcome: "accrued" | "replayed"; accrual: LedgerAccrualRecord };
+  | {
+      outcome: "accrued" | "replayed";
+      accrual: LedgerAccrualRecord;
+      /** The restriction hold under whose decision this accrual was posted. */
+      restrictionHoldId?: string;
+    };
 
 /** What `voidCommissionBySource` returns to a caller INSIDE the ledger's trust boundary. */
 export type LedgerVoidOutcome =
@@ -763,7 +768,11 @@ export async function accrueCommission(
   if (inserted[0]) {
     await closeRestrictionHolds(tx, tenantId, "post", subject);
 
-    return { outcome: "accrued", accrual: toRecord(mapAccrual(inserted[0])) };
+    return {
+      outcome: "accrued",
+      accrual: toRecord(mapAccrual(inserted[0])),
+      restrictionHoldId: gate.holdId
+    };
   }
 
   // A racing delivery won the unique key; it has committed (ON CONFLICT waited
@@ -785,7 +794,8 @@ export async function auditAccrued(
   tenantId: string,
   actor: Actor,
   accrual: LedgerAccrualRecord,
-  sourceType: string
+  sourceType: string,
+  restrictionHoldId?: string
 ): Promise<void> {
   await recordAuditEvent(tx, {
     tenantId,
@@ -801,7 +811,8 @@ export async function auditAccrued(
       ruleKey: accrual.ruleKey,
       ruleVersion: accrual.ruleVersion,
       sourceType,
-      operation: "accrue"
+      operation: "accrue",
+      ...(restrictionHoldId ? { restrictionHoldId } : {})
     },
     correlationId: actor.correlationId
   });
@@ -881,6 +892,9 @@ export async function transitionAccrual(
     sourceLine: row.source_line
   };
 
+  // Set when this step goes on under an approver's decision, for its audit row.
+  let restrictionHoldId: string | undefined;
+
   if (action !== "void") {
     // The beneficiary's own login. FOR SHARE: the link cannot be re-pointed
     // between this check and the UPDATE (the trigger re-checks regardless).
@@ -914,6 +928,8 @@ export async function transitionAccrual(
     if (gate.outcome !== "go") {
       return gate;
     }
+
+    restrictionHoldId = gate.holdId;
   }
 
   switch (action) {
@@ -971,7 +987,8 @@ export async function transitionAccrual(
       ruleKey: row.rule_key,
       ruleVersion: Number(row.rule_version),
       fromStatus: row.status,
-      toStatus: target
+      toStatus: target,
+      ...(restrictionHoldId ? { restrictionHoldId } : {})
     },
     correlationId: actor.correlationId
   });

@@ -9,7 +9,8 @@
  * A step that has to wait is one row of `awcms_hr_commission_restriction_holds`,
  * and an approver decides it. The decision counts for that step, that item and
  * that restriction only. It never changes the restriction. When the restriction
- * ends, the step goes on by itself.
+ * ends, the step no longer waits: a queued request is posted by the next run,
+ * and a person has to repeat an approve, release or pay.
  *
  * When the question cannot be answered, the step does not go on.
  *
@@ -46,7 +47,8 @@ export type StepSubject = {
 };
 
 export type StepGate =
-  | { outcome: "go" }
+  /** `holdId` is set when the step goes on under an approver's decision. */
+  | { outcome: "go"; holdId?: string }
   | {
       outcome: "processing_restricted";
       holdId: string;
@@ -100,8 +102,9 @@ async function profileOfEmployment(
 }
 
 /**
- * May this step go on? `go`, or the waiting row that says why not. Call it after
- * every other refusal of the step, inside the transaction that writes.
+ * May this step go on? `go`, or the waiting row that says why not. Call it
+ * inside the transaction that writes. A transition asks after every other
+ * refusal; posting asks before the rule is read and the amount calculated.
  */
 export async function askRestrictionForStep(
   tx: Bun.SQL,
@@ -156,7 +159,7 @@ export async function askRestrictionForStep(
   const hold = rows[0];
 
   if (!hold) return { outcome: "restriction_unknown" };
-  if (hold.decision === "proceed") return { outcome: "go" };
+  if (hold.decision === "proceed") return { outcome: "go", holdId: hold.id };
 
   return {
     outcome: "processing_restricted",
@@ -208,7 +211,7 @@ type HoldRow = {
 /**
  * `waiting` for a decision; `left` by a decision; `cleared` by a decision, not
  * yet taken; `restriction_ended` when the restriction it waited for is over, so
- * the step goes on by itself.
+ * the step no longer waits.
  */
 export type RestrictionHoldState =
   "waiting" | "left" | "cleared" | "restriction_ended";

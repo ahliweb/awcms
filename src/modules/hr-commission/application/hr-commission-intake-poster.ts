@@ -500,7 +500,8 @@ async function post(
             tenantId,
             { actorTenantUserId: actor, correlationId: stamp },
             outcome.accrual,
-            request.source.type
+            request.source.type,
+            outcome.restrictionHoldId
           );
         }
 

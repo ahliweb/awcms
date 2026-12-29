@@ -10,7 +10,7 @@
 /**
  * The kinds of processing that ask through this port. A module that starts to
  * ask adds its kind here and sets `asks` on the line of
- * `data-lifecycle/domain/processing-coverage.ts`; a test compares the two.
+ * `_shared/processing-coverage.ts`; a test compares the two.
  */
 export type AskingProcessing = "location_verdict" | "commission";
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:d3d1452eec2a368211f249cec1254374c20f1e8460d3ecf0dd5c2670f85f1938 -->
+<!-- i18n-source-hash: sha256:f66e5df52d7b8c71e650c99d94aff02fa79624a5148e7c168d9538033ddf9700 -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -145,7 +145,14 @@ lama tidak ada yang berubah dan pemanggilnya mencoba lagi.
 - Bila pertanyaannya gagal, langkahnya tidak berjalan (`503`, atau permintaan yang antre
   dilihat lagi).
 - Penggajian tidak bisa dinyalakan selama daftar cakupan menyebut komisi tidak bertanya.
-- Belum ada layar untuk penyetuju; dua rute API yang dipakai.
+- Belum ada layar untuk penyetuju; dua rute API yang dipakai. Layarnya adalah
+  isu lanjutan #2494.
+- Diputuskan pemilik (dialog pilihan, 30 Desember 2026):
+  - Siapa yang memutuskan tetap seperti di atas: pemegang `hr_commission.accruals.approve`, dan
+    hanya orang pemilik komisi itu yang dilarang. Orang yang meminta sebuah langkah boleh
+    memutuskannya lalu mengambilnya, termasuk pembayaran.
+  - Teks bebas alasannya ditahan dari ekspor subjek. Ekspornya tetap memuat keputusan dan dasar
+    hukum, dan menyebut kolom itu sebagai ditahan.
 
 ### 6. Di samping mekanisme lain
 
@@ -204,6 +211,15 @@ pilihan. Ketiganya tercatat di #2403.
 - **Negatif:** pembatasan tidak punya tanggal akhir dan bisa terlupakan. Layarnya
   menampilkan umurnya.
 - **Negatif:** satu kueri tambahan saat absen, hanya di tempat bukti lokasi menyala.
+- **Negatif (komisi):** permintaan antre yang menunggu berbulan-bulan dinilai dengan aturan
+  yang berlaku saat ia dicatat. Aturan yang di-retire tanpa pengganti, atau hubungan kerja yang
+  dihapus, selama pembatasan membuatnya berakhir `refused`. Ia masuk daftar pengecualian dan
+  dihapus beserta jumlah dasarnya setelah masa simpan normal baris yang ditolak (bawaan 90
+  hari).
+- **Negatif (komisi):** permintaan yang menunggu ikut dihitung dalam batas 10.000 baris hidup
+  per tenant. Pembatasan atas orang bervolume besar bisa membuat intake seluruh tenant menjawab
+  `full`; alarm umur antrean tidak menghitung baris yang menunggu, dan jumlah yang menunggu
+  hanya tampil lewat API.
 - **Rollback:** kembalikan perubahannya. Tabelnya tetap sebagai catatan.
 
 ## Alternatif yang ditolak

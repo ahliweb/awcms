@@ -26,8 +26,10 @@ CREATE TABLE IF NOT EXISTS awcms_hr_commission_restriction_holds (
   source_type text NOT NULL,
   source_ref text NOT NULL,
   source_line text NOT NULL DEFAULT '',
-  -- NULL for the step "post": there is no accrual yet. No foreign key: nothing
-  -- outside the payroll family may depend on a payroll table (Issue #1077).
+  -- NULL for the step "post": there is no accrual yet. No foreign key: this
+  -- table holds no pay data and is a reasoned exception to the payroll table
+  -- family (PAYROLL_OWNED_NON_PAYROLL_TABLES), so it may not depend on a
+  -- payroll table (Issue #1077).
   accrual_id uuid,
   -- Who asked for the step. For a queued request: the intake system actor.
   requested_by uuid,
@@ -173,6 +175,28 @@ ALTER TABLE awcms_hr_commission_intents
       OR (waiting_reason = 'processing_restricted'
           AND status IN ('pending', 'posting'))
     );
+
+-- A request is born not waiting: only the poster's deferral marks it. A second
+-- insert guard, so the SECURITY DEFINER guard of sql/321 and its owner stay as
+-- they are.
+CREATE OR REPLACE FUNCTION awcms_hr_commission_intents_guard_waiting_insert()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $function$
+BEGIN
+  IF NEW.waiting_reason IS NOT NULL THEN
+    RAISE EXCEPTION 'awcms_hr_commission: an intake row is born not waiting'
+      USING ERRCODE = '55000';
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
+
+CREATE TRIGGER awcms_hr_commission_intents_guard_waiting_insert
+  BEFORE INSERT ON awcms_hr_commission_intents
+  FOR EACH ROW EXECUTE FUNCTION awcms_hr_commission_intents_guard_waiting_insert();
 
 -- The update guard of sql/321, with one change: a deferral is no longer for a
 -- void only.

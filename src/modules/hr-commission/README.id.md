@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:d879de41c39c24f348d50a2bdaad8977ec69147550e9193bc1560a75b40baa2d -->
+<!-- i18n-source-hash: sha256:16bbaa5bc2feed0171073ed510d8080d0b5241d5c2b850f010725292d49381c9 -->
 
 # `hr_commission`
 
@@ -290,8 +290,9 @@ LOCKED`, PS-19), dan `paid` berarti pembayaran tercatat. Belum ada mekanisme
 ## Pembatasan pemrosesan (Issue #2462, ADR-0203 bagian 5a)
 
 - **Apa yang bertanya.** Pencatatan (juga poster intake), persetujuan, pencairan, dan pembayaran
-  bertanya ke `data_lifecycle` lewat `ProcessingRestrictionPort`, di dalam transaksi yang menulis
-  dan setelah semua penolakan lain untuk langkah itu. Kunci atas orangnya membuat pembatasan yang
+  bertanya ke `data_lifecycle` lewat `ProcessingRestrictionPort`, di dalam transaksi yang menulis.
+  Transisi bertanya setelah semua penolakan lain untuk langkah itu; pencatatan bertanya sebelum
+  aturannya dibaca dan jumlahnya dihitung. Kunci atas orangnya membuat pembatasan yang
   diterapkan selama sebuah langkah menunggu langkah itu selesai. Pembatalan (void) tidak bertanya.
 - **Apa yang menunggu.** Rutenya menjawab `409 PROCESSING_RESTRICTED` beserta id langkah yang
   menunggu; port dalam proses (kontrak `commission_accrual` 2.1.0) menjawab
@@ -310,8 +311,16 @@ LOCKED`, PS-19), dan `paid` berarti pembayaran tercatat. Belum ada mekanisme
 - **Catatan.** `awcms_hr_commission_restriction_holds` (`sql/1260`) tidak memuat jumlah dan tidak
   pernah dihapus. Baris audit `hr_commission.restriction_step.decided` memuat id, langkah,
   keputusan, dan dasar hukum, bukan alasannya. Barisnya ikut ekspor subjek, di balik gerbang yang
-  sama dengan akrual.
-- **Karyawan** melihat pemberitahuan di "Komisi saya", dan tanda "Pemrosesan dibatasi" pada setiap komisi yang belum dibayar. Belum ada layar untuk penyetuju.
+  sama dengan akrual, tanpa teks bebas alasannya: ekspor menyebut kolom itu sebagai ditahan.
+  Baris audit sebuah langkah yang diambil di bawah keputusan `proceed` (dicatat, disetujui,
+  dicairkan, dibayar) memuat `restrictionHoldId`.
+- **Pembatasan yang lama.** Permintaan antre yang menunggu dinilai dengan aturan yang berlaku saat
+  ia dicatat: aturan yang di-retire tanpa pengganti, atau hubungan kerja yang dihapus, membuatnya
+  berakhir `refused`, dan barisnya dihapus beserta jumlah dasarnya setelah bawaan 90 hari. Baris
+  yang menunggu ikut dihitung dalam batas 10.000 baris hidup per tenant, sehingga intake tenant
+  bisa menjawab `full`; alarm umur antrean tidak menghitung baris yang menunggu. Lihat angka
+  `waiting` di ringkasan intake.
+- **Karyawan** melihat pemberitahuan di "Komisi saya", dan tanda "Pemrosesan dibatasi" pada setiap komisi yang belum dibayar. Belum ada layar untuk penyetuju (#2494).
 
 ## Peta
 

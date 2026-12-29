@@ -195,7 +195,8 @@ export const POST = defineTenantRoute<CreatePrepared>({
               correlationId: locals.correlationId
             },
             result.accrual,
-            prepared.input.source.type
+            prepared.input.source.type,
+            result.restrictionHoldId
           );
         }
 
