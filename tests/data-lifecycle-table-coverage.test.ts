@@ -647,11 +647,7 @@ describe("the real repository", () => {
       // message that uses it) or lift a recorded ban. The two tables of the same
       // change that DO grow with traffic (the 24-hour windows and the webhook
       // receipts) got real delegated descriptors and are not here.
-      // **+2 (cap 60) since the pay rules (Issue #958).** The same case as
-      // `awcms_hr_commission_rules`: terms an administrator writes, one version
-      // per real change, never traffic. No period is decided for them, and an
-      // age-based purge would delete the version still in force.
-      expect(BOUNDED_BY_DESIGN.length).toBeLessThanOrEqual(60);
+      expect(BOUNDED_BY_DESIGN.length).toBeLessThanOrEqual(58);
     });
 
     test("every entry names a table that really exists in sql/", () => {
