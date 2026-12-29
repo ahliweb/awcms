@@ -103,7 +103,8 @@ of** the age:
 | `"only"` | A row goes when it meets all conditions of one group.  | `anyOf`: groups of conditions.                                  |
 
 A condition is typed, never SQL: a column with a list of values, a time that lies
-before the cutoff (`before: "cutoff"`), an empty column, or a row that does or does
+before the cutoff (`before: "cutoff"`), a time that lies more than a fixed number
+of days back (`olderThanDays`), an empty column, or a row that does or does
 not exist in another table of the same tenant (`rowIn`, `noRowIn`).
 
 - **Count from the end.** Where a row has an end (`expires_at`, `decided_at`, the
@@ -117,7 +118,7 @@ not exist in another table of the same tenant (`rowIn`, `noRowIn`).
   Otherwise that row could later be purged without an archive.
 - **Fail closed.** Without a statement the gate refuses the descriptor and the
   engine deletes nothing from the table (`MissingPurgeableRowsError`).
-- **A second lock in the database** (`sql/1210`): RESTRICTIVE delete policies for
+- **A second lock in the database** (`sql/1210`, `sql/1230`): RESTRICTIVE delete policies for
   `awcms_worker` on newsletter subscribers, support access grants, OMES servers,
   OMES worker enrollments and OMES jobs. They hold even when a job of an older release runs.
 
@@ -354,6 +355,7 @@ The same class, the part ADR-0184 left to a sub-issue. A profile (`awcms_profile
 - **A profile a live record still refers to is not due** (ADR-0188, fail-closed): an account (`awcms_identities`), a live supplier or employment, a WhatsApp message or an entity link keeps it, and the identifiers of such a profile do not follow it. The list is `domain/retained-profile-referrers.ts`; a test and a `security:readiness` check fail when a new foreign key to `awcms_profiles` is not registered. The UPDATE floors of the owner role carry the same exclusions plus the legal hold. Restoring an anonymised profile answers `409 PROFILE_ANONYMIZED`. Statutory retention of payroll and tax records is not covered by this job.
 - **Bounded, no starvation.** At most 100 rows of each kind per pass, oldest first, erased rows drop out of the predicate; the job loops passes per tenant to a ceiling and reports `partial` when it hits it. One tenant's failure does not stop the others. The audit row carries counts only.
 - **`--dry-run`** counts what a run would reach per tenant and writes nothing. The job ships registered but NOT active (`backlog: "review-before-first-run"`, owner decision of 2026-12-08, ADR-0188): its crontab line is commented out until the operator has read `--dry-run` per production tenant, because a row soft-deleted more than 90 days before the release is due on the first pass and is overwritten irreversibly. Activation procedure in ADR-0188.
+- **People are told (Issue #2405).** `bun run data-lifecycle:erasure-notices:queue` (daily, also commented out until the first review) sends an e-mail from 7 days before the date. The sweep queues a second one in the transaction that erases. `sql/1191` refuses the erasure of somebody who was not told at least 72 hours before; somebody who cannot be told is erased on time and counted. After the erasure both jobs cancel an e-mail that should not go out any more and remove the address from the others. Who, what and when: [`data-lifecycle.md`](../../../docs/awcms/data-lifecycle.md#automatic-erasures-and-who-is-told).
 
 ## Configuration
 

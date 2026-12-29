@@ -4727,6 +4727,33 @@ msgid "Preview"
 msgid "Newsletter"
 msgstr ""
 
+msgid "Remove {email} for good? The address is deleted. A code made from it stays, so that the address remains suppressed. The address cannot be read from the code."
+msgstr ""
+
+msgid "Remove {email} from the list for good? The record of when this person agreed or left is deleted too. The address can sign up again."
+msgstr ""
+
+msgid "Nothing was removed: a legal hold applies to the subscriber list. Release the hold first."
+msgstr ""
+
+msgid "Nothing was removed: a suppressed address can only be removed when EMAIL_RECIPIENT_HASH_KEYS is set on the server."
+msgstr ""
+
+msgid "This address was removed already. Load the page again."
+msgstr ""
+
+msgid "The address could not be removed. Please try again."
+msgstr ""
+
+msgid "The address was removed."
+msgstr ""
+
+msgid "Removed address"
+msgstr ""
+
+msgid "An address that left is deleted by the retention job one year after that day."
+msgstr ""
+
 msgid "Subscribers"
 msgstr ""
 
@@ -12797,6 +12824,9 @@ msgid "That message can no longer be cancelled: it was already picked up, sent o
 msgstr ""
 
 msgid "That message no longer exists. Reload the page."
+msgstr ""
+
+msgid "This message tells a person about the erasure of their data, so it cannot be cancelled."
 msgstr ""
 
 msgid "Waiting for the first event"

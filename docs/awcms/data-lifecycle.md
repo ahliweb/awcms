@@ -155,6 +155,87 @@ The table-coverage gate (`bun run data-lifecycle:table-coverage:check`) keeps a 
 
 Rules that do not change: the ledger can only shrink; no new gate is added for this; a reviewed table gets a descriptor with a written rationale, or a documented bounded-by-design or exclusion entry, in the same PR that removes it from the ledger. A review decides retention and does not delete production data. This note is a priority, not a compliance claim. Tracked by epic #1397.
 
+## Automatic erasures and who is told
+
+From 16 January 2027 a person has to be told before and after an automatic erasure
+(PP 33/2026, article 87; the project's own reading, not legal advice, see
+[`legal-basis-and-retention.md`](legal-basis-and-retention.md) CRM-4). By the owner's
+decisions of 27 December 2026 three erasures lead to a message. The privacy policy names
+all others with their exact period, and nobody gets a message about them.
+
+| Erasure                                                             | Who is told                                                                  |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Profile without an account, 90 days after somebody deleted it       | The person, by e-mail, before and after (#2405)                              |
+| Account, 90 days after its deactivation and after a person approves | Not built yet: the same two e-mails follow (#2405)                           |
+| Lead: `crm_leads.leads` 365                                         | A product module sends both messages; `CrmLeadPort` names the people (#2378) |
+
+The number behind a name is the default period in days; a tenant can change it within the
+limits of the descriptor. **A new descriptor needs a decision about the notice, and then a
+place in this list**: `tests/erasure-notices.test.ts` fails without it.
+
+Named in the privacy policy only:
+
+- **Visitors, customers and senders:** `visitor_analytics.visit_events` 90, `visitor_analytics.visitor_sessions` 395, `site_search.query_log` 30, `newsletter.subscribers` 30, `comments.abuse_events` 30, `comments.reply_subscriptions` 365, `comments.comments` 365, `comments.reports` 395, `website_engagement.submissions` 180, `telegram_engagement.inbound` 7, `telegram_engagement.messages` 30, `crm_follow_up.tasks` 365, `crm_follow_up.task_actions` 365, `crm_follow_up.notifications` 365, `omnichannel_inbox.conversations` 365, `omnichannel_inbox.activity` 365, `omnichannel_inbox.conversation_tags` 365, `omnichannel_inbox.notes` 365, `omnichannel_inbox.sla_summaries` 365
+- **Accounts and employees:** `identity_access.public_form_challenge_burns` 1, `identity_access.password_reset_tokens` 7, `identity_access.passkey_challenges` 1, `identity_access.registration_requests` 90, `identity_access.invitations` 90, `identity_access.delegated_access_grants` 365, `identity_access.abac_decision_logs` 365, `identity_access.sessions` 30, `identity_access.mfa_challenges` 30, `identity_access.session_handoff_codes` 30, `identity_access.oidc_auth_requests` 30, `email.test_recipients` 180, `reporting.export_runs` 1, `form_drafts.form_drafts` 30, `push_delivery.subscriptions` 180, `hr_workforce.attendance_location_evidence` 90, `hr_workforce.group_aggregates` 90, `hr_commission.intents` 30, `telegram_delivery.bindings` 90, `telegram_delivery.link_codes` 1
+- **Logs, queues, records of erasures and other copies:** `logging.audit_events` 730, `domain_event_runtime.deliveries` 120, `domain_event_runtime.idempotency_keys` 30, `domain_event_runtime.events` 120, `sync_storage.object_sync_queue` 90, `sync_storage.sync_inbox` 90, `sync_storage.sync_conflicts` 90, `email.delivery_attempts` 30, `email.messages` 90, `email.provider_events` 90, `media_library.news_media_objects` 180, `media_library.news_media_purge_tombstones` 30, `data_lifecycle.executed_erasures` 400, `data_lifecycle.erasure_notices` 2555, `data_lifecycle.subject_requests` 2555, `tax.snapshots` 4020, `push_delivery.messages` 30, `push_delivery.delivery_attempts` 30, `whatsapp_delivery.messages` 30, `whatsapp_delivery.delivery_attempts` 30, `whatsapp_delivery.service_windows` 2, `whatsapp_delivery.webhook_receipts` 8, `whatsapp_delivery.media_requests` 8, `telegram_delivery.messages` 14, `telegram_delivery.delivery_attempts` 14, `social_publishing.publications` 730, `social_publishing.jobs` 730, `social_publishing.attempts` 730
+
+No notice, because nothing about a person is erased automatically:
+
+- **Records about systems and pages; some name the administrator who acted:** `data_lifecycle.data_lifecycle_runs` 180, `seo_distribution.not_found_observations` 30, `site_search.index_failures` 90, `omes_control.health_snapshots` 30, `omes_control.jobs` 60, `omes_control.audit_projections` 730, `omes_control.servers` 365, `omes_control.enrollments` 30, `omes_control.deployments` 180, `omes_control.operation_requests` 60, `omes_control.backup_snapshots` 90, `omes_control.worker_nonces` 1, `omes_control.worker_results` 730, `omes_control.ai_privacy_posture` 730, `omes_control.ai_egress_approvals` 730, `omes_control.hermes_orchestration_trees` 30, `omes_control.hermes_orchestration_events` 90, `omes_control.repository_progress_config` 365, `omes_control.repository_progress` 30
+- **No job erases it; a person may delete some of it on a screen:** `tenant_admin.tenants` 4018, `blog_content.blog_institutions` 365, `blog_content.blog_post_institutions` 365, `blog_content.blog_posts` 365, `blog_content.blog_pages` 365, `inventory.movements` 4018, `inventory.low_stock_signals` 3650, `inventory.locations` 3650, `inventory.settings` 3650, `inventory.balances` 4018, `procurement.documents` 4018, `procurement.document_lines` 4018, `procurement.document_movements` 4018, `procurement.document_events` 3650, `procurement.suppliers` 3650, `procurement.supplier_labels` 3650, `procurement.supplier_identifiers` 3650, `procurement.settings` 3650, `hr_workforce.employments` 4018, `hr_workforce.employment_terms` 4018, `hr_workforce.shift_templates` 3650, `hr_workforce.shift_assignments` 4018, `hr_workforce.attendance_events` 4018, `hr_workforce.attendance_corrections` 4018, `hr_workforce.geofences` 3650, `hr_workforce.geolocation_notices` 3650, `hr_workforce.geolocation_notice_acknowledgements` 4018, `hr_workforce.geolocation_settings` 3650, `hr_workforce.settings` 3650, `whatsapp_delivery.consents` 3650, `whatsapp_delivery.suppressions` 3650, `booking.settings` 1095, `booking.resource_pools` 1095, `booking.resources` 1095, `booking.resource_units` 1095, `booking.service_offerings` 1095, `booking.schedules` 1095, `booking.schedule_exceptions` 1095, `booking.resource_blocks` 1095, `booking.reservations` 1095, `booking.reservation_items` 1095, `booking.resource_allocations` 1095, `booking.staff_assignments` 1095, `booking.reminder_intents` 1095, `booking.reservation_events` 1095, `hr_commission.intake_settings` 1095, `hr_payroll.compensation` 4018, `hr_payroll.periods` 4018, `hr_payroll.runs` 4018, `hr_payroll.run_lines` 4018, `hr_payroll.run_events` 4018, `hr_payroll.deduction_types` 4018, `hr_payroll.settings` 3650, `telegram_delivery.settings` 3650, `crm_leads.contact_link_evidence` 3650, `telegram_engagement.endpoints` 3650, `telegram_engagement.contacts` 3650, `telegram_engagement.consents` 3650, `omnichannel_inbox.tags` 365, `omnichannel_inbox.sla_policies` 365, `hr_payroll.recovery_approvals` 4018.
+
+An identifier that was deleted on its own, without its profile, is also erased after 90
+days. No code deletes one like that today, so there is no notice for it.
+
+### The e-mails about a deleted profile
+
+- `data-lifecycle:erasure-notices:queue` runs daily and writes to people from 7 days
+  before the date. The erasure waits at least 72 hours after the e-mail was queued; the
+  database refuses it earlier (`sql/1191`). The second e-mail is queued in the
+  transaction that erases.
+- The database holds the 72 hours from the moment an e-mail was queued. It sees itself
+  that there is no address, that the organization is not active, or that the profile is
+  an organization. That an address is blocked or that e-mail is off is the word of the
+  job.
+- **Queued is not delivered.** An e-mail that bounces does not stop the erasure.
+- Somebody who cannot be told is erased on time, and the reason is counted: no e-mail
+  address, an address blocked by an administrator, a complaint or a hard bounce, e-mail
+  switched off (`EMAIL_ENABLED`), or an organization that is not active. Each run asks
+  again. An unsubscribe does not stop these e-mails. The job warns when nobody of a run
+  was told because e-mail is off. There is no other switch.
+- The profile of an organization is no person: it gets no e-mail and is counted as
+  `not_a_person`.
+- An administrator cannot cancel a queued notice. To stop an erasure, restore the profile
+  or place a legal hold. A notice counts also after a long hold: when the hold ends, the
+  erasure can follow on the next run, without a new e-mail.
+- The texts are fixed in the code, in English and Indonesian, and use the language of the
+  organization. They name the contact of the site profile. Without one they name only the
+  organization, and `security:readiness` warns. They do not name the person.
+- **No first e-mail after the erasure.** If the first e-mail still waits when the profile
+  is erased, it is cancelled in the same transaction. This happens when e-mail was
+  switched off after the e-mail was queued, or when the provider refused it again and
+  again. The erasure is then on time, but the person was not told before it. The second
+  e-mail is cancelled when it still waits 7 days after the erasure. An e-mail that is
+  being sent at that moment is left to the next run. If that attempt fails, the e-mail can
+  still go out before that run. The runs count both, and
+  `security:readiness` counts what still waits after 7 days.
+- **The address leaves the mail queue.** Once a profile is erased and an e-mail was sent,
+  was cancelled or has failed for good, address and variables are overwritten with
+  `[erased]`. The sweep and the job that tells people both do it, so one of them is
+  enough: at the latest one day after the e-mail was sent, on the daily schedule.
+  `security:readiness` warns after 7 days. A legal hold on `email.messages` or on the whole
+  organization keeps address and variables until it ends. What stays: the
+  keyed hash of the address, with the row, until the queue is purged (90 days), and the
+  notice record without name and address (2,555 days). A bounce that arrives after the
+  address was removed is not matched to the e-mail any more.
+- A person who is restored after the first e-mail gets no second one, and no e-mail that
+  says the erasure is off.
+- After a restore from a backup, somebody told after that backup is told again, and the
+  72 hours start again.
+- **Turn on both jobs together.** They are commented out in the generated crontab; read
+  `--dry-run` of each first. Both need `EMAIL_RECIPIENT_HASH_KEYS` when
+  `EMAIL_ENABLED=true`.
+
 ## Which tenants a retention job walks (Issue #1939)
 
 The owner's retention policy (epic #1397, decision of 10 December 2026) has no
@@ -169,14 +250,14 @@ and tenant deletion remain a separate path. Dispatch, expiry and reconciliation
 jobs keep `fetchActiveTenants`: there is nothing to deliver for a tenant that is
 off.
 
-| Job                                                                                                                            | Tenants                                                                  |
-| ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
-| `audit-log:purge`, `comments:retention`, `email:queue:purge`, `form-drafts:purge`, `sync:objects:purge`, `push:queue:purge`    | All (was `active` only before Issue #1939)                               |
-| `visitor-analytics:purge`, `data-lifecycle:archive-purge`, media registry purge (step of `news-media:reconcile`)               | All (was `active` only before Issue #1939)                               |
-| `data-lifecycle:retention-anonymization-propose`, `data-lifecycle:retained-profile-anonymization`, `crm-leads:retention-sweep` | All                                                                      |
-| `sync:retention:purge`, `domain-event-*:purge`, `crm-follow-up:retention-purge`, social/telegram/whatsapp queue purges         | All (own `SELECT id FROM awcms_tenants`)                                 |
-| `workflow:purge` (dedicated role `awcms_workflow_purge`, off until the owner enables it)                                       | All (`fetchRetentionTenants`)                                            |
-| `edge-cache:purge`, the OAuth state sweep of `channel-accounts`                                                                | `active` only, on purpose: delivery or handshake state, no personal data |
+| Job                                                                                                                                                                    | Tenants                                                                  |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `audit-log:purge`, `comments:retention`, `email:queue:purge`, `form-drafts:purge`, `sync:objects:purge`, `push:queue:purge`                                            | All (was `active` only before Issue #1939)                               |
+| `visitor-analytics:purge`, `data-lifecycle:archive-purge`, media registry purge (step of `news-media:reconcile`)                                                       | All (was `active` only before Issue #1939)                               |
+| `data-lifecycle:retention-anonymization-propose`, `data-lifecycle:retained-profile-anonymization`, `data-lifecycle:erasure-notices:queue`, `crm-leads:retention-sweep` | All                                                                      |
+| `sync:retention:purge`, `domain-event-*:purge`, `crm-follow-up:retention-purge`, social/telegram/whatsapp queue purges                                                 | All (own `SELECT id FROM awcms_tenants`)                                 |
+| `workflow:purge` (dedicated role `awcms_workflow_purge`, off until the owner enables it)                                                                               | All (`fetchRetentionTenants`)                                            |
+| `edge-cache:purge`, the OAuth state sweep of `channel-accounts`                                                                                                        | `active` only, on purpose: delivery or handshake state, no personal data |
 
 `tests/retention-tenant-coverage.test.ts` classifies every purge, retention,
 anonymisation and sweep entrypoint under `scripts/`: a new one that is not
@@ -432,13 +513,47 @@ that name such a server; remove them by hand if the server is really gone.
 
 ### Rows that stay without an end (Issue #2434)
 
-- **Newsletter addresses that left.** Age removes only a request nobody confirmed.
-  An `unsubscribed` or `suppressed` address has no period today, and there is no
-  screen, endpoint or job that removes one. Until there is, the address stays.
+- **Suppressed newsletter addresses.** A suppression has no period: it is what
+  refuses the address. An operator can remove the address itself (next section).
 - **Support access grants.** A grant stays while an audit event or an access
   decision names it. The job of this page removes old access decisions, but only
   `bun run logs:audit:purge` removes audit events. Where that job is not scheduled,
   a grant that an audit event names stays without end.
+
+### Newsletter addresses: periods and removal (Issue #2449)
+
+| Status         | How long the address stays                                                                |
+| -------------- | ----------------------------------------------------------------------------------------- |
+| `pending`      | 30 days after the last confirmation mail (a deployment may set 7 to 365)                  |
+| `active`       | while the subscription lasts                                                              |
+| `unsubscribed` | one year after the day the person left; fixed, in the descriptor and in `sql/1230`        |
+| `suppressed`   | without end, or until an operator removes it; then only a keyed hash of the address stays |
+
+`bun run data-lifecycle:archive-purge` applies the first and the third row, so
+nothing goes where that job is not scheduled. Using the unsubscribe link again does
+not start the year again. The year is the longest period, not a promised one: when
+somebody enters the address in the public form again, it becomes `pending`, and it goes
+after 30 days if nobody confirms it. The privacy notice of the controller names these periods;
+no notice is sent before or after.
+
+**Removal.** `/admin/newsletter` and `DELETE /api/v1/newsletter/subscribers/{id}`
+remove one address at the person's request. It needs `newsletter.subscribers.delete`
+and is refused under a legal hold on `newsletter.subscribers` or the tenant. What
+stays elsewhere:
+
+- **Mail queue.** A confirmation mail that still waits is cancelled. A cancelled or
+  sent one keeps the address for the retention period of the mail queue.
+- **Audit trail.** Older entries hold the masked address, and the reason somebody
+  wrote for a suppression, for their own period. The entry of the removal holds
+  neither.
+- **Backups.** A restore brings the address back, and this removal is not repeated.
+  Until it is, note the removals made since the backup and repeat them by hand.
+- **The hash of a suppressed address** is still personal data: whoever has the key can
+  test a known address against it. It can only be compared with a key of
+  `EMAIL_RECIPIENT_HASH_KEYS`. Keep that key in the ring as long as
+  `bun run security:readiness` counts rows on it. If the key is lost, the hash
+  matches nothing: the removed address can be entered again and gets a confirmation
+  mail. Nothing can rebuild it, because the address is gone.
 
 ## Archive port and restore procedure (local/offline archive)
 

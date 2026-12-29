@@ -108,7 +108,7 @@ describe("module descriptor shape", () => {
     expect(dataLifecycleModule.api?.basePath).toBe("/api/v1/data-lifecycle");
   });
 
-  test("owns three generic dataLifecycle descriptors, all its own tables", () => {
+  test("owns four generic dataLifecycle descriptors, all its own tables", () => {
     // Two since ADR-0094 wave 2 (#557) added `awcms_subject_requests`. The
     // module dogfoods the rule it enforces for everybody else, and BOTH are its
     // own tables — it still owns no other module's (ADR-0013 §6).
@@ -117,6 +117,7 @@ describe("module descriptor shape", () => {
 
     expect([...byKey.keys()].sort()).toEqual([
       "data_lifecycle.data_lifecycle_runs",
+      "data_lifecycle.erasure_notices",
       "data_lifecycle.executed_erasures",
       "data_lifecycle.subject_requests"
     ]);

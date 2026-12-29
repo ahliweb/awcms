@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0103-newsletter-is-its-own-module.md)
 
-<!-- i18n-source-hash: sha256:c07ca6c3b74c2037a8ff75928f50143729909da34a34d0b678d970e689858d2f -->
+<!-- i18n-source-hash: sha256:1b1698fbfd0e74ca5ca34a8ba08f71565e76f75c1872f26f4c473c8d9925539f -->
 
 # ADR-0103 — Daftar pelanggan menjadi modulnya sendiri, dan endpoint publiknya tidak memberi tahu siapa pun apa pun
 
@@ -74,3 +74,13 @@ Alamat email adalah data pribadi. `subject-data:coverage:check` menuntut deskrip
 - Satu modul lagi, satu tabel lagi, tiga rute publik lagi yang harus di-rate-limit.
 - Respons netral membuat penelusuran masalah langganan lebih sulit bagi staf dukungan; layar admin adalah tempat status sebenarnya terlihat, di balik gerbang.
 - Tenant yang belum mengonfigurasi templat `derived.newsletter_confirmation` tidak mengirim surat konfirmasi, sehingga langganannya tetap `pending`. Itu kegagalan yang BENAR — mengaktifkan diam-diam tanpa konfirmasi adalah yang salah — dan layar admin menampilkan hitungannya sehingga hal itu bisa ditemukan.
+
+## Adendum 2026-12-28: masa simpan untuk alamat yang berhenti, dan penghapusan (Issue #2449)
+
+Diputuskan pemilik pada 27 Desember 2026: catatan orang yang berhenti berlangganan disimpan **satu tahun** setelah hari itu. Sebelumnya tersimpan tanpa akhir. Masa simpannya tetap, bukan pengaturan; ia tertulis di deskriptor dan di policy hapus `sql/1230`.
+
+Operator dengan `newsletter.subscribers.delete` bisa menghapus sebuah alamat atas permintaan orangnya. Baris `pending`, `active`, atau `unsubscribed` dihapus. Baris `suppressed` dikosongkan dan menyimpan hash berkunci dari alamatnya (`EMAIL_RECIPIENT_HASH_KEYS`, cincin modul `email`), sehingga alamat itu tetap ditolak. Endpoint publiknya tetap memberi satu jawaban untuk setiap alamat.
+
+- Hash itu bergantung pada kuncinya. Kunci yang hilang, atau dikeluarkan dari cincin saat masih dipakai sebuah baris, membuat alamat yang dihapus bisa masuk lagi. `bun run security:readiness` menghitung baris ini.
+- Pemulihan dari cadangan mengembalikan alamat yang sudah dihapus. Mengulang penghapusannya setelah pemulihan adalah perubahan berikutnya.
+- Alamat ditahan yang tidak dihapus siapa pun tidak punya masa simpan. Itu belum diputuskan.

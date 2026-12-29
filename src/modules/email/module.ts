@@ -326,6 +326,16 @@ export const emailModule = defineModule({
               "enqueues follow-up reminder email through the workflow notification port, which writes the keyed hash and checks the suppression list under every form"
           },
           {
+            target: "data-lifecycle:erasure-notices:queue",
+            reason:
+              "queues the notice before the automatic erasure of a profile (Issue #2405) and checks the suppression list under every form; the queue row stores the keyed hash"
+          },
+          {
+            target: "data-lifecycle:retained-profile-anonymization:run",
+            reason:
+              "queues the notice after the erasure in the same transaction, and the notice before for somebody not told yet (Issue #2405)"
+          },
+          {
             target: "omnichannel-inbox:sla",
             reason:
               "enqueues SLA breach notices and the daily summary through the workflow notification port (keyed hash, suppression checked under every form)"
@@ -340,8 +350,8 @@ export const emailModule = defineModule({
     ],
     exampleFragment: `# Recipient-address hash ring (Issue #1663, ADR-0179). The \`email\` tables that
 # store a HASH of a recipient address (the outbox, the suppression list, provider
-# events and the test-recipient allow-list) key it with HMAC-SHA256 under this
-# ring. \`keyId:base64\` pairs separated by commas, exactly 32 random bytes each
+# events and the test-recipient allow-list), and the removed suppressed addresses
+# of the newsletter, key it with HMAC-SHA256 under this ring. \`keyId:base64\` pairs separated by commas, exactly 32 random bytes each
 # (\`openssl rand -base64 32\`); the FIRST key writes, ALL keys read, the key id
 # is stored inside the hash so rotation needs no schema change. Never reuse a key
 # from another ring or secret (config:validate refuses it).
@@ -436,11 +446,11 @@ export const emailModule = defineModule({
    *
    * ## Both are `delegated`, and that is the whole safety argument
    *
-   * `HighVolumeTableDescriptor` carries a `cursorColumn` and NO status
-   * predicate, so the generic executor deletes purely by age. Pointed at a
-   * QUEUE that deletes mail that has not been sent yet — a message stuck behind
-   * a provider outage longer than the window would vanish, and the vanishing
-   * would look exactly like successful housekeeping.
+   * When this was written the generic purge deleted by age alone; it can test
+   * the state of a row since Issue #2434 (`purgeableRows`). Age alone would
+   * delete mail that has not been sent yet: a message stuck behind a provider
+   * outage longer than the window would vanish, and the vanishing would look
+   * exactly like successful housekeeping.
    * `application/email-queue-purge.ts` names the terminal statuses in the
    * statement itself.
    */

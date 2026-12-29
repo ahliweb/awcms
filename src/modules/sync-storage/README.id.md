@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:e69924a45c9e7d1ad93cebcbd516fecf335c07b478c5d760e325f0d8ffbd394f -->
+<!-- i18n-source-hash: sha256:23836724e42efff094ad2302d23cd13403d37bd02ddb8f620f42bc35f8f1d195 -->
 
 # Sync Storage
 
@@ -254,9 +254,8 @@ punya deskriptor `dataLifecycle` `delegated` (`sync_storage.sync_inbox`,
 | `awcms_sync_inbox`     | 90 hari setelah `received_at`, apa pun statusnya (sudah diproses atau belum)                        | `payload_json`                    |
 | `awcms_sync_conflicts` | 90 hari setelah `resolved_at`, dan hanya bila `status = 'resolved'`; yang open tidak pernah dihapus | `payload_json`, `resolution_note` |
 
-- **Delegated, bukan generic.** Eksekutor generik menghapus berdasarkan umur
-  tanpa predikat status, sehingga bila diarahkan ke tabel konflik ia menghapus
-  konflik OPEN. Fungsi purge menyebut `status = 'resolved'`.
+- **Delegated, bukan generic.** Penghapusan berdasarkan umur saja akan
+  menghapus konflik OPEN. Fungsi purge menyebut `status = 'resolved'`.
 - **Kolom "ditahan".** `payload_json` dan `resolution_note` berstatus PII
   tidak diketahui. Kebijakan baris di atas tetap berlaku untuknya; "ditahan"
   hanya berarti tidak ada klaim bebas-PII dan tidak ada anonimisasi per kolom.

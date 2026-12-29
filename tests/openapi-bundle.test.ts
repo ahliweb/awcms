@@ -629,7 +629,7 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         "/api/v1/email/suppressions/{id}":
           "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
         "/api/v1/email/messages/{id}/cancel":
-          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive); #2405 added an `examples` entry on the 409 for ERASURE_NOTICE_NOT_CANCELLABLE (additive; existing strings unchanged)",
         "/api/v1/data-lifecycle/dry-run":
           "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
         "/api/v1/data-lifecycle/legal-holds/{id}/release":

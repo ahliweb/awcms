@@ -43,6 +43,7 @@ import {
   fetchEmailMessageEntries,
   type EmailMessageStatus
 } from "../../modules/email/application/email-message-directory";
+import { ERASURE_NOTICE_CATEGORIES } from "../../modules/email/domain/email-erasure-notice";
 import { decodeKeysetCursor } from "../../modules/_shared/keyset-pagination";
 
 const ssr = Astro.locals.ssrContext!;
@@ -255,7 +256,10 @@ function shortError(value: string | null): string {
                     </td>
                     {canCancel && (
                       <td data-label={t("Actions")}>
-                        {isCancellableMessageStatus(message.status) ? (
+                        {isCancellableMessageStatus(message.status) &&
+                        !ERASURE_NOTICE_CATEGORIES.includes(
+                          message.category
+                        ) ? (
                           <button
                             type="button"
                             class="btn btn-secondary js-email-message-cancel"
@@ -328,6 +332,9 @@ function shortError(value: string | null): string {
         data-not-cancellable={t(
           "That message can no longer be cancelled: it was already picked up, sent or cancelled. Reload the page."
         )}
+        data-erasure-notice={t(
+          "This message tells a person about the erasure of their data, so it cannot be cancelled."
+        )}
         data-not-found={t("That message no longer exists. Reload the page.")}
         data-forbidden={t("You do not have permission to do that.")}
         data-rate-limited={t("Too many attempts. Try again later.")}
@@ -368,6 +375,8 @@ function shortError(value: string | null): string {
     switch (errorCode) {
       case "NOT_CANCELLABLE":
         return say("notCancellable");
+      case "ERASURE_NOTICE_NOT_CANCELLABLE":
+        return say("erasureNotice");
       case "RESOURCE_NOT_FOUND":
         return say("notFound");
       case "ACCESS_DENIED":

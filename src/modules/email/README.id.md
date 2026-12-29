@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:cfbd1e1913c4f062ec1b2b2b9f84a156db40ea8a69b8212479b6453d48b7e518 -->
+<!-- i18n-source-hash: sha256:38cf2b22125ea76b8cbb249dfd48b438f4029f521fcf632a418ec57c2b59b4ee -->
 
 # Email
 
@@ -200,6 +200,28 @@ sebagai `WORKER_COLUMN_GRANTS`).
   audiens yang lebih besar dari batas itu butuh job enqueue asinkron, yang belum
   ada.
 
+## Pemberitahuan tentang penghapusan otomatis (Issue #2405)
+
+`domain/email-erasure-notice.ts` memuat dua teks tetap, dalam bahasa Inggris dan Indonesia,
+untuk kategori `system.erasure_notice_before` dan `system.erasure_notice_after`. Seperti
+surel uji, keduanya bukan kategori templat: tenant tidak dapat mengubahnya. Surelnya keluar
+dari pengirim milik deployment sebagai surel `security`, jadi berhenti berlangganan tidak
+menghentikannya; pemblokiran oleh administrator, keluhan, atau hard bounce menghentikannya.
+
+Tidak ada kode yang memasukkan surel seperti itu ke antrean. Fungsi
+`awcms_record_profile_erasure_notice` (`sql/1190`, dipanggil `data_lifecycle`) yang
+melakukannya, dan sebuah trigger menolak kedua kategori itu dari pihak lain, juga sebagai
+perubahan pada surel yang sudah mengantre. Adapter
+`application/erasure-notice-mail-adapter.ts` hanya menjawab apakah sebuah alamat boleh
+dipakai, beserta hash berkuncinya. Kedua surel tidak menyebut nama orangnya. Administrator
+tidak dapat membatalkannya (`409 ERASURE_NOTICE_NOT_CANCELLABLE`), karena masa tunggu sebelum
+penghapusan akan berjalan untuk orang yang tidak diberi tahu. Setelah orangnya dihapus,
+`awcms_clear_erasure_notice_mail` membatalkan pemberitahuan pertama yang masih menunggu (dan
+pemberitahuan mana pun yang masih menunggu setelah 7 hari), kecuali yang sedang dipegang
+dispatcher dengan lease yang masih berlaku. Setelah sebuah surel mencapai status akhir,
+fungsi yang sama menimpa alamat dan variabelnya dengan `[erased]`; hash berkuncinya tetap
+sampai antrean dibersihkan.
+
 ## Observabilitas & operasional
 
 - **Diagnostik antrean** — `GET /api/v1/email/messages?status=...`
@@ -270,8 +292,10 @@ penulisan suppression, dan callback provider menolak atau tidak mengantrekan
 apa pun (rincian di bawah). `config:validate` juga menolak cincin yang malformed
 atau berbagi kunci dengan rahasia APA PUN di aturan lingkungan (daftarnya
 diturunkan dari aturan bertanda `secret: true`). Cincin ini dipegang role request
-dan ketiga job yang mengantrekan surel (`crm-follow-up:dispatch`,
-`omnichannel-inbox:sla`, `domain-events:dispatch-email`), tidak pernah oleh
+dan kelima job yang mengantrekan surel (`crm-follow-up:dispatch`,
+`omnichannel-inbox:sla`, `domain-events:dispatch-email`,
+`data-lifecycle:erasure-notices:queue`,
+`data-lifecycle:retained-profile-anonymization:run`), tidak pernah oleh
 `email:dispatch` maupun `domain-events:dispatch` (konsumer yang mengantrekan
 surel dideklarasikan `requiresEmailRing` dan berjalan di job `-email`, Issue
 #1869) (`jobScoped` pada descriptor modul ini, `jobs:env-allowlist`).

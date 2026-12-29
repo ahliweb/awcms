@@ -138,11 +138,11 @@ export const syncStorageModule = defineModule({
    *
    * ## Why `delegated`
    *
-   * `HighVolumeTableDescriptor` carries a `cursorColumn` and no status
-   * predicate, so the generic executor deletes purely by age. Pointed at this
-   * queue it would delete uploads that have not happened yet — including rows
-   * in `sending`, which are claimed by a dispatcher pass whose lease is the
-   * only thing that recovers them.
+   * When this was written the generic purge deleted by age alone; it can test
+   * the state of a row since Issue #2434 (`purgeableRows`). Age alone would
+   * delete uploads that have not happened yet, including rows in `sending`,
+   * which are claimed by a dispatcher pass whose lease is the only thing that
+   * recovers them.
    */
   /**
    * ADR-0094 wave 2 (Issue #557) — offline sync moves other modules' rows
@@ -335,9 +335,9 @@ export const syncStorageModule = defineModule({
     {
       // Issue #1695, owner decision of 2026-12-10, class "Antrean/arsip": a
       // RESOLVED conflict goes 90 days after `resolved_at`; an open one never.
-      // Replaces the ledger entry for `awcms_sync_conflicts`. Delegated for the
-      // reason that matters most: the generic executor has no status predicate
-      // and would delete open conflicts.
+      // Replaces the ledger entry for `awcms_sync_conflicts`. Delegated because
+      // the generic purge deleted by age alone when this was written (until
+      // Issue #2434) and would have deleted open conflicts.
       key: SYNC_CONFLICTS_LIFECYCLE_KEY,
       tableName: "awcms_sync_conflicts",
       ownerModuleKey: "sync_storage",
@@ -362,7 +362,7 @@ export const syncStorageModule = defineModule({
       deletion: {
         mode: "hard_delete",
         rationale:
-          "Deleted whole 90 days after resolved_at, and ONLY when status = 'resolved': an open conflict is never deleted, at any age (the generic executor would, which is why this is delegated). `payload_json` and `resolution_note` (unknown PII status) are HELD: no PII-free claim and no per-column anonymisation, the row policy still applies. The resolve endpoint also copies `resolution_note` into the audit event attributes (`{ resolution, note }`) in the same transaction, and `note` is not a redaction key, so that copy of operator-written text outlives the conflict row for the whole audit retention (audit M-2 of PR #1951; the endpoint is unchanged in this change)."
+          "Deleted whole 90 days after resolved_at, and ONLY when status = 'resolved': an open conflict is never deleted, at any age (a purge by age alone would delete it, which is why this is delegated). `payload_json` and `resolution_note` (unknown PII status) are HELD: no PII-free claim and no per-column anonymisation, the row policy still applies. The resolve endpoint also copies `resolution_note` into the audit event attributes (`{ resolution, note }`) in the same transaction, and `note` is not a redaction key, so that copy of operator-written text outlives the conflict row for the whole audit retention (audit M-2 of PR #1951; the endpoint is unchanged in this change)."
       },
       legalHold: {
         applicable: true,

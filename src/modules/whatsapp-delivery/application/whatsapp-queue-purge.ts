@@ -6,8 +6,9 @@
  *
  * ## Why delegated and not `generic`
  *
- * The generic executor deletes by age with no status predicate. Pointed at a
- * QUEUE that deletes rows still waiting for delivery: a message stuck behind a
+ * When this was written the generic purge deleted by age alone; it can test the
+ * state of a row since Issue #2434 (`purgeableRows`). Pointed at a QUEUE, age
+ * alone deletes rows still waiting for delivery: a message stuck behind a
  * provider outage (or a reminder scheduled days ahead) for longer than the
  * retention window would be silently dropped, and look like housekeeping. Every
  * DELETE here names the TERMINAL statuses explicitly, and the cursor is
