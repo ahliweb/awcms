@@ -283,7 +283,7 @@
   },
   "overrides": {
     "@astrojs/compiler-rs": "0.5.2",
-    "@astrojs/internal-helpers": ">=0.14.0",
+    "@astrojs/internal-helpers@<0.14.1": "^0.14.1",
     "css-what": ">=8.1.0",
     "domutils": ">=4.1.0",
     "postcss@<8.5.23": "^8.5.23",
@@ -299,7 +299,7 @@
     "undici": "^8.10.2"
   },
   "dependencies": {
-    "@astrojs/node": "^11.2.1",
-    "astro": "^7.5.2"
+    "@astrojs/node": "^11.2.3",
+    "astro": "^7.5.4"
   }
 }

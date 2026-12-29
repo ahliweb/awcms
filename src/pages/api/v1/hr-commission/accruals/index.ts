@@ -3,6 +3,11 @@ import type { CommissionAccrualRequest } from "../../../../../modules/_shared/po
 import { recordSensitiveRead } from "../../../../../modules/logging/application/sensitive-read-audit";
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
+  commissionCaller,
+  coveredOfficeIds,
+  refuseUnlessEmploymentCovered
+} from "../../../../../modules/hr-commission/application/commission-scope";
+import {
   projectStoredAccrueBody,
   toMutationReceipt
 } from "../../../../../modules/hr-commission/application/hr-commission-accrual-receipt";
@@ -82,10 +87,15 @@ export const GET = defineTenantRoute<ListPrepared>({
     };
   },
   authorize: HR_COMMISSION_GUARDS.accruals.read,
-  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+  handler: async (context) => {
+    const { tx, tenantId, auth, prepared, locals } = context;
     const page = await listAccruals(
       tx,
       tenantId,
+      await coveredOfficeIds(
+        commissionCaller(context),
+        HR_COMMISSION_GUARDS.accruals.read
+      ),
       {
         employmentId: prepared.employmentId,
         status: prepared.status,
@@ -140,8 +150,17 @@ export const POST = defineTenantRoute<CreatePrepared>({
     return input instanceof Response ? input : { idempotencyKey, input };
   },
   authorize: HR_COMMISSION_GUARDS.accruals.accrue,
-  handler: async ({ tx, tenantId, auth, prepared, locals }) =>
-    runIdempotent(
+  handler: async (context) => {
+    const { tx, tenantId, auth, prepared, locals } = context;
+    const refused = await refuseUnlessEmploymentCovered(
+      commissionCaller(context),
+      HR_COMMISSION_GUARDS.accruals.accrue,
+      prepared.input.employmentId.toLowerCase()
+    );
+
+    if (refused) return refused;
+
+    return runIdempotent(
       tx,
       tenantId,
       IDEMPOTENCY_SCOPE,
@@ -195,5 +214,6 @@ export const POST = defineTenantRoute<CreatePrepared>({
       },
       undefined,
       projectStoredAccrueBody
-    )
+    );
+  }
 });

@@ -1,6 +1,10 @@
 import { fail, ok } from "../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
+  commissionCaller,
+  refuseUnlessTenantWide
+} from "../../../../../modules/hr-commission/application/commission-scope";
+import {
   createRule,
   listRules,
   parseRuleCursor
@@ -101,8 +105,16 @@ export const POST = defineTenantRoute<CreatePrepared>({
     return input instanceof Response ? input : { idempotencyKey, input };
   },
   authorize: HR_COMMISSION_GUARDS.rules.create,
-  handler: async ({ tx, tenantId, auth, prepared, locals }) =>
-    runIdempotent(
+  handler: async (context) => {
+    const { tx, tenantId, auth, prepared, locals } = context;
+    const refused = await refuseUnlessTenantWide(
+      commissionCaller(context),
+      HR_COMMISSION_GUARDS.rules.create
+    );
+
+    if (refused) return refused;
+
+    return runIdempotent(
       tx,
       tenantId,
       IDEMPOTENCY_SCOPE,
@@ -122,5 +134,6 @@ export const POST = defineTenantRoute<CreatePrepared>({
 
         return { status: 201, body: result.rule };
       }
-    )
+    );
+  }
 });
