@@ -149,7 +149,9 @@ for (const locale of LOCALES) {
     test("/admin/access-policies: busy label, failure and verdict", async ({
       page
     }) => {
-      await open(page, "/admin/access-policies");
+      // Not `open`: this page delegates no click, so it never marks itself
+      // ready. Its module has run by the time the page has loaded.
+      await page.goto("/admin/access-policies");
 
       const first = heldAnswer();
       let calls = 0;
