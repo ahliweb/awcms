@@ -1,6 +1,6 @@
 import {
-  isInboxSourceEventType,
-  parseInboxSourceEvent
+  inboxSourceShapeErrors,
+  isInboxSourceEventType
 } from "../../_shared/inbox-source-contract";
 import { deriveOrderKey, validateDomainEventPayload } from "../domain/envelope";
 import { isRegisteredDomainEventType } from "../domain/event-type-registry";
@@ -87,10 +87,10 @@ export async function appendDomainEvent(
   // is here, not only in their builder, so a text or a number cannot reach the
   // event log through these types whoever assembles the input.
   if (isInboxSourceEventType(input.eventType)) {
-    const source = parseInboxSourceEvent(input);
+    const errors = inboxSourceShapeErrors(input);
 
-    if (!source.ok) {
-      throw new InvalidDomainEventPayloadError(source.errors);
+    if (errors.length > 0) {
+      throw new InvalidDomainEventPayloadError(errors);
     }
   }
 

@@ -39,16 +39,20 @@ of the contact.
 4. **The contact is separate from the conversation.** An interaction carries
    `conversationRef` and `contactRef`. Consent and erasure name the contact, so
    they reach every conversation of that contact. Both references are UUIDs the
-   source module mints at random; a hash or name-based UUID of a number, a user
+   source module mints at random (version 4 or 7, checked); a hash or name-based UUID of a number, a user
    name or a provider id is that identifier in another form and is not allowed.
 5. **The database checks the shape, the code checks the registration.**
-   `sql/1095` lets `source_kind` hold any well-formed key and adds
+   `sql/1232` lets `source_kind` hold any well-formed key and adds
    `contact_ref` (required for a neutral source, NULL for the built-in two, and
    immutable). The built-in conversations keep their rows and behaviour.
 6. **A reader believes an event only from the owner of its source.** The
    envelope's `producerModule` must be the module that declares `sourceKey`
-   (`inboxSourceRefusal`). An unknown or foreign source projects nothing.
-7. **Two slices.** Slice 1 is the above: the contract and the schema. Nothing
+   (`readInboxSourceEvent`, the only exported reader, which also checks the
+   shape). An unknown or foreign source projects nothing.
+7. **One order per contact.** A producer serialises per contact across all
+   four events before it appends, although they use two aggregates.
+   `event_sequence` is assigned at INSERT and visible at COMMIT.
+8. **Two slices.** Slice 1 is the above: the contract and the schema. Nothing
    consumes the events, so publishing one records it and projects nothing.
    Slice 2 is the projection and the rebuild.
 
@@ -60,6 +64,16 @@ of the contact.
   when the row names a real reply event of that conversation, the way a
   customer state names its event. The state provenance trigger needs the same
   rule for neutral consent and erasure.
+- **The contact's history on insert.** When slice 2 creates a conversation it
+  reads the contact's consent changes and erasure from the log, not only those
+  of the conversation, so a new conversation of an erased or opted-out contact
+  does not start as `active`.
+- **Which channel accounts a source may name.** Today any account of the tenant
+  is accepted. An account decides the brand scope of the row and whether
+  `contact_replied` is emitted for it, so slice 2 must say which providers or
+  owners a source may name.
+- **A disabled source module.** Whether events of a module that is switched off
+  for the tenant are projected, and what happens to its existing rows.
 - **Meaning.** `opt_out` sets the conversations of the contact to `opted_out`,
   erasure to `withdrawn` (terminal), a reply ends the wait and is the response
   the SLA measures. An event that arrives before its conversation is read back

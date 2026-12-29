@@ -12,9 +12,9 @@ import {
   INBOX_SOURCE_EVENT_TYPES,
   INBOX_SOURCE_INTERACTION_RECEIVED_EVENT_TYPE,
   INBOX_SOURCE_KEY_PATTERN,
-  inboxSourceRefusal,
+  inboxSourceShapeErrors,
   InvalidInboxSourceEventError,
-  parseInboxSourceEvent,
+  readInboxSourceEvent,
   type InboxSourceFact
 } from "../src/modules/_shared/inbox-source-contract";
 import type { ModuleDescriptor } from "../src/modules/_shared/module-contract";
@@ -82,7 +82,10 @@ describe("neutral inbox source events", () => {
     for (const fact of FACTS) {
       const event = buildInboxSourceEvent("sample_chat_app", fact);
 
-      expect(parseInboxSourceEvent(event)).toEqual({ ok: true, fact });
+      expect(readInboxSourceEvent([sourceModule()], event)).toEqual({
+        ok: true,
+        fact
+      });
       expect(event.producerModule).toBe("sample_chat_app");
     }
 
@@ -111,10 +114,10 @@ describe("neutral inbox source events", () => {
       { ...event.payload, sourceKey: `${PLANTED}!` },
       { ...event.payload, receivedAt: PLANTED }
     ]) {
-      const parsed = parseInboxSourceEvent({ ...event, payload });
+      const errors = inboxSourceShapeErrors({ ...event, payload });
 
-      expect(parsed.ok).toBe(false);
-      expect(JSON.stringify(parsed)).not.toContain(PLANTED);
+      expect(errors).not.toEqual([]);
+      expect(errors.join()).not.toContain(PLANTED);
     }
   });
 
@@ -134,29 +137,53 @@ describe("neutral inbox source events", () => {
 
     const event = buildInboxSourceEvent("m", INTERACTION);
 
-    expect(parseInboxSourceEvent({ ...event, aggregateId: CONTACT }).ok).toBe(
-      false
-    );
-    expect(
-      parseInboxSourceEvent({ ...event, aggregateType: "other.thing" }).ok
-    ).toBe(false);
-    expect(parseInboxSourceEvent({ ...event, eventType: "toString" }).ok).toBe(
-      false
-    );
+    for (const wrong of [
+      { ...event, aggregateId: CONTACT },
+      { ...event, aggregateType: "other.thing" },
+      { ...event, eventType: "toString" }
+    ]) {
+      expect(inboxSourceShapeErrors(wrong)).not.toEqual([]);
+    }
+  });
+
+  test("a reference is a lower-cased version 4 or 7 UUID", () => {
+    const upper = buildInboxSourceEvent("m", {
+      ...INTERACTION,
+      conversationRef: CONVERSATION.toUpperCase(),
+      contactRef: CONTACT.toUpperCase()
+    });
+
+    expect(upper.aggregateId).toBe(CONVERSATION);
+    expect(upper.payload.contactRef).toBe(CONTACT);
+    expect(() =>
+      buildInboxSourceEvent("m", {
+        ...INTERACTION,
+        contactRef: "a2322000-0000-7000-8000-000000000002"
+      })
+    ).not.toThrow();
+    // Version 5 is name-based: it could be computed from a phone number.
+    expect(() =>
+      buildInboxSourceEvent("m", {
+        ...INTERACTION,
+        contactRef: "a2322000-0000-5000-8000-000000000002"
+      })
+    ).toThrow(InvalidInboxSourceEventError);
   });
 
   test("only the declaring module is believed for a source", () => {
     const modules = [...listModules(), sourceModule()];
+    const read = (producerModule: string, sourceKey = "sample_chat") => {
+      const result = readInboxSourceEvent(
+        modules,
+        buildInboxSourceEvent(producerModule, { ...INTERACTION, sourceKey })
+      );
 
-    expect(
-      inboxSourceRefusal(modules, "sample_chat", "sample_chat_app")
-    ).toBeNull();
-    expect(inboxSourceRefusal(modules, "sample_chat", "newsletter")).toBe(
-      "foreign_producer"
-    );
-    expect(inboxSourceRefusal(modules, "other_chat", "sample_chat_app")).toBe(
-      "unknown_source"
-    );
+      return result.ok ? null : result.reason;
+    };
+
+    expect(read("sample_chat_app")).toBeNull();
+    expect(read("newsletter")).toBe("foreign_producer");
+    expect(read("sample_chat_app", "other_chat")).toBe("unknown_source");
   });
 });
 
@@ -202,10 +229,10 @@ describe("inbox source declarations", () => {
     expect(omnichannelInboxModule.inboxConversationSources).toBeUndefined();
   });
 
-  test("the database checks the same key shape (sql/1095)", () => {
+  test("the database checks the same key shape (sql/1232)", () => {
     const sql = readFileSync(
       new URL(
-        "../sql/1095_awcms_inbox_conversation_sources.sql",
+        "../sql/1232_awcms_inbox_conversation_sources.sql",
         import.meta.url
       ),
       "utf8"

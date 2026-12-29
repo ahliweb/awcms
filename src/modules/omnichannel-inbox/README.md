@@ -268,7 +268,7 @@ The projector consumer emits ONE body-free event, `awcms.omnichannel_inbox.conve
 
 Slice 1 of 2: the contract and the schema. **The projector does not consume these events yet**, so a published event is recorded and projects nothing.
 
-A module of the app declares a source in its own `module.ts` (`inboxConversationSources`: `sourceKey`, `label`, `description`), lists `domain_event_runtime` in `dependencies` and the events it sends in `events.publishes`, and appends them with `buildInboxSourceEvent` (`_shared/inbox-source-contract.ts`) in the transaction of its own change:
+A module of the app declares a source in its own `module.ts` (`inboxConversationSources`: `sourceKey`, `label`, `description`), lists `domain_event_runtime` in `dependencies` and the events it sends in `events.publishes`, and appends them with `buildInboxSourceEvent` (`_shared/inbox-source-contract.ts`) in the transaction of its own change, serialised per contact across all four types; they are read only with `readInboxSourceEvent`:
 
 | Event (version 1.0)                       | Payload besides `contractVersion`, `privacyClass`, `sourceKey`             |
 | ----------------------------------------- | -------------------------------------------------------------------------- |
@@ -277,7 +277,7 @@ A module of the app declares a source in its own `module.ts` (`inboxConversation
 | `awcms.inbox_source.consent.changed`      | `contactRef`, `action` (`opt_in`, `opt_out`), `occurredAt`                 |
 | `awcms.inbox_source.contact.erased`       | `contactRef`, `erasedAt`                                                   |
 
-The payloads are closed: the outbox refuses any other field. The references are UUIDs the source module mints at random, never made from a number, a name or a provider id. `sql/1095` accepts such a source in `source_kind` and keeps its contact in `contact_ref`; it adds no grant.
+The payloads are closed: the outbox refuses any other field. The references are version 4 or 7 UUIDs the source module mints at random, never made from a number, a name or a provider id. `sql/1232` accepts such a source in `source_kind` and keeps its contact in `contact_ref`; it adds no grant.
 
 ## Follow-ups
 

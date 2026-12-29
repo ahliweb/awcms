@@ -20,10 +20,17 @@
  * Slice 1 is the contract and the schema. The inbox does not consume these
  * events yet; publishing one today records it and projects nothing.
  *
- * Ordering: a producer that can append two events for one aggregate (one
- * conversation, or one contact) from overlapping transactions serialises on
- * that aggregate first (`event_sequence` is assigned at INSERT and visible at
- * COMMIT). Publish in the same transaction as the change the event describes.
+ * Reading: `readInboxSourceEvent` is the ONE way to read these events. It
+ * checks the shape and the ownership of the source together, so a consumer
+ * cannot believe an event without asking who published it.
+ *
+ * Ordering: a producer serialises PER CONTACT across all four event types,
+ * also across the two aggregates (a conversation and its contact), before it
+ * appends (`event_sequence` is assigned at INSERT and visible at COMMIT).
+ * Otherwise an interaction can commit after an erasure that carries a higher
+ * sequence. Publish in the same transaction as the change the event describes.
+ * The reader of the second slice reads the contact's history when it inserts a
+ * conversation, because a consent change or an erasure can come first.
  */
 
 export const INBOX_SOURCE_CONTRACT_VERSION = "1";
@@ -63,7 +70,7 @@ export const RESERVED_INBOX_SOURCE_KEYS: readonly string[] = [
 
 /**
  * The shape of a source key. `awcms_inbox_conversations_source_kind_check`
- * (sql/1095) holds the same expression.
+ * (sql/1232) holds the same expression.
  */
 export const INBOX_SOURCE_KEY_PATTERN = /^[a-z][a-z0-9_]{2,39}$/;
 
@@ -114,7 +121,20 @@ export type InboxSourceEventParts = {
   payload: unknown;
 };
 
-export type InboxSourceParseResult =
+/** A stored event as a consumer receives it (`DomainEventForHandler` fits). */
+export type InboxSourceEnvelope = InboxSourceEventParts & {
+  producerModule: string;
+};
+
+export type InboxSourceReadResult =
+  | { ok: true; fact: InboxSourceFact }
+  | {
+      ok: false;
+      reason: "invalid" | "unknown_source" | "foreign_producer";
+      errors: string[];
+    };
+
+type InboxSourceParseResult =
   { ok: true; fact: InboxSourceFact } | { ok: false; errors: string[] };
 
 type Shape = {
@@ -165,6 +185,13 @@ const SHAPES: Readonly<Record<string, Shape>> = {
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/**
+ * A reference is a UUID minted at random (version 4) or from a time and random
+ * bits (version 7). Name-based versions (3, 5), which could be computed from a
+ * number or a provider id, are refused.
+ */
+const REFERENCE_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const INSTANT_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
 
@@ -178,6 +205,12 @@ function uuid(value: unknown): string | null {
     : null;
 }
 
+function reference(value: unknown): string | null {
+  return typeof value === "string" && REFERENCE_PATTERN.test(value)
+    ? value.toLowerCase()
+    : null;
+}
+
 function instant(value: unknown): Date | null {
   if (typeof value !== "string" || !INSTANT_PATTERN.test(value)) return null;
 
@@ -187,11 +220,11 @@ function instant(value: unknown): Date | null {
 }
 
 /**
- * Reads one neutral event strictly. An error names FIELDS of the contract only,
+ * Checks one neutral event strictly. An error names FIELDS of the contract only,
  * never a value and never the name of an unknown field, so a text put where it
  * does not belong cannot travel on into a log.
  */
-export function parseInboxSourceEvent(
+function parseInboxSourceEvent(
   event: InboxSourceEventParts
 ): InboxSourceParseResult {
   const shape = Object.hasOwn(SHAPES, event.eventType)
@@ -249,9 +282,9 @@ export function parseInboxSourceEvent(
   for (const key of ["conversationRef", "contactRef"]) {
     if (!shape.required.includes(key)) continue;
 
-    refs[key] = uuid(record[key]);
+    refs[key] = reference(record[key]);
 
-    if (!refs[key]) errors.push(`${key} must be a UUID.`);
+    if (!refs[key]) errors.push(`${key} must be a version 4 or 7 UUID.`);
   }
 
   const channelAccountId =
@@ -338,6 +371,16 @@ export function parseInboxSourceEvent(
   }
 }
 
+/**
+ * What the outbox refuses about the SHAPE of an event, before it is stored.
+ * Deliberately returns no fact: reading is `readInboxSourceEvent`.
+ */
+export function inboxSourceShapeErrors(event: InboxSourceEventParts): string[] {
+  const parsed = parseInboxSourceEvent(event);
+
+  return parsed.ok ? [] : parsed.errors;
+}
+
 export class InvalidInboxSourceEventError extends Error {
   constructor(errors: string[]) {
     super(`Invalid inbox source event: ${errors.join(" ")}`);
@@ -365,6 +408,7 @@ export function buildInboxSourceEvent(
   producerModule: string,
   fact: InboxSourceFact
 ): InboxSourceEventAppend {
+  const lower = (value: string) => value.toLowerCase();
   let eventType: string;
   let privacyClass: Shape["privacyClass"] = "pseudonymous";
   let fields: Record<string, unknown>;
@@ -374,34 +418,34 @@ export function buildInboxSourceEvent(
   switch (fact.kind) {
     case "interaction":
       eventType = INBOX_SOURCE_INTERACTION_RECEIVED_EVENT_TYPE;
-      aggregateId = fact.conversationRef;
+      aggregateId = lower(fact.conversationRef);
       at = fact.receivedAt;
       fields = {
-        conversationRef: fact.conversationRef,
-        contactRef: fact.contactRef,
+        conversationRef: aggregateId,
+        contactRef: lower(fact.contactRef),
         ...(fact.channelAccountId === null
           ? {}
-          : { channelAccountId: fact.channelAccountId })
+          : { channelAccountId: lower(fact.channelAccountId) })
       };
       break;
     case "reply":
       eventType = INBOX_SOURCE_REPLY_RECORDED_EVENT_TYPE;
-      aggregateId = fact.conversationRef;
+      aggregateId = lower(fact.conversationRef);
       at = fact.repliedAt;
-      fields = { conversationRef: fact.conversationRef };
+      fields = { conversationRef: aggregateId };
       break;
     case "consent":
       eventType = INBOX_SOURCE_CONSENT_CHANGED_EVENT_TYPE;
       privacyClass = "consent";
-      aggregateId = fact.contactRef;
+      aggregateId = lower(fact.contactRef);
       at = fact.occurredAt;
-      fields = { contactRef: fact.contactRef, action: fact.action };
+      fields = { contactRef: aggregateId, action: fact.action };
       break;
     case "erasure":
       eventType = INBOX_SOURCE_CONTACT_ERASED_EVENT_TYPE;
-      aggregateId = fact.contactRef;
+      aggregateId = lower(fact.contactRef);
       at = fact.erasedAt;
-      fields = { contactRef: fact.contactRef };
+      fields = { contactRef: aggregateId };
       break;
   }
 
@@ -435,22 +479,41 @@ type ModuleWithSources = {
 };
 
 /**
- * May an event of this source be believed? A source must be declared, and only
- * the module that declares it publishes for it (the envelope's
- * `producerModule`). `null` means yes.
+ * Reads a stored neutral event. It is believed only when its shape is right,
+ * its source is declared and its `producerModule` is the module that declares
+ * that source.
  */
-export function inboxSourceRefusal(
+export function readInboxSourceEvent(
   modules: readonly ModuleWithSources[],
-  sourceKey: string,
-  producerModule: string
-): "unknown_source" | "foreign_producer" | null {
+  event: InboxSourceEnvelope
+): InboxSourceReadResult {
+  const parsed = parseInboxSourceEvent(event);
+
+  if (!parsed.ok) {
+    return { ok: false, reason: "invalid", errors: parsed.errors };
+  }
+
   const owner = modules.find((module) =>
     (module.inboxConversationSources ?? []).some(
-      (source) => source.sourceKey === sourceKey
+      (source) => source.sourceKey === parsed.fact.sourceKey
     )
   );
 
-  if (!owner) return "unknown_source";
+  if (!owner) {
+    return {
+      ok: false,
+      reason: "unknown_source",
+      errors: ["the source is not declared."]
+    };
+  }
 
-  return owner.key === producerModule ? null : "foreign_producer";
+  if (owner.key !== event.producerModule) {
+    return {
+      ok: false,
+      reason: "foreign_producer",
+      errors: ["the source is declared by another module."]
+    };
+  }
+
+  return parsed;
 }

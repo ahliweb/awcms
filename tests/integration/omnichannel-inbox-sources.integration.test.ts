@@ -1,6 +1,6 @@
 /**
  * Inbox conversation sources of other modules, slice 1 (Issue #2322,
- * ADR-0206): the outbox enforces the closed payload, and `sql/1095` holds the
+ * ADR-0206): the outbox enforces the closed payload, and `sql/1232` holds the
  * shape of a neutral conversation. Nothing projects these events yet.
  */
 import {
@@ -175,6 +175,73 @@ suite("inbox conversation sources, contract and schema (#2322)", () => {
         })
       )
     ).toContain("identity is immutable");
+  });
+
+  test("the customer state of a neutral conversation cannot change yet", async () => {
+    const contact = crypto.randomUUID();
+    const ref = crypto.randomUUID();
+
+    await insert("sample_chat", contact, ref);
+    await withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+      appendDomainEvent(
+        tx,
+        TENANT,
+        buildInboxSourceEvent("sample_chat_app", {
+          kind: "consent",
+          sourceKey: "sample_chat",
+          contactRef: contact,
+          action: "opt_out",
+          occurredAt: new Date()
+        })
+      )
+    );
+    const [{ seq }] = (await getAdminSql()`
+      SELECT event_sequence::text AS seq FROM awcms_domain_events
+      WHERE tenant_id = ${TENANT} AND aggregate_id = ${contact}
+    `) as [{ seq: string }];
+
+    expect(
+      await refusal(
+        withTenantOrThrow(getRuntimeSql(), TENANT, async (tx) => {
+          await tx`
+            UPDATE awcms_inbox_conversations
+            SET customer_state = 'opted_out',
+                customer_state_sequence = ${seq}::bigint
+            WHERE tenant_id = ${TENANT} AND source_ref = ${ref}
+          `;
+        })
+      )
+    ).toContain("must name the event that set it");
+  });
+
+  test("a channel account of another tenant is refused", async () => {
+    const other = "a2322000-0000-4000-8000-00000000000b";
+    await getAdminSql()`
+      INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
+      VALUES (${other}, 'inbox-sources-b', 'Inbox Sources B')
+    `;
+    const [account] = (await getAdminSql()`
+      INSERT INTO awcms_channel_accounts
+        (tenant_id, provider, account_kind, external_id, display_name,
+         auth_mode, status)
+      VALUES (${other}, 'telegram', 'bot', '9232200', 'bot-b', 'bot_token',
+              'connected')
+      RETURNING id
+    `) as [{ id: string }];
+
+    expect(
+      await refusal(
+        withTenantOrThrow(getRuntimeSql(), TENANT, async (tx) => {
+          await tx`
+            INSERT INTO awcms_inbox_conversations
+              (tenant_id, source_kind, source_ref, contact_ref,
+               channel_account_id, first_inbound_at, last_inbound_at)
+            VALUES (${TENANT}, 'sample_chat', ${crypto.randomUUID()},
+                    ${crypto.randomUUID()}, ${account.id}, now(), now())
+          `;
+        })
+      )
+    ).toContain("account_fk");
   });
 
   test("the projector's role has no access to contact_ref yet", async () => {

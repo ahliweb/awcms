@@ -44,18 +44,22 @@ kontak.
 4. **Kontak dipisah dari percakapan.** Interaksi membawa `conversationRef` dan
    `contactRef`. Consent dan penghapusan menyebut kontak, sehingga menjangkau
    semua percakapan kontak itu. Kedua referensi adalah UUID yang dibuat acak
-   oleh modul sumber; hash atau UUID berbasis nama dari nomor, nama pengguna,
+   oleh modul sumber (versi 4 atau 7, diperiksa); hash atau UUID berbasis nama dari nomor, nama pengguna,
    atau id penyedia adalah pengenal itu dalam bentuk lain dan tidak boleh.
-5. **Basis data memeriksa bentuk, kode memeriksa pendaftaran.** `sql/1095`
+5. **Basis data memeriksa bentuk, kode memeriksa pendaftaran.** `sql/1232`
    membolehkan `source_kind` memuat kunci apa pun yang bentuknya benar dan
    menambah `contact_ref` (wajib untuk sumber netral, NULL untuk dua kanal
    bawaan, dan tidak bisa diubah). Percakapan bawaan mempertahankan baris dan
    perilakunya.
 6. **Pembaca mempercayai event hanya dari pemilik sumbernya.**
    `producerModule` pada amplop harus modul yang mendeklarasikan `sourceKey`
-   (`inboxSourceRefusal`). Sumber yang tidak dikenal atau milik modul lain
-   tidak memproyeksikan apa pun.
-7. **Dua irisan.** Irisan 1 adalah yang di atas: kontrak dan skema. Belum ada
+   (`readInboxSourceEvent`, satu-satunya pembaca yang diekspor, yang juga
+   memeriksa bentuk). Sumber yang tidak dikenal atau milik modul lain tidak
+   memproyeksikan apa pun.
+7. **Satu urutan per kontak.** Penerbit menserialkan per kontak untuk keempat
+   event sebelum menambahkannya, walaupun keempatnya memakai dua agregat.
+   `event_sequence` diberikan saat INSERT dan terlihat saat COMMIT.
+8. **Dua irisan.** Irisan 1 adalah yang di atas: kontrak dan skema. Belum ada
    yang mengonsumsi event-nya, jadi menerbitkannya hanya mencatatnya dan tidak
    memproyeksikan apa pun. Irisan 2 adalah proyeksi dan rebuild.
 
@@ -67,6 +71,16 @@ kontak.
   hanya boleh bila baris menyebut event balasan nyata dari percakapan
   tersebut, seperti status pelanggan menyebut event-nya. Trigger asal-usul
   status memerlukan aturan yang sama untuk consent dan penghapusan netral.
+- **Riwayat kontak saat menyisipkan.** Ketika irisan 2 membuat percakapan, ia
+  membaca perubahan consent dan penghapusan kontak itu dari log, bukan hanya
+  milik percakapannya, sehingga percakapan baru dari kontak yang sudah dihapus
+  atau opt out tidak mulai sebagai `active`.
+- **Akun kanal mana yang boleh disebut sumber.** Hari ini akun apa pun milik
+  tenant diterima. Akun menentukan cakupan brand baris itu dan apakah
+  `contact_replied` diterbitkan untuknya, jadi irisan 2 harus menetapkan
+  penyedia atau pemilik mana yang boleh disebut sebuah sumber.
+- **Modul sumber yang dimatikan.** Apakah event dari modul yang dimatikan untuk
+  tenant diproyeksikan, dan apa yang terjadi pada baris yang sudah ada.
 - **Makna.** `opt_out` membuat percakapan kontak itu `opted_out`, penghapusan
   membuatnya `withdrawn` (final), balasan mengakhiri masa tunggu dan menjadi
   respons yang diukur SLA. Event yang tiba sebelum percakapannya dibaca ulang

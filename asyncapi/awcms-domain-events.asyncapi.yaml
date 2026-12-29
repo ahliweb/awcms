@@ -1076,7 +1076,7 @@ channels:
         $ref: "#/components/messages/DomainEvent"
     description: >-
       A person wrote on a channel that a module of the app owns. Payload `InboxSourceInteractionReceived`. The aggregate is the conversation. Contract of the inbox conversation sources (ADR-0206, Issue #2322):
-      body-free, a closed payload that the outbox enforces, published only by
+      body-free, a closed payload that the outbox enforces, is believed only from
       the module that declares the source. No consumer in this repository
       yet.
   awcms.inbox_source.reply.recorded:
@@ -1086,7 +1086,7 @@ channels:
         $ref: "#/components/messages/DomainEvent"
     description: >-
       A staff member answered that conversation through the source module's own route. Payload `InboxSourceReplyRecorded`. The aggregate is the conversation. Contract of the inbox conversation sources (ADR-0206, Issue #2322):
-      body-free, a closed payload that the outbox enforces, published only by
+      body-free, a closed payload that the outbox enforces, is believed only from
       the module that declares the source. No consumer in this repository
       yet.
   awcms.inbox_source.consent.changed:
@@ -1096,7 +1096,7 @@ channels:
         $ref: "#/components/messages/DomainEvent"
     description: >-
       Whether the contact may be answered changed. Payload `InboxSourceConsentChanged`. The aggregate is the contact. Contract of the inbox conversation sources (ADR-0206, Issue #2322):
-      body-free, a closed payload that the outbox enforces, published only by
+      body-free, a closed payload that the outbox enforces, is believed only from
       the module that declares the source. No consumer in this repository
       yet.
   awcms.inbox_source.contact.erased:
@@ -1106,7 +1106,7 @@ channels:
         $ref: "#/components/messages/DomainEvent"
     description: >-
       The source module erased the contact. Payload `InboxSourceContactErased`. The aggregate is the contact. Contract of the inbox conversation sources (ADR-0206, Issue #2322):
-      body-free, a closed payload that the outbox enforces, published only by
+      body-free, a closed payload that the outbox enforces, is believed only from
       the module that declares the source. No consumer in this repository
       yet.
 operations:
@@ -2093,7 +2093,7 @@ components:
       type: object
       additionalProperties: false
       description: >-
-        The `payload` of `awcms.inbox_source.interaction.received`, eventVersion 1.0. `conversationRef` and `contactRef` are UUIDs the source module mints at random, never derived from a number, a name or a provider id. Without `channelAccountId` the conversation is tenant-wide.
+        The `payload` of `awcms.inbox_source.interaction.received`, eventVersion 1.0. `conversationRef` and `contactRef` are version 4 or 7 UUIDs the source module mints at random, never derived from a number, a name or a provider id. Without `channelAccountId` the conversation is tenant-wide.
       required:
         [
           contractVersion,
