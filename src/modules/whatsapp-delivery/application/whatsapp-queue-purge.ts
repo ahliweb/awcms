@@ -26,6 +26,13 @@
  * Attempts are purged before messages (FK order). Consents and suppressions are
  * NOT purged: they are privacy decisions, and deleting a suppression would
  * silently resume sending to someone who asked to stop.
+ *
+ * ## A restricted person is skipped (Issue #2463, ADR-0203)
+ *
+ * While a request to restrict is `requested` or `applied`, the attempts and the
+ * messages that name that profile stay. The question is part of each DELETE,
+ * before its LIMIT. Rows that hold only a number, or a hash of one, are not
+ * matched here. Expiry, and the clearing of secrets with it, goes on.
  */
 import { lockTenantRetentionShared } from "../../../lib/database/tenant-retention-lock";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
@@ -222,9 +229,17 @@ export async function purgeWhatsappQueue(
         const deleted = (await tx`
           DELETE FROM awcms_whatsapp_delivery_attempts
           WHERE id IN (
-            SELECT id FROM awcms_whatsapp_delivery_attempts
-            WHERE tenant_id = ${tenantId} AND created_at < ${attemptCutoff}
-            ORDER BY created_at ASC
+            SELECT a.id FROM awcms_whatsapp_delivery_attempts a
+            WHERE a.tenant_id = ${tenantId} AND a.created_at < ${attemptCutoff}
+              -- Issue #2463: the person the message was for is restricted.
+              AND NOT EXISTS (
+                SELECT 1 FROM awcms_whatsapp_messages m
+                JOIN awcms_processing_restrictions pr
+                  ON pr.tenant_id = m.tenant_id AND pr.profile_id = m.profile_id
+                WHERE m.tenant_id = a.tenant_id AND m.id = a.message_id
+                  AND pr.status IN ('requested', 'applied')
+              )
+            ORDER BY a.created_at ASC
             LIMIT ${batchLimit}
           )
           RETURNING id
@@ -249,6 +264,12 @@ export async function purgeWhatsappQueue(
             WHERE m.tenant_id = ${tenantId}
               AND m.status IN ('sent', 'failed', 'cancelled', 'expired')
               AND m.updated_at < ${messageCutoff}
+              -- Issue #2463: a message that names no profile is not matched.
+              AND NOT EXISTS (
+                SELECT 1 FROM awcms_processing_restrictions pr
+                WHERE pr.tenant_id = m.tenant_id AND pr.profile_id = m.profile_id
+                  AND pr.status IN ('requested', 'applied')
+              )
               AND NOT EXISTS (
                 SELECT 1 FROM awcms_whatsapp_delivery_attempts a
                 WHERE a.tenant_id = m.tenant_id AND a.message_id = m.id

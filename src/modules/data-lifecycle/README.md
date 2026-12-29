@@ -351,6 +351,9 @@ per person. The steps for an operator are in
   the due rules of accounts and profiles, the list of who is told, the guard that completes a
   proposal, and two floors on `awcms_profile_anonymizer` leave out a person with a
   `requested` or `applied` row. A pass takes the shared retention lock before it reads.
+- **The queue purges of Telegram, push and WhatsApp ask in their own `DELETE`** (#2463,
+  step 2), before the `LIMIT`. They hold the shared retention lock, and `awcms_worker` reads
+  only `tenant_id`, `profile_id` and `status` of a request. No migration was needed.
 - **A module that starts to ask** changes its line in `_shared/processing-coverage.ts` in the
   same pull request. `tests/processing-coverage.test.ts` fails otherwise.
 - **Permissions** (`sql/1234`): `data_lifecycle.processing_restriction.read`, `.create`,

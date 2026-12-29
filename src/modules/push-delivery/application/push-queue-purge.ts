@@ -22,6 +22,14 @@
  * whose attempts still reference it would fail on the foreign key, and a purge
  * that half-succeeds every night is worse than one that never runs, because the
  * error is intermittent and the backlog still grows.
+ *
+ * ## A restricted person is skipped (Issue #2463, ADR-0203)
+ *
+ * While a request to restrict is `requested` or `applied`, the attempts, the
+ * messages and the subscriptions of that account stay. The question is part of
+ * each DELETE, before its LIMIT: others still go, and when it cannot be answered
+ * the statement fails and the pass of the tenant deletes nothing. Recording a
+ * request takes the tenant retention lock that the legal-hold guard holds here.
  */
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import { recordAuditEvent } from "../../logging/application/audit-log";
@@ -113,9 +121,21 @@ export async function purgePushQueue(
         const deleted = (await tx`
           DELETE FROM awcms_push_delivery_attempts
           WHERE id IN (
-            SELECT id FROM awcms_push_delivery_attempts
-            WHERE tenant_id = ${tenantId} AND created_at < ${attemptCutoff}
-            ORDER BY created_at ASC
+            SELECT a.id FROM awcms_push_delivery_attempts a
+            WHERE a.tenant_id = ${tenantId} AND a.created_at < ${attemptCutoff}
+              -- Issue #2463: the person the message was for is restricted.
+              AND NOT EXISTS (
+                SELECT 1 FROM awcms_push_messages m
+                JOIN awcms_tenant_users tu
+                  ON tu.tenant_id = m.tenant_id AND tu.id = m.recipient_tenant_user_id
+                JOIN awcms_identities i
+                  ON i.tenant_id = tu.tenant_id AND i.id = tu.identity_id
+                JOIN awcms_processing_restrictions pr
+                  ON pr.tenant_id = i.tenant_id AND pr.profile_id = i.profile_id
+                WHERE m.tenant_id = a.tenant_id AND m.id = a.message_id
+                  AND pr.status IN ('requested', 'applied')
+              )
+            ORDER BY a.created_at ASC
             LIMIT ${batchLimit}
           )
           RETURNING id
@@ -140,6 +160,17 @@ export async function purgePushQueue(
             WHERE m.tenant_id = ${tenantId}
               AND m.status IN ('sent', 'failed', 'cancelled')
               AND m.updated_at < ${messageCutoff}
+              -- Issue #2463
+              AND NOT EXISTS (
+                SELECT 1 FROM awcms_processing_restrictions pr
+                JOIN awcms_identities i
+                  ON i.tenant_id = pr.tenant_id AND i.profile_id = pr.profile_id
+                JOIN awcms_tenant_users tu
+                  ON tu.tenant_id = i.tenant_id AND tu.identity_id = i.id
+                WHERE pr.tenant_id = ${tenantId}
+                  AND pr.status IN ('requested', 'applied')
+                  AND tu.id = m.recipient_tenant_user_id
+              )
               -- An attempt row still pointing here means step 1 was bounded by
               -- its batch limit, not that this message may stay. Skipping it
               -- this pass is what keeps the FK intact without widening step 1.
@@ -174,6 +205,17 @@ export async function purgePushQueue(
             WHERE s.tenant_id = ${tenantId}
               AND s.status = 'disabled'
               AND s.updated_at < ${subscriptionCutoff}
+              -- Issue #2463
+              AND NOT EXISTS (
+                SELECT 1 FROM awcms_processing_restrictions pr
+                JOIN awcms_identities i
+                  ON i.tenant_id = pr.tenant_id AND i.profile_id = pr.profile_id
+                JOIN awcms_tenant_users tu
+                  ON tu.tenant_id = i.tenant_id AND tu.identity_id = i.id
+                WHERE pr.tenant_id = ${tenantId}
+                  AND pr.status IN ('requested', 'applied')
+                  AND tu.id = s.tenant_user_id
+              )
               AND NOT EXISTS (
                 SELECT 1 FROM awcms_push_messages m
                 WHERE m.tenant_id = s.tenant_id AND m.subscription_id = s.id

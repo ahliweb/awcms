@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:5880ab49fdeb539179a8e78cabeb6f47d0f9fd78abd2f6f7e0cb1ebb17a346e5 -->
+<!-- i18n-source-hash: sha256:2bc7ffcb2a732511885717048883545425402aac5c559d70787e478951592e0e -->
 
 # Data Lifecycle
 
@@ -373,6 +373,10 @@ satu baris terbuka per orang. Langkah untuk operator ada di
   menyelesaikan usulan, dan dua lantai pada `awcms_profile_anonymizer` melewati orang dengan
   baris `requested` atau `applied`. Sebuah putaran mengambil kunci retensi bersama sebelum
   membaca.
+- **Purge antrean Telegram, push, dan WhatsApp bertanya di `DELETE`-nya sendiri** (#2463,
+  langkah 2), sebelum `LIMIT`. Ketiganya memegang kunci retensi bersama, dan `awcms_worker`
+  hanya membaca `tenant_id`, `profile_id`, dan `status` sebuah permintaan. Tidak perlu
+  migrasi.
 - **Modul yang mulai bertanya** mengubah barisnya di `_shared/processing-coverage.ts` dalam
   pull request yang sama. Bila tidak, `tests/processing-coverage.test.ts` gagal.
 - **Izin** (`sql/1234`): `data_lifecycle.processing_restriction.read`, `.create`,

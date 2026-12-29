@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:6a08aea861dbecffe9cfff243a80fafcf01abb0804b60de8e0e54a184eecf28e -->
+<!-- i18n-source-hash: sha256:8469b82477800596ac267e1adc92ffb922ecd0bd72634db22a1ac47ba2410bd7 -->
 
 # `push_delivery`
 
@@ -47,6 +47,8 @@ Tanpa `PUSH_ENABLED=true`, `dispatchPushQueue` **tidak mengklaim satu baris pun*
 Ketika bagian ini ditulis, purge generik menghapus berdasarkan umur saja; sejak Issue #2434 ia dapat memeriksa status baris (`purgeableRows`). Diarahkan ke sebuah antrean, umur saja menghapus baris yang **masih menunggu dikirim** — dan lenyapnya terlihat persis seperti housekeeping yang berhasil. Setiap DELETE di `application/push-queue-purge.ts` menyebut status terminal secara eksplisit, dan cursor-nya `updated_at` (saat baris berhenti bergerak), bukan `created_at`.
 
 Ketiganya dihapus dalam urutan FK — attempts, messages, subscriptions — karena masing-masing anak dari berikutnya.
+
+**Orang yang dibatasi dilewati** (#2463, [ADR-0203](../../../docs/adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.id.md)). Selama permintaan pembatasan berstatus `requested` atau `applied`, percobaan kirim, pesan, dan langganan akun itu tetap ada; milik orang lain tetap dihapus dalam batch yang sama. Semuanya dihapus pada run pertama setelah permintaannya ditolak, ditutup, atau dicabut. Bila pertanyaannya gagal, seluruh putaran tenant itu dibatalkan dan job berhenti: tenant berikutnya tidak diproses pada run itu.
 
 ## Adapter FCM HTTP v1
 

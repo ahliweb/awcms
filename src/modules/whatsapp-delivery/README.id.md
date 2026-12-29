@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:03fbdee9fcb5bb49b39b9a8eb56041f0892938e08ee5c4b44147198f030607ee -->
+<!-- i18n-source-hash: sha256:c54e73da10038dafb06be78c6f3ca2030e13c4b88bdbc27864e2b0e8999ec8c9 -->
 
 # `whatsapp_delivery`
 
@@ -74,6 +74,8 @@ Tanpa `WHATSAPP_ENABLED=true`, `enqueue` menjawab `refused: DISABLED` dan tidak 
 ## Retensi: `delegated`
 
 Purge lebih dulu mengedaluwarsakan baris non-terminal yang basi (mengosongkan OTP), lalu hanya menghapus baris terminal. DELETE-nya menyebut status akhir (`sent`, `failed`, `cancelled`, `expired`) dan memakai `updated_at` sebagai kursor, sehingga pesan yang menunggu gangguan provider berlalu — atau pengingat yang dijadwalkan berhari-hari ke depan — tidak pernah dihapus. Percobaan dihapus sebelum pesan (urutan FK). Persetujuan dan penekanan tidak pernah dipurge: keduanya adalah keputusan privasi, dan menghapus penekanan akan melanjutkan pengiriman ke orang yang meminta berhenti. Permintaan berkas yang dikirim orang ([di bawah](#berkas-yang-dikirim-seseorang-issue-2359)) juga dihapus setelah delapan hari, apa pun statusnya.
+
+**Orang yang dibatasi dilewati** (#2463, [ADR-0203](../../../docs/adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.id.md)). Selama permintaan pembatasan berstatus `requested` atau `applied`, pesan yang menyebut profil itu dan percobaan kirimnya tidak dihapus. Baris yang hanya memuat nomor atau hash nomor (pesan tanpa profil, jendela layanan, tanda terima, permintaan media) tidak dicocokkan di sini dan dihapus menurut masa simpannya. Kedaluwarsa, beserta pengosongan rahasia, tetap berjalan. Bila pertanyaannya gagal, seluruh putaran tenant itu dibatalkan, termasuk kedaluwarsa dan pengosongan rahasia, dan job berhenti: tenant berikutnya tidak diproses pada run itu.
 
 ## Permukaan admin
 
