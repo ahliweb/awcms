@@ -1,6 +1,6 @@
-🇬🇧 English (source) · 🇮🇩 [Bahasa Indonesia](0207-a-restore-ends-every-session-link-and-one-time-code.id.md)
+🇬🇧 English (source) · 🇮🇩 [Bahasa Indonesia](0207-a-restore-ends-sessions-links-and-short-lived-codes.id.md)
 
-# ADR-0207 — A restore ends every session, link and one-time code
+# ADR-0207 — A restore ends sessions, links and short-lived codes
 
 - **Status:** Proposed
 - **Date:** 2026-12-30
@@ -15,10 +15,17 @@ are usable again, and nothing in the restored database says which they are.
 
 ## Decision
 
-1. All of them are ended, in every tenant: sessions, password reset tokens,
-   pending invitations, session handoff codes, MFA challenges and Telegram link
-   codes. Only rows that are still usable are changed, so a second run changes
-   nothing.
+1. These are ended, in every tenant, where still usable (lifetimes are the
+   defaults), so a second run changes nothing:
+
+   - sessions (120 minutes, at most 7 days);
+   - password reset tokens (30 minutes);
+   - pending invitations (168 hours);
+   - session handoff codes (60 seconds);
+   - MFA challenges (300 seconds);
+   - Telegram link codes (10 minutes);
+   - pending OMES enrollment challenges (15 minutes), marked `expired`.
+
 2. `deploy/backup/end-restored-access.sql` does it, and
    `restore-postgres.sh --target` runs it after `pg_restore`. There is no option
    to skip it. It needs no application runtime, so it also serves a physical
@@ -42,9 +49,17 @@ are usable again, and nothing in the restored database says which they are.
   again, and a password reset has to be asked for again.
 - A password, MFA factor or passkey changed after the backup is still the old one
   (the owner decided that such an account sets it up again; not built yet).
-- Not ended: machine credentials, BFF client secrets, engagement source tokens,
-  delegated access grants, roles, scopes, deactivations, channel connections and
-  theme preview links. Stop requests are not repeated either. The restore drill
-  runbook reviews these by hand.
-- Tenant selection tokens live at most 120 seconds and passkey challenges at most
-  15 minutes; neither is changed.
+- Not ended, although short-lived (a restore within the lifetime can use one
+  again): tenant selection tokens (120 seconds), passkey challenges (at most 15
+  minutes), single sign-on requests (10 minutes), channel OAuth states (10
+  minutes), pending Telegram binding confirmations (10 minutes), public form
+  challenges already solved (15 minutes), theme preview links (30 minutes, at
+  most 120) and unused delegated access codes (24 hours).
+- Not ended, with no expiry: MFA recovery codes. A code used after the backup
+  works again. The restore drill runbook reviews the used ones and resets the
+  MFA of those accounts.
+- Not repeated: changes to machine credentials, BFF client secrets, engagement
+  source tokens, delegated access grants, roles, business scopes, deactivations
+  and channel connections, and stop requests. The restore drill runbook reviews
+  these by hand. A deleted row, such as a group membership, shows only in the
+  audit events.

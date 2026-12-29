@@ -76,6 +76,9 @@ SOURCE_DATABASE=""
 # every exit path (success, failure, or signal) — a decrypted dump must never
 # outlive the process that decrypted it.
 DECRYPT_TMPDIR=""
+# Set while a --target database may hold access that has not been ended yet, and
+# printed on any failure in that window.
+RESTORE_FOLLOW_UP=""
 
 die() {
   printf 'restore-postgres: %s\n' "$*" >&2
@@ -101,8 +104,8 @@ Usage: restore-postgres.sh <dump-file> [--target=<dbname>] [--yes] [--keep]
                   touches a live database.
   --target=<db>   DESTRUCTIVE restore into an existing database using
                   `pg_restore --clean --if-exists`. Refused when <db> is the
-                  database named in DATABASE_URL. Afterwards every session,
-                  reset link, invitation and one-time code of <db> is ended
+                  database named in DATABASE_URL. Afterwards the sessions,
+                  links and short-lived codes of <db> are ended
                   (end-restored-access.sql, next to this script).
   --yes           Skip the type-the-database-name confirmation for --target.
                   Required for non-interactive use; there is no other way to
@@ -250,6 +253,9 @@ on_exit() {
     rm -rf -- "$DECRYPT_TMPDIR"
     DECRYPT_TMPDIR=""
   fi
+  if [ "$status" -ne 0 ] && [ -n "$RESTORE_FOLLOW_UP" ]; then
+    printf 'restore-postgres: %s\n' "$RESTORE_FOLLOW_UP" >&2
+  fi
   exit "$status"
 }
 
@@ -337,7 +343,7 @@ decrypt_and_verify() {
   printf '%s' "$plain_path"
 }
 
-# A restore brings back sessions, reset links, invitations and one-time codes
+# A restore brings back sessions, links and short-lived codes
 # that were ended after the backup (Issue #2437). The SQL only takes access
 # away, so there is nothing to opt out of.
 end_restored_access() {
@@ -347,7 +353,14 @@ end_restored_access() {
 
   ended="$(psql --dbname="$target" --no-password --quiet --no-psqlrc \
     --set=ON_ERROR_STOP=1 --tuples-only --no-align --file="$sql_file")" ||
-    die "'${target}' was restored, but its sessions, links and codes were NOT ended. Do not point traffic at it until this has succeeded: psql <owner-role-url of ${target}> --set=ON_ERROR_STOP=1 -f ${sql_file}"
+    die "'${target}' was restored, but ${sql_file} failed."
+
+  # The script ends with one JSON object of counts. Anything else means it is
+  # not the script, so nothing shows that access was ended.
+  case "$ended" in
+    '{"sessions": '*'}') ;;
+    *) die "${sql_file} did not report what it ended." ;;
+  esac
 
   info "ended the sessions, links and codes the backup brought back: ${ended}"
 }
@@ -577,8 +590,8 @@ main() {
 
   local access_sql
   access_sql="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/end-restored-access.sql"
-  [ -f "$access_sql" ] ||
-    die "end-restored-access.sql not found next to restore-postgres.sh. Nothing was changed."
+  [ -s "$access_sql" ] ||
+    die "end-restored-access.sql is missing or empty next to restore-postgres.sh. Nothing was changed."
 
   info "before serving anybody: stop the scheduled export-erasures.sh, then run bun run erasures:replay with the list named above (or, without one, with the newest list written BEFORE this restore). The ledger now holds only what the backup held."
 
@@ -589,11 +602,13 @@ main() {
   fi
 
   info "restoring into '${target}' with --clean --if-exists"
+  RESTORE_FOLLOW_UP="Sessions, links and codes of '${target}' were NOT ended. Do not point traffic at it until this has succeeded, as its owner or a superuser, with the password in PGPASSWORD or ~/.pgpass: psql --host=<host> --username=<owner role> --dbname=${target} --set=ON_ERROR_STOP=1 --file=${access_sql}"
   pg_restore --dbname="$target" --no-password --clean --if-exists "$dump_path" ||
-    die "pg_restore reported errors restoring into '${target}'. The database is now in an UNKNOWN state — do not point traffic at it until the errors above are understood. Sessions, links and codes were not ended: end-restored-access.sql does that once the database is usable."
+    die "pg_restore reported errors restoring into '${target}'. The database is now in an UNKNOWN state — do not point traffic at it until the errors above are understood."
 
   verify_restored_database "$target"
   end_restored_access "$target" "$access_sql"
+  RESTORE_FOLLOW_UP=""
 
   trap - EXIT
   info "restore into '${target}' complete"

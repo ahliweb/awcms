@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:2786a69609d02352eff0bb96975e84ccf9b382f8f7056b385a9bb779c328fb08 -->
+<!-- i18n-source-hash: sha256:7a16cd968dd1a790f7184dd36c87027affc4447df27297492802926d1f8b1699 -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -305,14 +305,15 @@ WHERE relrowsecurity` untuk FORCE.
      permintaan yang diterima sejak saat itu.
 
 8. **Tinjau opt-out dan akses secara manual (#2437).** Lebih dulu, yang tidak perlu
-   ditinjau: pemulihan dengan `--target` mengakhiri setiap sesi, tautan reset kata sandi,
-   undangan, kode serah terima, tantangan MFA, dan kode tautan Telegram yang oleh basis
+   ditinjau: pemulihan dengan `--target` mengakhiri sesi, tautan reset kata sandi, undangan, kode serah
+   terima, tantangan MFA, kode tautan Telegram, dan tantangan enrollment OMES yang oleh basis
    data hasil pemulihan masih dianggap bisa dipakai (ADR-0207). Semua orang masuk lagi dan
    undangan yang masih terbuka diterbitkan lagi. Sesudah pemulihan fisik atau `pg_restore`
    manual, lakukan sendiri sebelum basis data melayani siapa pun, sebagai pemiliknya:
 
    ```bash
-   psql "<owner-role-url>" --set=ON_ERROR_STOP=1 -f deploy/backup/end-restored-access.sql
+   psql --host=<host> --username=<owner role> --dbname=<database> \
+     --set=ON_ERROR_STOP=1 --file=deploy/backup/end-restored-access.sql
    ```
 
    Pemulihan juga mengembalikan persetujuan yang sudah ditarik, supresi, berhenti
@@ -353,6 +354,18 @@ WHERE relrowsecurity` untuk FORCE.
    SELECT tenant_id, id FROM awcms_machine_credentials WHERE revoked_at > :since;
    SELECT tenant_id, id FROM awcms_delegated_access_grants
     WHERE revoked_at > :since;
+   SELECT tenant_id, id FROM awcms_bff_clients WHERE updated_at > :since;
+   SELECT tenant_id, id FROM awcms_engagement_sources WHERE updated_at > :since;
+   SELECT tenant_id, id FROM awcms_access_policies WHERE revoked_at > :since;
+   SELECT tenant_id, id FROM awcms_business_scope_assignments
+    WHERE revoked_at > :since;
+   SELECT tenant_id, id FROM awcms_channel_provider_connections
+    WHERE updated_at > :since;
+   SELECT tenant_id, id FROM awcms_channel_accounts WHERE updated_at > :since;
+   SELECT tenant_id, identity_id FROM awcms_identity_mfa_recovery_codes
+    WHERE used_at > :since;
+   SELECT principal_id, id FROM awcms_principal_mfa_recovery_codes
+    WHERE used_at > :since;
    SELECT tenant_id, from_status, to_status FROM awcms_tenant_status_transitions
     WHERE created_at > :since ORDER BY created_at;
    ```
@@ -376,6 +389,9 @@ WHERE relrowsecurity` untuk FORCE.
      `login_succeeded` dan `login_failed`).
    - **MFA.** `POST /api/v1/auth/mfa/admin/reset` menghapus faktornya (permission
      `identity_access.mfa_admin.reset`, tidak untuk akun sendiri); orangnya mendaftar lagi.
+   - **Kode pemulihan MFA.** Kode yang dipakai sesudah backup berlaku lagi. Kueri di atas
+     menyebut akunnya bila basis data yang akan ditimpa masih bisa dibaca. Reset MFA tiap
+     akun itu (di atas), supaya orangnya mendaftar lagi dan mendapat kode baru.
    - **Passkey.** Tidak ada fungsi di repo ini yang menyimpan passkey hari ini.
 
    Lepaskan penahanan (bagian 8), atau tanpa penahanan jalankan job `dispatch`, hanya

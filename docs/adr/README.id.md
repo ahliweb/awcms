@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:29616c0cd3c01fd2675592bfe77b4299111fed8c7205df4c43d07e934534babb -->
+<!-- i18n-source-hash: sha256:d9c1ae967655c751fb2e8d2424505ad4f71f0eeacf6f6ca4598c19d3631d451a -->
 
 # Architecture Decision Records (ADR)
 
@@ -362,6 +362,6 @@ _Kolom:_ ADR — Judul — Status
 | [0204](0204-outbound-messages-of-a-restored-database-are-held-by-a-database-setting.id.md) | **`Usulan` — pesan keluar dari basis data hasil pemulihan ditahan oleh setelan basis data.** Issue #2437. |
 | [0205](0205-a-provider-connection-is-authorized-for-one-purpose-and-the-purpose-decides-who-may-read-its-token.id.md) | **`Usulan` — koneksi penyedia diotorisasi untuk satu tujuan.** Penerbitan atau percakapan, dipilih di awal dan tetap; tujuan itu menentukan job mana yang membaca token (`sql/1110`). Scope yang diberikan ikut dihitung, callback terikat pada sesinya, dan akun bisa mendapat otorisasi baru (#2358). |
 | [0206](0206-a-module-of-the-app-feeds-the-staff-inbox-through-four-body-free-events-and-a-declared-source.id.md) | **`Usulan` — modul aplikasi mengisi inbox staf lewat empat event tanpa isi dan sumber yang dideklarasikan.** Issue #2322, irisan 1 dari 2: kontrak dan skema (`sql/1232`), belum ada proyeksi. |
-| [0207](0207-a-restore-ends-every-session-link-and-one-time-code.id.md) | **`Usulan` — pemulihan mengakhiri setiap sesi, tautan, dan kode sekali pakai.** Issue #2437: `restore-postgres.sh --target` menjalankan `end-restored-access.sql`; tanpa migrasi. |
+| [0207](0207-a-restore-ends-sessions-links-and-short-lived-codes.id.md) | **`Usulan` — pemulihan mengakhiri sesi, tautan, dan kode berumur pendek.** Issue #2437: `restore-postgres.sh --target` menjalankan `end-restored-access.sql`; tanpa migrasi. |
 
 ADR spesifik skop fondasi ERP & integrasi bisnis ditambahkan mulai nomor berikutnya seiring keputusan diambil.

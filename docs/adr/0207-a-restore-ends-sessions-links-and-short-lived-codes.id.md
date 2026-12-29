@@ -1,8 +1,8 @@
-🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0207-a-restore-ends-every-session-link-and-one-time-code.md)
+🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0207-a-restore-ends-sessions-links-and-short-lived-codes.md)
 
-<!-- i18n-source-hash: sha256:74d402e8d8624b09a68ebbf3e26916272816d22ad32b882ac1b18b4aeb15bb30 -->
+<!-- i18n-source-hash: sha256:74dd49ed28f84b545777b84b58a4b9df2307cc4a046859902484f6be78f07397 -->
 
-# ADR-0207 — Pemulihan mengakhiri setiap sesi, tautan, dan kode sekali pakai
+# ADR-0207 — Pemulihan mengakhiri sesi, tautan, dan kode berumur pendek
 
 - **Status:** Usulan
 - **Tanggal:** 2026-12-30
@@ -18,10 +18,18 @@ pemulihan yang menyebut yang mana.
 
 ## Keputusan
 
-1. Semuanya diakhiri, di setiap tenant: sesi, token reset kata sandi, undangan
-   yang masih menunggu, kode serah terima sesi, tantangan MFA, dan kode tautan
-   Telegram. Hanya baris yang masih bisa dipakai yang diubah, sehingga run kedua
-   tidak mengubah apa pun.
+1. Yang berikut diakhiri, di setiap tenant, bila masih bisa dipakai (umurnya
+   adalah nilai bawaan), sehingga run kedua tidak mengubah apa pun:
+
+   - sesi (120 menit, paling lama 7 hari);
+   - token reset kata sandi (30 menit);
+   - undangan yang masih menunggu (168 jam);
+   - kode serah terima sesi (60 detik);
+   - tantangan MFA (300 detik);
+   - kode tautan Telegram (10 menit);
+   - tantangan enrollment OMES yang masih menunggu (15 menit), ditandai
+     `expired`.
+
 2. `deploy/backup/end-restored-access.sql` mengerjakannya, dan
    `restore-postgres.sh --target` menjalankannya sesudah `pg_restore`. Tidak ada
    opsi untuk melewatinya. Ia tidak memerlukan runtime aplikasi, sehingga juga
@@ -47,9 +55,18 @@ pemulihan yang menyebut yang mana.
   diterbitkan lagi, dan reset kata sandi harus diminta lagi.
 - Kata sandi, faktor MFA, atau passkey yang diganti sesudah cadangan masih yang
   lama (pemilik memutuskan akun seperti itu mengaturnya lagi; belum dibangun).
-- Tidak diakhiri: kredensial mesin, rahasia klien BFF, token sumber engagement,
-  hak akses titipan, peran, cakupan, penonaktifan, koneksi channel, dan tautan
-  pratinjau tema. Permintaan berhenti juga tidak diulang. Runbook restore drill
-  meninjaunya secara manual.
-- Token pemilihan tenant berumur paling lama 120 detik dan tantangan passkey
-  paling lama 15 menit; keduanya tidak diubah.
+- Tidak diakhiri, walaupun berumur pendek (pemulihan dalam umurnya membuatnya
+  bisa dipakai lagi): token pemilihan tenant (120 detik), tantangan passkey
+  (paling lama 15 menit), permintaan single sign-on (10 menit), state OAuth
+  channel (10 menit), konfirmasi tautan Telegram yang menunggu (10 menit),
+  tantangan formulir publik yang sudah dipecahkan (15 menit), tautan pratinjau
+  tema (30 menit, paling lama 120), dan kode akses titipan yang belum dipakai
+  (24 jam).
+- Tidak diakhiri, tanpa kedaluwarsa: kode pemulihan MFA. Kode yang dipakai
+  sesudah cadangan berlaku lagi. Runbook restore drill meninjau yang sudah
+  dipakai dan mereset MFA akun itu.
+- Tidak diulang: perubahan pada kredensial mesin, rahasia klien BFF, token sumber
+  engagement, hak akses titipan, peran, cakupan bisnis, penonaktifan, dan koneksi
+  channel, serta permintaan berhenti. Runbook restore drill meninjaunya secara
+  manual. Baris yang dihapus, misalnya keanggotaan grup, hanya tampak di
+  peristiwa audit.

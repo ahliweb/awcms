@@ -7,7 +7,7 @@
  * Gated on `DATABASE_URL`, `psql`, `pg_dump` and `pg_restore`.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -71,6 +71,11 @@ async function usable() {
         (SELECT count(*) FROM awcms_telegram_link_codes
           WHERE consumed_at IS NULL AND invalidated_at IS NULL
             AND expires_at > now())::int AS codes,
+        (SELECT count(*) FROM awcms_session_handoff_codes
+          WHERE redeemed_at IS NULL AND expires_at > now())::int AS handoffs,
+        (SELECT count(*) FROM awcms_omes_enrollments
+          WHERE status = 'pending'
+            AND challenge_expires_at > now())::int AS enrollments,
         (SELECT count(*) FROM awcms_audit_events
           WHERE action = 'restore.access_ended')::int AS audits
     `) as Record<string, number>[];
@@ -87,7 +92,10 @@ const ENDED = {
   invitations: 0,
   challenges: 0,
   codes: 0,
-  audits: 1
+  handoffs: 0,
+  enrollments: 0,
+  // One for each of the two tenants.
+  audits: 2
 };
 
 const toolsPresent =
@@ -134,6 +142,42 @@ suite("access a restore brings back is ended (Issue #2437)", () => {
         (tenant_id, principal_id, code_hash, expires_at)
       VALUES (${world.tenantId}, ${owner!.id}, ${digest},
               now() + interval '10 minutes')
+    `;
+    // A handoff code lives 60 seconds from `created_at`, which is set ahead so
+    // that a slow runner cannot let it expire before it is looked at.
+    await admin()`
+      WITH client AS (
+        INSERT INTO awcms_bff_clients
+          (tenant_id, client_key, name, secret_hash, redirect_uris)
+        VALUES (${world.tenantId}, 'restore-portal', 'Portal',
+                ${`bff-sha256:${digest}`},
+                ARRAY['https://portal.example.com/callback'])
+        RETURNING id
+      )
+      INSERT INTO awcms_session_handoff_codes
+        (tenant_id, client_id, code_hash, identity_id, assurance_level,
+         redirect_uri, issued_by_session_id, created_at, expires_at)
+      SELECT ${world.tenantId}, client.id, ${`ho-sha256:${digest}`},
+             ${owner!.identity_id}, 'aal1',
+             'https://portal.example.com/callback', s.id,
+             now() + interval '1 hour', now() + interval '1 hour 60 seconds'
+      FROM client, awcms_sessions s
+      WHERE s.tenant_id = ${world.tenantId}
+      LIMIT 1
+    `;
+    // A second tenant with something of its own to end.
+    await admin()`
+      WITH tenant AS (
+        INSERT INTO awcms_tenants (tenant_code, tenant_name)
+        VALUES ('restore-second', 'Second')
+        RETURNING id
+      )
+      INSERT INTO awcms_omes_enrollments
+        (tenant_id, server_id, worker_id, status, enrollment_challenge_hash,
+         challenge_expires_at)
+      SELECT tenant.id, 'server-1', 'worker-1', 'pending', ${digest},
+             now() + interval '15 minutes'
+      FROM tenant
     `;
 
     directory = mkdtempSync(path.join(tmpdir(), "restored-access-"));
@@ -195,6 +239,35 @@ suite("access a restore brings back is ended (Issue #2437)", () => {
     expect(await usable()).toEqual(ENDED);
   }, 120_000);
 
+  test("an empty or wrong SQL file is not taken for the step", async () => {
+    if (!world) return;
+    await freshCopy();
+    const scripts = mkdtempSync(path.join(directory, "scripts-"));
+    const restore = path.join(scripts, "restore-postgres.sh");
+    const sqlFile = path.join(scripts, "end-restored-access.sql");
+    const args = ["bash", restore, dump, `--target=${LIVE}`, "--yes"];
+
+    copyFileSync(path.join(BACKUP_SCRIPTS, "restore-postgres.sh"), restore);
+    writeFileSync(
+      path.join(scripts, "export-erasures.sh"),
+      "#!/bin/sh\nexit 0\n",
+      { mode: 0o755 }
+    );
+    writeFileSync(sqlFile, "");
+    const empty = run(args);
+
+    expect(empty.exitCode).not.toBe(0);
+    expect(empty.stderr.toString()).toContain("missing or empty");
+    expect((await usable()).sessions).toBeGreaterThan(0);
+
+    writeFileSync(sqlFile, "SELECT 'nothing';\n");
+    const wrong = run(args);
+
+    expect(wrong.exitCode).not.toBe(0);
+    expect(wrong.stderr.toString()).toContain("did not report what it ended");
+    expect(wrong.stderr.toString()).toContain("were NOT ended");
+  }, 120_000);
+
   test("it works under row-level security, and twice gives the same", async () => {
     if (!world) return;
     await freshCopy();
@@ -211,7 +284,8 @@ suite("access a restore brings back is ended (Issue #2437)", () => {
         `GRANT SELECT ON awcms_tenants TO ${BOUND_ROLE};
          GRANT SELECT, UPDATE ON awcms_sessions, awcms_password_reset_tokens,
            awcms_invitations, awcms_session_handoff_codes,
-           awcms_mfa_challenges, awcms_telegram_link_codes TO ${BOUND_ROLE};
+           awcms_mfa_challenges, awcms_telegram_link_codes,
+           awcms_omes_enrollments TO ${BOUND_ROLE};
          GRANT INSERT ON awcms_audit_events TO ${BOUND_ROLE};`
       );
     } finally {
@@ -241,14 +315,16 @@ suite("access a restore brings back is ended (Issue #2437)", () => {
       passwordResetLinks: 1,
       invitations: 1,
       mfaChallenges: 1,
-      telegramLinkCodes: 1
+      telegramLinkCodes: 1,
+      handoffCodes: 1,
+      omesEnrollmentChallenges: 1
     });
     expect(await usable()).toEqual(ENDED);
 
     const second = end();
 
     expect(second.exitCode).toBe(0);
-    expect(Object.values(counts(second))).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(Object.values(counts(second))).toEqual([0, 0, 0, 0, 0, 0, 0]);
     expect(await usable()).toEqual(ENDED);
 
     // Its grants are in the copy, so the copy goes before the role can.

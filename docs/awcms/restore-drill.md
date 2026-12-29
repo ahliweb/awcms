@@ -296,14 +296,15 @@ pg_class WHERE relrowsecurity` for FORCE.
      requests received since then.
 
 8. **Review opt-outs and access by hand (#2437).** First, what needs no review: a restore
-   with `--target` ends every session, password reset link, invitation, handoff code, MFA
-   challenge and Telegram link code that the restored database still holds as usable
-   (ADR-0207). Everybody signs in again and open invitations are issued again. After a
+   with `--target` ends the sessions, password reset links, invitations, handoff codes, MFA
+   challenges, Telegram link codes and OMES enrollment challenges that the restored
+   database still holds as usable (ADR-0207). Everybody signs in again and open invitations are issued again. After a
    physical restore or a manual `pg_restore`, do it yourself before the database serves
    anybody, as its owner:
 
    ```bash
-   psql "<owner-role-url>" --set=ON_ERROR_STOP=1 -f deploy/backup/end-restored-access.sql
+   psql --host=<host> --username=<owner role> --dbname=<database> \
+     --set=ON_ERROR_STOP=1 --file=deploy/backup/end-restored-access.sql
    ```
 
    The restore also brings back consents that were withdrawn, suppressions, newsletter
@@ -344,6 +345,18 @@ pg_class WHERE relrowsecurity` for FORCE.
    SELECT tenant_id, id FROM awcms_machine_credentials WHERE revoked_at > :since;
    SELECT tenant_id, id FROM awcms_delegated_access_grants
     WHERE revoked_at > :since;
+   SELECT tenant_id, id FROM awcms_bff_clients WHERE updated_at > :since;
+   SELECT tenant_id, id FROM awcms_engagement_sources WHERE updated_at > :since;
+   SELECT tenant_id, id FROM awcms_access_policies WHERE revoked_at > :since;
+   SELECT tenant_id, id FROM awcms_business_scope_assignments
+    WHERE revoked_at > :since;
+   SELECT tenant_id, id FROM awcms_channel_provider_connections
+    WHERE updated_at > :since;
+   SELECT tenant_id, id FROM awcms_channel_accounts WHERE updated_at > :since;
+   SELECT tenant_id, identity_id FROM awcms_identity_mfa_recovery_codes
+    WHERE used_at > :since;
+   SELECT principal_id, id FROM awcms_principal_mfa_recovery_codes
+    WHERE used_at > :since;
    SELECT tenant_id, from_status, to_status FROM awcms_tenant_status_transitions
     WHERE created_at > :since ORDER BY created_at;
    ```
@@ -366,6 +379,9 @@ pg_class WHERE relrowsecurity` for FORCE.
      (`awcms_audit_events`, actions `login_succeeded` and `login_failed`).
    - **MFA.** `POST /api/v1/auth/mfa/admin/reset` removes the factor (permission
      `identity_access.mfa_admin.reset`, not for one's own account); the person enrols again.
+   - **MFA recovery codes.** A code used after the backup works again. The queries above
+     name the accounts where the database about to be overwritten can be read. Reset the
+     MFA of each (above), so that the person enrols again and gets new codes.
    - **Passkey.** No function in this repository stores a passkey today.
 
    Release the hold (section 8), or without one start the `dispatch` jobs, only after these

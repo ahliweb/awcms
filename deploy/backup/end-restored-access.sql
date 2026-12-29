@@ -1,14 +1,18 @@
 -- end-restored-access.sql (Issue #2437, ADR-0207)
 --
--- A restore brings back sessions, reset links, invitations and one-time codes
--- that were ended or used after the backup was made. This ends every one of them
--- that is still usable, in every tenant. It only takes access away, so it needs
+-- A restore brings back sessions, links and short-lived codes that were ended or
+-- used after the backup was made. This ends the ones listed below that are still
+-- usable, in every tenant. MFA recovery codes are not among them (ADR-0207). It only takes access away, so it needs
 -- no list of what happened after the backup, and a second run changes nothing.
 --
 -- `restore-postgres.sh --target` runs it after `pg_restore`. After a physical
 -- restore or a manual `pg_restore`, run it before the application serves anybody:
 --
---   psql "<owner-role-url>" --set=ON_ERROR_STOP=1 -f end-restored-access.sql
+--   psql --host=<host> --username=<owner role> --dbname=<database> \
+--     --set=ON_ERROR_STOP=1 --file=end-restored-access.sql
+--
+-- Give the password in PGPASSWORD or ~/.pgpass, not in a URL on the command
+-- line, where `ps` shows it.
 --
 -- Run it as the database owner or a superuser. The tables are under FORCE ROW
 -- LEVEL SECURITY, so it works one tenant at a time. A backup taken before a
@@ -25,7 +29,8 @@ DECLARE
     'invitations', 0,
     'handoffCodes', 0,
     'mfaChallenges', 0,
-    'telegramLinkCodes', 0
+    'telegramLinkCodes', 0,
+    'omesEnrollmentChallenges', 0
   );
   kind text;
 BEGIN
@@ -80,6 +85,21 @@ BEGIN
         AND invalidated_at IS NULL AND expires_at > now();
       GET DIAGNOSTICS changed = ROW_COUNT;
       ended := ended || jsonb_build_object('telegramLinkCodes', changed);
+    END IF;
+
+    -- `challenge_expires_at` is newer than the table, so it is the column that
+    -- is looked up.
+    IF EXISTS (
+      SELECT 1 FROM pg_catalog.pg_attribute
+      WHERE attrelid = to_regclass('public.awcms_omes_enrollments')
+        AND attname = 'challenge_expires_at' AND NOT attisdropped
+    ) THEN
+      UPDATE public.awcms_omes_enrollments
+      SET status = 'expired', updated_at = now()
+      WHERE tenant_id = tenant.id AND status = 'pending'
+        AND challenge_expires_at > now();
+      GET DIAGNOSTICS changed = ROW_COUNT;
+      ended := ended || jsonb_build_object('omesEnrollmentChallenges', changed);
     END IF;
 
     FOR kind IN SELECT jsonb_object_keys(ended) LOOP
