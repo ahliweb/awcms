@@ -45,9 +45,9 @@ export const dataLifecycleModule = defineModule({
   },
   type: "system",
   clientAssetAllowance: {
-    appBytes: 237,
+    appBytes: 1_600,
     reason:
-      "The subject export result says how many rows hold a value back until a reviewer releases it (#2407)."
+      "The subject export result says how many rows hold a value back until a reviewer releases it (#2407), and the script of the restriction forms on /admin/subject-requests (#2403)."
   },
   api: {
     openApiPath: "openapi/modules/data-lifecycle.openapi.yaml",
