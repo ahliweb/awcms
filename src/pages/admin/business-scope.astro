@@ -377,6 +377,47 @@ const decidedColumns = canRevokeException ? 7 : 6;
     <>
       <p
         id="business-scope-action-error"
+        data-msg-sod-conflict={t(
+          "That assignment would give one person both halves of a segregation-of-duties rule. File an exception first, or assign a narrower scope."
+        )}
+        data-msg-scope-unresolved={t(
+          "No installed module can resolve that scope type, so the assignment would not restrict anything."
+        )}
+        data-msg-self-grant={t("You cannot assign a scope to yourself.")}
+        data-msg-assign-failed={t(
+          "Could not create the assignment. Check the ids and try again."
+        )}
+        data-msg-assigning={t("Assigning…")}
+        data-msg-request-invalid={t(
+          "Check the justification and the window — an exception cannot run longer than the rule allows."
+        )}
+        data-msg-request-failed={t(
+          "Could not file the request. Please try again."
+        )}
+        data-msg-filing={t("Filing…")}
+        data-msg-self-approval={t(
+          "You filed this request or it is about you. A different checker must decide it."
+        )}
+        data-msg-rule-unknown={t(
+          "No installed module declares that rule any more, so this cannot be approved. Reject or revoke it instead."
+        )}
+        data-msg-checker-denied={t(
+          "That rule names a checker permission you do not hold."
+        )}
+        data-msg-approving={t("Approving…")}
+        data-msg-rejecting={t("Rejecting…")}
+        data-msg-approve-reason-prompt={t(
+          "Reason for approving this override (optional — recorded with it):"
+        )}
+        data-msg-approve-failed={t(
+          "Could not approve the exception. Please try again."
+        )}
+        data-msg-reject-reason-prompt={t(
+          "Reason for rejecting this request (optional — recorded with it):"
+        )}
+        data-msg-reject-failed={t(
+          "Could not reject the request. Please try again."
+        )}
         class="state-notice"
         role="alert"
         hidden
@@ -1056,6 +1097,8 @@ const decidedColumns = canRevokeException ? 7 : 6;
   initRowActions();
 
   const actionError = messageBox("business-scope-action-error");
+  const text: DOMStringMap =
+    document.getElementById("business-scope-action-error")?.dataset ?? {};
 
   /**
    * EVERY mutation on this screen requires the header — assignment create and
@@ -1122,17 +1165,17 @@ const decidedColumns = canRevokeException ? 7 : 6;
         ),
       (errorCode) =>
         errorCode === "SOD_CONFLICT"
-          ? "That assignment would give one person both halves of a segregation-of-duties rule. File an exception first, or assign a narrower scope."
+          ? (text.msgSodConflict ?? "")
           : errorCode === "SCOPE_UNRESOLVED"
-            ? "No installed module can resolve that scope type, so the assignment would not restrict anything."
+            ? (text.msgScopeUnresolved ?? "")
             : errorCode === "SELF_GRANT_DENIED"
-              ? "You cannot assign a scope to yourself."
+              ? (text.msgSelfGrant ?? "")
               : errorCode === "ROLE_NOT_WITHIN_HOLDINGS"
                 ? (assignForm?.dataset.msgRoleNotWithinHoldings ?? "")
                 : errorCode === "SCOPE_NOT_WITHIN_HOLDINGS"
                   ? (assignForm?.dataset.msgScopeNotWithinHoldings ?? "")
-                  : "Could not create the assignment. Check the ids and try again.",
-      "Assigning…"
+                  : (text.msgAssignFailed ?? ""),
+      text.msgAssigning ?? ""
     );
   });
 
@@ -1165,9 +1208,9 @@ const decidedColumns = canRevokeException ? 7 : 6;
         ),
       (errorCode) =>
         errorCode === "VALIDATION_ERROR"
-          ? "Check the justification and the window — an exception cannot run longer than the rule allows."
-          : "Could not file the request. Please try again.",
-      "Filing…"
+          ? (text.msgRequestInvalid ?? "")
+          : (text.msgRequestFailed ?? ""),
+      text.msgFiling ?? ""
     );
   });
 
@@ -1196,25 +1239,27 @@ const decidedColumns = canRevokeException ? 7 : 6;
           ),
         (errorCode) =>
           errorCode === "SELF_APPROVAL_DENIED"
-            ? "You filed this request or it is about you. A different checker must decide it."
+            ? (text.msgSelfApproval ?? "")
             : errorCode === "SOD_RULE_UNKNOWN"
-              ? "No installed module declares that rule any more, so this cannot be approved. Reject or revoke it instead."
+              ? (text.msgRuleUnknown ?? "")
               : errorCode === "ACCESS_DENIED"
-                ? "That rule names a checker permission you do not hold."
+                ? (text.msgCheckerDenied ?? "")
                 : failure,
-        action === "approve" ? "Approving…" : "Rejecting…"
+        action === "approve"
+          ? (text.msgApproving ?? "")
+          : (text.msgRejecting ?? "")
       );
     });
   }
 
   decideException(
     "approve",
-    "Reason for approving this override (optional — recorded with it):",
-    "Could not approve the exception. Please try again."
+    text.msgApproveReasonPrompt ?? "",
+    text.msgApproveFailed ?? ""
   );
   decideException(
     "reject",
-    "Reason for rejecting this request (optional — recorded with it):",
-    "Could not reject the request. Please try again."
+    text.msgRejectReasonPrompt ?? "",
+    text.msgRejectFailed ?? ""
   );
 </script>

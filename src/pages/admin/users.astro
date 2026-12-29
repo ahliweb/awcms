@@ -342,6 +342,18 @@ const summary = filtered
     <>
       <p
         id="users-action-error"
+        data-msg-end-sessions-failed={t(
+          "Could not end this user's sessions. Please try again."
+        )}
+        data-msg-status-failed={t(
+          "Could not update the user status. Please try again."
+        )}
+        data-msg-assign-failed={t(
+          "Could not assign the role. It may already be assigned."
+        )}
+        data-msg-unassign-failed={t(
+          "Could not remove the role. Please try again."
+        )}
         class="admin-create-error"
         role="alert"
         hidden
@@ -693,6 +705,8 @@ const summary = filtered
   initRowActions();
 
   const actionError = messageBox("users-action-error");
+  const actionText: DOMStringMap =
+    document.getElementById("users-action-error")?.dataset ?? {};
 
   type SessionSummary = {
     id: string;
@@ -822,7 +836,7 @@ const summary = filtered
       button,
       actionError,
       () => sendJson("POST", `/api/v1/users/${userId}/sessions/revoke-all`),
-      "Could not end this user's sessions. Please try again."
+      actionText.msgEndSessionsFailed ?? ""
     );
   });
 
@@ -838,7 +852,7 @@ const summary = filtered
       actionError,
       () =>
         sendJson("PATCH", `/api/v1/users/${userId}`, { status: nextStatus }),
-      "Could not update the user status. Please try again."
+      actionText.msgStatusFailed ?? ""
     );
   });
 
@@ -860,7 +874,7 @@ const summary = filtered
           tenantUserId: userId,
           roleId
         }),
-      "Could not assign the role. It may already be assigned."
+      actionText.msgAssignFailed ?? ""
     );
   });
 
@@ -878,7 +892,7 @@ const summary = filtered
           tenantUserId: userId,
           roleId
         }),
-      "Could not remove the role. Please try again."
+      actionText.msgUnassignFailed ?? ""
     );
   });
 </script>

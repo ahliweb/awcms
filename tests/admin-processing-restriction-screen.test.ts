@@ -27,6 +27,12 @@ describe("notes and reasons stay with the readers", () => {
     expect(page).toContain(`permission: "${READ}"`);
   });
 
+  test("names are read only with the profile read permission", async () => {
+    expect(await read(PAGE)).toMatch(
+      /const canReadNames = await can\(\{\s*moduleKey: "profile_identity",\s*activityCode: "profile_management",\s*action: "read"\s*\}\);\s*const names = canReadNames\s*\? await namesOfProfiles\(/
+    );
+  });
+
   test("the list route records the read too", async () => {
     const route = await read(
       "src/pages/api/v1/data-lifecycle/processing-restrictions/index.ts"

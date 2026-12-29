@@ -15109,6 +15109,211 @@ msgstr ""
 msgid "Decommission {hostname}? It stops appearing as an active fleet member. Enrollment and audit history are kept."
 msgstr ""
 
+#. Identity and access screens: text written by browser scripts (Issue #2232)
+msgid "Could not create the role. Check the code is unique and valid."
+msgstr ""
+
+msgid "Could not grant the permission. Please try again."
+msgstr ""
+
+msgid "New role name?"
+msgstr ""
+
+msgid "Could not rename the role. Please try again."
+msgstr ""
+
+msgid "Reason for deleting (optional)?"
+msgstr ""
+
+msgid "Could not delete the role. System roles cannot be deleted."
+msgstr ""
+
+msgid "Could not restore the role. Its code may now be in use."
+msgstr ""
+
+msgid "Remove this permission from the role?"
+msgstr ""
+
+msgid "Could not revoke the permission. Please try again."
+msgstr ""
+
+msgid "Soft-delete role \"{code}\"?"
+msgstr ""
+
+msgid "Restore role \"{code}\"?"
+msgstr ""
+
+msgid "Could not end this user's sessions. Please try again."
+msgstr ""
+
+msgid "Could not update the user status. Please try again."
+msgstr ""
+
+msgid "Could not assign the role. It may already be assigned."
+msgstr ""
+
+msgid "Could not remove the role. Please try again."
+msgstr ""
+
+msgid "Refused: this would leave the tenant with no active break-glass account able to sign in with a password. Select at least one active account first."
+msgstr ""
+
+msgid "Could not save the authentication policy. Please try again."
+msgstr ""
+
+msgid "Could not save the MFA policy. Please try again."
+msgstr ""
+
+msgid "Simulating…"
+msgstr ""
+
+msgid "The simulation could not be run. Check the module, activity and action and try again."
+msgstr ""
+
+msgid "Could not create the policy. Check the code is unique and try again."
+msgstr ""
+
+msgid "Effect for \"{code}\" (allow or deny):"
+msgstr ""
+
+msgid "Effect must be exactly 'allow' or 'deny'."
+msgstr ""
+
+msgid "Description (leave blank to clear):"
+msgstr ""
+
+msgid "Could not update the policy. Please try again."
+msgstr ""
+
+msgid "Could not change the policy state. Please try again."
+msgstr ""
+
+msgid "Could not create the group. The code may already be in use, or it may not match the required format."
+msgstr ""
+
+msgid "New group name"
+msgstr ""
+
+msgid "Could not rename the group. Directory-managed groups can only be changed in the directory."
+msgstr ""
+
+msgid "Tenant user id to add"
+msgstr ""
+
+msgid "Tenant user id to remove"
+msgstr ""
+
+msgid "Could not change the membership. Check the tenant user id, and note that directory-managed groups cannot be changed here."
+msgstr ""
+
+msgid "An account with that email already exists — the request cannot be approved. Reject it instead."
+msgstr ""
+
+msgid "Could not approve the request. Please try again."
+msgstr ""
+
+msgid "Could not reject the request. Please try again."
+msgstr ""
+
+msgid "That address already has an account in this tenant."
+msgstr ""
+
+msgid "That address already has a pending invitation. Resend it instead."
+msgstr ""
+
+msgid "A system role cannot be granted through an invitation."
+msgstr ""
+
+msgid "One of those roles no longer exists here."
+msgstr ""
+
+msgid "You may not invite with those roles, or skip confirmation for that address."
+msgstr ""
+
+msgid "Could not send that invitation. Please try again."
+msgstr ""
+
+msgid "That invitation is no longer pending."
+msgstr ""
+
+msgid "This invitation has been resent the maximum number of times. Revoke it and issue a new one."
+msgstr ""
+
+msgid "Could not resend that invitation. Please try again."
+msgstr ""
+
+msgid "Could not revoke that invitation. Please try again."
+msgstr ""
+
+msgid "Invitation created, but NOT sent — email delivery is not configured for this tenant. There is no way to retrieve the link, so configure delivery and invite again."
+msgstr ""
+
+msgid "Nothing was sent — email delivery is not configured for this tenant."
+msgstr ""
+
+msgid "Check the form: a credential that can write needs at least one address range and expires within 30 days, and address ranges are refused on a read-only one."
+msgstr ""
+
+msgid "That service account no longer exists in this tenant."
+msgstr ""
+
+msgid "You may issue read-only credentials, but not ones that can write."
+msgstr ""
+
+msgid "Could not issue that credential. Please try again."
+msgstr ""
+
+msgid "That credential was already revoked, or no longer exists."
+msgstr ""
+
+msgid "Could not revoke that credential. Please try again."
+msgstr ""
+
+msgid "That assignment would give one person both halves of a segregation-of-duties rule. File an exception first, or assign a narrower scope."
+msgstr ""
+
+msgid "No installed module can resolve that scope type, so the assignment would not restrict anything."
+msgstr ""
+
+msgid "You cannot assign a scope to yourself."
+msgstr ""
+
+msgid "Could not create the assignment. Check the ids and try again."
+msgstr ""
+
+msgid "Assigning…"
+msgstr ""
+
+msgid "Check the justification and the window — an exception cannot run longer than the rule allows."
+msgstr ""
+
+msgid "Could not file the request. Please try again."
+msgstr ""
+
+msgid "Filing…"
+msgstr ""
+
+msgid "You filed this request or it is about you. A different checker must decide it."
+msgstr ""
+
+msgid "No installed module declares that rule any more, so this cannot be approved. Reject or revoke it instead."
+msgstr ""
+
+msgid "That rule names a checker permission you do not hold."
+msgstr ""
+
+msgid "Rejecting…"
+msgstr ""
+
+msgid "Reason for approving this override (optional — recorded with it):"
+msgstr ""
+
+msgid "Could not approve the exception. Please try again."
+msgstr ""
+
+msgid "Reason for rejecting this request (optional — recorded with it):"
+msgstr ""
+
 msgid "Location check at a clock-in"
 msgstr ""
 

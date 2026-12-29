@@ -233,6 +233,7 @@ const messages = {
           required
           autocomplete="off"
           value={recordFor ?? ""}
+          readonly={recordFor !== null}
           aria-describedby="restriction-profile-hint"
         />
         <p class="admin-field-hint" id="restriction-profile-hint">
@@ -495,7 +496,16 @@ const messages = {
                           required
                           minlength={MIN_RESTRICTION_TEXT}
                           maxlength={MAX_RESTRICTION_TEXT}
+                          aria-describedby={`reason-hint-${row.id}`}
                         />
+                        <p
+                          class="admin-field-hint"
+                          id={`reason-hint-${row.id}`}
+                        >
+                          {t(
+                            "The person receives this text in an export of their data. Do not name other people."
+                          )}
+                        </p>
                         <button class="btn-secondary" type="submit">
                           {t("Save decision")}
                         </button>
@@ -563,7 +573,16 @@ const messages = {
                           required
                           minlength={MIN_RESTRICTION_TEXT}
                           maxlength={MAX_RESTRICTION_TEXT}
+                          aria-describedby={`lift-reason-hint-${row.id}`}
                         />
+                        <p
+                          class="admin-field-hint"
+                          id={`lift-reason-hint-${row.id}`}
+                        >
+                          {t(
+                            "The person receives this text in an export of their data. Do not name other people."
+                          )}
+                        </p>
                         <button class="btn-secondary" type="submit">
                           {t("Lift the restriction")}
                         </button>

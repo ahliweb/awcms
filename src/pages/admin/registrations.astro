@@ -139,6 +139,15 @@ const columnCount = canApprove || canReject ? 4 : 3;
     <>
       <p
         id="registrations-action-error"
+        data-msg-identifier-taken={t(
+          "An account with that email already exists — the request cannot be approved. Reject it instead."
+        )}
+        data-msg-approve-failed={t(
+          "Could not approve the request. Please try again."
+        )}
+        data-msg-reject-failed={t(
+          "Could not reject the request. Please try again."
+        )}
         class="state-notice"
         role="alert"
         hidden
@@ -266,12 +275,14 @@ const columnCount = canApprove || canReject ? 4 : 3;
   initRowActions();
 
   const actionError = messageBox("registrations-action-error");
+  const text: DOMStringMap =
+    document.getElementById("registrations-action-error")?.dataset ?? {};
 
   /** Approving a request whose email was taken meanwhile can never succeed. */
   function describeFailure(fallback: string) {
     return (errorCode: string | null): string =>
       errorCode === "IDENTIFIER_TAKEN"
-        ? "An account with that email already exists — the request cannot be approved. Reject it instead."
+        ? (text.msgIdentifierTaken ?? "")
         : fallback;
   }
 
@@ -296,7 +307,7 @@ const columnCount = canApprove || canReject ? 4 : 3;
           // the correct floor — never a silent default grant.
           roleId ? { roleIds: [roleId] } : { roleIds: [] }
         ),
-      describeFailure("Could not approve the request. Please try again.")
+      describeFailure(text.msgApproveFailed ?? "")
     );
   });
 
@@ -310,7 +321,7 @@ const columnCount = canApprove || canReject ? 4 : 3;
       actionError,
       () =>
         sendJson("POST", `/api/v1/registration-requests/${requestId}/reject`),
-      describeFailure("Could not reject the request. Please try again.")
+      describeFailure(text.msgRejectFailed ?? "")
     );
   });
 </script>

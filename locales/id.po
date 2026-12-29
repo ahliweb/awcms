@@ -15033,6 +15033,211 @@ msgstr "Server tidak dapat dinonaktifkan permanen. Coba lagi."
 msgid "Decommission {hostname}? It stops appearing as an active fleet member. Enrollment and audit history are kept."
 msgstr "Nonaktifkan permanen {hostname}? Server tidak lagi tampil sebagai anggota armada aktif. Riwayat pendaftaran dan audit tetap disimpan."
 
+#. Identity and access screens: text written by browser scripts (Issue #2232)
+msgid "Could not create the role. Check the code is unique and valid."
+msgstr "Tidak dapat membuat peran. Periksa bahwa kodenya unik dan sah."
+
+msgid "Could not grant the permission. Please try again."
+msgstr "Tidak dapat memberikan izin. Silakan coba lagi."
+
+msgid "New role name?"
+msgstr "Nama peran baru?"
+
+msgid "Could not rename the role. Please try again."
+msgstr "Tidak dapat mengganti nama peran. Silakan coba lagi."
+
+msgid "Reason for deleting (optional)?"
+msgstr "Alasan menghapus (opsional)?"
+
+msgid "Could not delete the role. System roles cannot be deleted."
+msgstr "Tidak dapat menghapus peran. Peran sistem tidak dapat dihapus."
+
+msgid "Could not restore the role. Its code may now be in use."
+msgstr "Tidak dapat memulihkan peran. Kodenya mungkin sedang dipakai."
+
+msgid "Remove this permission from the role?"
+msgstr "Cabut izin ini dari peran?"
+
+msgid "Could not revoke the permission. Please try again."
+msgstr "Tidak dapat mencabut izin. Silakan coba lagi."
+
+msgid "Soft-delete role \"{code}\"?"
+msgstr "Hapus peran \"{code}\" (bisa dipulihkan)?"
+
+msgid "Restore role \"{code}\"?"
+msgstr "Pulihkan peran \"{code}\"?"
+
+msgid "Could not end this user's sessions. Please try again."
+msgstr "Tidak dapat mengakhiri sesi pengguna ini. Silakan coba lagi."
+
+msgid "Could not update the user status. Please try again."
+msgstr "Tidak dapat memperbarui status pengguna. Silakan coba lagi."
+
+msgid "Could not assign the role. It may already be assigned."
+msgstr "Tidak dapat menetapkan peran. Peran itu mungkin sudah ditetapkan."
+
+msgid "Could not remove the role. Please try again."
+msgstr "Tidak dapat melepas peran. Silakan coba lagi."
+
+msgid "Refused: this would leave the tenant with no active break-glass account able to sign in with a password. Select at least one active account first."
+msgstr "Ditolak: perubahan ini akan membuat tenant tidak memiliki akun break-glass aktif yang dapat masuk dengan kata sandi. Pilih setidaknya satu akun aktif lebih dulu."
+
+msgid "Could not save the authentication policy. Please try again."
+msgstr "Tidak dapat menyimpan kebijakan autentikasi. Silakan coba lagi."
+
+msgid "Could not save the MFA policy. Please try again."
+msgstr "Tidak dapat menyimpan kebijakan MFA. Silakan coba lagi."
+
+msgid "Simulating…"
+msgstr "Menyimulasikan…"
+
+msgid "The simulation could not be run. Check the module, activity and action and try again."
+msgstr "Simulasi tidak dapat dijalankan. Periksa modul, aktivitas, dan aksinya, lalu coba lagi."
+
+msgid "Could not create the policy. Check the code is unique and try again."
+msgstr "Tidak dapat membuat kebijakan. Periksa bahwa kodenya unik, lalu coba lagi."
+
+msgid "Effect for \"{code}\" (allow or deny):"
+msgstr "Efek untuk \"{code}\" (ketik allow atau deny):"
+
+msgid "Effect must be exactly 'allow' or 'deny'."
+msgstr "Efek harus persis 'allow' atau 'deny'."
+
+msgid "Description (leave blank to clear):"
+msgstr "Deskripsi (kosongkan untuk menghapusnya):"
+
+msgid "Could not update the policy. Please try again."
+msgstr "Tidak dapat memperbarui kebijakan. Silakan coba lagi."
+
+msgid "Could not change the policy state. Please try again."
+msgstr "Tidak dapat mengubah keadaan kebijakan. Silakan coba lagi."
+
+msgid "Could not create the group. The code may already be in use, or it may not match the required format."
+msgstr "Tidak dapat membuat grup. Kodenya mungkin sudah dipakai, atau tidak sesuai format yang diwajibkan."
+
+msgid "New group name"
+msgstr "Nama grup baru"
+
+msgid "Could not rename the group. Directory-managed groups can only be changed in the directory."
+msgstr "Tidak dapat mengganti nama grup. Grup yang dikelola direktori hanya dapat diubah di direktori."
+
+msgid "Tenant user id to add"
+msgstr "Id pengguna tenant yang akan ditambahkan"
+
+msgid "Tenant user id to remove"
+msgstr "Id pengguna tenant yang akan dikeluarkan"
+
+msgid "Could not change the membership. Check the tenant user id, and note that directory-managed groups cannot be changed here."
+msgstr "Tidak dapat mengubah keanggotaan. Periksa id pengguna tenant, dan ingat bahwa grup yang dikelola direktori tidak dapat diubah di sini."
+
+msgid "An account with that email already exists — the request cannot be approved. Reject it instead."
+msgstr "Sudah ada akun dengan email itu, sehingga permintaan ini tidak dapat disetujui. Tolak saja."
+
+msgid "Could not approve the request. Please try again."
+msgstr "Tidak dapat menyetujui permintaan. Silakan coba lagi."
+
+msgid "Could not reject the request. Please try again."
+msgstr "Tidak dapat menolak permintaan. Silakan coba lagi."
+
+msgid "That address already has an account in this tenant."
+msgstr "Alamat itu sudah memiliki akun di tenant ini."
+
+msgid "That address already has a pending invitation. Resend it instead."
+msgstr "Alamat itu sudah memiliki undangan yang menunggu. Kirim ulang saja."
+
+msgid "A system role cannot be granted through an invitation."
+msgstr "Peran sistem tidak dapat diberikan lewat undangan."
+
+msgid "One of those roles no longer exists here."
+msgstr "Salah satu peran itu sudah tidak ada di sini."
+
+msgid "You may not invite with those roles, or skip confirmation for that address."
+msgstr "Anda tidak boleh mengundang dengan peran itu, atau melewati konfirmasi untuk alamat itu."
+
+msgid "Could not send that invitation. Please try again."
+msgstr "Tidak dapat mengirim undangan itu. Silakan coba lagi."
+
+msgid "That invitation is no longer pending."
+msgstr "Undangan itu sudah tidak menunggu."
+
+msgid "This invitation has been resent the maximum number of times. Revoke it and issue a new one."
+msgstr "Undangan ini sudah dikirim ulang sebanyak batas maksimum. Cabut, lalu buat yang baru."
+
+msgid "Could not resend that invitation. Please try again."
+msgstr "Tidak dapat mengirim ulang undangan itu. Silakan coba lagi."
+
+msgid "Could not revoke that invitation. Please try again."
+msgstr "Tidak dapat mencabut undangan itu. Silakan coba lagi."
+
+msgid "Invitation created, but NOT sent — email delivery is not configured for this tenant. There is no way to retrieve the link, so configure delivery and invite again."
+msgstr "Undangan dibuat, tetapi TIDAK dikirim: pengiriman email belum dikonfigurasi untuk tenant ini. Tautannya tidak dapat diambil kembali, jadi konfigurasikan pengiriman lalu undang lagi."
+
+msgid "Nothing was sent — email delivery is not configured for this tenant."
+msgstr "Tidak ada yang dikirim: pengiriman email belum dikonfigurasi untuk tenant ini."
+
+msgid "Check the form: a credential that can write needs at least one address range and expires within 30 days, and address ranges are refused on a read-only one."
+msgstr "Periksa formulir: kredensial yang dapat menulis memerlukan setidaknya satu rentang alamat dan kedaluwarsa dalam 30 hari, sedangkan kredensial baca-saja tidak menerima rentang alamat."
+
+msgid "That service account no longer exists in this tenant."
+msgstr "Akun layanan itu sudah tidak ada di tenant ini."
+
+msgid "You may issue read-only credentials, but not ones that can write."
+msgstr "Anda boleh menerbitkan kredensial baca-saja, tetapi tidak yang dapat menulis."
+
+msgid "Could not issue that credential. Please try again."
+msgstr "Tidak dapat menerbitkan kredensial itu. Silakan coba lagi."
+
+msgid "That credential was already revoked, or no longer exists."
+msgstr "Kredensial itu sudah dicabut, atau sudah tidak ada."
+
+msgid "Could not revoke that credential. Please try again."
+msgstr "Tidak dapat mencabut kredensial itu. Silakan coba lagi."
+
+msgid "That assignment would give one person both halves of a segregation-of-duties rule. File an exception first, or assign a narrower scope."
+msgstr "Penetapan itu akan memberi satu orang kedua sisi aturan pemisahan tugas. Ajukan pengecualian lebih dulu, atau tetapkan cakupan yang lebih sempit."
+
+msgid "No installed module can resolve that scope type, so the assignment would not restrict anything."
+msgstr "Tidak ada modul terpasang yang dapat mengurai jenis cakupan itu, sehingga penetapan tersebut tidak akan membatasi apa pun."
+
+msgid "You cannot assign a scope to yourself."
+msgstr "Anda tidak dapat menetapkan cakupan untuk diri sendiri."
+
+msgid "Could not create the assignment. Check the ids and try again."
+msgstr "Tidak dapat membuat penetapan. Periksa id-nya lalu coba lagi."
+
+msgid "Assigning…"
+msgstr "Menetapkan…"
+
+msgid "Check the justification and the window — an exception cannot run longer than the rule allows."
+msgstr "Periksa justifikasi dan rentang waktunya: pengecualian tidak boleh berlaku lebih lama daripada yang diizinkan aturan."
+
+msgid "Could not file the request. Please try again."
+msgstr "Tidak dapat mengajukan permintaan. Silakan coba lagi."
+
+msgid "Filing…"
+msgstr "Mengajukan…"
+
+msgid "You filed this request or it is about you. A different checker must decide it."
+msgstr "Anda yang mengajukan permintaan ini atau permintaan ini tentang Anda. Pemeriksa yang berbeda harus memutuskannya."
+
+msgid "No installed module declares that rule any more, so this cannot be approved. Reject or revoke it instead."
+msgstr "Tidak ada modul terpasang yang masih mendeklarasikan aturan itu, sehingga ini tidak dapat disetujui. Tolak atau cabut saja."
+
+msgid "That rule names a checker permission you do not hold."
+msgstr "Aturan itu menyebut izin pemeriksa yang tidak Anda pegang."
+
+msgid "Rejecting…"
+msgstr "Menolak…"
+
+msgid "Reason for approving this override (optional — recorded with it):"
+msgstr "Alasan menyetujui pengecualian ini (opsional, dicatat bersamanya):"
+
+msgid "Could not approve the exception. Please try again."
+msgstr "Tidak dapat menyetujui pengecualian. Silakan coba lagi."
+
+msgid "Reason for rejecting this request (optional — recorded with it):"
+msgstr "Alasan menolak permintaan ini (opsional, dicatat bersamanya):"
+
 msgid "Location check at a clock-in"
 msgstr "Pemeriksaan lokasi saat absen"
 

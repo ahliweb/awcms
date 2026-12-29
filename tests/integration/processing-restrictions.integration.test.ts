@@ -41,6 +41,11 @@ import { closeDatabaseClients } from "../../src/lib/database/client";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { lockTenantRetentionShared } from "../../src/lib/database/tenant-retention-lock";
 import { listModules } from "../../src/modules";
+import {
+  namesOfProfiles,
+  personsOfTenantUsers,
+  restrictedProfileIds
+} from "../../src/modules/data-lifecycle/application/processing-restriction-marks";
 import { processingRestrictionPortAdapter } from "../../src/modules/data-lifecycle/application/processing-restriction-port-adapter";
 import {
   decideRestriction,
@@ -406,6 +411,65 @@ describe.skipIf(!integrationEnabled)("restriction of processing", () => {
     `) as { body: string }[];
     expect(stored.length).toBeGreaterThan(0);
     expect(stored.map((row) => row.body).join()).not.toContain(NOTE);
+  });
+
+  test("the marks of the screens show an applied restriction only, to its own tenant", async () => {
+    const marks = (context = TENANT, tenantId = context) =>
+      asTenant(
+        async (tx) => ({
+          profiles: [
+            ...(await restrictedProfileIds(tx, tenantId, [person.profileId]))
+          ],
+          user: (await personsOfTenantUsers(tx, tenantId, [person.id])).get(
+            person.id
+          ),
+          name: (await namesOfProfiles(tx, tenantId, [person.profileId])).get(
+            person.profileId
+          )
+        }),
+        context
+      );
+    const unmarked = {
+      profiles: [],
+      user: { profileId: person.profileId, restricted: false }
+    };
+
+    const id = await requested(officer, person.profileId);
+    expect(await marks()).toMatchObject(unmarked);
+
+    expect((await decide(officer, id, APPLY)).status).toBe(200);
+    expect(await marks()).toEqual({
+      profiles: [person.profileId],
+      user: { profileId: person.profileId, restricted: true },
+      name: "Name of person"
+    });
+
+    // Another tenant, whether it names itself or this tenant.
+    for (const tenantId of [OTHER_TENANT, TENANT]) {
+      expect(await marks(OTHER_TENANT, tenantId)).toEqual({
+        profiles: [],
+        user: undefined,
+        name: undefined
+      });
+    }
+
+    expect((await lift(officer, id)).status).toBe(200);
+    expect(await marks()).toMatchObject(unmarked);
+  });
+
+  test("reading the list is recorded without its free text", async () => {
+    const id = await applied(officer, person.profileId);
+    expect((await list(officer)).status).toBe(200);
+
+    const reads = (await audits(id)).filter(
+      (row) => row.action === "sensitive_read.processing_restriction"
+    );
+    expect(reads).toHaveLength(1);
+    expect(reads[0]!.attributes).toMatchObject({
+      permission: "data_lifecycle.processing_restriction.read"
+    });
+    const text = JSON.stringify(reads);
+    for (const free of [NOTE, REASON]) expect(text).not.toContain(free);
   });
 
   test("each step needs its own permission", async () => {

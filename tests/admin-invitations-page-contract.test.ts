@@ -110,7 +110,14 @@ describe("the three properties this screen has to get right", () => {
     expect(createBlock.length).toBeGreaterThan(200);
 
     expect(createBlock).toContain('delivery === "unavailable"');
-    expect(createBlock).toContain("NOT sent");
+    // The sentence is translated on the server (Issue #2232): the script shows
+    // the one the notice carries.
+    expect(createBlock).toContain(
+      "noticeBox.show(noticeText.msgCreatedNotSent"
+    );
+    expect(page).toMatch(
+      /data-msg-created-not-sent=\{t\(\s*"Invitation created, but NOT sent/
+    );
     expect(createBlock.indexOf('delivery === "unavailable"')).toBeLessThan(
       createBlock.indexOf('flashAndReload("created")')
     );
