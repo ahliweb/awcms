@@ -1014,7 +1014,7 @@ awcms_hr_pay_rule_sets 1--n awcms_hr_pay_rule_versions   (runs snapshot the vers
 | `awcms_hr_employments`            | `profile_id` FK, `employee_no`, `hired_on`, `tenant_user_id`, soft-delete stamps | SELECT, INSERT, UPDATE (no DELETE)       | confidential (links a person to an employer) |
 | `awcms_hr_employment_terms`       | effective-dated office, manager, title, type, status                             | SELECT, INSERT, UPDATE (closing only)    | confidential                                 |
 | `awcms_hr_attendance_events`      | append-only events                                                               | SELECT, INSERT                           | confidential (behavioural data)              |
-| `awcms_hr_attendance_corrections` | proposed change, reason, workflow instance id, status                            | SELECT, INSERT, UPDATE (status only)     | confidential; reason text sensitive          |
+| `awcms_hr_attendance_corrections` | proposed change, reason, workflow instance id, status, reason release            | SELECT, INSERT, UPDATE (status, release) | confidential; reason text sensitive          |
 | `awcms_hr_shift_templates`        | patterns                                                                         | SELECT, INSERT, UPDATE (soft delete)     | internal                                     |
 | `awcms_hr_shift_assignments`      | UTC intervals, kind, status                                                      | SELECT, INSERT, UPDATE (status, publish) | confidential                                 |
 

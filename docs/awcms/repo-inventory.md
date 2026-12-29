@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 488   |
+| Migrations                          | 490   |
 | `awcms_*` tables                    | 318   |
 | Tables with `FORCE` RLS             | 296   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1523  |
-| Route files                         | 776   |
+| Test files                          | 1525  |
+| Route files                         | 778   |
 | ADR                                 | 416   |
 
 ### Modules
@@ -554,6 +554,8 @@
 | 486 | `sql/1240_awcms_hr_pay_rules_schema.sql`                                  |
 | 487 | `sql/1250_awcms_automatic_erasure_waits_for_a_processing_restriction.sql` |
 | 488 | `sql/1260_awcms_hr_commission_restriction_holds.sql`                      |
+| 489 | `sql/1270_awcms_hr_correction_reason_release.sql`                         |
+| 490 | `sql/1271_awcms_hr_correction_reason_release_permission.sql`              |
 
 ### Tables & Row-Level Security
 
@@ -882,16 +884,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 1009       |
+| `(root)`      | 1010       |
 | `e2e`         | 60         |
-| `integration` | 452        |
+| `integration` | 453        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 633   |
+| `/api/v1/**`    | 635   |
 | `/admin/**`     | 111   |
 | publik / anonim | 32    |
 

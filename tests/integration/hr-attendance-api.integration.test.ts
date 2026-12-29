@@ -60,6 +60,7 @@ import {
 import { GET as getCorrection } from "../../src/pages/api/v1/hr-workforce/attendance-corrections/[id]";
 import { POST as withdrawCorrection } from "../../src/pages/api/v1/hr-workforce/attendance-corrections/[id]/withdraw";
 import { POST as settleCorrection } from "../../src/pages/api/v1/hr-workforce/attendance-corrections/[id]/settle";
+import { POST as releaseReason } from "../../src/pages/api/v1/hr-workforce/attendance-corrections/[id]/release-reason";
 import { PUT as putSettings } from "../../src/pages/api/v1/hr-workforce/settings";
 import { POST as decideTask } from "../../src/pages/api/v1/workflows/tasks/[id]/decisions";
 
@@ -717,10 +718,31 @@ suite("hr_workforce attendance HTTP surface (Issue #947)", () => {
 
           return settle(seeded.id, who.token);
         }
+      ],
+      [
+        "hr_workforce.corrections.release",
+        async (who) => {
+          // Somebody else's correction: nobody releases their own.
+          const other = await hire(`rel-${who.tenantUserId.slice(0, 4)}`);
+          const seeded = await seedCorrection(other, env.ownerTenantUserId);
+
+          return call(releaseReason, {
+            method: "POST",
+            path: `/api/v1/hr-workforce/attendance-corrections/${seeded.id}/release-reason`,
+            params: { id: seeded.id },
+            token: who.token
+          });
+        }
       ]
     ];
 
-    // Seven attendance permissions exist; the cases must cover exactly them.
+    // Releasing needs the read permission as well (Issue #2407): it is the one
+    // key that does not succeed on its own.
+    const alongside: Record<string, string[]> = {
+      "hr_workforce.corrections.release": ["hr_workforce.corrections.read"]
+    };
+
+    // Eight attendance permissions exist; the cases must cover exactly them.
     expect(cases.map(([key]) => key).sort()).toEqual(
       ALL_HR_PERMISSIONS.filter((key) =>
         /\.(clock|attendance|corrections)\./.test(key)
@@ -732,7 +754,10 @@ suite("hr_workforce attendance HTTP surface (Issue #947)", () => {
         (permission) => permission !== key
       );
       const without = await seedUser(env.tenantId, "without", others);
-      const only = await seedUser(env.tenantId, "only", [key]);
+      const only = await seedUser(env.tenantId, "only", [
+        key,
+        ...(alongside[key] ?? [])
+      ]);
 
       expect((await run(without)).status).toBe(403);
       expect([200, 201]).toContain((await run(only)).status);

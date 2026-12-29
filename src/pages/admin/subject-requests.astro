@@ -78,6 +78,9 @@ const exportText = {
     }
   ),
   columnsWithheld: t("Withheld columns:"),
+  valuesWithheld: t(
+    "Held back until a reviewer declares that they reveal nobody else (column: number of rows):"
+  ),
   actorRows: t(
     "Records that only name this person as the one who created, sent, reviewed or changed them. They belong to somebody else, so only their id, the matched stamp and their dates are shown:"
   )
@@ -286,6 +289,7 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
             id="subject-export-result"
             data-summary={exportText.summary}
             data-columns-withheld={exportText.columnsWithheld}
+            data-values-withheld={exportText.valuesWithheld}
             data-actor-rows={exportText.actorRows}
             hidden
           >
@@ -555,6 +559,8 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
     tableName: string;
     ownerModuleKey: string;
     redactedColumns: string[];
+    /** Redacted columns a reviewer releases row by row (Issue #2407). */
+    withheldValues?: { column: string; rows: number }[];
     rows: Record<string, unknown>[];
     /** Rows that only STAMP the person (Issue #1845): metadata of somebody else's records. */
     actorStampedRows?: Record<string, unknown>[];
@@ -618,6 +624,16 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
           const note = document.createElement("p");
           note.className = "admin-card-hint";
           note.textContent = `${result.dataset.columnsWithheld ?? "Withheld columns:"} ${table.redactedColumns.join(", ")}`;
+          section.append(note);
+        }
+
+        const held = (table.withheldValues ?? []).filter(
+          (value) => value.rows > 0
+        );
+        if (held.length > 0) {
+          const note = document.createElement("p");
+          note.className = "admin-card-hint";
+          note.textContent = `${result.dataset.valuesWithheld ?? ""} ${held.map((value) => `${value.column}: ${value.rows}`).join(", ")}`;
           section.append(note);
         }
 

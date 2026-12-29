@@ -1737,6 +1737,18 @@ export type SubjectDataJoin = {
   parentColumns: readonly string[];
 };
 
+/**
+ * A redacted column that a person has to release row by row before it reaches an
+ * export (Issue #2407, contract 4.36.0). The default stays withheld: the value
+ * is read only from a row whose `releasedWhenSet` column holds something.
+ */
+export type SubjectDataReleasableColumn = {
+  /** Must also be named in `redactedColumns`. */
+  column: string;
+  /** The column that records the release, e.g. its timestamp. Exported as it is, so never redacted. */
+  releasedWhenSet: string;
+};
+
 export type SubjectDataDescriptor = {
   /** Stable, unique across the whole registry, e.g. `"identity_access.sessions"` (`<ownerModuleKey>.<table_shortname>`). */
   key: string;
@@ -1816,6 +1828,13 @@ export type SubjectDataDescriptor = {
   rationale: string;
   /** Columns a portability export must NEVER carry — hashes, tokens, secrets — even though the row is the subject's own. */
   redactedColumns?: readonly string[];
+  /**
+   * Redacted columns a row may release (`4.36.0`, Issue #2407). Optional;
+   * omitted means a redacted column is never exported.
+   * `subject-data:registry:check` refuses any column that is not listed in
+   * `RELEASABLE_COLUMN_KEYS`, so each one is a recorded decision.
+   */
+  releasableColumns?: readonly SubjectDataReleasableColumn[];
   /**
    * Extra columns an export may return for a row that matches ONLY through
    * `actor` columns (`4.23.0`, Issue #1845). Optional; omitted means the
@@ -2203,8 +2222,12 @@ export type SubjectDataDescriptor = {
  * existing descriptor changes meaning. Erasure deliberately does not follow the
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
+ *
+ * `4.36.0` (Issue #2407, ADR-0142 amendment): added the optional
+ * `SubjectDataDescriptor.releasableColumns`. MINOR: additive, and omitting it
+ * keeps a redacted column withheld from every export.
  */
-export const MODULE_CONTRACT_VERSION = "4.35.0";
+export const MODULE_CONTRACT_VERSION = "4.36.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

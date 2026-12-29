@@ -31,7 +31,8 @@
 import type {
   SubjectDataColumn,
   SubjectDataDescriptor,
-  SubjectDataErasure
+  SubjectDataErasure,
+  SubjectDataReleasableColumn
 } from "../../_shared/module-contract";
 import type { SubjectDataEraser } from "../../_shared/subject-data-eraser-contract";
 
@@ -100,8 +101,10 @@ export type SubjectPlanEntry = {
   };
   exportable: boolean;
   erasure: SubjectDataErasure;
-  /** Never exported. */
+  /** Never exported, except through `releasableColumns`. */
   redactedColumns: readonly string[];
+  /** Redacted columns a row may release (`SubjectDataDescriptor.releasableColumns`). */
+  releasableColumns: readonly SubjectDataReleasableColumn[];
   /** Overwritten by an `anonymize` erasure — a DIFFERENT question, see the descriptor. */
   anonymizedColumns: readonly string[];
   /** Issue #2341: what the owning module does itself, with the person already bound. */
@@ -273,6 +276,7 @@ export function buildSubjectPlan(
         exportable: descriptor.exportable,
         erasure: descriptor.erasure,
         redactedColumns: descriptor.redactedColumns ?? [],
+        releasableColumns: descriptor.releasableColumns ?? [],
         anonymizedColumns: descriptor.anonymizedColumns ?? [],
         ...(descriptor.eraser
           ? {

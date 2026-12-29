@@ -348,6 +348,15 @@ export const JOINED_ERASURE_KEYS: readonly string[] = [
   "hr_workforce.attendance_location_evidence"
 ];
 
+/**
+ * The redacted columns a row may release into an export (Issue #2407, ADR-0142
+ * amendment). A release opens a column that was withheld for a reason, so each
+ * one needs a decision of its own and is listed here as `<key>.<column>`.
+ */
+export const RELEASABLE_COLUMN_KEYS: readonly string[] = [
+  "hr_workforce.attendance_corrections.reason"
+];
+
 function isDeletedByOwnEraser(descriptor: SubjectDataDescriptor): boolean {
   return (
     JOINED_ERASURE_KEYS.includes(descriptor.key) &&
@@ -647,6 +656,29 @@ export function findSubjectRegistryProblems(
           `\`${key}\` meredaksi kolom \`${redacted}\` yang tidak ada di ` +
             `\`${descriptor.tableName}\`. Redaksi yang salah nama TIDAK meredaksi apa pun, ` +
             "dan tampak persis seperti redaksi yang bekerja."
+        );
+      }
+    }
+
+    for (const release of descriptor.releasableColumns ?? []) {
+      if (!RELEASABLE_COLUMN_KEYS.includes(`${key}.${release.column}`)) {
+        report(
+          `\`${key}\` releases \`${release.column}\`, which is not in \`RELEASABLE_COLUMN_KEYS\` (#2407).`
+        );
+      }
+
+      const redacted = descriptor.redactedColumns ?? [];
+
+      if (
+        !redacted.includes(release.column) ||
+        redacted.includes(release.releasedWhenSet) ||
+        !columns.has(release.column) ||
+        !columns.has(release.releasedWhenSet) ||
+        !descriptor.exportable
+      ) {
+        report(
+          `\`${key}\` has a \`releasableColumns\` entry for \`${release.column}\` that needs an exportable table, ` +
+            `the column in \`redactedColumns\`, and an existing, unredacted \`releasedWhenSet\` column (\`${release.releasedWhenSet}\`).`
         );
       }
     }

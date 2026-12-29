@@ -1136,10 +1136,25 @@ components:
             type: string
         rows:
           type: array
-          description: Rows that ARE the subject's (matched through a subject column), every column except `redactedColumns`.
+          description: Rows that ARE the subject's (matched through a subject column), every column except `redactedColumns`. A column named in `withheldValues` is in the rows where it was released and absent from the others.
           items:
             type: object
             additionalProperties: true
+        withheldValues:
+          type: array
+          description: >-
+            Only for a table with a column that is released row by row (today
+            the `reason` of `hr_workforce.attendance_corrections`, which a
+            reviewer declares releasable, Issue #2407): in how many of `rows`
+            the column is still held back. Such a column stays in
+            `redactedColumns` unless every row released it.
+          items:
+            type: object
+            properties:
+              column:
+                type: string
+              rows:
+                type: integer
         actorStampedRows:
           type: array
           description: >-
