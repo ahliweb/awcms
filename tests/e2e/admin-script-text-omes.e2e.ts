@@ -24,7 +24,7 @@ const MADE_UP_CHALLENGE = "c".repeat(43);
 async function registerServer(
   page: Page
 ): Promise<{ id: string; hostname: string }> {
-  const hostname = `teks-${crypto.randomUUID().slice(0, 8)}.example.com`;
+  const hostname = `script-text-${crypto.randomUUID().slice(0, 8)}.example.com`;
   const response = await page.request.post("/api/v1/omes/servers", {
     data: {
       hostname,
