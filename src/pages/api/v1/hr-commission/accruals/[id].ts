@@ -1,6 +1,10 @@
 import { recordSensitiveRead } from "../../../../../modules/logging/application/sensitive-read-audit";
 import { fail, ok } from "../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
+import {
+  commissionCaller,
+  refuseUnlessAccrualCovered
+} from "../../../../../modules/hr-commission/application/commission-scope";
 import { getAccrual } from "../../../../../modules/hr-commission/application/hr-commission-accrual-ledger";
 import {
   asUuid,
@@ -19,7 +23,16 @@ export const GET = defineTenantRoute<IdPrepared>({
     return id ? { id } : badId();
   },
   authorize: HR_COMMISSION_GUARDS.accruals.read,
-  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+  handler: async (context) => {
+    const { tx, tenantId, auth, prepared, locals } = context;
+    const refused = await refuseUnlessAccrualCovered(
+      commissionCaller(context),
+      HR_COMMISSION_GUARDS.accruals.read,
+      prepared.id
+    );
+
+    if (refused) return refused;
+
     const found = await getAccrual(tx, tenantId, prepared.id);
 
     // PS-18: a read of one person's earnings is an audited event (ids and

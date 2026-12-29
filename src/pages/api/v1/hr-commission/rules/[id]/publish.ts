@@ -1,5 +1,9 @@
 import { fail } from "../../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
+import {
+  commissionCaller,
+  refuseUnlessTenantWide
+} from "../../../../../../modules/hr-commission/application/commission-scope";
 import { publishRule } from "../../../../../../modules/hr-commission/application/hr-commission-rule-directory";
 import {
   asUuid,
@@ -57,8 +61,16 @@ export const POST = defineTenantRoute<Prepared>({
         };
   },
   authorize: HR_COMMISSION_GUARDS.rules.publish,
-  handler: async ({ tx, tenantId, auth, prepared, locals }) =>
-    runIdempotent(
+  handler: async (context) => {
+    const { tx, tenantId, auth, prepared, locals } = context;
+    const refused = await refuseUnlessTenantWide(
+      commissionCaller(context),
+      HR_COMMISSION_GUARDS.rules.publish
+    );
+
+    if (refused) return refused;
+
+    return runIdempotent(
       tx,
       tenantId,
       SCOPE,
@@ -123,5 +135,6 @@ export const POST = defineTenantRoute<Prepared>({
             );
         }
       }
-    )
+    );
+  }
 });

@@ -1,4 +1,8 @@
 import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
+import {
+  commissionCaller,
+  refuseUnlessAccrualCovered
+} from "../../../../../../modules/hr-commission/application/commission-scope";
 import { transitionAccrual } from "../../../../../../modules/hr-commission/application/hr-commission-accrual-ledger";
 import {
   projectStoredMutationBody,
@@ -51,8 +55,17 @@ export const POST = defineTenantRoute<Prepared>({
       : { id, idempotencyKey, extras: { reasonCode: body.reasonCode } };
   },
   authorize: HR_COMMISSION_GUARDS.accruals.cancel,
-  handler: async ({ tx, tenantId, auth, prepared, locals }) =>
-    runIdempotent(
+  handler: async (context) => {
+    const { tx, tenantId, auth, prepared, locals } = context;
+    const refused = await refuseUnlessAccrualCovered(
+      commissionCaller(context),
+      HR_COMMISSION_GUARDS.accruals.cancel,
+      prepared.id
+    );
+
+    if (refused) return refused;
+
+    return runIdempotent(
       tx,
       tenantId,
       SCOPE,
@@ -85,5 +98,6 @@ export const POST = defineTenantRoute<Prepared>({
       },
       undefined,
       projectStoredMutationBody
-    )
+    );
+  }
 });
