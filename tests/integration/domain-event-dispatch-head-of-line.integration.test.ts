@@ -180,6 +180,10 @@ suite("dispatcher head-of-line selection (Issues #1971, #1968)", () => {
         AND last_error_code = 'restore_hold'
     `;
 
+    // The dispatcher compares the server's microsecond `now()` with a client
+    // time cut to the millisecond: without a pause, a pass in the same
+    // millisecond does not see the delivery as due yet.
+    await Bun.sleep(5);
     expect(await passes(1)).toBe(1);
     expect(seen.get("key:a")).toEqual([1]);
   });
