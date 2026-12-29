@@ -139,14 +139,14 @@ const SALARY_CONFLICT =
 export const hrPayrollModule = defineModule({
   key: HR_PAYROLL_MODULE_KEY,
   name: "HR Payroll",
-  version: "0.3.0",
+  version: "0.4.0",
   // `experimental` while it has no admin screen (ADR-0021 criterion 1).
   status: "experimental",
   // Follows the hr_* modules it builds on (Issue #1465).
   registerAfter: "hr_commission",
   handlesPayrollData: true,
   description:
-    "Payroll foundation (Issue #957, ADR-0132 phase 3): the segregation-of-duties mode of a tenant (strict unless the tenant relaxed it, ADR-0136), compensation versions (who proposes never approves, and nobody proposes or decides their own pay, also under another login) and the payroll calendar (monthly keys, no overlap, a locked period is closed, a mistyped open one can be voided). A support session and a machine credential are refused on every route. The database holds these rules in triggers and constraints; the handlers only answer with the right status. Amounts are decimal strings, appear in one route only and never in an audit row, and every read of compensation is audited. Deduction types carry the legal ground the tenant wrote; one person drafts and another publishes. Runs and their lines can be read, not written: the database already holds the segregation of duties, the binding of an approval to one calculation, the freeze after it, and the reversal of a run with the recovery of what was overpaid, for the issues that write runs. A caller confined to a business scope reads no pay. Refused for every caller until the deployment records an approved DPIA addendum (Issue #1449). Calculation, the run lifecycle, payslips and payments are later issues. No jurisdiction's rules are included.",
+    "Payroll foundation (Issue #957, ADR-0132 phase 3): the segregation-of-duties mode of a tenant (strict unless the tenant relaxed it, ADR-0136), compensation versions (who proposes never approves, and nobody proposes or decides their own pay, also under another login) and the payroll calendar (monthly keys, no overlap, a locked period is closed, a mistyped open one can be voided). A support session and a machine credential are refused on every route. The database holds these rules in triggers and constraints; the handlers only answer with the right status. Amounts are decimal strings, appear in one route only and never in an audit row, and every read of compensation is audited. Deduction types carry the legal ground the tenant wrote; one person drafts and another publishes. Runs and their lines can be read, not written: the database already holds the segregation of duties, the binding of an approval to one calculation, the freeze after it, and the reversal of a run with the recovery of what was overpaid, for the issues that write runs. A caller confined to a business scope reads no pay. Refused for every caller until the deployment records an approved DPIA addendum (Issue #1449). Pay rule sets and versions are in the database, effective-dated, published by a second person and immutable from then on, with an engine that selects a version and computes one amount; no route writes them yet. Calculation of a run, the run lifecycle, payslips and payments are later. The platform ships no rates: the employer checks and publishes every rule and stays responsible for it.",
   dependencies: ["tenant_admin", "identity_access", "hr_workforce"],
   type: "domain",
   api: {
@@ -244,7 +244,7 @@ export const hrPayrollModule = defineModule({
     {
       name: "awcms.hr_payroll.actor_user_id",
       reason:
-        "sql/1151, sql/1153, sql/1154: names the person who acts, so that the triggers write the actor stamps and compare persons; set transaction-local by hr-payroll-actor.ts and refused when it is missing."
+        "sql/1151, sql/1153, sql/1154, sql/1240: names the person who acts, so that the triggers write the actor stamps and compare persons; set transaction-local by hr-payroll-actor.ts and refused when it is missing."
     }
   ],
   // The three run tables are in RETIRED_TENANT_TABLE_PRIVILEGES until Issue #960 writes
@@ -412,6 +412,30 @@ export const hrPayrollModule = defineModule({
     })
   ],
   subjectData: [
+    {
+      key: "hr_payroll.pay_rule_sets",
+      tableName: "awcms_hr_pay_rule_sets",
+      ownerModuleKey: HR_PAYROLL_MODULE_KEY,
+      subjectColumns: [{ column: "created_by", references: "tenant_user" }],
+      exportable: false,
+      erasure: "retain_under_obligation",
+      rationale:
+        "A code and the date that picks a version. A person appears only as the stamp of whoever created the set, which resolves to nobody once the identity is anonymised."
+    },
+    {
+      key: "hr_payroll.pay_rule_versions",
+      tableName: "awcms_hr_pay_rule_versions",
+      ownerModuleKey: HR_PAYROLL_MODULE_KEY,
+      subjectColumns: [
+        { column: "created_by", references: "tenant_user" },
+        { column: "updated_by", references: "tenant_user" },
+        { column: "published_by", references: "tenant_user" }
+      ],
+      exportable: false,
+      erasure: "retain_under_obligation",
+      rationale:
+        "The terms a tenant applies to everybody, with the citation it relies on. It names no employee who is paid. A person appears only as the stamp of whoever drafted, edited or published a version, which resolves to nobody once the identity is anonymised. A published version is immutable and a run records it, so it is retained with the runs."
+    },
     {
       key: "hr_payroll.compensation",
       tableName: COMPENSATION,
