@@ -15,6 +15,7 @@
  * So the variable is read in ONE file, `email-recipient-ring-env.ts`, that only a
  * COMPOSITION ROOT imports: the web entry (`src/middleware.ts`) and the jobs
  * that enqueue mail (`crm-follow-up:dispatch`, `omnichannel-inbox:sla`,
+ * `channel-accounts:authorization-notice`,
  * `domain-events:dispatch-email`, Issue #1869), which install a source here once. `email:dispatch`
  * (the job that sends) installs none and so stays key-free (ADR-0179 section
  * 4.4), and a job that enqueues without installing one fails CLOSED with a

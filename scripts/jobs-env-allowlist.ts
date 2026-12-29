@@ -1409,6 +1409,13 @@ export const REACHES_WITHOUT_READING: readonly {
     readerCalls: ["resolveChannelSecretsRing"],
     reason:
       "reaches channel-accounts-config.ts through connection-directory.ts (the OAuth redirect URI resolver) but only DELETES expired state and ciphertext through a delete-only store; it encrypts and decrypts nothing and is deliberately given no key ring (Issue #1215 N2)"
+  },
+  {
+    name: "CHANNEL_SECRETS_ENCRYPTION_KEYS",
+    target: "channel-accounts:authorization-notice",
+    readerCalls: ["resolveChannelSecretsRing"],
+    reason:
+      "imports channel-accounts-config.ts for the switch of the module only (isChannelAccountsEnabled); awcms_worker may read no social token and the job decrypts nothing (Issue #2358)"
   }
 ];
 

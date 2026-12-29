@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:7d020618c293b1d7ef6d35937339bb1613bd44e07827824d2277734c88cba2a6 -->
+<!-- i18n-source-hash: sha256:11688fbc79705d8fd7f684e126455fe576a7b04e0ddf38e343ae0a491867fc5d -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-208 target menjalankan berkas di `scripts/`; 81 di antaranya
+209 target menjalankan berkas di `scripts/`; 81 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -77,6 +77,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `build:preview-overlay`                             | `build-preview-overlay.ts`                          | —    |
 | `build:preview-overlay:check`                       | `build-preview-overlay.ts`                          | ✅   |
 | `changesets:policy:check`                           | `changeset-policy-check.ts`                         | —    |
+| `channel-accounts:authorization-notice`             | `channel-accounts-authorization-notice.ts`          | —    |
 | `channel-accounts:oauth-state:sweep`                | `channel-accounts-oauth-state-sweep.ts`             | —    |
 | `channel-accounts:secrets:rekey`                    | `channel-accounts-secrets-rekey.ts`                 | —    |
 | `check:agent-doc-tables`                            | `check-agent-doc-tables.mjs`                        | ✅   |

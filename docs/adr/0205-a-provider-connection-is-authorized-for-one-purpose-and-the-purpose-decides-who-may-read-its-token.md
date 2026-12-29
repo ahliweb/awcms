@@ -67,6 +67,30 @@ person authorized, so:
     and sent once by email (choice of the project). TikTok waits until a person has
     read its official pages.
 
+## What happens when an authorization ends (`sql/1111`)
+
+11. **The accounts end with the grant.** When a conversation grant goes from
+    `active` to `expired` or `failed`, a trigger sets every connected account on it
+    to `degraded` with the reason `AUTHORIZATION_ENDED`. It holds for every
+    writer. No other account is used instead (ADR-0148 I5). A publishing grant
+    behaves as before.
+12. **The reply job can report a refused token.** It may execute one function and
+    hands over the id of the secret it used. The function ends the grant only while
+    that secret is still the stored one and no refresh is under way, so a report
+    that crosses a refresh ends no good grant. A closed reply window, a limit or an
+    outage is never reported.
+13. **The tokens of a conversation grant that ended are erased** by the token
+    exchange job, which runs every minute.
+14. **An outage of up to seven days ends no grant that has a refresh token.** The
+    refresh job runs every five minutes instead of every hour, because some access
+    tokens live for one hour. Connections outside their window are not touched.
+15. **The people responsible get one email per grant that ended:** the owners of
+    the account, or the person who connected it when it has no owner. A job sends
+    it as `awcms_worker`. For that the worker may read the name and the owners of
+    an account and who connected it, and may write one column, the stamp that the
+    notice was queued. The alternative was the web role; it needs no new grant, but
+    the job would then hold a credential that can write every table.
+
 ## Why the wide answer differs
 
 The plan was to end every grant whose answer holds a scope nobody asked for. For
@@ -79,7 +103,7 @@ grant. A conversation connection is new, so nothing breaks by being strict, and
 its token is the one that reads private messages.
 
 Ending a grant here does not withdraw it at the provider. The person removes the
-app there.
+app there; the screen and the email say so.
 
 ## What the separation does not promise yet
 
@@ -121,6 +145,11 @@ the exchange, against the scopes the provider reports then. Three gaps remain.
 - A compromised job that holds its own role and the key ring can still read the
   tokens of its purpose for every tenant (ADR-0148, section 5). The purpose
   separates the two jobs, not the tenants.
+
+- A compromised reply job can end the grants it can reply from. People then have to
+  authorize again. It cannot end a publishing grant.
+- When no email can be queued for seven days (no template, no usable address), only
+  the screen says that the authorization ended.
 
 ## Alternatives
 

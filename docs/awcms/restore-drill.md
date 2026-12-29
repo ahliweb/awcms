@@ -417,8 +417,9 @@ automatic profile erasure (`data-lifecycle:erasure-notices:queue` and
 the OMES worker poll
 answers `idle`. Then:
 
-1. **Until the release, keep `crm-follow-up:dispatch` and
-   `omnichannel-inbox:sla` stopped**: what they queue during the hold is sent
+1. **Until the release, keep `crm-follow-up:dispatch`,
+   `omnichannel-inbox:sla` and `channel-accounts:authorization-notice`
+   stopped**: what they queue during the hold is sent
    after the release. Their notices go to staff; one repeated or late notice
    after the release is a known limit.
 2. Run `erasures:replay --apply` (section 5, step 7), then apply the changes of
@@ -481,7 +482,12 @@ answers `idle`. Then:
    the release: check it first. `tenant-domain:dns:sync` writes records for the
    restored subdomains and deletes none: remove again what was removed after the
    backup. `news-media:reconcile` can remove objects uploaded after the backup:
-   keep it stopped until that is checked.
+   keep it stopped until that is checked. `social-publishing:token-exchange`
+   and `social-publishing:token-refresh` are not held either: they call the
+   provider with the tokens of the backup. A provider that rotates refresh tokens
+   may refuse the stale one of an older backup, and the grant then ends during
+   the hold; authorize that account again. The only refresher registered today,
+   Instagram, rotates no refresh token.
 
 Fill in one line in the drill log for every restore:
 

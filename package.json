@@ -63,6 +63,7 @@
     "push:auth-secret:backfill": "bun scripts/push-auth-secret-backfill.ts",
     "push:auth-secret:rekey": "bun scripts/push-auth-secret-backfill.ts --rekey",
     "channel-accounts:secrets:rekey": "bun scripts/channel-accounts-secrets-rekey.ts",
+    "channel-accounts:authorization-notice": "bun scripts/channel-accounts-authorization-notice.ts",
     "channel-accounts:oauth-state:sweep": "bun scripts/channel-accounts-oauth-state-sweep.ts",
     "telegram:chat:rekey": "bun scripts/telegram-chat-rekey.ts",
     "crm-leads:contacts:rekey": "bun scripts/crm-leads-contacts-rekey.ts",

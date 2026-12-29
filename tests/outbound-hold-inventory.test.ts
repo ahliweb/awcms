@@ -80,6 +80,8 @@ const NOT_HELD: Record<string, string> = {
     "notices to staff only; one repeated notice is accepted",
   "omnichannel-inbox:sla":
     "notices to staff only; one repeated notice is accepted",
+  "channel-accounts:authorization-notice":
+    "queues mail to staff about an account they own; one repeated notice is accepted",
   "workflow:escalations:dispatch":
     "records escalations; its events are held or classified per consumer",
   "tenant-domain:dns:sync":

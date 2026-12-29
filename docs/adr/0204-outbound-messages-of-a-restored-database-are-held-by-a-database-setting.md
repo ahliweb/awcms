@@ -92,8 +92,9 @@ On PostgreSQL 18.7 and 17.12 (throwaway containers, 28 December 2026):
 - The notices about account actions that Issue #2405 adds in a second pull
   request are not in the code yet. That pull request has to say what the hold and
   the release do with them, in the same two places.
-- Not reached: `crm-follow-up:dispatch` and `omnichannel-inbox:sla` (staff
-  notices queued during the hold are sent after it), the OMES queue itself, a pending Telegram webhook change,
+- Not reached: `crm-follow-up:dispatch`, `omnichannel-inbox:sla` and
+  `channel-accounts:authorization-notice` (staff notices queued during the hold
+  are sent after it), the OMES queue itself, a pending Telegram webhook change,
   and jobs that write to outside services without sending a message (DNS
   records, storage). The restore drill runbook, section 8, says what to check.
 - The release keeps the pending deliveries of the other consumers. An approved

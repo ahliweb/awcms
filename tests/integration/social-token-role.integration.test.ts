@@ -73,6 +73,8 @@ const S3_FILE = "sql/830_awcms_social_token_refresh_hardening.sql";
 // sql/831 (Issue #1825) re-creates the audit insert policy; its text is current.
 // sql/900 re-creates the audit policy again (Issue #1839): its text is the latest.
 const S4_FILE = "sql/900_awcms_social_token_audit_transition_binding.sql";
+// sql/1111 (Issue #2358) re-creates the transition guard; its text is the latest.
+const GUARD_FILE = "sql/1111_awcms_channel_authorization_end.sql";
 const NOW = new Date("2031-06-01T00:00:00Z");
 
 const bytes = (mul: number) =>
@@ -1091,7 +1093,7 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
     }
 
     test("WITHOUT the M1 fix (no pointer checks, no unique indexes) the probe's M1 canaries go red", async () => {
-      const original = await Bun.file(S3_FILE).text();
+      const original = await Bun.file(GUARD_FILE).text();
       const from = original.indexOf(
         "CREATE OR REPLACE FUNCTION awcms_channel_provider_connections_social_token_guard()"
       );
@@ -1146,7 +1148,7 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
     });
 
     test("a hollowed transition guard FAILS readiness, by the pin and by the probe", async () => {
-      const original = await Bun.file(S3_FILE).text();
+      const original = await Bun.file(GUARD_FILE).text();
       const from = original.indexOf(
         "CREATE OR REPLACE FUNCTION awcms_channel_provider_connections_social_token_guard()"
       );

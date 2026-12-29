@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0204-outbound-messages-of-a-restored-database-are-held-by-a-database-setting.md)
 
-<!-- i18n-source-hash: sha256:12c40a79de94a13ef2c256a6d2d3416e38556dfeb7e3d676e9a644b7f1dc182e -->
+<!-- i18n-source-hash: sha256:ea259ecf66db73467cdc4f9fe464c9f3f93b7a69f2b14acf1d71bd0a25a9315d -->
 
 # ADR-0204 — Pesan keluar dari basis data hasil pemulihan ditahan oleh setelan basis data
 
@@ -98,8 +98,9 @@ Pada PostgreSQL 18.7 dan 17.12 (container sekali pakai, 28 Desember 2026):
 - Pemberitahuan tentang tindakan akun yang ditambahkan Issue #2405 di pull request
   kedua belum ada di kode. Pull request itu harus menyebut apa yang dilakukan
   penahanan dan pelepasan terhadapnya, di dua tempat yang sama.
-- Tidak terjangkau: `crm-follow-up:dispatch` dan `omnichannel-inbox:sla`
-  (pemberitahuan staf yang diantrekan selama penahanan dikirim sesudahnya),
+- Tidak terjangkau: `crm-follow-up:dispatch`, `omnichannel-inbox:sla`, dan
+  `channel-accounts:authorization-notice` (pemberitahuan staf yang diantrekan
+  selama penahanan dikirim sesudahnya),
   antrean OMES itu sendiri,
   perubahan webhook Telegram yang tertunda, dan job yang menulis ke layanan luar
   tanpa mengirim pesan (record DNS, penyimpanan). Runbook gladi pemulihan bagian

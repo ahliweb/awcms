@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:52d369b62a5438ebdbce5db62494eb2f2fe0cdda4da40c6463902b309cf3aaec -->
+<!-- i18n-source-hash: sha256:67e0a31534059eca97bb0e4e793e27c2ac1f85ae46056e1d13c5368ea60c3418 -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -426,8 +426,8 @@ penghapusan profil otomatis (`data-lifecycle:erasure-notices:queue` dan
 `data-lifecycle:retained-profile-anonymization:run`) tidak memberi tahu dan tidak
 menghapus siapa pun, dan poll worker OMES menjawab `idle`. Lalu:
 
-1. **Sampai dilepas, hentikan `crm-follow-up:dispatch` dan
-   `omnichannel-inbox:sla`**: yang mereka antrekan selama penahanan akan dikirim
+1. **Sampai dilepas, hentikan `crm-follow-up:dispatch`,
+   `omnichannel-inbox:sla`, dan `channel-accounts:authorization-notice`**: yang mereka antrekan selama penahanan akan dikirim
    setelah dilepas. Pemberitahuannya untuk staf; satu pemberitahuan berulang atau
    terlambat sesudah pelepasan adalah keterbatasan yang diketahui.
 2. Jalankan `erasures:replay --apply` (bagian 5, langkah 7), lalu terapkan
@@ -492,6 +492,12 @@ menghapus siapa pun, dan poll worker OMES menjawab `idle`. Lalu:
    record untuk subdomain yang dipulihkan dan tidak menghapus apa pun: hapus lagi
    yang sudah dihapus sesudah backup. `news-media:reconcile` bisa menghapus objek
    yang diunggah sesudah backup: hentikan sampai itu diperiksa.
+   `social-publishing:token-exchange` dan `social-publishing:token-refresh` juga
+   tidak ditahan: keduanya memanggil penyedia dengan token dari backup. Penyedia
+   yang merotasi refresh token bisa menolak token basi dari backup lama, lalu
+   grant itu berakhir selama penahanan; otorisasi ulang akun tersebut.
+   Satu-satunya refresher yang terdaftar saat ini, Instagram, tidak merotasi
+   refresh token.
 
 Isi satu baris di log gladi untuk setiap pemulihan:
 

@@ -1018,7 +1018,7 @@ export function collectEnvWarnings(env: EnvBag): string[] {
     (env.EMAIL_RECIPIENT_HASH_KEYS ?? "").trim() === ""
   ) {
     warnings.push(
-      "EMAIL_ENABLED=true tanpa EMAIL_RECIPIENT_HASH_KEYS: tanpa fallback hash tanpa kunci, pengiriman uji, pengumuman, daftar suppression, dan provider events menolak menulis (503 KEY_RING_UNAVAILABLE), surel otentikasi/workflow/newsletter TIDAK diantrekan (surel security termasuk: tidak ada pengecualian), dan job pengantre (crm-follow-up:dispatch, omnichannel-inbox:sla, domain-events:dispatch) menolak berjalan (ADR-0179 bagian 4.5, Issue #1663). Di produksi ini adalah KESALAHAN config:validate; siapkan cincin ini (openssl rand -base64 32)."
+      "EMAIL_ENABLED=true tanpa EMAIL_RECIPIENT_HASH_KEYS: tanpa fallback hash tanpa kunci, pengiriman uji, pengumuman, daftar suppression, dan provider events menolak menulis (503 KEY_RING_UNAVAILABLE), surel otentikasi/workflow/newsletter TIDAK diantrekan (surel security termasuk: tidak ada pengecualian), dan job pengantre (crm-follow-up:dispatch, omnichannel-inbox:sla, channel-accounts:authorization-notice, domain-events:dispatch-email) menolak berjalan (ADR-0179 bagian 4.5, Issue #1663). Di produksi ini adalah KESALAHAN config:validate; siapkan cincin ini (openssl rand -base64 32)."
     );
   }
 
