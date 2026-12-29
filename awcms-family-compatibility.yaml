@@ -270,6 +270,9 @@ contracts:
     # not touch the accrual ledger. A job running as `awcms_app` posts the queue
     # through the one posting core. `commission_accrual` is unchanged.
     commission_intake: "1.0.0"
+    # commission_subject_scope: `hr_commission` answers whether the caller of a
+    # subject export (`data_lifecycle`) may see the commission of that person.
+    commission_subject_scope: "1.0.0"
     # business_scope_hierarchy is owned (provided) by the base `tenant_admin`
     # module since ADR-0060, which resolves the `office` scope type against
     # `awcms_offices`. The port itself is unchanged since #180; what changed is

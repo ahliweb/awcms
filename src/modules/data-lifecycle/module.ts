@@ -32,6 +32,8 @@ export const dataLifecycleModule = defineModule({
   // person counts as somebody who cannot be told, and the erasure is on time.
   capabilities: {
     consumes: [
+      // The subject export asks whether the caller may see the person's commission.
+      { capability: "commission_subject_scope", providedBy: "hr_commission" },
       {
         capability: "erasure_notice_mail",
         providedBy: "email",
