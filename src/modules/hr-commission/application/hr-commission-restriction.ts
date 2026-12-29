@@ -66,8 +66,10 @@ async function askCommissionRestrictions(
   restrictions: ProcessingRestrictionPort,
   profileIds: readonly string[]
 ): Promise<ReadonlyMap<string, string> | null> {
+  const transaction = tx as Bun.TransactionSQL;
+
   try {
-    return await (tx as Bun.TransactionSQL).savepoint((sp) =>
+    return await transaction.savepoint((sp) =>
       restrictions.restrictedProfiles(sp, tenantId, profileIds, "commission")
     );
   } catch (error) {
