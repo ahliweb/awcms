@@ -55,6 +55,7 @@ import {
   resolveEmailSendTimeoutMs,
   resolveEmailSenderHealthMaxAgeMs
 } from "../domain/email-config";
+import { erasureNoticeTemplate } from "../domain/email-erasure-notice";
 import { redactEmailAddressesInText } from "../domain/email-log-redaction";
 import {
   EMAIL_CREDIT_HOLD_BUDGET_MS,
@@ -711,6 +712,11 @@ function createTemplateLoader(
 
       return EMAIL_TEST_SEND_TEMPLATE;
     }
+
+    // Issue #2405: the same for the notices about an automatic erasure.
+    const notice = erasureNoticeTemplate(templateKey);
+
+    if (notice) return notice;
 
     const template = await withTenantOrThrow(
       sql,

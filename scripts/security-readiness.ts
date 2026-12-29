@@ -113,6 +113,16 @@ import {
   findNonUtcDefaults
 } from "./lib/crm-lead-erasure-notice-readiness";
 import {
+  checkErasureNotifier,
+  ERASURE_NOTICE_FUNCTIONS,
+  ERASURE_NOTICE_MAIL_TRIGGER,
+  ERASURE_NOTIFIER_COLUMN_GRANTS,
+  ERASURE_NOTICE_RETENTION_FLOOR,
+  ERASURE_NOTIFIER_FLOOR_POLICIES,
+  ERASURE_NOTIFIER_ROLE,
+  readErasureNoticeState
+} from "./lib/erasure-notice-readiness";
+import {
   CRM_LEAD_REKEY_COLUMN_GRANTS,
   CRM_LEAD_REKEY_FLOOR_POLICIES,
   CRM_LEAD_REKEY_ROLE,
@@ -1068,6 +1078,9 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // `sql/1180` (Issue #2404): the ledger of executed erasures. Written only by
   // the recording functions; the runtime role reads it and nothing else.
   awcms_executed_erasures: ["SELECT"],
+  // `sql/1190` (Issue #2405): written only by awcms_record_profile_erasure_notice(). A
+  // row written by hand would let an erasure start without its 72 hours.
+  awcms_data_lifecycle_erasure_notices: ["SELECT"],
   awcms_telegram_engagement_consents: ["SELECT", "INSERT"],
   awcms_telegram_engagement_inbound: ["SELECT", "INSERT"],
   awcms_telegram_engagement_messages: ["SELECT", "INSERT", "UPDATE"],
@@ -1640,6 +1653,7 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     SESSION_CONTAINMENT_COLUMN_GRANTS,
     CRM_LEAD_RETAINER_COLUMN_GRANTS,
     CRM_LEAD_NOTICE_READER_COLUMN_GRANTS,
+    ERASURE_NOTIFIER_COLUMN_GRANTS,
     HR_LOCATION_SUBJECT_ERASER_COLUMN_GRANTS,
     CRM_LEAD_IDENTITY_ERASED_READER_COLUMN_GRANTS,
     CRM_LEAD_REKEY_COLUMN_GRANTS,
@@ -2413,6 +2427,8 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // `sql/1180` (Issue #2404) -- data-lifecycle:archive-purge removes ledger
   // entries past their 400 days.
   awcms_executed_erasures: ["SELECT", "DELETE"],
+  // `sql/1190` (Issue #2405) -- data-lifecycle:archive-purge removes them after two years.
+  awcms_data_lifecycle_erasure_notices: ["SELECT", "DELETE"],
   // ADR-0152 (Issue #1156) -- data-lifecycle:archive-purge (sql/350): the
   // retention sweep over customer Telegram receipts and outbound rows. DELETE
   // only; SELECT is COLUMN-ONLY (id, tenant_id, cursor): see
@@ -4461,7 +4477,7 @@ export const RETAINED_PROFILE_FUNCTIONS: readonly PinnedDefinerFunction[] = [
     owner: PROFILE_ANONYMIZER_ROLE,
     executors: [WORKER_ROLE],
     returns: "set",
-    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN -- Only the transaction's own tenant: a wrong argument is an error, not an -- empty answer that reads as \"nothing is due\". IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'retained profiles are read only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_limit IS NULL OR p_limit < 1 THEN p_limit := 1; ELSIF p_limit > 1000 THEN p_limit := 1000; END IF; -- A legal hold that reaches the class pauses all of it (fail closed). IF EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = p_tenant_id AND h.status = 'active' AND ( h.descriptor_key IS NULL OR h.descriptor_key LIKE 'profile\\_identity.%' ) ) THEN RETURN; END IF; RETURN QUERY ( SELECT 'profile'::text, p.id, p.deleted_at FROM awcms_profiles p WHERE p.tenant_id = p_tenant_id AND p.deleted_at IS NOT NULL AND p.deleted_at <= now() - interval '90 days' AND NOT EXISTS ( SELECT 1 FROM awcms_identities ri WHERE ri.tenant_id = p_tenant_id AND ri.profile_id = p.id ) AND NOT EXISTS ( SELECT 1 FROM awcms_procurement_suppliers rs WHERE rs.tenant_id = p_tenant_id AND rs.profile_id = p.id AND rs.deleted_at IS NULL ) AND NOT EXISTS ( SELECT 1 FROM awcms_hr_employments re WHERE re.tenant_id = p_tenant_id AND re.profile_id = p.id AND re.deleted_at IS NULL ) AND NOT EXISTS ( SELECT 1 FROM awcms_whatsapp_messages rm WHERE rm.tenant_id = p_tenant_id AND rm.profile_id = p.id ) AND NOT EXISTS ( SELECT 1 FROM awcms_profile_entity_links rl WHERE rl.tenant_id = p_tenant_id AND rl.profile_id = p.id ) AND ( p.display_name IS DISTINCT FROM '[erased]' OR p.legal_name IS DISTINCT FROM '[erased]' ) ORDER BY p.deleted_at, p.id LIMIT p_limit ) UNION ALL ( SELECT 'identifier'::text, d.id, d.due_since FROM ( SELECT i.id, -- No join to awcms_profiles: the owner role sees only profiles past -- the floor, so a join would drop an identifier deleted on its own -- whose profile is live. NULLs are ignored by LEAST. LEAST( i.deleted_at, (SELECT pr.deleted_at FROM awcms_profiles pr WHERE pr.id = i.profile_id AND pr.tenant_id = i.tenant_id) ) AS due_since FROM awcms_profile_identifiers i WHERE i.tenant_id = p_tenant_id AND ( (i.deleted_at IS NOT NULL AND i.deleted_at <= now() - interval '90 days') OR EXISTS ( SELECT 1 FROM awcms_profiles pr WHERE pr.id = i.profile_id AND pr.tenant_id = i.tenant_id AND pr.deleted_at IS NOT NULL AND pr.deleted_at <= now() - interval '90 days' AND NOT EXISTS ( SELECT 1 FROM awcms_identities ri WHERE ri.tenant_id = p_tenant_id AND ri.profile_id = pr.id ) AND NOT EXISTS ( SELECT 1 FROM awcms_procurement_suppliers rs WHERE rs.tenant_id = p_tenant_id AND rs.profile_id = pr.id AND rs.deleted_at IS NULL ) AND NOT EXISTS ( SELECT 1 FROM awcms_hr_employments re WHERE re.tenant_id = p_tenant_id AND re.profile_id = pr.id AND re.deleted_at IS NULL ) AND NOT EXISTS ( SELECT 1 FROM awcms_whatsapp_messages rm WHERE rm.tenant_id = p_tenant_id AND rm.profile_id = pr.id ) AND NOT EXISTS ( SELECT 1 FROM awcms_profile_entity_links rl WHERE rl.tenant_id = p_tenant_id AND rl.profile_id = pr.id ) ) ) AND ( i.normalized_value IS DISTINCT FROM '[erased]' OR i.masked_value IS DISTINCT FROM '[erased]' OR i.value_encrypted IS DISTINCT FROM '[erased]' OR i.value_hash NOT LIKE '[erased]:%' OR i.value_hash_keyed IS NULL OR i.value_hash_keyed NOT LIKE '[erased]:%' ) ) d ORDER BY d.due_since, d.id LIMIT p_limit ); END;"
+    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN -- Only the transaction's own tenant: a wrong argument is an error, not an -- empty answer that reads as \"nothing is due\". IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'retained profiles are read only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_limit IS NULL OR p_limit < 1 THEN p_limit := 1; ELSIF p_limit > 1000 THEN p_limit := 1000; END IF; -- A legal hold that reaches the class pauses all of it (fail closed). IF EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = p_tenant_id AND h.status = 'active' AND ( h.descriptor_key IS NULL OR h.descriptor_key LIKE 'profile\\_identity.%' ) ) THEN RETURN; END IF; RETURN QUERY ( SELECT 'profile'::text, p.id, p.deleted_at FROM awcms_profiles p WHERE p.tenant_id = p_tenant_id AND p.deleted_at IS NOT NULL AND p.deleted_at <= now() - interval '90 days' AND NOT EXISTS ( SELECT 1 FROM awcms_identities ri WHERE ri.tenant_id = p_tenant_id AND ri.profile_id = p.id ) AND NOT EXISTS ( SELECT 1 FROM awcms_procurement_suppliers rs WHERE rs.tenant_id = p_tenant_id AND rs.profile_id = p.id AND rs.deleted_at IS NULL ) AND NOT EXISTS ( SELECT 1 FROM awcms_hr_employments re WHERE re.tenant_id = p_tenant_id AND re.profile_id = p.id AND re.deleted_at IS NULL ) AND NOT EXISTS ( SELECT 1 FROM awcms_whatsapp_messages rm WHERE rm.tenant_id = p_tenant_id AND rm.profile_id = p.id ) AND NOT EXISTS ( SELECT 1 FROM awcms_profile_entity_links rl WHERE rl.tenant_id = p_tenant_id AND rl.profile_id = p.id ) AND ( p.display_name IS DISTINCT FROM '[erased]' OR p.legal_name IS DISTINCT FROM '[erased]' ) -- Told 72 hours ago or more, or recorded as somebody who cannot be told. AND EXISTS ( SELECT 1 FROM awcms_data_lifecycle_erasure_notices n WHERE n.tenant_id = p_tenant_id AND n.profile_id = p.id AND n.episode_started_at = p.deleted_at AND (n.before_outcome <> 'queued' OR n.before_recorded_at <= now() - interval '72 hours') ) ORDER BY p.deleted_at, p.id LIMIT p_limit ) UNION ALL ( SELECT 'identifier'::text, d.id, d.due_since FROM ( SELECT i.id, -- No join to awcms_profiles: the owner role sees only profiles past -- the floor, so a join would drop an identifier deleted on its own -- whose profile is live. NULLs are ignored by LEAST. LEAST( i.deleted_at, (SELECT pr.deleted_at FROM awcms_profiles pr WHERE pr.id = i.profile_id AND pr.tenant_id = i.tenant_id) ) AS due_since FROM awcms_profile_identifiers i WHERE i.tenant_id = p_tenant_id AND ( (i.deleted_at IS NOT NULL AND i.deleted_at <= now() - interval '90 days') OR EXISTS ( SELECT 1 FROM awcms_profiles pr WHERE pr.id = i.profile_id AND pr.tenant_id = i.tenant_id AND pr.deleted_at IS NOT NULL AND pr.deleted_at <= now() - interval '90 days' AND NOT EXISTS ( SELECT 1 FROM awcms_identities ri WHERE ri.tenant_id = p_tenant_id AND ri.profile_id = pr.id ) AND NOT EXISTS ( SELECT 1 FROM awcms_procurement_suppliers rs WHERE rs.tenant_id = p_tenant_id AND rs.profile_id = pr.id AND rs.deleted_at IS NULL ) AND NOT EXISTS ( SELECT 1 FROM awcms_hr_employments re WHERE re.tenant_id = p_tenant_id AND re.profile_id = pr.id AND re.deleted_at IS NULL ) AND NOT EXISTS ( SELECT 1 FROM awcms_whatsapp_messages rm WHERE rm.tenant_id = p_tenant_id AND rm.profile_id = pr.id ) AND NOT EXISTS ( SELECT 1 FROM awcms_profile_entity_links rl WHERE rl.tenant_id = p_tenant_id AND rl.profile_id = pr.id ) -- With its profile, or after it (an erased profile stays erased). AND ( (pr.display_name = '[erased]' AND pr.legal_name = '[erased]') OR EXISTS ( SELECT 1 FROM awcms_data_lifecycle_erasure_notices n WHERE n.tenant_id = p_tenant_id AND n.profile_id = pr.id AND n.episode_started_at = pr.deleted_at AND (n.before_outcome <> 'queued' OR n.before_recorded_at <= now() - interval '72 hours') ) ) ) ) AND ( i.normalized_value IS DISTINCT FROM '[erased]' OR i.masked_value IS DISTINCT FROM '[erased]' OR i.value_encrypted IS DISTINCT FROM '[erased]' OR i.value_hash NOT LIKE '[erased]:%' OR i.value_hash_keyed IS NULL OR i.value_hash_keyed NOT LIKE '[erased]:%' ) ) d ORDER BY d.due_since, d.id LIMIT p_limit ); END;"
   },
   {
     signature: "awcms_anonymize_retained_profiles(uuid,integer)",
@@ -4474,7 +4490,7 @@ export const RETAINED_PROFILE_FUNCTIONS: readonly PinnedDefinerFunction[] = [
 ];
 
 /**
- * sql/940: the four RESTRICTIVE floors that bound the owner role in the
+ * sql/940 and sql/1191: the six RESTRICTIVE floors that bound the owner role in the
  * database, each pinned to its EXACT canonical expression. The SELECT floors
  * rest on `deleted_at`, which the role cannot write. The UPDATE floors add what
  * keeps a row out of the job even if the function body were edited: a live
@@ -4518,6 +4534,24 @@ export const RETAINED_PROFILE_FLOOR_POLICIES: readonly PinnedPolicy[] = [
       "((((deleted_at IS NOT NULL) AND (deleted_at <= (now() - '90 days'::interval))) OR (EXISTS ( SELECT 1 FROM awcms_profiles p WHERE ((p.id = awcms_profile_identifiers.profile_id) AND (p.tenant_id = awcms_profile_identifiers.tenant_id) AND (p.deleted_at IS NOT NULL) AND (p.deleted_at <= (now() - '90 days'::interval)) AND (NOT (EXISTS ( SELECT 1 FROM awcms_identities ri WHERE ((ri.tenant_id = p.tenant_id) AND (ri.profile_id = p.id))))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_procurement_suppliers rs WHERE ((rs.tenant_id = p.tenant_id) AND (rs.profile_id = p.id) AND (rs.deleted_at IS NULL))))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_hr_employments re WHERE ((re.tenant_id = p.tenant_id) AND (re.profile_id = p.id) AND (re.deleted_at IS NULL))))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_whatsapp_messages rm WHERE ((rm.tenant_id = p.tenant_id) AND (rm.profile_id = p.id))))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_profile_entity_links rl WHERE ((rl.tenant_id = p.tenant_id) AND (rl.profile_id = p.id))))))))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE ((h.tenant_id = awcms_profile_identifiers.tenant_id) AND (h.status = 'active'::text) AND ((h.descriptor_key IS NULL) OR (h.descriptor_key ~~ 'profile\\_identity.%'::text)))))))",
     withCheck:
       "((((deleted_at IS NOT NULL) AND (deleted_at <= (now() - '90 days'::interval))) OR (EXISTS ( SELECT 1 FROM awcms_profiles p WHERE ((p.id = awcms_profile_identifiers.profile_id) AND (p.tenant_id = awcms_profile_identifiers.tenant_id) AND (p.deleted_at IS NOT NULL) AND (p.deleted_at <= (now() - '90 days'::interval)))))) AND (normalized_value = '[erased]'::text) AND (value_hash ~ '^\\[erased\\]:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text) AND (masked_value = '[erased]'::text) AND (value_encrypted = '[erased]'::text) AND (value_hash_keyed ~ '^\\[erased\\]:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text) AND (updated_at = now()))"
+  },
+  // sql/1191 (Issue #2405): no erasure without its notices, and an identifier not
+  // before its profile.
+  {
+    table: "awcms_profiles",
+    policy: "awcms_profiles_anonymizer_notice_floor",
+    role: PROFILE_ANONYMIZER_ROLE,
+    command: "w",
+    expression:
+      "(EXISTS ( SELECT 1 FROM awcms_data_lifecycle_erasure_notices n WHERE ((n.tenant_id = awcms_profiles.tenant_id) AND (n.profile_id = awcms_profiles.id) AND (n.episode_started_at = awcms_profiles.deleted_at) AND (n.after_recorded_at = now()) AND (((n.before_outcome = 'queued'::text) AND (n.before_recorded_at <= (now() - '72:00:00'::interval))) OR ((n.before_outcome <> 'queued'::text) AND (n.before_recorded_at = now()))))))"
+  },
+  {
+    table: "awcms_profile_identifiers",
+    policy: "awcms_profile_identifiers_anonymizer_notice_floor",
+    role: PROFILE_ANONYMIZER_ROLE,
+    command: "w",
+    expression:
+      "(((deleted_at IS NOT NULL) AND (deleted_at <= (now() - '90 days'::interval))) OR (EXISTS ( SELECT 1 FROM awcms_profiles p WHERE ((p.tenant_id = awcms_profile_identifiers.tenant_id) AND (p.id = awcms_profile_identifiers.profile_id) AND (p.display_name = '[erased]'::text) AND (p.legal_name = '[erased]'::text)))))"
   }
 ];
 
@@ -4531,6 +4565,17 @@ export const RETAINED_PROFILE_FLOOR_POLICIES: readonly PinnedPolicy[] = [
 export const PROFILE_ANONYMIZER_COLUMN_GRANTS: Readonly<
   Record<string, Readonly<Record<"SELECT" | "UPDATE", readonly string[]>>>
 > = {
+  awcms_data_lifecycle_erasure_notices: {
+    SELECT: [
+      "after_recorded_at",
+      "before_outcome",
+      "before_recorded_at",
+      "episode_started_at",
+      "profile_id",
+      "tenant_id"
+    ],
+    UPDATE: []
+  },
   awcms_data_lifecycle_legal_holds: {
     SELECT: ["descriptor_key", "status", "tenant_id"],
     UPDATE: []
@@ -5098,6 +5143,8 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
   {
     table: "awcms_email_messages",
     triggers: [
+      // sql/1190: the two erasure notice categories belong to their function.
+      "awcms_email_messages_erasure_notice_guard",
       "awcms_email_messages_sender_guard",
       // sql/590: AFTER INSERT / AFTER UPDATE wake triggers (NOTIFY only; an
       // AFTER trigger cannot rewrite NEW).
@@ -8078,10 +8125,10 @@ export async function checkProfileAnonymizerPrivileges(
     }
   }
 
-  // The four RESTRICTIVE floors only NARROW what a PERMISSIVE policy allows. A
+  // The RESTRICTIVE floors only NARROW what a PERMISSIVE policy allows. A
   // PERMISSIVE policy added for this role (or one that names it among others)
   // is a way to widen, so every policy that reaches the role must be one of the
-  // four pinned ones.
+  // pinned ones.
   const reached = (await db`
     SELECT c.relname AS table_name, p.polname AS policy, p.polpermissive AS permissive
     FROM pg_policy p
@@ -8095,7 +8142,7 @@ export async function checkProfileAnonymizerPrivileges(
   for (const row of reached) {
     if (row.permissive || !pinnedPolicies.has(row.policy)) {
       findings.push(
-        `${row.table_name} policy ${row.policy} names ${PROFILE_ANONYMIZER_ROLE} and is ${row.permissive ? "PERMISSIVE" : "not a reviewed floor"} (the reviewed floors are the four RESTRICTIVE policies; anything else can widen the role)`
+        `${row.table_name} policy ${row.policy} names ${PROFILE_ANONYMIZER_ROLE} and is ${row.permissive ? "PERMISSIVE" : "not a reviewed floor"} (the reviewed floors are the pinned RESTRICTIVE policies; anything else can widen the role)`
       );
     }
   }
@@ -8278,6 +8325,31 @@ export async function probeRetainedProfileAnonymization(
         }
       };
 
+      // 0. Without its notices (sql/1191) nothing is erased, whoever asks.
+      await tx.unsafe(`SET LOCAL ROLE ${PROFILE_ANONYMIZER_ROLE}`);
+
+      const untold = (await tx`
+        UPDATE awcms_profiles
+        SET display_name = '[erased]', legal_name = '[erased]', updated_at = now()
+        WHERE id = ${due} RETURNING id
+      `) as unknown[];
+
+      if (untold.length !== 0) {
+        unexpected.push(
+          "the owner role erased a profile whose person was not told (the notice floor of sql/1191 no longer holds)"
+        );
+      }
+
+      await tx.unsafe("RESET ROLE");
+      await tx`
+        INSERT INTO awcms_data_lifecycle_erasure_notices
+          (tenant_id, profile_id, episode_started_at, before_outcome,
+           before_recorded_at, after_outcome, after_recorded_at)
+        SELECT tenant_id, id, deleted_at, 'no_address', now(), 'no_address', now()
+        FROM awcms_profiles
+        WHERE tenant_id IN (${tenant}, ${other}) AND deleted_at IS NOT NULL
+      `;
+
       // 1. The floors, AS THE OWNER ROLE.
       await tx.unsafe(`SET LOCAL ROLE ${PROFILE_ANONYMIZER_ROLE}`);
 
@@ -8335,11 +8407,12 @@ export async function probeRetainedProfileAnonymization(
         );
       }
 
+      // In one savepoint with the erasure of its profile: an identifier is never first.
       if (
-        await attempt(
-          (sp) =>
-            sp`UPDATE awcms_profile_identifiers SET normalized_value = 'x@y.z', value_hash = '[erased]:00000000-0000-0000-0000-000000000000', masked_value = '[erased]', value_encrypted = '[erased]', value_hash_keyed = '[erased]:00000000-0000-0000-0000-000000000000', updated_at = now() WHERE id = ${dueMail}`
-        )
+        await attempt(async (sp) => {
+          await sp`UPDATE awcms_profiles SET display_name = '[erased]', legal_name = '[erased]', updated_at = now() WHERE id = ${due}`;
+          await sp`UPDATE awcms_profile_identifiers SET normalized_value = 'x@y.z', value_hash = '[erased]:00000000-0000-0000-0000-000000000000', masked_value = '[erased]', value_encrypted = '[erased]', value_hash_keyed = '[erased]:00000000-0000-0000-0000-000000000000', updated_at = now() WHERE id = ${dueMail}`;
+        })
       ) {
         unexpected.push(
           "the owner role wrote an identifier value other than the erasure sentinel"
@@ -13683,6 +13756,9 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // sql/306 (Issue #970): owns the operator-run erasure of one employment's
   // location-evidence verdicts; DELETE and a two-column SELECT on that table.
   "awcms_hr_geo_evidence_eraser",
+  // sql/1190 (Issue #2405): owns the three functions of the notices about an automatic
+  // erasure; column privileges only, bounded by five RESTRICTIVE policies.
+  "awcms_erasure_notifier",
   // sql/1160 (Issue #2402): owns the erasure of one person's verdicts after a
   // granted request; column SELECT on five tables and EXECUTE of the function
   // above, nothing else, never a write of its own.
@@ -17266,7 +17342,7 @@ export async function checkTelegramEngagementDispatchRole(options?: {
 
 /**
  * sql/940 (Issue #1843): the AUTONOMOUS 90-day anonymisation of profiles and
- * identifiers no account owns. Both functions and the four RESTRICTIVE floors
+ * identifiers no account owns. Both functions and the six RESTRICTIVE floors
  * are pinned exactly, the owner role is held to its reviewed column privileges
  * (and no other policy may name it), the referrer registry is checked against
  * the catalogue, and the whole behaviour (89 versus 91 days, an account's
@@ -17314,7 +17390,7 @@ export async function checkRetainedProfileAnonymization(): Promise<SecurityCheck
           name,
           severity,
           status: "pass",
-          evidence: `awcms_anonymize_retained_profiles and awcms_retained_profile_eligible match their reviewed bodies, the four RESTRICTIVE floors match their exact expressions, ${PROFILE_ANONYMIZER_ROLE} holds exactly its pinned column grants and no other policy, and ${probe.ran ? "the rolled-back behaviour probe passed" : "the behaviour probe was skipped (the checking connection is not a superuser)"}.`
+          evidence: `awcms_anonymize_retained_profiles and awcms_retained_profile_eligible match their reviewed bodies, the six RESTRICTIVE floors match their exact expressions, ${PROFILE_ANONYMIZER_ROLE} holds exactly its pinned column grants and no other policy, and ${probe.ran ? "the rolled-back behaviour probe passed" : "the behaviour probe was skipped (the checking connection is not a superuser)"}.`
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {
@@ -18019,6 +18095,132 @@ export async function checkCrmLeadErasureNotice(): Promise<SecurityCheckResult> 
       severity,
       status: "fail",
       evidence: `Could not verify the lead erasure notice: ${errorMessage(error)}`
+    };
+  }
+}
+
+/** Exported for the test that damages each part and expects a finding. */
+export async function findProfileErasureNoticeFindings(
+  db: Bun.SQL
+): Promise<string[]> {
+  const findings: string[] = [];
+
+  for (const pin of ERASURE_NOTICE_FUNCTIONS) {
+    const finding = await pinDefinerFunction(db, pin);
+
+    if (finding) findings.push(finding);
+  }
+
+  for (const pin of [
+    ...ERASURE_NOTIFIER_FLOOR_POLICIES,
+    ERASURE_NOTICE_RETENTION_FLOOR
+  ]) {
+    const finding = await pinPolicyExpression(db, pin);
+
+    if (finding) findings.push(finding);
+  }
+
+  const trigger = await pinTriggerFunction(db, ERASURE_NOTICE_MAIL_TRIGGER);
+
+  if (trigger) findings.push(trigger);
+
+  findings.push(...(await checkErasureNotifier(db)));
+
+  return findings;
+}
+
+/**
+ * sql/1190 (Issue #2405): the notices about the automatic erasure of a profile. The
+ * three functions, their owner role with its column privileges and five floors, and the
+ * trigger that keeps the two mail categories for that role.
+ */
+export async function checkProfileErasureNotices(): Promise<SecurityCheckResult> {
+  const name =
+    "Profile erasure notices: functions, owner role, column privileges, floors and mail guard pinned";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const findings =
+      await findProfileErasureNoticeFindings(getDatabaseClient());
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `The ${ERASURE_NOTICE_FUNCTIONS.length} functions match their pins and are executable by ${WORKER_ROLE} alone; ${ERASURE_NOTIFIER_ROLE} holds exactly its reviewed column privileges, is bounded by its RESTRICTIVE floors, and is the only role that can queue mail of the two notice categories (sql/1190).`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the profile erasure notices: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
+ * Issue #2405: whether people really are told, and in time. A warning: a duty of the
+ * operator, not a hole.
+ */
+export async function checkProfileErasureNoticeState(): Promise<SecurityCheckResult> {
+  const name =
+    "People are told about the automatic erasure of their profile, and it happens on time";
+  const severity: CheckSeverity = "warning";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const state = await readErasureNoticeState(getDatabaseClient());
+    const findings: string[] = [];
+
+    if (state.overdue > 0) {
+      findings.push(
+        `${state.overdue} profile(s) were deleted more than 91 days ago and are not erased; schedule data-lifecycle:erasure-notices:queue and data-lifecycle:retained-profile-anonymization:run (somebody told late waits 72 hours, so a few after an outage are normal)`
+      );
+    }
+
+    if (state.tenantsWithoutContact > 0) {
+      findings.push(
+        `${state.tenantsWithoutContact} organization(s) with a deleted profile have no contact e-mail or phone in their site profile, so the notice names the organization only`
+      );
+    }
+
+    if (state.mailsNotCleared > 0) {
+      findings.push(
+        `${state.mailsNotCleared} mail(s) of erased people still hold the address after 7 days; schedule data-lifecycle:erasure-notices:queue (a legal hold on email.messages is a valid reason)`
+      );
+    }
+
+    if (state.mailsWaiting > 0) {
+      findings.push(
+        `${state.mailsWaiting} mail(s) to erased people were neither sent nor cancelled 7 days after the erasure; schedule data-lifecycle:erasure-notices:queue or data-lifecycle:retained-profile-anonymization:run, which cancel them`
+      );
+    }
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence:
+            "No profile is overdue, every organization with a deleted person gives a contact, and no mail of an erased person waits or holds the address for more than 7 days."
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not read the state of the erasure notices: ${errorMessage(error)}`
     };
   }
 }
@@ -19636,6 +19838,8 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkCrmLeadRetentionSweep(),
     await checkCrmLeadErasureNotice(),
     await checkCrmLeadSweepTimeZone(),
+    await checkProfileErasureNotices(),
+    await checkProfileErasureNoticeState(),
     await checkCrmLeadContactRekeyRole(),
     await checkChannelSecretCiphertextAccess(),
     await checkCrmLeadFunnelBoundary(),

@@ -3930,6 +3930,7 @@ export const ID_CATALOG: CompiledCatalog = {
   "This lead is in another pipeline, so it cannot be merged with this one.": ["Prospek ini berada di pipeline lain, sehingga tidak dapat digabungkan dengan yang ini."],
   "This lead is not deleted.": ["Prospek ini tidak dihapus."],
   "This merge was already undone.": ["Penggabungan ini sudah dibatalkan."],
+  "This message tells a person about the erasure of their data, so it cannot be cancelled.": ["Pesan ini memberi tahu seseorang tentang penghapusan datanya, jadi tidak dapat dibatalkan."],
   "This module sends nothing to the lead. Staff notices go out by e-mail; contact the lead through your own channel, then record the result here.": ["Modul ini tidak mengirim apa pun ke prospek. Pemberitahuan staf dikirim lewat e-mail; hubungi prospek melalui kanal Anda sendiri, lalu catat hasilnya di sini."],
   "This move needs something the lead does not have yet (an owner, a contact point or a reason).": ["Perpindahan ini membutuhkan sesuatu yang belum dimiliki prospek (pemilik, titik kontak, atau alasan)."],
   "This needs a contract or written authorisation as evidence.": ["Ini memerlukan kontrak atau otorisasi tertulis sebagai bukti."],

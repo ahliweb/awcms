@@ -5,6 +5,7 @@
  * empty table refuses everything (fail-closed), and neither runtime role can
  * write the table, so a runtime path cannot widen its own repertoire.
  */
+import { ERASURE_NOTICE_CATEGORIES } from "../../src/modules/email/domain/email-erasure-notice";
 import {
   afterAll,
   beforeAll,
@@ -82,13 +83,18 @@ suite("worker e-mail category allow-list is data (#1277)", () => {
     `;
   });
 
-  test("the migrations seed exactly the six categories of sql/371 and the ones added since", async () => {
+  test("the migrations seed the six categories of sql/371, the two erasure notices, and the ones added since", async () => {
     const rows = (await getAdminSql()`
       SELECT category FROM awcms_email_worker_categories ORDER BY category
     `) as { category: string }[];
 
+    // The notices (#2405) are on the list, and a trigger keeps them for their function.
     expect(rows.map((row) => row.category)).toEqual(
-      [...PRE_410_CATEGORIES, ...LATER_CATEGORIES].sort()
+      [
+        ...PRE_410_CATEGORIES,
+        ...ERASURE_NOTICE_CATEGORIES,
+        ...LATER_CATEGORIES
+      ].sort()
     );
   });
 

@@ -42,7 +42,7 @@ Without `PUSH_ENABLED=true`, `dispatchPushQueue` **claims not a single row** and
 
 ## Retention: `delegated`, not `generic`
 
-`HighVolumeTableDescriptor` carries a `cursorColumn` and does **not** carry a status predicate, so the generic executor deletes purely by age. Pointed at a queue, that deletes rows **still waiting to be sent** — and their disappearance looks exactly like successful housekeeping. Every DELETE in `application/push-queue-purge.ts` names the terminal statuses explicitly, and its cursor is `updated_at` (when the row stopped moving), not `created_at`.
+When this was written the generic purge deleted by age alone; it can test the state of a row since Issue #2434 (`purgeableRows`). Pointed at a queue, age alone deletes rows **still waiting to be sent** — and their disappearance looks exactly like successful housekeeping. Every DELETE in `application/push-queue-purge.ts` names the terminal statuses explicitly, and its cursor is `updated_at` (when the row stopped moving), not `created_at`.
 
 All three are deleted in FK order — attempts, messages, subscriptions — because each is the child of the next.
 

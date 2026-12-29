@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](PROJECT_STATE.md)
 
-<!-- i18n-source-hash: sha256:659a22c206b78bf6fb0ba8ff8014c0127987f6cfc5f42266bafa0c1c8c96fc0f -->
+<!-- i18n-source-hash: sha256:aa80b985d160be2304182d8935ff7bceba94121588f59cda38083e0914c386e2 -->
 
 # AWCMS — Project State & Continuation
 
@@ -136,10 +136,10 @@ Model tata kelola dipakai-langsung/tanpa-repo-turunan (ADR-0034 §2/§3) **tidak
 | Changeset menunggu (per tipe bump) | _jalankan perintah di kolom kanan_                                                                                           | `grep -h '^"awcms":' .changeset/*.md \| sort \| uniq -c`                                |
 | Commit sejak rilis terakhir        | _jalankan perintah di kolom kanan_                                                                                           | `git rev-list --count v12.0.0..HEAD`                                                    |
 | Modul base                         | **41** (lihat daftar di ARCHITECTURE.md)                                                                                     | `src/modules/index.ts`                                                                  |
-| Migrasi                            | **476** (`sql/001`–`1210`)                                                                                                   | `ls sql/`                                                                               |
+| Migrasi                            | **478** (`sql/001`–`1210`)                                                                                                   | `ls sql/`                                                                               |
 | ADR                                | **0000**–**0205** (`0000` = template; status ADR tertinggi: **Proposed**)                                                    | `ls docs/adr/`                                                                          |
 | Layar admin                        | **110** berkas `.astro` di `src/pages/admin/`; **2 dari 41** modul tanpa `navigation:` (`hr-payroll`, `telegram-engagement`) | `find src/pages/admin -name '*.astro'`, `grep -L 'navigation:' src/modules/*/module.ts` |
-| Berkas `.astro`                    | **142** (83.861 baris) — soal typecheck lihat §6                                                                             | `find src -name '*.astro'`                                                              |
+| Berkas `.astro`                    | **142** (83.870 baris) — soal typecheck lihat §6                                                                             | `find src -name '*.astro'`                                                              |
 | Gerbang                            | **86** di rantai `bun run check`                                                                                             | `scripts.check` di `package.json`, dipisah pada `&&`                                    |
 | Kontrak                            | OpenAPI modular per-modul + AsyncAPI; `MODULE_CONTRACT_VERSION` **4.31.0**                                                   | `openapi/`, `asyncapi/`, `_shared/module-contract.ts`                                   |
 
@@ -1812,7 +1812,6 @@ NOT NULL`, jadi ia menurunkan petanya **dari baris yang ADA**. Impor sepuluh
 
   **Indeks ADR mirror kehilangan ADR-0100 sama sekali** — 113 baris di Inggris,
   112 di mirror. `check-docs.mjs` bahkan menjelaskan kebutaannya sendiri:
-  _"mirror Indonesianya dipegang oleh `i18n-source-hash`, bukan oleh salinan
   kedua gerbang ini."_ Hash itu menjawab "apakah Inggrisnya berubah sejak
   diterjemahkan?", bukan "apakah mirror-nya mendaftar SETIAP ADR?".
 
@@ -3485,7 +3484,6 @@ initialization` sebelum merender apa pun. Ia lolos review, `bun run check`,
 
 - **DITEMUKAN SAAT BEKERJA, 22 Agustus 2026: `docs:i18n:stamp` bisa MEMBUNGKAM
   `check:docs:translation` pada mirror yang kini SALAH.** **SELESAI (22 Agustus 2026).**
-  Skrip stamp me-rehash setiap sumber Inggris ke penanda `i18n-source-hash` mirror-nya,
   dan ia melakukannya tanpa syarat — sehingga "sunting bahasa Inggrisnya, jalankan stamp"
   membuat gerbang terjemahan hijau sementara mirror Indonesia masih mengatakan hal yang
   lama. Kena sungguhan: `project-state:inventory:generate` menggeser hitungan migrasi §2

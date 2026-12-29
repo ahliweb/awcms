@@ -1,4 +1,5 @@
 import { requireExtensionPointModules } from "../../_shared/extension-point-source";
+import { erasureNoticeVariables } from "./email-erasure-notice";
 
 /**
  * Template category → allowed variable names (Issue #498, epic #492).
@@ -185,6 +186,8 @@ export function getAllowedVariablesForCategory(
 ): readonly string[] | null {
   return (
     BASE_CATEGORY_ALLOWLISTS[category] ??
+    // Fixed text, so not a category a tenant may write a template for.
+    erasureNoticeVariables(category) ??
     derivedCategoryAllowlists.get(category) ??
     declaredCategoryAllowlist(category) ??
     null

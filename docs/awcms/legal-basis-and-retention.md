@@ -704,8 +704,12 @@ This section gives the reasons. A legal hold always stops a purge.
   force. A verdict expires every day, so an employee would get a notice all the time; an
   unconfirmed address may belong to somebody who never asked.
 - **Known risk:** the text has no exception for these two.
-- **Status:** decided by the owner. Not built (#2405, follow-up of
-  #1397).
+- **Decided by the owner, 27 December 2026, second answer:** somebody who cannot be sent an
+  e-mail at all is erased on time. All other automatic erasures (form submissions, comments,
+  conversations, invitations and the like) are named in the privacy notice only. The list is
+  in [`data-lifecycle.md`](data-lifecycle.md#automatic-erasures-and-who-is-told).
+- **Status:** built for profiles without an account: an e-mail before and after (#2405,
+  `sql/1190`, `sql/1191`). Not built yet for accounts.
 
 #### FORM-1. A contact form without a consent box
 

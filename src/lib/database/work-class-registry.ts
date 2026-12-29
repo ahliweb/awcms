@@ -80,6 +80,11 @@ export const JOB_WORK_CLASS_REGISTRY: Readonly<
     rationale:
       'Scheduled proposer of the 90-day anonymisation sweep (data-lifecycle:retention-anonymization:propose, Issue #1834) — tolerant of delay by construction: it only opens pending_approval requests that a human checker decides, and erases nothing, so a late pass costs a later inbox entry and never data. Both its pass and its --dry-run count pass workClass: "maintenance" explicitly.'
   },
+  "scripts/data-lifecycle-erasure-notices.ts": {
+    workClass: "maintenance",
+    rationale:
+      'Scheduled notices before the automatic erasure of a profile (data-lifecycle:erasure-notices:queue, Issue #2405), from 7 days before the date. A late pass moves the erasure of the people it did not reach, never erases somebody untold: the database asks for 72 hours after the notice. The pass and its --dry-run count pass workClass: "maintenance" explicitly.'
+  },
   "scripts/data-lifecycle-retained-profile-anonymization.ts": {
     workClass: "maintenance",
     rationale:
