@@ -373,7 +373,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "422":
-          description: One or more image/video-thumbnail references are not valid R2 media objects in full-online R2-only mode.
+          description: One or more image/video-thumbnail references are not valid R2 media objects in full-online R2-only mode. Each `error.details` entry names its `field` and carries `reason`, `blockIndex` (place of the block in that body) and, for a gallery image, `itemIndex`.
           content:
             application/json:
               schema:
@@ -1163,7 +1163,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "422":
-          description: One or more image references are not valid R2 media objects in full-online R2-only mode.
+          description: One or more image references are not valid R2 media objects in full-online R2-only mode. Each `error.details` entry names its `field` and carries `reason`, `blockIndex` (place of the block in that body) and, for a gallery image, `itemIndex`.
           content:
             application/json:
               schema:
@@ -1241,7 +1241,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "422":
-          description: One or more image references are not valid R2 media objects in full-online R2-only mode.
+          description: One or more image references are not valid R2 media objects in full-online R2-only mode. Each `error.details` entry names its `field` and carries `reason`, `blockIndex` (place of the block in that body) and, for a gallery image, `itemIndex`.
           content:
             application/json:
               schema:

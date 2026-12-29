@@ -14924,3 +14924,54 @@ msgstr ""
 
 msgid "A legal hold applies to this list, so the entry cannot be removed. Release the hold first."
 msgstr ""
+
+msgid "Remove {name}"
+msgstr ""
+
+msgid "Remove {name} from the body? The change is stored when you save."
+msgstr ""
+
+msgid "Removed {name}. Save to keep the change."
+msgstr ""
+
+msgid "Nothing was saved, because of the body. What you typed is still here."
+msgstr ""
+
+msgid "Block {position}: {reason}"
+msgstr ""
+
+msgid "Block {position}, {name}: {reason}"
+msgstr ""
+
+msgid "image {item}"
+msgstr ""
+
+msgid "Further problems: {count}."
+msgstr ""
+
+msgid "an image was added by web address, which this site does not allow. Remove the card and save again."
+msgstr ""
+
+msgid "an image does not point to a picture in the media library. Remove the card and save again."
+msgstr ""
+
+msgid "an image is not a verified picture in the media library. Remove the card and save again."
+msgstr ""
+
+msgid "the video thumbnail is not a verified picture in the media library. Remove the card and save again."
+msgstr ""
+
+msgid "a link address is not allowed. Use https://, http://, mailto:, tel: or a path."
+msgstr ""
+
+msgid "the gallery holds an entry that cannot be saved. Remove the card and save again."
+msgstr ""
+
+msgid "the video details cannot be saved. Remove the card and save again."
+msgstr ""
+
+msgid "this text holds something that cannot be saved. Change it and save again."
+msgstr ""
+
+msgid "The body holds something that is not allowed, such as a script or an embedded frame, or it has too many blocks."
+msgstr ""

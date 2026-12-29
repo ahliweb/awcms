@@ -14848,3 +14848,54 @@ msgstr "Terakhir diperiksa:"
 
 msgid "A legal hold applies to this list, so the entry cannot be removed. Release the hold first."
 msgstr "Penahanan hukum berlaku untuk daftar ini, jadi entri tidak dapat dihapus. Lepaskan penahanannya dulu."
+
+msgid "Remove {name}"
+msgstr "Hapus {name}"
+
+msgid "Remove {name} from the body? The change is stored when you save."
+msgstr "Hapus {name} dari isi? Perubahan tersimpan saat Anda menyimpan."
+
+msgid "Removed {name}. Save to keep the change."
+msgstr "{name} dihapus. Simpan agar perubahan berlaku."
+
+msgid "Nothing was saved, because of the body. What you typed is still here."
+msgstr "Tidak ada yang disimpan, karena ada masalah pada isi. Yang Anda ketik masih ada."
+
+msgid "Block {position}: {reason}"
+msgstr "Blok {position}: {reason}"
+
+msgid "Block {position}, {name}: {reason}"
+msgstr "Blok {position}, {name}: {reason}"
+
+msgid "image {item}"
+msgstr "gambar ke-{item}"
+
+msgid "Further problems: {count}."
+msgstr "Masalah lainnya: {count}."
+
+msgid "an image was added by web address, which this site does not allow. Remove the card and save again."
+msgstr "ada gambar yang ditambahkan lewat alamat web, padahal situs ini tidak mengizinkannya. Hapus kartunya lalu simpan lagi."
+
+msgid "an image does not point to a picture in the media library. Remove the card and save again."
+msgstr "ada gambar yang tidak menunjuk ke gambar di pustaka media. Hapus kartunya lalu simpan lagi."
+
+msgid "an image is not a verified picture in the media library. Remove the card and save again."
+msgstr "ada gambar yang bukan gambar terverifikasi di pustaka media. Hapus kartunya lalu simpan lagi."
+
+msgid "the video thumbnail is not a verified picture in the media library. Remove the card and save again."
+msgstr "gambar mini video bukan gambar terverifikasi di pustaka media. Hapus kartunya lalu simpan lagi."
+
+msgid "a link address is not allowed. Use https://, http://, mailto:, tel: or a path."
+msgstr "ada alamat tautan yang tidak diizinkan. Gunakan https://, http://, mailto:, tel:, atau path."
+
+msgid "the gallery holds an entry that cannot be saved. Remove the card and save again."
+msgstr "galeri memuat butir yang tidak bisa disimpan. Hapus kartunya lalu simpan lagi."
+
+msgid "the video details cannot be saved. Remove the card and save again."
+msgstr "keterangan video tidak bisa disimpan. Hapus kartunya lalu simpan lagi."
+
+msgid "this text holds something that cannot be saved. Change it and save again."
+msgstr "teks ini memuat sesuatu yang tidak bisa disimpan. Ubah lalu simpan lagi."
+
+msgid "The body holds something that is not allowed, such as a script or an embedded frame, or it has too many blocks."
+msgstr "Isi memuat sesuatu yang tidak diizinkan, misalnya skrip atau bingkai sematan, atau bloknya terlalu banyak."
