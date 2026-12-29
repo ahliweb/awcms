@@ -8,13 +8,14 @@ rejected. Every script is plain Bash (AGENTS.md rule 11 exempts OS-level
 `pg_dump`/`pg_restore` wrappers — see each script's own header comment) and
 runs inside a `postgres:18.7`-based image, version-matched to the server.
 
-| Script                | Job                                                                                                                                                                                          |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `backup-postgres.sh`  | Dump the database. Optionally encrypt + generate an authenticated manifest.                                                                                                                  |
-| `restore-postgres.sh` | Verify (+ decrypt) a backup, then restore it — drill mode by default, destructive only with `--target` + confirmation.                                                                       |
-| `manifest.sh`         | Generate/verify the authenticated recovery manifest. Called by the two scripts above; rarely invoked directly.                                                                               |
-| `offsite-copy.sh`     | Copy verified backup artifacts to a second host over SSH/rsync, with retries. Never deletes the local copy.                                                                                  |
-| `restore-drill.sh`    | Unattended orchestrator: pick the newest eligible backup, drill-restore it, append evidence. Cron/CI-capable. Structurally cannot target production — there is no `--target` anywhere in it. |
+| Script                    | Job                                                                                                                                                                                          |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `backup-postgres.sh`      | Dump the database. Optionally encrypt + generate an authenticated manifest.                                                                                                                  |
+| `restore-postgres.sh`     | Verify (+ decrypt) a backup, then restore it — drill mode by default, destructive only with `--target` + confirmation.                                                                       |
+| `end-restored-access.sql` | End the sessions, links and short-lived codes of a restored database. Run by `restore-postgres.sh --target`; by hand after a manual restore.                                                 |
+| `manifest.sh`             | Generate/verify the authenticated recovery manifest. Called by the two scripts above; rarely invoked directly.                                                                               |
+| `offsite-copy.sh`         | Copy verified backup artifacts to a second host over SSH/rsync, with retries. Never deletes the local copy.                                                                                  |
+| `restore-drill.sh`        | Unattended orchestrator: pick the newest eligible backup, drill-restore it, append evidence. Cron/CI-capable. Structurally cannot target production — there is no `--target` anywhere in it. |
 
 ## Quick start — no encryption (offline/LAN profile, or any host with no secret-management story)
 
@@ -226,6 +227,31 @@ variables as the backup (`deploy/cron/awcms.crontab`):
   `--apply` (`docs/awcms/restore-drill.md`, section 5, step 7).
 - Opt-outs and revoked access also return with a restore and are not in the list:
   review them by hand (same section, step 8).
+
+## Sessions, links and codes after a restore
+
+A restore brings back sessions, password reset links, invitations, handoff codes,
+MFA challenges, Telegram link codes and OMES enrollment challenges that were ended
+or used after the backup.
+`restore-postgres.sh --target` ends every usable one after `pg_restore`, in every
+tenant (`end-restored-access.sql`, ADR-0207), so everybody signs in again and open
+invitations are issued again. There is no option to keep them. Copy the SQL file
+with the script; without it the restore stops before it changes anything.
+
+After a physical restore or a manual `pg_restore`, run it yourself before the
+application serves anybody:
+
+```bash
+psql --host=<host> --username=<owner role> --dbname=<database> \
+  --set=ON_ERROR_STOP=1 --file=end-restored-access.sql
+```
+
+Give the password in `PGPASSWORD` or `~/.pgpass`, not in a URL on the command
+line, where `ps` shows it.
+
+It does not end MFA recovery codes: a used one works again. Nor does it repeat
+machine credentials, delegated access, roles or deactivations that changed after
+the backup. Review those by hand (restore drill, section 5, step 8; ADR-0207).
 
 ## The hold on outbound messages
 

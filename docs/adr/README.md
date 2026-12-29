@@ -360,5 +360,6 @@ _Columns:_ ADR — Title — Status
 | [0204](0204-outbound-messages-of-a-restored-database-are-held-by-a-database-setting.md) | **`Proposed` — outbound messages of a restored database are held by a database setting.** Issue #2437. |
 | [0205](0205-a-provider-connection-is-authorized-for-one-purpose-and-the-purpose-decides-who-may-read-its-token.md) | **`Proposed` — a provider connection is authorized for one purpose.** Publishing or conversation, chosen at the start and fixed; it decides which job reads the token (`sql/1110`). Granted scopes count, the callback is bound to its session, and an account can get a new authorization (#2358). |
 | [0206](0206-a-module-of-the-app-feeds-the-staff-inbox-through-four-body-free-events-and-a-declared-source.md) | **`Proposed` — a module of the app feeds the staff inbox through four body-free events and a declared source.** Issue #2322, slice 1 of 2: contract and schema (`sql/1232`), no projection yet. |
+| [0207](0207-a-restore-ends-sessions-links-and-short-lived-codes.md) | **`Proposed` — a restore ends sessions, links and short-lived codes.** Issue #2437: `restore-postgres.sh --target` runs `end-restored-access.sql`; no migration. |
 
 ADRs specific to the ERP-foundation & business-integration scope are added starting at the next number as decisions are made.
