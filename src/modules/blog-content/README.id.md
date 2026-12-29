@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:10348758016e2ae9b7d62a71abe9729063e97c7a77a86225ae237fe171829599 -->
+<!-- i18n-source-hash: sha256:ddb7d3569cc0faad46d59d5efe47ed4eecf07895ea24bfabc8043b45a8d4d0fa -->
 
 # Blog Content
 
@@ -632,6 +632,13 @@ menampilkan pemberitahuan sebagai ganti editor, dan menyimpan kolom lain tidak
 mengubah isinya. Untuk memperbaikinya, kirim `PATCH /api/v1/blog/posts/{id}` berisi
 seluruh `contentJson` yang sudah dibetulkan tanpa `bodyPortableText`; editor lalu
 bisa membukanya.
+
+Galeri atau video tampil sebagai kartu dengan tombol "Buang" (Issue #2440). Tombol itu
+meminta konfirmasi, dan tidak ada yang tersimpan sebelum form disimpan. Bila simpanan
+ditolak karena isinya, form menyebut blok mana dan alasannya dalam bahasa pengguna
+(`src/lib/ui/portable-text-refusals.ts`): dari jalur kolom validator Portable Text, atau
+dari `reason` dan `blockIndex` yang ditambahkan aturan media pada `error.details`.
+Kalimat `message` berbahasa Inggris dari server tidak ditampilkan.
 
 Dua hal yang SENGAJA tidak ada di layar itu, dan bedanya penting:
 

@@ -3,7 +3,14 @@
  * by `/admin/blog` and `/admin/blog-pages` (Issue #2424). The conversion itself
  * is pure and lives in `portable-text-editor.ts`.
  */
+import type { ApiFieldError } from "./admin-field-errors-client";
+import { confirmAction } from "./confirm-dialog-client";
 import { buildBlockFromEditable, nextEditorKey } from "./portable-text-editor";
+import {
+  describeBodyRefusals,
+  readBodyRefusals,
+  type BodyRefusalMessages
+} from "./portable-text-refusals";
 
 type Block = ReturnType<typeof buildBlockFromEditable>;
 
@@ -116,6 +123,41 @@ function wrapSelection(open: string, close: string): void {
 }
 
 /**
+ * The "Remove" button of a gallery or video card. Nothing is stored until the
+ * form is saved. The focus goes to the block that took the place of the card,
+ * else the one before it, else "Add block".
+ */
+function removeCards(root: HTMLElement): void {
+  const status = root.querySelector<HTMLElement>(".pt-status");
+
+  for (const button of root.querySelectorAll<HTMLElement>(".pt-remove")) {
+    button.addEventListener("click", async () => {
+      const row = button.closest<HTMLElement>(".pt-row");
+      if (!row || !(await confirmAction(button.dataset.confirm ?? ""))) return;
+
+      const near = (row.nextElementSibling ??
+        row.previousElementSibling) as HTMLElement | null;
+      row.remove();
+      (
+        near?.querySelector<HTMLElement>(".pt-block, .pt-remove") ??
+        root.querySelector<HTMLElement>(".pt-add")
+      )?.focus();
+      if (status) status.textContent = button.dataset.removed ?? "";
+    });
+  }
+}
+
+export type PortableTextEditorHandle = {
+  /** The changed body, or `null` while nothing was changed. */
+  read: () => unknown[] | null;
+  /**
+   * The translated sentence for a refused body, with the refused rows marked,
+   * or `null` when the refusal names nothing in the body.
+   */
+  explain: (fieldErrors: readonly ApiFieldError[]) => string | null;
+};
+
+/**
  * Wires the editor and answers how to read it: the body as a Portable Text
  * document, or `null` while it still holds what the screen was loaded with.
  *
@@ -125,13 +167,16 @@ function wrapSelection(open: string, close: string): void {
  */
 export function wirePortableTextEditor(
   root: HTMLElement
-): () => unknown[] | null {
+): PortableTextEditorHandle {
   const loaded = JSON.stringify(readDocument(root));
+  /** The row behind each node of the body that was read last. */
+  let sent: HTMLElement[] = [];
   /** Where the author was last: a toolbar control takes the focus away. */
   let last: { block: HTMLElement; range: Range } | null = null;
 
   interceptPaste(root);
   splitOnEnter(root);
+  removeCards(root);
 
   root.addEventListener("focusout", (event) => {
     const block = (event.target as HTMLElement).closest<HTMLElement>(
@@ -223,9 +268,41 @@ export function wirePortableTextEditor(
       addRow(root)?.querySelector<HTMLElement>(".pt-block")?.focus()
     );
 
-  return () => {
-    const current = readDocument(root);
-    return JSON.stringify(current) === loaded ? null : current;
+  function markRefused(rows: ReadonlySet<HTMLElement>): void {
+    for (const row of root.querySelectorAll<HTMLElement>(".pt-row")) {
+      row.classList.toggle("pt-row--refused", rows.has(row));
+    }
+  }
+
+  return {
+    read() {
+      markRefused(new Set());
+      sent = [];
+      const current = readDocument(root, sent);
+      return JSON.stringify(current) === loaded ? null : current;
+    },
+    explain(fieldErrors) {
+      const refusals = readBodyRefusals(fieldErrors);
+      if (refusals.length === 0) return null;
+
+      const all = [...root.querySelectorAll<HTMLElement>(".pt-row")];
+      const messages = JSON.parse(
+        root.dataset.refusals ?? "{}"
+      ) as BodyRefusalMessages;
+      const refused = new Set<HTMLElement>();
+      const text = describeBodyRefusals(refusals, messages, (blockIndex) => {
+        const row = sent[blockIndex];
+        if (!row) return null;
+        refused.add(row);
+        return {
+          position: all.indexOf(row) + 1,
+          name: row.querySelector(".pt-opaque-label")?.textContent?.trim()
+        };
+      });
+      markRefused(refused);
+
+      return text;
+    }
   };
 }
 
@@ -236,7 +313,7 @@ export function wirePortableTextEditor(
  * That is the whole point of Issue #589: the previous editor refused to open
  * a post containing a gallery because it could only write paragraphs.
  */
-function readDocument(root: HTMLElement): unknown[] {
+function readDocument(root: HTMLElement, rows?: HTMLElement[]): unknown[] {
   const out: unknown[] = [];
 
   for (const row of root.querySelectorAll<HTMLElement>(".pt-row")) {
@@ -244,6 +321,7 @@ function readDocument(root: HTMLElement): unknown[] {
     if (opaque) {
       try {
         out.push(JSON.parse(opaque));
+        rows?.push(row);
       } catch {
         // A card whose payload will not parse is DROPPED rather than sent as
         // a broken node — but only after this branch has been reached, which
@@ -273,6 +351,7 @@ function readDocument(root: HTMLElement): unknown[] {
     if (built.children.every((child) => child.text.trim() === "")) continue;
 
     out.push(built);
+    rows?.push(row);
   }
 
   return out;

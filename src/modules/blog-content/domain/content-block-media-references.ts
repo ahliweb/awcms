@@ -218,11 +218,20 @@ export type BodyFormats = {
   contentJson: Record<string, unknown> | undefined;
 };
 
+/** The references of ONE block, with its place in the body. */
+export type BlockMediaReferences = {
+  blockIndex: number;
+  images: GalleryImageReferences;
+  thumbnails: VideoNewsThumbnailReferences;
+};
+
 export type BodyMediaReferences = {
   /** The field that holds these references, to name it in an answer. */
   field: keyof BodyFormats;
   images: GalleryImageReferences;
   thumbnails: VideoNewsThumbnailReferences;
+  /** The same references block by block, so an answer can say where one is. */
+  byBlock: BlockMediaReferences[];
 };
 
 /**
@@ -238,7 +247,12 @@ export function collectBodyMediaReferences(
   ) => ({
     field,
     images: collectGalleryImageReferences(blocks),
-    thumbnails: collectVideoNewsThumbnailReferences(blocks)
+    thumbnails: collectVideoNewsThumbnailReferences(blocks),
+    byBlock: recordEntries(blocks.blocks).map(([blockIndex, block]) => ({
+      blockIndex,
+      images: collectGalleryImageReferences({ blocks: [block] }),
+      thumbnails: collectVideoNewsThumbnailReferences({ blocks: [block] })
+    }))
   });
 
   return [

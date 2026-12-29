@@ -4,11 +4,12 @@
  * and the page screen (Issue #2424).
  *
  * One editable element per block. A gallery or a video is an opaque card that
- * is saved exactly as it was stored.
+ * is saved exactly as it was stored, or removed with its "Remove" button
+ * (Issue #2440).
  *
  * The page script must call `wirePortableTextEditor()` of
- * `lib/ui/portable-text-editor-client` once on `#edit-body-editor`. It answers a
- * function that reads the body back when it was changed.
+ * `lib/ui/portable-text-editor-client` once on `#edit-body-editor`. It answers
+ * how to read the body back and how to explain a refused one.
  */
 import type { PortableTextBlock } from "../modules/blog-content/domain/portable-text";
 import { PORTABLE_TEXT_BLOCK_STYLES } from "../modules/blog-content/domain/portable-text";
@@ -40,6 +41,47 @@ function cardLabel(node: Props["rows"][number]["node"]): string {
     { count }
   );
 }
+
+/**
+ * The sentences for a refused body. The browser fills the `{...}` parts; the
+ * server's own English is never shown.
+ */
+const refusals = JSON.stringify({
+  intro: t("The body was not saved. What you typed is still here."),
+  block: t("Block {position}: {reason}"),
+  card: t("Block {position}, {name}: {reason}"),
+  item: t("image {item}"),
+  more: t("Further problems: {count}."),
+  reasons: {
+    image_by_address: t(
+      "an image was added by web address, which this site does not allow. Remove the card and save again."
+    ),
+    image_reference_invalid: t(
+      "an image does not point to a picture in the media library. Remove the card and save again."
+    ),
+    image_not_verified: t(
+      "an image is not a verified picture in the media library. Remove the card and save again."
+    ),
+    thumbnail_invalid: t(
+      "the video thumbnail is not a verified picture in the media library. Remove the card and save again."
+    ),
+    link_not_allowed: t(
+      "a link address is not allowed. Use https://, http://, mailto:, tel: or a path."
+    ),
+    gallery_invalid: t(
+      "the gallery holds an entry that cannot be saved. Remove the card and save again."
+    ),
+    video_invalid: t(
+      "the video details cannot be saved. Remove the card and save again."
+    ),
+    block_invalid: t(
+      "this text holds something that cannot be saved. Change it and save again."
+    ),
+    body_invalid: t(
+      "The body holds something that is not allowed, such as a script or an embedded frame, or it has too many blocks."
+    )
+  }
+});
 ---
 
 <div
@@ -48,6 +90,7 @@ function cardLabel(node: Props["rows"][number]["node"]): string {
   role="group"
   aria-label={t("Body")}
   data-msg-link={t("Link URL (https://, mailto:, tel: or /path)")}
+  data-refusals={refusals}
 >
   <div class="pt-toolbar" role="toolbar" aria-label={t("Formatting")}>
     <button
@@ -99,15 +142,31 @@ function cardLabel(node: Props["rows"][number]["node"]): string {
   <div class="pt-rows" id="edit-body-rows">
     {rows.map((row) => {
       if (row.opaque) {
+        const name = cardLabel(row.node);
+
         return (
           <div
             class="pt-row pt-row--opaque"
             data-opaque={JSON.stringify(row.node)}
           >
-            <span class="pt-opaque-label">{cardLabel(row.node)}</span>
+            <span class="pt-opaque-label">{name}</span>
             <span class="cell-muted">
               {t("Preserved as-is — edit it in the media library.")}
             </span>
+            <button
+              type="button"
+              class="btn-inline btn-inline--danger pt-remove"
+              aria-label={t("Remove {name}", { name })}
+              data-confirm={t(
+                "Remove {name} from the body? The change is stored when you save.",
+                { name }
+              )}
+              data-removed={t("Removed {name}. Save to keep the change.", {
+                name
+              })}
+            >
+              {t("Remove")}
+            </button>
           </div>
         );
       }
@@ -135,6 +194,8 @@ function cardLabel(node: Props["rows"][number]["node"]): string {
       );
     })}
   </div>
+
+  <p class="pt-status visually-hidden" role="status"></p>
 
   {/* What "Add block" copies, so a new block has the same translated name. */}
   <template>

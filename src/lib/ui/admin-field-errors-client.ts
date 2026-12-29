@@ -39,6 +39,10 @@ import {
 export type ApiFieldError = {
   field: string;
   message: string;
+  /** Sent by the media gates of a body: a code the screen can translate. */
+  reason?: string;
+  blockIndex?: number;
+  itemIndex?: number;
 };
 
 export type FieldErrorResult = {
@@ -156,6 +160,11 @@ export async function submitWithFieldErrors(
      * instead of doing the work twice.
      */
     idempotent?: boolean;
+    /**
+     * The screen's own sentence for a refusal it can explain better than by
+     * field names. `null` falls back to the names.
+     */
+    describe?: (fieldErrors: readonly ApiFieldError[]) => string | null;
   }
 ): Promise<void> {
   let rejected: ApiFieldError[] = [];
@@ -178,7 +187,9 @@ export async function submitWithFieldErrors(
     (errorCode) =>
       errorCode === "SLUG_CONFLICT" || errorCode === "CONFLICT"
         ? options.conflict
-        : (describeRejectedFields(rejected, options.labels) ?? options.failure),
+        : (options.describe?.(rejected) ??
+          describeRejectedFields(rejected, options.labels) ??
+          options.failure),
     options.busyLabel
   );
 }

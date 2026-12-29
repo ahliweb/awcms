@@ -629,6 +629,13 @@ the editor, and saving the other fields leaves the body alone. To repair such a 
 send `PATCH /api/v1/blog/posts/{id}` with the whole corrected `contentJson` and no
 `bodyPortableText`; the editor then opens it.
 
+A gallery or a video is a card with a "Remove" button (Issue #2440). It asks for
+confirmation, and nothing is stored until the form is saved. When a save is refused because
+of the body, the form says which block and why in the language of the user
+(`src/lib/ui/portable-text-refusals.ts`): from the field path of the Portable Text
+validator, or from the `reason` and `blockIndex` that the media rule adds to
+`error.details`. The English `message` of the server is not shown.
+
 Two things are DELIBERATELY absent from that screen, and the differences matter:
 
 - **`posts.export`.** Seeded by `sql/036`, then revoked by `sql/089` (ADR-0058): no

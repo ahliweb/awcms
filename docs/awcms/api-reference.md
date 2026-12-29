@@ -6953,14 +6953,14 @@ Gated by blog_content.pages.create. Not idempotency-keyed (caught by the (tenant
 
 **Responses**
 
-| Status | Description                                                                              | Schema                                 |
-| ------ | ---------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Page created.                                                                            | object                                 |
-| 400    | Validation error.                                                                        | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                              | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                              | [`ApiError`](#standard-error-envelope) |
-| 409    | A page already exists for this slug/locale.                                              | [`ApiError`](#standard-error-envelope) |
-| 422    | One or more image references are not valid R2 media objects in full-online R2-only mode. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                       | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Page created.                                                                                                                                                                                                                                     | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 409    | A page already exists for this slug/locale.                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 422    | One or more image references are not valid R2 media objects in full-online R2-only mode. Each `error.details` entry names its `field` and carries `reason`, `blockIndex` (place of the block in that body) and, for a gallery image, `itemIndex`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/blog/pages/{id}` — Read one blog page
 
@@ -7002,14 +7002,14 @@ Gated by blog_content.pages.update. Only fields present in the body are changed.
 
 **Responses**
 
-| Status | Description                                                                              | Schema                                 |
-| ------ | ---------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Page updated.                                                                            | object                                 |
-| 400    | Validation error.                                                                        | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                              | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                              | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                      | [`ApiError`](#standard-error-envelope) |
-| 422    | One or more image references are not valid R2 media objects in full-online R2-only mode. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                       | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Page updated.                                                                                                                                                                                                                                     | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 422    | One or more image references are not valid R2 media objects in full-online R2-only mode. Each `error.details` entry names its `field` and carries `reason`, `blockIndex` (place of the block in that body) and, for a gallery image, `itemIndex`. | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/blog/pages/{id}` — Soft delete a blog page
 
@@ -7284,14 +7284,14 @@ Gated by blog_content.posts.create. Not idempotency-keyed (a retry duplicating a
 
 **Responses**
 
-| Status | Description                                                                                                                              | Schema                                 |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Post created.                                                                                                                            | object                                 |
-| 400    | Validation error.                                                                                                                        | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 409    | A post already exists for this slug/locale, or the referenced media is not R2-verified in full-online R2-only mode (422 for the latter). | [`ApiError`](#standard-error-envelope) |
-| 422    | One or more image/video-thumbnail references are not valid R2 media objects in full-online R2-only mode.                                 | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                                       | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Post created.                                                                                                                                                                                                                                                     | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 409    | A post already exists for this slug/locale, or the referenced media is not R2-verified in full-online R2-only mode (422 for the latter).                                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 422    | One or more image/video-thumbnail references are not valid R2 media objects in full-online R2-only mode. Each `error.details` entry names its `field` and carries `reason`, `blockIndex` (place of the block in that body) and, for a gallery image, `itemIndex`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/blog/posts/{id}` — Read one blog post
 
@@ -7333,14 +7333,14 @@ Gated by blog_content.posts.update (with an ownership carve-out — a draft's ow
 
 **Responses**
 
-| Status | Description                                                                                              | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Post updated.                                                                                            | object                                 |
-| 400    | Validation error.                                                                                        | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                              | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                              | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                      | [`ApiError`](#standard-error-envelope) |
-| 422    | One or more image/video-thumbnail references are not valid R2 media objects in full-online R2-only mode. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                                       | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Post updated.                                                                                                                                                                                                                                                     | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 422    | One or more image/video-thumbnail references are not valid R2 media objects in full-online R2-only mode. Each `error.details` entry names its `field` and carries `reason`, `blockIndex` (place of the block in that body) and, for a gallery image, `itemIndex`. | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/blog/posts/{id}` — Soft delete a blog post
 
