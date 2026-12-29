@@ -11,6 +11,11 @@
  *   - authorise the route by `leads.read`              -> the route test fails;
  *   - drop the migration or the descriptor entry       -> the seed tests fail.
  */
+import { resetRateLimitForTests } from "../src/lib/security/rate-limit";
+import {
+  EXPORT_RATE_LIMIT,
+  exportRateLimit
+} from "../src/modules/crm-leads/application/export-rate-limit";
 import { readFileSync } from "node:fs";
 
 import { describe, expect, test } from "bun:test";
@@ -173,6 +178,29 @@ describe("the query", () => {
     [`unassigned=true&ownerTenantUserId=${UUID}`]
   ])("rejects %s instead of ignoring it", (query) => {
     expect(parse(query).valid).toBe(false);
+  });
+});
+
+describe("the request budget", () => {
+  test("it is a small per-minute budget", () => {
+    expect(EXPORT_RATE_LIMIT).toEqual({ maxAttempts: 5, windowMs: 60_000 });
+  });
+
+  test("the sixth request of one person is a 429, another person's is not", async () => {
+    resetRateLimitForTests();
+
+    for (let i = 0; i < EXPORT_RATE_LIMIT.maxAttempts; i += 1) {
+      expect(await exportRateLimit("tenant-a", "user-a")).toBeNull();
+    }
+
+    const refused = await exportRateLimit("tenant-a", "user-a");
+
+    expect(refused?.status).toBe(429);
+    expect(Number(refused?.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(await exportRateLimit("tenant-a", "user-b")).toBeNull();
+    expect(await exportRateLimit("tenant-b", "user-a")).toBeNull();
+
+    resetRateLimitForTests();
   });
 });
 
