@@ -234,7 +234,30 @@ const colCount = canConfigure ? 5 : 4;
   )}
 
   {canConfigure && !loadError && (
-    <p id="roles-action-error" class="admin-create-error" role="alert" hidden />
+    <p
+      id="roles-action-error"
+      data-msg-grant-failed={t(
+        "Could not grant the permission. Please try again."
+      )}
+      data-msg-rename-prompt={t("New role name?")}
+      data-msg-rename-failed={t("Could not rename the role. Please try again.")}
+      data-msg-delete-reason-prompt={t("Reason for deleting (optional)?")}
+      data-msg-delete-failed={t(
+        "Could not delete the role. System roles cannot be deleted."
+      )}
+      data-msg-restore-failed={t(
+        "Could not restore the role. Its code may now be in use."
+      )}
+      data-msg-revoke-question={t("Remove this permission from the role?")}
+      data-msg-revoke-failed={t(
+        "Could not revoke the permission. Please try again."
+      )}
+      data-msg-delete-question={t('Soft-delete role "{code}"?')}
+      data-msg-restore-question={t('Restore role "{code}"?')}
+      class="admin-create-error"
+      role="alert"
+      hidden
+    />
   )}
 
   {canConfigure && !loadError && (
@@ -246,6 +269,9 @@ const colCount = canConfigure ? 5 : 4;
       <p class="form-legend">{t("Create a role")}</p>
       <p
         id="role-create-error"
+        data-msg-create-failed={t(
+          "Could not create the role. Check the code is unique and valid."
+        )}
         class="admin-create-error"
         role="alert"
         hidden
@@ -557,6 +583,10 @@ const colCount = canConfigure ? 5 : 4;
 
   const actionError = messageBox("roles-action-error");
   const createError = messageBox("role-create-error");
+  const text: DOMStringMap =
+    document.getElementById("roles-action-error")?.dataset ?? {};
+  const createText: DOMStringMap =
+    document.getElementById("role-create-error")?.dataset ?? {};
 
   /*
    * Fills a role's permission picker from the single catalogue `<template>`,
@@ -619,7 +649,7 @@ const colCount = canConfigure ? 5 : 4;
           roleName: field(data, "roleName")
         }),
       // Generic message only — never surface internal detail (Issue #540).
-      "Could not create the role. Check the code is unique and valid."
+      createText.msgCreateFailed ?? ""
     );
   });
 
@@ -638,7 +668,7 @@ const colCount = canConfigure ? 5 : 4;
           `/api/v1/roles/${encodeURIComponent(roleId)}/permissions`,
           { permissionId }
         ),
-      "Could not grant the permission. Please try again."
+      text.msgGrantFailed ?? ""
     );
   });
 
@@ -652,7 +682,7 @@ const colCount = canConfigure ? 5 : 4;
 
     if (button.dataset.roleAction === "rename") {
       const next = window.prompt(
-        "New role name?",
+        text.msgRenamePrompt ?? "",
         button.dataset.roleName ?? ""
       );
       if (next === null || next.trim().length === 0) return;
@@ -662,16 +692,21 @@ const colCount = canConfigure ? 5 : 4;
         actionError,
         () =>
           sendJson("PATCH", `/api/v1/roles/${id}`, { roleName: next.trim() }),
-        "Could not rename the role. Please try again.",
+        text.msgRenameFailed ?? "",
         "…"
       );
       return;
     }
 
     if (button.dataset.roleAction === "delete") {
-      if (!(await confirmAction(`Soft-delete role "${code}"?`))) return;
+      if (
+        !(await confirmAction(
+          (text.msgDeleteQuestion ?? "").replace("{code}", () => code)
+        ))
+      )
+        return;
       const reason = (
-        window.prompt("Reason for deleting (optional)?") ?? ""
+        window.prompt(text.msgDeleteReasonPrompt ?? "") ?? ""
       ).trim();
 
       await mutateAndReload(
@@ -683,20 +718,25 @@ const colCount = canConfigure ? 5 : 4;
             `/api/v1/roles/${id}`,
             reason.length > 0 ? { reason } : undefined
           ),
-        "Could not delete the role. System roles cannot be deleted.",
+        text.msgDeleteFailed ?? "",
         "…"
       );
       return;
     }
 
     if (button.dataset.roleAction === "restore") {
-      if (!(await confirmAction(`Restore role "${code}"?`))) return;
+      if (
+        !(await confirmAction(
+          (text.msgRestoreQuestion ?? "").replace("{code}", () => code)
+        ))
+      )
+        return;
 
       await mutateAndReload(
         button,
         actionError,
         () => sendJson("POST", `/api/v1/roles/${id}/restore`),
-        "Could not restore the role. Its code may now be in use.",
+        text.msgRestoreFailed ?? "",
         "…"
       );
       return;
@@ -705,8 +745,7 @@ const colCount = canConfigure ? 5 : 4;
     if (button.dataset.roleAction === "revoke") {
       const permissionId = button.dataset.permissionId;
       if (!permissionId) return;
-      if (!(await confirmAction("Remove this permission from the role?")))
-        return;
+      if (!(await confirmAction(text.msgRevokeQuestion ?? ""))) return;
 
       await mutateAndReload(
         button,
@@ -715,7 +754,7 @@ const colCount = canConfigure ? 5 : 4;
           sendJson("DELETE", `/api/v1/roles/${id}/permissions`, {
             permissionId
           }),
-        "Could not revoke the permission. Please try again.",
+        text.msgRevokeFailed ?? "",
         "…"
       );
     }

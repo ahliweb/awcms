@@ -17,8 +17,6 @@ export const SCRIPT_TEXT_AWAITING_TRANSLATION: Readonly<
   Record<string, number>
 > = {
   "src/layouts/AdminLayout.astro": 1,
-  "src/pages/admin/abac-policies.astro": 6,
-  "src/pages/admin/access-policies.astro": 5,
   "src/pages/admin/approvals.astro": 23,
   "src/pages/admin/blog-ads.astro": 11,
   "src/pages/admin/blog-homepage.astro": 10,
@@ -28,7 +26,6 @@ export const SCRIPT_TEXT_AWAITING_TRANSLATION: Readonly<
   "src/pages/admin/blog-settings.astro": 3,
   "src/pages/admin/blog-taxonomy.astro": 10,
   "src/pages/admin/blog.astro": 41,
-  "src/pages/admin/business-scope.astro": 17,
   "src/pages/admin/comments.astro": 10,
   "src/pages/admin/crm-follow-up/[id].astro": 7,
   "src/pages/admin/crm-follow-up/rules.astro": 7,
@@ -39,8 +36,6 @@ export const SCRIPT_TEXT_AWAITING_TRANSLATION: Readonly<
   "src/pages/admin/form-drafts.astro": 4,
   "src/pages/admin/idn-regions.astro": 10,
   "src/pages/admin/inventory.astro": 1,
-  "src/pages/admin/invitations.astro": 14,
-  "src/pages/admin/machine-credentials.astro": 7,
   "src/pages/admin/media.astro": 14,
   "src/pages/admin/modules.astro": 1,
   "src/pages/admin/modules/[moduleKey].astro": 7,
@@ -52,10 +47,7 @@ export const SCRIPT_TEXT_AWAITING_TRANSLATION: Readonly<
   "src/pages/admin/procurement.astro": 2,
   "src/pages/admin/profiles.astro": 2,
   "src/pages/admin/push-notifications.astro": 14,
-  "src/pages/admin/registrations.astro": 3,
   "src/pages/admin/reporting.astro": 17,
-  "src/pages/admin/roles.astro": 11,
-  "src/pages/admin/security.astro": 3,
   "src/pages/admin/seo.astro": 33,
   "src/pages/admin/sidebar-menu.astro": 5,
   "src/pages/admin/site-profile.astro": 13,
@@ -67,7 +59,5 @@ export const SCRIPT_TEXT_AWAITING_TRANSLATION: Readonly<
   "src/pages/admin/tenant/domains.astro": 8,
   "src/pages/admin/tenants.astro": 4,
   "src/pages/admin/theming.astro": 19,
-  "src/pages/admin/user-groups.astro": 6,
-  "src/pages/admin/users.astro": 4,
   "src/pages/admin/whatsapp.astro": 13
 };

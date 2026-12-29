@@ -179,6 +179,10 @@ const scopeOf = (policy: AbacPolicyRecord): string =>
         data-verdict-allow={t("Allow")}
         data-verdict-deny={t("Deny")}
         data-verdict-no-policy={t("no policy matched")}
+        data-msg-simulating={t("Simulating…")}
+        data-msg-simulate-failed={t(
+          "The simulation could not be run. Check the module, activity and action and try again."
+        )}
       >
         <p class="form-legend" id="simulate-legend">
           {t("Simulate a decision")}
@@ -290,7 +294,9 @@ const scopeOf = (policy: AbacPolicyRecord): string =>
     // happen while this handler is running — a submit event needs one. Guarded
     // anyway rather than asserted, so a markup change degrades to "no busy
     // label" instead of a dead form.
-    const unlock = submit ? lockElement(submit, "Simulating…") : () => {};
+    const unlock = submit
+      ? lockElement(submit, form.dataset.msgSimulating ?? "")
+      : () => {};
 
     try {
       const response = await sendJsonForData<SimulationResponse>(
@@ -308,9 +314,7 @@ const scopeOf = (policy: AbacPolicyRecord): string =>
 
       if (!response.ok || !response.data) {
         // Generic message only — never surface internal detail (Issue #540).
-        simulateError.show(
-          "The simulation could not be run. Check the module, activity and action and try again."
-        );
+        simulateError.show(form.dataset.msgSimulateFailed ?? "");
         return;
       }
 
@@ -329,13 +333,13 @@ const scopeOf = (policy: AbacPolicyRecord): string =>
           '<span class="admin-status-pill-dot" aria-hidden="true"></span>';
         pill.append(
           decision.allowed
-            ? (form.dataset.verdictAllow ?? "Allow")
-            : (form.dataset.verdictDeny ?? "Deny")
+            ? (form.dataset.verdictAllow ?? "")
+            : (form.dataset.verdictDeny ?? "")
         );
 
         result.replaceChildren(
           pill,
-          ` — ${decision.matchedPolicy ?? form.dataset.verdictNoPolicy ?? "no policy matched"}`
+          ` — ${decision.matchedPolicy ?? form.dataset.verdictNoPolicy ?? ""}`
         );
         result.hidden = false;
       }
