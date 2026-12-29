@@ -41,8 +41,15 @@ consumer, so nothing runs behind the switch; a test keeps it that way.
 | `GET /runs`, `/runs/{id}`                       | `runs.read` (totals, no person)                  |
 | `GET /runs/{id}/lines`                          | `run_lines.read` (the pay of each employee)      |
 
-**Not here yet:** any route that writes a run. Calculation is #958, payout accounts #959,
-approval and payment of a run #960, payslips #961. There is no admin screen. The module contains no tax rate and no rule of any country.
+**Pay rules (#958, first part).** `awcms_hr_pay_rule_sets` and `awcms_hr_pay_rule_versions`
+hold effective-dated terms a tenant wrote: drafted by one person, published by another,
+never changed. `domain/hr-payroll-pay-rules.ts` selects a version and computes one amount,
+and stops when it cannot be certain (section 7.3 of the design). No route writes them yet.
+The platform ships no rates: the employer checks and publishes every rule and stays
+responsible for it.
+
+**Not here yet:** any route that writes a run or a rule. Calculating, approving and paying a
+run is #960, payout accounts #959, payslips #961. There is no admin screen. The module contains no tax rate and no rule of any country.
 
 ## The rules that make it safe
 

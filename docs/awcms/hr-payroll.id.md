@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:bb78f7db121147d8aade0d56e56335a1847db87b8312a9eda0e2464f0429ecc2 -->
+<!-- i18n-source-hash: sha256:ba76d4cc9ab6448b7b14666eadfdb11dbd45a0b2d5192f783e60d70b98655d0c -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -710,6 +710,37 @@ dalam periode final mendaftar run yang terdampak dan mewajibkan keputusan tercat
 tiap run. Layarnya menyatakan: "Platform tidak membawa tarif. Pemberi kerja memeriksa dan
 menerbitkan setiap aturan dan tetap bertanggung jawab kepada pegawai, kantor pajak, dan
 BPJS."
+
+**Sudah dibangun (#958, bagian pertama, `sql/1240` dan `domain/hr-payroll-pay-rules.ts`).**
+Dua tabel dan mesin murni. **Belum ada route yang menulis aturan**, jadi aplikasi hanya
+boleh membacanya.
+
+- Set menyimpan kode dan `selection_basis`-nya (`due_date`, `work_period`,
+  `contribution_month`). Versi adalah draf yang hanya disunting penulisnya, diterbitkan
+  orang kedua (bukan penulis dan bukan penyunting terakhir, juga di balik login lain),
+  lalu tidak pernah berubah. Setiap suntingan draf
+  menaikkan `revision`, agar route penerbitan dapat menyebut apa yang sudah dibaca.
+- **Paling banyak satu versi berlaku karena urutan pemilihan**, bukan karena trigger
+  tumpang tindih seperti disebut di atas: di antara versi terbit yang mulai pada atau
+  sebelum tanggal itu, `effective_from` terakhir menang, lalu penerbitan terakhir. Baris
+  terbit tidak pernah ditutup atau ditulis ulang, jadi versi yang salah dikoreksi oleh
+  versi lain dengan tanggal mulai yang sama. `effective_to` eksklusif; pemenang yang sudah
+  berakhir tidak menyisakan versi berlaku, dan versi lama tidak hidup kembali. Mesin
+  menolak dua versi dengan tanggal mulai dan waktu terbit yang sama, serta tanggal apa pun
+  yang bukan tanggal kalender nyata.
+- Periode kerja atau bulan iuran membutuhkan SATU versi untuk semua harinya. Bila aturan
+  berubah di dalamnya, mesin berhenti. Hari mana yang seharusnya menentukan, atau cara
+  membagi periode, belum diputuskan.
+- Aturan persentase punya batas untuk dasar dan untuk hasil; pembulatan (`half_up`,
+  `half_even`, `down`, `up` ke kelipatan satuan) berlaku pada dasar dan pada hasil. Tarif
+  berupa pecahan. Lookup memakai tarif barisnya atas seluruh dasar.
+- **Belum dibangun:** route, izin, dan audit; pencatatan id versi pada run; daftar run
+  final yang terdampak beserta keputusan untuk tiap run; pemetaan aturan ke komponen run
+  dan elemen baris; layar dengan pernyataan tanggung jawabnya. Perubahan yang memberi hak
+  tulis harus sekaligus membawa keputusan atas run final.
+- **Juga belum dibangun:** `content_digest`, digest isi ketentuan sebuah versi; batas
+  jumlah versi per set; peninjau bernama untuk sebuah versi, terpisah dari penerbitnya;
+  dan penolakan operator sebagai penerbit (database hanya meminta pengguna aktif tenant).
 
 ### 7.4 Finalisasi, imutabilitas, dan koreksi
 
@@ -2137,11 +2168,11 @@ membawa tarif dan batas (O4).
 
 | #     | Pertanyaan                                             | Jawaban                                                                                                                                                                                                         | Status                                                                                      | Diterapkan di                                        |
 | ----- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| L-A1  | Tanggal mana yang memilih versi aturan?                | Bukan satu tanggal untuk semua jenis: tanggal terutang untuk pajak, periode kerja untuk upah dan lembur, bulan iuran untuk BPJS. Disimpan sebagai `selection_basis` per jenis aturan                            | Diputuskan, belum dibangun                                                                  | #958                                                 |
-| L-A2  | Apakah `effective_from` cukup?                         | Tidak. `effective_to` yang boleh kosong dan `transition_note` ditambahkan; celah membuat run gagal tertutup                                                                                                     | Diputuskan, belum dibangun                                                                  | #958                                                 |
+| L-A1  | Tanggal mana yang memilih versi aturan?                | Bukan satu tanggal untuk semua jenis: tanggal terutang untuk pajak, periode kerja untuk upah dan lembur, bulan iuran untuk BPJS. Disimpan sebagai `selection_basis` per jenis aturan                            | Dibangun sebagian                                                                           | #958                                                 |
+| L-A2  | Apakah `effective_from` cukup?                         | Tidak. `effective_to` yang boleh kosong dan `transition_note` ditambahkan; celah membuat run gagal tertutup                                                                                                     | Dibangun sebagian                                                                           | #958                                                 |
 | L-A3  | Koreksi aturan berlaku surut lewat pembalikan?         | Ya. Pembetulan SPT dikerjakan pemberi kerja sendiri                                                                                                                                                             | Dijawab                                                                                     | §7.4                                                 |
 | L-A4  | Menerbitkan versi bertanggal di dalam periode final?   | Ya, tetapi penerbitannya mendaftar run final yang terdampak dan mewajibkan keputusan tercatat untuk tiap run: koreksi, atau tidak terdampak                                                                     | Diputuskan, belum dibangun                                                                  | #958                                                 |
-| L-A5  | Apakah pembulatan pada versi cukup?                    | Ya, bila titiknya juga boleh dasar antara: penghasilan kena pajak dibulatkan ke bawah hingga ribuan penuh. Titik "base" dan satuan 1.000 ditambahkan                                                            | Diputuskan, belum dibangun                                                                  | #958, PS-08                                          |
+| L-A5  | Apakah pembulatan pada versi cukup?                    | Ya, bila titiknya juga boleh dasar antara: penghasilan kena pajak dibulatkan ke bawah hingga ribuan penuh. Titik "base" dan satuan 1.000 ditambahkan                                                            | Dibangun sebagian                                                                           | #958, PS-08                                          |
 | L-B1  | Kutipan, atau salinan sumbernya?                       | Kutipan dengan tanggal berlaku sudah cukup. Digest sumbernya tambahan opsional                                                                                                                                  | Dijawab                                                                                     | §7.3                                                 |
 | L-B2  | Haruskah peninjaunya punya kualifikasi?                | Tidak ada teks yang dibaca memintanya; pengguna tenant yang bernama sudah cukup. Orang luar yang dibayar untuk urusan pajak mungkin tunduk pada aturan konsultan pajak, yang tidak kami baca                    | Dijawab                                                                                     | §7.3                                                 |
 | L-B3  | Berapa lama versi aturan disimpan?                     | Selama run terlama yang memakainya disimpan                                                                                                                                                                     | Dijawab                                                                                     | #1447                                                |

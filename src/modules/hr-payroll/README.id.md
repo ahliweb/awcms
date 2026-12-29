@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:c8d3342e4081a30c7d14993349dcbe8926df5b2e4b42d60136ba583547fad4da -->
+<!-- i18n-source-hash: sha256:ef9c2f86fd51d92c03fe30fb60aea21435ca0646c79494c43bf2134e79ace5ca -->
 
 # `hr_payroll`
 
@@ -43,8 +43,15 @@ yang berjalan di belakang saklar; sebuah uji menjaganya tetap begitu.
 | `GET /runs`, `/runs/{id}`                       | `runs.read` (total, tanpa orang)                    |
 | `GET /runs/{id}/lines`                          | `run_lines.read` (gaji tiap pegawai)                |
 
-**Belum ada:** route apa pun yang menulis run. Perhitungan adalah #958, rekening pembayaran
-#959, persetujuan dan pembayaran run #960, slip gaji #961. Belum ada layar admin. Modul ini tidak memuat tarif pajak maupun aturan negara mana pun.
+**Aturan gaji (#958, bagian pertama).** `awcms_hr_pay_rule_sets` dan `awcms_hr_pay_rule_versions`
+menyimpan ketentuan berlaku-efektif yang ditulis tenant: dirancang satu orang, diterbitkan
+orang lain, tidak pernah diubah. `domain/hr-payroll-pay-rules.ts` memilih versi dan
+menghitung satu jumlah, dan berhenti bila tidak dapat memastikan (bagian 7.3 desain). Belum
+ada route yang menulisnya. Platform tidak membawa tarif: pemberi kerja memeriksa dan
+menerbitkan setiap aturan dan tetap bertanggung jawab.
+
+**Belum ada:** route apa pun yang menulis run atau aturan. Menghitung, menyetujui, dan
+membayar run adalah #960, rekening pembayaran #959, slip gaji #961. Belum ada layar admin. Modul ini tidak memuat tarif pajak maupun aturan negara mana pun.
 
 ## Aturan yang membuatnya aman
 

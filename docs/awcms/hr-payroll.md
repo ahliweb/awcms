@@ -677,6 +677,37 @@ inside a finalized period lists the affected runs and requires a recorded decisi
 each. The screen says: "The platform ships no rates. The employer checks and publishes
 every rule and stays responsible to employees, the tax office and BPJS."
 
+**Built (#958, first part, `sql/1240` and `domain/hr-payroll-pay-rules.ts`).** The two
+tables and a pure engine. **No route writes a rule yet**, so the application may only
+read them.
+
+- A set holds a code and its `selection_basis` (`due_date`, `work_period`,
+  `contribution_month`). A version is a draft that only its author edits, is published
+  by a second person (neither the author nor the last editor, also behind another login),
+  and then never changes. Each edit of a
+  draft raises `revision`, for the publish route to name what was read.
+- **At most one version is in force by the order of selection**, not by an overlap
+  trigger as said above: among the published versions that start on or before the date,
+  the latest `effective_from` wins, then the latest publication. A published row is never
+  closed or rewritten, so a wrong version is corrected by another one with the same start.
+  `effective_to` is exclusive; an ended winner leaves nothing in force, and an earlier
+  version does not come back. The engine refuses two versions with one start and one
+  publication time, and any date that is not a real calendar date.
+- A work period or a contribution month needs ONE version for all of its days. When the
+  rules change inside it, the engine stops. Which day would otherwise decide, or how to
+  split a period, is not decided.
+- A percentage rule has bounds for the base and for the result; rounding (`half_up`,
+  `half_even`, `down`, `up` to a multiple of a unit) applies to the base and to the
+  result. Rates are fractions. A lookup applies the rate of its row to the whole base.
+- **Not built:** routes, permissions and audit; recording the version ids on a run; the
+  list of affected finalized runs and the decision on each; the mapping of a rule to a
+  run component and a line element; the screen with its statement of responsibility. The
+  change that grants writing has to bring the decision on finalized runs with it.
+- **Also not built:** `content_digest`, a digest of the terms of a version; a cap on the
+  number of versions of a set; a named reviewer of a version, apart from its publisher;
+  and the refusal of the operator as publisher (the database asks only for an active user
+  of the tenant).
+
 ### 7.4 Finalization, immutability and correction
 
 A finalized run is immutable **in the database**: a trigger permits only the
@@ -2064,11 +2095,11 @@ rate and no ceiling (O4).
 
 | #     | Question                                           | Answer                                                                                                                                                                                                                | Status                                                            | Apply in                                          |
 | ----- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------- |
-| L-A1  | Which date selects the rule version?               | Not one date for every kind: the due date for tax, the work period for wage and overtime, the contribution month for BPJS. Stored as `selection_basis` per rule kind                                                  | Decided, not built                                                | #958                                              |
-| L-A2  | Is `effective_from` enough?                        | No. A nullable `effective_to` and a `transition_note` are added; a gap makes the run fail closed                                                                                                                      | Decided, not built                                                | #958                                              |
+| L-A1  | Which date selects the rule version?               | Not one date for every kind: the due date for tax, the work period for wage and overtime, the contribution month for BPJS. Stored as `selection_basis` per rule kind                                                  | Partly built                                                      | #958                                              |
+| L-A2  | Is `effective_from` enough?                        | No. A nullable `effective_to` and a `transition_note` are added; a gap makes the run fail closed                                                                                                                      | Partly built                                                      | #958                                              |
 | L-A3  | Correct a retroactive rule by reversal?            | Yes. The employer corrects the tax return itself                                                                                                                                                                      | Answered                                                          | §7.4                                              |
 | L-A4  | Publish a version dated inside a finalized period? | Yes, but publishing lists the affected finalized runs and requires a recorded decision for each: correct, or not affected                                                                                             | Decided, not built                                                | #958                                              |
-| L-A5  | Is rounding on the version enough?                 | Yes, when the point can also be an intermediate base: tax income is rounded down to full thousands. Point "base" and unit 1,000 are added                                                                             | Decided, not built                                                | #958, PS-08                                       |
+| L-A5  | Is rounding on the version enough?                 | Yes, when the point can also be an intermediate base: tax income is rounded down to full thousands. Point "base" and unit 1,000 are added                                                                             | Partly built                                                      | #958, PS-08                                       |
 | L-B1  | Citation, or a copy of the source?                 | The citation with the effective date is enough. A digest of the source is an optional extra                                                                                                                           | Answered                                                          | §7.3                                              |
 | L-B2  | Must the reviewer have a qualification?            | No text read demands one; a named user of the tenant is enough. An outside person paid for tax work may fall under tax-consultant rules, which we did not read                                                        | Answered                                                          | §7.3                                              |
 | L-B3  | How long is a rule version kept?                   | As long as the longest-kept run that used it                                                                                                                                                                          | Answered                                                          | #1447                                             |
