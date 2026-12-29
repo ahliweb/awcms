@@ -266,7 +266,7 @@ describe("M1 - a payroll table renamed out of the family", () => {
     const files = [
       {
         name: "1.sql",
-        sql: "CREATE TABLE awcms_hr_commission_rules (id uuid); CREATE TABLE awcms_hr_commission_accruals (id uuid); CREATE TABLE awcms_hr_commission_intents (id uuid); CREATE TABLE awcms_hr_commission_intake_settings (tenant_id uuid); CREATE TABLE awcms_hr_commission_restriction_holds (id uuid);"
+        sql: "CREATE TABLE awcms_hr_commission_rules (id uuid); CREATE TABLE awcms_hr_commission_accruals (id uuid); CREATE TABLE awcms_hr_commission_intents (id uuid); CREATE TABLE awcms_hr_commission_intake_settings (tenant_id uuid); CREATE TABLE awcms_hr_commission_restriction_holds (id uuid); CREATE TABLE awcms_hr_pay_rule_sets (id uuid); CREATE TABLE awcms_hr_pay_rule_versions (id uuid);"
       }
     ];
 
@@ -279,7 +279,10 @@ describe("M1 - a payroll table renamed out of the family", () => {
           { table: "awcms_hr_commission_intents", source: "c" },
           { table: "awcms_hr_commission_intake_settings", source: "d" },
           // Issue #2462: waiting steps and their decisions, no amount.
-          { table: "awcms_hr_commission_restriction_holds", source: "e" }
+          { table: "awcms_hr_commission_restriction_holds", source: "e" },
+          // Issue #958: owned by hr_payroll, the terms of everybody.
+          { table: "awcms_hr_pay_rule_sets", source: "f" },
+          { table: "awcms_hr_pay_rule_versions", source: "g" }
         ],
         files
       )
@@ -305,7 +308,10 @@ describe("M1 - a payroll table renamed out of the family", () => {
       "awcms_hr_commission_intents",
       // Issue #2462.
       "awcms_hr_commission_restriction_holds",
-      "awcms_hr_commission_intake_settings"
+      "awcms_hr_commission_intake_settings",
+      // Issue #958: the terms a tenant applies to everybody, nobody's pay.
+      "awcms_hr_pay_rule_sets",
+      "awcms_hr_pay_rule_versions"
     ]);
   });
 });

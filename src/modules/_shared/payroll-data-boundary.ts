@@ -196,7 +196,11 @@ export const PAYROLL_OWNED_NON_PAYROLL_TABLES: Readonly<
   awcms_hr_commission_restriction_holds:
     "Issue #2462, ADR-0203: the commission steps that wait for a person whose processing is restricted, with the approver's decision. No amount, rate or base: an employment id, the source identity, the step, a legal ground and a reason. awcms_worker holds no privilege on it (sql/1260), and the subject export reads it behind the accruals read guard.",
   awcms_hr_commission_intake_settings:
-    "ADR-0147 / Issue #1189: one boolean per tenant (commission_intake_enabled), readable by awcms_worker so the port can answer disabled. It names no person and no amount."
+    "ADR-0147 / Issue #1189: one boolean per tenant (commission_intake_enabled), readable by awcms_worker so the port can answer disabled. It names no person and no amount.",
+  awcms_hr_pay_rule_sets:
+    "Issue #958: the code of a tenant's pay rule set and the date that picks a version. It names no employee who is paid and no amount of pay",
+  awcms_hr_pay_rule_versions:
+    "Issue #958: effective-dated terms (a rate, a ceiling, a citation) a tenant wrote for everybody. It names no employee and carries no per-person pay; a run records which version it used"
 };
 
 /**
