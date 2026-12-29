@@ -7,6 +7,10 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import {
+  conversationCapabilityCovered,
+  conversationScopesOf
+} from "../src/modules/channel-accounts/domain/connection-purpose";
+import {
   CHANNEL_CAPABILITIES,
   PROVIDER_MATRIX,
   PROVIDER_MATRIX_VERSION,
@@ -134,7 +138,9 @@ describe("matrix policy invariants", () => {
       provider: "linkedin",
       accountKind: "organization_page",
       status: "connected",
-      connectionGrantState: "active"
+      connectionGrantState: "active",
+      connectionPurpose: "publishing",
+      connectionScopes: []
     };
     const row: CapabilityRowFacts = {
       state: "granted",
@@ -164,14 +170,25 @@ describe("matrix policy invariants", () => {
 
     for (const [provider, matrix] of Object.entries(PROVIDER_MATRIX)) {
       const kind = Object.keys(matrix.kinds)[0] ?? "x";
+      const conversationScopes = conversationScopesOf(provider);
 
       for (const capability of CHANNEL_CAPABILITIES) {
+        // The connection of the purpose the capability belongs to, with every
+        // scope it could need (ADR-0205): only the matrix decides here.
         const verdict = evaluateCapability({
           account: {
             provider,
             accountKind: kind,
             status: "connected",
-            connectionGrantState: "active"
+            connectionGrantState: "active",
+            connectionPurpose: conversationCapabilityCovered(
+              provider,
+              capability,
+              conversationScopes
+            )
+              ? "conversation"
+              : "publishing",
+            connectionScopes: conversationScopes
           },
           capability,
           row
@@ -241,7 +258,9 @@ describe("matrix policy invariants", () => {
               provider,
               accountKind: "account",
               status: "connected",
-              connectionGrantState: "active"
+              connectionGrantState: "active",
+              connectionPurpose: "publishing",
+              connectionScopes: []
             },
             capability,
             row: contract
@@ -315,7 +334,9 @@ describe("evaluateCapability is fail-closed", () => {
     provider: "facebook",
     accountKind: "page",
     status: "connected",
-    connectionGrantState: "active"
+    connectionGrantState: "active",
+    connectionPurpose: "publishing",
+    connectionScopes: []
   };
   const granted: CapabilityRowFacts = {
     state: "granted",
@@ -419,7 +440,9 @@ describe("evaluateCapability is fail-closed", () => {
           provider: "whatsapp_cloud",
           accountKind: "waba_phone_number",
           status: "connected",
-          connectionGrantState: null
+          connectionGrantState: null,
+          connectionPurpose: null,
+          connectionScopes: null
         },
         capability: "publish",
         row: granted
@@ -439,7 +462,9 @@ describe("evaluateCapability is fail-closed", () => {
       ...account,
       provider: "starsender",
       accountKind: "device",
-      connectionGrantState: null
+      connectionGrantState: null,
+      connectionPurpose: null,
+      connectionScopes: null
     };
 
     expect(

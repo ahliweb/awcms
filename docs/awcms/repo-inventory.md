@@ -868,7 +868,7 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 1000       |
+| `(root)`      | 1001       |
 | `e2e`         | 57         |
 | `integration` | 440        |
 | `unit`        | 2          |
@@ -877,7 +877,7 @@
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 625   |
+| `/api/v1/**`    | 626   |
 | `/admin/**`     | 111   |
 | publik / anonim | 32    |
 

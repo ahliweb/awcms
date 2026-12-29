@@ -22,6 +22,8 @@
  * Codes are the exchanger's closed vocabulary (`^[A-Z][A-Z0-9_]{1,63}$`), never
  * provider text: a provider answer can carry a token.
  */
+import type { ConnectionPurpose } from "./connection-purpose";
+
 export type TokenExchangeInput = {
   tenantId: string;
   connectionId: string;
@@ -78,6 +80,8 @@ export type TokenExchangeResult =
 
 export interface ChannelTokenExchanger {
   readonly provider: string;
+  /** The purpose whose hand-offs it exchanges (ADR-0205). Absent: `publishing`. */
+  readonly purpose?: ConnectionPurpose;
   /**
    * The closed vocabulary of failure codes this connector may ever return
    * (issue #1825, audit L-d of PR #1824; the rule the refresh job has had since
@@ -114,6 +118,7 @@ export const RESERVED_EXCHANGE_FAILURE_CODES: readonly string[] = [
   "CLAIM_ABANDONED",
   "EXCHANGE_CODE_UNDECLARED",
   "EXCHANGE_ERROR",
+  "EXCHANGE_SCOPE_WIDER",
   "EXCHANGE_SHAPE_REFUSED",
   "FINALISE_REFUSED",
   "HANDOFF_UNREADABLE",

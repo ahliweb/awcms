@@ -145,6 +145,8 @@ describe("findSharedTableWrites", () => {
       // #1161 M-3 of the PR #1272 audit: the rolled-back retention-floor probe;
       // #1143: the worker purge-floor probe (subscriptions seeded by both).
       "awcms_channel_webhook_subscriptions",
+      // #2358 (sql/1110): the token-role probe seeds one unclaimed authorization.
+      "awcms_channel_oauth_states",
       "awcms_email_provider_events",
       "awcms_whatsapp_service_windows",
       "awcms_whatsapp_webhook_receipts",

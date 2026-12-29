@@ -1616,7 +1616,9 @@ describe("the authorisation adapter: scope policy and registration (Issue #1147)
 
   test("installing registers it with channel_accounts, and a refused deployment leaves the registry empty", () => {
     expect(installSocialChannelOAuthAdaptersFromEnv(DEV)).toEqual([]);
-    expect(getChannelOAuthAdapter("instagram")?.provider).toBe("instagram");
+    expect(getChannelOAuthAdapter("instagram", "publishing")?.provider).toBe(
+      "instagram"
+    );
 
     clearChannelOAuthAdaptersForTests();
 
@@ -1626,7 +1628,7 @@ describe("the authorisation adapter: scope policy and registration (Issue #1147)
     } as unknown as NodeJS.ProcessEnv);
 
     expect(refused).toHaveLength(1);
-    expect(getChannelOAuthAdapter("instagram")).toBeNull();
+    expect(getChannelOAuthAdapter("instagram", "publishing")).toBeNull();
   });
 
   test("token-minting authority in the web environment withholds the adapter and names the variables, never a value (audit M2)", () => {
@@ -1656,7 +1658,10 @@ describe("the authorisation adapter: scope policy and registration (Issue #1147)
 
       // Through the installer too: nothing reaches the registry.
       expect(installSocialChannelOAuthAdaptersFromEnv(env)).toHaveLength(1);
-      expect(getChannelOAuthAdapter("instagram"), name).toBeNull();
+      expect(
+        getChannelOAuthAdapter("instagram", "publishing"),
+        name
+      ).toBeNull();
     }
 
     // A blank value is not an authority; the adapter is composed.
@@ -1685,21 +1690,21 @@ describe("the authorisation adapter: scope policy and registration (Issue #1147)
     expect(() => registerChannelOAuthAdapter(permissive)).toThrow(
       /already registered/
     );
-    expect(getChannelOAuthAdapter("instagram")).toBe(first);
-    expect(getChannelOAuthAdapter("instagram")?.requiredScopes).toEqual([
-      ...INSTAGRAM_OAUTH_SCOPES
-    ]);
+    expect(getChannelOAuthAdapter("instagram", "publishing")).toBe(first);
+    expect(
+      getChannelOAuthAdapter("instagram", "publishing")?.requiredScopes
+    ).toEqual([...INSTAGRAM_OAUTH_SCOPES]);
 
     // Installing over an existing one is the same refusal, not a silent swap.
     expect(() => installSocialChannelOAuthAdaptersFromEnv(DEV)).toThrow(
       /already registered/
     );
-    expect(getChannelOAuthAdapter("instagram")).toBe(first);
+    expect(getChannelOAuthAdapter("instagram", "publishing")).toBe(first);
 
     // The test seam clears it.
     clearChannelOAuthAdaptersForTests();
     registerChannelOAuthAdapter(permissive);
-    expect(getChannelOAuthAdapter("instagram")).toBe(permissive);
+    expect(getChannelOAuthAdapter("instagram", "publishing")).toBe(permissive);
   });
 
   test("the web import closure of the adapter holds no token-minting code (audit M2)", () => {

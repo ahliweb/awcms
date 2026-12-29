@@ -9660,6 +9660,9 @@ msgstr ""
 msgid "The provider authorisation is not active."
 msgstr ""
 
+msgid "The provider authorization of this account does not cover this."
+msgstr ""
+
 msgid "WhatsApp Cloud API"
 msgstr ""
 

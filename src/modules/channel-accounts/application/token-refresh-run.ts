@@ -27,7 +27,7 @@
  *
  * ## Selection never starves and names only what it will process
  *
- * Only `active` connections of a composed provider whose token expires inside
+ * Only `active` connections of a composed provider and purpose whose token expires inside
  * that provider's window and whose lease is free are selected (SQL), nearest
  * expiry first. A connection that fails leaves the filter at once (its lease is
  * pushed out by the retry interval), one that expires leaves it for good, and
@@ -75,6 +75,7 @@ import {
   type TokenRefreshInput,
   type TokenRefreshResult
 } from "../domain/channel-token-refresh";
+import type { ConnectionPurpose } from "../domain/connection-purpose";
 import {
   acquireRefreshLease,
   completeRefresh,
@@ -189,7 +190,7 @@ function inTenantWork<T>(
   });
 }
 
-type Candidate = { id: string; provider: string };
+type Candidate = { id: string; provider: string; purpose: ConnectionPurpose };
 
 type Leased = {
   connectionId: string;
@@ -235,25 +236,34 @@ function policyOf(
 async function selectCandidates(
   tx: Bun.SQL,
   tenantId: string,
-  providers: readonly { provider: string; windowSeconds: number }[],
+  targets: readonly {
+    provider: string;
+    purpose: ConnectionPurpose;
+    windowSeconds: number;
+  }[],
   excludeIds: readonly string[],
   limit: number
 ): Promise<Candidate[]> {
-  if (providers.length === 0 || limit <= 0) return [];
+  if (targets.length === 0 || limit <= 0) return [];
 
   return (await tx`
-    SELECT c.id, c.provider
+    SELECT c.id, c.provider, c.purpose
     FROM awcms_channel_provider_connections AS c
     JOIN unnest(
       ${tx.array(
-        providers.map((p) => p.provider),
+        targets.map((target) => target.provider),
         "text"
       )}::text[],
       ${tx.array(
-        providers.map((p) => String(p.windowSeconds)),
+        targets.map((target) => target.purpose),
+        "text"
+      )}::text[],
+      ${tx.array(
+        targets.map((target) => String(target.windowSeconds)),
         "text"
       )}::text[]
-    ) AS w(provider, window_seconds) ON w.provider = c.provider
+    ) AS w(provider, purpose, window_seconds)
+      ON w.provider = c.provider AND w.purpose = c.purpose
     WHERE c.tenant_id = ${tenantId}
       AND c.grant_state = 'active'
       AND c.auth_mode = 'oauth2'
@@ -641,9 +651,12 @@ export async function runTokenRefreshForTenant(
     errors: 0
   };
   const clock = options.now ?? (() => new Date());
-  const byProvider = new Map(
-    options.refreshers.map((refresher) => [refresher.provider, refresher])
-  );
+  const refresherOf = (candidate: Candidate) =>
+    options.refreshers.find(
+      (refresher) =>
+        refresher.provider === candidate.provider &&
+        (refresher.purpose ?? "publishing") === candidate.purpose
+    )!;
   const blocked = new Set<string>();
   const seen = new Set<string>();
   const max = options.maxRefreshesPerTenant ?? DEFAULT_MAX_REFRESHES_PER_TENANT;
@@ -652,17 +665,18 @@ export async function runTokenRefreshForTenant(
   const leaseSeconds = refreshLeaseSeconds(deadlineMs);
 
   while (result.attempted < max) {
-    const providers = [...byProvider.values()]
+    const targets = options.refreshers
       .filter((refresher) => !blocked.has(refresher.provider))
       .map((refresher) => ({
         provider: refresher.provider,
+        purpose: refresher.purpose ?? ("publishing" as const),
         windowSeconds: policyOf(refresher, options).windowSeconds
       }));
     const batch = await inTenantWork(sql, tenantId, (tx) =>
       selectCandidates(
         tx,
         tenantId,
-        providers,
+        targets,
         [...seen],
         Math.min(SELECTION_BATCH, max - result.attempted)
       )
@@ -677,7 +691,7 @@ export async function runTokenRefreshForTenant(
 
       if (blocked.has(candidate.provider)) continue;
 
-      const refresher = byProvider.get(candidate.provider)!;
+      const refresher = refresherOf(candidate);
       const breaker = getProviderCircuitBreaker(
         `social-refresh-${refresher.provider}`
       );

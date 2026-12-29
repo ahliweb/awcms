@@ -41,6 +41,8 @@ import {
 import type { ChannelHealthState } from "../domain/channel-accounts-constants";
 import {
   buildCapabilityViews,
+  connectionFactsOf,
+  loadConnectionCapabilityRows,
   type CapabilityRowRecord
 } from "./capability-directory";
 
@@ -117,18 +119,11 @@ export async function listAccountSummaries(
       AND account_id = ANY(${tx.array(accountIds, "uuid")})
   `) as (CapabilityRowRecord & { account_id: string })[];
 
-  const grantStates = new Map<string, string>();
-
-  if (connectionIds.length > 0) {
-    const connectionRows = (await tx`
-      SELECT id, grant_state
-      FROM awcms_channel_provider_connections
-      WHERE tenant_id = ${tenantId}
-        AND id = ANY(${tx.array(connectionIds, "uuid")})
-    `) as { id: string; grant_state: string }[];
-
-    for (const row of connectionRows) grantStates.set(row.id, row.grant_state);
-  }
+  const connections = await loadConnectionCapabilityRows(
+    tx,
+    tenantId,
+    connectionIds
+  );
 
   const healthByAccount = new Map(
     healthRows.map((row) => [row.account_id, row])
@@ -148,12 +143,7 @@ export async function listAccountSummaries(
         provider: account.provider,
         accountKind: account.accountKind,
         status: account.status,
-        // A connection that cannot be read is NOT an active one (the same rule
-        // as `listAccountCapabilities`).
-        connectionGrantState:
-          account.connectionId === null
-            ? null
-            : (grantStates.get(account.connectionId) ?? "missing")
+        ...connectionFactsOf(account.connectionId, connections)
       },
       capabilitiesByAccount.get(account.id) ?? []
     );

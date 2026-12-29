@@ -3760,6 +3760,7 @@ export const ID_CATALOG: CompiledCatalog = {
   "The proposed time cannot be in the future.": ["Waktu yang diusulkan tidak boleh di masa depan."],
   "The provider authorisation is not active.": ["Otorisasi penyedia tidak aktif."],
   "The provider authorisation was revoked and its credentials were erased.": ["Otorisasi penyedia dicabut dan kredensialnya dihapus."],
+  "The provider authorization of this account does not cover this.": ["Otorisasi penyedia pada akun ini tidak mencakup hal ini."],
   "The provider does not offer this.": ["Penyedia tidak menawarkan ini."],
   "The provider is not recognised.": ["Penyedia tidak dikenali."],
   "The provider's own identifier for this account (a device id, a bot id or a sender address). It is not a credential. An identity another tenant has already registered is refused.": ["Pengenal akun ini dari penyedia sendiri (id perangkat, id bot, atau alamat pengirim). Ini bukan kredensial. Identitas yang sudah didaftarkan tenant lain ditolak."],
