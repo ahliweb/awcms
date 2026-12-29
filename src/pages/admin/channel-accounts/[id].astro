@@ -428,7 +428,7 @@ function quota(health: AccountHealthView): string | null {
       {account.statusReason === AUTHORIZATION_ENDED_REASON && (
         <p class="state-notice" id="channel-account-authorization-ended">
           {t(
-            "{provider} no longer accepts the authorization of this account, so messages and comments on it cannot be answered from here. Authorize {provider} again and give this account the new authorization. If the account should stay disconnected, disconnect it here and also remove the app in the settings of {provider}.",
+            "{provider} no longer accepts the authorization of this account, so messages and comments on it cannot be answered from here. Authorize it with that provider again and give this account the new authorization. If the account should stay disconnected, disconnect it here and also remove the app in the settings of that provider.",
             { provider: providerName }
           )}
         </p>

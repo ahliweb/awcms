@@ -3284,9 +3284,23 @@ suite("whatsapp_delivery sender routing against PostgreSQL", () => {
           )
         ).toHaveLength(0);
 
-        // Everything else is denied: a display name, an actor stamp, whole-table reads.
+        // sql/1111 (ADR-0205): the authorization notice job also reads the name of
+        // an account and who owns it.
+        await inTenantWorker(
+          TENANT_A,
+          (tx) => tx`SELECT display_name FROM awcms_channel_accounts`
+        );
+        await inTenantWorker(
+          TENANT_A,
+          (tx) => tx`
+            SELECT tenant_id, account_id, tenant_user_id, kind
+            FROM awcms_channel_account_assignments
+          `
+        );
+
+        // Everything else is denied: an actor stamp, whole-table reads.
         for (const probe of [
-          (tx: Bun.SQL) => tx`SELECT display_name FROM awcms_channel_accounts`,
+          (tx: Bun.SQL) => tx`SELECT updated_by FROM awcms_channel_accounts`,
           (tx: Bun.SQL) => tx`SELECT created_by FROM awcms_channel_accounts`,
           (tx: Bun.SQL) => tx`SELECT * FROM awcms_channel_accounts`,
           (tx: Bun.SQL) =>
