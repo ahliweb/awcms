@@ -36,6 +36,8 @@ import {
   resetDatabase,
   appDatabaseUrl,
   setOutboundHold,
+  grantOutboundHoldToOwner,
+  ownerDatabaseUrl,
   setupIntegrationDatabase,
   teardownIntegrationDatabase,
   workerRoleActivated
@@ -505,14 +507,16 @@ suite("the outbound hold of a restored database (Issue #2437)", () => {
     }
   });
 
-  const release = (...args: string[]) =>
+  const releaseAs = (url: string, ...args: string[]) =>
     Bun.spawnSync(["bun", "scripts/outbound-release.ts", ...args], {
       env: {
         PATH: process.env.PATH ?? "/usr/bin:/bin",
         HOME: process.env.HOME ?? "/tmp",
-        DATABASE_URL: adminUrlForDatabase(EPHEMERAL_DATABASE_NAME)
+        DATABASE_URL: url
       }
     });
+  const release = (...args: string[]) =>
+    releaseAs(adminUrlForDatabase(EPHEMERAL_DATABASE_NAME), ...args);
 
   const statuses = async () =>
     (
@@ -613,7 +617,7 @@ suite("the outbound hold of a restored database (Issue #2437)", () => {
     expect((await releaseAudit())[0]!.actor_tenant_user_id).toBe(user!.id);
   });
 
-  test("outbound:release waits for the replay, then cancels what was restored", async () => {
+  test("outbound:release as a database owner without superuser cancels what was restored", async () => {
     if (!workerRoleActivated) return;
 
     await seedPush(1, await seedSubscription());
@@ -623,6 +627,13 @@ suite("the outbound hold of a restored database (Issue #2437)", () => {
     // A second later than the rows above: `created_at` is finer than `since`.
     const since = new Date(Date.now() + 1000).toISOString();
     await seedEmail(1);
+
+    // Content that must not outlive a cancellation (the first message only).
+    await admin()`
+      UPDATE awcms_whatsapp_messages
+      SET clear_content_at_end = true, body = 'code 1234',
+          variables = '{"code": "1234"}'::jsonb
+    `;
 
     // One more in each other queue, queued after the hold began.
     const chain = (await admin()`
@@ -656,10 +667,17 @@ suite("the outbound hold of a restored database (Issue #2437)", () => {
     await setOutboundHold(`${since};open=2`);
     expect(release().stderr.toString()).toContain("left 2 entries open");
 
-    const released = release("--accept-open");
+    // Every tenant table has FORCE row security, which binds its owner too.
+    await grantOutboundHoldToOwner(true);
 
-    expect(released.stderr.toString()).toBe("");
-    expect(released.exitCode).toBe(0);
+    try {
+      const released = releaseAs(ownerDatabaseUrl(), "--accept-open");
+
+      expect(released.stderr.toString()).toBe("");
+      expect(released.exitCode).toBe(0);
+    } finally {
+      await grantOutboundHoldToOwner(false);
+    }
 
     for (const table of [
       "awcms_email_messages",
@@ -670,6 +688,13 @@ suite("the outbound hold of a restored database (Issue #2437)", () => {
       expect(await countRows(table, "cancelled")).toBe(1);
       expect(await countRows(table, "queued")).toBe(1);
     }
+
+    expect(
+      (await admin()`
+        SELECT body, variables FROM awcms_whatsapp_messages
+        WHERE status = 'cancelled'
+      `) as unknown[]
+    ).toEqual([{ body: "", variables: {} }]);
 
     // Queued after the hold began: kept, and sent once the hold is gone.
     expect((await dispatchEmail()).claimed).toBe(1);

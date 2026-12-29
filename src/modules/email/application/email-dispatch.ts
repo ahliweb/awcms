@@ -1560,13 +1560,14 @@ function senderLogField(
 
 /**
  * For `outbound:release` after a restore (Issue #2437): what the restored
- * database still has queued is cancelled, never sent.
+ * database still has queued is cancelled, never sent. Returns the ids, for the
+ * records that claim one of these mails left.
  */
 export async function cancelEmailQueuedBefore(
   tx: Bun.SQL,
   tenantId: string,
   before: Date
-): Promise<number> {
+): Promise<string[]> {
   const rows = (await tx`
     UPDATE awcms_email_messages
     SET status = 'cancelled', next_attempt_at = NULL
@@ -1576,5 +1577,5 @@ export async function cancelEmailQueuedBefore(
     RETURNING id
   `) as { id: string }[];
 
-  return rows.length;
+  return rows.map((row) => row.id);
 }

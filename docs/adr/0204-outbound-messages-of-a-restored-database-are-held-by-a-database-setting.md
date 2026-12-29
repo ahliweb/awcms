@@ -51,6 +51,8 @@ On PostgreSQL 18.7 and 17.12 (throwaway containers, 28 December 2026):
 4. The only message that leaves under the hold is a password reset e-mail queued
    after it began, and only once the replay has written its mark. The
    self-registration e-mail is queued in the same category, so it passes too.
+   The exception opens once the mark exists, also when the replay left entries
+   open.
 5. `erasures:replay --apply` that completes writes its result on the hold, over
    its owner connection, as `<start>;open=<entries left open>`. A run that fails
    takes an earlier mark away. A start it cannot read, or an owner role that may
@@ -63,7 +65,9 @@ On PostgreSQL 18.7 and 17.12 (throwaway containers, 28 December 2026):
    began and the booking reminders already due, skips the pending deliveries of
    the OMES verdict consumer (an external worker would carry it out; every
    consumer is classified or a test fails), records an audit event per tenant,
-   with the actor where `--actor` is given, and removes the setting last.
+   with the actor where `--actor` is given, and removes the setting last. A
+   notice before an automatic erasure whose mail is cancelled loses its record,
+   so the person is told again and the erasure waits its 72 hours again.
 
 ## Alternatives
 
@@ -81,8 +85,15 @@ On PostgreSQL 18.7 and 17.12 (throwaway containers, 28 December 2026):
   set the hold; the runbook sets it by hand.
 - It is an operating safeguard, not a security boundary: the database owner can
   remove it.
-- Not reached: `crm-follow-up:dispatch` (staff notices queued during the hold
-  are sent after it), the OMES queue itself, a pending Telegram webhook change,
+- A record of a notice before reads as told, so keeping it would let the erasure
+  go ahead for somebody whose mail was cancelled. The cancelled mail keeps its
+  address until the e-mail queue purge removes it (`email.messages`, 90 days by
+  default).
+- The notices about account actions that Issue #2405 adds in a second pull
+  request are not in the code yet. That pull request has to say what the hold and
+  the release do with them, in the same two places.
+- Not reached: `crm-follow-up:dispatch` and `omnichannel-inbox:sla` (staff
+  notices queued during the hold are sent after it), the OMES queue itself, a pending Telegram webhook change,
   and jobs that write to outside services without sending a message (DNS
   records, storage). The restore drill runbook, section 8, says what to check.
 - The release keeps the pending deliveries of the other consumers. An approved

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0204-outbound-messages-of-a-restored-database-are-held-by-a-database-setting.md)
 
-<!-- i18n-source-hash: sha256:113cadd68bd76cf39916d0bf3b174fad83b4f05c9bc73d340fd28cad01a96239 -->
+<!-- i18n-source-hash: sha256:12c40a79de94a13ef2c256a6d2d3416e38556dfeb7e3d676e9a644b7f1dc182e -->
 
 # ADR-0204 — Pesan keluar dari basis data hasil pemulihan ditahan oleh setelan basis data
 
@@ -55,7 +55,8 @@ Pada PostgreSQL 18.7 dan 17.12 (container sekali pakai, 28 Desember 2026):
 4. Satu-satunya pesan yang keluar saat ditahan adalah email reset kata sandi yang
    diantrekan sesudah penahanan dimulai, dan hanya setelah replay menulis
    tandanya. Email pendaftaran mandiri diantrekan pada kategori yang sama, jadi
-   ikut lewat.
+   ikut lewat. Pengecualian itu terbuka begitu tandanya ada, juga bila replay
+   menyisakan entri terbuka.
 5. `erasures:replay --apply` yang selesai menulis hasilnya pada penahanan, lewat
    koneksi pemiliknya, sebagai `<waktu mulai>;open=<entri yang tersisa terbuka>`.
    Run yang gagal mencabut tanda sebelumnya. Waktu mulai yang tidak terbaca, atau
@@ -70,7 +71,9 @@ Pada PostgreSQL 18.7 dan 17.12 (container sekali pakai, 28 Desember 2026):
    melewati delivery tertunda milik consumer verdict OMES (worker eksternal akan
    mengerjakannya; setiap consumer diklasifikasi atau sebuah uji gagal),
    mencatat audit per tenant, dengan pelaku bila `--actor` diberikan, dan
-   menghapus setelan paling akhir.
+   menghapus setelan paling akhir. Catatan pemberitahuan sebelum penghapusan
+   otomatis yang emailnya dibatalkan ikut dihapus, sehingga orangnya diberi tahu
+   lagi dan penghapusan menunggu 72 jam lagi.
 
 ## Alternatif
 
@@ -88,8 +91,16 @@ Pada PostgreSQL 18.7 dan 17.12 (container sekali pakai, 28 Desember 2026):
   saklar; runbook memasangnya dengan tangan.
 - Ini pengaman operasi, bukan batas keamanan: pemilik basis data bisa
   menghapusnya.
-- Tidak terjangkau: `crm-follow-up:dispatch` (pemberitahuan staf yang
-  diantrekan selama penahanan dikirim sesudahnya), antrean OMES itu sendiri,
+- Catatan pemberitahuan sebelum penghapusan berarti sudah diberi tahu, jadi
+  mempertahankannya membuat penghapusan tetap berjalan bagi orang yang emailnya
+  dibatalkan. Email yang dibatalkan masih menyimpan alamatnya sampai purge antrean
+  email menghapusnya (`email.messages`, bawaan 90 hari).
+- Pemberitahuan tentang tindakan akun yang ditambahkan Issue #2405 di pull request
+  kedua belum ada di kode. Pull request itu harus menyebut apa yang dilakukan
+  penahanan dan pelepasan terhadapnya, di dua tempat yang sama.
+- Tidak terjangkau: `crm-follow-up:dispatch` dan `omnichannel-inbox:sla`
+  (pemberitahuan staf yang diantrekan selama penahanan dikirim sesudahnya),
+  antrean OMES itu sendiri,
   perubahan webhook Telegram yang tertunda, dan job yang menulis ke layanan luar
   tanpa mengirim pesan (record DNS, penyimpanan). Runbook gladi pemulihan bagian
   8 menyebut apa yang diperiksa.

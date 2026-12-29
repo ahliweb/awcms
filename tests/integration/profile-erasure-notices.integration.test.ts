@@ -21,7 +21,9 @@ import {
   getAdminSql,
   getRuntimeSql,
   getWorkerRoleSql,
+  grantOutboundHoldToOwner,
   integrationEnabled,
+  ownerDatabaseUrl,
   resetDatabase,
   setOutboundHold,
   setupIntegrationDatabase,
@@ -1863,6 +1865,46 @@ suite("notices about the automatic erasure of a profile (#2405)", () => {
 
     expect(await mails(BEFORE)).toHaveLength(1);
     expect(await isErased(due)).toBe(false);
+  });
+
+  test("a notice the release cancels is given again, with its 72 hours (Issue #2437)", async () => {
+    if (!workerReady()) return;
+
+    const due = await profile(T1, "restored", 91 * DAY);
+    await address(T1, due, "restored@example.test");
+    await notify();
+    // Without the release forgetting it, the next sweep would erase.
+    await toldHoursAgo(due, 73);
+    await setOutboundHold(
+      `${new Date(Date.now() + 1000).toISOString()};open=0`
+    );
+    await grantOutboundHoldToOwner(true);
+
+    try {
+      const released = Bun.spawnSync(["bun", "scripts/outbound-release.ts"], {
+        env: {
+          PATH: process.env.PATH ?? "/usr/bin:/bin",
+          HOME: process.env.HOME ?? "/tmp",
+          DATABASE_URL: ownerDatabaseUrl()
+        }
+      });
+
+      expect(released.stderr.toString()).toBe("");
+      expect(released.exitCode).toBe(0);
+    } finally {
+      await grantOutboundHoldToOwner(false);
+      await setOutboundHold(null);
+    }
+
+    expect(await notices(due)).toEqual([]);
+
+    await sweep();
+
+    expect(await isErased(due)).toBe(false);
+    expect((await mails(BEFORE)).map((mail) => mail.status).sort()).toEqual([
+      "cancelled",
+      "queued"
+    ]);
   });
 
   test("the readiness warning counts overdue profiles, organizations without a contact and addresses that stayed", async () => {

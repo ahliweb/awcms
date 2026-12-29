@@ -5,7 +5,9 @@
  *   bun run outbound:release --without-replay --reason=<text> [--actor=...]
  *
  * Run with `DATABASE_URL` of the database owner, after `erasures:replay --apply`.
- * It cancels what was queued before the hold began, then removes the setting.
+ * It cancels what was queued before the hold began, forgets that a notice
+ * before an automatic erasure was queued when its mail is among them, then
+ * removes the setting.
  * It refuses while the replay has not completed, and while the replay left
  * entries open unless `--accept-open` says they were checked.
  * `--without-replay` releases where the replay cannot be run at all; the reason
@@ -30,9 +32,44 @@ import {
 } from "./lib/outbound-hold-owner";
 import { CONSUMERS_SKIPPED_AT_RELEASE } from "./lib/outbound-release-consumers";
 
+/**
+ * A notice before an automatic erasure that reads `queued` counts as told
+ * (`sql/1191`). Where the release cancelled its mail, the record goes, so the
+ * next run tells the person again and waits its 72 hours again.
+ */
+async function forgetCancelledErasureNotices(
+  tx: Bun.SQL,
+  tenantId: string,
+  mailIds: readonly string[]
+): Promise<number> {
+  if (mailIds.length === 0) return 0;
+
+  const ids = tx.array([...mailIds], "text");
+  const rows = (await tx`
+    DELETE FROM awcms_data_lifecycle_erasure_notices
+    WHERE tenant_id = ${tenantId} AND after_recorded_at IS NULL
+      AND before_message_id = ANY (${ids}::text[]::uuid[])
+    RETURNING id
+  `) as { id: string }[];
+  // A row security policy that hides a row from DELETE removes nothing and
+  // raises nothing, so look again. A failure here leaves the hold in place.
+  const [left] = (await tx`
+    SELECT count(*)::int AS count FROM awcms_data_lifecycle_erasure_notices
+    WHERE tenant_id = ${tenantId} AND after_recorded_at IS NULL
+      AND before_message_id = ANY (${ids}::text[]::uuid[])
+  `) as { count: number }[];
+
+  if (left!.count > 0) {
+    throw new Error(
+      "outbound:release: this role could not remove the record of a cancelled erasure notice."
+    );
+  }
+
+  return rows.length;
+}
+
 const QUEUES = {
   bookingReminders: cancelBookingRemindersDueBefore,
-  email: cancelEmailQueuedBefore,
   push: cancelPushQueuedBefore,
   whatsapp: cancelWhatsappQueuedBefore,
   telegram: cancelTelegramQueuedBefore,
@@ -191,7 +228,22 @@ async function main(argv: string[]): Promise<number> {
 
         for (const [name, cancel] of Object.entries(QUEUES)) {
           cancelled[name] = await cancel(tx, tenant.id, hold.since!);
-          totals[name] = (totals[name] ?? 0) + cancelled[name];
+        }
+
+        const mailIds = await cancelEmailQueuedBefore(
+          tx,
+          tenant.id,
+          hold.since!
+        );
+        cancelled.email = mailIds.length;
+        cancelled.erasureNoticesForgotten = await forgetCancelledErasureNotices(
+          tx,
+          tenant.id,
+          mailIds
+        );
+
+        for (const [name, count] of Object.entries(cancelled)) {
+          totals[name] = (totals[name] ?? 0) + count;
         }
 
         await recordAuditEvent(tx, {

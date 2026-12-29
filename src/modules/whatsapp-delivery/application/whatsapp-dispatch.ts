@@ -2357,7 +2357,12 @@ export async function cancelWhatsappQueuedBefore(
 ): Promise<number> {
   const rows = (await tx`
     UPDATE awcms_whatsapp_messages
-    SET status = 'cancelled', next_attempt_at = NULL, updated_at = now()
+    SET status = 'cancelled', next_attempt_at = NULL,
+        body = CASE WHEN contains_secret OR clear_content_at_end
+                    THEN '' ELSE body END,
+        variables = CASE WHEN contains_secret OR clear_content_at_end
+                        THEN '{}'::jsonb ELSE variables END,
+        updated_at = now()
     WHERE tenant_id = ${tenantId}
       AND status IN ('queued', 'retry_wait', 'sending')
       AND created_at < ${before}

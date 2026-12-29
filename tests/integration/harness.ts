@@ -260,6 +260,24 @@ export async function setOutboundHold(since: string | null): Promise<void> {
   );
 }
 
+/** For a script that a test runs as the schema owner (no superuser). */
+export function ownerDatabaseUrl(): string {
+  return ownerUrl();
+}
+
+/**
+ * Gives the schema owner the grant a deployment needs for the outbound hold, or
+ * takes it back. Parameter grants are cluster wide, and a role that holds one
+ * cannot be dropped, so revoke it again.
+ */
+export async function grantOutboundHoldToOwner(grant: boolean): Promise<void> {
+  await getAdminSql().unsafe(
+    grant
+      ? `GRANT SET ON PARAMETER awcms.outbound_hold TO "${OWNER_ROLE}"`
+      : `REVOKE SET ON PARAMETER awcms.outbound_hold FROM "${OWNER_ROLE}"`
+  );
+}
+
 /** For a script that a test runs as the request role. */
 export function appDatabaseUrl(): string {
   return appUrl();

@@ -417,9 +417,10 @@ automatic profile erasure (`data-lifecycle:erasure-notices:queue` and
 the OMES worker poll
 answers `idle`. Then:
 
-1. **Until the release, keep `crm-follow-up:dispatch` stopped**: what it queues
-   during the hold is sent after the release. Its notices go to staff; one
-   repeated or late notice after the release is a known limit.
+1. **Until the release, keep `crm-follow-up:dispatch` and
+   `omnichannel-inbox:sla` stopped**: what they queue during the hold is sent
+   after the release. Their notices go to staff; one repeated or late notice
+   after the release is a known limit.
 2. Run `erasures:replay --apply` (section 5, step 7), then apply the changes of
    step 8. The replay writes its result on the hold: the release waits for it,
    and asks for `--accept-open` when entries were left open (exit code `2`).
@@ -446,11 +447,9 @@ answers `idle`. Then:
    booking reminders already due, and the pending deliveries of the consumers
    that would send again. It keeps an approved attendance correction, which
    counts for pay: the requester can get that outcome e-mail a second time.
-   A notice about an automatic erasure that was queued in the backup is
-   cancelled too, while its record still says it was queued: the erasure can
-   follow 72 hours after that time. Before the release, check the queued mail of
-   the categories `system.erasure_notice_before` and
-   `system.erasure_notice_after` against the mail provider.
+   A notice before an automatic erasure that was queued in the backup is
+   cancelled like any mail, and its record is removed: the next run of the
+   notice jobs tells the person again, and the erasure waits 72 hours from then.
    Where the replay cannot be run at all,
    `--without-replay --reason=<text>` releases anyway and is audited: erased
    people may be back. Do not put personal data in the reason.
