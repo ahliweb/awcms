@@ -190,8 +190,12 @@ suite("articles that the publish check holds back", () => {
   });
 
   test("under an outbound hold, an article that was due before it gets no social job (Issue #2437)", async () => {
-    await seedDue("old", 1, 2, null);
-    await seedDue("new", 1, 0, null);
+    // The hold starts between the two. Neither time is close to a boundary:
+    // seeding uses the database clock and the run uses the clock of this
+    // process, so an article that is due "right now" by one of them may not be
+    // due yet by the other.
+    await seedDue("old", 1, 3, null);
+    await seedDue("new", 1, 1, null);
     const posted: string[] = [];
     const publish = () =>
       publishDueScheduledPosts(
@@ -207,7 +211,7 @@ suite("articles that the publish check holds back", () => {
         }
       );
 
-    await setOutboundHold(new Date(Date.now() - 3_600_000).toISOString());
+    await setOutboundHold(new Date(Date.now() - 2 * 3_600_000).toISOString());
     try {
       const result = await publish();
 
