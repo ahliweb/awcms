@@ -26,7 +26,8 @@ function activeJobs() {
   const { jobs } = collectScheduledJobs(listModules());
 
   return jobs.flatMap((job) =>
-    job.schedule.mode === "cron" && job.schedule.backlog === "bounded"
+    job.schedule.mode === "cron" &&
+    job.schedule.backlog !== "review-before-first-run"
       ? [{ target: job.target, expression: job.schedule.expression }]
       : []
   );
@@ -73,7 +74,8 @@ describe("the generated crontab stays inside the connection budget", () => {
   test("validateSchedules reports a budget breach (mutation: pile the jobs on one minute)", () => {
     const { jobs } = collectScheduledJobs(listModules());
     const piled = jobs.map((job) =>
-      job.schedule.mode === "cron" && job.schedule.backlog === "bounded"
+      job.schedule.mode === "cron" &&
+      job.schedule.backlog !== "review-before-first-run"
         ? { ...job, schedule: { ...job.schedule, expression: "0 3 * * *" } }
         : job
     );

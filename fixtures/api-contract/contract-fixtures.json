@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "08395477b8781948ebfdbd3cadb40235ac5b289ebd605ce383fe265e7943092e",
-  "contentSha256": "f2f11f60a1055bc8667b6c08ec8b9493b839bfa8425dd64535423ba6105fe70c",
+  "contractSha256": "ff1607b3958163717757949b774f94aa78ddb8cd9df131e7992fa870edc6d1df",
+  "contentSha256": "4301b5dd1546bf54cba210be286a5ce9b3fb95ab0f304e3d6c83fad859ab68da",
   "summary": {
     "operations": 815,
-    "fixtures": 2066,
+    "fixtures": 2068,
     "declared": 109,
-    "generated": 1957,
+    "generated": 1959,
     "skipped": 9
   },
   "sharedResponses": {
@@ -17150,6 +17150,21 @@
             }
           }
         },
+        "429": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -21012,6 +21027,21 @@
         },
         "429": {
           "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         }
       },
       "operationId": "dataLifecycleSubjectEraseDecide",

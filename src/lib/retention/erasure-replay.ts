@@ -111,7 +111,7 @@ async function replaySubject({
   const tenantId = entry.tenantId;
   const subjectId = entry.subjectTenantUserId!;
   const [request] = (await tx`
-    SELECT status, request_type, scope, subject_tenant_user_id
+    SELECT status, request_type, scope, origin, subject_tenant_user_id
     FROM awcms_subject_requests
     WHERE tenant_id = ${tenantId} AND id = ${entry.id}
     FOR UPDATE
@@ -119,6 +119,7 @@ async function replaySubject({
     status: string;
     request_type: string;
     scope: string;
+    origin: string;
     subject_tenant_user_id: string;
   }[];
 
@@ -156,8 +157,14 @@ async function replaySubject({
     return "held";
   }
 
-  // A request made before the backup and approved after it is still pending.
-  if (request?.status === "pending_approval") {
+  // A request made before the backup and approved after it is still pending. A retention
+  // proposal stays so: `sql/1193` completes it only with the notices of an approval, and
+  // the replay sends none. The data goes, and a person approves the proposal again.
+  const completesRequest =
+    request?.status === "pending_approval" &&
+    request.origin !== "retention_sweep";
+
+  if (completesRequest) {
     const claim = await claimPendingErasure(tx, tenantId, entry.id!, actor, {
       approved: true,
       reason: "replay of an erasure approved before the restore"
@@ -176,7 +183,7 @@ async function replaySubject({
     { revokedByTenantUserId: actor }
   );
 
-  if (request?.status === "pending_approval") {
+  if (completesRequest) {
     await recordErasureOutcome(tx, tenantId, entry.id!, {
       tablesAnswered: erasureWrites(plan).length,
       tablesUnanswered: plan.unansweredEntries.length,
@@ -189,7 +196,7 @@ async function replaySubject({
 
   await auditReplay(tx, entry, actor, correlationId, {
     subjectTenantUserId: subjectId,
-    requestRecorded: request?.status === "pending_approval"
+    requestRecorded: completesRequest
   });
 
   return "erased";

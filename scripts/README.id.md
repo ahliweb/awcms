@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:c1bf61a0351bab28a450e52fc5ded60985381325788b8a349f1b8d8e5fb9d92c -->
+<!-- i18n-source-hash: sha256:4983a1d3152265af797bba87dbfef3a3a4a6b59b1f49492be88ad17596c49741 -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-210 target menjalankan berkas di `scripts/`; 81 di antaranya
+211 target menjalankan berkas di `scripts/`; 81 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -101,6 +101,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `crm-leads:retention:sweep`                         | `crm-leads-retention-sweep.ts`                      | —    |
 | `crm-leads:scope-impact:report`                     | `crm-leads-scope-impact-report.ts`                  | —    |
 | `crm-leads:scope:check`                             | `crm-leads-scope-check.ts`                          | ✅   |
+| `data-lifecycle:account-erasure-notices:queue`      | `data-lifecycle-account-erasure-notices.ts`         | —    |
 | `data-lifecycle:archive-purge`                      | `data-lifecycle-archive-purge.ts`                   | —    |
 | `data-lifecycle:erasure-notices:queue`              | `data-lifecycle-erasure-notices.ts`                 | —    |
 | `data-lifecycle:registry:check`                     | `data-lifecycle-registry-check.ts`                  | ✅   |

@@ -1,6 +1,7 @@
 import { fail } from "../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import { authorizeInTransaction } from "../../../../../modules/identity-access/application/access-guard";
+import { exportRateLimit } from "../../../../../modules/crm-leads/application/export-rate-limit";
 import { listLeadsForExport } from "../../../../../modules/crm-leads/application/lead-directory";
 import {
   LEAD_EXPORT_CONTENT_TYPE,
@@ -37,6 +38,8 @@ import {
  * - **Every cell** is formula-neutralised (`csvCellForWrite`).
  * - **At most 5,000 rows.** A file that would be longer is refused (`422
  *   EXPORT_TOO_LARGE`), never cut: narrow it with the list's filters.
+ * - **Rate limited** per signed-in person (`export-rate-limit.ts`): `429` with
+ *   `Retry-After`, nothing read and nothing audited.
  * - **Audited with counts only** (rows, contact points, filters), at warning.
  * - A machine credential is refused (a bulk contact list is an accountable act
  *   of a person). Import is not part of this route (Issue #1675 stays open).
@@ -67,6 +70,14 @@ export const GET = defineTenantRoute<ExportLeadsQuery>({
     );
 
     if (!read.allowed) return read.denied;
+
+    // The per-principal budget, after both keys and before the leads are read.
+    const throttled = await exportRateLimit(
+      context.auth.context.tenantId,
+      context.auth.context.tenantUserId
+    );
+
+    if (throttled) return throttled;
 
     const { prepared } = context;
     const scopeActor = leadScopeActorFor(context);

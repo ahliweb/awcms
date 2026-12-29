@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:39683887c1e97f94a1d76acaf87e4728e0f7e9181aa20bb5c829ec5fcaf47b28 -->
+<!-- i18n-source-hash: sha256:4150af2c44863b324d16f65c0de86d58505a75b65ccc0edf6c4c3f46619516c7 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -168,7 +168,7 @@ tentangnya.
 | Penghapusan                                                         | Siapa yang diberi tahu                                                     |
 | ------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | Profil tanpa akun, 90 hari setelah seseorang menghapusnya           | Orangnya, lewat email, sebelum dan sesudah (#2405)                         |
-| Akun, 90 hari setelah dinonaktifkan dan setelah disetujui seseorang | Belum dibangun: dua email yang sama menyusul (#2405)                       |
+| Akun, 90 hari setelah dinonaktifkan dan setelah disetujui seseorang | Pemegang akun, lewat email, sebelum dan sesudah (#2405)                    |
 | Prospek: `crm_leads.leads` 365                                      | Modul produk mengirim kedua pesan; `CrmLeadPort` menyebut orangnya (#2378) |
 
 Angka di belakang nama adalah masa bawaan dalam hari; tenant boleh mengubahnya dalam batas
@@ -184,7 +184,7 @@ Hanya disebut di kebijakan privasi:
 Tanpa pemberitahuan, karena tidak ada data tentang orang yang dihapus otomatis:
 
 - **Catatan tentang sistem dan halaman; sebagian menyebut administrator yang bertindak:** `data_lifecycle.data_lifecycle_runs` 180, `seo_distribution.not_found_observations` 30, `site_search.index_failures` 90, `omes_control.health_snapshots` 30, `omes_control.jobs` 60, `omes_control.audit_projections` 730, `omes_control.servers` 365, `omes_control.enrollments` 30, `omes_control.deployments` 180, `omes_control.operation_requests` 60, `omes_control.backup_snapshots` 90, `omes_control.worker_nonces` 1, `omes_control.worker_results` 730, `omes_control.ai_privacy_posture` 730, `omes_control.ai_egress_approvals` 730, `omes_control.hermes_orchestration_trees` 30, `omes_control.hermes_orchestration_events` 90, `omes_control.repository_progress_config` 365, `omes_control.repository_progress` 30
-- **Tidak ada job yang menghapusnya; sebagian boleh dihapus seseorang di layar:** `tenant_admin.tenants` 4018, `blog_content.blog_institutions` 365, `blog_content.blog_post_institutions` 365, `blog_content.blog_posts` 365, `blog_content.blog_pages` 365, `inventory.movements` 4018, `inventory.low_stock_signals` 3650, `inventory.locations` 3650, `inventory.settings` 3650, `inventory.balances` 4018, `procurement.documents` 4018, `procurement.document_lines` 4018, `procurement.document_movements` 4018, `procurement.document_events` 3650, `procurement.suppliers` 3650, `procurement.supplier_labels` 3650, `procurement.supplier_identifiers` 3650, `procurement.settings` 3650, `hr_workforce.employments` 4018, `hr_workforce.employment_terms` 4018, `hr_workforce.shift_templates` 3650, `hr_workforce.shift_assignments` 4018, `hr_workforce.attendance_events` 4018, `hr_workforce.attendance_corrections` 4018, `hr_workforce.geofences` 3650, `hr_workforce.geolocation_notices` 3650, `hr_workforce.geolocation_notice_acknowledgements` 4018, `hr_workforce.geolocation_settings` 3650, `hr_workforce.settings` 3650, `whatsapp_delivery.consents` 3650, `whatsapp_delivery.suppressions` 3650, `booking.settings` 1095, `booking.resource_pools` 1095, `booking.resources` 1095, `booking.resource_units` 1095, `booking.service_offerings` 1095, `booking.schedules` 1095, `booking.schedule_exceptions` 1095, `booking.resource_blocks` 1095, `booking.reservations` 1095, `booking.reservation_items` 1095, `booking.resource_allocations` 1095, `booking.staff_assignments` 1095, `booking.reminder_intents` 1095, `booking.reservation_events` 1095, `hr_commission.intake_settings` 1095, `hr_payroll.compensation` 4018, `hr_payroll.periods` 4018, `hr_payroll.runs` 4018, `hr_payroll.run_lines` 4018, `hr_payroll.run_events` 4018, `hr_payroll.deduction_types` 4018, `hr_payroll.settings` 3650, `telegram_delivery.settings` 3650, `crm_leads.contact_link_evidence` 3650, `telegram_engagement.endpoints` 3650, `telegram_engagement.contacts` 3650, `telegram_engagement.consents` 3650, `omnichannel_inbox.tags` 365, `omnichannel_inbox.sla_policies` 365, `hr_payroll.recovery_approvals` 4018.
+- **Tidak ada job yang menghapusnya; sebagian boleh dihapus seseorang di layar:** `tenant_admin.tenants` 4018, `blog_content.blog_institutions` 365, `blog_content.blog_post_institutions` 365, `blog_content.blog_posts` 365, `blog_content.blog_pages` 365, `inventory.movements` 4018, `inventory.low_stock_signals` 3650, `inventory.locations` 3650, `inventory.settings` 3650, `inventory.balances` 4018, `procurement.documents` 4018, `procurement.document_lines` 4018, `procurement.document_movements` 4018, `procurement.document_events` 3650, `procurement.suppliers` 3650, `procurement.supplier_labels` 3650, `procurement.supplier_identifiers` 3650, `procurement.settings` 3650, `hr_workforce.employments` 4018, `hr_workforce.employment_terms` 4018, `hr_workforce.shift_templates` 3650, `hr_workforce.shift_assignments` 4018, `hr_workforce.attendance_events` 4018, `hr_workforce.attendance_corrections` 4018, `hr_workforce.geofences` 3650, `hr_workforce.geolocation_notices` 3650, `hr_workforce.geolocation_notice_acknowledgements` 4018, `hr_workforce.geolocation_settings` 3650, `hr_workforce.settings` 3650, `whatsapp_delivery.consents` 3650, `whatsapp_delivery.suppressions` 3650, `booking.settings` 1095, `booking.resource_pools` 1095, `booking.resources` 1095, `booking.resource_units` 1095, `booking.service_offerings` 1095, `booking.schedules` 1095, `booking.schedule_exceptions` 1095, `booking.resource_blocks` 1095, `booking.reservations` 1095, `booking.reservation_items` 1095, `booking.resource_allocations` 1095, `booking.staff_assignments` 1095, `booking.reminder_intents` 1095, `booking.reservation_events` 1095, `hr_commission.intake_settings` 1095, `hr_payroll.compensation` 4018, `hr_payroll.periods` 4018, `hr_payroll.runs` 4018, `hr_payroll.run_lines` 4018, `hr_payroll.run_events` 4018, `hr_payroll.recovery_approvals` 4018, `hr_payroll.deduction_types` 4018, `hr_payroll.settings` 3650, `telegram_delivery.settings` 3650, `crm_leads.contact_link_evidence` 3650, `telegram_engagement.endpoints` 3650, `telegram_engagement.contacts` 3650, `telegram_engagement.consents` 3650, `omnichannel_inbox.tags` 365, `omnichannel_inbox.sla_policies` 365
 
 Pengenal yang dihapus sendiri, tanpa profilnya, juga dihapus permanen setelah 90 hari.
 Saat ini tidak ada kode yang menghapus pengenal seperti itu, jadi tidak ada
@@ -239,6 +239,47 @@ pemberitahuannya.
   dulu `--dry-run` masing-masing. Keduanya membutuhkan `EMAIL_RECIPIENT_HASH_KEYS` bila
   `EMAIL_ENABLED=true`.
 
+### Email tentang akun yang tidak aktif
+
+Aturan di atas berlaku juga di sini, dengan perbedaan berikut:
+
+- `data-lifecycle:account-erasure-notices:queue` berjalan setiap hari dan menulis kepada
+  orangnya mulai 7 hari sebelum masa 90 hari berakhir. Job ini menyala sejak awal (keputusan
+  pemilik, 29 Desember 2026), karena penghapusannya membutuhkan orang yang menyetujui dan
+  persetujuannya membutuhkan pemberitahuan. Selama job ini tidak berjalan, tidak satu pun
+  usulan retensi dapat disetujui.
+- **Run pertama mengirimi surel seluruh tumpukan** akun yang sudah 83 hari atau lebih tidak
+  aktif, paling banyak 5.000 per tenant dan sisanya pada run berikutnya. Surel tidak bisa
+  ditarik kembali: baca `--dry-run` per tenant produksi sebelum memasang crontab.
+- **Yang menunggu adalah persetujuannya, bukan job.** Usulan dapat disetujui paling cepat 72
+  jam setelah email masuk antrean. Persetujuan yang lebih awal dijawab `409
+ERASURE_NOTICE_PENDING` dan tidak menghapus apa pun; `/admin/subject-requests` menunjukkan
+  mulai kapan setiap usulan dapat disetujui. Basis data menjaga aturan ini (`sql/1193`),
+  jadi rilis yang lebih lama pun tidak dapat menyetujui tanpa pemberitahuan. Yang dijaga
+  basis data adalah persetujuannya, bukan setiap penulisan dari penghapusan sesudahnya.
+- Email kedua masuk antrean dalam transaksi persetujuan itu. Persetujuan juga membatalkan
+  email pertama akun itu bila masih menunggu, dan menghapus alamatnya dari email itu. Job
+  harian mengerjakan sisanya.
+- Usulan untuk orang yang tidak dapat diberi tahu bisa disetujui tanpa menunggu. Bila saat
+  itu ada alamat yang sudah berfungsi lagi, persetujuannya menunggu sampai run berikutnya
+  memberi tahu orangnya.
+- Emailnya dikirim ke nama masuk (login) akun. Bila itu bukan alamat email, emailnya dikirim
+  ke alamat email terbaik dari profilnya.
+- Bahasanya mengikuti pilihan orangnya untuk layar admin; tanpa pilihan, bahasa organisasi.
+- Tidak ada yang diberi tahu selama penghapusan tidak dapat terjadi: administrator terakhir,
+  akun di bawah legal hold yang menjangkau kelas ini, dan akun yang usulannya ditolak dalam
+  masa nonaktif yang sama.
+- Akun yang aktif lagi lalu dinonaktifkan kemudian mulai dari awal, dengan email baru.
+- **Permintaan orang itu sendiri** (`origin` `manual`) bukan penghapusan otomatis. Tidak ada
+  email untuknya dan tidak ada masa tunggu. Email pertama yang sedang menunggu saat itu
+  dibatalkan.
+- `security:readiness` memberi peringatan bila sebuah akun jatuh tempo dan tidak ada upaya
+  memberi tahu pemegangnya.
+- Setelah pemulihan dari cadangan yang masih memuat usulannya dalam keadaan terbuka,
+  `erasures:replay` menghapus data akunnya, tidak menulis kepada siapa pun, dan membiarkan
+  usulannya terbuka. Seseorang menyetujuinya lagi (langkah 7
+  [`restore-drill.id.md`](restore-drill.id.md)).
+
 ## Tenant mana yang dilewati job retensi (Issue #1939)
 
 Kebijakan retensi pemilik (epik #1397, keputusan 10 Desember 2026) tidak punya
@@ -253,14 +294,14 @@ dan penghapusan tenant tetap jalur terpisah. Job dispatch, kedaluwarsa, dan
 rekonsiliasi tetap memakai `fetchActiveTenants`: tidak ada yang perlu dikirim
 untuk tenant yang mati.
 
-| Job                                                                                                                                                                    | Tenant                                                                         |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `audit-log:purge`, `comments:retention`, `email:queue:purge`, `form-drafts:purge`, `sync:objects:purge`, `push:queue:purge`                                            | Semua (sebelum Issue #1939 hanya `active`)                                     |
-| `visitor-analytics:purge`, `data-lifecycle:archive-purge`, purge registri media (langkah `news-media:reconcile`)                                                       | Semua (sebelum Issue #1939 hanya `active`)                                     |
-| `data-lifecycle:retention-anonymization-propose`, `data-lifecycle:retained-profile-anonymization`, `data-lifecycle:erasure-notices:queue`, `crm-leads:retention-sweep` | Semua                                                                          |
-| `sync:retention:purge`, `domain-event-*:purge`, `crm-follow-up:retention-purge`, purge antrean social/telegram/whatsapp                                                | Semua (`SELECT id FROM awcms_tenants` sendiri)                                 |
-| `workflow:purge` (role dedicated `awcms_workflow_purge`, mati sampai pemilik mengaktifkannya)                                                                          | Semua (`fetchRetentionTenants`)                                                |
-| `edge-cache:purge`, sapuan state OAuth `channel-accounts`                                                                                                              | Hanya `active`, disengaja: state pengiriman atau handshake, bukan data pribadi |
+| Job                                                                                                                                                                                                                    | Tenant                                                                         |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `audit-log:purge`, `comments:retention`, `email:queue:purge`, `form-drafts:purge`, `sync:objects:purge`, `push:queue:purge`                                                                                            | Semua (sebelum Issue #1939 hanya `active`)                                     |
+| `visitor-analytics:purge`, `data-lifecycle:archive-purge`, purge registri media (langkah `news-media:reconcile`)                                                                                                       | Semua (sebelum Issue #1939 hanya `active`)                                     |
+| `data-lifecycle:retention-anonymization-propose`, `data-lifecycle:retained-profile-anonymization`, `data-lifecycle:erasure-notices:queue`, `data-lifecycle:account-erasure-notices:queue`, `crm-leads:retention-sweep` | Semua                                                                          |
+| `sync:retention:purge`, `domain-event-*:purge`, `crm-follow-up:retention-purge`, purge antrean social/telegram/whatsapp                                                                                                | Semua (`SELECT id FROM awcms_tenants` sendiri)                                 |
+| `workflow:purge` (role dedicated `awcms_workflow_purge`, mati sampai pemilik mengaktifkannya)                                                                                                                          | Semua (`fetchRetentionTenants`)                                                |
+| `edge-cache:purge`, sapuan state OAuth `channel-accounts`                                                                                                                                                              | Hanya `active`, disengaja: state pengiriman atau handshake, bukan data pribadi |
 
 `tests/retention-tenant-coverage.test.ts` mengklasifikasikan setiap entrypoint
 purge, retensi, anonimisasi, dan sapuan di `scripts/`: entrypoint baru yang tidak

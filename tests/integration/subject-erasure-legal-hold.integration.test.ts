@@ -18,6 +18,7 @@ import {
   test
 } from "bun:test";
 
+import { accountToldHoursAgo } from "./account-erasure-notice-fixture";
 import {
   appRoleUrlForDatabase,
   createCookieJar,
@@ -417,6 +418,7 @@ describe.skipIf(!integrationEnabled)(
           WHERE id = ${subject.id}
         `;
       });
+      await accountToldHoursAgo(admin, subject.id);
       await admin`DELETE FROM awcms_subject_requests WHERE id = ${requestId}`;
       const [row] = (await admin`
         INSERT INTO awcms_subject_requests
