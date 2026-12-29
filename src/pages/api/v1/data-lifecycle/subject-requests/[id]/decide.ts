@@ -80,6 +80,9 @@ import {
  *
  * ## The person is told first (Issue #2405)
  *
+ * While the processing of the person is restricted, or asked to be (Issue #2463), a
+ * retention proposal is not due: `409 SUBJECT_NOT_DUE`, and it stays pending.
+ *
  * A retention proposal is an automatic erasure: its approval waits until 72 hours after
  * the holder of the account was told by e-mail (`409 ERASURE_NOTICE_PENDING`), and queues
  * the notice after, in this transaction. `sql/1193` refuses the claim without it. A
@@ -325,7 +328,7 @@ export const POST = defineTenantRoute<Prepared>({
         return fail(
           409,
           "SUBJECT_NOT_DUE",
-          "The account is no longer due for retention anonymization. It was reactivated, is the last administrator, is under a legal hold, was already erased through another request, or has not been inactive for 90 days. If a legal hold is the cause, leave this request pending and approve it after the hold is released. Otherwise, reject it."
+          "The account is no longer due for retention anonymization. It was reactivated, is the last administrator, is under a legal hold, has an open restriction of processing, was already erased through another request, or has not been inactive for 90 days. If a legal hold or a restriction is the cause, leave this request pending and approve it after the hold or the restriction has ended. Otherwise, reject it."
         );
       }
 

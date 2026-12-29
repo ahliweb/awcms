@@ -354,11 +354,12 @@ A person may ask that their data is only stored and no longer used. The rules ar
   Stop them by hand, or name them in `continues` with the ground.
 - **Stops by itself:** the location verdict at a clock-in (the clock-in is still recorded),
   and the purge of old location verdicts, which waits from the moment of the request.
-- **Automatic erasures do not ask yet** (#2463). Before you approve a proposed erasure of
-  an account, look for an open restriction of that person
-  (`GET …?profileId=`). If there is one, leave the proposal pending: a rejected proposal
-  is not made again for the same deactivation. The erasure of a deleted profile without
-  an account needs no approval; only a legal hold stops it.
+- **Automatic erasures stop by themselves too** (#2463), from the moment of the request:
+  the notice and the proposal for an inactive account, the approval of a proposal that
+  already waits, and the erasure of a deleted profile without an account. They go on with
+  the first run after the request is refused, closed or lifted. Do not reject a waiting
+  proposal: a rejected proposal is not made again for the same deactivation. The job output
+  does not count the people who wait; `GET …` shows the open restrictions.
 - **Not in the note or the reasons:** health data and other details that the decision does
   not need. These texts are part of the person's export.
 - **After a restore** a restriction made after the backup is gone, and nothing outside the

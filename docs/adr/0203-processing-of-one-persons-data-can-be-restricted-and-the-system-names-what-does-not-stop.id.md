@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:cabbbdd6c3889a69eb8eb3dfce7d75538f459fd80dd9b671fccc26d268e2e816 -->
+<!-- i18n-source-hash: sha256:e5497f601db97295eec986598d9be13c6d023fb6fecf2e89eeb1455432c8cf9c -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -9,10 +9,11 @@
 - **Pengambil keputusan:** pemilik memutuskan tiga hal pada 27 Desember 2026 (bagian 7). ADR ini secara keseluruhan belum diterima.
 - **Terkait:** Issue #2403, #960, #2404, dan #2437; [ADR-0094](0094-a-data-subject-is-answered-per-tenant.id.md), [ADR-0138](0138-geolocation-attendance-evidence-verdict-only-off-by-default.id.md), [ADR-0202](0202-executed-erasures-are-kept-in-a-ledger-and-listed-beside-the-backups.id.md); [`legal-basis-and-retention.id.md`](../awcms/legal-basis-and-retention.id.md) P14.
 
-**Yang sudah dibangun:** tabelnya, langkah-langkahnya, API-nya, putusan lokasi, dan
-purge-nya (potongan 2 dari #2403). **Belum dibangun:** layarnya, tanda di halaman karyawan
-dan halaman pengguna, penggajian (bagian 5), komisi (#2462), purge lainnya (#2463), dan pengulangan setelah
-pemulihan (#2437). Semua itu bukan pengaman sebelum dibangun.
+**Yang sudah dibangun:** tabelnya, langkah-langkahnya, API-nya, putusan lokasi dan
+purge-nya (potongan 2 dari #2403), serta penghapusan otomatis akun dan profil (#2463,
+langkah 1, `sql/1250`). **Belum dibangun:** layarnya, tanda di halaman karyawan dan halaman
+pengguna, penggajian (bagian 5), komisi (#2462), purge lainnya (#2463), dan pengulangan
+setelah pemulihan (#2437). Semua itu bukan pengaman sebelum dibangun.
 
 ## Konteks
 
@@ -69,7 +70,7 @@ permintaan:
 | Tugas workflow, kunjungan orang yang login    | `workflow`, `visitor_analytics`          | Tidak bertanya                                |
 | Laporan, komentar, media                      | `reporting`, `comments`, `media_library` | Tidak bertanya                                |
 | Purge putusan lokasi                          | `hr_workforce`                           | **Bertanya**: orang yang dibatasi dilewati    |
-| Penghapusan otomatis akun dan profil          | `data_lifecycle`                         | Belum bertanya: #2463 (bagian 6)              |
+| Penghapusan otomatis akun dan profil          | `data_lifecycle`                         | **Bertanya**, di basis data (bagian 6)        |
 | Purge retensi lainnya                         | setiap modul                             | Belum bertanya: #2463 (bagian 7)              |
 | Login, sesi, audit                            | `identity_access`, `logging`             | Tidak pernah bertanya: keamanan               |
 
@@ -132,18 +133,26 @@ lama tidak ada yang berubah dan pemanggilnya mencoba lagi.
 - **Penghapusan yang diminta orangnya:** tidak dihalangi pembatasan, karena orangnya
   meminta keduanya. Barisnya tetap ada.
 - **Penghapusan otomatis (ADR-0184, ADR-0188):** tidak ada yang memintanya, jadi ini
-  penghapusan menurut umur dan bagian 7 butir 1 berlaku. Ia belum bertanya (#2463,
-  langkah pertamanya). Sebelum itu seseorang menghentikannya manual: pemberi persetujuan
-  membiarkan usulan untuk akun itu tetap menunggu selama pembatasannya terbuka.
-  Penghapusan profil terhapus tanpa akun tidak punya persetujuan, jadi hanya legal hold
-  yang menghentikannya, dan hold mencakup lebih dari satu orang.
+  penghapusan menurut umur dan bagian 7 butir 1 berlaku. Sejak permintaannya sampai ditolak,
+  ditutup, atau dicabut (#2463, langkah 1, `sql/1250`):
+  - Pemegang akun tidak diberi tahu soal penghapusan, usulan tidak dibuka, dan usulan yang
+    sudah menunggu tidak bisa disetujui (`409 SUBJECT_NOT_DUE`). Usulannya tetap menunggu.
+    Basis data juga menolak menyelesaikannya.
+  - Profil terhapus tanpa akun, beserta pengenalnya, tidak diberitahukan dan tidak ditimpa.
+    Dua lantai RESTRICTIVE menahan role yang menghapus pada aturan ini.
+  - Orang yang dibatasi tidak mengisi tempat dalam batch, jadi yang lain tetap diproses.
+  - Pertanyaannya bagian dari pernyataan yang mendaftar atau menulis. Bila tidak bisa
+    dijawab, pernyataannya gagal, tenant itu tidak kehilangan apa pun, dan run melaporkannya.
+  - Setiap putaran yang memberi tahu, mengusulkan, atau menghapus mengambil bentuk bersama
+    kunci retensi tenant sebelum membaca, jadi pencatatan permintaan (bagian 3) menunggunya.
 - **Ekspor:** tetap berjalan, dan memuat pembatasannya beserta alasannya.
 - **Penahanan hukum:** menyimpan baris; pembatasan menghentikan pemakaiannya. Keduanya bisa
   berlaku bersamaan.
 - **Pemulihan:** pembatasan yang dibuat setelah cadangan akan hilang, dan pemrosesan
   berlanjut diam-diam. Pembatasan harus diulang seperti penghapusan. Daftar ADR-0202 hanya
   menyebut akun dan penghapusan, jadi ini menjadi bagian #2437. Sebelum itu ada, tidak ada
-  apa pun di luar basis data yang menyebut pembatasan yang hilang.
+  apa pun di luar basis data yang menyebut pembatasan yang hilang, dan penghapusan menurut
+  umur akan mengambil orang itu lagi.
 
 ### 7. Diputuskan pemilik
 
@@ -171,6 +180,9 @@ pilihan. Ketiganya tercatat di #2403.
   Setiap celah disebut di tempat keputusan diambil.
 - **Negatif:** di versi pertama sebagian besar pemrosesan masih harus dihentikan manual.
 - **Negatif:** data orang yang dibatasi disimpan lebih lama dari masa simpan normalnya.
+- **Negatif:** orang yang sudah diberi tahu soal penghapusan lalu meminta pembatasan tidak
+  diberi tahu lagi. Profil dihapus pada run pertama setelah pembatasannya berakhir, lebih
+  lambat dari tanggal di emailnya; akun masih menunggu persetujuan.
 - **Negatif:** pembatasan tidak punya tanggal akhir dan bisa terlupakan. Layarnya
   menampilkan umurnya.
 - **Negatif:** satu kueri tambahan saat absen, hanya di tempat bukti lokasi menyala.

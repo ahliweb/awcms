@@ -48,6 +48,11 @@ export async function proposeRetentionAnonymizations(
   tenantId: string,
   limit: number
 ): Promise<number> {
+  // Issue #2463: recording a restriction takes the EXCLUSIVE form, so it waits
+  // for this pass, and the statement below sees a restriction made before it.
+  // It also keeps a legal hold from starting during the pass (Issue #1938).
+  await lockTenantRetentionShared(tx, tenantId);
+
   const rows = (await tx`
     SELECT awcms_propose_retention_anonymizations(${tenantId}, ${limit}) AS opened
   `) as { opened: number }[];
