@@ -211,6 +211,38 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
     await assertRejected(asOwner(`DELETE FROM ${VERSIONS}`), /never deleted/);
   });
 
+  test("the last editor does not publish, also when the logins were split since", async () => {
+    const id = await draft(await createSet());
+    const second = await seedLogin(TENANT_A);
+    await shareAPrincipal(author, second);
+    await change(second.userId, id, "citation = 'Invented clause 2'");
+    await getAdminSql()`
+      UPDATE awcms_identities SET principal_id = NULL
+      WHERE id = ${second.identityId}
+    `;
+
+    await assertRejected(
+      change(second.userId, id, "status = 'published'"),
+      /cannot publish it/
+    );
+    await change(publisher.userId, id, "status = 'published'");
+  });
+
+  test.each([
+    "result_rounding_unit = 'NaN'",
+    "result_rounding_unit = 1000000000000",
+    "result_rounding_unit = 0",
+    "base_rounding_mode = 'down', base_rounding_unit = 'NaN'",
+    "base_rounding_mode = 'down', base_rounding_unit = 1000000000000",
+    "effective_from = 'infinity'",
+    "effective_from = '-infinity'",
+    "effective_to = 'infinity'"
+  ])("a draft cannot hold %s", async (set) => {
+    const id = await draft(await createSet());
+
+    await assertRejected(change(author.userId, id, set), /violates check/);
+  });
+
   test("a set is never changed, and another tenant sees none of it", async () => {
     const set = await createSet();
     await draft(set);

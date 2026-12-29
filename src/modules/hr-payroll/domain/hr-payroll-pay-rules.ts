@@ -12,9 +12,14 @@
  * amount. A calculation kind is one of a closed set; there is no expression and
  * no `eval`.
  *
+ * What comes in is checked here, whatever its type says: a date that is not a
+ * real `YYYY-MM-DD` text would compare as text and pick a version silently.
+ *
  * A base is a person's pay. NO MESSAGE OF THIS FILE EVER REPEATS A VALUE: errors
  * carry a code and a fixed text, because they reach logs.
  */
+
+import { isRealDate } from "../../_shared/calendar-date";
 
 export const PAY_RULE_SELECTION_BASES = [
   "due_date",
@@ -324,6 +329,28 @@ export function parsePayRuleTerms(
 
 // Selection -------------------------------------------------------------------
 
+export class PayRuleSelectionError extends Error {
+  constructor(
+    readonly code: "DATES_INVALID" | "VERSIONS_INVALID",
+    message: string
+  ) {
+    super(message);
+    this.name = "PayRuleSelectionError";
+  }
+}
+
+const MONTH_PATTERN = /^\d{4}-(?:0[1-9]|1[0-2])$/;
+/** The one spelling of `publishedAt`: UTC with microseconds. */
+const INSTANT_PATTERN =
+  /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d\.\d{6}Z$/;
+
+function isInstant(value: unknown): boolean {
+  const day =
+    typeof value === "string" ? INSTANT_PATTERN.exec(value)?.[1] : undefined;
+
+  return day !== undefined && isRealDate(day);
+}
+
 /** What a calculation knows about its dates; each basis reads one of them. */
 export type PayRuleDates =
   | { basis: "due_date"; dueDate: string }
@@ -342,13 +369,68 @@ export type PayRuleSelection =
   | { outcome: "changes_inside_period" };
 
 function dateRange(dates: PayRuleDates): [string, string] {
-  if (dates.basis === "due_date") return [dates.dueDate, dates.dueDate];
-  if (dates.basis === "work_period") return [dates.startsOn, dates.endsOn];
+  let range: [unknown, unknown] | null = null;
 
-  const [year, month] = dates.month.split("-").map(Number) as [number, number];
-  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  if (dates.basis === "due_date") {
+    range = [dates.dueDate, dates.dueDate];
+  } else if (dates.basis === "work_period") {
+    range = [dates.startsOn, dates.endsOn];
+  } else if (
+    dates.basis === "contribution_month" &&
+    typeof dates.month === "string" &&
+    MONTH_PATTERN.test(dates.month)
+  ) {
+    const [year, month] = dates.month.split("-").map(Number) as [
+      number,
+      number
+    ];
+    const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
 
-  return [`${dates.month}-01`, `${dates.month}-${String(last)}`];
+    range = [`${dates.month}-01`, `${dates.month}-${String(last)}`];
+  }
+
+  if (range) {
+    const [from, to] = range;
+
+    if (isRealDate(from) && isRealDate(to) && from <= to) return [from, to];
+  }
+
+  throw new PayRuleSelectionError(
+    "DATES_INVALID",
+    "Dates must be real calendar dates (YYYY-MM-DD) with the start not after the end, or a month (YYYY-MM)."
+  );
+}
+
+/**
+ * The published versions, each checked. Two with one start and one publication
+ * time have no order, so they are refused rather than chosen between.
+ */
+function publishedOf(
+  versions: readonly PayRuleVersion[]
+): readonly PayRuleVersion[] {
+  const published = versions.filter(
+    (version) => version.status === "published"
+  );
+  const orders = new Set<string>();
+
+  for (const version of published) {
+    const readable =
+      isRealDate(version.effectiveFrom) &&
+      (version.effectiveTo === null || isRealDate(version.effectiveTo)) &&
+      isInstant(version.publishedAt);
+    const order = `${version.effectiveFrom}|${version.publishedAt}`;
+
+    if (!readable || orders.has(order)) {
+      throw new PayRuleSelectionError(
+        "VERSIONS_INVALID",
+        "The published versions of the rule set cannot be put in one order."
+      );
+    }
+
+    orders.add(order);
+  }
+
+  return published;
 }
 
 /** The latest start wins, then the latest publication. `null` when it ended. */
@@ -379,10 +461,8 @@ export function selectPayRuleVersion(
   versions: readonly PayRuleVersion[],
   dates: PayRuleDates
 ): PayRuleSelection {
-  const published = versions.filter(
-    (version) => version.status === "published" && version.publishedAt !== null
-  );
   const [from, to] = dateRange(dates);
+  const published = publishedOf(versions);
   const first = inForceOn(published, from);
   const last = inForceOn(published, to);
 
@@ -455,36 +535,49 @@ function share(base: bigint, rate: string): bigint {
   return (base * scaled(rate)) / ONE;
 }
 
-/** Terms and rounding as stored are read again: nothing is assumed about them. */
-function assertReadable(version: PayRuleVersion): void {
-  const roundings = [version.resultRounding, version.baseRounding ?? null];
-  const readable =
-    parsePayRuleTerms(version.kind, version.parameters).valid &&
-    version.resultRounding !== null &&
-    roundings.every(
-      (rounding) =>
-        rounding === null ||
-        ((PAY_RULE_ROUNDING_MODES as readonly string[]).includes(
-          rounding.mode
-        ) &&
-          AMOUNT_PATTERN.test(rounding.unit) &&
-          scaled(rounding.unit) > 0n)
-    );
+function isRounding(rounding: PayRuleRounding): boolean {
+  return (
+    typeof rounding === "object" &&
+    (PAY_RULE_ROUNDING_MODES as readonly string[]).includes(rounding.mode) &&
+    typeof rounding.unit === "string" &&
+    AMOUNT_PATTERN.test(rounding.unit) &&
+    scaled(rounding.unit) > 0n
+  );
+}
 
-  if (!readable) {
+/**
+ * Terms and rounding as stored are read again: nothing is assumed about them.
+ * What is returned is the PARSED form, where an omitted bound or limit is `null`.
+ */
+function readTerms(version: PayRuleVersion): PayRuleTerms {
+  const parsed = parsePayRuleTerms(version.kind, version.parameters);
+  const base = version.baseRounding ?? null;
+
+  if (
+    !parsed.valid ||
+    !version.resultRounding ||
+    !isRounding(version.resultRounding) ||
+    (base !== null && !isRounding(base))
+  ) {
     throw new PayRuleEvaluationError(
       "RULE_INVALID",
       "The terms of this rule version cannot be read."
     );
   }
+
+  return parsed.terms;
 }
 
-function baseOf(version: PayRuleVersion, input: PayRuleInput): bigint {
+function baseOf(
+  terms: PayRuleTerms,
+  rounding: PayRuleRounding | null,
+  input: PayRuleInput
+): bigint {
   if (input.base === undefined) {
     throw new PayRuleEvaluationError("BASE_REQUIRED", "The rule needs a base.");
   }
 
-  if (!AMOUNT_PATTERN.test(input.base)) {
+  if (typeof input.base !== "string" || !AMOUNT_PATTERN.test(input.base)) {
     throw new PayRuleEvaluationError(
       "BASE_INVALID",
       "The base must be a decimal string, not negative, below 10^12, with at most 4 decimals."
@@ -493,15 +586,11 @@ function baseOf(version: PayRuleVersion, input: PayRuleInput): bigint {
 
   let base = scaled(input.base);
 
-  if (version.kind === "percent") {
-    base = clamp(
-      base,
-      version.parameters.baseFloor,
-      version.parameters.baseCap
-    );
+  if (terms.kind === "percent") {
+    base = clamp(base, terms.parameters.baseFloor, terms.parameters.baseCap);
   }
 
-  return version.baseRounding ? round(base, version.baseRounding) : base;
+  return rounding ? round(base, rounding) : base;
 }
 
 /**
@@ -516,20 +605,20 @@ export function evaluatePayRule(
   let base: bigint | null = null;
   let exact: bigint;
 
-  assertReadable(version);
+  const terms = readTerms(version);
 
-  if (version.kind === "fixed") {
-    exact = scaled(version.parameters.amount);
+  if (terms.kind === "fixed") {
+    exact = scaled(terms.parameters.amount);
   } else {
-    base = baseOf(version, input);
+    base = baseOf(terms, version.baseRounding ?? null, input);
 
-    if (version.kind === "percent") {
-      exact = share(base, version.parameters.rate);
-    } else if (version.kind === "progressive_bracket") {
+    if (terms.kind === "percent") {
+      exact = share(base, terms.parameters.rate);
+    } else if (terms.kind === "progressive_bracket") {
       let below = 0n;
       exact = 0n;
 
-      for (const tier of version.parameters.tiers) {
+      for (const tier of terms.parameters.tiers) {
         const limit = tier.upTo === null ? base : scaled(tier.upTo);
         const top = base < limit ? base : limit;
 
@@ -538,7 +627,7 @@ export function evaluatePayRule(
       }
     } else {
       const applied = base;
-      const row = version.parameters.rows.find(
+      const row = terms.parameters.rows.find(
         (entry) =>
           entry.category === input.category &&
           (entry.upTo === null || applied <= scaled(entry.upTo))
@@ -557,11 +646,11 @@ export function evaluatePayRule(
 
   let amount = round(exact, version.resultRounding);
 
-  if (version.kind === "percent") {
+  if (terms.kind === "percent") {
     amount = clamp(
       amount,
-      version.parameters.resultFloor,
-      version.parameters.resultCap
+      terms.parameters.resultFloor,
+      terms.parameters.resultCap
     );
   }
 

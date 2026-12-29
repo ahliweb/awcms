@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:c174e435df4e08ae0e76abf547478ebb26f4f294edfc6ac1ecc893cfc0f5bcc2 -->
+<!-- i18n-source-hash: sha256:5f630b59e0a4edd547f48fe77161eea2cf97043d5489e4937837827f8b5f7311 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -717,14 +717,17 @@ boleh membacanya.
 
 - Set menyimpan kode dan `selection_basis`-nya (`due_date`, `work_period`,
   `contribution_month`). Versi adalah draf yang hanya disunting penulisnya, diterbitkan
-  orang kedua (juga di balik login lain), lalu tidak pernah berubah. Setiap suntingan draf
+  orang kedua (bukan penulis dan bukan penyunting terakhir, juga di balik login lain),
+  lalu tidak pernah berubah. Setiap suntingan draf
   menaikkan `revision`, agar route penerbitan dapat menyebut apa yang sudah dibaca.
 - **Paling banyak satu versi berlaku karena urutan pemilihan**, bukan karena trigger
   tumpang tindih seperti disebut di atas: di antara versi terbit yang mulai pada atau
   sebelum tanggal itu, `effective_from` terakhir menang, lalu penerbitan terakhir. Baris
   terbit tidak pernah ditutup atau ditulis ulang, jadi versi yang salah dikoreksi oleh
   versi lain dengan tanggal mulai yang sama. `effective_to` eksklusif; pemenang yang sudah
-  berakhir tidak menyisakan versi berlaku, dan versi lama tidak hidup kembali.
+  berakhir tidak menyisakan versi berlaku, dan versi lama tidak hidup kembali. Mesin
+  menolak dua versi dengan tanggal mulai dan waktu terbit yang sama, serta tanggal apa pun
+  yang bukan tanggal kalender nyata.
 - Periode kerja atau bulan iuran membutuhkan SATU versi untuk semua harinya. Bila aturan
   berubah di dalamnya, mesin berhenti. Hari mana yang seharusnya menentukan, atau cara
   membagi periode, belum diputuskan.
@@ -735,6 +738,9 @@ boleh membacanya.
   final yang terdampak beserta keputusan untuk tiap run; pemetaan aturan ke komponen run
   dan elemen baris; layar dengan pernyataan tanggung jawabnya. Perubahan yang memberi hak
   tulis harus sekaligus membawa keputusan atas run final.
+- **Juga belum dibangun:** `content_digest`, digest isi ketentuan sebuah versi; batas
+  jumlah versi per set; peninjau bernama untuk sebuah versi, terpisah dari penerbitnya;
+  dan penolakan operator sebagai penerbit (database hanya meminta pengguna aktif tenant).
 
 ### 7.4 Finalisasi, imutabilitas, dan koreksi
 

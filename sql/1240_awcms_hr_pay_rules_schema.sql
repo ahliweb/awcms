@@ -15,8 +15,8 @@
 --
 --   * A version is born a draft. Only its author edits a draft, and every edit
 --     raises `revision`, so a publisher can name what was read.
---   * A second person publishes it: not the author, also not behind another login
---     of the same person.
+--   * A second person publishes it: neither the author nor the last editor, also not
+--     behind another login of the same person.
 --   * A published version never changes, for anybody. A correction or a later
 --     rule is a new version.
 --   * AT MOST ONE VERSION IS IN FORCE ON A DATE, by the order of selection rather
@@ -99,12 +99,19 @@ CREATE TABLE IF NOT EXISTS awcms_hr_pay_rule_versions (
     CHECK (num_nonnulls(base_rounding_mode, base_rounding_unit) IN (0, 2)
            AND (base_rounding_mode IS NULL
                 OR (base_rounding_mode IN ('half_up', 'half_even', 'down', 'up')
-                    AND base_rounding_unit > 0))),
+                    AND base_rounding_unit > 0
+                    -- NaN is above every number, so it is named as well.
+                    AND base_rounding_unit <> 'NaN'
+                    AND base_rounding_unit < 1000000000000))),
   CONSTRAINT awcms_hr_pay_rule_versions_result_rounding_check
     CHECK (result_rounding_mode IN ('half_up', 'half_even', 'down', 'up')
-           AND result_rounding_unit > 0),
+           AND result_rounding_unit > 0
+           AND result_rounding_unit <> 'NaN'
+           AND result_rounding_unit < 1000000000000),
   CONSTRAINT awcms_hr_pay_rule_versions_window_check
-    CHECK (effective_to IS NULL OR effective_to > effective_from),
+    CHECK (isfinite(effective_from)
+           AND (effective_to IS NULL
+                OR (isfinite(effective_to) AND effective_to > effective_from))),
   CONSTRAINT awcms_hr_pay_rule_versions_transition_note_check
     CHECK (transition_note IS NULL
            OR (char_length(transition_note) BETWEEN 3 AND 500
@@ -117,7 +124,8 @@ CREATE TABLE IF NOT EXISTS awcms_hr_pay_rule_versions (
   CONSTRAINT awcms_hr_pay_rule_versions_status_check
     CHECK (status IN ('draft', 'published')),
   CONSTRAINT awcms_hr_pay_rule_versions_publisher_not_author_check
-    CHECK (published_by IS NULL OR published_by <> created_by),
+    CHECK (published_by IS NULL
+           OR (published_by <> created_by AND published_by <> updated_by)),
   CONSTRAINT awcms_hr_pay_rule_versions_lifecycle_check
     CHECK (num_nonnulls(published_at, published_by)
            = CASE WHEN status = 'published' THEN 2 ELSE 0 END),
@@ -319,9 +327,12 @@ BEGIN
     NEW.updated_by := v_actor;
     NEW.updated_at := NEW.created_at;
   ELSIF NEW.status = 'published' THEN
-    IF awcms_hr_pay_rule_same_person(NEW.tenant_id, v_actor, OLD.created_by) THEN
+    -- The last editor too: the logins of one person may have been joined when
+    -- the draft was edited and be told apart by now.
+    IF awcms_hr_pay_rule_same_person(NEW.tenant_id, v_actor, OLD.created_by)
+       OR awcms_hr_pay_rule_same_person(NEW.tenant_id, v_actor, OLD.updated_by) THEN
       RAISE EXCEPTION
-        'awcms_hr_pay_rule_versions row %: the person who drafted it cannot publish it (Issue #958)', OLD.id
+        'awcms_hr_pay_rule_versions row %: the person who drafted or edited it cannot publish it (Issue #958)', OLD.id
         USING ERRCODE = '55000';
     END IF;
 

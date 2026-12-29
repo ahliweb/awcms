@@ -10,7 +10,9 @@ import {
   evaluatePayRule,
   parsePayRuleTerms,
   PayRuleEvaluationError,
+  PayRuleSelectionError,
   selectPayRuleVersion,
+  type PayRuleDates,
   type PayRuleInput,
   type PayRuleVersion
 } from "../src/modules/hr-payroll/domain/hr-payroll-pay-rules";
@@ -144,6 +146,112 @@ describe("which version applies", () => {
     expect(
       selectPayRuleVersion([temporary], period("2099-03-01", "2099-07-31"))
     ).toEqual({ outcome: "changes_inside_period" });
+  });
+});
+
+describe("what selection refuses to compare", () => {
+  const refusal = (versions: unknown[], dates: unknown) => {
+    try {
+      selectPayRuleVersion(versions as PayRuleVersion[], dates as PayRuleDates);
+    } catch (error) {
+      if (error instanceof PayRuleSelectionError) return error.code;
+      throw error;
+    }
+
+    return "accepted";
+  };
+
+  test.each([
+    ["a day that does not exist", { basis: "due_date", dueDate: "2099-02-30" }],
+    ["a date without zeros", { basis: "due_date", dueDate: "2099-4-1" }],
+    ["a date with a time", { basis: "due_date", dueDate: "2099-04-01T00:00" }],
+    ["a Date", { basis: "due_date", dueDate: new Date("2099-04-01") }],
+    ["no date", { basis: "due_date" }],
+    [
+      "a start after the end",
+      { basis: "work_period", startsOn: "2099-02-02", endsOn: "2099-02-01" }
+    ],
+    ["month 13", { basis: "contribution_month", month: "2099-13" }],
+    ["month 0", { basis: "contribution_month", month: "2099-00" }],
+    ["a short month", { basis: "contribution_month", month: "2099-4" }],
+    ["a day for a month", { basis: "contribution_month", month: "2099-04-01" }],
+    ["an unknown basis", { basis: "pay_date", dueDate: "2099-04-01" }]
+  ])("%s", (_name, dates) => {
+    expect(refusal(LEVY, dates)).toBe("DATES_INVALID");
+  });
+
+  test.each([
+    ["a Date as start", { effectiveFrom: new Date("2099-01-01") }],
+    ["a start that is no date", { effectiveFrom: "2099-1-1" }],
+    ["an end that is no date", { effectiveTo: "2099-13-01" }],
+    ["a Date as publication", { publishedAt: new Date("2098-12-01") }],
+    ["no publication time", { publishedAt: null }],
+    ["milliseconds only", { publishedAt: "2098-12-01T00:00:00.000Z" }],
+    ["an offset", { publishedAt: "2098-12-01T07:00:00.000000+07:00" }],
+    ["hour 24", { publishedAt: "2098-12-01T24:00:00.000000Z" }]
+  ])("%s", (_name, change) => {
+    expect(
+      refusal([{ ...SAMPLE_LEVY_2099, ...change }], {
+        basis: "due_date",
+        dueDate: "2099-02-01"
+      })
+    ).toBe("VERSIONS_INVALID");
+  });
+
+  test("one start and one publication time have no order", () => {
+    expect(
+      refusal([SAMPLE_LEVY_2099, { ...SAMPLE_LEVY_2099, id: "twin" }], {
+        basis: "due_date",
+        dueDate: "2099-02-01"
+      })
+    ).toBe("VERSIONS_INVALID");
+  });
+});
+
+describe("terms as stored", () => {
+  const stored = (change: object) =>
+    ({ ...SAMPLE_LEVY_2099, ...change }) as unknown as PayRuleVersion;
+
+  test("omitted bounds and limits read as none", () => {
+    expect(
+      evaluatePayRule(stored({ parameters: { rate: "0.1" } }), {
+        base: "90000"
+      }).amount
+    ).toBe("9000.0000");
+    expect(
+      evaluatePayRule(
+        stored({
+          kind: "progressive_bracket",
+          parameters: { tiers: [{ upTo: "10", rate: "0" }, { rate: "0.5" }] }
+        }),
+        { base: "30" }
+      ).amount
+    ).toBe("10.0000");
+    expect(
+      evaluatePayRule(
+        stored({
+          kind: "lookup",
+          parameters: { rows: [{ category: "a", rate: "0.5" }] }
+        }),
+        { base: "30", category: "a" }
+      ).amount
+    ).toBe("15.0000");
+  });
+
+  test("numbers in place of decimal strings are refused", () => {
+    expect(
+      failure(SAMPLE_LEVY_2099, { base: 2000 as unknown as string }).code
+    ).toBe("BASE_INVALID");
+
+    for (const change of [
+      { resultRounding: { mode: "down", unit: 1 } },
+      { baseRounding: { mode: "down", unit: 1 } },
+      { resultRounding: undefined }
+    ]) {
+      expect(failure(stored(change), { base: "2000" }).code).toBe(
+        "RULE_INVALID"
+      );
+    }
   });
 });
 

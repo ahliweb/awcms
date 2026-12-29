@@ -683,14 +683,16 @@ read them.
 
 - A set holds a code and its `selection_basis` (`due_date`, `work_period`,
   `contribution_month`). A version is a draft that only its author edits, is published
-  by a second person (also behind another login), and then never changes. Each edit of a
+  by a second person (neither the author nor the last editor, also behind another login),
+  and then never changes. Each edit of a
   draft raises `revision`, for the publish route to name what was read.
 - **At most one version is in force by the order of selection**, not by an overlap
   trigger as said above: among the published versions that start on or before the date,
   the latest `effective_from` wins, then the latest publication. A published row is never
   closed or rewritten, so a wrong version is corrected by another one with the same start.
   `effective_to` is exclusive; an ended winner leaves nothing in force, and an earlier
-  version does not come back.
+  version does not come back. The engine refuses two versions with one start and one
+  publication time, and any date that is not a real calendar date.
 - A work period or a contribution month needs ONE version for all of its days. When the
   rules change inside it, the engine stops. Which day would otherwise decide, or how to
   split a period, is not decided.
@@ -701,6 +703,10 @@ read them.
   list of affected finalized runs and the decision on each; the mapping of a rule to a
   run component and a line element; the screen with its statement of responsibility. The
   change that grants writing has to bring the decision on finalized runs with it.
+- **Also not built:** `content_digest`, a digest of the terms of a version; a cap on the
+  number of versions of a set; a named reviewer of a version, apart from its publisher;
+  and the refusal of the operator as publisher (the database asks only for an active user
+  of the tenant).
 
 ### 7.4 Finalization, immutability and correction
 
