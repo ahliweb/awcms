@@ -602,6 +602,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/channel-accounts/accounts/[id]/connection.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/channel-accounts/accounts/[id]/credential.ts",
       "workClass": "interactive",
       "source": "factory"

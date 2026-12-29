@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "705784ca63d283f4cd7f28eaf8dbf4da23a90666cf9cd6f29a2ee0d375d0602a",
-  "contentSha256": "28c947b1fb9e59e5d3eb46a435009b14d3ae1b2e084ca8881e2700cd27349c24",
+  "contractSha256": "2e45a49fdcbe92355e44cb600c7b802bc495e0756ba56f837379526859309001",
+  "contentSha256": "02b627780fcd175930817b193c2c1065714912faa5f40bde9c84967c9ce92821",
   "summary": {
-    "operations": 813,
-    "fixtures": 2058,
-    "declared": 107,
-    "generated": 1951,
+    "operations": 814,
+    "fixtures": 2063,
+    "declared": 108,
+    "generated": 1955,
     "skipped": 9
   },
   "sharedResponses": {
@@ -12651,6 +12651,97 @@
         }
       }
     },
+    "PUT /api/v1/channel-accounts/accounts/{id}/connection": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "00000000-0000-4000-8000-000000000000",
+              "provider": "instagram",
+              "accountKind": "professional_account",
+              "externalId": "17841400000000001",
+              "displayName": "Example shop",
+              "authMode": "oauth2",
+              "status": "connected",
+              "connectionId": "00000000-0000-4000-8000-000000000001",
+              "previousConnectionRevoked": true
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "422": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "setChannelAccountConnection",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "connectionId": "00000000-0000-4000-8000-000000000000"
+        }
+      }
+    },
     "PUT /api/v1/channel-accounts/accounts/{id}/credential": {
       "responses": {
         "200": {
@@ -13121,6 +13212,7 @@
                 {
                   "id": "00000000-0000-4000-8000-000000000000",
                   "provider": "example",
+                  "purpose": "publishing",
                   "authMode": "oauth2",
                   "grantState": "pending",
                   "label": "example",
@@ -13305,6 +13397,7 @@
           "scopes": [
             "example"
           ],
+          "purpose": "publishing",
           "businessScope": {
             "type": "example",
             "id": "00000000-0000-4000-8000-000000000000"

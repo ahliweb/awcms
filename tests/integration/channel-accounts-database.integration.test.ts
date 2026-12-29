@@ -221,6 +221,12 @@ function registerFakeAdapter(supportsPkce = true) {
   });
 }
 
+/** The one session of each person in this file (ADR-0205: a flow belongs to it). */
+const inSession = (tenantUserId: string) => ({
+  tenantUserId,
+  sessionId: tenantUserId
+});
+
 async function startFlow(
   tenantId: string,
   actor: string,
@@ -231,9 +237,10 @@ async function startFlow(
       tx,
       store,
       tenantId,
-      actor,
+      inSession(actor),
       {
         provider: "facebook",
+        purpose: "publishing",
         scopes: ["pages_show_list"],
         businessScope: null
       },
@@ -259,7 +266,7 @@ function callback(
       tx,
       store,
       tenantId,
-      actor,
+      inSession(actor),
       { stateParam, code, providerError: false },
       now,
       ENV
@@ -1196,8 +1203,13 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
           tx,
           store,
           T1,
-          U1,
-          { provider: "facebook", scopes: [], businessScope: null },
+          inSession(U1),
+          {
+            provider: "facebook",
+            purpose: "publishing",
+            scopes: [],
+            businessScope: null
+          },
           new Date(),
           ENV
         )
@@ -1348,7 +1360,7 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
             tx,
             store,
             T1,
-            U1,
+            inSession(U1),
             { stateParam: state, code: CANARY_CODE, providerError: false },
             new Date(),
             {
@@ -1373,7 +1385,7 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
                 tx,
                 store,
                 T1,
-                U1,
+                inSession(U1),
                 { stateParam: state, code: CANARY_CODE, providerError: false },
                 new Date(),
                 ENV
@@ -1408,7 +1420,7 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
             tx,
             store,
             T1,
-            U1,
+            inSession(U1),
             { stateParam: state, code: null, providerError: true },
             new Date(),
             ENV
@@ -1449,8 +1461,13 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
             tx,
             store,
             T1,
-            U1,
-            { provider: "facebook", scopes: [], businessScope: null },
+            inSession(U1),
+            {
+              provider: "facebook",
+              purpose: "publishing",
+              scopes: [],
+              businessScope: null
+            },
             new Date(),
             ENV
           )

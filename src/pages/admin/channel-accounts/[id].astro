@@ -1562,6 +1562,9 @@ function quota(health: AccountHealthView): string | null {
         data-capability-refused={t(
           "This capability cannot be recorded for this account: the provider does not offer it, or a restricted one needs a contract reference or written authorisation."
         )}
+        data-scope-not-granted={t(
+          "The provider authorization of this account does not cover this."
+        )}
         data-account-state={t("The account's state does not allow this.")}
         data-capability-failed={t(
           "Could not record the capability. Please try again."

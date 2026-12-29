@@ -243,7 +243,7 @@ describe("the repository's own register, against the real source tree", () => {
     sources,
     readFile: (relative) => sources.get(relative),
     // The anchor must not precede the newest `recordedOn` of the register.
-    today: "2026-12-09",
+    today: "2026-12-27",
     warnDays: WARN_DAYS,
     // Structure only: the clock is the CLI gate's job, a test that fails on a
     // calendar date would break unrelated PRs.

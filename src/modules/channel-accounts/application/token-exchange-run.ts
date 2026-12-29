@@ -31,6 +31,7 @@ import {
   type ChannelTokenExchanger,
   type TokenExchangeResult
 } from "../domain/channel-token-exchange";
+import { holdsUnrequestedAuthority } from "../domain/connection-purpose";
 import {
   activateConnectionGrant,
   claimNextHandoff,
@@ -168,6 +169,20 @@ async function finalise(
       return fail("EXCHANGE_SHAPE_REFUSED");
     }
 
+    // ADR-0205: the token carries every scope the provider reports, whatever is
+    // recorded here. One nobody asked for that reaches people's messages or
+    // comments (or any at all on a conversation grant) ends the grant.
+    if (
+      holdsUnrequestedAuthority(
+        handoff.provider,
+        handoff.purpose,
+        handoff.requestedScopes,
+        result.grantedScopes
+      )
+    ) {
+      return fail("EXCHANGE_SCOPE_WIDER");
+    }
+
     if (result.outcome === "subjects") {
       const derived = await deriveConnectionsFromGrant(
         tx,
@@ -251,10 +266,19 @@ export async function runTokenExchangeForTenant(
     errors: 0
   };
   const clock = options.now ?? (() => new Date());
-  const byProvider = new Map(
-    options.exchangers.map((exchanger) => [exchanger.provider, exchanger])
-  );
-  const providers = options.redirectUri === null ? [] : [...byProvider.keys()];
+  const targets =
+    options.redirectUri === null
+      ? []
+      : options.exchangers.map((exchanger) => ({
+          provider: exchanger.provider,
+          purpose: exchanger.purpose ?? "publishing"
+        }));
+  const exchangerOf = (handoff: ClaimedHandoff) =>
+    options.exchangers.find(
+      (exchanger) =>
+        exchanger.provider === handoff.provider &&
+        (exchanger.purpose ?? "publishing") === handoff.purpose
+    )!;
 
   // 1. Orphans of a crashed run.
   const orphaned = await inTenantWork(sql, tenantId, async (tx) => {
@@ -285,13 +309,13 @@ export async function runTokenExchangeForTenant(
   // 2. Claim, exchange outside any transaction, finalise.
   const max = options.maxExchangesPerTenant ?? DEFAULT_MAX_EXCHANGES_PER_TENANT;
 
-  for (let i = 0; i < max && providers.length > 0; i += 1) {
+  for (let i = 0; i < max && targets.length > 0; i += 1) {
     const claim = await inTenantWork(sql, tenantId, async (tx) => {
       const outcome = await claimNextHandoff(
         tx,
         options.store,
         tenantId,
-        providers
+        targets
       );
 
       if (outcome.outcome === "unreadable") {
@@ -320,7 +344,7 @@ export async function runTokenExchangeForTenant(
     const handoff = claim.handoff;
 
     try {
-      const exchanger = byProvider.get(handoff.provider)!;
+      const exchanger = exchangerOf(handoff);
       const exchanged = await exchangeOutsideTransaction(
         exchanger,
         tenantId,

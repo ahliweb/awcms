@@ -59,7 +59,7 @@ function run(args: string[]): { code: number; stdout: string; stderr: string } {
   });
 
   return {
-    code: result.exitCode,
+    code: result.exitCode ?? -1,
     stdout: result.stdout.toString(),
     stderr: result.stderr.toString()
   };

@@ -1146,7 +1146,8 @@ suite("social_publishing admission conditions against PostgreSQL", () => {
     // sql/661 (Issue #1712) re-created both again, now requiring the bot's
     // "may publish" marker.
     // sql/775 (Issue #1147) re-created the secret policy once more (Instagram).
-    const SECRETS_FILE = "sql/775_awcms_social_dispatch_instagram.sql";
+    // sql/1110 (Issue #2358) re-created it again: publishing connections only.
+    const SECRETS_FILE = "sql/1110_awcms_channel_connection_purpose.sql";
     const PROVIDER_POLICIES_FILE =
       "sql/358_awcms_social_dispatch_credential_role.sql";
     const ACCOUNT_POLICY_FILE =

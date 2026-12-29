@@ -217,8 +217,10 @@ export function openStagedBody(
 }
 
 /**
- * A JSON body or an address holds the character U+0000. PostgreSQL has no text with it, so a
- * route that stores or compares the value would end in a database error.
+ * A JSON body or an address holds the character U+0000, or a JSON body half of a
+ * surrogate pair. PostgreSQL has no text with either. The first is a database
+ * error. The second is one in `jsonb`, and a text column gets U+FFFD instead, so
+ * what is stored is not what was sent.
  *
  * Thrown, not returned: a route has nothing to decide here, and the answer is
  * the same everywhere. `defineTenantRoute` gives it as the refusal of `prepare`
@@ -248,17 +250,21 @@ export async function answerUnstorableText<T>(
   }
 }
 
+/** JSON can write such a character only as one of these escapes. */
+const UNSTORABLE_ESCAPE = /\\u(?:0000|d[89a-f])/i;
+
 /**
  * Throws when a text or a key of `value`, parsed from the JSON `text`, holds
- * U+0000. For a route that parses its body itself; `readJsonBody` calls it.
+ * U+0000 or half of a surrogate pair. For a route that parses its body itself;
+ * `readJsonBody` calls it.
  *
- * The raw text comes first because it is cheap and settles nearly every body:
- * JSON can write the character only as this escape. The escape alone proves
- * nothing, since `"\\u0000"` is a backslash and five characters. A list of what
- * is left to look at, not recursion: the sender chooses how deep the body goes.
+ * The raw text comes first because it is cheap and settles nearly every body.
+ * The escape alone proves nothing: `"\\u0000"` is a backslash and five
+ * characters, and two halves in the right order are one character. A list of
+ * what is left to look at, not recursion: the sender chooses how deep it goes.
  */
 export function refuseUnstorableText(text: string, value: unknown): void {
-  if (!text.includes("\\u0000")) return;
+  if (!UNSTORABLE_ESCAPE.test(text)) return;
 
   const left = [value];
 
@@ -266,7 +272,9 @@ export function refuseUnstorableText(text: string, value: unknown): void {
     const next = left.pop();
 
     if (typeof next === "string") {
-      if (next.includes("\u0000")) throw new UnstorableTextError();
+      if (next.includes("\u0000") || !next.isWellFormed()) {
+        throw new UnstorableTextError();
+      }
     } else if (typeof next === "object" && next !== null) {
       for (const [key, entry] of Object.entries(next)) left.push(key, entry);
     }
