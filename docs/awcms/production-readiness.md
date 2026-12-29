@@ -127,6 +127,28 @@ Exits non-zero if **even a single** `critical` check has status `fail`.
 | Login rate limiting (source+tenant)                 | **Automatic** (warning) — pure `checkRateLimit()`, asserting the 4th attempt is rejected after `maxAttempts=3`                                                                                                                                                                       |
 | Email provider config complete when enabled         | **Automatic** (critical) — `checkEmailProviderConfigReady` reuses `checkEmailConfig`; skipped (pass) when `EMAIL_ENABLED` is not `"true"`                                                                                                                                            |
 
+### Database login
+
+The login of `bun run security:readiness` is the application role: the `DATABASE_URL`
+the application runs with (`awcms_app`), not a migration or superuser URL. The check
+"App DB connection role does not bypass RLS" is about that login.
+
+Grants held by other roles are read from the `pg_*` catalogs
+(`scripts/lib/catalog-grants.ts`, Issue #2421), not from `information_schema`, whose
+privilege views show a grant only to a member of the grantor or grantee. Every login
+therefore gets the same answer for them.
+`tests/integration/security-readiness-documented-login.integration.test.ts` compares
+the status of every check between `awcms_app` and a superuser. Only the connection
+role check and the two "probes ran" checks may differ.
+
+No application role may read the workflow retention floor table, so on this login its
+rows are reported as not checked (`probeWorkflowRetentionFloorRows`). Before this, the
+workflow retention check failed there with "permission denied".
+
+**Open point (Issue #2421).** The behavioural probes below cannot run on this login.
+They are reported by name as not run, and the production rule of Issue #1837 still
+asks for a separate run on a superuser connection.
+
 ### Behavioural probes: a skipped probe is a named failure in production (Issue #1837)
 
 Many checks pin the exact catalogue shape (policy expressions, grants) **and** run

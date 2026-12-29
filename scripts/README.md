@@ -249,15 +249,15 @@ The `check` chain must be safe to run on any local checkout without a database,
 without a server, and without PR context. What sits outside the chain is there because it
 violates one of those conditions:
 
-| Target                                                                                               | Why it is outside `check`                                                                                     |
-| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `security:readiness`                                                                                 | Needs a migrated database — it checks RLS `FORCE`, a non-superuser app role, worker/setup grants              |
-| `config:validate`                                                                                    | Needs a real environment (`process.env`, or `--file <path>`). Run it before deploying                         |
-| `db:migrate`, `db:pool:health`, `database:pgbouncer:verify`, `redis:health`, `email:provider:health` | Needs a running database/Redis/provider                                                                       |
-| Every scheduled worker                                                                               | Needs a database, and is run by cron/systemd — see `ModuleDescriptor.jobs` + `GET /api/v1/modules/{key}/jobs` |
-| `changesets:policy:check`                                                                            | PR-diff shaped (`origin/main...HEAD`); run by `.github/workflows/changesets.yml`                              |
-| `release:verify`                                                                                     | Only meaningful on a `vX.Y.Z`-tagged commit; run by the `validate` job in `.github/workflows/release.yml`     |
-| `*:generate`                                                                                         | The write half of a `*:check`. The one gating CI is its `:check`                                              |
+| Target                                                                                               | Why it is outside `check`                                                                                                               |
+| ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `security:readiness`                                                                                 | Needs a migrated database, as the application role (`awcms_app`) — it checks RLS `FORCE`, a non-superuser app role, worker/setup grants |
+| `config:validate`                                                                                    | Needs a real environment (`process.env`, or `--file <path>`). Run it before deploying                                                   |
+| `db:migrate`, `db:pool:health`, `database:pgbouncer:verify`, `redis:health`, `email:provider:health` | Needs a running database/Redis/provider                                                                                                 |
+| Every scheduled worker                                                                               | Needs a database, and is run by cron/systemd — see `ModuleDescriptor.jobs` + `GET /api/v1/modules/{key}/jobs`                           |
+| `changesets:policy:check`                                                                            | PR-diff shaped (`origin/main...HEAD`); run by `.github/workflows/changesets.yml`                                                        |
+| `release:verify`                                                                                     | Only meaningful on a `vX.Y.Z`-tagged commit; run by the `validate` job in `.github/workflows/release.yml`                               |
+| `*:generate`                                                                                         | The write half of a `*:check`. The one gating CI is its `:check`                                                                        |
 
 The authoritative order of the `check` chain lives in `package.json` itself — deliberately not
 duplicated here so it cannot drift.
