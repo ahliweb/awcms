@@ -14929,3 +14929,106 @@ msgstr "teks ini memuat sesuatu yang tidak bisa disimpan. Ubah lalu simpan lagi.
 
 msgid "The body holds something that is not allowed, such as a script or an embedded frame, or it has too many blocks."
 msgstr "Isi memuat sesuatu yang tidak diizinkan, misalnya skrip atau bingkai sematan, atau bloknya terlalu banyak."
+
+#. OMES screens: text written by browser scripts (Issue #2232)
+msgid "Approving…"
+msgstr "Menyetujui…"
+
+msgid "Denying…"
+msgstr "Menolak…"
+
+msgid "No active approval workflow is published for AI egress decisions yet."
+msgstr "Belum ada alur kerja persetujuan aktif yang diterbitkan untuk keputusan egress AI."
+
+msgid "That request cannot be approved."
+msgstr "Permintaan itu tidak bisa disetujui."
+
+msgid "Could not submit the approval decision."
+msgstr "Keputusan persetujuan tidak dapat dikirim."
+
+msgid "Submitting…"
+msgstr "Mengirim…"
+
+msgid "This tenant has not published an active approval workflow for destructive OMES operations. Publish one under workflow key “omes_control.destructive_operation” on the Approvals screen before requesting a restore."
+msgstr "Tenant ini belum menerbitkan alur kerja persetujuan aktif untuk operasi OMES yang destruktif. Terbitkan satu dengan kunci alur kerja “omes_control.destructive_operation” di layar Persetujuan sebelum meminta restore."
+
+msgid "Could not submit the restore request. Please try again."
+msgstr "Permintaan restore tidak dapat dikirim. Coba lagi."
+
+msgid "Restore server state from backup {code}? This is always destructive and requires an approved workflow decision before it can dispatch."
+msgstr "Pulihkan keadaan server dari backup {code}? Restore selalu destruktif dan memerlukan keputusan alur kerja yang disetujui sebelum dapat dikirim ke worker."
+
+msgid "Issuing…"
+msgstr "Menerbitkan…"
+
+msgid "That server already has a worker, or is decommissioned."
+msgstr "Server itu sudah memiliki worker, atau sudah dinonaktifkan permanen."
+
+msgid "That server no longer exists."
+msgstr "Server itu sudah tidak ada."
+
+msgid "Could not issue a token."
+msgstr "Token tidak dapat diterbitkan."
+
+msgid "That enrollment no longer exists."
+msgstr "Pendaftaran itu sudah tidak ada."
+
+msgid "Could not revoke that token."
+msgstr "Token itu tidak dapat dicabut."
+
+msgid "Token (worker {workerId}, expires {expiresAt}) — copy now, reload after: {token}"
+msgstr "Token (worker {workerId}, kedaluwarsa {expiresAt}) — salin sekarang, muat ulang sesudahnya: {token}"
+
+msgid "Revoke {workerId}? Cannot be undone."
+msgstr "Cabut {workerId}? Tidak bisa dibatalkan."
+
+msgid "Approve this failed job for retry? It will be requeued for the OMES worker."
+msgstr "Setujui job gagal ini untuk dicoba ulang? Job akan diantrekan lagi untuk worker OMES."
+
+msgid "Could not approve the job for retry. Please try again."
+msgstr "Job tidak dapat disetujui untuk dicoba ulang. Coba lagi."
+
+msgid "Cancel this queued job? This cannot be undone."
+msgstr "Batalkan job dalam antrean ini? Ini tidak bisa dibatalkan."
+
+msgid "Cancelling…"
+msgstr "Membatalkan…"
+
+msgid "Could not cancel the job. Please try again."
+msgstr "Job tidak dapat dibatalkan. Coba lagi."
+
+msgid "This tenant has not published an active approval workflow for destructive OMES operations. Publish one under workflow key “omes_control.destructive_operation” on the Approvals screen before submitting this operation."
+msgstr "Tenant ini belum menerbitkan alur kerja persetujuan aktif untuk operasi OMES yang destruktif. Terbitkan satu dengan kunci alur kerja “omes_control.destructive_operation” di layar Persetujuan sebelum mengajukan operasi ini."
+
+msgid "Could not submit the operation. Please check the fields and try again."
+msgstr "Operasi tidak dapat diajukan. Periksa isiannya lalu coba lagi."
+
+msgid "Could not refresh the activity stream — showing the last known state."
+msgstr "Aliran aktivitas tidak dapat disegarkan — menampilkan keadaan terakhir yang diketahui."
+
+msgid "Could not save the repository configuration. Check the owner/name and try again."
+msgstr "Konfigurasi repositori tidak dapat disimpan. Periksa pemilik/nama lalu coba lagi."
+
+msgid "Clear the configured repository? The current projection will be removed too."
+msgstr "Hapus repositori yang dikonfigurasi? Proyeksi saat ini juga akan dihapus."
+
+msgid "Clearing…"
+msgstr "Menghapus…"
+
+msgid "Could not clear the repository configuration. Please try again."
+msgstr "Konfigurasi repositori tidak dapat dihapus. Coba lagi."
+
+msgid "Registering…"
+msgstr "Mendaftarkan…"
+
+msgid "Could not register the server. Please check the fields and try again."
+msgstr "Server tidak dapat didaftarkan. Periksa isiannya lalu coba lagi."
+
+msgid "Decommissioning…"
+msgstr "Menonaktifkan permanen…"
+
+msgid "Could not decommission the server. Please try again."
+msgstr "Server tidak dapat dinonaktifkan permanen. Coba lagi."
+
+msgid "Decommission {hostname}? It stops appearing as an active fleet member. Enrollment and audit history are kept."
+msgstr "Nonaktifkan permanen {hostname}? Server tidak lagi tampil sebagai anggota armada aktif. Riwayat pendaftaran dan audit tetap disimpan."

@@ -188,6 +188,13 @@ function canRenderApprove(row: AiPrivacyPostureSummary): boolean {
         id="omes-ai-privacy-err"
         class="admin-create-error"
         role="alert"
+        data-msg-approving={t("Approving…")}
+        data-msg-denying={t("Denying…")}
+        data-msg-no-workflow={t(
+          "No active approval workflow is published for AI egress decisions yet."
+        )}
+        data-msg-refused={t("That request cannot be approved.")}
+        data-msg-failed={t("Could not submit the approval decision.")}
         hidden
       />
     )}
@@ -477,6 +484,8 @@ function canRenderApprove(row: AiPrivacyPostureSummary): boolean {
   } from "../../../lib/ui/admin-form-client";
 
   const actionError = messageBox("omes-ai-privacy-err");
+  // The sentences: the server translated them onto the error box.
+  const text = document.getElementById("omes-ai-privacy-err")?.dataset ?? {};
 
   onAction(".js-egress-decide", async (button) => {
     const approve = button.dataset.approve === "true";
@@ -496,7 +505,10 @@ function canRenderApprove(row: AiPrivacyPostureSummary): boolean {
     }
 
     actionError.clear();
-    const unlock = lockElement(button, approve ? "Approving…" : "Denying…");
+    const unlock = lockElement(
+      button,
+      (approve ? text.msgApproving : text.msgDenying) ?? ""
+    );
 
     const result = await sendJsonForData(
       "POST",
@@ -518,11 +530,11 @@ function canRenderApprove(row: AiPrivacyPostureSummary): boolean {
     }
 
     actionError.show(
-      result.errorCode === "APPROVAL_WORKFLOW_NOT_CONFIGURED"
-        ? "No active approval workflow is published for AI egress decisions yet."
+      (result.errorCode === "APPROVAL_WORKFLOW_NOT_CONFIGURED"
+        ? text.msgNoWorkflow
         : result.errorCode === "AI_EGRESS_APPROVAL_DENIED"
-          ? "That request cannot be approved."
-          : "Could not submit the approval decision."
+          ? text.msgRefused
+          : text.msgFailed) ?? ""
     );
     unlock();
   });
