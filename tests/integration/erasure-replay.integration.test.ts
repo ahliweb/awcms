@@ -175,6 +175,47 @@ function withEntries(more: Entry[]): string {
   return target;
 }
 
+const START = "2026-12-28T01:02:03.000Z";
+
+/** The outbound hold of the restored copy (Issue #2437), as stored. */
+async function hold(): Promise<string | null> {
+  const [row] = (await live`
+    SELECT (SELECT split_part(entry, '=', 2) || coalesce(
+              nullif('=' || split_part(entry, '=', 3), '='), '')
+            FROM unnest(s.setconfig) AS entry
+            WHERE entry LIKE 'awcms.outbound_hold=%') AS value
+    FROM pg_db_role_setting AS s
+    JOIN pg_database AS d ON d.oid = s.setdatabase
+    WHERE d.datname = current_database() AND s.setrole = 0
+  `) as { value: string | null }[];
+
+  return row?.value ?? null;
+}
+
+async function setHold(value: string | null): Promise<void> {
+  await live.unsafe(
+    value === null
+      ? `ALTER DATABASE ${LIVE} RESET awcms.outbound_hold`
+      : `ALTER DATABASE ${LIVE} SET awcms.outbound_hold = '${value}'`
+  );
+}
+
+function release(...args: string[]) {
+  const result = Bun.spawnSync(
+    [
+      process.execPath,
+      path.join(ROOT, "scripts", "outbound-release.ts"),
+      ...args
+    ],
+    { cwd: ROOT, env: { ...baseEnv(), DATABASE_URL: liveUrl() } }
+  );
+
+  return {
+    exitCode: result.exitCode,
+    output: result.stdout.toString() + result.stderr.toString()
+  };
+}
+
 const actorArg = () => `--actor=replay-2404:${ids.actor}`;
 
 /** Everything a replay may write. */
@@ -666,6 +707,134 @@ suite("erasures:replay after a restore (Issue #2404)", () => {
     expect(await snapshot()).toEqual(before);
   });
 
+  describe("the mark on the outbound hold (Issue #2437)", () => {
+    test("only a completed --apply writes it, with the entries left open", async () => {
+      if (!world) return;
+      try {
+        await setHold(START);
+
+        expect(replay([actorArg()]).exitCode).toBe(0);
+        expect(await hold()).toBe(START);
+
+        const run = replay(["--apply"]);
+
+        expect(run.exitCode).toBe(2);
+        const open = Number(/^open: (\d+)$/m.exec(run.output)![1]);
+        expect(open).toBeGreaterThan(0);
+        expect(await hold()).toBe(`${START};open=${open}`);
+
+        const refused = release();
+        expect(refused.exitCode).toBe(1);
+        expect(refused.output).toContain(`left ${open} entries open`);
+        expect(await hold()).toBe(`${START};open=${open}`);
+      } finally {
+        await setHold(null);
+      }
+    });
+
+    test("a later run that fails takes the earlier mark away", async () => {
+      if (!world) return;
+      try {
+        await setHold(`${START};open=0`);
+        const list = withEntries([
+          entry("subject_request", {
+            id: ids.pendingRequest,
+            scope: "account_class",
+            subject_tenant_user_id: ids.subjectLater
+          })
+        ]);
+        // No actor: the other entries stay open, so only this one is tried.
+        const failing = `--actor=replay-2404:${ids.requester}`;
+        const before = await snapshot();
+        await live`
+          INSERT INTO awcms_data_lifecycle_legal_holds
+            (id, tenant_id, scope_description, reason, authority_reference,
+             status, starts_at, requested_by)
+          VALUES (${ids.note}, ${world.tenantId}, 'all records', 'a dispute',
+                  'CASE-2', 'active', now(), ${ids.actor})
+        `;
+        const run = replay(["--apply", failing], {}, list);
+        await live`
+          UPDATE awcms_data_lifecycle_legal_holds
+          SET status = 'released', released_by = ${ids.actor},
+              release_reason = 'the dispute is closed'
+          WHERE id = ${ids.note}
+        `;
+
+        expect(run.output).toContain("failed=1");
+        expect(run.exitCode).toBe(1);
+        expect((await snapshot()).lead).toBe(before.lead);
+        expect(await hold()).toBe(START);
+        expect(release().output).toContain("has not completed");
+      } finally {
+        await setHold(null);
+      }
+    });
+
+    test("a start that cannot be read, or an owner that may not write the mark, is refused first", async () => {
+      if (!world) return;
+      const before = await snapshot();
+      const owner = "replay_2437_owner";
+      const [was] = (await live`
+        SELECT pg_get_userbyid(datdba) AS name FROM pg_database
+        WHERE datname = current_database()
+      `) as { name: string }[];
+
+      try {
+        await setHold("yes");
+        const unreadable = replay(["--apply", actorArg()]);
+
+        expect(unreadable.output).toContain("SET awcms.outbound_hold = '");
+        expect(unreadable.exitCode).toBe(1);
+
+        await setHold(START);
+        await live.unsafe(`
+          CREATE ROLE ${owner} LOGIN PASSWORD 'fixture';
+          GRANT ALL ON SCHEMA public TO ${owner};
+          GRANT INSERT, SELECT ON awcms_executed_erasures TO ${owner};
+          ALTER DATABASE ${LIVE} OWNER TO ${owner};
+        `);
+        const url = Object.assign(new URL(liveUrl()), {
+          username: owner,
+          password: "fixture"
+        }).toString();
+        const denied = replay(["--apply", actorArg()], {
+          ERASURE_REPLAY_OWNER_DATABASE_URL: url
+        });
+
+        expect(denied.output).toContain(
+          `GRANT SET ON PARAMETER awcms.outbound_hold TO ${owner}`
+        );
+        expect(denied.exitCode).toBe(1);
+        expect(await snapshot()).toEqual(before);
+        expect(await hold()).toBe(START);
+
+        // With the grant the same owner writes the mark.
+        await live.unsafe(
+          `GRANT SET ON PARAMETER awcms.outbound_hold TO ${owner}`
+        );
+        const granted = replay(["--apply"], {
+          ERASURE_REPLAY_OWNER_DATABASE_URL: url
+        });
+
+        expect(granted.exitCode).toBe(2);
+        expect(await hold()).toMatch(/;open=\d+$/);
+      } finally {
+        await setHold(null);
+        await live.unsafe(`ALTER DATABASE ${LIVE} OWNER TO ${was!.name}`);
+        await live.unsafe(`
+          DO $$ BEGIN
+            IF to_regrole('${owner}') IS NOT NULL THEN
+              REVOKE SET ON PARAMETER awcms.outbound_hold FROM ${owner};
+              DROP OWNED BY ${owner};
+              DROP ROLE ${owner};
+            END IF;
+          END $$
+        `);
+      }
+    });
+  });
+
   test("apply repeats every erasure, and a second run changes nothing", async () => {
     if (!world) return;
     const list = file(/^awcms_.*\.erasures\.jsonl$/);
@@ -679,18 +848,21 @@ suite("erasures:replay after a restore (Issue #2404)", () => {
       CREATE TRIGGER planted_refusal BEFORE INSERT ON awcms_executed_erasures
         FOR EACH ROW EXECUTE FUNCTION planted_refusal()
     `);
+    await setHold(START);
     const unlisted = replay(["--apply", actorArg()], {}, list);
     await live.unsafe("DROP FUNCTION planted_refusal() CASCADE");
 
     expect(unlisted.output).toContain("could NOT be written back");
     expect(unlisted.output).toContain("SQLSTATE P0001");
     expect(unlisted.exitCode).toBe(1);
+    expect(await hold()).toBe(START);
 
     const first = replay(["--apply", actorArg()], {}, list);
 
     // Only the request the ledger does not name is run again.
     expect(first.output).toContain("subject_request: erased=1 already=1");
     expect(first.exitCode).toBe(0);
+    expect(await hold()).toBe(`${START};open=0`);
     const after = await snapshot();
     expect(after).toMatchObject({
       lead: "anonymized",
@@ -739,6 +911,19 @@ suite("erasures:replay after a restore (Issue #2404)", () => {
     expect(second.output).toContain("form_submission: already=1");
     expect(second.exitCode).toBe(0);
     expect(await snapshot()).toEqual(settled);
+    expect(await hold()).toBe(`${START};open=0`);
+
+    // The replay was what the release waited for (Issue #2437).
+    const released = release();
+    expect(released.output).toContain("released.");
+    expect(released.exitCode).toBe(0);
+    expect(await hold()).toBeNull();
+
+    // Without a hold there is nothing to mark, and the output says so.
+    const unheld = replay(["--apply", actorArg()], {}, list);
+    expect(unheld.output).toContain("no outbound hold is set");
+    expect(unheld.exitCode).toBe(0);
+    expect(await hold()).toBeNull();
   }, 120_000);
 
   test("the review queries of the runbook run as written", async () => {

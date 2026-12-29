@@ -15764,6 +15764,54 @@ export async function checkResponseCompressionOwnership(
 }
 
 /**
+ * Issue #2437: `restore-postgres.sh --target` sets the outbound hold as the
+ * database owner and refuses when it may not. Say so in quiet times, not during
+ * an incident. A warning: a deployment where nobody can run the grant restores
+ * with `--without-outbound-hold`.
+ */
+export async function checkOutboundHoldSettable(): Promise<SecurityCheckResult> {
+  const name = "The database owner can set the outbound hold of a restore";
+  const severity: CheckSeverity = "warning";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const [row] = (await getDatabaseClient()`
+      SELECT quote_ident(r.rolname) AS owner,
+             r.rolsuper
+             OR has_parameter_privilege(r.rolname, 'awcms.outbound_hold', 'SET')
+               AS settable
+      FROM pg_database AS d
+      JOIN pg_roles AS r ON r.oid = d.datdba
+      WHERE d.datname = current_database()
+    `) as { owner: string; settable: boolean }[];
+
+    return row!.settable
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `${row!.owner} may set awcms.outbound_hold.`
+        }
+      : {
+          name,
+          severity,
+          status: "fail",
+          evidence: `A restore would refuse. A superuser runs once: GRANT SET ON PARAMETER awcms.outbound_hold TO ${row!.owner};`
+        };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not check: ${error instanceof Error ? error.message : String(error)}`
+    };
+  }
+}
+
+/**
  * ADR-0084 — who stops being served the moment an entitlement descriptor lands.
  *
  * Not a security control; a BLAST-RADIUS report, and it lives here because this
@@ -19914,6 +19962,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkWebsiteEngagementTokenKeyIds(),
     await checkWebsiteEngagementContactKeyIds(),
     await checkEmailRecipientHashKeyIds(),
+    await checkOutboundHoldSettable(),
     // After EVERY probing check (it reads the skip register), and before the
     // pool-closing check below.
     checkBehaviouralProbesRan(),

@@ -243,6 +243,46 @@ export function adminUrlForDatabase(database: string): string {
 
 export const EPHEMERAL_DATABASE_NAME = EPHEMERAL_DATABASE;
 
+/**
+ * Sets (or, with `null`, removes) the outbound hold of the ephemeral database
+ * (Issue #2437). `resetDatabase` does not remove it, so a suite that sets it
+ * removes it again in `afterEach`.
+ */
+export async function setOutboundHold(since: string | null): Promise<void> {
+  if (since !== null && !/^[0-9TZ:.a-z;=-]*$/.test(since)) {
+    throw new Error("unexpected character in a hold value");
+  }
+
+  await getAdminSql().unsafe(
+    since === null
+      ? `ALTER DATABASE "${EPHEMERAL_DATABASE}" RESET awcms.outbound_hold`
+      : `ALTER DATABASE "${EPHEMERAL_DATABASE}" SET awcms.outbound_hold = '${since}'`
+  );
+}
+
+/** For a script that a test runs as the schema owner (no superuser). */
+export function ownerDatabaseUrl(): string {
+  return ownerUrl();
+}
+
+/**
+ * Gives the schema owner the grant a deployment needs for the outbound hold, or
+ * takes it back. Parameter grants are cluster wide, and a role that holds one
+ * cannot be dropped, so revoke it again.
+ */
+export async function grantOutboundHoldToOwner(grant: boolean): Promise<void> {
+  await getAdminSql().unsafe(
+    grant
+      ? `GRANT SET ON PARAMETER awcms.outbound_hold TO "${OWNER_ROLE}"`
+      : `REVOKE SET ON PARAMETER awcms.outbound_hold FROM "${OWNER_ROLE}"`
+  );
+}
+
+/** For a script that a test runs as the request role. */
+export function appDatabaseUrl(): string {
+  return appUrl();
+}
+
 /** Connection string of the ephemeral database, as least-privilege `awcms_app`. */
 function appUrl(): string {
   return buildUrl(EPHEMERAL_DATABASE, APP_ROLE_NAME, APP_ROLE_PASSWORD);

@@ -81,6 +81,7 @@ import type {
 import { ssrfSafeFetch } from "../../../lib/auth/ssrf-guard";
 import { getProviderCircuitBreaker } from "../../../lib/database/circuit-breaker";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
+import { readOutboundHold } from "../../../lib/database/outbound-hold";
 import { log } from "../../../lib/logging/logger";
 import { resolveModuleEnabled } from "../../identity-access/application/auth-context";
 import { recordAuditEvent } from "../../logging/application/audit-log";
@@ -326,6 +327,8 @@ async function claim(
   const windowStart = new Date(now.getTime() - 24 * 3600 * 1000);
 
   return inTenantWork(sql, tenantId, async (tx) => {
+    if ((await readOutboundHold(tx)).held) return [];
+
     const candidates = (await tx`
       SELECT j.id, j.status, j.publication_id, j.channel_account_id, j.provider,
              j.account_kind, j.variant, j.attempt_count, j.max_attempts,
@@ -1437,4 +1440,25 @@ export async function dispatchSocialPublishQueue(
   }
 
   return result;
+}
+
+/**
+ * For `outbound:release` after a restore (Issue #2437): what the restored
+ * database still has queued is cancelled, never sent.
+ */
+export async function cancelSocialJobsQueuedBefore(
+  tx: Bun.SQL,
+  tenantId: string,
+  before: Date
+): Promise<number> {
+  const rows = (await tx`
+    UPDATE awcms_social_publish_jobs
+    SET status = 'cancelled', updated_at = now()
+    WHERE tenant_id = ${tenantId}
+      AND status IN ('queued', 'retry_wait', 'publishing')
+      AND created_at < ${before}
+    RETURNING id
+  `) as { id: string }[];
+
+  return rows.length;
 }

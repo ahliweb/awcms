@@ -12,7 +12,8 @@
  *
  *   DATABASE_URL                     the restored database as awcms_app
  *   ERASURE_REPLAY_OWNER_DATABASE_URL  its owner, with --apply only: writes the
- *                                    ledger entries back and nothing else
+ *                                    ledger entries back, and the result on the
+ *                                    outbound hold of the restore (ADR-0204)
  *   BACKUP_HMAC_KEY_FILE, RESTORE_AGE_IDENTITY_FILE, BACKUP_ALLOW_PLAINTEXT
  *                                    as for restore-postgres.sh
  *
@@ -25,6 +26,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { getDatabaseClient } from "../src/lib/database/client";
+import { readOutboundHold } from "../src/lib/database/outbound-hold";
 import { withTenantOrThrow } from "../src/lib/database/tenant-context";
 import { safeErrorDetail } from "../src/lib/logging/error-sanitizer";
 import {
@@ -39,6 +41,12 @@ import {
   serverStartEpoch
 } from "../src/lib/retention/erasure-replay";
 import { relist } from "./lib/erasure-ledger-relist";
+import {
+  mayWriteOutboundHold,
+  missingGrantHint,
+  unreadableStartHint,
+  writeReplayMark
+} from "./lib/outbound-hold-owner";
 
 const MANIFEST_SCRIPT = path.resolve(
   import.meta.dir,
@@ -255,6 +263,35 @@ async function connect(apply: boolean) {
   return { sql, ownerSql };
 }
 
+/**
+ * The start of the outbound hold `outbound:release` waits on (Issue #2437), or
+ * null where none is set. Refuses a hold this run could not mark, and takes an
+ * earlier mark away: it stands only for a run that completed.
+ */
+async function openOutboundHold(ownerSql: Bun.SQL): Promise<Date | null> {
+  const hold = await ownerSql.begin((tx) => readOutboundHold(tx));
+
+  if (!hold.held) {
+    console.log(
+      "no outbound hold is set: the dispatch jobs send as soon as they start."
+    );
+    return null;
+  }
+  if (hold.since === null) {
+    throw new Refusal(await unreadableStartHint(ownerSql));
+  }
+  if (!(await mayWriteOutboundHold(ownerSql))) {
+    throw new Refusal(
+      `the owner role may not write the outbound hold. ${await missingGrantHint(ownerSql)}`
+    );
+  }
+  if (hold.openErasures !== null) {
+    await writeReplayMark(ownerSql, hold.since, null);
+  }
+
+  return hold.since;
+}
+
 /** Holds of the restored database: one placed after the backup is missing. */
 async function countHolds(
   sql: Bun.SQL,
@@ -321,6 +358,7 @@ async function main(): Promise<number> {
     );
   }
 
+  const holdSince = ownerSql && (await openOutboundHold(ownerSql));
   const report = await replayErasures({
     sql,
     relist: ownerSql && ((entry) => relist(ownerSql, entry)),
@@ -328,7 +366,6 @@ async function main(): Promise<number> {
     backupTakenAt,
     actors
   });
-  await ownerSql?.end();
 
   for (const note of report.notes) console.log(note);
 
@@ -359,6 +396,13 @@ async function main(): Promise<number> {
   const open = OPEN_OUTCOMES.reduce((sum, o) => sum + (total[o] ?? 0), 0);
 
   console.log(`open: ${open}`);
+
+  if (ownerSql && holdSince) {
+    await writeReplayMark(ownerSql, holdSince, open);
+    console.log(
+      "outbound hold: marked as replayed. Lift it with outbound:release."
+    );
+  }
 
   return open > 0 ? 2 : 0;
 }

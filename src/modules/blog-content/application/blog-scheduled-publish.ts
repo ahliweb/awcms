@@ -1,4 +1,5 @@
 import { enqueueModuleContentPurge } from "../../../lib/edge-cache/content-purge";
+import { readOutboundHold } from "../../../lib/database/outbound-hold";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import { log } from "../../../lib/logging/logger";
 import {
@@ -85,6 +86,8 @@ export type PublishDueScheduledPostsOptions = {
 };
 
 export type PublishDueScheduledPostsResult = {
+  /** Published without a social job because of an outbound hold. */
+  socialSkippedCount: number;
   publishedCount: number;
   publishedPostIds: string[];
   blockedCount: number;
@@ -102,6 +105,7 @@ export type PublishDueScheduledPostsResult = {
 };
 
 type DuePostRow = {
+  scheduled_at: Date;
   id: string;
   slug: string;
   locale: string;
@@ -186,7 +190,7 @@ export async function publishDueScheduledPosts(
                  featured_media_id, seo_image_media_id, meta_description,
                  body_portable_text, seo_title, canonical_url,
                  author_tenant_user_id, version, schedule_held_rules,
-                 false AS already_held
+                 scheduled_at, false AS already_held
           FROM awcms_blog_posts
           WHERE tenant_id = ${tenantId} AND status = 'scheduled'
             AND scheduled_at IS NOT NULL AND scheduled_at <= ${now}
@@ -200,7 +204,7 @@ export async function publishDueScheduledPosts(
                  featured_media_id, seo_image_media_id, meta_description,
                  body_portable_text, seo_title, canonical_url,
                  author_tenant_user_id, version, schedule_held_rules,
-                 true AS already_held
+                 scheduled_at, true AS already_held
           FROM awcms_blog_posts
           WHERE tenant_id = ${tenantId} AND status = 'scheduled'
             AND scheduled_at IS NOT NULL AND scheduled_at <= ${now}
@@ -235,6 +239,7 @@ export async function publishDueScheduledPosts(
           publishedPostIds: [],
           blockedCount: 0,
           blockedPostIds: [],
+          socialSkippedCount: 0,
           partial: false
         };
       }
@@ -374,6 +379,7 @@ export async function publishDueScheduledPosts(
         });
       }
 
+      let socialSkippedCount = 0;
       const publishedPostIds = publishedPosts.map((post) => post.id);
       const blockedPostIds = blocked.map((post) => post.id);
 
@@ -467,7 +473,20 @@ export async function publishDueScheduledPosts(
           // Per article by contract — `onArticlePublished` takes one. Kept
           // after the publish `UPDATE`, as before, so a port that reads the
           // row back sees it published.
+          // A restored database (Issue #2437): an article that was due before
+          // the restore may have been posted already, so no job is made for it.
+          // A person can still publish it.
+          const hold = await readOutboundHold(tx);
+
           for (const post of publishedPosts) {
+            if (
+              hold.held &&
+              (hold.since === null || post.scheduled_at < hold.since)
+            ) {
+              socialSkippedCount += 1;
+              continue;
+            }
+
             await socialPublishingPort.onArticlePublished(
               tx,
               tenantId,
@@ -497,7 +516,8 @@ export async function publishDueScheduledPosts(
         message: `Scheduled publish ran: ${publishedPostIds.length} post(s) published, ${blockedPostIds.length} blocked.`,
         attributes: {
           publishedCount: publishedPostIds.length,
-          blockedCount: blockedPostIds.length
+          blockedCount: blockedPostIds.length,
+          socialSkippedCount
         },
         correlationId
       });
@@ -509,6 +529,7 @@ export async function publishDueScheduledPosts(
         publishedPostIds,
         blockedCount: blockedPostIds.length,
         blockedPostIds,
+        socialSkippedCount,
         partial
       };
     },
