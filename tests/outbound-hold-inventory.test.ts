@@ -63,6 +63,11 @@ const HELD: Record<string, { claimedIn: string; claims: number }> = {
       "src/modules/data-lifecycle/application/profile-erasure-notices-job.ts",
     claims: 1
   },
+  "data-lifecycle:account-erasure-notices:queue": {
+    claimedIn:
+      "src/modules/data-lifecycle/application/account-erasure-notices.ts",
+    claims: 1
+  },
   "data-lifecycle:retained-profile-anonymization:run": {
     claimedIn:
       "src/modules/data-lifecycle/application/retained-profile-anonymization-job.ts",

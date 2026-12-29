@@ -671,7 +671,8 @@ export function findWorkerCategoryProblems(
   for (const category of seeded) {
     if (declaredWorker.has(category) || category in baseAllowances) continue;
     // Issue #2405: on the list because the session is the worker's; a trigger keeps
-    // them for `awcms_erasure_notifier`, so the worker itself can queue neither.
+    // them for the owner roles of sql/1190 and sql/1192, so the worker itself can
+    // queue none of them.
     if (ERASURE_NOTICE_CATEGORIES.includes(category)) continue;
 
     problems.push(

@@ -582,6 +582,11 @@ describe("sweeps whose hold check lives inside a SQL function", () => {
       "awcms_profile_erasure_notice_candidates("
     ],
     [
+      "src/modules/data-lifecycle/application/account-erasure-notices.ts",
+      "listAccountErasureNoticeCandidates",
+      "awcms_account_erasure_notice_candidates("
+    ],
+    [
       "src/modules/data-lifecycle/application/retention-anonymization.ts",
       "isStillDueForRetentionAnonymization",
       "awcms_retention_anonymization_eligible("
@@ -625,6 +630,7 @@ describe("sweeps whose hold check lives inside a SQL function", () => {
       "awcms_crm_lead_retention_sweep(",
       "awcms_anonymize_retained_profiles(",
       "awcms_profile_erasure_notice_candidates(",
+      "awcms_account_erasure_notice_candidates(",
       "awcms_workflow_purge_instance(",
       "awcms_workflow_purge_candidates(",
       "awcms_workflow_purge_delegation(",

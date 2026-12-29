@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0206-a-module-of-the-app-feeds-the-staff-inbox-through-four-body-free-events-and-a-declared-source.md)
 
-<!-- i18n-source-hash: sha256:25cdc2d1a56ec911b3678bddfc88cc22f06548383555d058eece9a5f57e873ec -->
+<!-- i18n-source-hash: sha256:8fcdaf99bf8a9301e0b4cc2dcda5a3434148634927a41916d1c7233049269f32 -->
 
 # ADR-0206 — Modul aplikasi mengisi inbox staf lewat empat event tanpa isi dan sebuah sumber yang dideklarasikan
 
@@ -24,7 +24,7 @@ kontak.
 
 1. **Sumber dideklarasikan di kode.** Modul menambah
    `ModuleDescriptor.inboxConversationSources` (`sourceKey`, `label`,
-   `description`; kontrak modul 4.33.0). Kunci berupa 3 sampai 40 karakter
+   `description`; kontrak modul 4.34.0). Kunci berupa 3 sampai 40 karakter
    snake case huruf kecil, unik di seluruh registry tersusun, dan tidak pernah
    `telegram` atau `website`. `bun run extension-points:check` menolak
    deklarasi yang melanggarnya, atau modul yang tidak bergantung pada

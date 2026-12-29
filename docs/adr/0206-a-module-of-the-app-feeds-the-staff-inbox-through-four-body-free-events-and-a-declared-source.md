@@ -22,7 +22,7 @@ of the contact.
 
 1. **A source is declared in code.** A module adds
    `ModuleDescriptor.inboxConversationSources` (`sourceKey`, `label`,
-   `description`; module contract 4.33.0). A key is 3 to 40 characters of
+   `description`; module contract 4.34.0). A key is 3 to 40 characters of
    lower-case snake case, unique across the composed registry, and never
    `telegram` or `website`. `bun run extension-points:check` refuses a
    declaration that breaks this, or a module that does not depend on

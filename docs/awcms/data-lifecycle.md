@@ -166,7 +166,7 @@ all others with their exact period, and nobody gets a message about them.
 | Erasure                                                             | Who is told                                                                  |
 | ------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | Profile without an account, 90 days after somebody deleted it       | The person, by e-mail, before and after (#2405)                              |
-| Account, 90 days after its deactivation and after a person approves | Not built yet: the same two e-mails follow (#2405)                           |
+| Account, 90 days after its deactivation and after a person approves | The holder of the account, by e-mail, before and after (#2405)               |
 | Lead: `crm_leads.leads` 365                                         | A product module sends both messages; `CrmLeadPort` names the people (#2378) |
 
 The number behind a name is the default period in days; a tenant can change it within the
@@ -182,7 +182,7 @@ Named in the privacy policy only:
 No notice, because nothing about a person is erased automatically:
 
 - **Records about systems and pages; some name the administrator who acted:** `data_lifecycle.data_lifecycle_runs` 180, `seo_distribution.not_found_observations` 30, `site_search.index_failures` 90, `omes_control.health_snapshots` 30, `omes_control.jobs` 60, `omes_control.audit_projections` 730, `omes_control.servers` 365, `omes_control.enrollments` 30, `omes_control.deployments` 180, `omes_control.operation_requests` 60, `omes_control.backup_snapshots` 90, `omes_control.worker_nonces` 1, `omes_control.worker_results` 730, `omes_control.ai_privacy_posture` 730, `omes_control.ai_egress_approvals` 730, `omes_control.hermes_orchestration_trees` 30, `omes_control.hermes_orchestration_events` 90, `omes_control.repository_progress_config` 365, `omes_control.repository_progress` 30
-- **No job erases it; a person may delete some of it on a screen:** `tenant_admin.tenants` 4018, `blog_content.blog_institutions` 365, `blog_content.blog_post_institutions` 365, `blog_content.blog_posts` 365, `blog_content.blog_pages` 365, `inventory.movements` 4018, `inventory.low_stock_signals` 3650, `inventory.locations` 3650, `inventory.settings` 3650, `inventory.balances` 4018, `procurement.documents` 4018, `procurement.document_lines` 4018, `procurement.document_movements` 4018, `procurement.document_events` 3650, `procurement.suppliers` 3650, `procurement.supplier_labels` 3650, `procurement.supplier_identifiers` 3650, `procurement.settings` 3650, `hr_workforce.employments` 4018, `hr_workforce.employment_terms` 4018, `hr_workforce.shift_templates` 3650, `hr_workforce.shift_assignments` 4018, `hr_workforce.attendance_events` 4018, `hr_workforce.attendance_corrections` 4018, `hr_workforce.geofences` 3650, `hr_workforce.geolocation_notices` 3650, `hr_workforce.geolocation_notice_acknowledgements` 4018, `hr_workforce.geolocation_settings` 3650, `hr_workforce.settings` 3650, `whatsapp_delivery.consents` 3650, `whatsapp_delivery.suppressions` 3650, `booking.settings` 1095, `booking.resource_pools` 1095, `booking.resources` 1095, `booking.resource_units` 1095, `booking.service_offerings` 1095, `booking.schedules` 1095, `booking.schedule_exceptions` 1095, `booking.resource_blocks` 1095, `booking.reservations` 1095, `booking.reservation_items` 1095, `booking.resource_allocations` 1095, `booking.staff_assignments` 1095, `booking.reminder_intents` 1095, `booking.reservation_events` 1095, `hr_commission.intake_settings` 1095, `hr_payroll.compensation` 4018, `hr_payroll.periods` 4018, `hr_payroll.runs` 4018, `hr_payroll.run_lines` 4018, `hr_payroll.run_events` 4018, `hr_payroll.deduction_types` 4018, `hr_payroll.settings` 3650, `telegram_delivery.settings` 3650, `crm_leads.contact_link_evidence` 3650, `telegram_engagement.endpoints` 3650, `telegram_engagement.contacts` 3650, `telegram_engagement.consents` 3650, `omnichannel_inbox.tags` 365, `omnichannel_inbox.sla_policies` 365, `hr_payroll.recovery_approvals` 4018.
+- **No job erases it; a person may delete some of it on a screen:** `tenant_admin.tenants` 4018, `blog_content.blog_institutions` 365, `blog_content.blog_post_institutions` 365, `blog_content.blog_posts` 365, `blog_content.blog_pages` 365, `inventory.movements` 4018, `inventory.low_stock_signals` 3650, `inventory.locations` 3650, `inventory.settings` 3650, `inventory.balances` 4018, `procurement.documents` 4018, `procurement.document_lines` 4018, `procurement.document_movements` 4018, `procurement.document_events` 3650, `procurement.suppliers` 3650, `procurement.supplier_labels` 3650, `procurement.supplier_identifiers` 3650, `procurement.settings` 3650, `hr_workforce.employments` 4018, `hr_workforce.employment_terms` 4018, `hr_workforce.shift_templates` 3650, `hr_workforce.shift_assignments` 4018, `hr_workforce.attendance_events` 4018, `hr_workforce.attendance_corrections` 4018, `hr_workforce.geofences` 3650, `hr_workforce.geolocation_notices` 3650, `hr_workforce.geolocation_notice_acknowledgements` 4018, `hr_workforce.geolocation_settings` 3650, `hr_workforce.settings` 3650, `whatsapp_delivery.consents` 3650, `whatsapp_delivery.suppressions` 3650, `booking.settings` 1095, `booking.resource_pools` 1095, `booking.resources` 1095, `booking.resource_units` 1095, `booking.service_offerings` 1095, `booking.schedules` 1095, `booking.schedule_exceptions` 1095, `booking.resource_blocks` 1095, `booking.reservations` 1095, `booking.reservation_items` 1095, `booking.resource_allocations` 1095, `booking.staff_assignments` 1095, `booking.reminder_intents` 1095, `booking.reservation_events` 1095, `hr_commission.intake_settings` 1095, `hr_payroll.compensation` 4018, `hr_payroll.periods` 4018, `hr_payroll.runs` 4018, `hr_payroll.run_lines` 4018, `hr_payroll.run_events` 4018, `hr_payroll.recovery_approvals` 4018, `hr_payroll.deduction_types` 4018, `hr_payroll.settings` 3650, `telegram_delivery.settings` 3650, `crm_leads.contact_link_evidence` 3650, `telegram_engagement.endpoints` 3650, `telegram_engagement.contacts` 3650, `telegram_engagement.consents` 3650, `omnichannel_inbox.tags` 365, `omnichannel_inbox.sla_policies` 365
 
 An identifier that was deleted on its own, without its profile, is also erased after 90
 days. No code deletes one like that today, so there is no notice for it.
@@ -236,6 +236,43 @@ days. No code deletes one like that today, so there is no notice for it.
   `--dry-run` of each first. Both need `EMAIL_RECIPIENT_HASH_KEYS` when
   `EMAIL_ENABLED=true`.
 
+### The e-mails about an inactive account
+
+The rules above hold here too, with these differences:
+
+- `data-lifecycle:account-erasure-notices:queue` runs daily and writes to people from 7
+  days before the 90 days end. It is on by default (owner decision of 29 December 2026), because
+  the erasure needs a person who approves it and the approval needs the notice. While it
+  does not run, no retention proposal can be approved at all.
+- **The first run e-mails the whole backlog** of accounts inactive for 83 days or more, at
+  most 5,000 per tenant and the rest on later runs. E-mail cannot be recalled: read
+  `--dry-run` per production tenant before you install the crontab.
+- **The approval waits, not a job.** Somebody can approve the proposal at the earliest 72
+  hours after the e-mail was queued. An earlier approval answers `409
+ERASURE_NOTICE_PENDING` and erases nothing; `/admin/subject-requests` shows from when
+  each proposal can be approved. The database holds this rule (`sql/1193`), so an older
+  release cannot approve without the notice either. The database guards the approval, not
+  the single writes of the erasure that follows it.
+- The second e-mail is queued in the transaction of the approval. The approval also
+  cancels the first e-mail of that account if it still waits, and removes the address from
+  it. The daily job does the rest.
+- Somebody who could not be told can be approved without a wait. When an address works
+  again by then, the approval waits until the next run has told the person.
+- The e-mail goes to the login of the account. When that is no e-mail address, it goes to
+  the best e-mail address of the profile.
+- The language is the one the person chose for the admin screens, else that of the
+  organization.
+- Nobody is told while no erasure can follow: the last administrator, an account under a
+  legal hold that reaches the class, and an account whose proposal was rejected in the same
+  deactivation.
+- An account that is active again and deactivated later starts anew, with a new e-mail.
+- **A request of the person herself** (`origin` `manual`) is no automatic erasure. It sends
+  neither e-mail and does not wait. A first e-mail that waits at that moment is cancelled.
+- `security:readiness` warns when an account is due and nobody tried to tell its holder.
+- After a restore from a backup that still holds the proposal open, `erasures:replay`
+  erases the account, writes to nobody and leaves the proposal open. A person approves it
+  again (step 7 of [`restore-drill.md`](restore-drill.md)).
+
 ## Which tenants a retention job walks (Issue #1939)
 
 The owner's retention policy (epic #1397, decision of 10 December 2026) has no
@@ -250,14 +287,14 @@ and tenant deletion remain a separate path. Dispatch, expiry and reconciliation
 jobs keep `fetchActiveTenants`: there is nothing to deliver for a tenant that is
 off.
 
-| Job                                                                                                                                                                    | Tenants                                                                  |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `audit-log:purge`, `comments:retention`, `email:queue:purge`, `form-drafts:purge`, `sync:objects:purge`, `push:queue:purge`                                            | All (was `active` only before Issue #1939)                               |
-| `visitor-analytics:purge`, `data-lifecycle:archive-purge`, media registry purge (step of `news-media:reconcile`)                                                       | All (was `active` only before Issue #1939)                               |
-| `data-lifecycle:retention-anonymization-propose`, `data-lifecycle:retained-profile-anonymization`, `data-lifecycle:erasure-notices:queue`, `crm-leads:retention-sweep` | All                                                                      |
-| `sync:retention:purge`, `domain-event-*:purge`, `crm-follow-up:retention-purge`, social/telegram/whatsapp queue purges                                                 | All (own `SELECT id FROM awcms_tenants`)                                 |
-| `workflow:purge` (dedicated role `awcms_workflow_purge`, off until the owner enables it)                                                                               | All (`fetchRetentionTenants`)                                            |
-| `edge-cache:purge`, the OAuth state sweep of `channel-accounts`                                                                                                        | `active` only, on purpose: delivery or handshake state, no personal data |
+| Job                                                                                                                                                                                                                    | Tenants                                                                  |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `audit-log:purge`, `comments:retention`, `email:queue:purge`, `form-drafts:purge`, `sync:objects:purge`, `push:queue:purge`                                                                                            | All (was `active` only before Issue #1939)                               |
+| `visitor-analytics:purge`, `data-lifecycle:archive-purge`, media registry purge (step of `news-media:reconcile`)                                                                                                       | All (was `active` only before Issue #1939)                               |
+| `data-lifecycle:retention-anonymization-propose`, `data-lifecycle:retained-profile-anonymization`, `data-lifecycle:erasure-notices:queue`, `data-lifecycle:account-erasure-notices:queue`, `crm-leads:retention-sweep` | All                                                                      |
+| `sync:retention:purge`, `domain-event-*:purge`, `crm-follow-up:retention-purge`, social/telegram/whatsapp queue purges                                                                                                 | All (own `SELECT id FROM awcms_tenants`)                                 |
+| `workflow:purge` (dedicated role `awcms_workflow_purge`, off until the owner enables it)                                                                                                                               | All (`fetchRetentionTenants`)                                            |
+| `edge-cache:purge`, the OAuth state sweep of `channel-accounts`                                                                                                                                                        | `active` only, on purpose: delivery or handshake state, no personal data |
 
 `tests/retention-tenant-coverage.test.ts` classifies every purge, retention,
 anonymisation and sweep entrypoint under `scripts/`: a new one that is not

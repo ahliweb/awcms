@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:67e0a31534059eca97bb0e4e793e27c2ac1f85ae46056e1d13c5368ea60c3418 -->
+<!-- i18n-source-hash: sha256:ba72239a0cbbaa9fbd34cd234277bd34975b26458d4c0ba3a11234cf10126e7d -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -277,6 +277,15 @@ WHERE relrowsecurity` untuk FORCE.
      perintah menolaknya sesudah pemulihan cadangan yang lebih baru: bandingkan secara
      manual. Hapus salinan bila tidak ada lagi yang terbuka;
 
+   - usulan retensi yang masih terbuka di backup dihapus datanya tetapi tetap terbuka, karena
+     hanya persetujuan beserta pemberitahuannya yang menyelesaikannya (#2405). Usulan itu
+     tidak dapat disetujui selama penahanan aktif (`409 OUTBOUND_HOLD_ACTIVE`): urutannya
+     replay ini, lalu `outbound:release` (bagian 8), lalu persetujuan. Bila tidak ada
+     pemberitahuan yang tercatat (tidak ada di backup, atau dihapus oleh pelepasan),
+     jalankan `data-lifecycle:account-erasure-notices:queue` setelah pelepasan dan sebelum
+     persetujuan; job itu tidak menemukan alamat lagi dan tidak mengirim apa pun ke orang
+     itu;
+
    - ulangi manual yang dihitung `manual` (penghapusan WhatsApp tanpa hash). Pertahankan
      kunci lama di `WHATSAPP_RECIPIENT_HASH_KEYS` (ADR-0202 menjelaskan kunci yang dirotasi);
    - periksa setiap baris `unknown_tenant` dan `unconfirmed`. Menurut sifatnya keduanya
@@ -424,7 +433,9 @@ saat itu pemeriksaannya tetap `deferred`.
 apa pun, `booking:reminders:dispatch` tidak mengantrekan apa pun, dua job
 penghapusan profil otomatis (`data-lifecycle:erasure-notices:queue` dan
 `data-lifecycle:retained-profile-anonymization:run`) tidak memberi tahu dan tidak
-menghapus siapa pun, dan poll worker OMES menjawab `idle`. Lalu:
+menghapus siapa pun, `data-lifecycle:account-erasure-notices:queue` tidak memberi
+tahu siapa pun, tidak satu pun usulan retensi akun dapat disetujui, dan poll
+worker OMES menjawab `idle`. Lalu:
 
 1. **Sampai dilepas, hentikan `crm-follow-up:dispatch`,
    `omnichannel-inbox:sla`, dan `channel-accounts:authorization-notice`**: yang mereka antrekan selama penahanan akan dikirim
@@ -459,7 +470,9 @@ menghapus siapa pun, dan poll worker OMES menjawab `idle`. Lalu:
    kali. Pemberitahuan sebelum penghapusan otomatis yang masih antre di backup
    dibatalkan seperti email lain, dan catatannya dihapus: run berikutnya dari job
    pemberitahuan memberi tahu orangnya lagi, dan penghapusan menunggu 72 jam sejak
-   itu. Bila replay sama sekali tidak bisa
+   itu. Pemberitahuan sesudah yang masih antre di backup dibatalkan dan tidak
+   diulang. Setujui usulan retensi yang ditinggalkan terbuka oleh replay hanya
+   setelah langkah ini. Bila replay sama sekali tidak bisa
    dijalankan, `--without-replay --reason=<teks>` tetap melepas dan diaudit:
    orang yang sudah dihapus bisa kembali. Jangan menaruh data pribadi di alasan.
 6. **Verdict OMES yang dilewati.** Pelepasan membiarkan permintaan dari delivery

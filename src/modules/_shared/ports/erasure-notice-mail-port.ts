@@ -3,9 +3,9 @@
  * automatic erasure can go to an address, without importing `email` (Issue #2405).
  *
  * Only the answer crosses here. The mail itself is put in the queue by
- * `awcms_record_profile_erasure_notice` (`sql/1190`), in the same call that records
- * the notice. The adapter is `email/application/erasure-notice-mail-adapter.ts`, and
- * only the job scripts import it.
+ * the functions of `sql/1190` and `sql/1192`, in the same call that records the
+ * notice. The adapter is `email/application/erasure-notice-mail-adapter.ts`. Only the
+ * job scripts and the route that approves an erasure import it.
  */
 export type ErasureNoticeAddressAnswer =
   /** `addressHash`: the keyed hash the queue stores, which the database cannot compute. */

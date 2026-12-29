@@ -708,8 +708,8 @@ This section gives the reasons. A legal hold always stops a purge.
   e-mail at all is erased on time. All other automatic erasures (form submissions, comments,
   conversations, invitations and the like) are named in the privacy notice only. The list is
   in [`data-lifecycle.md`](data-lifecycle.md#automatic-erasures-and-who-is-told).
-- **Status:** built for profiles without an account: an e-mail before and after (#2405,
-  `sql/1190`, `sql/1191`). Not built yet for accounts.
+- **Status:** built: an e-mail before and after, for profiles without an account
+  (`sql/1190`, `sql/1191`) and for accounts (`sql/1192`, `sql/1193`), #2405.
 
 #### FORM-1. A contact form without a consent box
 

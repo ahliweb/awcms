@@ -85,6 +85,11 @@ export const JOB_WORK_CLASS_REGISTRY: Readonly<
     rationale:
       'Scheduled notices before the automatic erasure of a profile (data-lifecycle:erasure-notices:queue, Issue #2405), from 7 days before the date. A late pass moves the erasure of the people it did not reach, never erases somebody untold: the database asks for 72 hours after the notice. The pass and its --dry-run count pass workClass: "maintenance" explicitly.'
   },
+  "scripts/data-lifecycle-account-erasure-notices.ts": {
+    workClass: "maintenance",
+    rationale:
+      'Scheduled notices before the erasure of an inactive account (data-lifecycle:account-erasure-notices:queue, Issue #2405), from 7 days before the date. A late pass moves the day on which a checker can approve the erasure, and never erases anybody. The pass and its --dry-run count pass workClass: "maintenance" explicitly.'
+  },
   "scripts/data-lifecycle-retained-profile-anonymization.ts": {
     workClass: "maintenance",
     rationale:

@@ -336,9 +336,9 @@ describe("scripts/** is scanned (Issue #1268)", () => {
       // check holds their pinned bodies, and `erasures:replay` puts an entry
       // back over the owner connection. No module writes it.
       "awcms_executed_erasures",
-      // Issue #2405: one function of sql/1190 writes it; the readiness check holds
-      // its pinned body. `outbound:release` (Issue #2437) deletes the record of a
-      // notice whose mail it cancelled, over the owner connection.
+      // Issue #2405: functions of sql/1190 and sql/1192 write it; the readiness
+      // check holds their pinned bodies. `outbound:release` (Issue #2437) deletes the
+      // record of a notice whose mail it cancelled, over the owner connection.
       "awcms_data_lifecycle_erasure_notices"
     ]);
 

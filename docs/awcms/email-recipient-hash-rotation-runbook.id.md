@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](email-recipient-hash-rotation-runbook.md)
 
-<!-- i18n-source-hash: sha256:680ccd82f7d9e1fd0cb45fd25f2ac0109007e6bc3f299bd72ea6701fc8e58fac -->
+<!-- i18n-source-hash: sha256:800d56b4008e4ae4c260a7f2731049ba0d858e10508e93064745571967e044d6 -->
 
 # Cincin hash penerima surel: runbook rotasi
 
@@ -10,7 +10,7 @@
 
 `awcms_email_messages.to_address_hash`, `awcms_email_suppression_list.recipient_hash` dan `awcms_email_provider_events.recipient_hash` berisi `keyId:hex` di bawah cincin. Dispatcher (`email:dispatch`) **tidak** memegang cincin dan memutuskan "apakah pesan antrean ini boleh keluar" lewat **kesetaraan** antara hash yang dibawa pesan dan hash yang dibawa suppression. Kesetaraan hanya membuktikan "alamat sama" selama sebuah alamat punya satu bentuk. Dua hal menjaganya selama rotasi:
 
-- setiap proses yang **menulis** (aplikasi web dan enam job yang mengantre surel: `crm-follow-up:dispatch`, `omnichannel-inbox:sla`, `channel-accounts:authorization-notice`, `domain-events:dispatch-email`, `data-lifecycle:erasure-notices:queue`, `data-lifecycle:retained-profile-anonymization:run`) harus **membaca** setiap kunci cincin, agar pencariannya, penjaga cancel-on-suppress, dan pemeriksaan enqueue melihat setiap bentuk;
+- setiap proses yang **menulis** (aplikasi web dan tujuh job yang mengantre surel: `crm-follow-up:dispatch`, `omnichannel-inbox:sla`, `channel-accounts:authorization-notice`, `domain-events:dispatch-email`, `data-lifecycle:erasure-notices:queue`, `data-lifecycle:account-erasure-notices:queue`, `data-lifecycle:retained-profile-anonymization:run`) harus **membaca** setiap kunci cincin, agar pencariannya, penjaga cancel-on-suppress, dan pemeriksaan enqueue melihat setiap bentuk;
 - sebuah proses tidak boleh menjadi satu-satunya yang memegang kunci yang ditulis proses lain.
 
 Kunci yang belum dipegang suatu proses membuatnya buta pada baris yang ditulis di bawahnya. Penjaga cancel milik proses yang menambah suppression lalu melewatkan surel antrean di bentuk yang tak dikenal, dan kesetaraan dispatcher akan mengirimnya.

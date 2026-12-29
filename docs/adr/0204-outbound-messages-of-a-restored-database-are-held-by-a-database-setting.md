@@ -44,7 +44,10 @@ On PostgreSQL 18.7 and 17.12 (throwaway containers, 28 December 2026):
    an article that was due before the start, booking reminders are recorded and
    not queued, and the OMES worker poll answers `idle`. The automatic profile
    erasure and its notice job (Issue #2405) tell and erase nobody, because the
-   72 hours of a notice start when it is queued. A read that fails is an
+   72 hours of a notice start when it is queued. For the same reason the notice
+   job of the accounts tells nobody, and a retention proposal of an account
+   cannot be approved (`409 OUTBOUND_HOLD_ACTIVE`): a notice that reads "queued"
+   in the backup may never have left. A read that fails is an
    error (`outbound.hold.read_failed`) and, like a value that is not a time,
    holds everything. Every scheduled job is listed as held or not held with a
    reason, or a test fails.
@@ -67,7 +70,8 @@ On PostgreSQL 18.7 and 17.12 (throwaway containers, 28 December 2026):
    consumer is classified or a test fails), records an audit event per tenant,
    with the actor where `--actor` is given, and removes the setting last. A
    notice before an automatic erasure whose mail is cancelled loses its record,
-   so the person is told again and the erasure waits its 72 hours again.
+   so the person is told again and the erasure waits its 72 hours again. A
+   queued notice after in the backup is cancelled and not repeated.
 
 ## Alternatives
 
@@ -89,9 +93,8 @@ On PostgreSQL 18.7 and 17.12 (throwaway containers, 28 December 2026):
   go ahead for somebody whose mail was cancelled. The cancelled mail keeps its
   address until the e-mail queue purge removes it (`email.messages`, 90 days by
   default).
-- The notices about account actions that Issue #2405 adds in a second pull
-  request are not in the code yet. That pull request has to say what the hold and
-  the release do with them, in the same two places.
+- After a restore the order is the replay, then the release, then the approval of
+  the retention proposals of accounts (Issue #2405; restore drill runbook).
 - Not reached: `crm-follow-up:dispatch`, `omnichannel-inbox:sla` and
   `channel-accounts:authorization-notice` (staff notices queued during the hold
   are sent after it), the OMES queue itself, a pending Telegram webhook change,

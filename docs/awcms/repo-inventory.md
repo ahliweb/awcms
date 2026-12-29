@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 481   |
+| Migrations                          | 483   |
 | `awcms_*` tables                    | 314   |
 | Tables with `FORCE` RLS             | 292   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1510  |
+| Test files                          | 1511  |
 | Route files                         | 770   |
 | ADR                                 | 414   |
 
@@ -541,12 +541,14 @@
 | 473 | `sql/1181_awcms_executed_erasures_backfill.sql`                        |
 | 474 | `sql/1190_awcms_profile_erasure_notices.sql`                           |
 | 475 | `sql/1191_awcms_retained_profile_erasure_waits_for_the_notice.sql`     |
-| 476 | `sql/1200_awcms_blog_posts_schedule_held.sql`                          |
-| 477 | `sql/1201_awcms_media_switch_worker_read.sql`                          |
-| 478 | `sql/1202_awcms_edge_cache_purges_worker_enqueue.sql`                  |
-| 479 | `sql/1210_awcms_age_purge_spares_live_rows.sql`                        |
-| 480 | `sql/1230_awcms_newsletter_period_and_removal.sql`                     |
-| 481 | `sql/1231_awcms_newsletter_subscriber_delete_permission.sql`           |
+| 476 | `sql/1192_awcms_account_erasure_notices.sql`                           |
+| 477 | `sql/1193_awcms_account_erasure_waits_for_the_notice.sql`              |
+| 478 | `sql/1200_awcms_blog_posts_schedule_held.sql`                          |
+| 479 | `sql/1201_awcms_media_switch_worker_read.sql`                          |
+| 480 | `sql/1202_awcms_edge_cache_purges_worker_enqueue.sql`                  |
+| 481 | `sql/1210_awcms_age_purge_spares_live_rows.sql`                        |
+| 482 | `sql/1230_awcms_newsletter_period_and_removal.sql`                     |
+| 483 | `sql/1231_awcms_newsletter_subscriber_delete_permission.sql`           |
 
 ### Tables & Row-Level Security
 
@@ -873,7 +875,7 @@
 | ------------- | ---------- |
 | `(root)`      | 1004       |
 | `e2e`         | 59         |
-| `integration` | 445        |
+| `integration` | 446        |
 | `unit`        | 2          |
 
 ### Routes
