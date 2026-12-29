@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](18_configuration_env_reference.md)
 
-<!-- i18n-source-hash: sha256:f67bff899745a9038930cae2009711860a9ed3d0c6a450fc50b07ab54d760fcb -->
+<!-- i18n-source-hash: sha256:6ed8941eb46f49307aa993d60688577c31c59b5c97d52881825ca5e5e1e0f428 -->
 
 # Bagian 18 — Configuration dan Environment Reference
 
@@ -219,6 +219,8 @@ global baru ikut blanket-DML atau tabel tenant-scoped baru ungranted pada
 dibanding matriksnya oleh "Worker/setup least-privilege role grants match
 matrix" (non-blocking bila role belum diprovisikan: default fallback). Dibanding
 kondisi sebelum 019 (semuanya lewat superuser), ini perbaikan tegas berlapis.
+
+Pembacaan grant memakai katalog `pg_*`, jadi jalankan `security:readiness` dengan `DATABASE_URL` aplikasi (`awcms_app`); lihat [`production-readiness.id.md`](production-readiness.id.md) §Login basis data.
 
 #### Kapasitas deployment-aware (target)
 
