@@ -209,6 +209,13 @@ const staleCount = backups.filter((backup) => !backup.fresh).length;
         id="omes-backups-action-error"
         class="admin-create-error"
         role="alert"
+        data-msg-submitting={t("Submitting…")}
+        data-msg-no-workflow={t(
+          "This tenant has not published an active approval workflow for destructive OMES operations. Publish one under workflow key “omes_control.destructive_operation” on the Approvals screen before requesting a restore."
+        )}
+        data-msg-failed={t(
+          "Could not submit the restore request. Please try again."
+        )}
         hidden
       />
     )}
@@ -382,7 +389,10 @@ const staleCount = backups.filter((backup) => !backup.fresh).length;
                           type="button"
                           class="btn-inline btn-inline--danger backup-restore-btn"
                           data-backup-id={backup.id}
-                          data-backup-code={backup.backupId}
+                          data-msg-confirm={t(
+                            "Restore server state from backup {code}? This is always destructive and requires an approved workflow decision before it can dispatch.",
+                            { code: backup.backupId }
+                          )}
                         >
                           {t("Restore")}
                         </button>
@@ -527,17 +537,15 @@ const staleCount = backups.filter((backup) => !backup.fresh).length;
   import { confirmAction } from "../../../lib/ui/confirm-dialog-client";
 
   const actionError = messageBox("omes-backups-action-error");
+  // The sentences: the server translated them onto the error box.
+  const text =
+    document.getElementById("omes-backups-action-error")?.dataset ?? {};
 
   onAction(".backup-restore-btn", async (button) => {
     const backupId = button.dataset.backupId;
-    const backupCode = button.dataset.backupCode ?? backupId;
     if (!backupId) return;
 
-    if (
-      !(await confirmAction(
-        `Restore server state from backup ${backupCode}? This is always destructive and requires an approved workflow decision before it can dispatch.`
-      ))
-    ) {
+    if (!(await confirmAction(button.dataset.msgConfirm ?? ""))) {
       return;
     }
 
@@ -552,10 +560,10 @@ const staleCount = backups.filter((backup) => !backup.fresh).length;
           { "Idempotency-Key": crypto.randomUUID() }
         ),
       (errorCode) =>
-        errorCode === "APPROVAL_WORKFLOW_NOT_CONFIGURED"
-          ? "This tenant has not published an active approval workflow for destructive OMES operations. Publish one under workflow key “omes_control.destructive_operation” on the Approvals screen before requesting a restore."
-          : "Could not submit the restore request. Please try again.",
-      "Submitting…"
+        (errorCode === "APPROVAL_WORKFLOW_NOT_CONFIGURED"
+          ? text.msgNoWorkflow
+          : text.msgFailed) ?? "",
+      text.msgSubmitting ?? ""
     );
   });
 </script>

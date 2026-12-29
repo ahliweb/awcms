@@ -229,6 +229,17 @@ function milestoneCellFor(
             id="repo-progress-config-error"
             class="admin-create-error"
             role="alert"
+            data-msg-saving={t("Saving…")}
+            data-msg-save-failed={t(
+              "Could not save the repository configuration. Check the owner/name and try again."
+            )}
+            data-msg-clear-confirm={t(
+              "Clear the configured repository? The current projection will be removed too."
+            )}
+            data-msg-clearing={t("Clearing…")}
+            data-msg-clear-failed={t(
+              "Could not clear the repository configuration. Please try again."
+            )}
             hidden
           />
         </form>
@@ -461,6 +472,9 @@ function milestoneCellFor(
     import { confirmAction } from "../../../lib/ui/confirm-dialog-client";
 
     const configErrorBox = messageBox("repo-progress-config-error");
+    // The sentences: the server translated them onto the error box.
+    const text =
+      document.getElementById("repo-progress-config-error")?.dataset ?? {};
 
     onSubmit("repo-progress-config-form", async ({ data, submit }) => {
       await mutateAndReload(
@@ -477,18 +491,14 @@ function milestoneCellFor(
             },
             { "Idempotency-Key": crypto.randomUUID() }
           ),
-        "Could not save the repository configuration. Check the owner/name and try again.",
-        "Saving…"
+        text.msgSaveFailed ?? "",
+        text.msgSaving ?? ""
       );
     });
 
     // Through `onAction` (#1224): single flight is the helper's job.
     onAction("#repo-progress-config-clear", async (button) => {
-      if (
-        !(await confirmAction(
-          "Clear the configured repository? The current projection will be removed too."
-        ))
-      ) {
+      if (!(await confirmAction(text.msgClearConfirm ?? ""))) {
         return;
       }
 
@@ -502,8 +512,8 @@ function milestoneCellFor(
             undefined,
             { "Idempotency-Key": crypto.randomUUID() }
           ),
-        "Could not clear the repository configuration. Please try again.",
-        "Clearing…"
+        text.msgClearFailed ?? "",
+        text.msgClearing ?? ""
       );
     });
 

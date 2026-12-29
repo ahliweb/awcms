@@ -169,6 +169,14 @@ const columns = 6 + (canDelete ? 1 : 0);
         id="omes-servers-action-error"
         class="admin-create-error"
         role="alert"
+        data-msg-registering={t("Registering…")}
+        data-msg-register-failed={t(
+          "Could not register the server. Please check the fields and try again."
+        )}
+        data-msg-decommissioning={t("Decommissioning…")}
+        data-msg-decommission-failed={t(
+          "Could not decommission the server. Please try again."
+        )}
         hidden
       />
     )}
@@ -372,7 +380,10 @@ const columns = 6 + (canDelete ? 1 : 0);
                             type="button"
                             class="btn-inline btn-inline--danger server-decommission-btn"
                             data-server-id={server.id}
-                            data-hostname={server.hostname}
+                            data-msg-confirm={t(
+                              "Decommission {hostname}? It stops appearing as an active fleet member. Enrollment and audit history are kept.",
+                              { hostname: server.hostname }
+                            )}
                           >
                             {t("Decommission")}
                           </button>
@@ -525,6 +536,9 @@ const columns = 6 + (canDelete ? 1 : 0);
   import { confirmAction } from "../../../lib/ui/confirm-dialog-client";
 
   const actionError = messageBox("omes-servers-action-error");
+  // The sentences: the server translated them onto the error box.
+  const text =
+    document.getElementById("omes-servers-action-error")?.dataset ?? {};
 
   onSubmit("server-register-form", async ({ data, submit }) => {
     const ip = field(data, "ip");
@@ -545,21 +559,16 @@ const columns = 6 + (canDelete ? 1 : 0);
         sendJson("POST", "/api/v1/omes/servers", body, {
           "Idempotency-Key": crypto.randomUUID()
         }),
-      "Could not register the server. Please check the fields and try again.",
-      "Registering…"
+      text.msgRegisterFailed ?? "",
+      text.msgRegistering ?? ""
     );
   });
 
   onAction(".server-decommission-btn", async (button) => {
     const serverId = button.dataset.serverId;
     if (!serverId) return;
-    const hostname = button.dataset.hostname ?? "this server";
 
-    if (
-      !(await confirmAction(
-        `Decommission ${hostname}? It stops appearing as an active fleet member. Enrollment and audit history are kept.`
-      ))
-    ) {
+    if (!(await confirmAction(button.dataset.msgConfirm ?? ""))) {
       return;
     }
 
@@ -570,8 +579,8 @@ const columns = 6 + (canDelete ? 1 : 0);
         sendJson("DELETE", `/api/v1/omes/servers/${serverId}`, undefined, {
           "Idempotency-Key": crypto.randomUUID()
         }),
-      "Could not decommission the server. Please try again.",
-      "Decommissioning…"
+      text.msgDecommissionFailed ?? "",
+      text.msgDecommissioning ?? ""
     );
   });
 </script>

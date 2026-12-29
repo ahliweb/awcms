@@ -206,11 +206,32 @@ function linkWith(overrides: Record<string, string | null>): string {
     )}
 
     {canSeeAnything && !loadError && (
-      <p id="omes-enroll-err" class="admin-create-error" role="alert" hidden />
+      <p
+        id="omes-enroll-err"
+        class="admin-create-error"
+        role="alert"
+        data-msg-issuing={t("Issuing…")}
+        data-msg-server-not-eligible={t(
+          "That server already has a worker, or is decommissioned."
+        )}
+        data-msg-server-gone={t("That server no longer exists.")}
+        data-msg-issue-failed={t("Could not issue a token.")}
+        data-msg-enrollment-gone={t("That enrollment no longer exists.")}
+        data-msg-revoke-failed={t("Could not revoke that token.")}
+        hidden
+      />
     )}
 
     {canSeeAnything && !loadError && (
-      <p id="enroll-token-msg" class="state-notice" role="status" hidden />
+      <p
+        id="enroll-token-msg"
+        class="state-notice"
+        role="status"
+        data-msg-token={t(
+          "Token (worker {workerId}, expires {expiresAt}) — copy now, reload after: {token}"
+        )}
+        hidden
+      />
     )}
 
     {canSeeAnything && !loadError && (
@@ -425,6 +446,10 @@ function linkWith(overrides: Record<string, string | null>): string {
                           class="btn-inline btn-inline--danger js-revoke-tok"
                           data-server-id={enrollment.serverRowId}
                           data-worker-id={enrollment.workerId}
+                          data-msg-confirm={t(
+                            "Revoke {workerId}? Cannot be undone.",
+                            { workerId: enrollment.workerId }
+                          )}
                         >
                           {t("Revoke")}
                         </button>
@@ -471,6 +496,9 @@ function linkWith(overrides: Record<string, string | null>): string {
 
   const actionError = messageBox("omes-enroll-err");
   const tokenBox = messageBox("enroll-token-msg");
+  // The sentences: the server translated them onto the two boxes.
+  const text = document.getElementById("omes-enroll-err")?.dataset ?? {};
+  const tokenText = document.getElementById("enroll-token-msg")?.dataset ?? {};
 
   // NOT mutateAndReload, deliberately — same reasoning as
   // machine-credentials.astro's issuance handler: the response carries a
@@ -488,7 +516,7 @@ function linkWith(overrides: Record<string, string | null>): string {
 
     actionError.clear();
     tokenBox.clear();
-    const unlock = lockElement(button, "Issuing…");
+    const unlock = lockElement(button, text.msgIssuing ?? "");
 
     const result = await sendJsonForData<{
       workerId: string;
@@ -502,19 +530,29 @@ function linkWith(overrides: Record<string, string | null>): string {
     );
 
     if (result.ok && result.data?.enrollmentChallenge) {
+      const { workerId, expiresAt, enrollmentChallenge } = result.data;
+      const values: Record<string, string> = {
+        workerId,
+        expiresAt: utcDateTime(expiresAt),
+        token: enrollmentChallenge
+      };
+      // One pass, so a placeholder-shaped value is never filled a second time.
       tokenBox.show(
-        `Token (worker ${result.data.workerId}, expires ${utcDateTime(result.data.expiresAt)}) — copy now, reload after: ${result.data.enrollmentChallenge}`
+        (tokenText.msgToken ?? "").replace(
+          /\{(workerId|expiresAt|token)\}/g,
+          (_match, name: string) => values[name] ?? ""
+        )
       );
       unlock();
       return;
     }
 
     actionError.show(
-      result.errorCode === "SERVER_NOT_ELIGIBLE"
-        ? "That server already has a worker, or is decommissioned."
+      (result.errorCode === "SERVER_NOT_ELIGIBLE"
+        ? text.msgServerNotEligible
         : result.errorCode === "RESOURCE_NOT_FOUND"
-          ? "That server no longer exists."
-          : "Could not issue a token."
+          ? text.msgServerGone
+          : text.msgIssueFailed) ?? ""
     );
     unlock();
   });
@@ -523,7 +561,7 @@ function linkWith(overrides: Record<string, string | null>): string {
     const serverRowId = button.dataset.serverId;
     const workerId = button.dataset.workerId;
     if (!serverRowId || !workerId) return;
-    if (!(await confirmAction(`Revoke ${workerId}? Cannot be undone.`))) return;
+    if (!(await confirmAction(button.dataset.msgConfirm ?? ""))) return;
 
     await mutateAndReload(
       button,
@@ -536,9 +574,9 @@ function linkWith(overrides: Record<string, string | null>): string {
           { "Idempotency-Key": crypto.randomUUID() }
         ),
       (errorCode) =>
-        errorCode === "RESOURCE_NOT_FOUND"
-          ? "That enrollment no longer exists."
-          : "Could not revoke that token."
+        (errorCode === "RESOURCE_NOT_FOUND"
+          ? text.msgEnrollmentGone
+          : text.msgRevokeFailed) ?? ""
     );
   });
 </script>
