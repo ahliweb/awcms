@@ -9838,12 +9838,42 @@ Writes a `pending` row and sends a confirmation mail. Consent is NOT recorded he
 | 400    | Validation error.                                                 | [`ApiError`](#standard-error-envelope)                       |
 | 429    | Too many subscription requests from this source (`RATE_LIMITED`). | [`ApiError`](#standard-error-envelope)                       |
 
+### `DELETE /api/v1/newsletter/subscribers/{id}` — Remove an address from the subscriber list
+
+- **operationId**: `newsletterSubscriberRemove`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `newsletter.subscribers.delete`, for a person who asks the tenant to delete their address. It cannot be undone, and it needs a signed-in person and an `Idempotency-Key`.
+
+A `pending`, `active` or `unsubscribed` address is deleted, with its record of consent, and can be subscribed again. Of a `suppressed` address only a keyed hash stays: it keeps the address refused, and `POST /api/v1/newsletter/subscribe` answers for it as for any other one. A confirmation mail that still waits is cancelled. The audit entry names no address.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+
+**Responses**
+
+| Status | Description                                                                                                                                                                                                     | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The address is removed.                                                                                                                                                                                         | object                                 |
+| 400    | Validation error.                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 409    | `LEGAL_HOLD_ACTIVE`: a legal hold applies to the list or to the tenant, nothing was removed. `SUBSCRIBER_ALREADY_REMOVED`: only the hash is left. `IDEMPOTENCY_CONFLICT`: the key was used for another request. | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 503    | `KEY_RING_UNAVAILABLE`: a suppressed address can only be removed when `EMAIL_RECIPIENT_HASH_KEYS` is set. Nothing was removed.                                                                                  | [`ApiError`](#standard-error-envelope) |
+
 ### `POST /api/v1/newsletter/subscribers/{id}/suppress` — Suppress a subscriber
 
 - **operationId**: `newsletterSubscriberSuppress`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `newsletter.subscribers.configure`. The only authenticated write in this module, and the only one that needs to be — everything else a subscriber's state can do, the subscriber does.
+Gated by `newsletter.subscribers.configure`. The operator's one change of a subscriber's state — everything else it can do, the subscriber does. An address that was removed answers 404.
 
 `unsubscribed` is the SUBSCRIBER's decision and they may reverse it by signing up again. `suppressed` is the OPERATOR's or the provider's — a hard bounce, an abuse report, a legal instruction — and re-subscribing must not clear it. That is why they are two states rather than one `inactive`, and why this endpoint exists rather than an admin-side call to the public unsubscribe.
 

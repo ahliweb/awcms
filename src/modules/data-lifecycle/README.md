@@ -103,7 +103,8 @@ of** the age:
 | `"only"` | A row goes when it meets all conditions of one group.  | `anyOf`: groups of conditions.                                  |
 
 A condition is typed, never SQL: a column with a list of values, a time that lies
-before the cutoff (`before: "cutoff"`), an empty column, or a row that does or does
+before the cutoff (`before: "cutoff"`), a time that lies more than a fixed number
+of days back (`olderThanDays`), an empty column, or a row that does or does
 not exist in another table of the same tenant (`rowIn`, `noRowIn`).
 
 - **Count from the end.** Where a row has an end (`expires_at`, `decided_at`, the
@@ -117,7 +118,7 @@ not exist in another table of the same tenant (`rowIn`, `noRowIn`).
   Otherwise that row could later be purged without an archive.
 - **Fail closed.** Without a statement the gate refuses the descriptor and the
   engine deletes nothing from the table (`MissingPurgeableRowsError`).
-- **A second lock in the database** (`sql/1210`): RESTRICTIVE delete policies for
+- **A second lock in the database** (`sql/1210`, `sql/1230`): RESTRICTIVE delete policies for
   `awcms_worker` on newsletter subscribers, support access grants, OMES servers,
   OMES worker enrollments and OMES jobs. They hold even when a job of an older release runs.
 

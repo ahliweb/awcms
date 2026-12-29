@@ -355,8 +355,8 @@ export const emailModule = defineModule({
     ],
     exampleFragment: `# Recipient-address hash ring (Issue #1663, ADR-0179). The \`email\` tables that
 # store a HASH of a recipient address (the outbox, the suppression list, provider
-# events and the test-recipient allow-list) key it with HMAC-SHA256 under this
-# ring. \`keyId:base64\` pairs separated by commas, exactly 32 random bytes each
+# events and the test-recipient allow-list), and the removed suppressed addresses
+# of the newsletter, key it with HMAC-SHA256 under this ring. \`keyId:base64\` pairs separated by commas, exactly 32 random bytes each
 # (\`openssl rand -base64 32\`); the FIRST key writes, ALL keys read, the key id
 # is stored inside the hash so rotation needs no schema change. Never reuse a key
 # from another ring or secret (config:validate refuses it).

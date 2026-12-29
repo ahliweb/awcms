@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ui-single-flight-audit.md)
 
-<!-- i18n-source-hash: sha256:0e609361ae3e8d93c6fcfd2c72b0f9e7de2e5a1019f94367f9172a6abd9dde7f -->
+<!-- i18n-source-hash: sha256:c33cfdd6cc69745cbeaa5472eb8be6265ae98e1bb62a00e845e38be4c2a7ae59 -->
 
 # Single flight secara bawaan: audit setiap form dan titik masuk mutasi
 
@@ -77,7 +77,7 @@ diklasifikasikan dilaporkan sebagai `none`, tidak pernah dibuang, dan fakta
 
 <!-- BEGIN GENERATED: single-flight-audit -->
 
-300 titik masuk di 97 berkas; 284 mengirim request yang mengubah data dan 16 tidak. Sebelum #1224 ke-284 itu dijaga `lockElement`/`mutateAndReload` pada 265, flag buatan sendiri pada 11, dan tidak ada sama sekali pada 8. Sesudahnya: 296 dari 300 dipasang lewat helper bersama (single flight secara bawaan); 4 sisanya adalah pengecualian terdaftar yang mempertahankan penjaganya sendiri yang sudah ditinjau.
+301 titik masuk di 98 berkas; 285 mengirim request yang mengubah data dan 16 tidak. Sebelum #1224 ke-285 itu dijaga `lockElement`/`mutateAndReload` pada 266, flag buatan sendiri pada 11, dan tidak ada sama sekali pada 8. Sesudahnya: 297 dari 301 dipasang lewat helper bersama (single flight secara bawaan); 4 sisanya adalah pengecualian terdaftar yang mempertahankan penjaganya sendiri yang sudah ditinjau.
 
 | Berkas                                             | Target                                         | Dipasang sebagai (kini) | Sebelum #1224                                                                                                                              | Sesudah #1224             | Idempotency-Key dikirim |
 | -------------------------------------------------- | ---------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- | ----------------------- |
@@ -239,6 +239,7 @@ diklasifikasikan dilaporkan sebagai `none`, tidak pernah dibuang, dan fakta
 | `src/pages/admin/media.astro`                      | `media-rights-fields`                          | onSubmit                | direct submit: `lockElement`/`mutateAndReload` (`mutateAndReload`)                                                                         | single-flight (helper)    | ya                      |
 | `src/pages/admin/modules.astro`                    | `button.module-toggle`                         | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | —                       |
 | `src/pages/admin/modules/[moduleKey].astro`        | `module-settings-form`                         | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | —                       |
+| `src/pages/admin/newsletter.astro`                 | `.js-remove-subscriber`                        | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/offices.astro`                    | `office-create-form`                           | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | —                       |
 | `src/pages/admin/offices.astro`                    | `.office-save-btn`                             | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | —                       |
 | `src/pages/admin/offices.astro`                    | `.office-delete-btn`                           | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | —                       |

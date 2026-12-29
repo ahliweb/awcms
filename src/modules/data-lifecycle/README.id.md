@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:29bbb103153c1a51bae425872d35a59a45d621c2f500efda08dfca3b12a8cf5f -->
+<!-- i18n-source-hash: sha256:ae8c86e2d62aa74996989debc514ed030f64645e5b9e4bac19fc19dd8cfe6472 -->
 
 # Data Lifecycle
 
@@ -112,7 +112,8 @@ menyatakan baris mana yang boleh dihapus, selalu **di samping** syarat umur:
 | `"only"` | Baris dihapus bila memenuhi semua syarat dari salah satu grup.  | `anyOf`: grup-grup syarat.                                          |
 
 Syarat ditulis bertipe, bukan SQL: kolom dengan daftar nilai, waktu yang lebih
-awal dari batas (`before: "cutoff"`), kolom kosong, atau baris yang ada atau tidak
+awal dari batas (`before: "cutoff"`), waktu yang sudah lewat lebih dari jumlah hari tetap
+(`olderThanDays`), kolom kosong, atau baris yang ada atau tidak
 ada di tabel lain milik tenant yang sama (`rowIn`, `noRowIn`).
 
 - **Hitung dari akhirnya.** Bila baris punya akhir (`expires_at`, `decided_at`,
@@ -126,7 +127,7 @@ ada di tabel lain milik tenant yang sama (`rowIn`, `noRowIn`).
   dihapus. Tanpa itu, baris tersebut kelak bisa dihapus tanpa pernah diarsipkan.
 - **Gagal tertutup.** Tanpa pernyataan, gerbang menolak deskriptornya dan engine
   tidak menghapus apa pun dari tabel itu (`MissingPurgeableRowsError`).
-- **Kunci kedua di database** (`sql/1210`): policy hapus RESTRICTIVE untuk
+- **Kunci kedua di database** (`sql/1210`, `sql/1230`): policy hapus RESTRICTIVE untuk
   `awcms_worker` pada pelanggan newsletter, akses bantuan, server OMES,
   pendaftaran worker OMES, dan job OMES. Kunci ini berlaku walaupun job dari rilis lama yang
   berjalan.

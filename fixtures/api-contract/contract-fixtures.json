@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "2e45a49fdcbe92355e44cb600c7b802bc495e0756ba56f837379526859309001",
-  "contentSha256": "02b627780fcd175930817b193c2c1065714912faa5f40bde9c84967c9ce92821",
+  "contractSha256": "d55d2c7f0586f1e5b617431df43bb96951c1498a728c0d757743887edada439b",
+  "contentSha256": "22625e23f51b3bea9a46a2e2632f54ebbf25d8e6b85d521f4c6728f3b72ec354",
   "summary": {
-    "operations": 814,
-    "fixtures": 2063,
-    "declared": 108,
-    "generated": 1955,
+    "operations": 815,
+    "fixtures": 2066,
+    "declared": 109,
+    "generated": 1957,
     "skipped": 9
   },
   "sharedResponses": {
@@ -32676,6 +32676,67 @@
           "turnstileToken": "example"
         }
       }
+    },
+    "DELETE /api/v1/newsletter/subscribers/{id}": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "stillRefused": false
+            }
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "newsletterSubscriberRemove"
     },
     "POST /api/v1/newsletter/subscribers/{id}/suppress": {
       "responses": {

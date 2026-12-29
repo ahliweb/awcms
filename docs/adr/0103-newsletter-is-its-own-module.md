@@ -72,3 +72,13 @@ An email address is personal data. `subject-data:coverage:check` demands a descr
 - One more module, one more table, three more public routes to rate-limit.
 - The neutral response makes debugging a subscription harder for support staff; the admin screen is where the real state is visible, behind a guard.
 - A tenant that has not configured a `derived.newsletter_confirmation` template gets no confirmation mail, and a subscription therefore stays `pending`. That is the correct failure — silently activating without confirmation would be the wrong one — and the admin screen shows the count so it is discoverable.
+
+## Addendum 2026-12-28: a period for an address that left, and a removal (Issue #2449)
+
+Decided by the owner on 27 December 2026: the record of somebody who unsubscribed is kept for **one year** after that day. Until now it stayed without end. The period is fixed, not a setting; it stands in the descriptor and in the delete policy of `sql/1230`.
+
+An operator with `newsletter.subscribers.delete` can remove an address at the person's request. A `pending`, `active` or `unsubscribed` row is deleted. A `suppressed` row is emptied and keeps a keyed hash of the address (`EMAIL_RECIPIENT_HASH_KEYS`, the ring of the `email` module), so that the address stays refused. The public endpoint still gives one answer for every address.
+
+- The hash depends on its key. A key that is lost, or taken out of the ring while a row uses it, lets the removed address in again. `bun run security:readiness` counts these rows.
+- A restore from a backup brings a removed address back. Repeating the removal after a restore is a later change.
+- A suppressed address that nobody removes has no period. That is not decided.
