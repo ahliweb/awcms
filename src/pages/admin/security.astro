@@ -314,6 +314,12 @@ const mfaContradiction =
             <p class="form-legend">{t("Sign-in methods")}</p>
             <p
               id="security-policy-error"
+              data-msg-break-glass-required={t(
+                "Refused: this would leave the tenant with no active break-glass account able to sign in with a password. Select at least one active account first."
+              )}
+              data-msg-save-failed={t(
+                "Could not save the authentication policy. Please try again."
+              )}
               class="admin-create-error"
               role="alert"
               hidden
@@ -451,6 +457,9 @@ const mfaContradiction =
             <p class="form-legend">{t("Enforcement level")}</p>
             <p
               id="security-mfa-error"
+              data-msg-save-failed={t(
+                "Could not save the MFA policy. Please try again."
+              )}
               class="admin-create-error"
               role="alert"
               hidden
@@ -572,6 +581,10 @@ const mfaContradiction =
 
   const policyError = messageBox("security-policy-error");
   const mfaError = messageBox("security-mfa-error");
+  const policyText: DOMStringMap =
+    document.getElementById("security-policy-error")?.dataset ?? {};
+  const mfaText: DOMStringMap =
+    document.getElementById("security-mfa-error")?.dataset ?? {};
 
   function checked(form: HTMLFormElement, name: string): boolean {
     const input = form.elements.namedItem(name);
@@ -614,8 +627,8 @@ const mfaContradiction =
       // change the server will never accept without telling them what to fix.
       (errorCode) =>
         errorCode === "BREAK_GLASS_REQUIRED"
-          ? "Refused: this would leave the tenant with no active break-glass account able to sign in with a password. Select at least one active account first."
-          : "Could not save the authentication policy. Please try again."
+          ? (policyText.msgBreakGlassRequired ?? "")
+          : (policyText.msgSaveFailed ?? "")
     );
   });
 
@@ -632,7 +645,7 @@ const mfaContradiction =
         sendJson("PUT", "/api/v1/auth/mfa/policy", {
           enforcementLevel: selected.value
         }),
-      "Could not save the MFA policy. Please try again."
+      mfaText.msgSaveFailed ?? ""
     );
   });
 </script>

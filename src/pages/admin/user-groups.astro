@@ -109,6 +109,15 @@ const colCount = canMutate ? 6 : 5;
   {canRead && !loadError && (
     <p
       id="user-groups-action-error"
+      data-msg-rename-prompt={t("New group name")}
+      data-msg-rename-failed={t(
+        "Could not rename the group. Directory-managed groups can only be changed in the directory."
+      )}
+      data-msg-add-member-prompt={t("Tenant user id to add")}
+      data-msg-remove-member-prompt={t("Tenant user id to remove")}
+      data-msg-membership-failed={t(
+        "Could not change the membership. Check the tenant user id, and note that directory-managed groups cannot be changed here."
+      )}
       class="admin-create-error"
       role="alert"
       hidden
@@ -124,6 +133,9 @@ const colCount = canMutate ? 6 : 5;
       <p class="form-legend">{t("Create a group")}</p>
       <p
         id="user-group-create-error"
+        data-msg-create-failed={t(
+          "Could not create the group. The code may already be in use, or it may not match the required format."
+        )}
         class="admin-create-error"
         role="alert"
         hidden
@@ -291,6 +303,10 @@ const colCount = canMutate ? 6 : 5;
 
   const actionError = messageBox("user-groups-action-error");
   const createError = messageBox("user-group-create-error");
+  const text: DOMStringMap =
+    document.getElementById("user-groups-action-error")?.dataset ?? {};
+  const createText: DOMStringMap =
+    document.getElementById("user-group-create-error")?.dataset ?? {};
 
   onSubmit("user-group-create-form", async ({ data, submit }) => {
     await mutateAndReload(
@@ -301,7 +317,7 @@ const colCount = canMutate ? 6 : 5;
           groupCode: field(data, "groupCode"),
           groupName: field(data, "groupName")
         }),
-      "Could not create the group. The code may already be in use, or it may not match the required format.",
+      createText.msgCreateFailed ?? "",
       "…"
     );
   });
@@ -315,7 +331,7 @@ const colCount = canMutate ? 6 : 5;
 
     if (action === "rename") {
       const next = window.prompt(
-        "New group name",
+        text.msgRenamePrompt ?? "",
         button.dataset.groupName ?? ""
       );
       if (next === null || next.trim().length === 0) return;
@@ -327,7 +343,7 @@ const colCount = canMutate ? 6 : 5;
           sendJson("PATCH", `/api/v1/user-groups/${id}`, {
             groupName: next.trim()
           }),
-        "Could not rename the group. Directory-managed groups can only be changed in the directory.",
+        text.msgRenameFailed ?? "",
         "…"
       );
       return;
@@ -336,8 +352,8 @@ const colCount = canMutate ? 6 : 5;
     if (action === "add-member" || action === "remove-member") {
       const tenantUserId = window.prompt(
         action === "add-member"
-          ? "Tenant user id to add"
-          : "Tenant user id to remove"
+          ? (text.msgAddMemberPrompt ?? "")
+          : (text.msgRemoveMemberPrompt ?? "")
       );
       if (tenantUserId === null || tenantUserId.trim().length === 0) return;
       if (action === "remove-member" && !(await confirmButtonAction(button)))
@@ -352,7 +368,7 @@ const colCount = canMutate ? 6 : 5;
             "/api/v1/user-groups/members",
             { userGroupId: groupId, tenantUserId: tenantUserId.trim() }
           ),
-        "Could not change the membership. Check the tenant user id, and note that directory-managed groups cannot be changed here.",
+        text.msgMembershipFailed ?? "",
         "…"
       );
     }
