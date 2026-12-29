@@ -14,6 +14,14 @@ Running two runtimes (Node.js + Bun) adds behavioural branching, toolchain size,
 
 We decided on **Bun-only**: the entire backend, scripts, tests, migrations, build, and repository tooling run with `bun`. Adding `node`/`npm`/`npx`/`pnpm`/`yarn` or an adapter that **forces** the Node.js runtime is forbidden. `node:*` imports are allowed (Bun built-in APIs). Bins with a node shebang (e.g. `astro`, `vite`) are invoked with `bun --bun`. A Node.js exception is only allowed with maintainer permission and a record in the standards audit.
 
+## Amendment (2026-12-29): registry use and the current Bun release
+
+Owner decision of 29 December 2026. It adds to the decision above and changes nothing else.
+
+- The npm registry (registry.npmjs.org) is only a reference for package versions and requirements and the source of package files. Node.js and npm are not installed or run; every install and execution uses Bun. The exception clause in the decision above is unchanged.
+- Use the latest stable Bun release. Version pins move to it together in one pull request, following the playbook in [`../awcms/dependency-governance.md`](../awcms/dependency-governance.md).
+- A minimum-supported floor is not a pin. `engines.bun` (`>=1.4.0`, [ADR-0192](0192-the-minimum-supported-bun-is-1-4-0-because-the-address-pin-needs-fetch-to-verify-certificates-against-tls-servername.md)) and the CI `minimum-supported` cell that tests it stay; moving them remains a support-contract decision.
+
 ## Consequences
 
 - **Positive:** one toolchain, simpler CI, better performance, runtime ambiguity gone.

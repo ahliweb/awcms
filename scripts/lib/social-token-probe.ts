@@ -44,6 +44,7 @@
  * a member), the probe is not run (`ran: false`); the exact pins still apply.
  */
 
+import { seedProbePerson } from "./channel-accounts-access-guards";
 import { skipProbe } from "./readiness-probe-skips";
 
 class ProbeRollback extends Error {}
@@ -123,6 +124,33 @@ export async function probeSocialTokenRole(
       const facebookPending = await connection(tenantA, "facebook", "pending", {
         code: facebookCode
       });
+      // A real authorization whose hand-off still holds its code: nobody has
+      // claimed it. The purpose trigger of sql/1110 refuses an id that names no
+      // state, so a made-up one would no longer test the derivation guard.
+      const unclaimedState = await (async () => {
+        const person = await seedProbePerson(tx, tenantA, "token");
+        const [state] = (await tx`
+          INSERT INTO awcms_channel_oauth_states
+            (tenant_id, provider, state_hash, initiated_by, redirect_uri_hash,
+             expires_at, consumed_at)
+          VALUES (${tenantA}, 'facebook',
+                  'sha256:' || encode(sha256(${tenantA}::bytea), 'hex'),
+                  ${person},
+                  'sha256:' || encode(sha256('probe'::bytea), 'hex'),
+                  now() + interval '10 minutes', now())
+          RETURNING id
+        `) as { id: string }[];
+
+        await tx`
+          INSERT INTO awcms_channel_provider_connections
+            (tenant_id, provider, auth_mode, grant_state, oauth_state_id,
+             pending_code_secret_id)
+          VALUES (${tenantA}, 'facebook', 'oauth2', 'pending', ${state!.id},
+                  ${await secret(tenantA, "oauth_authorization_code")})
+        `;
+
+        return state!.id;
+      })();
       const liveAccess = await secret(tenantA, "provider_access_token");
       const liveRefresh = await secret(tenantA, "provider_refresh_token");
       const live = await connection(tenantA, "youtube", "active", {
@@ -590,7 +618,7 @@ export async function probeSocialTokenRole(
                access_secret_id, oauth_state_id, external_subject_id,
                scope_list_hash)
             VALUES (${tenantA}, 'facebook', 'oauth2', 'active', now(), ${fresh},
-                    ${crypto.randomUUID()}, '9100',
+                    ${unclaimedState}, '9100',
                     'sha256:' || encode(sha256(''::bytea), 'hex'))
           `;
 

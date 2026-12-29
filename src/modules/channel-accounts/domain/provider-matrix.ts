@@ -46,6 +46,10 @@
  * would refuse every grant of every provider until each is recorded again.
  */
 import type { ChannelAuthMode } from "./channel-accounts-constants";
+import {
+  connectionServesCapability,
+  type ConnectionPurpose
+} from "./connection-purpose";
 
 export const PROVIDER_MATRIX_VERSION = 1;
 
@@ -375,7 +379,8 @@ export type CapabilityDenialCode =
   | "EVIDENCE_MISSING"
   | "MATRIX_VERSION_STALE"
   | "ACCOUNT_NOT_USABLE"
-  | "CONNECTION_NOT_ACTIVE";
+  | "CONNECTION_NOT_ACTIVE"
+  | "SCOPE_NOT_GRANTED";
 
 export type CapabilityVerdict =
   { allowed: true } | { allowed: false; code: CapabilityDenialCode };
@@ -459,6 +464,10 @@ export type AccountFacts = {
   status: string;
   /** `null` when the account has no connection (an API-token or device account). */
   connectionGrantState: string | null;
+  /** What the connection was authorized for (ADR-0205); `null` when there is none or it was not read. */
+  connectionPurpose: ConnectionPurpose | null;
+  /** The scopes the person granted; `null` when they were not read. Decisive on a conversation connection only. */
+  connectionScopes: readonly string[] | null;
 };
 
 /**
@@ -474,7 +483,9 @@ export type AccountFacts = {
  *      evidence, and was verified against the CURRENT matrix version;
  *   4. the account is `connected` (a pending, degraded, revoked, disabled or
  *      deleted account sends and publishes nothing);
- *   5. its connection, if any, has an `active` grant.
+ *   5. its connection, if any, has an `active` grant;
+ *   6. that connection was authorized for the purpose the capability belongs to
+ *      and, for a conversation, with the scopes it needs (ADR-0205).
  */
 export function evaluateCapability(input: {
   account: AccountFacts;
@@ -516,6 +527,17 @@ export function evaluateCapability(input: {
     account.connectionGrantState !== "active"
   ) {
     return { allowed: false, code: "CONNECTION_NOT_ACTIVE" };
+  }
+  if (
+    account.connectionGrantState !== null &&
+    !connectionServesCapability({
+      provider: account.provider,
+      capability,
+      purpose: account.connectionPurpose,
+      grantedScopes: account.connectionScopes
+    })
+  ) {
+    return { allowed: false, code: "SCOPE_NOT_GRANTED" };
   }
 
   return { allowed: true };

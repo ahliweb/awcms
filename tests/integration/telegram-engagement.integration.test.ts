@@ -915,7 +915,10 @@ suite("telegram_engagement against PostgreSQL (Issue #1156)", () => {
         [691, "a\0b"],
         [692, "/start a\0b"],
         [693, "/stop\0"],
-        [694, "/stop a\0b"]
+        [694, "/stop a\0b"],
+        [695, "a\ud83d"],
+        [696, "/start a\ude00"],
+        [697, "/stop \ud83d"]
       ] as const) {
         expect((await webhook("a", privateMessage(id, text))).status).toBe(200);
       }

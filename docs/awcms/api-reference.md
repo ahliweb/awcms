@@ -16874,7 +16874,7 @@ An `assigned` account (the default) is listed only to its assignees and to holde
 - **operationId**: `createChannelAccount`
 - **Security**: bearerAuth + tenantHeader
 
-`(provider, accountKind, authMode)` must be a combination the provider matrix admits, and `externalId` must have the shape of its kind (`422 EXTERNAL_ID_INVALID`, the same answer whether or not any tenant holds the id: a Telegram bot is a positive integer, a channel `-100...` or `@name`, a Mailketing ESP login is never an address, a sender is its lowercase address; ids of providers with no verified format are left open). An external account is claimed, per `(provider, accountKind, externalId)`, by ONE tenant (ADR-0170): for a provider and kind no connector can verify, from registration; for one whose id a connector proves (a Telegram bot, a Mailketing sender), only once it is verified, so a `pending` registration of the latter holds nothing against other tenants (it is accepted, with no oracle) and the first to verify wins. A duplicate that IS refused is `409 ACCOUNT_ALREADY_REGISTERED` whether this tenant or another holds it (one answer, so the conflict is not an oracle); a tenant that registers the same id twice is always refused. The account starts `pending` and becomes `connected` only when a connector verifies it; a verification that loses to another tenant leaves it `pending` with health `failing` and reason `ACCOUNT_ALREADY_REGISTERED`. The dispute path is `POST /api/v1/channel-accounts/claims/release` (platform). No credential is accepted here. A `businessScope` is a request, not a fact: the caller must hold that scope (`403 ACCESS_DENIED` otherwise), and a caller confined to business scopes may not omit it (an account without one is tenant-wide). Binding to a `connectionId` lends the account that connection's token, so it needs authority over the CONNECTION (its business scope; a tenant-wide connection: its creator or an unconfined caller) and `owner` authority over accounts already bound to it, which holding the connection's scope does NOT replace (only the tenant administrator, the holder of `assignments.assign`, skips that check); otherwise `422 CONNECTION_NOT_FOUND`. A connection with no account yet is bound only by its creator or by whoever holds break-glass over it (the same authority as revoking it). The account's `businessScope` must also be CONTAINED in the connection's scope, with no administrator exception: a tenant-wide connection admits any account scope, a scoped connection admits only an account of exactly that scope (a tenant-wide account never), else the same `422 CONNECTION_NOT_FOUND`. A connection of another provider answers the same `CONNECTION_NOT_FOUND` as an unknown one; so does a connection whose token belongs to a different external id than the one being registered (Issue #2010), so probing another holder's id tells the caller nothing. A connection id sent for an auth mode that takes none is refused by shape BEFORE the connection is looked up, so no answer depends on whether the id exists. `Idempotency-Key` required. Requires `channel_accounts.accounts.create`.
+`(provider, accountKind, authMode)` must be a combination the provider matrix admits, and `externalId` must have the shape of its kind (`422 EXTERNAL_ID_INVALID`, the same answer whether or not any tenant holds the id: a Telegram bot is a positive integer, a channel `-100...` or `@name`, a Mailketing ESP login is never an address, a sender is its lowercase address; ids of providers with no verified format are left open). An external account is claimed, per `(provider, accountKind, externalId)`, by ONE tenant (ADR-0170): for a provider and kind no connector can verify, from registration; for one whose id a connector proves (a Telegram bot, a Mailketing sender), only once it is verified, so a `pending` registration of the latter holds nothing against other tenants (it is accepted, with no oracle) and the first to verify wins. A duplicate that IS refused is `409 ACCOUNT_ALREADY_REGISTERED` whether this tenant or another holds it (one answer, so the conflict is not an oracle); a tenant that registers the same id twice is always refused. The account starts `pending` and becomes `connected` only when a connector verifies it. The provider's own answer is such a proof: a Facebook Page, Instagram, Threads, TikTok, YouTube or LinkedIn account whose `connectionId` holds an active grant for exactly this external id is `connected` at once (health reason `SUBJECT_VERIFIED`; Issue #2358). For a `conversation` connection that answer is required: one without a proven id is `422 CONNECTION_NOT_FOUND`; a verification that loses to another tenant leaves it `pending` with health `failing` and reason `ACCOUNT_ALREADY_REGISTERED`. The dispute path is `POST /api/v1/channel-accounts/claims/release` (platform). No credential is accepted here. A `businessScope` is a request, not a fact: the caller must hold that scope (`403 ACCESS_DENIED` otherwise), and a caller confined to business scopes may not omit it (an account without one is tenant-wide). Binding to a `connectionId` lends the account that connection's token, so it needs authority over the CONNECTION (its business scope; a tenant-wide connection: its creator or an unconfined caller) and `owner` authority over accounts already bound to it, which holding the connection's scope does NOT replace (only the tenant administrator, the holder of `assignments.assign`, skips that check); otherwise `422 CONNECTION_NOT_FOUND`. A connection with no account yet is bound only by its creator or by whoever holds break-glass over it (the same authority as revoking it). The account's `businessScope` must also be CONTAINED in the connection's scope, with no administrator exception: a tenant-wide connection admits any account scope, a scoped connection admits only an account of exactly that scope (a tenant-wide account never), else the same `422 CONNECTION_NOT_FOUND`. A connection of another provider answers the same `CONNECTION_NOT_FOUND` as an unknown one; so does a connection whose token belongs to a different external id than the one being registered (Issue #2010), so probing another holder's id tells the caller nothing. A connection id sent for an auth mode that takes none is refused by shape BEFORE the connection is looked up, so no answer depends on whether the id exists. `Idempotency-Key` required. Requires `channel_accounts.accounts.create`.
 
 **Parameters**
 
@@ -17141,7 +17141,7 @@ Each capability carries the provider matrix cell, the stored record (`absent` wh
 - **operationId**: `setChannelAccountCapability`
 - **Security**: bearerAuth + tenantHeader
 
-Refused (`422`) at write time when the provider matrix can never allow the cell (`CAPABILITY_NOT_GRANTABLE`, `PROVIDER_UNVERIFIED`, `PROVIDER_BARRED`), and a `restricted` cell needs a `contract_reference` or `written_authorization` evidence kind (`PROVIDER_RESTRICTED`). Granting does NOT make the capability usable by itself: every use is re-evaluated against the matrix, the evidence, the account status and its connection's grant. High-risk, audited at `warning`. `Idempotency-Key` required. Requires `channel_accounts.capabilities.configure`.
+Refused (`422`) at write time when the provider matrix can never allow the cell (`CAPABILITY_NOT_GRANTABLE`, `PROVIDER_UNVERIFIED`, `PROVIDER_BARRED`), and a `restricted` cell needs a `contract_reference` or `written_authorization` evidence kind (`PROVIDER_RESTRICTED`). `SCOPE_NOT_GRANTED`: the account's connection was authorized for another purpose (a `publishing` connection never carries `reply`, `dm`, `comments` or `inbound` of a social provider; a `conversation` connection never carries `publish`), or the person did not grant the scopes this capability needs. On a `conversation` connection a `scope_list_hash` evidence is written by the server from the scopes the provider reported; the `evidenceRef` sent is not used. Granting does NOT make the capability usable by itself: every use is re-evaluated against the matrix, the evidence, the account status and its connection's grant. High-risk, audited at `warning`. `Idempotency-Key` required. Requires `channel_accounts.capabilities.configure`.
 
 **Parameters**
 
@@ -17153,17 +17153,64 @@ Refused (`422`) at write time when the provider matrix can never allow the cell 
 
 **Responses**
 
-| Status | Description                                                                                                             | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The recorded capability.                                                                                                | object                                 |
-| 400    | Validation error.                                                                                                       | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                             | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                             | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                                     | [`ApiError`](#standard-error-envelope) |
-| 409    | `IDEMPOTENCY_CONFLICT`.                                                                                                 | [`ApiError`](#standard-error-envelope) |
-| 422    | `CAPABILITY_NOT_GRANTABLE`, `PROVIDER_BARRED`, `PROVIDER_UNVERIFIED`, `PROVIDER_RESTRICTED` or `ACCOUNT_STATE_INVALID`. | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.          | [`ApiError`](#standard-error-envelope) |
-| 503    | `CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment.                                  | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                  | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The recorded capability.                                                                                                                     | object                                 |
+| 400    | Validation error.                                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 409    | `IDEMPOTENCY_CONFLICT`.                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 422    | `CAPABILITY_NOT_GRANTABLE`, `PROVIDER_BARRED`, `PROVIDER_UNVERIFIED`, `PROVIDER_RESTRICTED`, `SCOPE_NOT_GRANTED` or `ACCOUNT_STATE_INVALID`. | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                               | [`ApiError`](#standard-error-envelope) |
+| 503    | `CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment.                                                       | [`ApiError`](#standard-error-envelope) |
+
+### `PUT /api/v1/channel-accounts/accounts/{id}/connection` — Point an account at an authorization of the same external account.
+
+- **operationId**: `setChannelAccountConnection`
+- **Security**: bearerAuth + tenantHeader
+
+For an account whose authorization ended or was revoked: name a new ACTIVE connection of the same provider and purpose whose token belongs to this account's external id, and the account becomes `connected`. Naming the current connection again connects an account that is still `pending` or was `revoked`; one that is `degraded` stays so. The previous connection is revoked and its token ciphertexts are deleted (`previousConnectionRevoked`), unless another live account uses it. An account that was `revoked` comes back WITHOUT the capabilities it had: record them again. Nothing is queued or sent by this call. Does not call the provider.
+
+High-risk, audited at `warning`, conditional step-up. `Idempotency-Key` required. Requires `channel_accounts.accounts.connect`, the `owner` assignment where the account is assigned, the same authority over the new connection as registering an account on it, and `channel_accounts.accounts.disconnect` when a different connection would be ended.
+
+**Parameters**
+
+| Name              | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ----------------- | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Idempotency-Key` | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Request body** (required): object
+
+**Responses**
+
+- **200**
+  - Description: The account uses the connection.
+  - Schema: object
+- **400**
+  - Description: Validation error.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **401**
+  - Description: Missing or invalid session.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **403**
+  - Description: Access denied by RBAC/ABAC.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **404**
+  - Description: Resource not found.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **409**
+  - Description: Nothing changed. `ACCOUNT_STATE_INVALID` (the account is disabled), `ACCOUNT_ALREADY_REGISTERED` (the external account is held already; the same answer as a registration), `ACCOUNT_CONNECTION_CHANGED` (the connection of the account changed during the call) or `IDEMPOTENCY_CONFLICT`.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **422**
+  - Description: `AUTH_MODE_INVALID` (the account uses no provider authorization), `CONNECTION_NOT_FOUND` (unknown, or outside the caller's authority; one answer), `CONNECTION_NOT_ACTIVE`, `CONNECTION_MISMATCH` (another provider, or a token that does not prove this external id) or `CONNECTION_PURPOSE_MISMATCH` (authorized for the other purpose).
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **429**
+  - Description: RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **503**
+  - Description: `CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment.
+  - Schema: [`ApiError`](#standard-error-envelope)
 
 ### `PUT /api/v1/channel-accounts/accounts/{id}/credential` — Write or replace the account's credential (WRITE-ONLY).
 
@@ -17384,7 +17431,7 @@ The grant becomes `revoked` (terminal; the database refuses to undo it), every c
 - **operationId**: `completeChannelOAuthCallback`
 - **Security**: bearerAuth + tenantHeader
 
-A top-level browser navigation that carries the signed-in session; it is authorised like any call (`channel_accounts.accounts.create`) and is NOT a public endpoint. The `state` must exist, be unexpired and unconsumed, belong to THIS tenant and to THIS signed-in person, and have been issued against this deployment's own redirect URI. Every failure, replay and cross-tenant or cross-person attempt answers the same `400 STATE_INVALID`. The state is consumed by a compare-and-swap, so two racing callbacks have one winner.
+A top-level browser navigation that carries the signed-in session; it is authorised like any call (`channel_accounts.accounts.create`) and is NOT a public endpoint. The `state` must exist, be unexpired and unconsumed, belong to THIS tenant, to THIS signed-in person and to the session that started it, and have been issued against this deployment's own redirect URI. Every failure, replay and cross-tenant or cross-person attempt answers the same `400 STATE_INVALID`. The state is consumed by a compare-and-swap, so two racing callbacks have one winner.
 
 It does NOT exchange the code: that is provider I/O and must not run inside this transaction. It leaves a durable hand-off (a `pending` connection holding the authorisation code as ciphertext) for the connector's job. Neither the code nor the state is echoed in the response, the audit row or any log. A provider-side denial answers `403 AUTHORIZATION_DENIED`.
 
@@ -17412,6 +17459,8 @@ It does NOT exchange the code: that is provider I/O and must not run inside this
 - **Security**: bearerAuth + tenantHeader
 
 Creates a single-use `state` (256 random bits, stored only as a SHA-256, bound to this tenant and this person, valid 10 minutes) and, where the provider offers PKCE, an S256 challenge whose verifier is held server-side as ciphertext. The redirect URI is this deployment's own fixed callback and is NOT an input. Returns the provider's authorisation URL.
+
+`purpose` says what the person authorizes: `publishing` (the default) or `conversation` (messages and comments). It is copied to the connection, never changes, and decides which job may read the token (Issue #2358, ADR-0205). A provider without a connector for the purpose is `PROVIDER_ADAPTER_UNAVAILABLE`; no connector for `conversation` is installed yet. The callback must arrive in the SAME sign-in session: a new sign-in, a tenant switch or a renewed session in between answers `400 STATE_INVALID` there, and the person starts again.
 
 `422 PROVIDER_ADAPTER_UNAVAILABLE` for a provider whose connector is not installed: this module does not guess a provider's authorisation endpoint. The same code when the deployment has no declared `APP_URL` (the callback origin comes from it alone, never a built-in default; Issue #1215 L7). Instagram (API with Instagram Login, Issue #1147) is installed only while its connector switch is on and the deployment is explicitly non-production (ADR-0174 Q10); until Meta app review it is `PROVIDER_ADAPTER_UNAVAILABLE` on every production deployment. `422 SCOPES_NOT_PERMITTED` when the scopes fall outside what the connector may request or omit one it requires (Instagram: exactly `instagram_business_basic` and `instagram_business_content_publish`); nothing is written. Instagram offers no PKCE, so no verifier is created. `429 TOO_MANY_PENDING` caps unconsumed states per person. Not idempotency-keyed: each call deliberately mints a fresh state. Requires `channel_accounts.accounts.create`.
 

@@ -3,6 +3,7 @@ import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-rout
 import {
   auditChannelAccounts,
   commonRefusal,
+  oauthActorOf,
   secretStoreUnavailable
 } from "../../../../../../modules/channel-accounts/application/channel-accounts-route-support";
 import { completeOAuthCallback } from "../../../../../../modules/channel-accounts/application/connection-directory";
@@ -19,10 +20,10 @@ import {
  * so it carries the signed-in session and is authorised like any other call
  * (`accounts.connect`); it is NOT a public endpoint.
  *
- * The `state` must exist, be unexpired and unconsumed, belong to THIS tenant and
- * to THIS signed-in person, and have been issued against this deployment's own
- * redirect URI. Every failure, replay and cross-tenant or cross-person attempt
- * answers the same `400 STATE_INVALID`. The state is consumed by a
+ * The `state` must exist, be unexpired and unconsumed, belong to THIS tenant, to
+ * THIS signed-in person and to THIS session (ADR-0205), and have been issued
+ * against this deployment's own redirect URI. Every failure, replay and attempt
+ * from another tenant, person or session answers the same `400 STATE_INVALID`. The state is consumed by a
  * compare-and-swap, so two racing callbacks have one winner.
  *
  * It does not exchange the code: that is provider I/O and must not happen inside
@@ -54,12 +55,16 @@ export const GET = defineTenantRoute<OAuthCallbackQuery>({
 
     if (unavailable) return unavailable;
 
-    const { tx, tenantId, auth, prepared, now } = context;
+    const actor = await oauthActorOf(context);
+
+    if (actor instanceof Response) return actor;
+
+    const { tx, tenantId, prepared, now } = context;
     const result = await completeOAuthCallback(
       tx,
       defaultSecretStore,
       tenantId,
-      auth.context.tenantUserId,
+      actor,
       {
         stateParam: prepared.state,
         code: prepared.code,

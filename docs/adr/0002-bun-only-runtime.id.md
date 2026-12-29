@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0002-bun-only-runtime.md)
 
-<!-- i18n-source-hash: sha256:ea616045c2ea18f94ee064b8f4394237ee29a25b6780dc81564f9bd48d544f58 -->
+<!-- i18n-source-hash: sha256:60dbb7ca7488e0ef815ac6b99671cd61dc45fec5b48b5523f484ae5f407f1053 -->
 
 # ADR-0002 — Runtime & tooling Bun-only
 
@@ -15,6 +15,14 @@ Menjalankan dua runtime (Node.js + Bun) menambah percabangan perilaku, ukuran to
 ## Keputusan
 
 Kami memutuskan **Bun-only**: seluruh backend, script, test, migration, build, dan tooling repository berjalan dengan `bun`. Dilarang menambah `node`/`npm`/`npx`/`pnpm`/`yarn` atau adapter yang **memaksa** runtime Node.js. Import `node:*` diizinkan (API bawaan Bun). Bin dengan shebang node (mis. `astro`, `vite`) dipanggil `bun --bun`. Pengecualian Node.js hanya boleh dengan izin maintainer dan pencatatan di audit standar.
+
+## Amandemen (2026-12-29): pemakaian registry dan rilis Bun terkini
+
+Keputusan pemilik 29 Desember 2026. Ini menambah keputusan di atas dan tidak mengubah hal lain.
+
+- Registry npm (registry.npmjs.org) hanya rujukan versi dan kebutuhan paket serta sumber berkas paket. Node.js dan npm tidak dipasang atau dijalankan; setiap instalasi dan eksekusi memakai Bun. Klausul pengecualian pada keputusan di atas tidak berubah.
+- Gunakan rilis stabil Bun terbaru. Pin versi pindah ke rilis itu bersama dalam satu pull request, mengikuti playbook di [`../awcms/dependency-governance.id.md`](../awcms/dependency-governance.id.md).
+- Lantai minimum yang didukung bukan pin. `engines.bun` (`>=1.4.0`, [ADR-0192](0192-the-minimum-supported-bun-is-1-4-0-because-the-address-pin-needs-fetch-to-verify-certificates-against-tls-servername.id.md)) dan sel CI `minimum-supported` yang mengujinya tetap; memindahkannya tetap keputusan kontrak dukungan.
 
 ## Konsekuensi
 
