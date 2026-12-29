@@ -56,6 +56,12 @@ export const INTAKE_CLAIM_BATCH = 50;
 export const INTAKE_MAX_LIVE_PER_TENANT = 10_000;
 
 /**
+ * Live rows from which the approver screen warns that the queue is close to
+ * its cap (Issue #2494). Waiting requests stay live, so they count toward it.
+ */
+export const INTAKE_LIVE_WARNING_ROWS = INTAKE_MAX_LIVE_PER_TENANT * 0.8;
+
+/**
  * Per-status count ceiling for the interactive `summarizeIntake` query on the
  * exceptions endpoint (Issue #1211), so the summary never performs an unbounded
  * table scan.

@@ -125,6 +125,9 @@ export const CENTRAL_READ_WAVE: readonly string[] = [
 export const CENTRAL_WRITE_WAVE: readonly string[] = [
   "admin-abac-policies.e2e.ts",
   "admin-channel-accounts.e2e.ts",
+  // Issue #2494 — seeds one waiting commission step and decides it from the
+  // screen.
+  "admin-commission-holds.e2e.ts",
   // Nothing here mutates — every request it sends is refused by construction —
   // but it sends non-GET requests, and classifying by what a spec ATTEMPTS
   // rather than by what it happens to achieve is the rule that stays true when

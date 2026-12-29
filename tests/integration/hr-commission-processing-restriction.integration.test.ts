@@ -40,6 +40,12 @@ import {
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { processingRestrictionPortAdapter } from "../../src/modules/data-lifecycle/application/processing-restriction-port-adapter";
 import { decideRestriction } from "../../src/modules/data-lifecycle/application/processing-restriction-service";
+import {
+  countWaitingWithoutRule,
+  describeHoldPeople,
+  holdsWithoutRule,
+  intakeQueueNearCap
+} from "../../src/modules/hr-commission/application/hr-commission-restriction-screen";
 import { transitionAccrual } from "../../src/modules/hr-commission/application/hr-commission-accrual-ledger";
 import { createCommissionAccrualPort } from "../../src/modules/hr-commission/application/hr-commission-accrual-port-adapter";
 import { createCommissionIntakePort } from "../../src/modules/hr-commission/application/hr-commission-intake-port-adapter";
@@ -60,6 +66,7 @@ import { PUT as putSetting } from "../../src/pages/api/v1/hr-commission/intake/s
 import { POST as decideHoldRoute } from "../../src/pages/api/v1/hr-commission/restriction-holds/[id]/decide";
 import { GET as listHoldsRoute } from "../../src/pages/api/v1/hr-commission/restriction-holds/index";
 import { POST as publishRule } from "../../src/pages/api/v1/hr-commission/rules/[id]/publish";
+import { POST as retireRule } from "../../src/pages/api/v1/hr-commission/rules/[id]/retire";
 import { POST as createRule } from "../../src/pages/api/v1/hr-commission/rules/index";
 import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize";
 
@@ -632,6 +639,67 @@ suite("commission and a restriction of processing (Issue #2462)", () => {
     expect((await runPoster()).posted).toBe(1);
     expect((await intent()).status).toBe("posted");
     expect(await holdOfAudit("hr_commission.accrual.accrued")).toBe(hold!.id);
+  });
+
+  test("retiring the rule of a waiting request warns, and the screen reads say which one", async () => {
+    if (!handlerReady) return;
+    await applyRestriction();
+    await queueSale("ORD-Q5");
+    await runPoster();
+    const [hold] = await holds();
+    const read = <T>(work: (tx: Bun.SQL) => Promise<T>) =>
+      withTenantOrThrow(getHandlerDatabaseClient(), tenantId, work);
+
+    expect(
+      await read((tx) => countWaitingWithoutRule(tx, tenantId, null))
+    ).toBe(0);
+    const [rule] = (await admin()`
+      SELECT id FROM awcms_hr_commission_rules WHERE tenant_id = ${tenantId}
+    `) as { id: string }[];
+    const retired = await call(
+      retireRule,
+      owner,
+      `/api/v1/hr-commission/rules/${rule!.id}/retire`,
+      { id: rule!.id, body: {} }
+    );
+
+    expect(retired.status).toBe(200);
+    expect(retired.body.data).toMatchObject({ waitingRequestsWithoutRule: 1 });
+    expect(
+      await read((tx) => countWaitingWithoutRule(tx, tenantId, null))
+    ).toBe(1);
+    // No office covers nothing.
+    expect(await read((tx) => countWaitingWithoutRule(tx, tenantId, []))).toBe(
+      0
+    );
+    expect([
+      ...(await read((tx) => holdsWithoutRule(tx, tenantId, [hold!.id])))
+    ]).toEqual([hold!.id]);
+
+    // One live row, and it waits: under the real threshold, over a low one.
+    expect(await read((tx) => intakeQueueNearCap(tx, tenantId))).toBeNull();
+    expect(
+      await read((tx) => intakeQueueNearCap(tx, tenantId, 1))
+    ).toMatchObject({ live: 1, waiting: 1 });
+
+    const person = (viewer: Login, offices: string[] | null) =>
+      read(async (tx) =>
+        (
+          await describeHoldPeople(
+            tx,
+            tenantId,
+            [employmentId],
+            viewer.tenantUserId,
+            offices
+          )
+        ).get(employmentId)
+      );
+    expect(await person(manager, null)).toMatchObject({
+      own: false,
+      decidable: true
+    });
+    expect(await person(beneficiary, null)).toMatchObject({ own: true });
+    expect(await person(manager, [])).toMatchObject({ decidable: false });
   });
 
   test("a queued request cannot be born waiting", async () => {

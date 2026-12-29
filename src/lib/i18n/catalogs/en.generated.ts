@@ -9,5 +9,35 @@
 import type { CompiledCatalog } from "../catalog";
 
 export const EN_CATALOG: CompiledCatalog = {
-
+  "A decision takes no step by itself and does not lift the restriction. A queued request is recorded by the next run; an approval, release or payment has to be repeated.": ["A decision takes no step by itself and does not lift the restriction. A queued request is recorded by the next run; an approval, release or payment has to be repeated."],
+  "A step appears here when the processing of the person is restricted.": ["A step appears here when the processing of the person is restricted."],
+  "Allowed to go on, not yet taken": ["Allowed to go on, not yet taken"],
+  "An export of the person's data shows the decision and the legal ground, not this text.": ["An export of the person's data shows the decision and the legal ground, not this text."],
+  "Approve the commission": ["Approve the commission"],
+  "Choose a decision and a legal ground, and give a reason of 8 to 2000 characters.": ["Choose a decision and a legal ground, and give a reason of 8 to 2000 characters."],
+  "Commission steps that wait because the processing of a person's data is restricted.": ["Commission steps that wait because the processing of a person's data is restricted."],
+  "Decide for {person}": ["Decide for {person}"],
+  "It could not be checked whether processing is restricted. Nothing was changed. Try again.": ["It could not be checked whether processing is restricted. Nothing was changed. Try again."],
+  "Leave it until the restriction ends": ["Leave it until the restriction ends"],
+  "Left until the restriction ends": ["Left until the restriction ends"],
+  "Let this step go on": ["Let this step go on"],
+  "Let this step go on although the processing of this person's data is restricted? The restriction stays.": ["Let this step go on although the processing of this person's data is restricted? The restriction stays."],
+  "No published rule for its date": ["No published rule for its date"],
+  "Nobody decides a step of their own commission. Another approver has to do it.": ["Nobody decides a step of their own commission. Another approver has to do it."],
+  "Nothing is waiting": ["Nothing is waiting"],
+  "Nothing waits here any more. Reload the page and look again.": ["Nothing waits here any more. Reload the page and look again."],
+  "Places taken: {live} of {cap}. Waiting requests among them: {waiting}.": ["Places taken: {live} of {cap}. Waiting requests among them: {waiting}."],
+  "Record the commission": ["Record the commission"],
+  "Record the payment": ["Record the payment"],
+  "Release to payroll": ["Release to payroll"],
+  "Restriction ended, no longer waits": ["Restriction ended, no longer waits"],
+  "The intake queue is close to its limit. Waiting requests count toward it, and at the limit new requests are turned away.": ["The intake queue is close to its limit. Waiting requests count toward it, and at the limit new requests are turned away."],
+  "The waiting steps could not be loaded right now. Please try again later.": ["The waiting steps could not be loaded right now. Please try again later."],
+  "This step was already decided. Reload the page and look again.": ["This step was already decided. Reload the page and look again."],
+  "This waiting step was not found.": ["This waiting step was not found."],
+  "Waiting commission": ["Waiting commission"],
+  "Waiting since": ["Waiting since"],
+  "{count} queued request waits for a restricted person.": ["{count} queued request waits for a restricted person.", "{count} queued requests wait for a restricted person."],
+  "{count} step not yet taken": ["{count} step not yet taken", "{count} steps not yet taken"],
+  "{count} waiting request has no published rule for its date. It will be refused when it is processed, unless a rule that covers the date is published first.": ["{count} waiting request has no published rule for its date. It will be refused when it is processed, unless a rule that covers the date is published first.", "{count} waiting requests have no published rule for their date. They will be refused when they are processed, unless a rule that covers the date is published first."]
 };

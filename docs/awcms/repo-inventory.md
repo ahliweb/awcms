@@ -12,8 +12,8 @@
 | `awcms_*` tables                    | 318   |
 | Tables with `FORCE` RLS             | 296   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1529  |
-| Route files                         | 778   |
+| Test files                          | 1531  |
+| Route files                         | 779   |
 | ADR                                 | 416   |
 
 ### Modules
@@ -51,7 +51,7 @@
 | `hr_workforce`         | 0.2.0   | active       | domain | no   | `tenant_admin`, `profile_identity`, `domain_event_runtime`                                                                     |
 | `whatsapp_delivery`    | 0.1.0   | active       | system | no   | `tenant_admin`, `profile_identity`, `logging`, `domain_event_runtime`                                                          |
 | `booking`              | 0.3.0   | active       | —      | no   | `tenant_admin`, `identity_access`, `logging`, `domain_event_runtime`                                                           |
-| `hr_commission`        | 0.6.0   | active       | domain | no   | `tenant_admin`, `identity_access`, `hr_workforce`, `domain_event_runtime`                                                      |
+| `hr_commission`        | 0.7.0   | active       | domain | no   | `tenant_admin`, `identity_access`, `hr_workforce`, `domain_event_runtime`                                                      |
 | `hr_payroll`           | 0.4.0   | experimental | domain | no   | `tenant_admin`, `identity_access`, `hr_workforce`                                                                              |
 | `telegram_delivery`    | 0.1.0   | active       | system | no   | `tenant_admin`, `identity_access`, `logging`                                                                                   |
 | `channel_accounts`     | 0.1.0   | active       | system | no   | `tenant_admin`, `identity_access`, `logging`                                                                                   |
@@ -885,8 +885,8 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 1011       |
-| `e2e`         | 61         |
+| `(root)`      | 1012       |
+| `e2e`         | 62         |
 | `integration` | 455        |
 | `unit`        | 2          |
 
@@ -895,7 +895,7 @@
 | Surface         | Files |
 | --------------- | ----- |
 | `/api/v1/**`    | 635   |
-| `/admin/**`     | 111   |
+| `/admin/**`     | 112   |
 | publik / anonim | 32    |
 
 <!-- END GENERATED: repo-inventory -->

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ui-single-flight-audit.md)
 
-<!-- i18n-source-hash: sha256:4eb2905821c49913178b13233549e4b70cc9b8c404b2a270190a906f04a0e251 -->
+<!-- i18n-source-hash: sha256:a192d40db80c246615acf3c49654a4e0e245ba19c4e35e19297519ee1e38d22b -->
 
 # Single flight secara bawaan: audit setiap form dan titik masuk mutasi
 
@@ -77,7 +77,7 @@ diklasifikasikan dilaporkan sebagai `none`, tidak pernah dibuang, dan fakta
 
 <!-- BEGIN GENERATED: single-flight-audit -->
 
-303 titik masuk di 99 berkas; 287 mengirim request yang mengubah data dan 16 tidak. Sebelum #1224 ke-287 itu dijaga `lockElement`/`mutateAndReload` pada 268, flag buatan sendiri pada 11, dan tidak ada sama sekali pada 8. Sesudahnya: 299 dari 303 dipasang lewat helper bersama (single flight secara bawaan); 4 sisanya adalah pengecualian terdaftar yang mempertahankan penjaganya sendiri yang sudah ditinjau.
+304 titik masuk di 100 berkas; 288 mengirim request yang mengubah data dan 16 tidak. Sebelum #1224 ke-288 itu dijaga `lockElement`/`mutateAndReload` pada 269, flag buatan sendiri pada 11, dan tidak ada sama sekali pada 8. Sesudahnya: 300 dari 304 dipasang lewat helper bersama (single flight secara bawaan); 4 sisanya adalah pengecualian terdaftar yang mempertahankan penjaganya sendiri yang sudah ditinjau.
 
 | Berkas                                              | Target                                         | Dipasang sebagai (kini) | Sebelum #1224                                                                                                                              | Sesudah #1224             | Idempotency-Key dikirim |
 | --------------------------------------------------- | ---------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- | ----------------------- |
@@ -217,6 +217,7 @@ diklasifikasikan dilaporkan sebagai `none`, tidak pernah dibuang, dan fakta
 | `src/pages/admin/email-webhooks.astro`              | `.js-email-callback-revoke`                    | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/email-webhooks.astro`              | `.js-email-event-review`                       | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/form-drafts.astro`                 | `.draft-delete-btn`                            | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | —                       |
+| `src/pages/admin/hr/commission-holds.astro`         | `form[data-hold-id]`                           | onSubmitAll             | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/hr/my-work.astro`                  | `correction-form`                              | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/idn-regions.astro`                 | `[data-activate-dataset]`                      | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/idn-regions.astro`                 | `#idn-regions-rollback`                        | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
