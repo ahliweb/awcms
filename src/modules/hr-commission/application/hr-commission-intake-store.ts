@@ -414,6 +414,11 @@ export type IntakeExceptionPage = {
 export type IntakeSummary = {
   commissionIntakeEnabled: boolean;
   counts: Record<IntakeStatus, number>;
+  /**
+   * Requests that wait because the processing of the person is restricted
+   * (Issue #2462). Also counted in `counts`.
+   */
+  waiting: number;
   /** Seconds the oldest still-live row has waited (null when none). */
   oldestLiveAgeSeconds: number | null;
 };
@@ -485,6 +490,7 @@ export async function summarizeIntake(
         SELECT created_at AS oldest_at
         FROM awcms_hr_commission_intents
         WHERE tenant_id = ${tenantId} AND status = 'pending'
+          AND waiting_reason IS NULL
           AND ${limited}
         ORDER BY created_at ASC
         LIMIT 1
@@ -494,6 +500,7 @@ export async function summarizeIntake(
         SELECT created_at AS oldest_at
         FROM awcms_hr_commission_intents
         WHERE tenant_id = ${tenantId} AND status = 'posting'
+          AND waiting_reason IS NULL
           AND ${limited}
         ORDER BY created_at ASC
         LIMIT 1
@@ -501,10 +508,22 @@ export async function summarizeIntake(
     ) AS live_oldest
   `) as { age: number | null }[];
   const age = oldest[0]?.age;
+  const waiting = (await tx`
+    SELECT count(*)::int AS total
+    FROM (
+      SELECT 1
+      FROM awcms_hr_commission_intents
+      WHERE tenant_id = ${tenantId} AND status IN ('pending', 'posting')
+        AND waiting_reason IS NOT NULL
+        AND ${limited}
+      LIMIT ${cap}
+    ) AS bounded
+  `) as { total: number }[];
 
   return {
     commissionIntakeEnabled: await readIntakeEnabled(tx, tenantId),
     counts,
+    waiting: Number(waiting[0]?.total ?? 0),
     oldestLiveAgeSeconds:
       age === null || age === undefined ? null : Math.max(0, Math.floor(age))
   };

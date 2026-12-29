@@ -30,6 +30,7 @@ import {
   teardownIntegrationDatabase
 } from "./harness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import { processingRestrictionPortAdapter } from "../../src/modules/data-lifecycle/application/processing-restriction-port-adapter";
 import type {
   CommissionAccrualRequest,
   CommissionVoidRequest
@@ -44,7 +45,7 @@ import { createCommissionAccrualPort } from "../../src/modules/hr-commission/app
 const TENANT_A = "a1090000-0000-4000-8000-00000000000a";
 const TENANT_B = "a1090000-0000-4000-8000-00000000000b";
 
-const port = createCommissionAccrualPort();
+const port = createCommissionAccrualPort(processingRestrictionPortAdapter);
 
 function inTenant<T>(
   tenantId: string,
@@ -175,7 +176,13 @@ async function accrued(
   request: CommissionAccrualRequest
 ): Promise<string> {
   const result = await inTenant(tenantId, (tx) =>
-    accrueCommission(tx, tenantId, null, request)
+    accrueCommission(
+      tx,
+      tenantId,
+      null,
+      request,
+      processingRestrictionPortAdapter
+    )
   );
 
   if (result.outcome !== "accrued") {
@@ -192,10 +199,17 @@ function transition(
   userId: string
 ) {
   return inTenant(tenantId, (tx) =>
-    transitionAccrual(tx, tenantId, id, action, {
-      actorTenantUserId: userId,
-      correlationId: undefined
-    })
+    transitionAccrual(
+      tx,
+      tenantId,
+      id,
+      action,
+      {
+        actorTenantUserId: userId,
+        correlationId: undefined
+      },
+      processingRestrictionPortAdapter
+    )
   );
 }
 

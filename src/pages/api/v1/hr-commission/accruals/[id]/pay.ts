@@ -3,6 +3,7 @@ import {
   commissionCaller,
   refuseUnlessAccrualCovered
 } from "../../../../../../modules/hr-commission/application/commission-scope";
+import { processingRestrictionPortAdapter } from "../../../../../../modules/data-lifecycle/application/processing-restriction-port-adapter";
 import { transitionAccrual } from "../../../../../../modules/hr-commission/application/hr-commission-accrual-ledger";
 import {
   projectStoredMutationBody,
@@ -86,6 +87,7 @@ export const POST = defineTenantRoute<Prepared>({
             actorTenantUserId: auth.context.tenantUserId,
             correlationId: locals.correlationId
           },
+          processingRestrictionPortAdapter,
           prepared.extras
         );
         const refusal = transitionRefusal("pay", result);

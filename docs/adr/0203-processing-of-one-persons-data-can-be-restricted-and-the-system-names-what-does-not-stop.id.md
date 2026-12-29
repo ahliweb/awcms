@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:e5497f601db97295eec986598d9be13c6d023fb6fecf2e89eeb1455432c8cf9c -->
+<!-- i18n-source-hash: sha256:f66e5df52d7b8c71e650c99d94aff02fa79624a5148e7c168d9538033ddf9700 -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -11,9 +11,10 @@
 
 **Yang sudah dibangun:** tabelnya, langkah-langkahnya, API-nya, putusan lokasi dan
 purge-nya (potongan 2 dari #2403), serta penghapusan otomatis akun dan profil (#2463,
-langkah 1, `sql/1250`). **Belum dibangun:** layarnya, tanda di halaman karyawan dan halaman
-pengguna, penggajian (bagian 5), komisi (#2462), purge lainnya (#2463), dan pengulangan
-setelah pemulihan (#2437). Semua itu bukan pengaman sebelum dibangun.
+langkah 1, `sql/1250`) serta komisi (#2462, bagian 5a, `sql/1260`). **Belum dibangun:**
+layarnya, tanda di halaman karyawan dan halaman pengguna, penggajian (bagian 5), purge
+lainnya (#2463), dan pengulangan setelah pemulihan (#2437). Semua itu bukan pengaman sebelum
+dibangun.
 
 ## Konteks
 
@@ -63,7 +64,7 @@ permintaan:
 | Putusan lokasi saat absen                     | `hr_workforce`                           | **Bertanya**, sebelum posisinya dinilai       |
 | Run penggajian                                | `hr_payroll`                             | Kontrak di bagian 5; dibangun bersama #960    |
 | Usulan dan persetujuan gaji                   | `hr_payroll`                             | Tidak bertanya                                |
-| Komisi: catat, setujui, cairkan, bayar        | `hr_commission`                          | Belum bertanya: #2462 (bagian 7)              |
+| Komisi: catat, setujui, cairkan, bayar        | `hr_commission`                          | **Bertanya**, dan langkahnya menunggu (5a)    |
 | Absensi, koreksi, shift, hubungan kerja       | `hr_workforce`                           | Tidak bertanya: catatan absensinya disimpan   |
 | Angka kerja; staf yang dijadwalkan di booking | `hr_workforce`, `booking`                | Tidak bertanya                                |
 | Pesan email, push, Telegram, dan WhatsApp     | modul pengiriman                         | Tidak bertanya; email keamanan selalu dikirim |
@@ -128,6 +129,31 @@ lama tidak ada yang berubah dan pemanggilnya mencoba lagi.
 5. Bila pembatasannya menyebut penggajian sebagai pemrosesan yang tetap berjalan, tidak ada
    temuan.
 
+### 5a. Komisi (#2462)
+
+- Catat (termasuk job intake), setujui, cairkan, dan bayar bertanya di dalam transaksi yang
+  menulis. Pembatalan (void) tidak bertanya: ia menarik kembali komisi dan tidak memajukan
+  apa pun.
+- Langkah untuk orang yang dibatasi menunggu, dan tampil dengan alasan "pemrosesan dibatasi".
+  Permintaannya dijawab `409`; permintaan yang antre tetap `pending` dan ditandai menunggu.
+- Pemegang `hr_commission.accruals.approve` memutuskan langkah yang menunggu, dengan alasan
+  dan salah satu dari tiga dasar hukum: biarkan berjalan, atau tinggalkan sampai
+  pembatasannya berakhir. Keputusannya hanya berlaku untuk langkah itu, item itu, di bawah
+  pembatasan itu. Ia tidak pernah mencabut pembatasan. Tidak ada yang memutuskan langkah
+  komisinya sendiri.
+- Setelah pembatasannya berakhir, langkahnya berjalan tanpa intake baru.
+- Bila pertanyaannya gagal, langkahnya tidak berjalan (`503`, atau permintaan yang antre
+  dilihat lagi).
+- Penggajian tidak bisa dinyalakan selama daftar cakupan menyebut komisi tidak bertanya.
+- Belum ada layar untuk penyetuju; dua rute API yang dipakai. Layarnya adalah
+  isu lanjutan #2494.
+- Diputuskan pemilik (dialog pilihan, 30 Desember 2026):
+  - Siapa yang memutuskan tetap seperti di atas: pemegang `hr_commission.accruals.approve`, dan
+    hanya orang pemilik komisi itu yang dilarang. Orang yang meminta sebuah langkah boleh
+    memutuskannya lalu mengambilnya, termasuk pembayaran.
+  - Teks bebas alasannya ditahan dari ekspor subjek. Ekspornya tetap memuat keputusan dan dasar
+    hukum, dan menyebut kolom itu sebagai ditahan.
+
 ### 6. Di samping mekanisme lain
 
 - **Penghapusan yang diminta orangnya:** tidak dihalangi pembatasan, karena orangnya
@@ -171,8 +197,7 @@ pilihan. Ketiganya tercatat di #2403.
    seperti bagian 5, dengan alasan dan dasar hukum. Tanpa ini orangnya menunggu sampai
    pembatasannya berakhir, dan upah bisa terlambat.
 3. **Komisi mengikuti aturan yang sama (#2462) sebelum penggajian bisa
-   dinyalakan.** Sebelum itu dibangun, komisi tetap berjalan untuk orang yang dibatasi dan
-   harus dihentikan manual.
+   dinyalakan.** Sudah dibangun seperti bagian 5a.
 
 ## Konsekuensi
 
@@ -186,6 +211,15 @@ pilihan. Ketiganya tercatat di #2403.
 - **Negatif:** pembatasan tidak punya tanggal akhir dan bisa terlupakan. Layarnya
   menampilkan umurnya.
 - **Negatif:** satu kueri tambahan saat absen, hanya di tempat bukti lokasi menyala.
+- **Negatif (komisi):** permintaan antre yang menunggu berbulan-bulan dinilai dengan aturan
+  yang berlaku saat ia dicatat. Aturan yang di-retire tanpa pengganti, atau hubungan kerja yang
+  dihapus, selama pembatasan membuatnya berakhir `refused`. Ia masuk daftar pengecualian dan
+  dihapus beserta jumlah dasarnya setelah masa simpan normal baris yang ditolak (bawaan 90
+  hari).
+- **Negatif (komisi):** permintaan yang menunggu ikut dihitung dalam batas 10.000 baris hidup
+  per tenant. Pembatasan atas orang bervolume besar bisa membuat intake seluruh tenant menjawab
+  `full`; alarm umur antrean tidak menghitung baris yang menunggu, dan jumlah yang menunggu
+  hanya tampil lewat API.
 - **Rollback:** kembalikan perubahannya. Tabelnya tetap sebagai catatan.
 
 ## Alternatif yang ditolak

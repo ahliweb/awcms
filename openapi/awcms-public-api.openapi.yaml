@@ -21199,7 +21199,7 @@ paths:
       tags:
         - HR Commission
       summary: Report a sale fact and accrue its commission
-      description: "Gated by `hr_commission.accruals.accrue` (high-risk, its own action so the action-time SoD check can be authored over who may post). Accrues the commission a source event earns an EMPLOYMENT, exactly once per `(source type, source ref, source line, employment)` (a database unique key, race-safe). The AMOUNT is computed from the PUBLISHED version of `ruleKey` whose window contains `occurredOn` (never now()), by exact decimal arithmetic; the body can never assert an amount, a rule version, a status or a stamp, and money is a decimal string (a JSON number is 400). `source.type` must equal the rule's source type and `currencyCode` its currency. A redelivery of the same canonical request returns the ORIGINAL with `replayed: true` (200) whatever Idempotency-Key it arrives under, also after the accrual was voided; the same source with a different amount, date, rule or currency is 409 `SOURCE_CONFLICT`. The employment must be live and employed on `occurredOn`, and the event at most 730 days old; the database recomputes the stored amount from the rule version and refuses a mismatch. Requires an Idempotency-Key. A NEW accrual is audited at info severity (employment, rule key and version, source type; never an amount, a base, a rate or a source reference); a replay audits nothing. The response, and the body stored for the Idempotency-Key, is the MASKED receipt `HrCommissionAccrualMutationReceipt` (no amount, beneficiary, source reference or payment reference; Issue #1095): the full values are readable only through the audited `GET /api/v1/hr-commission/accruals/{id}`, and a replay of a body stored before the masking is projected onto the receipt keys. The in-process adapter contract is `_shared/ports/commission-accrual-port.ts`. Employee commission only: affiliate and referral commission is not here. For a caller limited to an office, an employee of another office is the 404 of one who does not exist. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds."
+      description: "Gated by `hr_commission.accruals.accrue` (high-risk, its own action so the action-time SoD check can be authored over who may post). Accrues the commission a source event earns an EMPLOYMENT, exactly once per `(source type, source ref, source line, employment)` (a database unique key, race-safe). The AMOUNT is computed from the PUBLISHED version of `ruleKey` whose window contains `occurredOn` (never now()), by exact decimal arithmetic; the body can never assert an amount, a rule version, a status or a stamp, and money is a decimal string (a JSON number is 400). `source.type` must equal the rule's source type and `currencyCode` its currency. A redelivery of the same canonical request returns the ORIGINAL with `replayed: true` (200) whatever Idempotency-Key it arrives under, also after the accrual was voided; the same source with a different amount, date, rule or currency is 409 `SOURCE_CONFLICT`. The employment must be live and employed on `occurredOn`, and the event at most 730 days old; the database recomputes the stored amount from the rule version and refuses a mismatch. Requires an Idempotency-Key. A NEW accrual is audited at info severity (employment, rule key and version, source type; never an amount, a base, a rate or a source reference); a replay audits nothing. The response, and the body stored for the Idempotency-Key, is the MASKED receipt `HrCommissionAccrualMutationReceipt` (no amount, beneficiary, source reference or payment reference; Issue #1095): the full values are readable only through the audited `GET /api/v1/hr-commission/accruals/{id}`, and a replay of a body stored before the masking is projected onto the receipt keys. The in-process adapter contract is `_shared/ports/commission-accrual-port.ts`. Employee commission only: affiliate and referral commission is not here. For a caller limited to an office, an employee of another office is the 404 of one who does not exist. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds. When the processing of the beneficiary's data is restricted (ADR-0203), this step answers `409 PROCESSING_RESTRICTED` until an approver lets it go on or the restriction ends; `error.details[0]` names the waiting row (`holdId`) and its `state` (`waiting` or `left`). When that cannot be checked it answers `503 PROCESSING_RESTRICTION_UNKNOWN` and changes nothing."
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CorrelationId"
@@ -21239,13 +21239,19 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "409":
-          description: IDEMPOTENCY_CONFLICT, SOURCE_CONFLICT, NO_EFFECTIVE_RULE, RULE_AMBIGUOUS, SOURCE_TYPE_MISMATCH, CURRENCY_MISMATCH or EMPLOYMENT_NOT_ELIGIBLE.
+          description: IDEMPOTENCY_CONFLICT, SOURCE_CONFLICT, NO_EFFECTIVE_RULE, RULE_AMBIGUOUS, SOURCE_TYPE_MISMATCH, CURRENCY_MISMATCH or EMPLOYMENT_NOT_ELIGIBLE. Also PROCESSING_RESTRICTED.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "503":
+          description: PROCESSING_RESTRICTION_UNKNOWN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/hr-commission/accruals/{id}:
     get:
       operationId: hrCommissionAccrualGet
@@ -21306,7 +21312,7 @@ paths:
       tags:
         - HR Commission
       summary: Approve a pending commission accrual
-      description: "Gated by `hr_commission.accruals.approve` (high-risk). `pending` -> `approved`. Segregation of duties, also enforced by a database trigger: the beneficiary (the employment's own login) cannot approve their own accrual (`403 APPROVE_OWN_ACCRUAL_FORBIDDEN`) and whoever created the accrual cannot approve it (`403 SEGREGATION_OF_DUTIES`). Body: none. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). The beneficiary is identified by the employment's login now AND the login snapshotted when the accrual was created, so unlinking the login changes nothing; when the employment has neither, the transition is refused as 409 `BENEFICIARY_LOGIN_UNRESOLVED` until a login is linked (fail closed). For a caller limited to an office, an accrual of an employee of another office is the 404 of one that does not exist. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds."
+      description: "Gated by `hr_commission.accruals.approve` (high-risk). `pending` -> `approved`. Segregation of duties, also enforced by a database trigger: the beneficiary (the employment's own login) cannot approve their own accrual (`403 APPROVE_OWN_ACCRUAL_FORBIDDEN`) and whoever created the accrual cannot approve it (`403 SEGREGATION_OF_DUTIES`). Body: none. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). The beneficiary is identified by the employment's login now AND the login snapshotted when the accrual was created, so unlinking the login changes nothing; when the employment has neither, the transition is refused as 409 `BENEFICIARY_LOGIN_UNRESOLVED` until a login is linked (fail closed). For a caller limited to an office, an accrual of an employee of another office is the 404 of one that does not exist. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds. When the processing of the beneficiary's data is restricted (ADR-0203), this step answers `409 PROCESSING_RESTRICTED` until an approver lets it go on or the restriction ends; `error.details[0]` names the waiting row (`holdId`) and its `state` (`waiting` or `left`). When that cannot be checked it answers `503 PROCESSING_RESTRICTION_UNKNOWN` and changes nothing."
       parameters:
         - name: id
           in: path
@@ -21356,20 +21362,26 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "409":
-          description: IDEMPOTENCY_CONFLICT, ACCRUAL_INVALID_STATE or BENEFICIARY_LOGIN_UNRESOLVED.
+          description: IDEMPOTENCY_CONFLICT, ACCRUAL_INVALID_STATE or BENEFICIARY_LOGIN_UNRESOLVED. Also PROCESSING_RESTRICTED.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "503":
+          description: PROCESSING_RESTRICTION_UNKNOWN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/hr-commission/accruals/{id}/pay:
     post:
       operationId: hrCommissionAccrualPay
       tags:
         - HR Commission
       summary: Record that a payable accrual has been paid
-      description: "Gated by `hr_commission.accruals.pay` (high-risk). `payable` -> `paid`, terminal: an accrual is paid once. Whoever approved the accrual, and the beneficiary, cannot pay it (`403 SEGREGATION_OF_DUTIES`). Optional `paymentReference` is an opaque reference (a payout batch), never an account number. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). The beneficiary is identified by the employment's login now AND the login snapshotted when the accrual was created, so unlinking the login changes nothing; when the employment has neither, the transition is refused as 409 `BENEFICIARY_LOGIN_UNRESOLVED` until a login is linked (fail closed). For a caller limited to an office, an accrual of an employee of another office is the 404 of one that does not exist. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds."
+      description: "Gated by `hr_commission.accruals.pay` (high-risk). `payable` -> `paid`, terminal: an accrual is paid once. Whoever approved the accrual, and the beneficiary, cannot pay it (`403 SEGREGATION_OF_DUTIES`). Optional `paymentReference` is an opaque reference (a payout batch), never an account number. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). The beneficiary is identified by the employment's login now AND the login snapshotted when the accrual was created, so unlinking the login changes nothing; when the employment has neither, the transition is refused as 409 `BENEFICIARY_LOGIN_UNRESOLVED` until a login is linked (fail closed). For a caller limited to an office, an accrual of an employee of another office is the 404 of one that does not exist. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds. When the processing of the beneficiary's data is restricted (ADR-0203), this step answers `409 PROCESSING_RESTRICTED` until an approver lets it go on or the restriction ends; `error.details[0]` names the waiting row (`holdId`) and its `state` (`waiting` or `left`). When that cannot be checked it answers `503 PROCESSING_RESTRICTION_UNKNOWN` and changes nothing."
       parameters:
         - name: id
           in: path
@@ -21418,20 +21430,26 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "409":
-          description: IDEMPOTENCY_CONFLICT, ACCRUAL_INVALID_STATE or BENEFICIARY_LOGIN_UNRESOLVED.
+          description: IDEMPOTENCY_CONFLICT, ACCRUAL_INVALID_STATE or BENEFICIARY_LOGIN_UNRESOLVED. Also PROCESSING_RESTRICTED.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "503":
+          description: PROCESSING_RESTRICTION_UNKNOWN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/hr-commission/accruals/{id}/release:
     post:
       operationId: hrCommissionAccrualRelease
       tags:
         - HR Commission
       summary: Release an approved accrual as payable
-      description: "Gated by `hr_commission.accruals.release` (high-risk). `approved` -> `payable`: from here payroll may pay it. The beneficiary cannot release their own accrual (`403 SEGREGATION_OF_DUTIES`). Body: none. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). The beneficiary is identified by the employment's login now AND the login snapshotted when the accrual was created, so unlinking the login changes nothing; when the employment has neither, the transition is refused as 409 `BENEFICIARY_LOGIN_UNRESOLVED` until a login is linked (fail closed). For a caller limited to an office, an accrual of an employee of another office is the 404 of one that does not exist. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds."
+      description: "Gated by `hr_commission.accruals.release` (high-risk). `approved` -> `payable`: from here payroll may pay it. The beneficiary cannot release their own accrual (`403 SEGREGATION_OF_DUTIES`). Body: none. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). The beneficiary is identified by the employment's login now AND the login snapshotted when the accrual was created, so unlinking the login changes nothing; when the employment has neither, the transition is refused as 409 `BENEFICIARY_LOGIN_UNRESOLVED` until a login is linked (fail closed). For a caller limited to an office, an accrual of an employee of another office is the 404 of one that does not exist. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds. When the processing of the beneficiary's data is restricted (ADR-0203), this step answers `409 PROCESSING_RESTRICTED` until an approver lets it go on or the restriction ends; `error.details[0]` names the waiting row (`holdId`) and its `state` (`waiting` or `left`). When that cannot be checked it answers `503 PROCESSING_RESTRICTION_UNKNOWN` and changes nothing."
       parameters:
         - name: id
           in: path
@@ -21481,13 +21499,19 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "409":
-          description: IDEMPOTENCY_CONFLICT, ACCRUAL_INVALID_STATE or BENEFICIARY_LOGIN_UNRESOLVED.
+          description: IDEMPOTENCY_CONFLICT, ACCRUAL_INVALID_STATE or BENEFICIARY_LOGIN_UNRESOLVED. Also PROCESSING_RESTRICTED.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "503":
+          description: PROCESSING_RESTRICTION_UNKNOWN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/hr-commission/accruals/{id}/void:
     post:
       operationId: hrCommissionAccrualVoid
@@ -21788,6 +21812,171 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "404":
           description: RESOURCE_NOT_FOUND (missing, or not yours).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/hr-commission/restriction-holds:
+    get:
+      operationId: hrCommissionRestrictionHoldsList
+      tags:
+        - HR Commission
+      summary: List the commission steps that wait because processing is restricted
+      description: "Gated by `hr_commission.accruals.read` (Issue #2462, ADR-0203). The commission steps (post, approve, release, pay) that were attempted while the processing of the person was restricted and have not been taken, newest first, keyset paginated (`cursor`). `state` is `waiting` (no decision), `left` (an approver left it), `cleared` (an approver let it go on; the step is not taken yet) or `restriction_ended` (the step no longer waits: a queued request is posted by the next run, another step is requested again). No amount and no reason text. Recorded as a sensitive read. A caller limited to an office gets the rows of the employees of that office, or of one below it, today. A support session is refused with 403 `SUPPORT_SESSION_FORBIDDEN`."
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: A page of waiting steps.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/HrCommissionRestrictionHoldPage"
+                  meta:
+                    type: object
+              example:
+                success: true
+                data:
+                  holds:
+                    - id: 0f8e2b6a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                      waitingReason: processing_restricted
+                      state: waiting
+                      step: approve
+                      employmentId: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+                      sourceType: sale_line
+                      sourceRef: ORD-1
+                      sourceLine: "1"
+                      accrualId: 2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e
+                      decision: null
+                      legalGround: null
+                      decidedBy: null
+                      decidedAt: null
+                      createdAt: 2026-12-29T08:00:00.000Z
+                  nextCursor: null
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, or SUPPORT_SESSION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: PROCESSING_RESTRICTION_UNKNOWN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/hr-commission/restriction-holds/{id}/decide:
+    post:
+      operationId: hrCommissionRestrictionHoldDecide
+      tags:
+        - HR Commission
+      summary: Let a waiting commission step go on, or leave it
+      description: "Gated by `hr_commission.accruals.approve` (high-risk, Issue #2462, ADR-0203). `proceed` lets that one step go on; the step itself is then requested again (a queued request is posted by the next run). `leave` keeps it where it is until the restriction ends. The decision counts for that step, that commission and that restriction only, and never lifts the restriction. Nobody decides a step of their own commission (`403 DECIDE_OWN_COMMISSION_FORBIDDEN`, also enforced by a database trigger). Requires an Idempotency-Key. Audited at warning severity with ids, the step, the decision and the legal ground; never an amount or the reason. For a caller limited to an office, a row of another office is the 404 of one that does not exist. A support session is refused with 403 `SUPPORT_SESSION_FORBIDDEN`."
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/CorrelationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HrCommissionRestrictionDecisionInput"
+      responses:
+        "200":
+          description: The decision as recorded.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - id
+                      - step
+                      - decision
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      step:
+                        type: string
+                        enum:
+                          - post
+                          - approve
+                          - release
+                          - pay
+                      decision:
+                        type: string
+                        enum:
+                          - proceed
+                          - leave
+                  meta:
+                    type: object
+              example:
+                success: true
+                data:
+                  id: 0f8e2b6a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                  step: approve
+                  decision: proceed
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden, SUPPORT_SESSION_FORBIDDEN or DECIDE_OWN_COMMISSION_FORBIDDEN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: RESOURCE_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: IDEMPOTENCY_CONFLICT, RESTRICTION_HOLD_DECIDED or RESTRICTION_HOLD_CLOSED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: PROCESSING_RESTRICTION_UNKNOWN.
           content:
             application/json:
               schema:
@@ -54719,7 +54908,10 @@ components:
         oldestLiveAgeSeconds:
           type: integer
           nullable: true
-          description: Seconds the oldest pending or posting request has waited; null when none.
+          description: Seconds the oldest pending or posting request has waited; null when none. Requests that wait because of a restriction of processing are not counted here.
+        waiting:
+          type: integer
+          description: Pending or posting requests that wait because the processing of the person is restricted (also counted in `counts`).
     HrCommissionOwnAccrual:
       type: object
       description: "What an employee sees of their OWN accrual: the earning and how it was computed. No approver, payer, payment reference, rule row id or employment id. Money is a decimal string."
@@ -54794,6 +54986,127 @@ components:
           minLength: 1
           maxLength: 500
           description: Required when the window starts before today (UTC); stored on the rule, never in the audit log. Ignored otherwise.
+    HrCommissionRestrictionDecisionInput:
+      type: object
+      additionalProperties: false
+      required:
+        - decision
+        - legalGround
+        - reason
+      properties:
+        decision:
+          type: string
+          enum:
+            - proceed
+            - leave
+        legalGround:
+          type: string
+          enum:
+            - law_forbids
+            - safety_of_others
+            - written_agreement
+        reason:
+          type: string
+          minLength: 8
+          maxLength: 2000
+    HrCommissionRestrictionHold:
+      type: object
+      required:
+        - id
+        - waitingReason
+        - state
+        - step
+        - employmentId
+        - sourceType
+        - sourceRef
+        - sourceLine
+        - accrualId
+        - decision
+        - legalGround
+        - decidedBy
+        - decidedAt
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        waitingReason:
+          type: string
+          enum:
+            - processing_restricted
+        state:
+          type: string
+          enum:
+            - waiting
+            - left
+            - cleared
+            - restriction_ended
+        step:
+          type: string
+          enum:
+            - post
+            - approve
+            - release
+            - pay
+        employmentId:
+          type: string
+          format: uuid
+        sourceType:
+          type: string
+        sourceRef:
+          type: string
+        sourceLine:
+          type: string
+        accrualId:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "Null for the step `post`: there is no accrual yet."
+        decision:
+          type:
+            - string
+            - "null"
+          enum:
+            - proceed
+            - leave
+            - null
+        legalGround:
+          type:
+            - string
+            - "null"
+          enum:
+            - law_forbids
+            - safety_of_others
+            - written_agreement
+            - null
+        decidedBy:
+          type:
+            - string
+            - "null"
+          format: uuid
+        decidedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+    HrCommissionRestrictionHoldPage:
+      type: object
+      required:
+        - holds
+        - nextCursor
+      properties:
+        holds:
+          type: array
+          items:
+            $ref: "#/components/schemas/HrCommissionRestrictionHold"
+        nextCursor:
+          type:
+            - string
+            - "null"
     HrCommissionRule:
       description: A commission rule version. Immutable once `published`; `retired` is terminal. The rule in force for an event is the published version whose window contains the event's own date.
       allOf:

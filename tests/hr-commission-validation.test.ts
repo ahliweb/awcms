@@ -371,6 +371,8 @@ describe("the hr_commission descriptor", () => {
       "awcms_hr_commission_accruals",
       "awcms_hr_commission_intake_settings",
       "awcms_hr_commission_intents",
+      // Issue #2462: the waiting steps and their decisions.
+      "awcms_hr_commission_restriction_holds",
       "awcms_hr_commission_rules",
       "awcms_hr_commission_transitions"
     ]);

@@ -1252,6 +1252,16 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/hr-commission/restriction-holds/[id]/decide.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-commission/restriction-holds/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/hr-commission/rules/[id].ts",
       "workClass": "interactive",
       "source": "factory"

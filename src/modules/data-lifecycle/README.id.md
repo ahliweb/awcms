@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:0f9d4da4c6d3e87ee4cd0169b6b5105036e8da487b5a0076e78ecb9ac6f13af6 -->
+<!-- i18n-source-hash: sha256:438460f3b9a393470f773a8d8785274d2c0485edac3e54edc36788746a8f87e9 -->
 
 # Data Lifecycle
 
@@ -373,7 +373,7 @@ satu baris terbuka per orang. Langkah untuk operator ada di
   menyelesaikan usulan, dan dua lantai pada `awcms_profile_anonymizer` melewati orang dengan
   baris `requested` atau `applied`. Sebuah putaran mengambil kunci retensi bersama sebelum
   membaca.
-- **Modul yang mulai bertanya** mengubah barisnya di `domain/processing-coverage.ts` dalam
+- **Modul yang mulai bertanya** mengubah barisnya di `_shared/processing-coverage.ts` dalam
   pull request yang sama. Bila tidak, `tests/processing-coverage.test.ts` gagal.
 - **Izin** (`sql/1234`): `data_lifecycle.processing_restriction.read`, `.create`,
   `.approve`, `.release`. Izinnya ada di katalog dan tidak diberikan ke role mana pun.

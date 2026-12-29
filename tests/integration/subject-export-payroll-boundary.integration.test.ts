@@ -329,6 +329,11 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
         reason:
           "payroll_boundary: the caller does not hold hr_commission.accruals.read"
       },
+      {
+        key: "hr_commission.restriction_holds",
+        reason:
+          "payroll_boundary: the caller does not hold hr_commission.accruals.read"
+      },
       ...PAY_SWITCHED_OFF
     ]);
     expect(await readAudits()).toHaveLength(0);

@@ -114,6 +114,12 @@ const PAYROLL_EXPORT_GUARDS: Readonly<Record<string, AccessRequest>> = {
     activityCode: "accruals",
     action: "read"
   },
+  // Issue #2462: the waiting steps of that commission, behind the same guard.
+  awcms_hr_commission_restriction_holds: {
+    moduleKey: "hr_commission",
+    activityCode: "accruals",
+    action: "read"
+  },
   // These guards also pass the switch of Issue #1449, so the tables are withheld
   // from everybody while the deployment has no approved DPIA addendum.
   awcms_hr_compensation: {
@@ -244,7 +250,18 @@ async function recordPayrollRead(
     correlationId: input.correlationId
   };
 
-  if (input.tableName === "awcms_hr_commission_accruals") {
+  // A person who never waited has no row here: nothing was read.
+  if (
+    input.tableName === "awcms_hr_commission_restriction_holds" &&
+    input.rows.length === 0
+  ) {
+    return;
+  }
+
+  if (
+    input.tableName === "awcms_hr_commission_accruals" ||
+    input.tableName === "awcms_hr_commission_restriction_holds"
+  ) {
     await recordSensitiveRead(tx, {
       permission: "hr_commission.accruals.read",
       ...read

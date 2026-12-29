@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "7be5e889222595db6282e1f93ab8a73f803402863c1901fade6f52d98146388d",
-  "contentSha256": "a9a2d0dafcbc4b04e384e772953d16996ebf6db494d110819a601ca3abc9513f",
+  "contractSha256": "fd0a80d876432fedab3834e7ccc2e6b3a28fad3d0125a189152f0953b9043710",
+  "contentSha256": "a8eade11de77a39d044e039dc2bb11b3776212d9bf0d67645b9412704427ee81",
   "summary": {
-    "operations": 822,
-    "fixtures": 2090,
-    "declared": 116,
-    "generated": 1974,
+    "operations": 824,
+    "fixtures": 2103,
+    "declared": 118,
+    "generated": 1985,
     "skipped": 9
   },
   "sharedResponses": {
@@ -23935,6 +23935,21 @@
         },
         "429": {
           "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         }
       },
       "operationId": "hrCommissionAccrualCreate",
@@ -24126,6 +24141,21 @@
         },
         "429": {
           "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         }
       },
       "operationId": "hrCommissionAccrualApprove",
@@ -24215,6 +24245,21 @@
         },
         "429": {
           "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         }
       },
       "operationId": "hrCommissionAccrualPay",
@@ -24306,6 +24351,21 @@
         },
         "429": {
           "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         }
       },
       "operationId": "hrCommissionAccrualRelease",
@@ -24438,7 +24498,8 @@
                   "refused": 1,
                   "failed": 1
                 },
-                "oldestLiveAgeSeconds": 1
+                "oldestLiveAgeSeconds": 1,
+                "waiting": 1
               }
             },
             "meta": {}
@@ -24713,6 +24774,170 @@
         }
       },
       "operationId": "hrCommissionMyAccrualGet"
+    },
+    "GET /api/v1/hr-commission/restriction-holds": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "holds": [
+                {
+                  "id": "0f8e2b6a-1c3d-4e5f-8a9b-0c1d2e3f4a5b",
+                  "waitingReason": "processing_restricted",
+                  "state": "waiting",
+                  "step": "approve",
+                  "employmentId": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+                  "sourceType": "sale_line",
+                  "sourceRef": "ORD-1",
+                  "sourceLine": "1",
+                  "accrualId": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+                  "decision": null,
+                  "legalGround": null,
+                  "decidedBy": null,
+                  "decidedAt": null,
+                  "createdAt": "2026-12-29T08:00:00.000Z"
+                }
+              ],
+              "nextCursor": null
+            }
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "hrCommissionRestrictionHoldsList"
+    },
+    "POST /api/v1/hr-commission/restriction-holds/{id}/decide": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "0f8e2b6a-1c3d-4e5f-8a9b-0c1d2e3f4a5b",
+              "step": "approve",
+              "decision": "proceed"
+            }
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "hrCommissionRestrictionHoldDecide",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "decision": "proceed",
+          "legalGround": "law_forbids",
+          "reason": "examplex"
+        }
+      }
     },
     "GET /api/v1/hr-commission/rules": {
       "responses": {

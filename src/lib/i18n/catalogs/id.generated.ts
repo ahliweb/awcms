@@ -2547,6 +2547,8 @@ export const ID_CATALOG: CompiledCatalog = {
   "Private event": ["Acara pribadi"],
   "Private media is not available on this deployment, so nothing was uploaded. This needs an administrator, not a retry.": ["Media privat tidak tersedia di deployment ini, jadi tidak ada yang diunggah. Ini perlu ditangani administrator, bukan diulang."],
   "Private media is not available on this deployment. This needs an administrator.": ["Media privat tidak tersedia di deployment ini. Ini perlu ditangani administrator."],
+  "Processing restricted": ["Pemrosesan dibatasi"],
+  "Processing restricted. Commission that has not been paid waits until an approver decides or the restriction ends.": ["Pemrosesan dibatasi. Komisi yang belum dibayar menunggu sampai pemberi persetujuan memutuskan atau pembatasan berakhir."],
   "Procurement": ["Pengadaan"],
   "Procurement sections": ["Bagian pengadaan"],
   "Producer": ["Produsen"],

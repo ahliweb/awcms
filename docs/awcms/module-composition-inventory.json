@@ -281,7 +281,7 @@
     {
       "key": "hr_commission",
       "name": "HR Commission",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "status": "active",
       "type": "domain",
       "dependencies": [
@@ -295,7 +295,13 @@
         "commission_intake",
         "commission_subject_scope"
       ],
-      "capabilitiesConsumed": [],
+      "capabilitiesConsumed": [
+        {
+          "capability": "processing_restriction",
+          "providedBy": "data_lifecycle",
+          "optional": false
+        }
+      ],
       "permissionCount": 14,
       "navigationCount": 1,
       "jobCount": 2,

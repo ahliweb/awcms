@@ -182,6 +182,11 @@ export function settleAccrueOutcome(
     case "accrued":
     case "replayed":
       return { disposition: "posted", outcomeCode: outcome.outcome };
+    // Issue #2462: not a refusal. The request is kept and waits.
+    case "processing_restricted":
+      return { disposition: "defer", outcomeCode: "processing_restricted" };
+    case "restriction_unknown":
+      return { disposition: "defer", outcomeCode: "restriction_unknown" };
     default:
       return { disposition: "refused", outcomeCode: outcome.outcome };
   }
