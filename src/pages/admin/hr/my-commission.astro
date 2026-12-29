@@ -86,6 +86,8 @@ const accruals: OwnCommissionAccrual[] =
   screen.state === "allowed" ? screen.data.accruals : [];
 const nextCursor = screen.state === "allowed" ? screen.data.nextCursor : null;
 const restricted = screen.state === "allowed" && screen.data.restricted;
+// What still waits for a step: paid and voided commission does not.
+const UNPAID: ReadonlySet<string> = new Set(["pending", "approved", "payable"]);
 const filters: { value: AccrualStatus | null; label: string }[] = [
   { value: null, label: t("All") },
   ...(Object.keys(STATUS_LABEL) as AccrualStatus[]).map((value) => ({
@@ -209,6 +211,15 @@ const filters: { value: AccrualStatus | null; label: string }[] = [
                       <span class="admin-status-pill-dot" aria-hidden="true" />
                       {labelOf(STATUS_LABEL, accrual.status)}
                     </span>
+                    {restricted && UNPAID.has(accrual.status) && (
+                      <span class="admin-status-pill" data-tone="warning">
+                        <span
+                          class="admin-status-pill-dot"
+                          aria-hidden="true"
+                        />
+                        {t("Processing restricted")}
+                      </span>
+                    )}
                   </td>
                 </tr>
               ))

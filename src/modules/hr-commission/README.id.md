@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:cb121ddff3d6ed784c41a7eda4aafc4a28d4d55b52c5e8b164d758bc32f9cf53 -->
+<!-- i18n-source-hash: sha256:d879de41c39c24f348d50a2bdaad8977ec69147550e9193bc1560a75b40baa2d -->
 
 # `hr_commission`
 
@@ -311,7 +311,7 @@ LOCKED`, PS-19), dan `paid` berarti pembayaran tercatat. Belum ada mekanisme
   pernah dihapus. Baris audit `hr_commission.restriction_step.decided` memuat id, langkah,
   keputusan, dan dasar hukum, bukan alasannya. Barisnya ikut ekspor subjek, di balik gerbang yang
   sama dengan akrual.
-- **Karyawan** melihat pemberitahuan di "Komisi saya". Belum ada layar untuk penyetuju.
+- **Karyawan** melihat pemberitahuan di "Komisi saya", dan tanda "Pemrosesan dibatasi" pada setiap komisi yang belum dibayar. Belum ada layar untuk penyetuju.
 
 ## Peta
 

@@ -9191,6 +9191,9 @@ msgstr "Komisi Anda tidak dapat dimuat saat ini. Silakan coba lagi nanti."
 msgid "Commission status"
 msgstr "Status komisi"
 
+msgid "Processing restricted"
+msgstr "Pemrosesan dibatasi"
+
 msgid "Processing restricted. Commission that has not been paid waits until an approver decides or the restriction ends."
 msgstr "Pemrosesan dibatasi. Komisi yang belum dibayar menunggu sampai pemberi persetujuan memutuskan atau pembatasan berakhir."
 

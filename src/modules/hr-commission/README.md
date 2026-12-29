@@ -294,7 +294,7 @@ employmentId, reason, correlationId? })` is keyed by the SAME source identity
   deleted. The audit row `hr_commission.restriction_step.decided` holds ids, the step, the
   decision and the legal ground, not the reason. The rows are part of the subject export, behind
   the same gate as the accruals.
-- **The employee** sees a notice on "My commission". There is no screen for the approver yet.
+- **The employee** sees a notice on "My commission", and the mark "Processing restricted" on each commission that is not paid. There is no screen for the approver yet.
 
 ## Map
 
