@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 490   |
+| Migrations                          | 491   |
 | `awcms_*` tables                    | 318   |
 | Tables with `FORCE` RLS             | 296   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1527  |
+| Test files                          | 1528  |
 | Route files                         | 778   |
 | ADR                                 | 416   |
 
@@ -556,6 +556,7 @@
 | 488 | `sql/1260_awcms_hr_commission_restriction_holds.sql`                      |
 | 489 | `sql/1270_awcms_hr_correction_reason_release.sql`                         |
 | 490 | `sql/1271_awcms_hr_correction_reason_release_permission.sql`              |
+| 491 | `sql/1280_awcms_email_purge_reads_email_identifiers.sql`                  |
 
 ### Tables & Row-Level Security
 
@@ -886,7 +887,7 @@
 | ------------- | ---------- |
 | `(root)`      | 1010       |
 | `e2e`         | 61         |
-| `integration` | 454        |
+| `integration` | 455        |
 | `unit`        | 2          |
 
 ### Routes

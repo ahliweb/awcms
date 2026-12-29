@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:e92fffa2614e6ae60dcff58762aaa6db06e4d3769e999c4db20da334b1cf0d47 -->
+<!-- i18n-source-hash: sha256:2cd2031ac48dc91ae2246dc7c200297461dad4a0b9e27b39e44b3bb0f9faf584 -->
 
 # Email
 
@@ -1077,6 +1077,16 @@ ADDRESS_UNAVAILABLE` dan operator menambahkan alamat itu manual (`POST
   membaca rahasia asing sebagai HEX dan sebagai byte UTF-8 mentah
   (`foreignKeyMaterialOf`), bukan hanya base64: rahasia hex yang memuat byte sebuah
   cincin, atau token yang dipakai ulang sebagai kunci cincin, kini ditolak.
+
+## Retensi dan pembatasan pemrosesan (Issue #2463, ADR-0203)
+
+`email:queue:purge` menahan pesan yang sudah selesai dan percobaan kirim milik orang yang
+pemrosesannya dibatasi, atau diminta dibatasi, sampai permintaannya berakhir. Baris menyebut
+alamat dan tidak menyebut orang, jadi purge mencocokkan `to_address`, tanpa spasi tepi dan
+dalam huruf kecil, dengan identitas login dan identifier email profil tersebut. Surel ke
+alamat yang tidak lagi dimiliki orangnya tidak ditemukan. Surel ke alamat bersama disimpan
+lebih lama. Event provider dan penerima uji kirim tetap dihapus menurut umur. Dry run
+memakai syarat yang sama.
 
 ## Perilaku saat nonaktif / offline-LAN
 

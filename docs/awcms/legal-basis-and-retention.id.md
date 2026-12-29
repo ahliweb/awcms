@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:6d7b437dce51a7804b86ae240202953b4be392fce0d93ada46d4859bb6dc874c -->
+<!-- i18n-source-hash: sha256:e66b495b6c1d88cd93e46cb79083e38adba61beb4bed74cd8431df098f8d39b5 -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -579,10 +579,10 @@ pemusnahan.
   pembatasan berlaku. "Hanya penyimpanan" menentangnya; kewajiban menghapus data
   yang tidak lagi diperlukan (UU PDP Pasal 43(1)(a)) mendukungnya. Pemilik memutuskan pada
   27 Desember 2026 bahwa purge seperti itu berhenti untuk orang yang dibatasi, bertahap
-  (#2403). Sudah dibangun untuk putusan lokasi, penghapusan otomatis akun dan profil, serta purge
-  baris Telegram, push, dan WhatsApp; purge lainnya, termasuk surel, menyusul (#2463).
+  (#2403). Sudah dibangun untuk putusan lokasi, penghapusan otomatis akun dan profil, serta purge baris Telegram, push, WhatsApp, dan surel (surel dicocokkan lewat alamat saat
+  purge berjalan); purge lainnya menyusul (#2463).
 - **Status:** dijawab; butir di atas adalah keputusan pemilik. Permintaan bisa dicatat dan
-  diputuskan; putusan lokasi, penghapusan otomatis akun dan profil, serta purge baris Telegram, push, dan WhatsApp berhenti sendiri. Selain itu semuanya masih harus
+  diputuskan; putusan lokasi, penghapusan otomatis akun dan profil, serta purge baris Telegram, push, WhatsApp, dan surel berhenti sendiri. Selain itu semuanya masih harus
   dihentikan manual, dan API menyebutkannya:
   [ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.id.md)
   (usulan, #2403). Penolakan yang sah juga harus menyebut konsekuensinya: tulis di

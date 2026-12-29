@@ -105,17 +105,25 @@ export const PROCESSING_COVERAGE = [
     mayContinue: false
   },
   // #2463, step 2: Telegram, push and WhatsApp rows that name an account or a
-  // profile. Those they do not cover are under `other_purges`.
+  // profile, and email messages and attempts whose address is a login or email
+  // identifier of the person. Those they do not cover are under
+  // `other_purges`.
   {
     processing: "message_purge",
-    modules: ["push_delivery", "telegram_delivery", "whatsapp_delivery"],
+    modules: [
+      "email",
+      "push_delivery",
+      "telegram_delivery",
+      "whatsapp_delivery"
+    ],
     asks: true,
     mayContinue: false
   },
-  // #2463. Includes the purge of email rows (they name an address and no
-  // person) and of the WhatsApp rows that hold only a number or a hash of one
-  // (messages without a profile, service windows, webhook receipts, media
-  // requests): these are not matched to a restriction here.
+  // #2463. Includes the email rows that are not messages or attempts (provider
+  // events, test recipients), mail to an address the person no longer has, and
+  // the WhatsApp rows that hold only a number or a hash of one (messages
+  // without a profile, service windows, webhook receipts, media requests):
+  // these are not matched to a restriction here.
   {
     processing: "other_purges",
     modules: [],
