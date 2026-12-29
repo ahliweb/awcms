@@ -133,9 +133,9 @@ describe("consent is recorded when it is given", () => {
   test("`consent_at` is written by confirm and by nothing else", async () => {
     const source = stripComments(await readFile(DIRECTORY, "utf8"));
 
-    const writes = [...source.matchAll(/consent_at = /g)].length;
+    const writes = [...source.matchAll(/consent_at = (?!NULL)/g)].length;
 
-    // Exactly one writer. `subscribe` writing it would record consent for a
+    // Exactly one writer; a removal (Issue #2449) only empties it. `subscribe` writing it would record consent for a
     // form submission, which is a record of what was asked for rather than of
     // what happened.
     expect(writes).toBe(1);
@@ -301,11 +301,11 @@ describe("suppressed is not unsubscribed", () => {
 
   test("unsubscribing cannot move a row out of suppressed either", async () => {
     const source = stripComments(await readFile(DIRECTORY, "utf8"));
-    const body = source.slice(
-      source.indexOf("export async function unsubscribeByToken")
-    );
+    const start = source.indexOf("export async function unsubscribeByToken");
+    const body = source.slice(start, source.indexOf("export ", start + 1));
 
-    expect(body).toContain("AND status <> 'suppressed'");
+    // Nor does it write a row that left already: that would move its date.
+    expect(body).toContain("AND status IN ('pending', 'active')");
   });
 
   test("a suppression must carry a reason, enforced by the table", async () => {

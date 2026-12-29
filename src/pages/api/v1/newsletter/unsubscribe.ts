@@ -30,12 +30,11 @@ import {
  * are first, which is hostile and unnecessary: the token already proves they
  * hold the link.
  *
- * ## The row is kept
+ * ## The row is kept, for one year
  *
  * "This person asked to stop, on this date" is the record that answers a later
- * complaint, and deleting it leaves nothing to answer with. Subject-rights
- * erasure (ADR-0094) is the path that removes it, and that is a different
- * request made by a different person for a different reason.
+ * complaint, and deleting it leaves nothing to answer with. A person who
+ * wants the address gone sooner asks the tenant, which removes it (Issue #2449).
  *
  * ## A suppressed row is not touched
  *

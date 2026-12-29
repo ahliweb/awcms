@@ -546,13 +546,47 @@ that name such a server; remove them by hand if the server is really gone.
 
 ### Rows that stay without an end (Issue #2434)
 
-- **Newsletter addresses that left.** Age removes only a request nobody confirmed.
-  An `unsubscribed` or `suppressed` address has no period today, and there is no
-  screen, endpoint or job that removes one. Until there is, the address stays.
+- **Suppressed newsletter addresses.** A suppression has no period: it is what
+  refuses the address. An operator can remove the address itself (next section).
 - **Support access grants.** A grant stays while an audit event or an access
   decision names it. The job of this page removes old access decisions, but only
   `bun run logs:audit:purge` removes audit events. Where that job is not scheduled,
   a grant that an audit event names stays without end.
+
+### Newsletter addresses: periods and removal (Issue #2449)
+
+| Status         | How long the address stays                                                                |
+| -------------- | ----------------------------------------------------------------------------------------- |
+| `pending`      | 30 days after the last confirmation mail (a deployment may set 7 to 365)                  |
+| `active`       | while the subscription lasts                                                              |
+| `unsubscribed` | one year after the day the person left; fixed, in the descriptor and in `sql/1230`        |
+| `suppressed`   | without end, or until an operator removes it; then only a keyed hash of the address stays |
+
+`bun run data-lifecycle:archive-purge` applies the first and the third row, so
+nothing goes where that job is not scheduled. Using the unsubscribe link again does
+not start the year again. The year is the longest period, not a promised one: when
+somebody enters the address in the public form again, it becomes `pending`, and it goes
+after 30 days if nobody confirms it. The privacy notice of the controller names these periods;
+no notice is sent before or after.
+
+**Removal.** `/admin/newsletter` and `DELETE /api/v1/newsletter/subscribers/{id}`
+remove one address at the person's request. It needs `newsletter.subscribers.delete`
+and is refused under a legal hold on `newsletter.subscribers` or the tenant. What
+stays elsewhere:
+
+- **Mail queue.** A confirmation mail that still waits is cancelled. A cancelled or
+  sent one keeps the address for the retention period of the mail queue.
+- **Audit trail.** Older entries hold the masked address, and the reason somebody
+  wrote for a suppression, for their own period. The entry of the removal holds
+  neither.
+- **Backups.** A restore brings the address back, and this removal is not repeated.
+  Until it is, note the removals made since the backup and repeat them by hand.
+- **The hash of a suppressed address** is still personal data: whoever has the key can
+  test a known address against it. It can only be compared with a key of
+  `EMAIL_RECIPIENT_HASH_KEYS`. Keep that key in the ring as long as
+  `bun run security:readiness` counts rows on it. If the key is lost, the hash
+  matches nothing: the removed address can be entered again and gets a confirmation
+  mail. Nothing can rebuild it, because the address is gone.
 
 ## Archive port and restore procedure (local/offline archive)
 

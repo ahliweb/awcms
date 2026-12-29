@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 479   |
+| Migrations                          | 481   |
 | `awcms_*` tables                    | 314   |
 | Tables with `FORCE` RLS             | 292   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1501  |
-| Route files                         | 769   |
+| Test files                          | 1503  |
+| Route files                         | 770   |
 | ADR                                 | 410   |
 
 ### Modules
@@ -545,6 +545,8 @@
 | 477 | `sql/1201_awcms_media_switch_worker_read.sql`                          |
 | 478 | `sql/1202_awcms_edge_cache_purges_worker_enqueue.sql`                  |
 | 479 | `sql/1210_awcms_age_purge_spares_live_rows.sql`                        |
+| 480 | `sql/1230_awcms_newsletter_period_and_removal.sql`                     |
+| 481 | `sql/1231_awcms_newsletter_subscriber_delete_permission.sql`           |
 
 ### Tables & Row-Level Security
 
@@ -870,15 +872,15 @@
 | Directory     | Test files |
 | ------------- | ---------- |
 | `(root)`      | 1001       |
-| `e2e`         | 57         |
-| `integration` | 441        |
+| `e2e`         | 58         |
+| `integration` | 442        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 626   |
+| `/api/v1/**`    | 627   |
 | `/admin/**`     | 111   |
 | publik / anonim | 32    |
 

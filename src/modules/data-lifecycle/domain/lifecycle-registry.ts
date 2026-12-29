@@ -56,6 +56,11 @@ export function collectHighVolumeTableDescriptors(
   return modules.flatMap((module) => module.dataLifecycle ?? []);
 }
 
+/** A period in whole days. A fraction or a text would fail in SQL, or mean something else there. */
+export function isDayCount(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) > 0;
+}
+
 /**
  * Whether a `generic` descriptor says, in a form the engine can apply, which
  * rows may go (Issue #2434). Whether the named columns exist, and whether a
@@ -106,11 +111,12 @@ function describePurgeableRowsProblems(
         (condition) =>
           !Array.isArray(condition.in) &&
           condition.before !== "cutoff" &&
+          !isDayCount(condition.olderThanDays) &&
           condition.isNull !== true
       )
     ) {
       problems.push(
-        'purgeableRows: a condition must be one of `in: [...]`, `before: "cutoff"` or `isNull: true`.'
+        'purgeableRows: a condition must be one of `in: [...]`, `before: "cutoff"`, `olderThanDays: <whole days>` or `isNull: true`.'
       );
     }
 
