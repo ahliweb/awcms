@@ -9,7 +9,8 @@
 
 **Built so far:** the table, the steps, the API, the location verdict and its purge
 (slice 2 of #2403), and the automatic erasure of accounts and profiles (#2463, step 1,
-`sql/1250`) and commission (#2462, section 5a, `sql/1260`). **Not built:** the screen, the
+`sql/1250`), the purge of Telegram, push and WhatsApp rows (#2463, step 2) and
+commission (#2462, section 5a, `sql/1260`). **Not built:** the screen, the
 marks on the pages of the employee and the user, payroll (section 5), the other purges
 (#2463), and the repeat after a restore (#2437). None of these is a safeguard until it is
 built.
@@ -67,6 +68,7 @@ per request:
 | Reports, comments, media                     | `reporting`, `comments`, `media_library` | Does not ask                                |
 | Purge of location verdicts                   | `hr_workforce`                           | **Asks**: a restricted person is skipped    |
 | Automatic erasure of accounts and profiles   | `data_lifecycle`                         | **Asks**, in the database (section 6)       |
+| Purge of Telegram, push and WhatsApp rows    | the delivery modules                     | **Asks**: a restricted person is skipped    |
 | Other retention purges                       | every module                             | Do not ask yet: #2463 (section 7)           |
 | Login, sessions, audit                       | `identity_access`, `logging`             | Never ask: security                         |
 

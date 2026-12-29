@@ -2,8 +2,8 @@
  * The list of what stops by itself for a restricted person tells the truth
  * (Issue #2403, ADR-0203 section 2): a line says `asks` exactly when the code of
  * that module asks. All ways of asking are looked for: the port, the condition
- * of the purge by age, and the condition inside the SQL functions of the
- * automatic erasure.
+ * of the purge by age (in the descriptor, or in the DELETE of a queue purge of
+ * its own), and the condition inside the SQL functions of the automatic erasure.
  */
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
@@ -76,6 +76,13 @@ function asking(): string[] {
       const source = readFileSync(join(MODULES, directory.name, file), "utf8");
 
       for (const kind of portCalls(source)) found.add(`${key} ${kind}`);
+
+      if (
+        file.endsWith("-queue-purge.ts") &&
+        source.includes("awcms_processing_restrictions")
+      ) {
+        found.add(`${key} a purge`);
+      }
     }
   }
 
@@ -141,6 +148,7 @@ describe("processing coverage", () => {
   test("a deletion by age and security cannot be named as going on", () => {
     expect(CONTINUABLE_PROCESSING).not.toContain("location_verdict_purge");
     expect(CONTINUABLE_PROCESSING).not.toContain("automatic_erasure");
+    expect(CONTINUABLE_PROCESSING).not.toContain("message_purge");
     expect(CONTINUABLE_PROCESSING).not.toContain("other_purges");
     expect(CONTINUABLE_PROCESSING).not.toContain("security");
     expect(CONTINUABLE_PROCESSING).toContain("payroll_run");

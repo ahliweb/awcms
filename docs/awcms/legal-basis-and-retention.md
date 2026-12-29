@@ -568,11 +568,11 @@ This section gives the reasons. A legal hold always stops a purge.
   while a restriction lasts. "Only store" speaks against it, the duty to erase data
   that is no longer needed (UU PDP Pasal 43(1)(a)) for it. The owner decided on 27 December
   2026 that such a purge stops for a restricted person, step by step (#2403). Built for
-  location verdicts and the automatic erasure of accounts and profiles; the other purges
-  follow (#2463).
+  location verdicts, the automatic erasure of accounts and profiles, and the purge of
+  Telegram, push and WhatsApp rows; the other purges, email included, follow (#2463).
 - **Status:** answered; the point above is a decision of the owner. A request can be
-  recorded and decided; location verdicts and the automatic erasure of accounts and
-  profiles stop by themselves. Everything else still has
+  recorded and decided; location verdicts, the automatic erasure of accounts and
+  profiles and the purge of Telegram, push and WhatsApp rows stop by themselves. Everything else still has
   to be stopped by hand, and the API names it:
   [ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
   (proposed, #2403). A lawful refusal also has to say its consequences: write them in the
