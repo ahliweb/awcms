@@ -304,19 +304,21 @@ describe("validateEmptyBody", () => {
 });
 
 describe("the hr_commission descriptor", () => {
-  test("is active (it declares its own-commission screen, Issue #952) and depends only on tenant_admin, hr_workforce and the domain-event outbox (Issue #1109)", () => {
+  test("is active (it declares its own-commission screen, Issue #952) and depends only on tenant_admin, identity_access, hr_workforce and the domain-event outbox (Issue #1109)", () => {
     expect(hrCommissionModule.status).toBe("active");
     expect([...hrCommissionModule.dependencies].sort()).toEqual([
       "domain_event_runtime",
       "hr_workforce",
+      "identity_access",
       "tenant_admin"
     ]);
   });
 
-  test("provides the commission_accrual port (Issue #1109) and the commission_intake port (Issue #1189), and publishes exactly the voided event", () => {
+  test("provides the commission_accrual port (Issue #1109), the commission_intake port (Issue #1189) and the scope of a subject export, and publishes exactly the voided event", () => {
     expect(hrCommissionModule.capabilities?.provides).toEqual([
       "commission_accrual",
-      "commission_intake"
+      "commission_intake",
+      "commission_subject_scope"
     ]);
     expect(hrCommissionModule.events?.publishes).toEqual([
       "awcms.hr.commission.voided"

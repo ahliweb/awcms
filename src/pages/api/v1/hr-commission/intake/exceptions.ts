@@ -1,6 +1,10 @@
 import { fail, ok } from "../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
+  commissionCaller,
+  coveredOfficeIds
+} from "../../../../../modules/hr-commission/application/commission-scope";
+import {
   listIntakeExceptions,
   parseExceptionCursor
 } from "../../../../../modules/hr-commission/application/hr-commission-intake-store";
@@ -33,6 +37,16 @@ export const GET = defineTenantRoute<Prepared>({
     return { cursor };
   },
   authorize: HR_COMMISSION_GUARDS.intake.read,
-  handler: async ({ tx, tenantId, prepared }) =>
-    ok(await listIntakeExceptions(tx, tenantId, prepared.cursor ?? undefined))
+  handler: async (context) =>
+    ok(
+      await listIntakeExceptions(
+        context.tx,
+        context.tenantId,
+        await coveredOfficeIds(
+          commissionCaller(context),
+          HR_COMMISSION_GUARDS.intake.read
+        ),
+        context.prepared.cursor ?? undefined
+      )
+    )
 });
