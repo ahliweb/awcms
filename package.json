@@ -167,6 +167,7 @@
     "check:astro-scripts:check": "bun scripts/astro-script-typecheck.ts",
     "check:astro-frontmatter:check": "bun scripts/astro-frontmatter-typecheck.ts",
     "edge-cache:purge": "bun scripts/edge-cache-purge.ts",
+    "edge-cache:vcl:smoke": "bun scripts/edge-cache-vcl-smoke.ts",
     "data-lifecycle:registry:check": "bun scripts/data-lifecycle-registry-check.ts",
     "erasures:replay": "bun scripts/erasure-replay.ts",
     "subject-data:coverage:check": "bun scripts/subject-data-coverage-check.ts",

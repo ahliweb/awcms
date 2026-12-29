@@ -5,7 +5,7 @@ description: Lapisan cache tepi Varnish SUDAH ADA di repo ini (ADR-0042; `src/li
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:16630de8f31a6880910b53dc80adc78b2f6288507f31031fdffcfa9b5f86f07a -->
+<!-- i18n-source-hash: sha256:1d3fbabbfe9d324e24de81f5d5c37b88e1816ddd883ce7befee5bc529e0fd2bf -->
 
 # AWCMS — Edge cache (Varnish)
 
@@ -156,6 +156,8 @@ deployment menunjuk langsung ke Varnish lewat jaringan internal (`http://<varnis
   menamainya dan gagal `pull access denied` bagi siapa pun yang mencoba
   memakainya. Image yang benar adalah Docker Official Image `varnish`; versinya
   di-pin di `infra/varnish/docker-compose.varnish.yml` (9.1 LTS, ADR-0199).
+  Setelah VCL atau pin berubah, job CI `varnish-vcl` menjalankan keduanya di Docker
+  (`bun run edge-cache:vcl:smoke`, aplikasi tiruan).
 - **`/blog/{code}/search` adalah TIGA segmen** sehingga cocok dengan pola
   `blog-post` — padahal dokumentasi menyatakan surface query-driven dikecualikan.
   Ditangkap oleh probe gate, bukan oleh review. Sub-rute reserved baru di bawah
