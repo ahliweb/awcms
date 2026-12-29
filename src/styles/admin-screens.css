@@ -490,6 +490,15 @@
   background: var(--color-surface-muted);
 }
 
+.pt-row--opaque .pt-remove {
+  align-self: flex-start;
+}
+
+/* The block a refused save names. The message says which and why. */
+.pt-row--refused {
+  border-left: 3px solid var(--color-danger);
+}
+
 .pt-opaque-label {
   font-weight: var(--fw-semibold);
   font-size: var(--fs-sm);

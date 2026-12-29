@@ -135,7 +135,9 @@ describe("validateVideoNewsThumbnailReferencesForFullOnlineR2Mode (Issue #639)",
         {
           field: "contentJson",
           message:
-            "contentJson.blocks[0].thumbnailMediaObjectId must be a valid UUID referencing a verified R2 media object in full-online R2-only mode."
+            "contentJson.blocks[0].thumbnailMediaObjectId must be a valid UUID referencing a verified R2 media object in full-online R2-only mode.",
+          reason: "thumbnail_id_malformed",
+          blockIndex: 0
         }
       ]);
     }
@@ -166,7 +168,9 @@ describe("validateVideoNewsThumbnailReferencesForFullOnlineR2Mode (Issue #639)",
       expect(result.errors).toEqual([
         {
           field: "contentJson",
-          message: `contentJson references thumbnailMediaObjectId "${OTHER_TENANT_ID}" which does not exist, does not belong to this tenant, or is not a verified R2 media object.`
+          message: `contentJson references thumbnailMediaObjectId "${OTHER_TENANT_ID}" which does not exist, does not belong to this tenant, or is not a verified R2 media object.`,
+          reason: "thumbnail_not_verified",
+          blockIndex: 0
         }
       ]);
     }

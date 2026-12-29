@@ -1763,7 +1763,7 @@ const institutionPickerText = {
   });
 
   const editBodyEditor = document.getElementById("edit-body-editor");
-  const readChangedBody = editBodyEditor
+  const bodyEditor = editBodyEditor
     ? wirePortableTextEditor(editBodyEditor)
     : null;
 
@@ -1881,7 +1881,7 @@ const institutionPickerText = {
 
     // Sent only when it was changed. Absent, the stored body is left alone.
     // Opaque rows (a gallery, a video) come back byte-identical.
-    const bodyPortableText = readChangedBody?.();
+    const bodyPortableText = bodyEditor?.read();
     if (bodyPortableText) {
       if (bodyPortableText.length === 0) {
         editError.show(
@@ -1905,7 +1905,8 @@ const institutionPickerText = {
         labels: FIELD_LABELS,
         busyLabel: "Saving…",
         conflict: "A post with that slug and locale already exists.",
-        failure: "Could not save the post. Please try again."
+        failure: "Could not save the post. Please try again.",
+        describe: (errors) => bodyEditor?.explain(errors) ?? null
       }
     );
   });

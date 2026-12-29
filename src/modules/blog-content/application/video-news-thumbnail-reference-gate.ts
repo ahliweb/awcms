@@ -23,6 +23,10 @@ import type { MediaLibraryPort } from "../../_shared/ports/media-library-port";
 export type VideoNewsThumbnailReferenceValidationError = {
   field: string;
   message: string;
+  /** A code a screen can translate; `message` is English for API callers. */
+  reason: "thumbnail_id_malformed" | "thumbnail_not_verified";
+  /** 0-based place of the block in the body named by `field`. */
+  blockIndex?: number;
 };
 
 export type VideoNewsThumbnailReferenceValidationResult =
@@ -52,14 +56,18 @@ export async function validateVideoNewsThumbnailReferencesForFullOnlineR2Mode(
 
   const errors: VideoNewsThumbnailReferenceValidationError[] = [];
 
-  for (const { field, thumbnails } of collectBodyMediaReferences(body)) {
+  for (const { field, thumbnails, byBlock } of collectBodyMediaReferences(
+    body
+  )) {
     const { mediaObjectIds, violations } = thumbnails;
     const list = field === "contentJson" ? "contentJson.blocks" : field;
 
     for (const violation of violations) {
       errors.push({
         field,
-        message: `${list}[${violation.blockIndex}].thumbnailMediaObjectId must be a valid UUID referencing a verified R2 media object in full-online R2-only mode.`
+        message: `${list}[${violation.blockIndex}].thumbnailMediaObjectId must be a valid UUID referencing a verified R2 media object in full-online R2-only mode.`,
+        reason: "thumbnail_id_malformed",
+        blockIndex: violation.blockIndex
       });
     }
 
@@ -73,7 +81,11 @@ export async function validateVideoNewsThumbnailReferencesForFullOnlineR2Mode(
       if (!safe) {
         errors.push({
           field,
-          message: `${field} references thumbnailMediaObjectId "${mediaObjectId}" which does not exist, does not belong to this tenant, or is not a verified R2 media object.`
+          message: `${field} references thumbnailMediaObjectId "${mediaObjectId}" which does not exist, does not belong to this tenant, or is not a verified R2 media object.`,
+          reason: "thumbnail_not_verified",
+          blockIndex: byBlock.find((block) =>
+            block.thumbnails.mediaObjectIds.includes(mediaObjectId)
+          )?.blockIndex
         });
       }
     }

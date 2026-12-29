@@ -104,7 +104,16 @@ const video = (thumbnailMediaObjectId: string) => [
 
 type Answer = {
   data: { id: string; qualityChecklist: { passed: boolean } };
-  error: { code: string; details: { field: string; message: string }[] };
+  error: {
+    code: string;
+    details: {
+      field: string;
+      message: string;
+      reason?: string;
+      blockIndex?: number;
+      itemIndex?: number;
+    }[];
+  };
 };
 
 const suite = integrationEnabled ? describe : describe.skip;
@@ -350,6 +359,31 @@ suite("the media rule covers every body format", () => {
       );
 
       expect(created.status).toBe(200);
+    }
+  );
+
+  test.each(BOTH)(
+    "a refused save of a %s says which block and why, and works without that block",
+    async (kind) => {
+      const id = await earlier(kind);
+      const rewritten = {
+        ...text,
+        children: [{ ...text.children[0]!, text: "The harbour at dawn." }]
+      };
+
+      const refusedSave = await change(kind, id, {
+        bodyPortableText: [rewritten, image({ url: PHOTO_URL })[1]]
+      });
+      expectRefused(refusedSave);
+      expect(refusedSave.body.error.details[0]).toMatchObject({
+        reason: "raw_url_not_allowed",
+        blockIndex: 1,
+        itemIndex: 0
+      });
+
+      const saved = await change(kind, id, { bodyPortableText: [rewritten] });
+      expect(saved.status).toBe(200);
+      expect((await row(kind, id)).body_portable_text).toEqual([rewritten]);
     }
   );
 
