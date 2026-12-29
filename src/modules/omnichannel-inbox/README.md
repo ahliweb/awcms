@@ -264,6 +264,21 @@ The projector consumer emits ONE body-free event, `awcms.omnichannel_inbox.conve
 
 **Status: emitted (slice S2).** The ONE call site is the projector consumer in `module.ts`, right after `projectEvent` (`application/contact-replied-emitter.ts`). A rebuild (`rebuildProjection`) and the SLA sweep call `projectEvent` directly and never reach it, so replaying history emits nothing; the effect ledger (`runtime_effect_once`) makes a redelivered or operator-replayed delivery a no-op. The emitter reads the envelope with the projection's own reader, so only a verified inbound counts: a membership update, a consent change, a website withdrawal, a staff response, an outbound echo and a notice never produce it. **A website submission is not emitted either**: the payload contract requires a `channelAccountId` (a link binds a lead, an ACCOUNT and a contact, ADR-0148 section 6) and a submission names none; it is one message and the lead it creates is created BY it. The event's aggregate is the conversation, its `causationId` is the inbound event, and it is appended in the consumer's own transaction as `awcms_worker` (the right exists since `sql/022`, verified by a test as that role): an append that fails rolls the projection back and the delivery is retried, so no conversation exists without its event. With the inbox switched off, or the module off for the tenant, the consumer returns before projecting and nothing is emitted. Where the deployment has no consumer of the event, it costs one outbox row, bounded by the event log's retention.
 
+## Sources other modules own (Issue #2322, ADR-0206 `Proposed`)
+
+Slice 1 of 2: the contract and the schema. **The projector does not consume these events yet**, so a published event is recorded and projects nothing.
+
+A module of the app declares a source in its own `module.ts` (`inboxConversationSources`: `sourceKey`, `label`, `description`), lists `domain_event_runtime` in `dependencies` and the events it sends in `events.publishes`, and appends them with `buildInboxSourceEvent` (`_shared/inbox-source-contract.ts`) in the transaction of its own change, serialised per contact across all four types; they are read only with `readInboxSourceEvent`:
+
+| Event (version 1.0)                       | Payload besides `contractVersion`, `privacyClass`, `sourceKey`             |
+| ----------------------------------------- | -------------------------------------------------------------------------- |
+| `awcms.inbox_source.interaction.received` | `conversationRef`, `contactRef`, `receivedAt`, optional `channelAccountId` |
+| `awcms.inbox_source.reply.recorded`       | `conversationRef`, `repliedAt`                                             |
+| `awcms.inbox_source.consent.changed`      | `contactRef`, `action` (`opt_in`, `opt_out`), `occurredAt`                 |
+| `awcms.inbox_source.contact.erased`       | `contactRef`, `erasedAt`                                                   |
+
+The payloads are closed: the outbox refuses any other field. The references are version 4 or 7 UUIDs the source module mints at random, never made from a number, a name or a provider id. `sql/1232` accepts such a source in `source_kind` and keeps its contact in `contact_ref`; it adds no grant.
+
 ## Follow-ups
 
 - An outbound "reply queued" event from the channel modules to replace the

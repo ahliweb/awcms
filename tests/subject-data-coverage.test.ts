@@ -459,6 +459,7 @@ describe("the contract version records the addition", () => {
     // 4.31.0 (Issue #2402): with `subjectVia`, `hard_delete` plus an `eraser` is allowed, and the eraser is the deletion.
     // 4.32.0 (Issue #2449) adds the condition `olderThanDays` to `purgeableRows`; nothing here.
     // 4.33.0 (Issue #2405) adds the job schedule value `active-with-backlog`; nothing here.
-    expect(MODULE_CONTRACT_VERSION).toBe("4.33.0");
+    // 4.34.0 (Issue #2322) adds `inboxConversationSources`; nothing here.
+    expect(MODULE_CONTRACT_VERSION).toBe("4.34.0");
   });
 });
