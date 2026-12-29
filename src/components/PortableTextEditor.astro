@@ -47,7 +47,9 @@ function cardLabel(node: Props["rows"][number]["node"]): string {
  * server's own English is never shown.
  */
 const refusals = JSON.stringify({
-  intro: t("The body was not saved. What you typed is still here."),
+  intro: t(
+    "Nothing was saved, because of the body. What you typed is still here."
+  ),
   block: t("Block {position}: {reason}"),
   card: t("Block {position}, {name}: {reason}"),
   item: t("image {item}"),

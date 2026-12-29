@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { describeRefusal } from "../src/lib/ui/admin-field-errors-client";
+
 import {
   describeBodyRefusals,
   readBodyRefusals,
@@ -120,5 +122,29 @@ describe("describeBodyRefusals", () => {
 
     expect(text).toEndWith("Block 3: bad block Further: 2.");
     expect(seen).toEqual([1, 2, 3, 4, 5]);
+  });
+});
+
+describe("a refusal of the body and of another field", () => {
+  const errors = [
+    error("title"),
+    error("bodyPortableText[0].markDefs[0].href")
+  ];
+
+  test("names both", () => {
+    const text = describeRefusal(errors, { title: "Title" }, (all) => ({
+      text: describeBodyRefusals(readBodyRefusals(all), messages, () => null),
+      rest: all.filter((one) => readBodyRefusals([one]).length === 0)
+    }));
+
+    expect(text).toBe(
+      "Not saved. bad link The server rejected Title. Correct that field and try again."
+    );
+  });
+
+  test("names the fields when the screen has no sentence of its own", () => {
+    expect(
+      describeRefusal([error("title")], { title: "Title" }, () => null)
+    ).toBe("The server rejected Title. Correct that field and try again.");
   });
 });

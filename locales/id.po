@@ -14852,8 +14852,8 @@ msgstr "Hapus {name} dari isi? Perubahan tersimpan saat Anda menyimpan."
 msgid "Removed {name}. Save to keep the change."
 msgstr "{name} dihapus. Simpan agar perubahan berlaku."
 
-msgid "The body was not saved. What you typed is still here."
-msgstr "Isi belum disimpan. Yang Anda ketik masih ada."
+msgid "Nothing was saved, because of the body. What you typed is still here."
+msgstr "Tidak ada yang disimpan, karena ada masalah pada isi. Yang Anda ketik masih ada."
 
 msgid "Block {position}: {reason}"
 msgstr "Blok {position}: {reason}"

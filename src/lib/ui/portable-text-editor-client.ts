@@ -3,7 +3,7 @@
  * by `/admin/blog` and `/admin/blog-pages` (Issue #2424). The conversion itself
  * is pure and lives in `portable-text-editor.ts`.
  */
-import type { ApiFieldError } from "./admin-field-errors-client";
+import type { ApiFieldError, OwnRefusal } from "./admin-field-errors-client";
 import { confirmAction } from "./confirm-dialog-client";
 import { buildBlockFromEditable, nextEditorKey } from "./portable-text-editor";
 import {
@@ -152,9 +152,10 @@ export type PortableTextEditorHandle = {
   read: () => unknown[] | null;
   /**
    * The translated sentence for a refused body, with the refused rows marked,
-   * or `null` when the refusal names nothing in the body.
+   * and the errors that are not about the body; `null` when the refusal names
+   * nothing in the body.
    */
-  explain: (fieldErrors: readonly ApiFieldError[]) => string | null;
+  explain: (fieldErrors: readonly ApiFieldError[]) => OwnRefusal | null;
 };
 
 /**
@@ -301,7 +302,12 @@ export function wirePortableTextEditor(
       });
       markRefused(refused);
 
-      return text;
+      return {
+        text,
+        rest: fieldErrors.filter(
+          (error) => readBodyRefusals([error]).length === 0
+        )
+      };
     }
   };
 }

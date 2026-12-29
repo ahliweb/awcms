@@ -14928,7 +14928,7 @@ msgstr ""
 msgid "Removed {name}. Save to keep the change."
 msgstr ""
 
-msgid "The body was not saved. What you typed is still here."
+msgid "Nothing was saved, because of the body. What you typed is still here."
 msgstr ""
 
 msgid "Block {position}: {reason}"
