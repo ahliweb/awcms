@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deploy-coolify.md)
 
-<!-- i18n-source-hash: sha256:3181a55512e051e91d014163dd209687d1c0596dea5517fb19e51295e51ec4ae -->
+<!-- i18n-source-hash: sha256:05cc3df6a71cc95994695a5879d356afda19ecaccec518940fd299e997e4d40c -->
 
 # Deploy Coolify
 
@@ -326,7 +326,7 @@ docker run --rm --network container:<container-db> \
   -v /opt/awcms/deploy/backup:/scripts:ro \
   -e DATABASE_URL="postgres://<owner>:<pw>@127.0.0.1:5432/<db>" \
   -e BACKUP_DIR=/backup \
-  postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579 bash /scripts/backup-postgres.sh
+  postgres:18.7@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc bash /scripts/backup-postgres.sh
 
 # 2. buktikan dump itu benar-benar bisa di-restore — drill verify-only:
 #    restore ke database sekali pakai, diperiksa, lalu di-DROP.
@@ -335,7 +335,7 @@ docker run --rm --network container:<container-db> \
   -v /var/backups/awcms:/backup \
   -v /opt/awcms/deploy/backup:/scripts:ro \
   -e DATABASE_URL="postgres://<owner>:<pw>@127.0.0.1:5432/<db>" \
-  postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579 bash /scripts/restore-postgres.sh /backup/awcms_<db>_<timestamp>.dump
+  postgres:18.7@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc bash /scripts/restore-postgres.sh /backup/awcms_<db>_<timestamp>.dump
 ```
 
 Langkah 2 tidak opsional: `backup-postgres.sh` hanya membuktikan **berkasnya** terbaca, `restore-postgres.sh` yang membuktikan **isinya** kembali menjadi database — termasuk bahwa tabel ber-`FORCE ROW LEVEL SECURITY` selamat melewati round-trip. Isolasi tenant yang hilang saat restore adalah kegagalan senyap: semuanya tampak sehat, tak ada satu pun tenant yang terpisah. Role di `DATABASE_URL` adalah role **owner/privileged** yang sama dengan yang menjalankan migrasi (drill membuat dan men-drop database scratch-nya sendiri), bukan `awcms_app`. Catat nama berkas dump, `sha256`-nya, dan waktu drill di catatan deploy. Prosedur lengkap beserta konteks migrasinya: [`database-migrations.md`](database-migrations.md) §Langkah 0.

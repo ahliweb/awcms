@@ -30,7 +30,7 @@
 #     -v /opt/awcms/deploy/backup:/scripts:ro \
 #     -e DATABASE_URL="postgres://<owner>:<pw>@127.0.0.1:5432/<db>" \
 #     -e BACKUP_DIR=/backup \
-#     postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579 \
+#     postgres:18.7@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc \
 #     bash /scripts/backup-postgres.sh
 #
 # `docker exec <app-container> ...` is NOT an option: the app image is runtime
