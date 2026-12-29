@@ -334,6 +334,8 @@ describe("who may consult the legal hold guard", () => {
     "src/modules/hr-workforce/application/hr-location-evidence-erasure.ts",
     "src/modules/logging/application/audit-purge.ts",
     "src/modules/media-library/application/media-registry-purge.ts",
+    // Not a sweep: removing one address by hand asks, and erases in the same transaction (#2449).
+    "src/modules/newsletter/application/subscriber-directory.ts",
     "src/modules/push-delivery/application/push-queue-purge.ts",
     "src/modules/reporting/application/export-retention-purge.ts",
     "src/modules/social-publishing/application/social-publishing-retention-purge.ts",
@@ -575,6 +577,16 @@ describe("sweeps whose hold check lives inside a SQL function", () => {
       "awcms_anonymize_retained_profiles("
     ],
     [
+      "src/modules/data-lifecycle/application/erasure-notices.ts",
+      "listProfileErasureNoticeCandidates",
+      "awcms_profile_erasure_notice_candidates("
+    ],
+    [
+      "src/modules/data-lifecycle/application/account-erasure-notices.ts",
+      "listAccountErasureNoticeCandidates",
+      "awcms_account_erasure_notice_candidates("
+    ],
+    [
       "src/modules/data-lifecycle/application/retention-anonymization.ts",
       "isStillDueForRetentionAnonymization",
       "awcms_retention_anonymization_eligible("
@@ -617,6 +629,8 @@ describe("sweeps whose hold check lives inside a SQL function", () => {
     const destructive = [
       "awcms_crm_lead_retention_sweep(",
       "awcms_anonymize_retained_profiles(",
+      "awcms_profile_erasure_notice_candidates(",
+      "awcms_account_erasure_notice_candidates(",
       "awcms_workflow_purge_instance(",
       "awcms_workflow_purge_candidates(",
       "awcms_workflow_purge_delegation(",

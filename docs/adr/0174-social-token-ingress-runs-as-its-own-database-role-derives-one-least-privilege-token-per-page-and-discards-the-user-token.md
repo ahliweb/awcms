@@ -213,3 +213,20 @@ S4 delivers the "Observability" and "Operator surface" bullets of section 4 that
 - **Three metric series, no migration.** `channel_token_refresh_total{provider,outcome}`, `channel_token_exchange_total{provider,outcome}` and `channel_token_connections{provider,expiryBucket}` are declared in the closed metric registry with their cardinality (at most 49, 35 and 30 series) and privacy note. `provider` is one of the six social providers or `other`; no tenant, connection or account id, scope, token, code or failure code is ever a label (the failure code stays in the audit row: it is a per-connector vocabulary the registry cannot bound). Lease contention is two outcomes of the refresh counter: `lease_contended` (a race lost before any provider call) and `lease_lost` (a swap refused after one). The gauge is read by the refresh job as the token role under its existing grants (a grouped read of `provider`, `grant_state` and `expires_at`), summed across tenants in process and set for every provider and bucket, zeros included; counters are recorded after the deciding transaction committed. A tenant whose probe fails makes the snapshot UNKNOWN: the gauge is not set for that run (a partial or zero gauge would read as an all-clear), a label-free counter `channel_token_expiry_probe_failures_total` counts the tenants not probed, and the job exits non-zero (refreshing is unaffected).
 - **The status is read-only and adds no permission.** `/admin/channel-accounts` and its detail page show, for a live grant, the days left, a visible warning at 7 days or fewer, "Expired" once the job ended the grant, "Does not expire" for a token without an expiry, and the failed refresh attempts since the last success. It is a column added to the rows `accounts.read` already shows, read in one statement per page for the connections the caller already sees, and not part of the API's `ConnectionView`.
 - **Left open, and why.** (1) The LAST refresh failure code named in the bullet is only in the audit trail; showing it needs an owner decision between reading the audit table from an `accounts.read` screen and a new column written by the token role (a migration, a widened grant and guard, new readiness pins and a security review). (2) No Reconnect button: `oauth/start` answers `PROVIDER_ADAPTER_UNAVAILABLE` until a connector registers an adapter, so a button would mislead; the status says what to do in words. (3) The 7-day warning is the long-lived rule of section 4; a short-lived provider's connector declares its own threshold. (4) The "account registration verification of the Page id" in the slice table belongs to the Facebook connector (ADR-0170 mechanism), not to this change.
+
+### A connection has one purpose (Issue #2358, `sql/1110`)
+
+[ADR-0205](0205-a-provider-connection-is-authorized-for-one-purpose-and-the-purpose-decides-who-may-read-its-token.md) (Proposed) adds the purpose `publishing` or `conversation` to every connection. For this ADR it means:
+
+- The two token jobs pick the connector by provider AND purpose, and the connections derived for each Page copy the purpose of the hand-off.
+- An exchange ends the grant when the answer holds a scope the purpose does not allow (`EXCHANGE_SCOPE_WIDER`).
+- The deployment's app (Q4) stays for publishing. For conversations each tenant uses its own app, except for YouTube.
+
+### The end of a conversation grant (Issue #2358, `sql/1111`)
+
+[ADR-0205](0205-a-provider-connection-is-authorized-for-one-purpose-and-the-purpose-decides-who-may-read-its-token.md) (Proposed), decisions 11 to 15. For the jobs of this ADR it means:
+
+- The refresh job runs every five minutes. A grant with a refresh token survives seven days of failed attempts, not only its window.
+- A refresher may report when a replaced refresh token ends. The guard moves `refresh_expires_at` only together with a new refresh token.
+- The exchange job also erases the tokens of conversation grants that ended.
+- The open question of `sql/670`, who stops the accounts of a grant the job ends, is answered for conversation grants: a trigger. The token role still writes no account.

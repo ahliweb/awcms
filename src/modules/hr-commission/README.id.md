@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:d146b1d708b872c24d1ea2d0abe7ee5ecc0945dc2e445763e5cec3700f35b5af -->
+<!-- i18n-source-hash: sha256:bb75e276ced30245709d91bc1bc10c58493c9d312bdf2a75622816501d5799f6 -->
 
 # `hr_commission`
 
@@ -99,6 +99,22 @@ PUBLISH_BY_AUTHOR_FORBIDDEN`) — kontrol yang diminta desain payroll untuk atur
   tenant, di setiap route dan di halaman "Komisi saya"; ekspor subjek menahan akrual dari
   sesi itu. Komisi adalah penghasilan (keputusan pemilik, 27 Desember 2026, Issue #957;
   hr-payroll.md bagian 7.5).
+- **Daftar mengikuti kantor pemanggil** (`application/commission-scope.ts`). Pemanggil yang
+  izinnya berlaku untuk seluruh tenant melihat semua akrual, seperti sebelumnya. Pemanggil
+  yang ditugaskan ke satu kantor, atau memegang izinnya lewat peran yang diberikan untuk satu
+  kantor, bekerja dengan pegawai kantor itu dan kantor di bawahnya:
+  - Daftar akrual dan daftar permintaan intake yang ditolak, beserta hitungannya, hanya
+    memuat mereka. Akrual kantor lain menjawab 404 seperti akrual yang tidak ada, untuk
+    membaca, menyetujui, merilis, membayar, dan membatalkan. Mencatat akrual untuk pegawai
+    kantor lain menjawab 404 `EMPLOYMENT_NOT_FOUND`.
+  - Aturan dan saklar intake berlaku untuk semua kantor. Pemanggil seperti itu dapat
+    membacanya, dan mengubahnya dijawab `403 SCOPE_CONFINED`.
+  - Kantornya adalah kantor pegawai itu HARI INI. Setelah pindah, kantor baru melihat seluruh
+    riwayatnya dan kantor lama tidak melihatnya sama sekali. Pegawai tanpa kantor hanya untuk
+    pemanggil seluruh tenant. Kantor yang ditutup atau dihapus tidak mencakup apa pun.
+  - Ekspor subjek menyerahkan komisi seseorang hanya bila setiap hubungan kerjanya tercakup.
+    Bila tidak, tabelnya ada di `withheld`.
+  - Akrual milik sendiri (`my-accruals`) tidak bergantung pada kantor.
 
 ## Buku besar akrual (Issue #951)
 
@@ -325,10 +341,8 @@ LOCKED`, PS-19), dan `paid` berarti pembayaran tercatat. Belum ada mekanisme
   `fromStatus`, dan kode alasan (tidak pernah jumlah atau referensi sumber).
   `awcms.hr.commission.accrued` dan `.approved` (hr-payroll.md bagian 10) belum
   dipancarkan: tak ada yang diterbitkan sampai ada konsumen.
-- **Belum ada baca-akrual-sendiri dan scope office.** `accruals.read` adalah
-  permission biasa: jalur "karyawan melihat akrualnya sendiri" (ownership grant pada
-  login employment) dan business scope `office` adalah tindak lanjut bersama
-  permukaan swalayan.
+- **"Hari ini" adalah tanggal database**, bukan zona waktu tenant. Pada hari perpindahan
+  keduanya dapat berbeda beberapa jam.
 - **Riwayat akrual seseorang diekspor kepada orang itu** (Issue #1018,
   ADR-0142): `hr_commission.accruals` menjangkau penerima lewat `employment_id`
   (`subjectVia`) dan `exportable: true`; stempel aktor bukan kolom subjek. Karena

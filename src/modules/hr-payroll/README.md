@@ -17,15 +17,16 @@ consumer, so nothing runs behind the switch; a test keeps it that way.
 
 ## What is here
 
-| Table                              | Holds                                                                |
-| ---------------------------------- | -------------------------------------------------------------------- |
-| `awcms_hr_payroll_settings`        | the segregation-of-duties mode of the tenant (`strict` or `relaxed`) |
-| `awcms_hr_compensation`            | pay versions of an employment, each with its own start date          |
-| `awcms_hr_payroll_periods`         | the payroll calendar of the tenant                                   |
-| `awcms_hr_payroll_deduction_types` | kinds of deduction, each with the legal ground the tenant wrote      |
-| `awcms_hr_payroll_runs`            | the header of a payroll run: state, totals and who did which step    |
-| `awcms_hr_payroll_run_lines`       | what each employee is paid or charged in a run                       |
-| `awcms_hr_payroll_run_events`      | every step of a run, written by a trigger, without an amount         |
+| Table                                 | Holds                                                                |
+| ------------------------------------- | -------------------------------------------------------------------- |
+| `awcms_hr_payroll_settings`           | the segregation-of-duties mode of the tenant (`strict` or `relaxed`) |
+| `awcms_hr_compensation`               | pay versions of an employment, each with its own start date          |
+| `awcms_hr_payroll_periods`            | the payroll calendar of the tenant                                   |
+| `awcms_hr_payroll_deduction_types`    | kinds of deduction, each with the legal ground the tenant wrote      |
+| `awcms_hr_payroll_runs`               | the header of a payroll run: state, totals and who did which step    |
+| `awcms_hr_payroll_run_lines`          | what each employee is paid or charged in a run                       |
+| `awcms_hr_payroll_run_events`         | every step of a run, written by a trigger, without an amount         |
+| `awcms_hr_payroll_recovery_approvals` | who allowed an overpayment to be netted, under which clause          |
 
 | Route (under `/api/v1/hr-payroll`)              | Permission                                       |
 | ----------------------------------------------- | ------------------------------------------------ |
@@ -41,12 +42,11 @@ consumer, so nothing runs behind the switch; a test keeps it that way.
 | `GET /runs/{id}/lines`                          | `run_lines.read` (the pay of each employee)      |
 
 **Not here yet:** any route that writes a run. Calculation is #958, payout accounts #959,
-approval and payment of a run #960, payslips #961. The reversal of a paid run is the last
-pull request of #957. There is no admin screen. The module contains no tax rate and no rule of any country.
+approval and payment of a run #960, payslips #961. There is no admin screen. The module contains no tax rate and no rule of any country.
 
 ## The rules that make it safe
 
-The database holds them in triggers and constraints (`sql/1151`, `sql/1153`); a handler only turns a
+The database holds them in triggers and constraints (`sql/1151`, `sql/1153`, `sql/1154`); a handler only turns a
 refusal into the right status.
 
 - **The database writes who acted.** A stamp sent by a client is refused. The trigger
@@ -66,6 +66,10 @@ refusal into the right status.
   total changed since, the approval, the finalization and the payment are refused.
 - **From the approval on the lines are frozen.** Before it a line is removed
   and written again, never edited, and a removed line stays with the name of who removed it.
+- **A run is corrected by a reversal, never edited.** The reversal negates every line and
+  records what each person was paid. The replacement pays only the difference. What is left is
+  netted later, after an approval of its own.
+- **At most half of a payment is taken back**, all deductions together. The rest waits.
 - **A deduction needs a legal ground.** It names a type that one person drafted and another
   published. No type is shipped.
 - **Tenant-wide holders only.** A caller confined to an office or another business scope is

@@ -14,8 +14,8 @@ import {
 /**
  * `POST /api/v1/newsletter/subscribers/{id}/suppress` (Issue #598, ADR-0103).
  *
- * The only authenticated write in this module, and the only one that needs to
- * be: everything else a subscriber's state can do, the subscriber does.
+ * The operator's one change of a subscriber's state: everything else it can do,
+ * the subscriber does. An address that was removed answers 404.
  *
  * ## Why suppression is not unsubscription
  *

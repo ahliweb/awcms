@@ -103,7 +103,8 @@ of** the age:
 | `"only"` | A row goes when it meets all conditions of one group.  | `anyOf`: groups of conditions.                                  |
 
 A condition is typed, never SQL: a column with a list of values, a time that lies
-before the cutoff (`before: "cutoff"`), an empty column, or a row that does or does
+before the cutoff (`before: "cutoff"`), a time that lies more than a fixed number
+of days back (`olderThanDays`), an empty column, or a row that does or does
 not exist in another table of the same tenant (`rowIn`, `noRowIn`), or a row of another
 table that names the person of this row (`personVia`): that row waits while the person has
 a request to restrict processing or a restriction (Issue #2403).
@@ -119,7 +120,7 @@ a request to restrict processing or a restriction (Issue #2403).
   Otherwise that row could later be purged without an archive.
 - **Fail closed.** Without a statement the gate refuses the descriptor and the
   engine deletes nothing from the table (`MissingPurgeableRowsError`).
-- **A second lock in the database** (`sql/1210`): RESTRICTIVE delete policies for
+- **A second lock in the database** (`sql/1210`, `sql/1230`): RESTRICTIVE delete policies for
   `awcms_worker` on newsletter subscribers, support access grants, OMES servers,
   OMES worker enrollments and OMES jobs. They hold even when a job of an older release runs.
 
@@ -334,7 +335,7 @@ unattended maintenance operation, not a user action.
 
 ## Requests to restrict processing (Issue #2403, ADR-0203 Proposed)
 
-One row per request in `awcms_processing_restrictions` (`sql/1220`), at most one open row
+One row per request in `awcms_processing_restrictions` (`sql/1233`), at most one open row
 per person. The steps for an operator are in
 [`docs/awcms/data-lifecycle.md`](../../../docs/awcms/data-lifecycle.md#requests-to-restrict-processing-issue-2403).
 
@@ -347,7 +348,7 @@ per person. The steps for an operator are in
   answer is `503 RESTRICTION_BUSY` and nothing changed.
 - **A module that starts to ask** changes its line in `domain/processing-coverage.ts` in the
   same pull request. `tests/processing-coverage.test.ts` fails otherwise.
-- **Permissions** (`sql/1221`): `data_lifecycle.processing_restriction.read`, `.create`,
+- **Permissions** (`sql/1234`): `data_lifecycle.processing_restriction.read`, `.create`,
   `.approve`, `.release`. They are in the catalog and given to no role.
 - **One's own request** may be applied, but refused, closed or lifted only when no other
   active account of the tenant could do it.
@@ -358,6 +359,7 @@ The "Identitas & akun" class of epic #1397 (owner decision of 6 December 2026) i
 
 - **`bun run data-lifecycle:retention-anonymization:propose`** (daily, `awcms_worker`) calls `awcms_propose_retention_anonymizations` (`sql/881`, a narrow SECURITY DEFINER function) which opens one `pending_approval` erasure request per account that is due, oldest first, bounded per pass. **It erases nothing.** The request has `origin = 'retention_sweep'`, `scope = 'account_class'` and no maker (`requested_by` is NULL, allowed by a CHECK for this origin only), and at most one is pending per account (partial unique index).
 - **A human decides it** through `POST /api/v1/data-lifecycle/subject-requests/{id}/decide` (`data_lifecycle.subject_erasure.approve`). Before the claim writes anything, the endpoint asks `awcms_retention_anonymization_eligible` again for that account (after a NO KEY UPDATE lock on the membership row) and refuses a proposal that is no longer due with `409 SUBJECT_NOT_DUE`: the account was reactivated, became the last administrator, is under a legal hold that reaches the class, or was already erased. When a legal hold is the cause, the request is left pending and approved after the hold is released, because the sweep does not propose the account again in the same deactivation episode; otherwise it is rejected. An approved `account_class` request hands the executor only the `identity_access` and `profile_identity` descriptors; a person's own `full` request is unchanged.
+- **The holder is told (Issue #2405).** `bun run data-lifecycle:account-erasure-notices:queue` (daily, `awcms_worker`) sends an e-mail from 7 days before the 90 days end. The approval is possible 72 hours after that e-mail was queued, else `409 ERASURE_NOTICE_PENDING` with `details.approvableFrom`; the approval queues a second e-mail in its transaction and cancels the first one if it still waits. `sql/1192` decides who is told and writes the mail, and a trigger (`sql/1193`) refuses to complete a proposal without the notice. A request of the person herself needs none. Rules: [`docs/awcms/data-lifecycle.md`](../../../docs/awcms/data-lifecycle.md#the-e-mails-about-an-inactive-account).
 - **`--dry-run`** lists how many accounts a real run would propose for, per tenant, and opens nothing.
 - **Owner decisions of 2026-12-07** (ADR-0184): the checker is not waived, and approval of a proposal is ONE human (no maker, so maker-is-not-checker is not involved; a CHECK keeps a sweep request pending until a decision names a checker other than the person it is about); profiles and identifiers with no account are a separate sub-issue; accounts inactive before the release start at the migration time; legal holds are per descriptor and fail closed.
 - **The checker is shown what approving writes** (the tables and whether each is anonymised, deleted or revoked) on `/admin/subject-requests`, and the approval's audit row records `origin`, `scope` and the tables written with their row counts.
@@ -378,6 +380,7 @@ The same class, the part ADR-0184 left to a sub-issue. A profile (`awcms_profile
 - **A profile a live record still refers to is not due** (ADR-0188, fail-closed): an account (`awcms_identities`), a live supplier or employment, a WhatsApp message or an entity link keeps it, and the identifiers of such a profile do not follow it. The list is `domain/retained-profile-referrers.ts`; a test and a `security:readiness` check fail when a new foreign key to `awcms_profiles` is not registered. The UPDATE floors of the owner role carry the same exclusions plus the legal hold. Restoring an anonymised profile answers `409 PROFILE_ANONYMIZED`. Statutory retention of payroll and tax records is not covered by this job.
 - **Bounded, no starvation.** At most 100 rows of each kind per pass, oldest first, erased rows drop out of the predicate; the job loops passes per tenant to a ceiling and reports `partial` when it hits it. One tenant's failure does not stop the others. The audit row carries counts only.
 - **`--dry-run`** counts what a run would reach per tenant and writes nothing. The job ships registered but NOT active (`backlog: "review-before-first-run"`, owner decision of 2026-12-08, ADR-0188): its crontab line is commented out until the operator has read `--dry-run` per production tenant, because a row soft-deleted more than 90 days before the release is due on the first pass and is overwritten irreversibly. Activation procedure in ADR-0188.
+- **People are told (Issue #2405).** `bun run data-lifecycle:erasure-notices:queue` (daily, also commented out until the first review) sends an e-mail from 7 days before the date. The sweep queues a second one in the transaction that erases. `sql/1191` refuses the erasure of somebody who was not told at least 72 hours before; somebody who cannot be told is erased on time and counted. After the erasure both jobs cancel an e-mail that should not go out any more and remove the address from the others. Who, what and when: [`data-lifecycle.md`](../../../docs/awcms/data-lifecycle.md#automatic-erasures-and-who-is-told).
 
 ## Configuration
 

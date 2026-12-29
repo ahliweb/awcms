@@ -1,4 +1,5 @@
 import { requireExtensionPointModules } from "../../_shared/extension-point-source";
+import { erasureNoticeVariables } from "./email-erasure-notice";
 
 /**
  * Template category → allowed variable names (Issue #498, epic #492).
@@ -44,6 +45,9 @@ export const BASE_EMAIL_TEMPLATE_CATEGORIES = [
   "crm.follow_up_assigned",
   "crm.follow_up_due",
   "crm.follow_up_escalated",
+  // #2358 (ADR-0205) — `channel_accounts` tells the owner of a channel account
+  // that the provider ended its authorization.
+  "channel.authorization_ended",
   "derived.transactional"
 ] as const;
 
@@ -115,6 +119,9 @@ const BASE_CATEGORY_ALLOWLISTS: Readonly<Record<string, readonly string[]>> = {
     "dueAt",
     "taskReference"
   ],
+  // The tenant's own name of the account and the provider's. NEVER a token, an
+  // id of the provider or an address: there is deliberately no variable for it.
+  "channel.authorization_ended": ["userName", "accountName", "providerName"],
   "derived.transactional": ["userName", "subject", "body", "actionUrl"]
 };
 
@@ -179,6 +186,8 @@ export function getAllowedVariablesForCategory(
 ): readonly string[] | null {
   return (
     BASE_CATEGORY_ALLOWLISTS[category] ??
+    // Fixed text, so not a category a tenant may write a template for.
+    erasureNoticeVariables(category) ??
     derivedCategoryAllowlists.get(category) ??
     declaredCategoryAllowlist(category) ??
     null

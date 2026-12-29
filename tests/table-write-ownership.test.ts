@@ -145,6 +145,8 @@ describe("findSharedTableWrites", () => {
       // #1161 M-3 of the PR #1272 audit: the rolled-back retention-floor probe;
       // #1143: the worker purge-floor probe (subscriptions seeded by both).
       "awcms_channel_webhook_subscriptions",
+      // #2358 (sql/1110): the token-role probe seeds one unclaimed authorization.
+      "awcms_channel_oauth_states",
       "awcms_email_provider_events",
       "awcms_whatsapp_service_windows",
       "awcms_whatsapp_webhook_receipts",
@@ -330,9 +332,14 @@ describe("scripts/** is scanned (Issue #1268)", () => {
       // `scripts/lib/workflow-retention-readiness.ts` spells INSERT INTO it (a
       // string compared with pg_proc.prosrc); no module writes it literally.
       "awcms_workflow_purge_tombstones",
-      // Issue #2404: the same. Database triggers and one function write it; the
-      // readiness check holds their pinned bodies.
-      "awcms_executed_erasures"
+      // Issue #2404: database triggers and one function write it, the readiness
+      // check holds their pinned bodies, and `erasures:replay` puts an entry
+      // back over the owner connection. No module writes it.
+      "awcms_executed_erasures",
+      // Issue #2405: functions of sql/1190 and sql/1192 write it; the readiness
+      // check holds their pinned bodies. `outbound:release` (Issue #2437) deletes the
+      // record of a notice whose mail it cancelled, over the owner connection.
+      "awcms_data_lifecycle_erasure_notices"
     ]);
 
     for (const table of TOOLING_OWNED) {

@@ -32,7 +32,7 @@ jobs:
       contents: read
     services:
       postgres:
-        image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+        image: postgres:18.7@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
         env:
           POSTGRES_USER: awcms
           POSTGRES_PASSWORD: awcms_password
@@ -68,7 +68,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
           # Rilis tidak memulihkan atau menyimpan cache (zizmor cache-poisoning).
           no-cache: true
 
@@ -434,7 +434,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
           # Rilis tidak memulihkan atau menyimpan cache (zizmor cache-poisoning).
           no-cache: true
 

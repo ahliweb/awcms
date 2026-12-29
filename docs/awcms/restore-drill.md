@@ -81,7 +81,8 @@ docker rm -f -v drill-src drill-dst
 It creates and drops only databases named `awcms_drill_*`, refuses any
 non-loopback host, prints a JSON report and exits non-zero unless every
 **required** check is present and passing: removing a check from the pipeline
-fails the drill (`REQUIRED_CHECK_IDS`). Passwords are passed to `pg_dump` and
+fails the drill (`REQUIRED_CHECK_IDS`). One of them, `erasure_replay`, runs a data subject
+erasure recorded after the dump against the restore, as `awcms_app` and as a dry run. Passwords are passed to `pg_dump` and
 `pg_restore` through the environment, never argv.
 
 Tests: `tests/restore-drill-compare.test.ts` (each comparator fails on a
@@ -231,27 +232,141 @@ pg_class WHERE relrowsecurity` for FORCE.
    `.env`).
 7. **Replay the erasures.** A backup still holds people who were erased after it was made.
    Before the restored database serves anybody, erase them again (ADR-0202):
-   - stop the scheduled `export-erasures.sh` until this step is done: the restored ledger
-     holds only what the backup held;
+   - stop the scheduled `export-erasures.sh` until this step has ended with exit code `0`,
+     or with exit code `2` and the copies described below: the restored ledger holds only
+     what the backup held;
+   - outbound messages stay held until this step has ended and the changes of step 8 are
+     applied. A restore with `--target` sets the hold (section 8). Without it, do not start
+     the scheduled jobs whose name contains `dispatch` (`ops/awcms-jobs.crontab`);
+   - enter the legal holds placed after the backup first: the restore removed them;
    - take the `*.erasures.jsonl.age` list named in the restore output, or the newest one
-     written BEFORE the restore (after a disaster, on the other host). Verify and decrypt it
-     as a dump (`manifest.sh verify`, then `age --decrypt`);
-   - for every entry, erase that record again through the application (data subject
-     request for `subject_tenant_user_id`, lead anonymization, lead note erase, form
-     withdrawal, Telegram contact erase). A
-     `whatsapp_recipient` entry holds no number, only its keyed hashes, and the request it
-     came from may be gone: take the number from a restored message whose
-     `recipient_hash` is listed and have it erased again by the module that asked
-     for it. A consent, suppression or reply window found only by its hash has no number,
-     and there is no command for it yet (#2404). Keep the old keys in
-     `WHATSAPP_RECIPIENT_HASH_KEYS` until the erasure is repeated, so that rows
-     restored under them are still matched (ADR-0202 explains a rotated key);
+     written BEFORE the restore (after a disaster, on the other host), with its `.sha256`
+     and manifest files;
+   - run the command as a dry run, read the counts, then run it again with `--apply`:
+
+   - put the settings in an environment file that only the operator can read (mode `600`),
+     so the owner password is not on a command line: `DATABASE_URL` (the restored database
+     as `awcms_app`), `ERASURE_REPLAY_OWNER_DATABASE_URL` (its owner),
+     `BACKUP_HMAC_KEY_FILE` and `RESTORE_AGE_IDENTITY_FILE`. Delete the file afterwards.
+
+     ```bash
+     set -a; . <environment file>; set +a
+     bun run erasures:replay --list=<list> --backup=<restored dump> \
+       --actor=<tenant_code>:<tenant_user_id> --apply
+     ```
+
+     Name one `--actor` per tenant, an active user of that tenant who is not one of the
+     people being erased, and whose access was not ended after the backup (the restore
+     brought that access back). Exit code `0` means nothing is left open, `2` that entries
+     are held, have no usable actor, name a tenant the restore does not have, or have to be
+     checked or repeated by hand, `1` a refusal or a failure. A dry run also prints the
+     number of active legal holds. A second run changes nothing;
+
+   - after exit code `2`, keep what a later run needs **outside `BACKUP_DIR`**, where
+     retention would prune it: the list and the restored dump, each with its `.sha256` and
+     manifest files. When a hold ends, run the command again against the restored database
+     with the same two files. The hourly export may start once the copies exist. It does
+     not name the entries that are still held, so the kept list is their only record, and
+     the command refuses it after a later restore of a newer backup: then compare it by
+     hand. Delete the copies when nothing is open;
+
+   - a retention proposal that was still open in the backup is erased but stays open, because
+     only an approval with its notices completes it (#2405). It cannot be approved while the
+     hold is active (`409 OUTBOUND_HOLD_ACTIVE`): the order is this replay, then
+     `outbound:release` (section 8), then the approval. Without a recorded notice (none in
+     the backup, or removed by the release), run
+     `data-lifecycle:account-erasure-notices:queue` after the release and before the
+     approval; it finds no address any more and sends nothing to that person;
+
+   - repeat by hand what is counted as `manual` (a WhatsApp erasure with no hash). Keep the
+     old keys in `WHATSAPP_RECIPIENT_HASH_KEYS` (ADR-0202 explains a rotated key);
+   - check every `unknown_tenant` and `unconfirmed` line. They stay open on every run by
+     their nature, so the check, not the exit code, closes them; write its result in the
+     drill log (line number and finding, no number or id of a person). The line number is
+     that of the decrypted list:
+     - `unknown_tenant`: a tenant created after the backup is not in the restore, so nothing
+       of it is there to erase. Confirm that from the operator's records. Any other unknown
+       tenant means the list or the backup is not the one you meant;
+     - `unconfirmed`: a WhatsApp erasure dated before the backup that the restored ledger
+       does not name. Count the rows of `awcms_whatsapp_messages` of that tenant whose
+       `recipient_hash` is one of the entry's `recipient_hashes` and that were created before
+       its `executed_at`. None: nothing to do. Some: no command or route erases by number
+       today, so take it to the data protection officer before the database serves anybody;
    - note the list's `generated_at`: erasures made after it are not listed, so check the
      requests received since then.
-     **Not built (#2404):** a command that replays the list; until then this step is by hand.
-     Enter legal holds placed after the backup first: the restore removed them.
-     Opt-outs and revoked access return with the restore too: review them by hand.
-8. **Record** in the drill log: date, artifact and `sha256`, backup age (the
+
+8. **Review opt-outs and access by hand (#2437).** The restore also brings back consents
+   that were withdrawn, suppressions, newsletter unsubscribes, revoked access, ended
+   sessions and changed passwords and second factors. No list holds them. Where the database that is about to
+   be overwritten can still be read, run these read-only queries on it BEFORE the restore,
+   with the role the backup uses, and apply the same changes afterwards:
+
+   ```sql
+   -- access-review: run with psql -v since="'<backup time>'"
+   SELECT tenant_id, module_key, action, resource_type, resource_id, created_at
+     FROM awcms_audit_events
+    WHERE created_at > :since
+      AND module_key IN ('identity_access', 'newsletter', 'whatsapp_delivery',
+                         'email', 'telegram_engagement', 'telegram_delivery',
+                         'tenant_admin')
+    ORDER BY created_at;
+   SELECT tenant_id, id FROM awcms_whatsapp_consents WHERE withdrawn_at > :since;
+   SELECT tenant_id, id FROM awcms_whatsapp_suppressions WHERE created_at > :since;
+   SELECT tenant_id, id FROM awcms_newsletter_subscribers
+    WHERE unsubscribed_at > :since OR suppressed_at > :since;
+   SELECT tenant_id, identity_id FROM awcms_sessions WHERE revoked_at > :since;
+   SELECT tenant_id, id, status FROM awcms_tenant_users WHERE updated_at > :since;
+   SELECT tenant_id, id, status FROM awcms_identities WHERE updated_at > :since;
+   SELECT id FROM awcms_principals WHERE updated_at > :since;
+   SELECT tenant_id, identity_id FROM awcms_identity_mfa_factors
+    WHERE disabled_at > :since;
+   SELECT principal_id, id FROM awcms_principal_mfa_factors
+    WHERE updated_at > :since;
+   SELECT principal_id, id FROM awcms_principal_passkeys
+    WHERE updated_at > :since;
+   SELECT tenant_id, id FROM awcms_email_suppression_list
+    WHERE created_at > :since;
+   SELECT tenant_id, contact_id, purpose FROM awcms_telegram_engagement_consents
+    WHERE action = 'opt_out' AND recorded_at > :since;
+   SELECT tenant_id, id FROM awcms_telegram_engagement_endpoints
+    WHERE revoked_at > :since;
+   SELECT tenant_id, id FROM awcms_telegram_bindings WHERE revoked_at > :since;
+   SELECT tenant_id, id FROM awcms_machine_credentials WHERE revoked_at > :since;
+   SELECT tenant_id, id FROM awcms_delegated_access_grants
+    WHERE revoked_at > :since;
+   SELECT tenant_id, id FROM awcms_invitations WHERE revoked_at > :since;
+   SELECT tenant_id, from_status, to_status FROM awcms_tenant_status_transitions
+    WHERE created_at > :since ORDER BY created_at;
+   ```
+
+   The queries do not cover removed push subscriptions, comment reply unsubscribes,
+   channel account disconnections, or anything that was deleted rather than marked.
+
+   An account whose password, MFA or passkey changed after the backup has to set it up
+   again (owner decision; the function for it is planned in #2437). The manual way today:
+
+   - **Password.** No function forces a reset. Set the tenant user to `inactive`
+     (`PATCH /api/v1/users/{id}`) and end the sessions
+     (`POST /api/v1/users/{id}/sessions/revoke-all`). When the person is ready, set
+     `active` and have them use "forgot password" at once: until the new password is set,
+     the old one works again. It needs `email:dispatch`, which under the hold sends password
+     resets only, and only once step 7 has completed. Apply the suppressions first.
+     Where the password was changed because it may have been known to someone else, keep
+     the account `inactive` until the person is there to set a new one, or until the
+     function of #2437 exists. After activation, read the sign-in audit of the account
+     (`awcms_audit_events`, actions `login_succeeded` and `login_failed`).
+   - **MFA.** `POST /api/v1/auth/mfa/admin/reset` removes the factor (permission
+     `identity_access.mfa_admin.reset`, not for one's own account); the person enrols again.
+   - **Passkey.** No function in this repository stores a passkey today.
+
+   Release the hold (section 8), or without one start the `dispatch` jobs, only after these
+   changes are applied.
+
+   The output holds ids only. Where that database is lost, this review is not possible from
+   the database: take what you can from the providers (WhatsApp, e-mail), and tell the
+   tenants which period is affected.
+
+9. **Record** in the drill log: date, artifact and `sha256`, backup age (the
    observed RPO of that backup) and the policy RPO, measured RTO by phase, the
    data volume, who ran it, and every discrepancy. Destroy the scratch cluster.
 
@@ -268,8 +383,8 @@ report until then, section 6):
 - run the payroll reconciliation (hr-payroll.md section 14) after attendance,
   commission and payroll are restored from the same point in time;
 - show that an erased person is still erased after the replay of step 7. Question L-P8 is
-  answered: encrypted backups age out, and erasures are repeated after a restore, by hand
-  until #2404 has a command.
+  answered: encrypted backups age out, and erasures are repeated after a restore
+  (`bun run erasures:replay`).
 
 ## 6. Payroll: deferred, with its hook
 
@@ -298,5 +413,96 @@ add the check ids to `REQUIRED_CHECK_IDS` and implement them in
 - The production drill (section 5) has not been run: it needs the operator's
   deployment and backups.
 - The target RPO is 24 hours (ADR-0197), which the daily schedule delivers; the RTO (provisional) of 4 hours is unmeasured until the first production drill.
-- The replay of erasures after a restore (section 5, step 7) is by hand: the list is exported, the replay command is not built (#2404).
 - The owner of `awcms_setup_state` decides whether it needs row-level security.
+
+## 8. The hold on outbound messages (Issue #2437)
+
+`restore-postgres.sh --target` sets `awcms.outbound_hold` before it restores
+(ADR-0204, `deploy/backup/README.md`). While it is active the dispatch jobs send
+nothing, `booking:reminders:dispatch` queues nothing, the two jobs of the
+automatic profile erasure (`data-lifecycle:erasure-notices:queue` and
+`data-lifecycle:retained-profile-anonymization:run`) tell and erase nobody,
+`data-lifecycle:account-erasure-notices:queue` tells nobody, no retention
+proposal of an account can be approved, and
+the OMES worker poll
+answers `idle`. Then:
+
+1. **Until the release, keep `crm-follow-up:dispatch`,
+   `omnichannel-inbox:sla` and `channel-accounts:authorization-notice`
+   stopped**: what they queue during the hold is sent
+   after the release. Their notices go to staff; one repeated or late notice
+   after the release is a known limit.
+2. Run `erasures:replay --apply` (section 5, step 7), then apply the changes of
+   step 8. The replay writes its result on the hold: the release waits for it,
+   and asks for `--accept-open` when entries were left open (exit code `2`).
+   After a run that fails (exit code `1`) the release waits again. The replay
+   refuses, before it erases anything, a hold whose start it cannot read or that
+   its owner role may not write.
+3. **Before the release, run `blog:publish:scheduled` once, and
+   `booking:reminders:dispatch` once.** The first publishes the articles that
+   fell due before the restore without an automatic social post (it counts them
+   as `socialSkippedByHold`; post by hand where wanted). Run only after the
+   release, it would post them a second time. The second records the reminder
+   intents, so that the release can cancel those already due.
+4. **OMES, before the release.** Neither the hold nor the release changes the
+   OMES queue. At `/admin/omes/operations` and `/admin/omes/jobs`, compare every
+   `approved` request without a job, and every `queued`, `leased` or `running`
+   job, with what the managed server shows was done after the backup. Cancel a
+   `queued` job that already ran. An `approved` request without a job cannot be
+   withdrawn in the application and is picked up at the first poll: unless
+   running it again is acceptable to whoever may approve it, keep the worker of
+   that server stopped, or revoke its enrollment. Check the same way before
+   retrying a `failed` job.
+5. `bun run outbound:release --actor=<tenant_code>:<tenant_user_id>` as the
+   database owner. It cancels what was queued before the restore began, the
+   booking reminders already due, and the pending deliveries of the consumers
+   that would send again. It keeps an approved attendance correction, which
+   counts for pay: the requester can get that outcome e-mail a second time.
+   A notice before an automatic erasure that was queued in the backup is
+   cancelled like any mail, and its record is removed: the next run of the
+   notice jobs tells the person again, and the erasure waits 72 hours from then.
+   A notice after that was queued in the backup is cancelled and not repeated.
+   Approve the retention proposals that the replay left open only after this step.
+   Where the replay cannot be run at all,
+   `--without-replay --reason=<text>` releases anyway and is audited: erased
+   people may be back. Do not put personal data in the reason.
+6. **Skipped OMES verdicts.** The release leaves the request of a skipped
+   delivery `requested`. As the database owner, per tenant, in one transaction:
+
+   ```sql
+   SELECT set_config('app.current_tenant_id', '<tenant id>', true);
+   SELECT id, consumer_name, event_id, created_at
+   FROM awcms_domain_event_deliveries WHERE last_error_code = 'restore_hold';
+
+   -- Only for a delivery whose verdict should be applied after all:
+   UPDATE awcms_domain_event_deliveries
+   SET status = 'pending', next_attempt_at = now(), last_error_code = NULL,
+       last_error_message = NULL, updated_at = now()
+   WHERE id = '<delivery id>' AND status = 'skipped'
+     AND last_error_code = 'restore_hold';
+   ```
+
+7. **Social publishing.** A job in `needs_reconciliation` is not cancelled: its
+   outcome was already unknown in the backup. Open the publication at
+   `/admin/social-publishing`, look for the post on the provider account, and
+   cancel the publication if it is there; retry the job (with the confirmation
+   that it may have been published) only if it is not. A job the release
+   cancelled may also have been published after the backup: compare the provider
+   account with the cancelled jobs before anybody publishes them again.
+8. **Also from restored state, not held.** A Telegram engagement bot with a
+   pending webhook change (`set` or `delete`, shown on the bot) applies it after
+   the release: check it first. `tenant-domain:dns:sync` writes records for the
+   restored subdomains and deletes none: remove again what was removed after the
+   backup. `news-media:reconcile` can remove objects uploaded after the backup:
+   keep it stopped until that is checked. `social-publishing:token-exchange`
+   and `social-publishing:token-refresh` are not held either: they call the
+   provider with the tokens of the backup. A provider that rotates refresh tokens
+   may refuse the stale one of an older backup, and the grant then ends during
+   the hold; authorize that account again. The only refresher registered today,
+   Instagram, rotates no refresh token.
+
+Fill in one line in the drill log for every restore:
+
+> Outbound hold: set at ______ / **not set** (`--without-outbound-hold`, reason
+> ______; every dispatch job stopped by ______ until ______). Released at
+> ______ by (role) ______.

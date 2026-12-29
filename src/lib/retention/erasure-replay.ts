@@ -1,0 +1,533 @@
+/**
+ * Repeats the erasures of a list against a restored database (ADR-0202, Issue
+ * #2404). A composition root: it calls the erasers of the modules, so none of
+ * them depends on another.
+ *
+ * Every erasure runs as `awcms_app`, one entry per transaction, through the same
+ * eraser as the first time, so a legal hold in the restored database wins. A dry
+ * run takes the same path and rolls each entry back to a savepoint; the erasers
+ * write only to the database. After an erasure committed, the caller's `relist`
+ * puts its entry back in the ledger.
+ */
+import { listModules } from "../../modules";
+import { recordAuditEvent } from "../../modules/logging/application/audit-log";
+import { anonymizeLead } from "../../modules/crm-leads/application/lead-directory";
+import { eraseLeadNote } from "../../modules/crm-leads/application/lead-notes";
+import { legalHoldGuardPortAdapter } from "../../modules/data-lifecycle/application/legal-hold-guard-port-adapter";
+import {
+  findSubjectErasureBlock,
+  findSubjectErasureHold,
+  loadColumnTypes,
+  loadUniqueColumns,
+  runSubjectErasure,
+  SubjectErasureHeldError
+} from "../../modules/data-lifecycle/application/subject-data-executor";
+import {
+  claimPendingErasure,
+  recordErasureOutcome,
+  resolveSubject
+} from "../../modules/data-lifecycle/application/subject-request-service";
+import {
+  buildSubjectPlan,
+  erasureTargets,
+  erasureWrites
+} from "../../modules/data-lifecycle/domain/subject-data-plan";
+import { collectSubjectDataDescriptors } from "../../modules/data-lifecycle/domain/subject-data-registry";
+import { descriptorsForScope } from "../../modules/data-lifecycle/domain/subject-request-scope";
+import { endContact } from "../../modules/telegram-engagement/application/contact-directory";
+import { withdrawSubmission } from "../../modules/website-engagement/application/submission-directory";
+import { replayWhatsappRecipientErasure } from "../../modules/whatsapp-delivery/application/whatsapp-recipient-erasure";
+import { parseRecipientHashKeys } from "../../modules/whatsapp-delivery/domain/whatsapp-recipient";
+import { withTenantOrThrow } from "../database/tenant-context";
+import type { ErasureEntry, ErasureKind } from "./erasure-list";
+
+export const REPLAY_OUTCOMES = [
+  "erased",
+  "already",
+  "in_backup",
+  "unconfirmed",
+  "missing",
+  "unknown_tenant",
+  "held",
+  "held_withdrawn",
+  "no_actor",
+  "actor_not_allowed",
+  "manual",
+  "failed"
+] as const;
+
+export type ReplayOutcome = (typeof REPLAY_OUTCOMES)[number];
+
+/** Something is left for a person to do. */
+export const OPEN_OUTCOMES: readonly ReplayOutcome[] = [
+  "held",
+  "held_withdrawn",
+  "no_actor",
+  "actor_not_allowed",
+  "manual",
+  "unconfirmed",
+  "unknown_tenant"
+];
+
+export type ReplayOptions = {
+  /** `awcms_app`: every erasure runs on it. */
+  sql: Bun.SQL;
+  /**
+   * Writes the ledger entry back after the erasure committed, and answers
+   * whether it could. `null` for a dry run.
+   */
+  relist: ((entry: ErasureEntry) => Promise<boolean>) | null;
+  entries: readonly ErasureEntry[];
+  /** When the restored backup was taken. */
+  backupTakenAt: Date;
+  /** Tenant id to the tenant user the operator named for it. */
+  actors: ReadonlyMap<string, string>;
+  env?: NodeJS.ProcessEnv;
+};
+
+export type ReplayReport = {
+  counts: Record<ErasureKind, Partial<Record<ReplayOutcome, number>>>;
+  /** By list line only: the output carries no id. */
+  notes: string[];
+  /** Erased, but the ledger entry could not be written back. */
+  unlisted: number;
+};
+
+type Replay = {
+  tx: Bun.TransactionSQL;
+  entry: ErasureEntry;
+  actor: string;
+  correlationId: string;
+};
+
+class RequestMismatch extends Error {}
+
+async function replaySubject({
+  tx,
+  entry,
+  actor,
+  correlationId
+}: Replay): Promise<ReplayOutcome> {
+  const tenantId = entry.tenantId;
+  const subjectId = entry.subjectTenantUserId!;
+  const [request] = (await tx`
+    SELECT status, request_type, scope, origin, subject_tenant_user_id
+    FROM awcms_subject_requests
+    WHERE tenant_id = ${tenantId} AND id = ${entry.id}
+    FOR UPDATE
+  `) as {
+    status: string;
+    request_type: string;
+    scope: string;
+    origin: string;
+    subject_tenant_user_id: string;
+  }[];
+
+  // The request of the restored database has to be the one the entry names.
+  if (
+    request &&
+    (request.request_type !== "erasure" ||
+      request.scope !== entry.scope ||
+      request.subject_tenant_user_id !== subjectId ||
+      (request.status !== "pending_approval" && request.status !== "completed"))
+  ) {
+    throw new RequestMismatch();
+  }
+
+  const resolution = await resolveSubject(tx, tenantId, subjectId);
+
+  if (!resolution.resolved) return "missing";
+  // The actor revokes what the person holds, so it cannot be that person.
+  if (actor === subjectId) return "actor_not_allowed";
+
+  if (request?.status === "completed") return "already";
+
+  const plan = buildSubjectPlan(
+    descriptorsForScope(
+      collectSubjectDataDescriptors(listModules()),
+      entry.scope!
+    ),
+    resolution.subject
+  );
+
+  if (
+    (await findSubjectErasureHold(tx, tenantId, plan)) !== null ||
+    (await findSubjectErasureBlock(tx, plan)) !== null
+  ) {
+    return "held";
+  }
+
+  // A request made before the backup and approved after it is still pending. A retention
+  // proposal stays so: `sql/1193` completes it only with the notices of an approval, and
+  // the replay sends none. The data goes, and a person approves the proposal again.
+  const completesRequest =
+    request?.status === "pending_approval" &&
+    request.origin !== "retention_sweep";
+
+  if (completesRequest) {
+    const claim = await claimPendingErasure(tx, tenantId, entry.id!, actor, {
+      approved: true,
+      reason: "replay of an erasure approved before the restore"
+    });
+
+    if (!claim.claimed) return "actor_not_allowed";
+  }
+
+  const tables = erasureTargets(plan).map((target) => target.tableName);
+  const result = await runSubjectErasure(
+    tx,
+    tenantId,
+    plan,
+    await loadColumnTypes(tx, tables),
+    await loadUniqueColumns(tx, tables),
+    { revokedByTenantUserId: actor }
+  );
+
+  if (completesRequest) {
+    await recordErasureOutcome(tx, tenantId, entry.id!, {
+      tablesAnswered: erasureWrites(plan).length,
+      tablesUnanswered: plan.unansweredEntries.length,
+      rowsAffected: result.outcomes.reduce(
+        (sum, outcome) => sum + outcome.rowsAffected,
+        0
+      )
+    });
+  }
+
+  await auditReplay(tx, entry, actor, correlationId, {
+    subjectTenantUserId: subjectId,
+    requestRecorded: completesRequest
+  });
+
+  return "erased";
+}
+
+async function auditReplay(
+  tx: Bun.SQL,
+  entry: ErasureEntry,
+  actor: string,
+  correlationId: string,
+  attributes: Record<string, unknown> = {}
+): Promise<void> {
+  await recordAuditEvent(tx, {
+    tenantId: entry.tenantId,
+    actorTenantUserId: actor,
+    moduleKey: "data_lifecycle",
+    action: "erasure.replayed",
+    resourceType: entry.kind,
+    ...(entry.id === null ? {} : { resourceId: entry.id }),
+    severity: "critical",
+    message: "An erasure was repeated by the replay after a restore.",
+    attributes: {
+      replay: true,
+      firstExecutedAt: entry.executedAt,
+      ...attributes
+    },
+    correlationId
+  });
+}
+
+async function replayRecord(replay: Replay): Promise<ReplayOutcome> {
+  const { tx, entry, actor, correlationId } = replay;
+  const tenantId = entry.tenantId;
+  const id = entry.id!;
+
+  switch (entry.kind) {
+    case "crm_lead": {
+      const { outcome } = await anonymizeLead(
+        tx,
+        tenantId,
+        actor,
+        id,
+        legalHoldGuardPortAdapter
+      );
+
+      if (outcome === "not_found") return "missing";
+      if (outcome === "already_anonymized") return "already";
+      return outcome === "held" ? "held" : "erased";
+    }
+    case "crm_lead_note": {
+      const [note] = (await tx`
+        SELECT lead_id FROM awcms_crm_lead_notes
+        WHERE tenant_id = ${tenantId} AND id = ${id}
+      `) as { lead_id: string }[];
+
+      if (!note) return "missing";
+
+      const { outcome } = await eraseLeadNote(
+        tx,
+        tenantId,
+        actor,
+        note.lead_id,
+        id,
+        legalHoldGuardPortAdapter
+      );
+
+      if (outcome === "lead_not_found") return "missing";
+      if (outcome === "note_not_found") return "already";
+      return outcome;
+    }
+    case "form_submission": {
+      const { outcome } = await withdrawSubmission(
+        tx,
+        tenantId,
+        actor,
+        id,
+        "controller_decision",
+        correlationId,
+        legalHoldGuardPortAdapter
+      );
+
+      if (outcome === "not_found") return "missing";
+      if (outcome === "already_withdrawn") return "already";
+      return outcome === "held" ? "held" : "erased";
+    }
+    case "telegram_contact": {
+      const result = await endContact(
+        tx,
+        tenantId,
+        id,
+        actor,
+        correlationId,
+        legalHoldGuardPortAdapter
+      );
+
+      if (result.outcome === "not_found") return "missing";
+      if (result.outcome === "already_ended") return "already";
+      if (result.outcome === "ended") return "erased";
+
+      // Held: the purposes are withdrawn all the same, and that is kept.
+      if (result.withdrawn.length > 0 || result.cancelled > 0) {
+        await recordAuditEvent(tx, {
+          tenantId,
+          actorTenantUserId: actor,
+          moduleKey: "data_lifecycle",
+          action: "erasure.replay_held",
+          resourceType: entry.kind,
+          resourceId: id,
+          severity: "warning",
+          message:
+            "A legal hold stopped the replay of an erasure. Every purpose of the contact was withdrawn.",
+          attributes: {
+            replay: true,
+            firstExecutedAt: entry.executedAt,
+            withdrawnPurposes: result.withdrawn,
+            cancelledMessages: result.cancelled
+          },
+          correlationId
+        });
+      }
+      return "held_withdrawn";
+    }
+    default:
+      throw new Error("not a record kind");
+  }
+}
+
+/** One entry inside its transaction. */
+async function replayEntry(replay: Replay): Promise<ReplayOutcome> {
+  const { tx, entry, actor } = replay;
+
+  const [active] = (await tx`
+    SELECT 1 AS ok FROM awcms_tenant_users
+    WHERE tenant_id = ${entry.tenantId} AND id = ${actor} AND status = 'active'
+  `) as { ok: number }[];
+
+  if (!active) return "actor_not_allowed";
+
+  if (entry.kind === "subject_request") return replaySubject(replay);
+
+  if (entry.kind === "whatsapp_recipient") {
+    const outcome = await replayWhatsappRecipientErasure(
+      tx,
+      entry.tenantId,
+      entry.recipientHashes!,
+      legalHoldGuardPortAdapter
+    );
+
+    if (outcome === "held") return "held";
+    if (outcome === "nothing") return "already";
+    await auditReplay(tx, entry, actor, replay.correlationId);
+    return "erased";
+  }
+
+  const outcome = await replayRecord(replay);
+
+  if (outcome === "erased") {
+    await auditReplay(tx, entry, actor, replay.correlationId);
+  }
+
+  return outcome;
+}
+
+/**
+ * The entry is in the ledger of this database, so the erasure is part of it: an
+ * entry is written in the erasing transaction.
+ */
+async function isListed(tx: Bun.SQL, entry: ErasureEntry): Promise<boolean> {
+  const [found] = (await tx`
+    SELECT 1 AS ok FROM awcms_executed_erasures
+    WHERE tenant_id = ${entry.tenantId} AND kind = ${entry.kind}
+      AND (target_id = ${entry.id}::uuid
+           OR (${entry.id}::uuid IS NULL
+               AND recipient_hashes IS NOT DISTINCT FROM ${entry.recipientHashes}
+               AND executed_at = ${entry.executedAt}::timestamptz))
+  `) as { ok: number }[];
+
+  return found !== undefined;
+}
+
+/**
+ * Carries the outcome out of the savepoint of an entry and rolls it back:
+ * nothing of a dry run, or of an entry that stays open, is kept.
+ */
+class Undo extends Error {
+  constructor(readonly outcome: ReplayOutcome) {
+    super("rolled back");
+  }
+}
+
+function failure(entry: ErasureEntry, error: unknown): string {
+  if (error instanceof RequestMismatch) {
+    return `line ${entry.line}: failed, the request in the restored database does not match the entry`;
+  }
+
+  const code = (error as { errno?: unknown }).errno;
+
+  return `line ${entry.line}: failed${typeof code === "string" ? ` (SQLSTATE ${code})` : ""}`;
+}
+
+export async function replayErasures(
+  options: ReplayOptions
+): Promise<ReplayReport> {
+  const { sql, relist, actors } = options;
+  const correlationId = `erasure-replay-${crypto.randomUUID()}`;
+  const ring = parseRecipientHashKeys(options.env ?? process.env);
+  const keyIds = new Set(ring.ok ? ring.keys.map((key) => key.id) : []);
+  const report: ReplayReport = {
+    counts: {
+      subject_request: {},
+      crm_lead: {},
+      form_submission: {},
+      telegram_contact: {},
+      crm_lead_note: {},
+      whatsapp_recipient: {}
+    },
+    notes: [],
+    unlisted: 0
+  };
+  const tenants = new Set(
+    ((await sql`SELECT id FROM awcms_tenants`) as { id: string }[]).map(
+      (row) => row.id
+    )
+  );
+  const count = (entry: ErasureEntry, outcome: ReplayOutcome) => {
+    const of = report.counts[entry.kind];
+
+    of[outcome] = (of[outcome] ?? 0) + 1;
+  };
+
+  for (const entry of options.entries) {
+    const byNumber = entry.kind === "whatsapp_recipient";
+
+    if (!tenants.has(entry.tenantId)) {
+      count(entry, "unknown_tenant");
+      report.notes.push(
+        `line ${entry.line}: the tenant is not in the restored database`
+      );
+      continue;
+    }
+    // Rows keyed by a number can also be newer contact with that number, so an
+    // erasure dated before the backup is not repeated. The restored ledger has
+    // to confirm that the backup holds it.
+    if (byNumber && new Date(entry.executedAt) <= options.backupTakenAt) {
+      const listed = await withTenantOrThrow(sql, entry.tenantId, (tx) =>
+        isListed(tx, entry)
+      );
+
+      count(entry, listed ? "in_backup" : "unconfirmed");
+      if (!listed) {
+        report.notes.push(
+          `line ${entry.line}: dated before the backup but not in the restored ledger, check by hand`
+        );
+      }
+      continue;
+    }
+    if (byNumber && entry.recipientHashes === null) {
+      count(entry, "manual");
+      report.notes.push(`line ${entry.line}: no hash, repeat by hand`);
+      continue;
+    }
+    if (
+      byNumber &&
+      entry
+        .recipientHashes!.split(",")
+        .some((hash) => !keyIds.has(hash.split(":")[0]!))
+    ) {
+      report.notes.push(
+        `line ${entry.line}: a key of this entry is not in WHATSAPP_RECIPIENT_HASH_KEYS; rows written under another key cannot be matched`
+      );
+    }
+
+    const actor = actors.get(entry.tenantId);
+    let outcome: ReplayOutcome;
+
+    try {
+      outcome = await withTenantOrThrow(sql, entry.tenantId, async (tx) => {
+        if (await isListed(tx, entry)) return "already" as const;
+        if (!actor) return "no_actor" as const;
+
+        // Caught inside the transaction: the tenant wrapper would log the
+        // tenant id, and the output of the command names no id.
+        try {
+          return await tx.savepoint(async (sp) => {
+            const result = await replayEntry({
+              tx: sp as unknown as Bun.TransactionSQL,
+              entry,
+              actor,
+              correlationId
+            });
+
+            const kept = result === "erased" || result === "held_withdrawn";
+
+            if (relist === null || !kept) throw new Undo(result);
+
+            return result;
+          });
+        } catch (error) {
+          if (error instanceof Undo) return error.outcome;
+          if (error instanceof SubjectErasureHeldError) return "held" as const;
+          report.notes.push(failure(entry, error));
+          return "failed" as const;
+        }
+      });
+    } catch (error) {
+      report.notes.push(failure(entry, error));
+      count(entry, "failed");
+      continue;
+    }
+
+    count(entry, outcome);
+
+    // Also an erasure found done by the record but absent from the ledger: a
+    // later list has to name it.
+    if (relist !== null && (outcome === "erased" || outcome === "already")) {
+      if (!(await relist(entry))) report.unlisted += 1;
+    }
+  }
+
+  return report;
+}
+
+/**
+ * When the server of a connection started, in seconds since 1970. Tells two
+ * clusters with a database of one name apart. An epoch, not the text of the
+ * timestamp: that depends on the time zone of the session.
+ */
+export async function serverStartEpoch(sql: Bun.SQL): Promise<string> {
+  const [row] = (await sql`
+    SELECT extract(epoch from pg_postmaster_start_time())::text AS started
+  `) as { started: string }[];
+
+  return row!.started;
+}

@@ -32,6 +32,10 @@
  * mass delete; enabling one is a deliberate edit after a `--dry-run`. That makes
  * the review a physical act rather than a paragraph someone might read.
  *
+ * A job declaring `backlog: "active-with-backlog"` has such a first run too, and
+ * ships as a live line by a recorded owner decision. It is rendered in its own
+ * section with its `FIRST RUN` note, so that the file does not say it is cheap.
+ *
  * Usage:
  *   bun run jobs:crontab:generate
  *   bun run jobs:crontab:check
@@ -124,11 +128,11 @@ export function validateSchedules(jobs: ScheduledJob[]): string[] {
     }
 
     if (
-      job.schedule.backlog === "review-before-first-run" &&
+      job.schedule.backlog !== "bounded" &&
       (job.schedule.backlogNote ?? "").trim().length === 0
     ) {
       problems.push(
-        `${job.target}: backlog "review-before-first-run" without a backlogNote — say what the first run would actually do.`
+        `${job.target}: backlog "${job.schedule.backlog}" without a backlogNote — say what the first run would actually do.`
       );
     }
   }
@@ -137,7 +141,7 @@ export function validateSchedules(jobs: ScheduledJob[]): string[] {
   // their pools (capped by run-job.sh) can exceed the connection budget.
   const active = jobs.flatMap((job) =>
     job.schedule.mode === "cron" &&
-    job.schedule.backlog === "bounded" &&
+    job.schedule.backlog !== "review-before-first-run" &&
     isValidCronExpression(job.schedule.expression)
       ? [{ target: job.target, expression: job.schedule.expression }]
       : []
@@ -170,6 +174,9 @@ export function renderCrontab(jobs: ScheduledJob[]): string {
       j.schedule.mode === "cron"
   );
   const active = cron.filter((j) => j.schedule.backlog === "bounded");
+  const activeWithBacklog = cron.filter(
+    (j) => j.schedule.backlog === "active-with-backlog"
+  );
   const review = cron.filter(
     (j) => j.schedule.backlog === "review-before-first-run"
   );
@@ -220,6 +227,25 @@ export function renderCrontab(jobs: ScheduledJob[]): string {
   for (const job of active) {
     out.push("");
     out.push(...commentWrap(`${job.moduleKey} — ${job.purpose}`, "# "));
+    out.push(renderJobLine(job.schedule.expression, job.target));
+  }
+
+  if (activeWithBacklog.length > 0) {
+    out.push(
+      "",
+      "# ===========================================================================",
+      "# ACTIVE WITH A FIRST-RUN BACKLOG, switched on by an owner decision.",
+      "#",
+      "# Installing this file starts these. Run each with --dry-run and read the",
+      "# counts BEFORE you install it. The reason is on every entry.",
+      "# ==========================================================================="
+    );
+  }
+
+  for (const job of activeWithBacklog) {
+    out.push("");
+    out.push(...commentWrap(`${job.moduleKey} — ${job.purpose}`, "# "));
+    out.push(...commentWrap(`FIRST RUN: ${job.schedule.backlogNote}`, "#   "));
     out.push(renderJobLine(job.schedule.expression, job.target));
   }
 
@@ -336,7 +362,9 @@ if (import.meta.main) {
 
     const cron = jobs.filter((j) => j.schedule.mode === "cron");
     const active = cron.filter(
-      (j) => j.schedule.mode === "cron" && j.schedule.backlog === "bounded"
+      (j) =>
+        j.schedule.mode === "cron" &&
+        j.schedule.backlog !== "review-before-first-run"
     );
     const worst = worstSlot(
       active.flatMap((j) =>

@@ -4,7 +4,7 @@
 
 > **What this is.** One command that runs, on your machine, the jobs GitHub
 > Actions runs for a pull request — `ci.yml` (`quality`, `hygiene`,
-> `integration-tests`, `minimum-supported`, `e2e-smoke`) and `changesets.yml`
+> `integration-tests`, `minimum-supported`, `varnish-vcl`, `e2e-smoke`) and `changesets.yml`
 > (`policy-check`) — with the same commands in the same order, and prints a
 > summary table. Issue #1001.
 >
@@ -42,6 +42,7 @@ Jobs run **sequentially**, cheapest first (the order below), because they share
 | `quality`           | `ci.yml` > `quality`                                    | Fetch tags (the `version:check` gate needs them), frozen install, the **full** `bun run check` with `DATABASE_URL` blank.                                                                                                                                | —                              |
 | `integration`       | `ci.yml` > `integration-shards` (+ `integration-tests`) | Throwaway database, frozen install, `bun run db:migrate`, payroll catalog boundary, `bun test tests/integration/ --timeout 60000` (CI runs it as five `--shard=<i>/5` jobs; locally one process runs the union), then the legacy ad-hoc suite file list. | PostgreSQL superuser           |
 | `minimum-supported` | `ci.yml` > `minimum-supported`                          | On **Bun 1.4.0**: frozen install, `typecheck`, `build`, `family:conformance:check`, the passkey/WebAuthn tests, and the SSRF address-pin TLS contract test (`test:ssrf-pin-tls`).                                                                        | Bun 1.4.0 (see below)          |
+| `varnish-vcl`       | `ci.yml` > `varnish-vcl`                                | `bun run edge-cache:vcl:smoke`: the VCL in the pinned Varnish image, in front of a stand-in application.                                                                                                                                                 | Docker, `curl`, free port 4321 |
 | `e2e`               | `ci.yml` > `e2e-smoke`                                  | Throwaway database, migrate, build, start the server, seed through `POST /api/v1/setup/initialize`, `bun run test:e2e`.                                                                                                                                  | PostgreSQL superuser, Chromium |
 
 The workflow job ids (`policy-check`, `integration-tests`, `integration-shards`,
@@ -103,7 +104,7 @@ So `bun run ci:local && git push` refuses to push after a skip, on purpose.
   once cached it also works offline). It is placed first on `PATH` for that job
   only, so every nested `bun run` uses it. If neither works the job is
   **skipped**, never run on the wrong Bun. The other jobs use the `bun` on `PATH`;
-  the runner prints it next to the version CI pins (1.4.5), because a different
+  the runner prints it next to the version CI pins (1.5.0), because a different
   Bun is a source of "green locally, red on GitHub".
 - **Playwright Chromium** for `e2e`. The workflow runs
   `bun run test:e2e:install` (`playwright install --with-deps`), which needs
@@ -156,7 +157,7 @@ parses `ci.yml` and `changesets.yml` and fails when:
 - a workflow **step** is neither mirrored nor listed under `omitted` with a
   reason, or a mirrored step's `run:` text differs from the workflow's (shell
   steps carry the workflow text **verbatim**);
-- the pinned facts diverge: the Bun versions (1.4.5 current, 1.4.0 floor), the
+- the pinned facts diverge: the Bun versions (1.5.0 current, 1.4.0 floor), the
   PostgreSQL major, the e2e environment and seed body, the default base ref.
 
 It matches shell steps by what they execute rather than by label, so renaming a

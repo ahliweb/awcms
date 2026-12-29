@@ -127,6 +127,8 @@ export const TABLE_OWNERSHIP_REGISTRY: Readonly<
   data_lifecycle: [
     "awcms_data_lifecycle_archive_manifests",
     "awcms_data_lifecycle_cursors",
+    // written only by the SECURITY DEFINER functions of sql/1190 and sql/1192, called by the erasure jobs and the approval
+    "awcms_data_lifecycle_erasure_notices",
     "awcms_data_lifecycle_legal_holds",
     "awcms_data_lifecycle_runs",
     "awcms_executed_erasures",
@@ -167,6 +169,7 @@ export const TABLE_OWNERSHIP_REGISTRY: Readonly<
     "awcms_hr_compensation",
     "awcms_hr_payroll_deduction_types",
     "awcms_hr_payroll_periods",
+    "awcms_hr_payroll_recovery_approvals",
     "awcms_hr_payroll_run_events",
     "awcms_hr_payroll_run_lines",
     "awcms_hr_payroll_runs",

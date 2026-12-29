@@ -174,6 +174,10 @@ separate data controller, and FORCE RLS models the correct thing.
   The privacy notice has to say so, for example: "If you ask us to restrict the processing
   of your data, we keep your attendance location results until the restriction ends, also
   after their normal period."
+- **Newsletter addresses that left.** Kept for one year after the day the person left,
+  because that record answers a later complaint. Decided by the owner on 27 December 2026.
+  The permanent privacy notice names the period
+  ([Newsletter addresses](data-lifecycle.md#newsletter-addresses-periods-and-removal-issue-2449)).
 - **Billing profile.** Kept until 5 years after the relationship ends (owner, 27 December
   2026; not built).
 - **The retention policy document.** From 16 January 2027 the controller needs one (PP

@@ -357,13 +357,13 @@ describe("the repository", () => {
     // Lower a number together with its list. None of them goes up. A line that
     // is swapped for another leaves the number as it is: only a review sees it.
     expect(sizeOf(LEDGER)).toEqual({
-      silentDefaults: 42,
+      silentDefaults: 1,
       notReplaced: 26,
       notFollowed: 7
     });
     // A route lands here when the scan finds no reader of its body. Before the
     // number goes up, look whether the new route really reads none.
-    expect(scan.withoutBody).toHaveLength(108);
+    expect(scan.withoutBody).toHaveLength(109);
   });
 
   test("every provider webhook that is left out exists", () => {

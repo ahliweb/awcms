@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:5d538f45e73317a4048f76928b48b38d14408f5ba209ff113a3db196f370c97f -->
+<!-- i18n-source-hash: sha256:0b37d6527b7f9ff9dfee6c5ebe7326a8f1925426536a70ce39672f7df6377020 -->
 
 # Data Lifecycle
 
@@ -112,7 +112,8 @@ menyatakan baris mana yang boleh dihapus, selalu **di samping** syarat umur:
 | `"only"` | Baris dihapus bila memenuhi semua syarat dari salah satu grup.  | `anyOf`: grup-grup syarat.                                          |
 
 Syarat ditulis bertipe, bukan SQL: kolom dengan daftar nilai, waktu yang lebih
-awal dari batas (`before: "cutoff"`), kolom kosong, atau baris yang ada atau tidak
+awal dari batas (`before: "cutoff"`), waktu yang sudah lewat lebih dari jumlah hari tetap
+(`olderThanDays`), kolom kosong, atau baris yang ada atau tidak
 ada di tabel lain milik tenant yang sama (`rowIn`, `noRowIn`), atau baris tabel lain yang
 menyebut orang pemilik baris ini (`personVia`): barisnya menunggu selama orang itu punya
 permintaan pembatasan pemrosesan atau pembatasan yang berlaku (Issue #2403).
@@ -128,7 +129,7 @@ permintaan pembatasan pemrosesan atau pembatasan yang berlaku (Issue #2403).
   dihapus. Tanpa itu, baris tersebut kelak bisa dihapus tanpa pernah diarsipkan.
 - **Gagal tertutup.** Tanpa pernyataan, gerbang menolak deskriptornya dan engine
   tidak menghapus apa pun dari tabel itu (`MissingPurgeableRowsError`).
-- **Kunci kedua di database** (`sql/1210`): policy hapus RESTRICTIVE untuk
+- **Kunci kedua di database** (`sql/1210`, `sql/1230`): policy hapus RESTRICTIVE untuk
   `awcms_worker` pada pelanggan newsletter, akses bantuan, server OMES,
   pendaftaran worker OMES, dan job OMES. Kunci ini berlaku walaupun job dari rilis lama yang
   berjalan.
@@ -355,7 +356,7 @@ operasi pemeliharaan tanpa penjaga, bukan aksi pengguna.
 
 ## Permintaan membatasi pemrosesan (Issue #2403, ADR-0203 usulan)
 
-Satu baris per permintaan di `awcms_processing_restrictions` (`sql/1220`), paling banyak
+Satu baris per permintaan di `awcms_processing_restrictions` (`sql/1233`), paling banyak
 satu baris terbuka per orang. Langkah untuk operator ada di
 [`docs/awcms/data-lifecycle.id.md`](../../../docs/awcms/data-lifecycle.id.md#permintaan-membatasi-pemrosesan-issue-2403).
 
@@ -368,7 +369,7 @@ satu baris terbuka per orang. Langkah untuk operator ada di
   `503 RESTRICTION_BUSY` dan tidak ada yang berubah.
 - **Modul yang mulai bertanya** mengubah barisnya di `domain/processing-coverage.ts` dalam
   pull request yang sama. Bila tidak, `tests/processing-coverage.test.ts` gagal.
-- **Izin** (`sql/1221`): `data_lifecycle.processing_restriction.read`, `.create`,
+- **Izin** (`sql/1234`): `data_lifecycle.processing_restriction.read`, `.create`,
   `.approve`, `.release`. Izinnya ada di katalog dan tidak diberikan ke role mana pun.
 - **Permintaan atas diri sendiri** boleh diterapkan, tetapi hanya boleh ditolak, ditutup,
   atau dicabut bila tidak ada akun aktif lain di tenant itu yang bisa melakukannya.
@@ -379,6 +380,7 @@ Kelas "Identitas & akun" dari epik #1397 (keputusan pemilik 6 Desember 2026) dia
 
 - **`bun run data-lifecycle:retention-anonymization:propose`** (harian, `awcms_worker`) memanggil `awcms_propose_retention_anonymizations` (`sql/881`, fungsi SECURITY DEFINER sempit) yang membuka satu permintaan penghapusan `pending_approval` per akun yang jatuh tempo, yang tertua dulu, dibatasi per pass. **Ia tidak menghapus apa pun.** Permintaannya ber-`origin = 'retention_sweep'`, `scope = 'account_class'` dan tanpa maker (`requested_by` NULL, diizinkan CHECK hanya untuk origin ini), dan paling banyak satu tertunda per akun (indeks unik parsial).
 - **Manusia memutuskannya** lewat `POST /api/v1/data-lifecycle/subject-requests/{id}/decide` (`data_lifecycle.subject_erasure.approve`). Sebelum klaim menulis apa pun, endpoint menanyakan lagi `awcms_retention_anonymization_eligible` untuk akun itu (setelah kunci NO KEY UPDATE pada baris keanggotaan) dan menolak usulan yang tak lagi jatuh tempo dengan `409 SUBJECT_NOT_DUE`: akun diaktifkan kembali, menjadi administrator terakhir, berada di bawah legal hold yang menjangkau kelas ini, atau sudah dihapus. Bila penyebabnya legal hold, permintaan dibiarkan menunggu lalu disetujui setelah hold dilepas, karena penyapu tidak mengusulkan akun itu lagi dalam episode penonaktifan yang sama; selain itu permintaan ditolak. Permintaan `account_class` yang disetujui hanya menyerahkan deskriptor `identity_access` dan `profile_identity` ke eksekutor; permintaan `full` milik seseorang tidak berubah.
+- **Pemegang akunnya diberi tahu (Issue #2405).** `bun run data-lifecycle:account-erasure-notices:queue` (harian, `awcms_worker`) mengirim email mulai 7 hari sebelum masa 90 hari berakhir. Persetujuan bisa dilakukan 72 jam setelah email itu masuk antrean; sebelum itu jawabannya `409 ERASURE_NOTICE_PENDING` dengan `details.approvableFrom`. Persetujuan memasukkan email kedua ke antrean dalam transaksinya dan membatalkan email pertama bila masih menunggu. `sql/1192` memutuskan siapa yang diberi tahu dan menulis surelnya, dan sebuah trigger (`sql/1193`) menolak menyelesaikan usulan tanpa pemberitahuan. Permintaan orang itu sendiri tidak membutuhkannya. Aturannya: [`docs/awcms/data-lifecycle.id.md`](../../../docs/awcms/data-lifecycle.id.md#email-tentang-akun-yang-tidak-aktif).
 - **`--dry-run`** mendaftar berapa akun yang akan diusulkan run sungguhan, per tenant, dan tidak membuka apa pun.
 - **Keputusan pemilik 2026-12-07** (ADR-0184): checker tidak dihapus, dan persetujuan usulan adalah SATU manusia (tanpa maker, sehingga maker-bukan-checker tidak terlibat; sebuah CHECK menjaga permintaan sapuan tetap pending sampai sebuah keputusan menamai checker selain orang yang dituju); profil dan pengenal tanpa akun adalah sub-isu terpisah; akun nonaktif sebelum rilis mulai dari waktu migrasi; legal hold per deskriptor dan fail-closed.
 - **Checker diperlihatkan apa yang ditulis persetujuan** (tabelnya dan apakah masing-masing dianonimkan, dihapus, atau dicabut) di `/admin/subject-requests`, dan baris audit persetujuan mencatat `origin`, `scope`, dan tabel yang ditulis beserta jumlah barisnya.
@@ -399,6 +401,7 @@ Kelas yang sama, bagian yang oleh ADR-0184 diserahkan ke sub-isu. Sebuah profil 
 - **Profil yang masih dirujuk record hidup tidak jatuh tempo** (ADR-0188, fail-closed): akun (`awcms_identities`), pemasok atau hubungan kerja yang hidup, pesan WhatsApp atau entity link menahannya, dan pengenal profil itu tidak mengikutinya. Daftarnya `domain/retained-profile-referrers.ts`; tes dan cek `security:readiness` gagal bila foreign key baru ke `awcms_profiles` tidak didaftarkan. Lantai UPDATE role pemilik membawa pengecualian yang sama ditambah legal hold. Restore profil yang sudah dianonimkan dijawab `409 PROFILE_ANONYMIZED`. Retensi statutori payroll dan pajak tidak dicakup job ini.
 - **Berbatas, tanpa kelaparan.** Paling banyak 100 baris per jenis per putaran, terlama dulu, baris yang sudah dihapus keluar dari predikat; job mengulang putaran per tenant sampai batas dan melapor `partial` bila menyentuhnya. Kegagalan satu tenant tidak menghentikan yang lain. Baris audit hanya memuat hitungan.
 - **`--dry-run`** menghitung apa yang dijangkau satu run per tenant dan tidak menulis apa pun. Job dikirim terdaftar tetapi TIDAK aktif (`backlog: "review-before-first-run"`, keputusan pemilik 2026-12-08, ADR-0188): baris crontab-nya dikomentari sampai operator membaca `--dry-run` per tenant produksi, karena baris yang di-soft-delete lebih dari 90 hari sebelum rilis jatuh tempo pada putaran pertama dan ditimpa tanpa bisa dibalik. Prosedur aktivasi ada di ADR-0188.
+- **Orangnya diberi tahu (Issue #2405).** `bun run data-lifecycle:erasure-notices:queue` (harian, juga dikomentari sampai tinjauan pertama) mengirim email mulai 7 hari sebelum tanggalnya. Sapuan memasukkan email kedua ke antrean dalam transaksi yang menghapus. `sql/1191` menolak penghapusan orang yang belum diberi tahu paling sedikit 72 jam sebelumnya; orang yang tidak dapat diberi tahu dihapus tepat waktu dan dihitung. Setelah penghapusan, kedua job membatalkan email yang tidak boleh keluar lagi dan menghapus alamat dari email lainnya. Siapa, apa, dan kapan: [`data-lifecycle.id.md`](../../../docs/awcms/data-lifecycle.id.md#penghapusan-otomatis-dan-siapa-yang-diberi-tahu).
 
 ## Konfigurasi
 

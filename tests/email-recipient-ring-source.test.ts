@@ -38,9 +38,15 @@ const INSTALL = "installEmailRecipientRingFromEnv";
 /** The composition roots that may import the env file (outside tests). */
 const COMPOSITION_ROOTS: readonly string[] = [
   "src/middleware.ts",
+  "scripts/channel-accounts-authorization-notice.ts",
   "scripts/crm-follow-up-dispatch.ts",
+  "scripts/data-lifecycle-account-erasure-notices.ts",
+  "scripts/data-lifecycle-erasure-notices.ts",
+  "scripts/data-lifecycle-retained-profile-anonymization.ts",
   "scripts/domain-events-dispatch-email.ts",
   "scripts/omnichannel-inbox-sla.ts",
+  // Shared by the three erasure-notice jobs above: the preflight only.
+  "scripts/lib/erasure-notice-dependencies.ts",
   // Operator tooling that validates or inspects the ring; neither is a job.
   "scripts/security-readiness.ts",
   "scripts/validate-env.ts"
@@ -51,7 +57,9 @@ const ENQUEUE_ENTRY_POINTS = [
   "email/application/workflow-notification-port-adapter",
   "email/application/auth-notification-port-adapter",
   "email/application/announcement-directory",
-  "email/application/direct-address-notification"
+  "email/application/direct-address-notification",
+  // Queues no mail itself: it hands the keyed hash to the function that does (#2405).
+  "email/application/erasure-notice-mail-adapter"
 ];
 
 const READ =

@@ -98,6 +98,10 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // 1.1.0 (#1165 audit, additive): `enqueueNotification` returns
     // `{ queued }` so a caller can tell "no template, nothing queued" from sent.
     workflow_notification: "1.1.0",
+    // erasure_notice_mail is provided by `email` and consumed, optionally, by
+    // `data_lifecycle` (Issue #2405): whether a notice about an automatic erasure can go
+    // to an address. First assigned number.
+    erasure_notice_mail: "1.0.0",
     // staff_availability is provided by `hr_workforce` (Issue #946, ADR-0132) and
     // consumed, optionally, by `booking` (Issue #949). First assigned number.
     staff_availability: "1.0.0",
@@ -118,6 +122,11 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // commission request through, because the worker may not touch the accrual
     // ledger. `commission_accrual` is unchanged. First assigned number.
     commission_intake: "1.0.0",
+    // commission_subject_scope is provided by `hr_commission` and consumed by
+    // `data_lifecycle`: whether the caller of a subject export may see the
+    // commission of that person (port `commission-subject-scope-port.ts`). First
+    // assigned number.
+    commission_subject_scope: "1.0.0",
     // tenant_admin provides (ADR-0060) — the office hierarchy resolver behind
     // `business_scope_hierarchy`. The port itself is unchanged from the day it
     // landed (#180); what changed is that a BASE module finally provides an
@@ -194,7 +203,11 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // reply, for the role `awcms_channel_reply`). Additive. `1.8.0` (Issue
     // #2332) ADDS the exported `ChannelAppWebhookPort` (webhooks signed with the
     // secret of a provider app: Facebook Page, Instagram, TikTok). Additive.
-    channel_account: "1.8.0",
+    // `1.9.0` (Issue #2358): the reply credential port also names the token it
+    // handed out and what it may answer, and ADDS
+    // `reportReplyCredentialRejected` (the provider refused that token).
+    // Additive for a caller; no fake or second implementation exists.
+    channel_account: "1.9.0",
     // social_publishing is provided by the base `social_publishing` module
     // (Issue #1145, ADR-0157), port `_shared/ports/social-publishing-port.ts`,
     // which `blog_content` already consumed (optional) while the provider was a

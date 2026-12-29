@@ -3003,6 +3003,27 @@ msgstr ""
 msgid "What approving writes"
 msgstr ""
 
+msgid "Approval possible"
+msgstr ""
+
+msgid "Now"
+msgstr ""
+
+msgid "From {time}"
+msgstr ""
+
+msgid "Not told yet. The daily run tells them, and the approval is possible 72 hours after that."
+msgstr ""
+
+msgid "Now. The person could not be told by e-mail."
+msgstr ""
+
+msgid "This proposal cannot be approved yet. Nothing was erased and the request stays pending. The person has to be told by e-mail at least 72 hours earlier. The list shows from when you can approve it."
+msgstr ""
+
+msgid "This proposal cannot be approved while the messages of a restored database are held. Nothing was erased and the request stays pending. Approve it after the operator has released the hold."
+msgstr ""
+
 msgid "table(s)"
 msgstr ""
 
@@ -4725,6 +4746,33 @@ msgid "Preview"
 # Issue #598 — the newsletter subscriber screen.
 
 msgid "Newsletter"
+msgstr ""
+
+msgid "Remove {email} for good? The address is deleted. A code made from it stays, so that the address remains suppressed. The address cannot be read from the code."
+msgstr ""
+
+msgid "Remove {email} from the list for good? The record of when this person agreed or left is deleted too. The address can sign up again."
+msgstr ""
+
+msgid "Nothing was removed: a legal hold applies to the subscriber list. Release the hold first."
+msgstr ""
+
+msgid "Nothing was removed: a suppressed address can only be removed when EMAIL_RECIPIENT_HASH_KEYS is set on the server."
+msgstr ""
+
+msgid "This address was removed already. Load the page again."
+msgstr ""
+
+msgid "The address could not be removed. Please try again."
+msgstr ""
+
+msgid "The address was removed."
+msgstr ""
+
+msgid "Removed address"
+msgstr ""
+
+msgid "An address that left is deleted by the retention job one year after that day."
 msgstr ""
 
 msgid "Subscribers"
@@ -9642,6 +9690,15 @@ msgstr ""
 msgid "The provider authorisation is not active."
 msgstr ""
 
+msgid "{provider} no longer accepts the authorization of this account, so messages and comments on it cannot be answered from here. Authorize it with that provider again and give this account the new authorization. If the account should stay disconnected, disconnect it here and also remove the app in the settings of that provider."
+msgstr ""
+
+msgid "The authorization ended"
+msgstr ""
+
+msgid "The provider authorization of this account does not cover this."
+msgstr ""
+
 msgid "WhatsApp Cloud API"
 msgstr ""
 
@@ -12796,6 +12853,9 @@ msgstr ""
 msgid "That message no longer exists. Reload the page."
 msgstr ""
 
+msgid "This message tells a person about the erasure of their data, so it cannot be cancelled."
+msgstr ""
+
 msgid "Waiting for the first event"
 msgstr ""
 
@@ -14884,4 +14944,55 @@ msgid "Last checked:"
 msgstr ""
 
 msgid "A legal hold applies to this list, so the entry cannot be removed. Release the hold first."
+msgstr ""
+
+msgid "Remove {name}"
+msgstr ""
+
+msgid "Remove {name} from the body? The change is stored when you save."
+msgstr ""
+
+msgid "Removed {name}. Save to keep the change."
+msgstr ""
+
+msgid "Nothing was saved, because of the body. What you typed is still here."
+msgstr ""
+
+msgid "Block {position}: {reason}"
+msgstr ""
+
+msgid "Block {position}, {name}: {reason}"
+msgstr ""
+
+msgid "image {item}"
+msgstr ""
+
+msgid "Further problems: {count}."
+msgstr ""
+
+msgid "an image was added by web address, which this site does not allow. Remove the card and save again."
+msgstr ""
+
+msgid "an image does not point to a picture in the media library. Remove the card and save again."
+msgstr ""
+
+msgid "an image is not a verified picture in the media library. Remove the card and save again."
+msgstr ""
+
+msgid "the video thumbnail is not a verified picture in the media library. Remove the card and save again."
+msgstr ""
+
+msgid "a link address is not allowed. Use https://, http://, mailto:, tel: or a path."
+msgstr ""
+
+msgid "the gallery holds an entry that cannot be saved. Remove the card and save again."
+msgstr ""
+
+msgid "the video details cannot be saved. Remove the card and save again."
+msgstr ""
+
+msgid "this text holds something that cannot be saved. Change it and save again."
+msgstr ""
+
+msgid "The body holds something that is not allowed, such as a script or an embedded frame, or it has too many blocks."
 msgstr ""

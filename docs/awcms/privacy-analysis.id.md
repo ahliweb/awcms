@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](privacy-analysis.md)
 
-<!-- i18n-source-hash: sha256:5d33a344cec0db37aa7cf28495a716ea6110789e2e645a1b4099485a80433826 -->
+<!-- i18n-source-hash: sha256:7e639f951d2f3a79be483fbafd64f8acc9a08e8ecf1a77a12453f5739da01c73 -->
 
 # Analisis privasi (langkah 3 alur pengembangan)
 
@@ -176,6 +176,10 @@ pengendali data yang terpisah, dan FORCE RLS memodelkan hal yang benar.
   berakhir (#2403). Pemberitahuan privasi harus menyebutkannya, misalnya: "Bila Anda meminta
   kami membatasi pemrosesan data Anda, hasil cek lokasi absensi Anda kami simpan sampai
   pembatasannya berakhir, juga setelah masa simpan normalnya."
+- **Alamat buletin yang berhenti.** Disimpan satu tahun setelah hari orangnya berhenti,
+  karena catatan itu menjawab keluhan di kemudian hari. Diputuskan pemilik pada
+  27 Desember 2026. Pemberitahuan privasi yang tetap menyebut masa simpannya
+  ([Alamat newsletter](data-lifecycle.id.md#alamat-newsletter-masa-simpan-dan-penghapusan-issue-2449)).
 - **Profil penagihan.** Disimpan sampai 5 tahun setelah hubungannya berakhir (pemilik, 27
   Desember 2026; belum dibangun).
 - **Dokumen kebijakan retensi.** Mulai 16 Januari 2027 pengendali membutuhkannya (PP 33/2026

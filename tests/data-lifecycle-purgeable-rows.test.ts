@@ -132,6 +132,9 @@ describe("the gate", () => {
     for (const condition of [
       { column: "status", isNull: false },
       { column: "created_at", before: "today" },
+      { column: "created_at", olderThanDays: 0 },
+      { column: "created_at", olderThanDays: 1.5 },
+      { column: "created_at", olderThanDays: "365" },
       { column: "status" }
     ]) {
       const statement = {
@@ -298,6 +301,22 @@ describe("the clause", () => {
         })
       ).join()
     ).toContain("awcms_newsletter_subscribers.profile_id");
+  });
+
+  test("a period of its own is counted from the column (#2449)", () => {
+    const clause = purgeCandidates(
+      withStatement({
+        rows: "only",
+        anyOf: [[{ column: "unsubscribed_at", olderThanDays: 365 }]],
+        reason: "test"
+      }),
+      TENANT,
+      CUTOFF
+    );
+    expect(clause.where).toBe(
+      "r.tenant_id = $1 AND r.created_at < $2::timestamptz AND ((r.unsubscribed_at < now() - make_interval(days => $3::int)))"
+    );
+    expect(clause.params).toEqual([TENANT, CUTOFF, 365]);
   });
 
   test("the age and the tenant are always part of it, in the other table too", () => {

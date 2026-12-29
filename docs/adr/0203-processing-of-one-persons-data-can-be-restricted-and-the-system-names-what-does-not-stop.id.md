@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:f1d4af267b19ec3a0a91cf14de28d6b92ea3afdf93b619f6757382957b56a68d -->
+<!-- i18n-source-hash: sha256:7703a58ea8d126961c4564bdad63d6201cc60b9ea2d669a238b35524ee3a91be -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -69,6 +69,7 @@ permintaan:
 | Tugas workflow, kunjungan orang yang login    | `workflow`, `visitor_analytics`          | Tidak bertanya                                |
 | Laporan, komentar, media                      | `reporting`, `comments`, `media_library` | Tidak bertanya                                |
 | Purge putusan lokasi                          | `hr_workforce`                           | **Bertanya**: orang yang dibatasi dilewati    |
+| Penghapusan otomatis akun dan profil          | `data_lifecycle`                         | Belum bertanya: #2463 (bagian 6)              |
 | Purge retensi lainnya                         | setiap modul                             | Belum bertanya: #2463 (bagian 7)              |
 | Login, sesi, audit                            | `identity_access`, `logging`             | Tidak pernah bertanya: keamanan               |
 
@@ -126,8 +127,14 @@ dalam 72 jam itu tidak bisa dikembalikan.
 
 ### 6. Di samping mekanisme lain
 
-- **Penghapusan:** tidak dihalangi pembatasan, karena orangnya meminta keduanya. Barisnya
-  tetap ada.
+- **Penghapusan yang diminta orangnya:** tidak dihalangi pembatasan, karena orangnya
+  meminta keduanya. Barisnya tetap ada.
+- **Penghapusan otomatis (ADR-0184, ADR-0188):** tidak ada yang memintanya, jadi ini
+  penghapusan menurut umur dan bagian 7 butir 1 berlaku. Ia belum bertanya (#2463,
+  langkah pertamanya). Sebelum itu seseorang menghentikannya manual: pemberi persetujuan
+  membiarkan usulan untuk akun itu tetap menunggu selama pembatasannya terbuka.
+  Penghapusan profil terhapus tanpa akun tidak punya persetujuan, jadi hanya legal hold
+  yang menghentikannya, dan hold mencakup lebih dari satu orang.
 - **Ekspor:** tetap berjalan, dan memuat pembatasannya beserta alasannya.
 - **Penahanan hukum:** menyimpan baris; pembatasan menghentikan pemakaiannya. Keduanya bisa
   berlaku bersamaan.

@@ -4,6 +4,7 @@ import {
   auditChannelAccounts,
   authorizeRequestedScope,
   commonRefusal,
+  oauthActorOf,
   readValidatedBody,
   secretStoreUnavailable
 } from "../../../../../../modules/channel-accounts/application/channel-accounts-route-support";
@@ -19,7 +20,7 @@ import {
  * `POST /api/v1/channel-accounts/connections/oauth/start` (Issue #1140,
  * threat T1) — begins an OAuth 2.0 authorisation for a provider. Creates a
  * single-use `state` (256 random bits, stored only as a SHA-256, bound to this
- * tenant and this person, valid for 10 minutes) and, where the provider offers
+ * tenant, this person and this session, valid for 10 minutes) and, where the provider offers
  * PKCE, an S256 challenge whose verifier is held server-side as ciphertext. The
  * redirect URI is this deployment's own fixed callback and is NOT an input.
  * Returns the provider's authorisation URL for the browser to visit.
@@ -58,12 +59,16 @@ export const POST = defineTenantRoute<OAuthStartInput>({
 
     if (scopeRefusal) return scopeRefusal;
 
-    const { tx, tenantId, auth, prepared, now } = context;
+    const actor = await oauthActorOf(context);
+
+    if (actor instanceof Response) return actor;
+
+    const { tx, tenantId, prepared, now } = context;
     const result = await startOAuthGrant(
       tx,
       defaultSecretStore,
       tenantId,
-      auth.context.tenantUserId,
+      actor,
       prepared,
       now
     );
@@ -84,6 +89,7 @@ export const POST = defineTenantRoute<OAuthStartInput>({
       message: "Provider authorisation started.",
       attributes: {
         provider: prepared.provider,
+        purpose: prepared.purpose,
         scopeCount: prepared.scopes.length
       }
     });

@@ -75,7 +75,24 @@ export const channelAccountsModule = defineModule({
   // Issue #1141: the port a channel module asks "may this account send now?"
   // (`_shared/ports/channel-account-port.ts`). The first consumer is
   // `whatsapp_delivery`.
-  capabilities: { provides: ["channel_account"] },
+  capabilities: {
+    provides: ["channel_account"],
+    consumes: [
+      // #2358 (ADR-0205): the email about an authorization that ended.
+      {
+        capability: "workflow_notification",
+        providedBy: "email",
+        optional: true
+      }
+    ]
+  },
+  workerEmailCategories: [
+    {
+      category: "channel.authorization_ended",
+      reason:
+        "tells the owner of a channel account that the provider ended its authorization, from the worker job that stamps the notice (sql/1111, #2358)"
+    }
+  ],
   api: {
     openApiPath: "openapi/modules/channel-accounts.openapi.yaml",
     basePath: "/api/v1/channel-accounts"
@@ -189,6 +206,20 @@ export const channelAccountsModule = defineModule({
         "Hourly via cron/systemd timer; a tenant with a backlog beyond the pass bound is finished by the next run.",
       environmentNotes:
         "Pure PostgreSQL operation, run as `awcms_app` (DATABASE_URL): no worker role holds any privilege on the channel tables. It decrypts nothing and needs no key ring. Runs even while CHANNEL_ACCOUNTS_ENABLED is off. No network egress. Safe in offline/LAN deployments.",
+      safeInOfflineLan: true
+    },
+    {
+      command: "bun run channel-accounts:authorization-notice",
+      schedule: {
+        mode: "cron",
+        expression: "3-59/5 * * * *",
+        backlog: "bounded"
+      },
+      purpose:
+        "For every active tenant, queue one email per conversation authorization that the provider ended (Issue #2358, ADR-0205) to the owners of the channel account, or to the person who connected it when it has no owner. The stamp is written in the transaction that queues the email, so a grant is told about once. A notice that could not be queued is tried again for seven days.",
+      recommendedSchedule: "Every 5 minutes via cron/systemd timer.",
+      environmentNotes:
+        "Runs as `awcms_worker` on column grants (sql/1111): it reads no token and may write only the stamp. A no-op while CHANNEL_ACCOUNTS_ENABLED is off. It needs EMAIL_RECIPIENT_HASH_KEYS when email is on, and the default template of `channel.authorization_ended` (`email:templates:seed-defaults` for a tenant that exists already). It calls no provider; the email leaves through the outbox. Safe in offline/LAN deployments.",
       safeInOfflineLan: true
     },
     {

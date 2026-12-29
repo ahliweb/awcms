@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0136-configurable-payroll-segregation-of-duties-mode.md)
 
-<!-- i18n-source-hash: sha256:59461d381b10496914e963a447322bf47dfece9f9514d24615285e564da6b525 -->
+<!-- i18n-source-hash: sha256:114ec29c35b3f7d023780dd8c4bbfc55e59fb405bce5582e05b70d4abb076c0a -->
 
 # ADR-0136 — Pemisahan tugas payroll dapat dikonfigurasi per tenant (ketat secara default, dapat dilonggarkan ke siapkan ≠ setujui)
 
@@ -113,3 +113,10 @@ Tes yang diwajibkan (ketat, longgar, peralihan mode, izin, idempotency, step-up,
 - Batas itu adalah pembacaan proyek sendiri atas PP 36/2021 Pasal 65, bukan nasihat hukum: [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.id.md).
 - Kalimat di atas yang menyebut A1 Diusulkan, atau bahwa #957 harus menunggu penerimaan, menggambarkan waktu sebelum catatan ini.
 - Belum ada yang diimplementasikan.
+
+## Amandemen 2026-12-28, ketiga — pembalikan berakhir di `finalized`, dan yang memintanya boleh memfinalisasinya
+
+- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-28.
+- **Pembalikan berakhir di `finalized`.** Ia dihitung, disetujui, dan difinalisasi, dan tidak ditandai dibayar, karena tidak mengirim uang kepada siapa pun. Langkah ke `finalized` itulah yang berlaku: run asli menjadi `reversed`.
+- **Orang yang meminta pembalikan boleh memfinalisasinya.** Penghitungan dan persetujuannya tetap oleh orang lain (R × C dan R × A di bagian 7, tidak berubah).
+- "Dihitung, disetujui, difinalisasi, **dan dibayar** seperti run lain" di bagian 7, butir 1, menggambarkan waktu sebelum catatan ini. Begitu juga setiap "Tidak ada yang diimplementasikan" di bagian 7 dan di dua amandemen di atas: separuh database sudah ada (`sql/1154`, #957). Belum ada route yang memakainya (#960).

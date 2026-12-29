@@ -5,6 +5,7 @@
  * empty table refuses everything (fail-closed), and neither runtime role can
  * write the table, so a runtime path cannot widen its own repertoire.
  */
+import { ERASURE_NOTICE_CATEGORIES } from "../../src/modules/email/domain/email-erasure-notice";
 import {
   afterAll,
   beforeAll,
@@ -42,6 +43,8 @@ const PRE_410_CATEGORIES = [
   "hr.attendance_correction_cancelled",
   "hr.attendance_correction_rejected"
 ];
+/** Added after sql/410, each by its own migration: sql/1111 (Issue #2358). */
+const LATER_CATEGORIES = ["channel.authorization_ended"];
 
 function workerInsert(
   category: string,
@@ -80,12 +83,22 @@ suite("worker e-mail category allow-list is data (#1277)", () => {
     `;
   });
 
-  test("migration seeds exactly the six categories the sql/371 guard allowed", async () => {
+  test("the migrations seed the six categories of sql/371, the erasure notices a job queues, and the ones added since", async () => {
     const rows = (await getAdminSql()`
       SELECT category FROM awcms_email_worker_categories ORDER BY category
     `) as { category: string }[];
 
-    expect(rows.map((row) => row.category)).toEqual(PRE_410_CATEGORIES);
+    // The notices (#2405) are on the list, and a trigger keeps them for their function.
+    // Not the one after the erasure of an account: the approval queues it, not a job.
+    expect(rows.map((row) => row.category)).toEqual(
+      [
+        ...PRE_410_CATEGORIES,
+        ...ERASURE_NOTICE_CATEGORIES.filter(
+          (category) => category !== "system.account_erasure_notice_after"
+        ),
+        ...LATER_CATEGORIES
+      ].sort()
+    );
   });
 
   test("every category the pre-410 guard allowed is still accepted for a worker insert, and unlisted ones are refused", async () => {

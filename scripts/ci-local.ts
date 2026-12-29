@@ -88,7 +88,7 @@ export const WORKFLOW_CI = ".github/workflows/ci.yml";
 export const WORKFLOW_CHANGESETS = ".github/workflows/changesets.yml";
 
 /** `bun-version:` of the `quality`, `e2e-smoke`, `integration-shards` jobs. */
-export const CI_BUN_CURRENT = "1.4.5";
+export const CI_BUN_CURRENT = "1.5.0";
 /** `bun-version:` of the `minimum-supported` job (`engines.bun >=1.4.0`). */
 export const CI_BUN_MINIMUM = "1.4.0";
 /** Major of the `postgres:<tag>` service image CI uses. */
@@ -165,6 +165,7 @@ export type JobId =
   | "quality"
   | "integration"
   | "minimum-supported"
+  | "varnish-vcl"
   | "e2e";
 
 /** Execution order: cheap and fast to fail first, the browser job last. */
@@ -174,6 +175,7 @@ export const JOB_ORDER: readonly JobId[] = [
   "quality",
   "integration",
   "minimum-supported",
+  "varnish-vcl",
   "e2e"
 ];
 
@@ -1698,6 +1700,32 @@ echo "OK: tidak ada berkas .env yang ter-track."`
       "actions/checkout": GITHUB_ACTION_OMISSIONS["actions/checkout"],
       "Cache Bun install cache":
         GITHUB_ACTION_OMISSIONS["Cache Bun install cache"]
+    }
+  },
+  {
+    id: "varnish-vcl",
+    aliases: [],
+    workflow: WORKFLOW_CI,
+    workflowJob: "varnish-vcl",
+    title: "Varnish VCL (pinned image)",
+    needsDatabase: false,
+    async preflight() {
+      const docker = await capture(["docker", "info"]).catch(() => ({
+        code: 1
+      }));
+
+      return docker.code === 0 ? null : "no reachable Docker daemon";
+    },
+    steps: [
+      {
+        kind: "shell",
+        step: "Compile and exercise the VCL",
+        run: "bun run edge-cache:vcl:smoke"
+      }
+    ],
+    omitted: {
+      "actions/checkout": GITHUB_ACTION_OMISSIONS["actions/checkout"],
+      "Setup Bun": GITHUB_ACTION_OMISSIONS["Setup Bun"]
     }
   },
   {

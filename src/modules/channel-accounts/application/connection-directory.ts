@@ -13,11 +13,12 @@
  * the three calls it needs: {@link activateConnectionGrant},
  * {@link acquireRefreshLease} + {@link completeRefresh} / {@link failRefresh}.
  *
- * ## The callback is bound to three things, and answers one way
+ * ## The callback is bound to four things, and answers one way
  *
- * The `state` must (1) exist, (2) be unexpired and unconsumed, and (3) have been
- * started by THIS tenant and THIS person. Every failure returns the same
- * `STATE_INVALID`: which of the three failed is not an oracle for a forger. The
+ * The `state` must (1) exist, (2) be unexpired and unconsumed, (3) have been
+ * started by THIS tenant and THIS person, and (4) in THIS session (ADR-0205).
+ * Every failure returns the same `STATE_INVALID`: which of the four failed is
+ * not an oracle for a forger. The
  * tenant is also carried inside the state parameter (as the SSO flow does) and
  * must equal the request's tenant, so a callback cannot be pointed at another
  * tenant than the one that started it.
@@ -40,6 +41,11 @@ import {
 import { resolveChannelOAuthRedirectUri } from "../domain/channel-accounts-config";
 import { getProviderRow } from "../domain/provider-matrix";
 import type { OAuthStartInput } from "../domain/channel-accounts-validation";
+import {
+  SOCIAL_TOKEN_PROVIDERS,
+  conversationScopesOf,
+  type ConnectionPurpose
+} from "../domain/connection-purpose";
 import {
   decodeKeysetCursor,
   encodeKeysetCursor,
@@ -71,6 +77,8 @@ function publicValueDigest(value: string): string {
 export type ConnectionView = {
   id: string;
   provider: string;
+  /** What the person authorized (ADR-0205). Never changes. */
+  purpose: ConnectionPurpose;
   authMode: string;
   grantState: ChannelGrantState;
   label: string | null;
@@ -92,6 +100,7 @@ export type ConnectionView = {
 type ConnectionRow = {
   id: string;
   provider: string;
+  purpose: ConnectionPurpose;
   auth_mode: string;
   grant_state: ChannelGrantState;
   label: string | null;
@@ -108,7 +117,7 @@ type ConnectionRow = {
   created_at: Date;
 };
 
-const CONNECTION_COLUMNS = `id, provider, auth_mode, grant_state, label,
+const CONNECTION_COLUMNS = `id, provider, purpose, auth_mode, grant_state, label,
   granted_scopes, issued_at, expires_at, refresh_expires_at, revoked_at,
   access_secret_id, pending_code_secret_id, connected_by,
   business_scope_type, business_scope_id, created_at`;
@@ -117,6 +126,7 @@ function toConnectionView(row: ConnectionRow): ConnectionView {
   return {
     id: row.id,
     provider: row.provider,
+    purpose: row.purpose,
     authMode: row.auth_mode,
     grantState: row.grant_state,
     label: row.label,
@@ -289,15 +299,7 @@ export const SUBJECT_IS_ACCOUNT_PROVIDERS: ReadonlySet<string> = new Set([
   "instagram"
 ]);
 
-/** The six social providers whose tokens `awcms_social_token` manages (sql/479). */
-export const SOCIAL_TOKEN_PROVIDERS = [
-  "facebook",
-  "instagram",
-  "threads",
-  "tiktok",
-  "youtube",
-  "linkedin"
-] as const;
+export { SOCIAL_TOKEN_PROVIDERS };
 
 /**
  * Revokes, in a bounded batch for ONE tenant, the social connections that name
@@ -541,11 +543,18 @@ export type StartOAuthOutcome =
         | "TOO_MANY_PENDING";
     };
 
+/**
+ * Who runs the flow: the person AND the session. A callback in another session
+ * of the same person is refused, so an authorization started on one device
+ * cannot be completed by a link opened on another.
+ */
+export type OAuthActor = { tenantUserId: string; sessionId: string };
+
 export async function startOAuthGrant(
   tx: Bun.SQL,
   store: SecretStorePort,
   tenantId: string,
-  actorTenantUserId: string,
+  actor: OAuthActor,
   input: OAuthStartInput,
   now: Date,
   env: NodeJS.ProcessEnv = process.env
@@ -560,7 +569,7 @@ export async function startOAuthGrant(
     return { outcome: "refused", code: "AUTH_MODE_INVALID" };
   }
 
-  const adapter = getChannelOAuthAdapter(input.provider);
+  const adapter = getChannelOAuthAdapter(input.provider, input.purpose);
 
   if (!adapter) {
     return { outcome: "refused", code: "PROVIDER_ADAPTER_UNAVAILABLE" };
@@ -568,7 +577,15 @@ export async function startOAuthGrant(
 
   // The scopes a client names are a request (Issue #1147): the connector's
   // declared policy decides, before any state or secret is written.
-  if (!channelOAuthScopesAcceptable(adapter, input.scopes)) {
+  // Whatever that policy says, a publishing authorization never asks for access
+  // to messages or comments (ADR-0205).
+  const conversationScopes =
+    input.purpose === "publishing" ? conversationScopesOf(input.provider) : [];
+
+  if (
+    !channelOAuthScopesAcceptable(adapter, input.scopes) ||
+    input.scopes.some((scope) => conversationScopes.includes(scope))
+  ) {
     return { outcome: "refused", code: "SCOPES_NOT_PERMITTED" };
   }
 
@@ -586,7 +603,7 @@ export async function startOAuthGrant(
 
   const pending = (await tx`
     SELECT count(*)::int AS pending FROM awcms_channel_oauth_states
-    WHERE tenant_id = ${tenantId} AND initiated_by = ${actorTenantUserId}
+    WHERE tenant_id = ${tenantId} AND initiated_by = ${actor.tenantUserId}
       AND consumed_at IS NULL AND expires_at > ${now}
   `) as { pending: number }[];
 
@@ -607,7 +624,7 @@ export async function startOAuthGrant(
         tenantId,
         purpose: "oauth_pkce_verifier",
         plaintext: verifier,
-        createdBy: actorTenantUserId
+        createdBy: actor.tenantUserId
       })
     ).secretId;
   }
@@ -617,12 +634,13 @@ export async function startOAuthGrant(
 
   await tx`
     INSERT INTO awcms_channel_oauth_states
-      (tenant_id, provider, state_hash, initiated_by, pkce_secret_id,
-       redirect_uri_hash, requested_scopes, business_scope_type,
-       business_scope_id, expires_at)
-    VALUES (${tenantId}, ${input.provider}, ${hashOAuthState(rawState)},
-            ${actorTenantUserId}, ${pkceSecretId}, ${publicValueDigest(redirectUri)},
-            ${input.scopes}, ${scope?.type ?? null}, ${scope?.id ?? null},
+      (tenant_id, provider, purpose, state_hash, initiated_by,
+       initiated_session_id, pkce_secret_id, redirect_uri_hash,
+       requested_scopes, business_scope_type, business_scope_id, expires_at)
+    VALUES (${tenantId}, ${input.provider}, ${input.purpose},
+            ${hashOAuthState(rawState)}, ${actor.tenantUserId},
+            ${actor.sessionId}, ${pkceSecretId},
+            ${publicValueDigest(redirectUri)}, ${input.scopes}, ${scope?.type ?? null}, ${scope?.id ?? null},
             ${expiresAt})
   `;
 
@@ -656,7 +674,7 @@ export async function completeOAuthCallback(
   tx: Bun.SQL,
   store: SecretStorePort,
   tenantId: string,
-  tenantUserId: string,
+  actor: OAuthActor,
   input: { stateParam: string; code: string | null; providerError: boolean },
   now: Date,
   env: NodeJS.ProcessEnv = process.env
@@ -677,8 +695,8 @@ export async function completeOAuthCallback(
   }
 
   const rows = (await tx`
-    SELECT id, provider, initiated_by, pkce_secret_id, redirect_uri_hash,
-           requested_scopes, business_scope_type, business_scope_id,
+    SELECT id, provider, purpose, initiated_by, initiated_session_id,
+           pkce_secret_id, redirect_uri_hash, requested_scopes, business_scope_type, business_scope_id,
            consumed_at, expires_at
     FROM awcms_channel_oauth_states
     WHERE tenant_id = ${tenantId} AND state_hash = ${hashOAuthState(parsed.token)}
@@ -686,7 +704,9 @@ export async function completeOAuthCallback(
   `) as {
     id: string;
     provider: string;
+    purpose: ConnectionPurpose;
     initiated_by: string;
+    initiated_session_id: string | null;
     pkce_secret_id: string | null;
     redirect_uri_hash: string;
     requested_scopes: string[];
@@ -702,7 +722,10 @@ export async function completeOAuthCallback(
     !state ||
     state.consumed_at !== null ||
     state.expires_at.getTime() <= now.getTime() ||
-    state.initiated_by !== tenantUserId ||
+    state.initiated_by !== actor.tenantUserId ||
+    // NULL is refused too: a state written before sql/1110, or by an instance of
+    // the previous release, names no session. The person starts again.
+    state.initiated_session_id !== actor.sessionId ||
     // The deployment's callback URI must be the one the flow was started with.
     state.redirect_uri_hash !== publicValueDigest(declaredRedirectUri)
   ) {
@@ -730,16 +753,16 @@ export async function completeOAuthCallback(
     tenantId,
     purpose: "oauth_authorization_code",
     plaintext: input.code,
-    createdBy: tenantUserId
+    createdBy: actor.tenantUserId
   });
   const created = (await tx`
     INSERT INTO awcms_channel_provider_connections
-      (tenant_id, provider, auth_mode, grant_state, redirect_uri_hash,
-       oauth_state_id, pending_code_secret_id, connected_by,
+      (tenant_id, provider, purpose, auth_mode, grant_state,
+       redirect_uri_hash, oauth_state_id, pending_code_secret_id, connected_by,
        business_scope_type, business_scope_id)
-    VALUES (${tenantId}, ${state.provider}, 'oauth2', 'pending',
-            ${state.redirect_uri_hash}, ${state.id}, ${code.secretId},
-            ${tenantUserId}, ${state.business_scope_type},
+    VALUES (${tenantId}, ${state.provider}, ${state.purpose}, 'oauth2',
+            'pending', ${state.redirect_uri_hash}, ${state.id},
+            ${code.secretId}, ${actor.tenantUserId}, ${state.business_scope_type},
             ${state.business_scope_id})
     RETURNING id
   `) as { id: string }[];
@@ -941,6 +964,7 @@ export const MAX_DERIVED_CONNECTIONS_PER_GRANT = 50;
 export type ClaimedHandoff = {
   connectionId: string;
   provider: string;
+  purpose: ConnectionPurpose;
   code: string;
   codeVerifier: string | null;
   requestedScopes: string[];
@@ -952,7 +976,8 @@ export type ClaimOutcome =
   | { outcome: "none" };
 
 /**
- * Claims the OLDEST unclaimed hand-off of one of `providers` for ONE tenant:
+ * Claims the OLDEST unclaimed hand-off of one of `targets` (a provider AND the
+ * purpose its exchanger serves) for ONE tenant:
  * locks it (`SKIP LOCKED`, so concurrent runners take different rows), decrypts
  * the authorisation code and the PKCE verifier, and DELETES both ciphertexts
  * in this transaction through {@link eraseHandoffSecrets}. After commit the
@@ -970,27 +995,38 @@ export async function claimNextHandoff(
   tx: Bun.SQL,
   store: SecretStorePort,
   tenantId: string,
-  providers: readonly string[]
+  targets: readonly { provider: string; purpose: ConnectionPurpose }[]
 ): Promise<ClaimOutcome> {
-  if (providers.length === 0) return { outcome: "none" };
+  if (targets.length === 0) return { outcome: "none" };
 
   const rows = (await tx`
-    SELECT c.id, c.provider, c.pending_code_secret_id, s.pkce_secret_id,
-           s.requested_scopes
+    SELECT c.id, c.provider, c.purpose, c.pending_code_secret_id,
+           s.pkce_secret_id, s.requested_scopes
     FROM awcms_channel_provider_connections AS c
+    JOIN unnest(
+      ${tx.array(
+        targets.map((target) => target.provider),
+        "text"
+      )}::text[],
+      ${tx.array(
+        targets.map((target) => target.purpose),
+        "text"
+      )}::text[]
+    ) AS t(provider, purpose)
+      ON t.provider = c.provider AND t.purpose = c.purpose
     LEFT JOIN awcms_channel_oauth_states AS s
       ON s.tenant_id = c.tenant_id AND s.id = c.oauth_state_id
     WHERE c.tenant_id = ${tenantId}
       AND c.grant_state = 'pending'
       AND c.auth_mode = 'oauth2'
       AND c.pending_code_secret_id IS NOT NULL
-      AND c.provider = ANY(${tx.array([...providers], "text")})
     ORDER BY c.created_at, c.id
     LIMIT 1
     FOR UPDATE OF c SKIP LOCKED
   `) as {
     id: string;
     provider: string;
+    purpose: ConnectionPurpose;
     pending_code_secret_id: string;
     pkce_secret_id: string | null;
     requested_scopes: string[] | null;
@@ -1044,6 +1080,7 @@ export async function claimNextHandoff(
     handoff: {
       connectionId: row.id,
       provider: row.provider,
+      purpose: row.purpose,
       code,
       codeVerifier,
       requestedScopes: row.requested_scopes ?? []
@@ -1102,7 +1139,7 @@ export type DeriveOutcome =
  * ADR-0174 section 2, owner decision Q3 (a): ONE connection per Page. For a
  * CLAIMED hand-off (pending, code already erased), stores each Page token as
  * a new `provider_access_token` and inserts one `active` connection naming the
- * Page, carrying the grant's tenant, provider, state, person and business
+ * Page, carrying the grant's tenant, provider, purpose, state, person and business
  * scope; then closes the hand-off (`revoked`). The user token is not a
  * parameter: it never reaches this function or any row (Q2 (a)).
  *
@@ -1121,7 +1158,7 @@ export async function deriveConnectionsFromGrant(
   now: Date
 ): Promise<DeriveOutcome> {
   const rows = (await tx`
-    SELECT c.provider, c.grant_state, c.pending_code_secret_id,
+    SELECT c.provider, c.purpose, c.grant_state, c.pending_code_secret_id,
            c.oauth_state_id, c.connected_by, c.business_scope_type,
            c.business_scope_id, s.requested_scopes
     FROM awcms_channel_provider_connections AS c
@@ -1131,6 +1168,7 @@ export async function deriveConnectionsFromGrant(
     FOR UPDATE OF c
   `) as {
     provider: string;
+    purpose: ConnectionPurpose;
     grant_state: ChannelGrantState;
     pending_code_secret_id: string | null;
     oauth_state_id: string | null;
@@ -1176,12 +1214,12 @@ export async function deriveConnectionsFromGrant(
     });
     const created = (await tx`
       INSERT INTO awcms_channel_provider_connections
-        (tenant_id, provider, auth_mode, grant_state, granted_scopes,
+        (tenant_id, provider, purpose, auth_mode, grant_state, granted_scopes,
          scope_list_hash, issued_at, expires_at, access_secret_id,
          oauth_state_id, connected_by, business_scope_type,
          business_scope_id, external_subject_id)
-      VALUES (${tenantId}, ${handoff.provider}, 'oauth2', 'active', ${scopes},
-              ${scopeHash}, ${now}, ${subject.expiresAt}, ${access.secretId},
+      VALUES (${tenantId}, ${handoff.provider}, ${handoff.purpose}, 'oauth2',
+              'active', ${scopes}, ${scopeHash}, ${now}, ${subject.expiresAt}, ${access.secretId},
               ${handoff.oauth_state_id}, ${handoff.connected_by},
               ${handoff.business_scope_type}, ${handoff.business_scope_id},
               ${subject.externalSubjectId})
@@ -1466,17 +1504,23 @@ export async function completeRefresh(
   tokens: {
     accessToken: string;
     refreshToken: string | null;
+    /** Of a ROTATED refresh token only; absent = the provider did not say. */
+    refreshExpiresAt?: Date | null;
     expiresAt: Date | null;
   }
 ): Promise<CompleteRefreshOutcome> {
   const held = (await tx`
-    SELECT access_secret_id, refresh_secret_id
+    SELECT access_secret_id, refresh_secret_id, refresh_expires_at
     FROM awcms_channel_provider_connections
     WHERE tenant_id = ${tenantId} AND id = ${connectionId}
       AND grant_state = 'active' AND version = ${leaseVersion}
       AND refresh_lease_until IS NOT NULL
     FOR UPDATE
-  `) as { access_secret_id: string | null; refresh_secret_id: string | null }[];
+  `) as {
+    access_secret_id: string | null;
+    refresh_secret_id: string | null;
+    refresh_expires_at: Date | null;
+  }[];
   const row = held[0];
 
   if (!row) return { outcome: "lease_lost" };
@@ -1504,6 +1548,11 @@ export async function completeRefresh(
       UPDATE awcms_channel_provider_connections
       SET access_secret_id = ${access.secretId},
           refresh_secret_id = ${rotated?.secretId ?? row.refresh_secret_id},
+          refresh_expires_at = ${
+            rotated && tokens.refreshExpiresAt !== undefined
+              ? tokens.refreshExpiresAt
+              : row.refresh_expires_at
+          },
           expires_at = ${tokens.expiresAt},
           refresh_lease_until = NULL, refresh_failure_count = 0,
           version = version + 1, updated_at = now()
@@ -1533,6 +1582,62 @@ export async function completeRefresh(
   }
 
   return { outcome: "refreshed" };
+}
+
+/**
+ * Erases the tokens of conversation grants that ended (ADR-0205): nothing may
+ * use them again, a person has to authorize anew. ONE statement moves both
+ * pointers and deletes both rows, as in {@link completeRefresh}: the delete
+ * policy of the token role sees a secret only through the pointer. The guard of
+ * sql/1111 admits exactly this change of an ended grant. A `publishing` grant
+ * keeps its tokens, as before.
+ */
+export async function eraseEndedConversationGrants(
+  tx: Bun.SQL,
+  tenantId: string,
+  limit: number
+): Promise<number> {
+  const rows = (await tx`
+    WITH due AS (
+      SELECT id, access_secret_id, refresh_secret_id
+      FROM awcms_channel_provider_connections
+      WHERE tenant_id = ${tenantId}
+        AND purpose = 'conversation' AND grant_state = 'expired'
+        AND (access_secret_id IS NOT NULL OR refresh_secret_id IS NOT NULL)
+      ORDER BY id
+      LIMIT ${limit}
+      FOR UPDATE SKIP LOCKED
+    ), moved AS (
+      UPDATE awcms_channel_provider_connections AS c
+      SET access_secret_id = NULL, refresh_secret_id = NULL,
+          version = c.version + 1, updated_at = now()
+      FROM due
+      WHERE c.tenant_id = ${tenantId} AND c.id = due.id
+      RETURNING c.id
+    ), erased AS (
+      DELETE FROM awcms_channel_secrets AS s
+      USING due
+      WHERE s.tenant_id = ${tenantId}
+        AND s.id IN (due.access_secret_id, due.refresh_secret_id)
+        AND EXISTS (SELECT 1 FROM moved WHERE moved.id = due.id)
+      RETURNING s.id
+    )
+    SELECT (SELECT count(*)::int FROM moved) AS moved,
+           (SELECT count(*)::int FROM erased) AS erased,
+           (SELECT count(access_secret_id)::int + count(refresh_secret_id)::int
+            FROM due) AS held
+  `) as { moved: number; erased: number; held: number }[];
+  const done = rows[0]!;
+
+  // A token this caller could not delete must not lose its pointer: it would
+  // stay behind with nothing that names it.
+  if (done.erased !== done.held) {
+    throw new Error(
+      "channel_accounts: the tokens of an ended grant could not all be erased"
+    );
+  }
+
+  return done.moved;
 }
 
 export type FailRefreshOutcome =

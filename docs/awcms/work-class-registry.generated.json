@@ -602,6 +602,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/channel-accounts/accounts/[id]/connection.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/channel-accounts/accounts/[id]/credential.ts",
       "workClass": "interactive",
       "source": "factory"
@@ -1738,6 +1743,11 @@
     },
     {
       "path": "src/pages/api/v1/news-portal/homepage-sections/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/newsletter/subscribers/[id]/index.ts",
       "workClass": "interactive",
       "source": "factory"
     },
@@ -2915,6 +2925,12 @@
       "rationale": "Scheduled reminder/confirmation dispatcher (booking:reminders:dispatch, Issue #943, ADR-0131/ADR-0133), every minute — database-only: each tenant pass reads through three narrow SECURITY DEFINER functions (sql/285), settles intents (sql/284) and writes the delivery module's queue row through its port (one INSERT; the provider is called by whatsapp:dispatch, another process). A late pass delays a notice by a minute and never touches a booking. Both its pass and its --dry-run count pass workClass: \"maintenance\" explicitly."
     },
     {
+      "path": "scripts/channel-accounts-authorization-notice.ts",
+      "workClass": "maintenance",
+      "source": "registry",
+      "rationale": "Scheduled notice about a conversation authorization that the provider ended (channel-accounts:authorization-notice, Issue #2358, ADR-0205), every five minutes — database-only: one short transaction per grant queues an e-mail through the workflow_notification port and writes the stamp (the provider is called by email:dispatch, another process). A late pass delays that e-mail by minutes; the admin screen shows the same fact meanwhile. Every pass, --dry-run included, passes workClass: \"maintenance\" explicitly."
+    },
+    {
       "path": "scripts/comments-retention.ts",
       "workClass": "maintenance",
       "source": "registry",
@@ -2945,10 +2961,22 @@
       "rationale": "Scheduled autonomous retention sweep of leads (crm-leads:retention:sweep, Issue #1682, ADR-0189) — tolerant of delay by construction: a late pass costs a later erasure and never exposes anything, and the leads it reaches are already past their window. Both its pass and its --dry-run count pass workClass: \"maintenance\" explicitly."
     },
     {
+      "path": "scripts/data-lifecycle-account-erasure-notices.ts",
+      "workClass": "maintenance",
+      "source": "registry",
+      "rationale": "Scheduled notices before the erasure of an inactive account (data-lifecycle:account-erasure-notices:queue, Issue #2405), from 7 days before the date. A late pass moves the day on which a checker can approve the erasure, and never erases anybody. The pass and its --dry-run count pass workClass: \"maintenance\" explicitly."
+    },
+    {
       "path": "scripts/data-lifecycle-archive-purge.ts",
       "workClass": "maintenance",
       "source": "registry",
       "rationale": "Scheduled bounded archive/purge (data-lifecycle:archive-purge, Issue #745) — same tolerant-of-delay, never-latency-sensitive profile as audit-log-purge/form-draft-purge; every withTenantOrThrow call inside archive-purge-job.ts already passes workClass: \"maintenance\" explicitly."
+    },
+    {
+      "path": "scripts/data-lifecycle-erasure-notices.ts",
+      "workClass": "maintenance",
+      "source": "registry",
+      "rationale": "Scheduled notices before the automatic erasure of a profile (data-lifecycle:erasure-notices:queue, Issue #2405), from 7 days before the date. A late pass moves the erasure of the people it did not reach, never erases somebody untold: the database asks for 72 hours after the notice. The pass and its --dry-run count pass workClass: \"maintenance\" explicitly."
     },
     {
       "path": "scripts/data-lifecycle-retained-profile-anonymization.ts",

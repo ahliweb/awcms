@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](family-compatibility.md)
 
-<!-- i18n-source-hash: sha256:fa8a43ced43338971a09c06cec7a65c59455f9bfc310b290962ad469905dad54 -->
+<!-- i18n-source-hash: sha256:1a014393b9f232aba86a19efb250cdf8a1b12b1c014199fa668e3624f15eb58b -->
 
 # Manifes kontrak keluarga AWCMS
 
@@ -50,11 +50,11 @@ Nilai `declared` di manifest WAJIB sama dengan nilai nyata di sumber yang ditunj
 
 | Komponen         | Current   | Minimum-supported | Sumber                                                         |
 | ---------------- | --------- | ----------------- | -------------------------------------------------------------- |
-| Bun (pin)        | `1.4.5`   | `>=1.4.0`         | `package.json` `packageManager` / `engines.bun`                |
-| Bun (CI current) | `1.4.5`   | —                 | `.github/workflows/ci.yml` job `quality` `setup-bun`           |
+| Bun (pin)        | `1.5.0`   | `>=1.4.0`         | `package.json` `packageManager` / `engines.bun`                |
+| Bun (CI current) | `1.5.0`   | —                 | `.github/workflows/ci.yml` job `quality` `setup-bun`           |
 | Bun (CI minimum) | —         | `1.4.0`           | `.github/workflows/ci.yml` job `minimum-supported` `setup-bun` |
-| Astro            | `^7.5.2`  | `^7.5.2`          | `package.json` `dependencies.astro`                            |
-| `@astrojs/node`  | `^11.2.1` | `^11.2.1`         | `package.json` `dependencies`                                  |
+| Astro            | `^7.5.4`  | `^7.5.4`          | `package.json` `dependencies.astro`                            |
+| `@astrojs/node`  | `^11.2.3` | `^11.2.3`         | `package.json` `dependencies`                                  |
 | TypeScript       | `^7.1.2`  | `^7.1.2`          | `package.json` `devDependencies`                               |
 | PostgreSQL       | `18.7`    | `18.7`            | `.github/workflows/ci.yml` `services.postgres`                 |
 

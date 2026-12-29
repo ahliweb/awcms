@@ -79,10 +79,16 @@
       "type": "system",
       "dependencies": ["tenant_admin", "identity_access", "logging"],
       "capabilitiesProvided": ["channel_account"],
-      "capabilitiesConsumed": [],
+      "capabilitiesConsumed": [
+        {
+          "capability": "workflow_notification",
+          "providedBy": "email",
+          "optional": true
+        }
+      ],
       "permissionCount": 12,
       "navigationCount": 2,
-      "jobCount": 2,
+      "jobCount": 3,
       "hasHealthCheck": false,
       "hasReadinessCheck": false,
       "deploymentProfiles": null
@@ -194,11 +200,22 @@
       "status": "active",
       "type": "system",
       "dependencies": ["tenant_admin", "identity_access", "logging"],
-      "capabilitiesProvided": ["processing_restriction"],
-      "capabilitiesConsumed": [],
-      "permissionCount": 14,
+      "capabilitiesProvided": [],
+      "capabilitiesConsumed": [
+        {
+          "capability": "commission_subject_scope",
+          "providedBy": "hr_commission",
+          "optional": false
+        },
+        {
+          "capability": "erasure_notice_mail",
+          "providedBy": "email",
+          "optional": true
+        }
+      ],
+      "permissionCount": 10,
       "navigationCount": 2,
-      "jobCount": 3,
+      "jobCount": 5,
       "hasHealthCheck": false,
       "hasReadinessCheck": false,
       "deploymentProfiles": null
@@ -226,7 +243,11 @@
       "status": "active",
       "type": null,
       "dependencies": ["tenant_admin", "profile_identity", "identity_access"],
-      "capabilitiesProvided": ["auth_notification", "workflow_notification"],
+      "capabilitiesProvided": [
+        "auth_notification",
+        "workflow_notification",
+        "erasure_notice_mail"
+      ],
       "capabilitiesConsumed": [
         {
           "capability": "channel_account",
@@ -263,8 +284,17 @@
       "version": "0.5.0",
       "status": "active",
       "type": "domain",
-      "dependencies": ["tenant_admin", "hr_workforce", "domain_event_runtime"],
-      "capabilitiesProvided": ["commission_accrual", "commission_intake"],
+      "dependencies": [
+        "tenant_admin",
+        "identity_access",
+        "hr_workforce",
+        "domain_event_runtime"
+      ],
+      "capabilitiesProvided": [
+        "commission_accrual",
+        "commission_intake",
+        "commission_subject_scope"
+      ],
       "capabilitiesConsumed": [],
       "permissionCount": 14,
       "navigationCount": 1,
@@ -276,7 +306,7 @@
     {
       "key": "hr_payroll",
       "name": "HR Payroll",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "status": "experimental",
       "type": "domain",
       "dependencies": ["tenant_admin", "identity_access", "hr_workforce"],
@@ -449,7 +479,7 @@
       ],
       "capabilitiesProvided": [],
       "capabilitiesConsumed": [],
-      "permissionCount": 2,
+      "permissionCount": 3,
       "navigationCount": 1,
       "jobCount": 0,
       "hasHealthCheck": false,

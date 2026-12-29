@@ -18,57 +18,9 @@
  * `items[].name` is a field of every element, and `*` is a key of any name.
  */
 export const SILENT_DEFAULTS: Readonly<Record<string, readonly string[]>> = {
-  "POST /api/v1/data-lifecycle/dry-run": ["retentionDaysOverride"],
-  "POST /api/v1/email/templates/{id}/preview": ["locale", "variables"],
-  "DELETE /api/v1/form-drafts/{id}": ["reason"],
-  "POST /api/v1/media/objects/{id}/download-url": ["ttlSeconds"],
-  "PUT /api/v1/omes/repository-progress/config": ["useToken"],
-  "POST /api/v1/push/subscriptions": ["keys", "keys.auth", "keys.p256dh"],
-  "POST /api/v1/reports/exports": ["filter"],
-  "PUT /api/v1/seo/config": [
-    "defaultMetaDescription",
-    "defaultSocialMediaId",
-    "feedDescription",
-    "feedLogoMediaId",
-    "feedTitle",
-    "organizationLogoMediaId",
-    "organizationName",
-    "siteName",
-    "twitterSiteHandle"
-  ],
-  "POST /api/v1/seo/redirects": [
-    "domainScopeHost",
-    "localeScope",
-    "preserveQuery",
-    "reason"
-  ],
-  "POST /api/v1/seo/redirects/capture-url-change": [
-    "domainScopeHost",
-    "localeScope",
-    "policy",
-    "reason"
-  ],
-  "POST /api/v1/seo/redirects/validate": [
-    "domainScopeHost",
-    "localeScope",
-    "preserveQuery",
-    "reason"
-  ],
-  "PUT /api/v1/seo/redirects/{id}": [
-    "domainScopeHost",
-    "localeScope",
-    "preserveQuery",
-    "reason"
-  ],
-  "POST /api/v1/sync/pull": ["limit"],
-  "POST /api/v1/theming/preview": ["ttlMinutes"],
-  "POST /api/v1/workflows/definitions": ["factsSchema[].description"],
-  "DELETE /api/v1/workflows/definitions/{id}": ["reason"],
-  "PUT /api/v1/workflows/definitions/{id}": ["factsSchema[].description"],
-  "POST /api/v1/workflows/definitions/{id}/validate": [
-    "factsSchema[].description"
-  ],
-  "POST /api/v1/workflows/delegations/{id}/revoke": ["reason"]
+  // The contract says that this field is never refused (ADR-0186): what cannot
+  // be used takes the default, and the answer names the time that was granted.
+  "POST /api/v1/media/objects/{id}/download-url": ["ttlSeconds"]
 };
 
 /** Fields the scan reports, for which nothing is replaced. Checked by hand. */

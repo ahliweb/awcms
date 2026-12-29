@@ -415,21 +415,6 @@ suite("the fields of a body", () => {
     expect(JSON.stringify(response.body)).toContain(text);
   });
 
-  test.each<[object, string]>([
-    [{ request: { moduleKey: "a\0b" } }, "request.moduleKey"],
-    [{ request: { activityCode: "a\0b" } }, "request.activityCode"],
-    [{ request: { action: "a\0b" } }, "request.action"],
-    [{ request: { resourceType: "a\0b" } }, "request.resourceType"],
-    [{ subject: { roles: ["editor", "a\0b"] } }, "subject.roles"]
-  ])("a simulation refuses the character U+0000: %j", async (fields, field) => {
-    const response = await simulate(fields as Record<string, unknown>);
-
-    expect(response.status).toBe(400);
-    expect(JSON.stringify(response.body)).toContain(
-      `${field} must not contain U+0000.`
-    );
-  });
-
   test("a simulation does not tell a caller without the permission which field is wrong", async () => {
     const response = await simulate({ subject: "owner" }, colleague);
 
@@ -484,7 +469,6 @@ suite("the fields of a body", () => {
     [{ resourceType: 7 }, "resourceType must be a string."],
     [{ resourceType: null }, "resourceType must be a string."],
     [{ resourceType: { a: "b" } }, "resourceType must be a string."],
-    [{ resourceType: "a\0b" }, "resourceType must not contain U+0000."],
     [{ resourceId: 7 }, "resourceId must be a UUID."],
     [{ resourceId: null }, "resourceId must be a UUID."],
     [{ resourceId: "invoice-7" }, "resourceId must be a UUID."],
@@ -741,6 +725,52 @@ suite("the fields of a body", () => {
 
     return response.body.data.arrangement;
   };
+
+  // PostgreSQL has no text with this character. Whether it is a value or a key,
+  // in a field that may be left out or not, the answer is the same.
+  test.each<[string, () => Promise<{ status: number; body: unknown }>]>([
+    ["evaluation, module", () => evaluate({ moduleKey: "a\0b" })],
+    ["evaluation, resource type", () => evaluate({ resourceType: "a\0b" })],
+    ["evaluation, key", () => evaluate({ resourceAttributes: { "a\0b": 1 } })],
+    ["simulation", () => simulate({ subject: { roles: ["editor", "a\0b"] } })],
+    ["policy", () => post("policy", { description: "a\0b" })],
+    ["legal hold", () => post("hold", { reason: "Long enough, but a\0b" })],
+    ["assignment", () => post("assignment", { reason: "a\0b" })],
+    // Half of a surrogate pair: an error in jsonb, another character in text.
+    [
+      "evaluation, half a pair in a key",
+      () => evaluate({ resourceAttributes: { "\ud83d": 1 } })
+    ],
+    ["policy, half a pair", () => post("policy", { description: "\ude00" })],
+    ["assignment, half", () => post("assignment", { reason: "a\ud83d" })],
+    [
+      "sidebar",
+      () =>
+        arrange({
+          types: [{ typeKey: "content", position: 1, labelOverride: "a\0b" }],
+          items: []
+        })
+    ]
+  ])("a character that cannot be stored is refused: %s", async (_, request) => {
+    const response = await request();
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      error: {
+        code: "VALIDATION_ERROR",
+        message: "The request holds a character that cannot be stored."
+      }
+    });
+  });
+
+  test("a caller without the permission gets 403 for it", async () => {
+    for (const response of [
+      await post("policy", { description: "a\0b" }, colleague),
+      await arrange({ types: [], items: [], note: "a\0b" }, colleague)
+    ]) {
+      expect(response.status).toBe(403);
+    }
+  });
 
   test.each<[string, object | string | null, string]>([
     ["types", { labelOverride: 7 }, "labelOverride must be a string or null."],

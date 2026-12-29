@@ -21,9 +21,9 @@
  *
  * ## Why delegated and not `generic`
  *
- * `HighVolumeTableDescriptor` carries a `cursorColumn` and NO status predicate,
- * so the generic executor deletes purely by age. Pointed at the conflicts table
- * it would delete OPEN conflicts older than the window. The `status = 'resolved'`
+ * When this was written the generic purge deleted by age alone; it can test the
+ * state of a row since Issue #2434 (`purgeableRows`). Age alone would delete
+ * OPEN conflicts older than the window. The `status = 'resolved'`
  * below is the whole point of a dedicated function.
  *
  * ## The held columns

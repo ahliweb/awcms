@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:edf7c54256d461c06c59ac4e7cf80443980c7e65c1f0d96547dd21c71d933dd2 -->
+<!-- i18n-source-hash: sha256:6a08aea861dbecffe9cfff243a80fafcf01abb0804b60de8e0e54a184eecf28e -->
 
 # `push_delivery`
 
@@ -44,7 +44,7 @@ Tanpa `PUSH_ENABLED=true`, `dispatchPushQueue` **tidak mengklaim satu baris pun*
 
 ## Retensi: `delegated`, bukan `generic`
 
-`HighVolumeTableDescriptor` membawa `cursorColumn` dan **tidak** membawa predikat status, jadi executor generik menghapus murni berdasarkan umur. Diarahkan ke sebuah antrean, itu menghapus baris yang **masih menunggu dikirim** — dan lenyapnya terlihat persis seperti housekeeping yang berhasil. Setiap DELETE di `application/push-queue-purge.ts` menyebut status terminal secara eksplisit, dan cursor-nya `updated_at` (saat baris berhenti bergerak), bukan `created_at`.
+Ketika bagian ini ditulis, purge generik menghapus berdasarkan umur saja; sejak Issue #2434 ia dapat memeriksa status baris (`purgeableRows`). Diarahkan ke sebuah antrean, umur saja menghapus baris yang **masih menunggu dikirim** — dan lenyapnya terlihat persis seperti housekeeping yang berhasil. Setiap DELETE di `application/push-queue-purge.ts` menyebut status terminal secara eksplisit, dan cursor-nya `updated_at` (saat baris berhenti bergerak), bukan `created_at`.
 
 Ketiganya dihapus dalam urutan FK — attempts, messages, subscriptions — karena masing-masing anak dari berikutnya.
 

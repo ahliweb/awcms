@@ -222,9 +222,40 @@ variables as the backup (`deploy/cron/awcms.crontab`):
   fails it stops, unless `--erasure-list=<file>` names a list exported earlier.
 - After a restore, stop the scheduled export, take the list named in the restore
   output or the newest one written before the restore, and repeat the erasures
-  before serving anybody
-  (`docs/awcms/restore-drill.md`, section 5, step 7). No command replays the list
-  yet (#2404).
+  with `bun run erasures:replay` before serving anybody: a dry run first, then
+  `--apply` (`docs/awcms/restore-drill.md`, section 5, step 7).
+- Opt-outs and revoked access also return with a restore and are not in the list:
+  review them by hand (same section, step 8).
+
+## The hold on outbound messages
+
+`restore-postgres.sh --target` first sets the database setting
+`awcms.outbound_hold`, with the time of the database server, so that the dispatch
+jobs send nothing. Once `erasures:replay --apply` has written its mark, only a
+password reset queued after the restore began leaves. Lift it with
+`bun run outbound:release` (database owner) after the replay (ADR-0204, restore
+drill runbook section 8).
+
+The role must own the database. Where it is not a superuser, a superuser runs
+once, in quiet times (`security:readiness` warns):
+
+```sql
+GRANT SET ON PARAMETER awcms.outbound_hold TO <database owner>;
+```
+
+Where nobody can, `--without-outbound-hold` restores without it: keep every
+dispatch job stopped by hand until the replay is done, and write that in the drill
+log. `outbound:release` does nothing without a hold, so what the backup had queued
+is sent when the jobs start. After a physical restore or a manual `pg_restore`, set the
+hold by hand before any job starts:
+
+```sql
+-- connected to the restored database
+DO $do$ BEGIN EXECUTE format('ALTER DATABASE %I SET awcms.outbound_hold = %L',
+  current_database(),
+  to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'));
+END $do$;
+```
 
 ## RPO/RTO and retention as configurable policy, not one organization's numbers
 

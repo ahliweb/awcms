@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](dpia-hr-payroll-phase-3.md)
 
-<!-- i18n-source-hash: sha256:887b62e352edb2b85e797f91d11bc3d0d23cdec371a89aa0ec3de9d8ee52dea3 -->
+<!-- i18n-source-hash: sha256:32e3b64d3a2be881a0735b38dea99ad49f2142296a495369e06549606c022c16 -->
 
 # DPIA (DRAF) — payroll HR fase 3 (`hr_payroll`)
 
@@ -263,7 +263,7 @@ Pengendali menerima atau menanganinya sebelum go-live.
 | Primitif enkripsi field untuk rekening pembayaran                                                                                    | `src/lib/security/field-encryption.ts` (AES-256-GCM, key ring, AAD berawalan panjang atas purpose, tenant, dan id baris; ring hash berkunci terpisah; catatan implementasi ADR-0137). **Tabel rekening yang memakainya belum ada.**                                | R-14 (sebagian)  |
 | Isolasi tenant: FORCE RLS, FK komposit, pemisahan role                                                                               | policy RLS di `sql/` dan `bun run security:readiness` (readiness mem-pin policy dan role menurut ekspresi kanonik); `tests/security-readiness-rls.test.ts`. Berlaku untuk tabel fase 1 dan 2 di kode                                                               | R-02             |
 | Cakupan subject-data dan lifecycle per tabel, digerbangi                                                                             | descriptor `subjectData` dan `dataLifecycle` (misalnya `src/modules/hr-commission/module.ts`), gerbang cakupan `bun run data-lifecycle:table-coverage:check` (ADR-0094; PS-17 mewajibkan satu per tabel fase 3 di migrasinya)                                      | R-16, R-07       |
-| Permintaan membatasi pemrosesan data satu orang: jam 72 jam, riwayat yang tidak bisa dihapus, daftar apa yang tidak berhenti sendiri | `sql/1220`, `src/modules/data-lifecycle/application/processing-restriction-service.ts`, `tests/integration/processing-restrictions.integration.test.ts` (#2403). **Penggajian belum bertanya**                                                                     | R-16 (sebagian)  |
+| Permintaan membatasi pemrosesan data satu orang: jam 72 jam, riwayat yang tidak bisa dihapus, daftar apa yang tidak berhenti sendiri | `sql/1233`, `src/modules/data-lifecycle/application/processing-restriction-service.ts`, `tests/integration/processing-restrictions.integration.test.ts` (#2403). **Penggajian belum bertanya**                                                                     | R-16 (sebagian)  |
 | Bukti geolokasi mati default, hanya-verdict, DPIA per tenant sendiri                                                                 | ADR-0138, `sql/306` (tidak diduplikasi di sini)                                                                                                                                                                                                                    | cakupan          |
 | Step-up bila faktor MFA terdaftar                                                                                                    | `requireStepUp` (`mfa-session-assurance.ts`), diterapkan pada aksi sensitif oleh ADR-0141 bagian 4. Tidak tanpa syarat: pemegang tanpa faktor terdaftar tidak dihentikan (PS-13)                                                                                   | R-03, R-04       |
 

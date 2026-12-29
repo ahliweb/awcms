@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](email-recipient-hash-rotation-runbook.md)
 
-<!-- i18n-source-hash: sha256:d52f4e1ca5768c3b23f197bc3647e491e8769e7521492192fbb19d4414f9798e -->
+<!-- i18n-source-hash: sha256:800d56b4008e4ae4c260a7f2731049ba0d858e10508e93064745571967e044d6 -->
 
 # Cincin hash penerima surel: runbook rotasi
 
@@ -10,7 +10,7 @@
 
 `awcms_email_messages.to_address_hash`, `awcms_email_suppression_list.recipient_hash` dan `awcms_email_provider_events.recipient_hash` berisi `keyId:hex` di bawah cincin. Dispatcher (`email:dispatch`) **tidak** memegang cincin dan memutuskan "apakah pesan antrean ini boleh keluar" lewat **kesetaraan** antara hash yang dibawa pesan dan hash yang dibawa suppression. Kesetaraan hanya membuktikan "alamat sama" selama sebuah alamat punya satu bentuk. Dua hal menjaganya selama rotasi:
 
-- setiap proses yang **menulis** (aplikasi web dan tiga job yang mengantre surel: `crm-follow-up:dispatch`, `omnichannel-inbox:sla`, `domain-events:dispatch-email`) harus **membaca** setiap kunci cincin, agar pencariannya, penjaga cancel-on-suppress, dan pemeriksaan enqueue melihat setiap bentuk;
+- setiap proses yang **menulis** (aplikasi web dan tujuh job yang mengantre surel: `crm-follow-up:dispatch`, `omnichannel-inbox:sla`, `channel-accounts:authorization-notice`, `domain-events:dispatch-email`, `data-lifecycle:erasure-notices:queue`, `data-lifecycle:account-erasure-notices:queue`, `data-lifecycle:retained-profile-anonymization:run`) harus **membaca** setiap kunci cincin, agar pencariannya, penjaga cancel-on-suppress, dan pemeriksaan enqueue melihat setiap bentuk;
 - sebuah proses tidak boleh menjadi satu-satunya yang memegang kunci yang ditulis proses lain.
 
 Kunci yang belum dipegang suatu proses membuatnya buta pada baris yang ditulis di bawahnya. Penjaga cancel milik proses yang menambah suppression lalu melewatkan surel antrean di bentuk yang tak dikenal, dan kesetaraan dispatcher akan mengirimnya.
@@ -26,7 +26,7 @@ Jalankan berurutan. Setiap fase **tuntas** (semua proses, web dan job, sudah di 
 3. **Fase A: `k1` aktif, `k2` dibaca.** Setel `EMAIL_RECIPIENT_HASH_KEYS=k1:<K1>,k2:<K2>` di **setiap** lingkungan pembawa cincin: lingkungan web dan `ops/awcms-jobs.env-global` / `ops/awcms-jobs.env-scoped` untuk tiga job pengantre. Restart atau gulirkan replika web dan biarkan setiap job mengambil berkasnya (satu run job memulai prosesnya sendiri, jadi run berikutnya cukup). Pastikan tak ada proses yang masih memakai nilai lama (daftar replika, log run job). Belum ada yang ditulis di bawah `k2`; fase ini hanya mengajari setiap proses membacanya.
 4. **Fase B: balik.** Setel `EMAIL_RECIPIENT_HASH_KEYS=k2:<K2>,k1:<K1>` di mana-mana, dengan cara sama. Baris baru memakai `k2`; setiap pencarian tetap cocok dengan `k1`. Armada campuran saat penggulirannya aman karena setiap proses sudah membaca keduanya.
 5. **Lanjutkan** pengantre yang dijeda.
-6. **Pensiunkan `k1`** hanya bila `security:readiness` menunjukkan **tak ada baris di `k1`** di basis data maupun cadangan yang disimpan (ADR-0137 bagian 2). Suppression tak punya nilai mentah untuk di-key ulang: ia pindah ke `k2` hanya saat operator menambah ulang alamat atau event provider untuknya dikonfirmasi (upgrade saat disentuh), sehingga `k1` mungkin harus tetap selama daftar suppression punya baris di dalamnya. Membuang kunci yang masih dipakai baris membuat suppression itu berhenti menekan; cek readiness GAGAL pada kasus itu.
+6. **Pensiunkan `k1`** hanya bila `security:readiness` menunjukkan **tak ada baris di `k1`** di basis data maupun cadangan yang disimpan (ADR-0137 bagian 2). Suppression tak punya nilai mentah untuk di-key ulang: ia pindah ke `k2` hanya saat operator menambah ulang alamat atau event provider untuknya dikonfirmasi (upgrade saat disentuh), sehingga `k1` mungkin harus tetap selama daftar suppression punya baris di dalamnya. Hal yang sama berlaku untuk alamat newsletter yang ditahan lalu dihapus (`awcms_newsletter_subscribers.email_hash`, Issue #2449): tak ada yang bisa meng-key ulangnya. Membuang kunci yang masih dipakai baris membuat suppression itu berhenti menekan; cek readiness GAGAL pada kasus itu.
 
 **Rollback** di fase mana pun dengan memulihkan nilai sebelumnya dalam urutan yang sama (di mana-mana, web dan job). Baris yang ditulis di bawah `k2` membutuhkan `k2` tetap di cincin sampai ia hilang; buang hanya setelah cek readiness yang sama menyatakan tak ada baris di sana.
 

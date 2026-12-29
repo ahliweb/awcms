@@ -195,6 +195,7 @@ tanpa tafsir:
 ## Aturan wajib (non-negotiable)
 
 - **Bun-only.** Tidak ada Node.js/npm/pnpm/yarn kecuali ada exception tertulis yang disetujui maintainer.
+- **Registry npm hanya rujukan; Bun versi stabil terbaru** ([ADR-0002](docs/adr/0002-bun-only-runtime.id.md), amandemen 29 Desember 2026). Registry npm (registry.npmjs.org) hanya rujukan versi dan kebutuhan paket serta sumber berkas paket. Node.js dan npm tidak dipasang dan tidak dijalankan; setiap instalasi dan eksekusi memakai Bun. Gunakan rilis stabil Bun terbaru; semua pin versi pindah ke rilis itu bersama dalam satu pull request (playbook: [`docs/awcms/dependency-governance.id.md`](docs/awcms/dependency-governance.id.md)). Lantai minimum yang didukung (`engines.bun` `>=1.4.0`, [ADR-0192](docs/adr/0192-the-minimum-supported-bun-is-1-4-0-because-the-address-pin-needs-fetch-to-verify-certificates-against-tls-servername.id.md), dan sel CI `minimum-supported` yang mengujinya) **bukan** pin dan tidak ikut bergerak.
 - **PostgreSQL + RLS wajib** untuk setiap tabel tenant-scoped di base ini, maupun entitas bisnis pada modul domain ERP yang ditambahkan (ledger, payroll, inventory, dst.).
 - **RBAC + ABAC default-deny** pada semua endpoint non-public.
 - **Idempotency** wajib pada mutation high-risk — di base ini: sync/integrasi eksternal, aksi admin sensitif (access assignment, dst.); pada modul domain ERP: posting transaksi finansial, payroll run, cancel/return, stock adjustment, warehouse transfer.

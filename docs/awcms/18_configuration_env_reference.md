@@ -225,6 +225,8 @@ role grants match matrix" (non-blocking when the role is not yet provisioned:
 the default fallback). Compared with the state before 019 (everything through a
 superuser), this is a firm layered improvement.
 
+Grant reads use the `pg_*` catalogs, so run `security:readiness` with the application's `DATABASE_URL` (`awcms_app`); see [`production-readiness.md`](production-readiness.md) §Database login.
+
 #### Deployment-aware capacity (target)
 
 The plan is the same cross-instance connection capacity model as awcms-mini —

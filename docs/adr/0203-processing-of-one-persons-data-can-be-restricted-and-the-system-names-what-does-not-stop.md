@@ -64,6 +64,7 @@ per request:
 | Workflow tasks, visits of a signed-in person | `workflow`, `visitor_analytics`          | Does not ask                                |
 | Reports, comments, media                     | `reporting`, `comments`, `media_library` | Does not ask                                |
 | Purge of location verdicts                   | `hr_workforce`                           | **Asks**: a restricted person is skipped    |
+| Automatic erasure of accounts and profiles   | `data_lifecycle`                         | Does not ask yet: #2463 (section 6)         |
 | Other retention purges                       | every module                             | Do not ask yet: #2463 (section 7)           |
 | Login, sessions, audit                       | `identity_access`, `logging`             | Never ask: security                         |
 
@@ -118,8 +119,14 @@ in those 72 hours cannot be brought back.
 
 ### 6. Next to the other mechanisms
 
-- **Erasure:** a restriction does not block it, because the person asked for both. The
-  row stays.
+- **Erasure the person asked for:** a restriction does not block it, because the person
+  asked for both. The row stays.
+- **Automatic erasure (ADR-0184, ADR-0188):** nobody asked for it, so it is deletion by
+  age and section 7 point 1 applies. It does not ask yet (#2463, its first step). Until
+  then somebody stops it by hand: an approver leaves the proposal for that account
+  pending while the restriction is open. The erasure of a deleted profile without an
+  account has no approval, so only a legal hold stops it, and a hold covers more than
+  one person.
 - **Export:** goes on, and contains the restriction with its reason.
 - **Legal hold:** keeps rows; a restriction stops their use. Both can apply.
 - **Restore:** a restriction made after the backup is lost and processing would resume

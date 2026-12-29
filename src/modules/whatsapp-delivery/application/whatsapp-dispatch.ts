@@ -96,6 +96,7 @@
  */
 import { getProviderCircuitBreaker } from "../../../lib/database/circuit-breaker";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
+import { readOutboundHold } from "../../../lib/database/outbound-hold";
 import { log } from "../../../lib/logging/logger";
 import type {
   ChannelAccountPort,
@@ -449,6 +450,10 @@ async function claimEligibleMessages(
     sql,
     tenantId,
     async (tx) => {
+      if ((await readOutboundHold(tx)).held) {
+        return { rows: [], take: 0, quotaReached: false, lease: null };
+      }
+
       let limit = share;
 
       if (laneSenderId !== null && quotaEnv !== null) {
@@ -2339,4 +2344,30 @@ export async function recordWhatsappDispatchFailure(
       }),
     { workClass: "background_sync" }
   );
+}
+
+/**
+ * For `outbound:release` after a restore (Issue #2437): what the restored
+ * database still has queued is cancelled, never sent.
+ */
+export async function cancelWhatsappQueuedBefore(
+  tx: Bun.SQL,
+  tenantId: string,
+  before: Date
+): Promise<number> {
+  const rows = (await tx`
+    UPDATE awcms_whatsapp_messages
+    SET status = 'cancelled', next_attempt_at = NULL,
+        body = CASE WHEN contains_secret OR clear_content_at_end
+                    THEN '' ELSE body END,
+        variables = CASE WHEN contains_secret OR clear_content_at_end
+                        THEN '{}'::jsonb ELSE variables END,
+        updated_at = now()
+    WHERE tenant_id = ${tenantId}
+      AND status IN ('queued', 'retry_wait', 'sending')
+      AND created_at < ${before}
+    RETURNING id
+  `) as { id: string }[];
+
+  return rows.length;
 }

@@ -18,7 +18,9 @@
  *      connection per Page and close the hand-off, activate a single grant,
  *      or fail it. A failed or unknown exchange is never retried: the code
  *      may be burned, so the person authorises again;
- *   3. the 24-hour unclaimed-Page sweep (S1 audit M3), bounded.
+ *   3. the 24-hour unclaimed-Page sweep (S1 audit M3), bounded;
+ *   4. the tokens of conversation grants that ended are erased (ADR-0205),
+ *      bounded.
  *
  * One connection's error never stops the next, and the caller isolates one
  * tenant's error from the others (audit lesson 7). Every outcome is audited
@@ -31,10 +33,12 @@ import {
   type ChannelTokenExchanger,
   type TokenExchangeResult
 } from "../domain/channel-token-exchange";
+import { holdsUnrequestedAuthority } from "../domain/connection-purpose";
 import {
   activateConnectionGrant,
   claimNextHandoff,
   deriveConnectionsFromGrant,
+  eraseEndedConversationGrants,
   failConnectionGrant,
   failOrphanedClaims,
   recordExchangeOutcome,
@@ -46,6 +50,7 @@ import { recordTokenExchangeOutcome } from "./token-metrics";
 
 export const DEFAULT_MAX_EXCHANGES_PER_TENANT = 10;
 export const DEFAULT_UNCLAIMED_SWEEP_LIMIT = 50;
+const ENDED_GRANT_ERASE_LIMIT = 50;
 
 export type TokenExchangeRunOptions = {
   store: SecretStorePort;
@@ -67,6 +72,8 @@ export type TenantExchangeResult = {
   activated: number;
   failed: number;
   connectionsRevoked: number;
+  /** Conversation grants that ended and whose tokens were erased. */
+  endedGrantsErased: number;
   /** Unexpected errors (not provider refusals): the job exits non-zero when any occurred. */
   errors: number;
 };
@@ -168,6 +175,20 @@ async function finalise(
       return fail("EXCHANGE_SHAPE_REFUSED");
     }
 
+    // ADR-0205: the token carries every scope the provider reports, whatever is
+    // recorded here. One nobody asked for that reaches people's messages or
+    // comments (or any at all on a conversation grant) ends the grant.
+    if (
+      holdsUnrequestedAuthority(
+        handoff.provider,
+        handoff.purpose,
+        handoff.requestedScopes,
+        result.grantedScopes
+      )
+    ) {
+      return fail("EXCHANGE_SCOPE_WIDER");
+    }
+
     if (result.outcome === "subjects") {
       const derived = await deriveConnectionsFromGrant(
         tx,
@@ -248,13 +269,23 @@ export async function runTokenExchangeForTenant(
     activated: 0,
     failed: 0,
     connectionsRevoked: 0,
+    endedGrantsErased: 0,
     errors: 0
   };
   const clock = options.now ?? (() => new Date());
-  const byProvider = new Map(
-    options.exchangers.map((exchanger) => [exchanger.provider, exchanger])
-  );
-  const providers = options.redirectUri === null ? [] : [...byProvider.keys()];
+  const targets =
+    options.redirectUri === null
+      ? []
+      : options.exchangers.map((exchanger) => ({
+          provider: exchanger.provider,
+          purpose: exchanger.purpose ?? "publishing"
+        }));
+  const exchangerOf = (handoff: ClaimedHandoff) =>
+    options.exchangers.find(
+      (exchanger) =>
+        exchanger.provider === handoff.provider &&
+        (exchanger.purpose ?? "publishing") === handoff.purpose
+    )!;
 
   // 1. Orphans of a crashed run.
   const orphaned = await inTenantWork(sql, tenantId, async (tx) => {
@@ -285,13 +316,13 @@ export async function runTokenExchangeForTenant(
   // 2. Claim, exchange outside any transaction, finalise.
   const max = options.maxExchangesPerTenant ?? DEFAULT_MAX_EXCHANGES_PER_TENANT;
 
-  for (let i = 0; i < max && providers.length > 0; i += 1) {
+  for (let i = 0; i < max && targets.length > 0; i += 1) {
     const claim = await inTenantWork(sql, tenantId, async (tx) => {
       const outcome = await claimNextHandoff(
         tx,
         options.store,
         tenantId,
-        providers
+        targets
       );
 
       if (outcome.outcome === "unreadable") {
@@ -320,7 +351,7 @@ export async function runTokenExchangeForTenant(
     const handoff = claim.handoff;
 
     try {
-      const exchanger = byProvider.get(handoff.provider)!;
+      const exchanger = exchangerOf(handoff);
       const exchanged = await exchangeOutsideTransaction(
         exchanger,
         tenantId,
@@ -390,6 +421,9 @@ export async function runTokenExchangeForTenant(
 
   result.connectionsRevoked = swept.connectionsRevoked;
   result.errors += swept.errors;
+  result.endedGrantsErased = await inTenantWork(sql, tenantId, (tx) =>
+    eraseEndedConversationGrants(tx, tenantId, ENDED_GRANT_ERASE_LIMIT)
+  );
 
   return result;
 }

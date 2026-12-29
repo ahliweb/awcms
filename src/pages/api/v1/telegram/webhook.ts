@@ -128,7 +128,9 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
   // chat and must run first: Telegram calls from a handful of addresses, so if a
   // noisy chat counted against the shared per-address bucket it would cause the
   // 429s for everyone that the per-chat bucket exists to prevent.
-  const body = await readJsonBody(request);
+  const body = await readJsonBody(request, "default", {
+    allowUnstorableText: true
+  });
 
   if (body.tooLarge) {
     recordWebhookRejection("too_large");

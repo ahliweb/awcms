@@ -3,7 +3,9 @@
  * Issue #2333), used by `scripts/security-readiness.ts`. Inside ONE transaction
  * that is always rolled back it seeds a throwaway tenant with one token the
  * role must see and one token per condition it must not, assumes the role
- * (`SET LOCAL ROLE`) and requires that exactly the first is visible.
+ * (`SET LOCAL ROLE`) and requires that exactly the first is visible. Then it
+ * reports a refused token (sql/1111): only the token it could see may end a
+ * grant, only while it is the stored one, and never for another tenant.
  *
  * The exact expression pins say the policies are the reviewed ones; this probe
  * says they DO what the review assumed. A connection that cannot assume the
@@ -27,12 +29,18 @@ type Case = {
   expired?: boolean;
   deleted?: boolean;
   purpose?: string;
+  /** What the connection was authorized for (sql/1110). */
+  connectionPurpose?: "publishing" | "conversation";
   capability?: string;
   state?: string;
 };
 
 const HIDDEN: readonly Case[] = [
   { name: "a refresh token", purpose: "provider_refresh_token" },
+  {
+    name: "the token of a publishing connection",
+    connectionPurpose: "publishing"
+  },
   { name: "an expired grant", grantState: "expired" },
   { name: "a token past its expiry", expired: true },
   { name: "a degraded account", status: "degraded" },
@@ -68,6 +76,7 @@ export async function probeChannelReplyRole(
       const other = crypto.randomUUID();
       let sequence = 0;
 
+      const accounts = new Map<string, string>();
       const seed = async (tenantId: string, input: Case): Promise<string> => {
         const provider = input.provider ?? "facebook";
         const granted = (input.state ?? "granted") === "granted";
@@ -84,9 +93,10 @@ export async function probeChannelReplyRole(
         const connection = (await tx`
           INSERT INTO awcms_channel_provider_connections
             (tenant_id, provider, auth_mode, grant_state, access_secret_id,
-             expires_at)
+             purpose, expires_at)
           VALUES (${tenantId}, ${provider}, 'oauth2',
                   ${input.grantState ?? "active"}, ${secret[0]!.id},
+                  ${input.connectionPurpose ?? "conversation"},
                   now() + ${input.expired ? -60 : 3600}::int
                           * interval '1 second')
           RETURNING id
@@ -113,6 +123,8 @@ export async function probeChannelReplyRole(
                   ${granted ? new Date() : null})
         `;
 
+        accounts.set(secret[0]!.id, account[0]!.id);
+
         return secret[0]!.id;
       };
 
@@ -132,8 +144,14 @@ export async function probeChannelReplyRole(
 
       const allowed = await seed(owner, { name: "the reply token" });
 
+      let publishing = "";
+
       for (const input of HIDDEN) {
-        names.set(await seed(owner, input), input.name);
+        const secretId = await seed(owner, input);
+
+        names.set(secretId, input.name);
+
+        if (input.connectionPurpose === "publishing") publishing = secretId;
       }
 
       await tx.unsafe(`SET LOCAL ROLE ${PROBED_ROLE}`);
@@ -153,6 +171,58 @@ export async function probeChannelReplyRole(
 
         findings.push(
           `${PROBED_ROLE} can see ${names.get(id) ?? "a token it was not granted"} (sql/1005)`
+        );
+      }
+
+      const report = async (accountOf: string, secretId: string) =>
+        (
+          (await tx`
+            SELECT awcms_channel_report_reply_credential_rejected(
+              ${owner}, ${accounts.get(accountOf)!}, ${secretId}) AS outcome
+          `) as { outcome: string }[]
+        )[0]!.outcome;
+      const expectOutcome = async (
+        what: string,
+        accountOf: string,
+        secretId: string,
+        expected: string
+      ) => {
+        const outcome = await report(accountOf, secretId);
+
+        if (outcome !== expected) {
+          findings.push(
+            `${PROBED_ROLE} reported ${what} and got ${outcome}, not ${expected} (sql/1111)`
+          );
+        }
+      };
+
+      await expectOutcome(
+        "the token of another tenant",
+        foreign,
+        foreign,
+        "NOT_FOUND"
+      );
+      await expectOutcome(
+        "the token of a publishing connection",
+        publishing,
+        publishing,
+        "NOT_FOUND"
+      );
+      await expectOutcome(
+        "a token that is not the stored one",
+        allowed,
+        foreign,
+        "STALE"
+      );
+      await expectOutcome("its own token", allowed, allowed, "ENDED");
+
+      const left = (await tx`
+        SELECT id FROM awcms_channel_secrets
+      `) as { id: string }[];
+
+      if (left.length > 0) {
+        findings.push(
+          `${PROBED_ROLE} still sees a token after its grant ended (sql/1111)`
         );
       }
 

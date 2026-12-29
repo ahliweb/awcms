@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:933585b212aae856f0a32321cfa17fab724971dc9e3d8d3342d71fb28f5d8bd1 -->
+<!-- i18n-source-hash: sha256:7d3709a0b9a55ae7b902809235807c23237e5bb1f93b7c0c3127d0b48bc7ad78 -->
 
 # Architecture Decision Records (ADR)
 
@@ -359,5 +359,7 @@ _Kolom:_ ADR — Judul — Status
 | [0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md) | **`Diterima` — proyek membaca sendiri hukum yang berlaku, dan catatan penggajian disimpan sampai sepuluh tahun setelah hubungan kerja berakhir.** Keputusan pemilik 2026-12-27; pembacaan proyek sendiri, bukan nasihat hukum. Kode penggajian (#957 sampai #961) boleh dimulai dengan modul mati dan tanpa data nyata; tinjauan ahli hukum opsional; adopsi pengendali tetap. Memuat satu daftar masa retensi, sumber yang dibaca dan tidak dibaca, serta mengamandemen ADR-0128, 0132, 0136, 0138, 0142, 0148, 0153, 0158, 0188, 0189, dan 0197. Jawaban dengan pasalnya: [`legal-basis-and-retention.id.md`](../awcms/legal-basis-and-retention.id.md). |
 | [0202](0202-executed-erasures-are-kept-in-a-ledger-and-listed-beside-the-backups.id.md) | **`Usulan` — penghapusan yang sudah dijalankan dicatat dan didaftar di samping cadangan.** `sql/1180` mencatat tiap penghapusan dengan id dan waktu; ekspor tiap jam menulis daftar yang harus diulang setelah pemulihan. Perintah putar ulang belum dibuat (#2404). |
 | [0203](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.id.md) | **`Usulan` — pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti.** Satu tanda per orang dan tenant, dengan riwayat dan jam 72 jam; versi pertama menghentikan putusan lokasi dan purge-nya, dan mendaftar sisanya. Memuat kontrak untuk penggajian (#960) dan tiga hal yang diputuskan pemilik. Belum dibangun (#2403). |
+| [0204](0204-outbound-messages-of-a-restored-database-are-held-by-a-database-setting.id.md) | **`Usulan` — pesan keluar dari basis data hasil pemulihan ditahan oleh setelan basis data.** Issue #2437. |
+| [0205](0205-a-provider-connection-is-authorized-for-one-purpose-and-the-purpose-decides-who-may-read-its-token.id.md) | **`Usulan` — koneksi penyedia diotorisasi untuk satu tujuan.** Penerbitan atau percakapan, dipilih di awal dan tetap; tujuan itu menentukan job mana yang membaca token (`sql/1110`). Scope yang diberikan ikut dihitung, callback terikat pada sesinya, dan akun bisa mendapat otorisasi baru (#2358). |
 
 ADR spesifik skop fondasi ERP & integrasi bisnis ditambahkan mulai nomor berikutnya seiring keputusan diambil.

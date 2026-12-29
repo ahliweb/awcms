@@ -2,13 +2,15 @@
  * The readiness evidence for the keyed email recipient hash (Issue #1663,
  * ADR-0179 sections 3 and 5): "no row on a key id missing from the ring".
  *
- * Three tables store a HASH of a recipient address and nothing else about it
- * (the suppression list, provider events, the test-recipient allow-list), and a
- * fourth, the outbox, stores it beside the address. A row carries its key id in
+ * Four tables store a HASH of a recipient address and nothing else about it
+ * (the suppression list, provider events, the test-recipient allow-list, and the
+ * removed suppressed addresses of the newsletter, Issue #2449), and a fifth, the
+ * outbox, stores it beside the address. A row carries its key id in
  * the value (`k1:<hex>`), the pre-#1663 unkeyed value carries none (`legacy`).
  * Dual-read matches a row only while its key id is in the ring, so a row on a
  * missing id can NEVER match again: for the suppression list that is an opt-out
- * or a complaint silently stopping to suppress. A key id may be retired only
+ * or a complaint silently stopping to suppress, and for the newsletter a removed
+ * address that can be written to again. A key id may be retired only
  * when this reports zero rows on it (ADR-0137 section 2).
  *
  * Two proofs, because a count alone is blind to the one rotation mistake that
@@ -32,7 +34,7 @@ export const EMAIL_HASH_OTHER_BUCKET = "other";
 export const EMAIL_HASH_LEGACY_BUCKET = "legacy";
 
 /**
- * Rows per key id across the four tables, for one tenant. `legacy` is the
+ * Rows per key id across the five tables, for one tenant. `legacy` is the
  * unkeyed shape, `other` anything else (an erased row). The outbox counts only
  * rows that can still be sent (`queued`, `retry_wait`, `sending`): a finished
  * message is history, and the retention purge removes it.
@@ -61,6 +63,9 @@ export async function countEmailRecipientHashesByKeyId(
           UNION ALL
           SELECT recipient_hash FROM awcms_email_test_recipients
             WHERE tenant_id = ${tenantId}
+          UNION ALL
+          SELECT email_hash FROM awcms_newsletter_subscribers
+            WHERE tenant_id = ${tenantId} AND email_hash IS NOT NULL
           UNION ALL
           SELECT to_address_hash FROM awcms_email_messages
             WHERE tenant_id = ${tenantId}

@@ -6953,14 +6953,14 @@ Gated by blog_content.pages.create. Not idempotency-keyed (caught by the (tenant
 
 **Responses**
 
-| Status | Description                                                                              | Schema                                 |
-| ------ | ---------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Page created.                                                                            | object                                 |
-| 400    | Validation error.                                                                        | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                              | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                              | [`ApiError`](#standard-error-envelope) |
-| 409    | A page already exists for this slug/locale.                                              | [`ApiError`](#standard-error-envelope) |
-| 422    | One or more image references are not valid R2 media objects in full-online R2-only mode. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                       | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Page created.                                                                                                                                                                                                                                     | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 409    | A page already exists for this slug/locale.                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 422    | One or more image references are not valid R2 media objects in full-online R2-only mode. Each `error.details` entry names its `field` and carries `reason`, `blockIndex` (place of the block in that body) and, for a gallery image, `itemIndex`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/blog/pages/{id}` — Read one blog page
 
@@ -7002,14 +7002,14 @@ Gated by blog_content.pages.update. Only fields present in the body are changed.
 
 **Responses**
 
-| Status | Description                                                                              | Schema                                 |
-| ------ | ---------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Page updated.                                                                            | object                                 |
-| 400    | Validation error.                                                                        | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                              | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                              | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                      | [`ApiError`](#standard-error-envelope) |
-| 422    | One or more image references are not valid R2 media objects in full-online R2-only mode. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                       | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Page updated.                                                                                                                                                                                                                                     | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 422    | One or more image references are not valid R2 media objects in full-online R2-only mode. Each `error.details` entry names its `field` and carries `reason`, `blockIndex` (place of the block in that body) and, for a gallery image, `itemIndex`. | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/blog/pages/{id}` — Soft delete a blog page
 
@@ -7333,14 +7333,14 @@ Gated by blog_content.posts.update (with an ownership carve-out — a draft's ow
 
 **Responses**
 
-| Status | Description                                                                                              | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Post updated.                                                                                            | object                                 |
-| 400    | Validation error.                                                                                        | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                              | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                              | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                      | [`ApiError`](#standard-error-envelope) |
-| 422    | One or more image/video-thumbnail references are not valid R2 media objects in full-online R2-only mode. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                                       | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Post updated.                                                                                                                                                                                                                                                     | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 422    | One or more image/video-thumbnail references are not valid R2 media objects in full-online R2-only mode. Each `error.details` entry names its `field` and carries `reason`, `blockIndex` (place of the block in that body) and, for a gallery image, `itemIndex`. | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/blog/posts/{id}` — Soft delete a blog post
 
@@ -9065,7 +9065,7 @@ Gated by data_lifecycle.subject_request.read — a permission that discloses NO 
 - **operationId**: `dataLifecycleSubjectEraseDecide`
 - **Security**: bearerAuth + tenantHeader
 
-ADR-0094 Decision 3. Gated by data_lifecycle.subject_erasure.approve — a DIFFERENT permission from the maker's, and holding both is a critical SoD conflict (data_lifecycle.subject_erasure_maker_checker). Approving executes the erasure inside the SAME transaction as the status claim, so two simultaneous approvals cannot both run. Rejecting is a first-class outcome with its own reason. Both are audited critical. Requires Idempotency-Key. A request with origin retention_sweep (Issue #1834, the 90-day anonymisation sweep of epic #1397) is decided here like any other: the sweep only OPENS it. Approving one executes only the identity_access and profile_identity descriptors (scope account_class), and first asks, on the checker's transaction, whether the account is STILL due (inactive for 90 days, not the last administrator, no legal hold, not already erased); a request that is no longer due answers 409 SUBJECT_NOT_DUE and writes nothing, and the checker rejects it.
+ADR-0094 Decision 3. Gated by data_lifecycle.subject_erasure.approve — a DIFFERENT permission from the maker's, and holding both is a critical SoD conflict (data_lifecycle.subject_erasure_maker_checker). Approving executes the erasure inside the SAME transaction as the status claim, so two simultaneous approvals cannot both run. Rejecting is a first-class outcome with its own reason. Both are audited critical. Requires Idempotency-Key. A request with origin retention_sweep (Issue #1834, the 90-day anonymisation sweep of epic #1397) is decided here like any other: the sweep only OPENS it. Approving one executes only the identity_access and profile_identity descriptors (scope account_class), and first asks, on the checker's transaction, whether the account is STILL due (inactive for 90 days, not the last administrator, no legal hold, not already erased); a request that is no longer due answers 409 SUBJECT_NOT_DUE and writes nothing, and the checker rejects it. Such a proposal is an automatic erasure (Issue #2405): the holder of the account is told by e-mail at least 72 hours before, and an earlier approval answers 409 ERASURE_NOTICE_PENDING; while the outbound hold of a restored database is active (Issue #2437) the approval answers 409 OUTBOUND_HOLD_ACTIVE; the approval itself queues a second e-mail. A request of a person needs neither.
 
 **Parameters**
 
@@ -9095,10 +9095,13 @@ ADR-0094 Decision 3. Gated by data_lifecycle.subject_erasure.approve — a DIFFE
   - Description: Resource not found.
   - Schema: [`ApiError`](#standard-error-envelope)
 - **409**
-  - Description: The decision was attempted by the requester (SOD_MAKER_IS_CHECKER), or, for a retention proposal, by the person it is about (SOD_SUBJECT_IS_CHECKER), the request is no longer pending (REQUEST_NOT_PENDING), an approved retention proposal is no longer due (SUBJECT_NOT_DUE), a legal hold covers data the erasure would write, so nothing was erased and the request stays pending (ERASURE_BLOCKED; for a caller who also holds `data_lifecycle.legal_hold.read`, `error.details` carries `descriptorKeys`, the lifecycle descriptor keys under hold, and `tenantWide`, true when a hold that names no descriptor is active), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
+  - Description: The decision was attempted by the requester (SOD_MAKER_IS_CHECKER), or, for a retention proposal, by the person it is about (SOD_SUBJECT_IS_CHECKER), the request is no longer pending (REQUEST_NOT_PENDING), an approved retention proposal is no longer due (SUBJECT_NOT_DUE), the holder of the account was not told by e-mail at least 72 hours before, so nothing was erased and the proposal stays pending (ERASURE_NOTICE_PENDING; `error.details.approvableFrom` is the earliest time of an approval, or null when the person was not told yet), a retention proposal cannot be approved while the outbound hold of a restored database is active, so nothing was erased and the proposal stays pending (OUTBOUND_HOLD_ACTIVE), a legal hold covers data the erasure would write, so nothing was erased and the request stays pending (ERASURE_BLOCKED; for a caller who also holds `data_lifecycle.legal_hold.read`, `error.details` carries `descriptorKeys`, the lifecycle descriptor keys under hold, and `tenantWide`, true when a hold that names no descriptor is active), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
   - Schema: [`ApiError`](#standard-error-envelope)
 - **429**
   - Description: RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **503**
+  - Description: KEY_RING_UNAVAILABLE: `EMAIL_ENABLED` is true and `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so the e-mail after the erasure cannot be queued. Only for the approval of a retention proposal; nothing was erased and the proposal stays pending.
   - Schema: [`ApiError`](#standard-error-envelope)
 
 ### `POST /api/v1/data-lifecycle/subject-requests/erase` — Request erasure of a data subject (maker half)
@@ -9134,7 +9137,7 @@ ADR-0094 Decision 3. Gated by data_lifecycle.subject_erasure.create and it ERASE
 - **operationId**: `dataLifecycleSubjectExport`
 - **Security**: bearerAuth + tenantHeader
 
-ADR-0094. Gated by data_lifecycle.subject_request.export — its OWN permission, because export and erasure are not one authority. A table inside the payroll data boundary (today the commission accruals, a person's earnings) additionally needs its own read permission (hr_commission.accruals.read); without it the table is WITHHELD and named under `withheld`, and a read that does happen is recorded as a sensitive read. The stored Idempotency-Key record keeps no row of any table, only record ids (Issue #2417): a replay reads those rows again, so it answers with their CURRENT values. A value erased or changed since the first answer is not repeated, a deleted row is absent, and a table whose rows carry no id is not read again: it is named under `withheld` and a new request reads it. A replay is itself recorded as subject_data.disclosed on the same request, marked replay. Of two concurrent first requests with one Idempotency-Key, one is answered and the other gets 409 IDEMPOTENCY_CONFLICT; its retry is a replay. A replay also re-checks the second permission of a payroll table and records that read again, so it may have payroll tables withheld. Audited as a DISCLOSURE (action subject_data.disclosed, severity critical) rather than as a read, and a durable row lands in awcms_subject_requests in the same transaction. Requires Idempotency-Key and a stated reason. The response carries `unanswered`: the tables this report deliberately does not reach (global, or matchable by no column) with the reason each owning module wrote — a subject-access report that is incomplete and does not say so is worse than none, because it is signed. Answered PER TENANT (ADR-0094 Decision 1): there is no cross-tenant export. A row that names the subject ONLY as an actor (the invitation they sent, the registration they reviewed, the supplier profile they created) is somebody else's and comes back as metadata in `actorStampedRows` (its id, the matched stamp, its timestamps and the descriptor's allow-listed kind columns), never whole in `rows` (Issue #1845, module contract 4.23.0).
+ADR-0094. Gated by data_lifecycle.subject_request.export — its OWN permission, because export and erasure are not one authority. A table inside the payroll data boundary (today the commission accruals, a person's earnings) additionally needs its own read permission (hr_commission.accruals.read); without it the table is WITHHELD and named under `withheld`, and a read that does happen is recorded as a sensitive read. A caller limited to an office gets a person's commission only when every employment of the person belongs to that office, or to one below it, today; otherwise that table is WITHHELD too. The stored Idempotency-Key record keeps no row of any table, only record ids (Issue #2417): a replay reads those rows again, so it answers with their CURRENT values. A value erased or changed since the first answer is not repeated, a deleted row is absent, and a table whose rows carry no id is not read again: it is named under `withheld` and a new request reads it. A replay is itself recorded as subject_data.disclosed on the same request, marked replay. Of two concurrent first requests with one Idempotency-Key, one is answered and the other gets 409 IDEMPOTENCY_CONFLICT; its retry is a replay. A replay also re-checks the second permission of a payroll table and records that read again, so it may have payroll tables withheld. Audited as a DISCLOSURE (action subject_data.disclosed, severity critical) rather than as a read, and a durable row lands in awcms_subject_requests in the same transaction. Requires Idempotency-Key and a stated reason. The response carries `unanswered`: the tables this report deliberately does not reach (global, or matchable by no column) with the reason each owning module wrote — a subject-access report that is incomplete and does not say so is worse than none, because it is signed. Answered PER TENANT (ADR-0094 Decision 1): there is no cross-tenant export. A row that names the subject ONLY as an actor (the invitation they sent, the registration they reviewed, the supplier profile they created) is somebody else's and comes back as metadata in `actorStampedRows` (its id, the matched stamp, its timestamps and the descriptor's allow-listed kind columns), never whole in `rows` (Issue #1845, module contract 4.23.0).
 
 **Parameters**
 
@@ -9314,7 +9317,7 @@ Tenant-scoped exact-path redirect rules, keyset-paginated newest first (limit 10
 - **operationId**: `seoRedirectsCreate`
 - **Security**: bearerAuth + tenantHeader
 
-High-risk: requires an Idempotency-Key, audited. The target is validated through the frozen open-redirect guard and the rule is rejected if it conflicts with an existing source/scope, self-redirects, or would create a loop / over-long chain. Gated by seo_distribution.redirect.create. Tenant-scoped (withTenant + RLS FORCE).
+High-risk: requires an Idempotency-Key, audited. A field of the wrong type is refused with 400 and named. The target is validated through the frozen open-redirect guard and the rule is rejected if it conflicts with an existing source/scope, self-redirects, or would create a loop / over-long chain. Gated by seo_distribution.redirect.create. Tenant-scoped (withTenant + RLS FORCE).
 
 **Parameters**
 
@@ -9362,7 +9365,7 @@ High-risk: requires an Idempotency-Key, audited. The target is validated through
 - **operationId**: `seoRedirectsUpdate`
 - **Security**: bearerAuth + tenantHeader
 
-Replace the mutable fields (source path is immutable). Re-validates the target through the frozen open-redirect guard + the conflict/loop/chain safety gate. Audited. Gated by seo_distribution.redirect.update.
+Replace the mutable fields (source path is immutable). Re-validates the target through the frozen open-redirect guard + the conflict/loop/chain safety gate. A field of the wrong type is refused with 400 and named. Audited. Gated by seo_distribution.redirect.update.
 
 **Parameters**
 
@@ -9443,7 +9446,7 @@ activate | deactivate | archive | restore | purge. Idempotency-keyed, audited. p
 - **operationId**: `seoRedirectsCaptureUrlChange`
 - **Security**: bearerAuth + tenantHeader
 
-Turn an old→new public path change into an audited redirect PROPOSAL (inactive) or active rule per the tenant's url_change_auto_policy (overridable). Idempotency-keyed. Gated by seo_distribution.redirect.create.
+Turn an old→new public path change into an audited redirect PROPOSAL (inactive) or active rule per the tenant's url_change_auto_policy (overridable). An optional field of the wrong type, and a policy that is not in the list, are refused with 400 and named. Idempotency-keyed. Gated by seo_distribution.redirect.create.
 
 **Parameters**
 
@@ -9670,6 +9673,8 @@ Idempotent by construction — the `deleted_at IS NULL` guard makes a second cal
 | Name | In   | Required | Type          | Description |
 | ---- | ---- | -------- | ------------- | ----------- |
 | `id` | path | yes      | string (uuid) |             |
+
+**Request body** (optional): object
 
 **Responses**
 
@@ -9976,12 +9981,42 @@ Writes a `pending` row and sends a confirmation mail. Consent is NOT recorded he
 | 400    | Validation error.                                                 | [`ApiError`](#standard-error-envelope)                       |
 | 429    | Too many subscription requests from this source (`RATE_LIMITED`). | [`ApiError`](#standard-error-envelope)                       |
 
+### `DELETE /api/v1/newsletter/subscribers/{id}` — Remove an address from the subscriber list
+
+- **operationId**: `newsletterSubscriberRemove`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `newsletter.subscribers.delete`, for a person who asks the tenant to delete their address. It cannot be undone, and it needs a signed-in person and an `Idempotency-Key`.
+
+A `pending`, `active` or `unsubscribed` address is deleted, with its record of consent, and can be subscribed again. Of a `suppressed` address only a keyed hash stays: it keeps the address refused, and `POST /api/v1/newsletter/subscribe` answers for it as for any other one. A confirmation mail that still waits is cancelled. The audit entry names no address.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+
+**Responses**
+
+| Status | Description                                                                                                                                                                                                     | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The address is removed.                                                                                                                                                                                         | object                                 |
+| 400    | Validation error.                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 409    | `LEGAL_HOLD_ACTIVE`: a legal hold applies to the list or to the tenant, nothing was removed. `SUBSCRIBER_ALREADY_REMOVED`: only the hash is left. `IDEMPOTENCY_CONFLICT`: the key was used for another request. | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 503    | `KEY_RING_UNAVAILABLE`: a suppressed address can only be removed when `EMAIL_RECIPIENT_HASH_KEYS` is set. Nothing was removed.                                                                                  | [`ApiError`](#standard-error-envelope) |
+
 ### `POST /api/v1/newsletter/subscribers/{id}/suppress` — Suppress a subscriber
 
 - **operationId**: `newsletterSubscriberSuppress`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `newsletter.subscribers.configure`. The only authenticated write in this module, and the only one that needs to be — everything else a subscriber's state can do, the subscriber does.
+Gated by `newsletter.subscribers.configure`. The operator's one change of a subscriber's state — everything else it can do, the subscriber does. An address that was removed answers 404.
 
 `unsubscribed` is the SUBSCRIBER's decision and they may reverse it by signing up again. `suppressed` is the OPERATOR's or the provider's — a hard bounce, an abuse report, a legal instruction — and re-subscribing must not clear it. That is why they are two states rather than one `inactive`, and why this endpoint exists rather than an admin-side call to the public unsubscribe.
 
@@ -15763,7 +15798,7 @@ Versioned commission rules (hr_commission module, Issue #950, ADR-0132, phase 2 
 - **operationId**: `hrCommissionAccrualsList`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_commission.accruals.read`. Newest first, keyset paginated (`cursor`), optionally filtered by `employmentId`, `status` and `sourceType`. Amounts are decimal strings and a person's earnings, which is why the permission is its own. Tenant-scoped (withTenant + RLS FORCE). A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
+Gated by `hr_commission.accruals.read`. Newest first, keyset paginated (`cursor`), optionally filtered by `employmentId`, `status` and `sourceType`. Amounts are decimal strings and a person's earnings, which is why the permission is its own. Tenant-scoped (withTenant + RLS FORCE). A caller limited to an office gets the rows of the employees who belong to that office, or to one below it, today. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
 
 **Parameters**
 
@@ -15789,7 +15824,7 @@ Gated by `hr_commission.accruals.read`. Newest first, keyset paginated (`cursor`
 - **operationId**: `hrCommissionAccrualCreate`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_commission.accruals.accrue` (high-risk, its own action so the action-time SoD check can be authored over who may post). Accrues the commission a source event earns an EMPLOYMENT, exactly once per `(source type, source ref, source line, employment)` (a database unique key, race-safe). The AMOUNT is computed from the PUBLISHED version of `ruleKey` whose window contains `occurredOn` (never now()), by exact decimal arithmetic; the body can never assert an amount, a rule version, a status or a stamp, and money is a decimal string (a JSON number is 400). `source.type` must equal the rule's source type and `currencyCode` its currency. A redelivery of the same canonical request returns the ORIGINAL with `replayed: true` (200) whatever Idempotency-Key it arrives under, also after the accrual was voided; the same source with a different amount, date, rule or currency is 409 `SOURCE_CONFLICT`. The employment must be live and employed on `occurredOn`, and the event at most 730 days old; the database recomputes the stored amount from the rule version and refuses a mismatch. Requires an Idempotency-Key. A NEW accrual is audited at info severity (employment, rule key and version, source type; never an amount, a base, a rate or a source reference); a replay audits nothing. The response, and the body stored for the Idempotency-Key, is the MASKED receipt `HrCommissionAccrualMutationReceipt` (no amount, beneficiary, source reference or payment reference; Issue #1095): the full values are readable only through the audited `GET /api/v1/hr-commission/accruals/{id}`, and a replay of a body stored before the masking is projected onto the receipt keys. The in-process adapter contract is `_shared/ports/commission-accrual-port.ts`. Employee commission only: affiliate and referral commission is not here. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
+Gated by `hr_commission.accruals.accrue` (high-risk, its own action so the action-time SoD check can be authored over who may post). Accrues the commission a source event earns an EMPLOYMENT, exactly once per `(source type, source ref, source line, employment)` (a database unique key, race-safe). The AMOUNT is computed from the PUBLISHED version of `ruleKey` whose window contains `occurredOn` (never now()), by exact decimal arithmetic; the body can never assert an amount, a rule version, a status or a stamp, and money is a decimal string (a JSON number is 400). `source.type` must equal the rule's source type and `currencyCode` its currency. A redelivery of the same canonical request returns the ORIGINAL with `replayed: true` (200) whatever Idempotency-Key it arrives under, also after the accrual was voided; the same source with a different amount, date, rule or currency is 409 `SOURCE_CONFLICT`. The employment must be live and employed on `occurredOn`, and the event at most 730 days old; the database recomputes the stored amount from the rule version and refuses a mismatch. Requires an Idempotency-Key. A NEW accrual is audited at info severity (employment, rule key and version, source type; never an amount, a base, a rate or a source reference); a replay audits nothing. The response, and the body stored for the Idempotency-Key, is the MASKED receipt `HrCommissionAccrualMutationReceipt` (no amount, beneficiary, source reference or payment reference; Issue #1095): the full values are readable only through the audited `GET /api/v1/hr-commission/accruals/{id}`, and a replay of a body stored before the masking is projected onto the receipt keys. The in-process adapter contract is `_shared/ports/commission-accrual-port.ts`. Employee commission only: affiliate and referral commission is not here. For a caller limited to an office, an employee of another office is the 404 of one who does not exist. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
 
 **Parameters**
 
@@ -15818,7 +15853,7 @@ Gated by `hr_commission.accruals.accrue` (high-risk, its own action so the actio
 - **operationId**: `hrCommissionAccrualGet`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_commission.accruals.read`. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
+Gated by `hr_commission.accruals.read`. For a caller limited to an office, an accrual of an employee of another office is the 404 of one that does not exist. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
 
 **Parameters**
 
@@ -15842,7 +15877,7 @@ Gated by `hr_commission.accruals.read`. A support session of a partner or of the
 - **operationId**: `hrCommissionAccrualApprove`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_commission.accruals.approve` (high-risk). `pending` -> `approved`. Segregation of duties, also enforced by a database trigger: the beneficiary (the employment's own login) cannot approve their own accrual (`403 APPROVE_OWN_ACCRUAL_FORBIDDEN`) and whoever created the accrual cannot approve it (`403 SEGREGATION_OF_DUTIES`). Body: none. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). The beneficiary is identified by the employment's login now AND the login snapshotted when the accrual was created, so unlinking the login changes nothing; when the employment has neither, the transition is refused as 409 `BENEFICIARY_LOGIN_UNRESOLVED` until a login is linked (fail closed). A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
+Gated by `hr_commission.accruals.approve` (high-risk). `pending` -> `approved`. Segregation of duties, also enforced by a database trigger: the beneficiary (the employment's own login) cannot approve their own accrual (`403 APPROVE_OWN_ACCRUAL_FORBIDDEN`) and whoever created the accrual cannot approve it (`403 SEGREGATION_OF_DUTIES`). Body: none. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). The beneficiary is identified by the employment's login now AND the login snapshotted when the accrual was created, so unlinking the login changes nothing; when the employment has neither, the transition is refused as 409 `BENEFICIARY_LOGIN_UNRESOLVED` until a login is linked (fail closed). For a caller limited to an office, an accrual of an employee of another office is the 404 of one that does not exist. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
 
 **Parameters**
 
@@ -15871,7 +15906,7 @@ Gated by `hr_commission.accruals.approve` (high-risk). `pending` -> `approved`. 
 - **operationId**: `hrCommissionAccrualPay`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_commission.accruals.pay` (high-risk). `payable` -> `paid`, terminal: an accrual is paid once. Whoever approved the accrual, and the beneficiary, cannot pay it (`403 SEGREGATION_OF_DUTIES`). Optional `paymentReference` is an opaque reference (a payout batch), never an account number. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). The beneficiary is identified by the employment's login now AND the login snapshotted when the accrual was created, so unlinking the login changes nothing; when the employment has neither, the transition is refused as 409 `BENEFICIARY_LOGIN_UNRESOLVED` until a login is linked (fail closed). A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
+Gated by `hr_commission.accruals.pay` (high-risk). `payable` -> `paid`, terminal: an accrual is paid once. Whoever approved the accrual, and the beneficiary, cannot pay it (`403 SEGREGATION_OF_DUTIES`). Optional `paymentReference` is an opaque reference (a payout batch), never an account number. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). The beneficiary is identified by the employment's login now AND the login snapshotted when the accrual was created, so unlinking the login changes nothing; when the employment has neither, the transition is refused as 409 `BENEFICIARY_LOGIN_UNRESOLVED` until a login is linked (fail closed). For a caller limited to an office, an accrual of an employee of another office is the 404 of one that does not exist. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
 
 **Parameters**
 
@@ -15900,7 +15935,7 @@ Gated by `hr_commission.accruals.pay` (high-risk). `payable` -> `paid`, terminal
 - **operationId**: `hrCommissionAccrualRelease`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_commission.accruals.release` (high-risk). `approved` -> `payable`: from here payroll may pay it. The beneficiary cannot release their own accrual (`403 SEGREGATION_OF_DUTIES`). Body: none. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). The beneficiary is identified by the employment's login now AND the login snapshotted when the accrual was created, so unlinking the login changes nothing; when the employment has neither, the transition is refused as 409 `BENEFICIARY_LOGIN_UNRESOLVED` until a login is linked (fail closed). A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
+Gated by `hr_commission.accruals.release` (high-risk). `approved` -> `payable`: from here payroll may pay it. The beneficiary cannot release their own accrual (`403 SEGREGATION_OF_DUTIES`). Body: none. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). The beneficiary is identified by the employment's login now AND the login snapshotted when the accrual was created, so unlinking the login changes nothing; when the employment has neither, the transition is refused as 409 `BENEFICIARY_LOGIN_UNRESOLVED` until a login is linked (fail closed). For a caller limited to an office, an accrual of an employee of another office is the 404 of one that does not exist. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
 
 **Parameters**
 
@@ -15929,7 +15964,7 @@ Gated by `hr_commission.accruals.release` (high-risk). `approved` -> `payable`: 
 - **operationId**: `hrCommissionAccrualVoid`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_commission.accruals.cancel` (high-risk). `pending` or `approved` -> `voided`. No money has moved, so no compensating row exists. A voided accrual can never be approved, released or paid, and its source identity stays taken PERMANENTLY: a redelivery returns the voided original and the commission cannot be re-earned for that source until reversal and a re-accrual path exist (a known gap, #962 and the reversal phase). Optional `reasonCode` is a short code, never free text. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
+Gated by `hr_commission.accruals.cancel` (high-risk). `pending` or `approved` -> `voided`. No money has moved, so no compensating row exists. A voided accrual can never be approved, released or paid, and its source identity stays taken PERMANENTLY: a redelivery returns the voided original and the commission cannot be re-earned for that source until reversal and a re-accrual path exist (a known gap, #962 and the reversal phase). Optional `reasonCode` is a short code, never free text. Requires an Idempotency-Key; replaying it returns the stored response. A transition the status does not allow is 409 `ACCRUAL_INVALID_STATE`. Audited at warning severity (employment, rule key and version, from and to status; never an amount). For a caller limited to an office, an accrual of an employee of another office is the 404 of one that does not exist. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
 
 **Parameters**
 
@@ -15958,7 +15993,7 @@ Gated by `hr_commission.accruals.cancel` (high-risk). `pending` or `approved` ->
 - **operationId**: `hrCommissionIntakeExceptionsList`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_commission.intake.read` (Issue #1189, ADR-0147 section 5), which opens no accrual. The intake requests the ledger REFUSED (`source_conflict`, `no_effective_rule`, `period_closed`, `not_found`, ...) or that FAILED after the poster's bounded retries, newest settlement first, keyset paginated (`cursor`). Each row carries an outcome CODE and MASKED ids only: no amount, no rule, no actor, no unmasked source reference. `summary` is the poster's diagnostics: whether intake is on, the queue's counts per status and how many seconds the oldest still-live request has waited (a poster outage shows as a growing age). Read-only. Never cached. Tenant-scoped (withTenant + RLS FORCE). A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
+Gated by `hr_commission.intake.read` (Issue #1189, ADR-0147 section 5), which opens no accrual. The intake requests the ledger REFUSED (`source_conflict`, `no_effective_rule`, `period_closed`, `not_found`, ...) or that FAILED after the poster's bounded retries, newest settlement first, keyset paginated (`cursor`). Each row carries an outcome CODE and MASKED ids only: no amount, no rule, no actor, no unmasked source reference. `summary` is the poster's diagnostics: whether intake is on, the queue's counts per status and how many seconds the oldest still-live request has waited (a poster outage shows as a growing age). Read-only. Never cached. Tenant-scoped (withTenant + RLS FORCE). A caller limited to an office gets the rows of the employees who belong to that office, or to one below it, today. The counts and the age in `summary` follow the same limit. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
 
 **Parameters**
 
@@ -16002,7 +16037,7 @@ Gated by `hr_commission.intake.read` (Issue #1189, ADR-0147 section 4). The tena
 - **operationId**: `hrCommissionIntakeSettingPut`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_commission.intake.configure` (high-risk, separately grantable; never implied by `accruals.accrue` or `rules.publish`). Turning it ON lets a registered system consumer (one running as the worker role, with no signed-in person) queue commission requests that the `hr-commission:intents:post` job then posts through the one posting core; turning it OFF stops new intake and the poster claiming (rows already queued wait). Switching ON needs the intake system actor (`intakeActorTenantUserId`, an active tenant user; 400 `INTAKE_ACTOR_REQUIRED` / `INTAKE_ACTOR_INVALID`): the poster stamps THAT identity on every posted accrual and audit row, never the consumer's own claim. The body is strict: `commissionIntakeEnabled` (boolean) and the optional `intakeActorTenantUserId`, nothing else. Requires an Idempotency-Key; replaying it returns the stored response and does not switch again. Audited at `warning` with the before and after switch (never an amount). The `hr_commission` module must be enabled for the tenant (Module Management gate). A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
+Gated by `hr_commission.intake.configure` (high-risk, separately grantable; never implied by `accruals.accrue` or `rules.publish`). Turning it ON lets a registered system consumer (one running as the worker role, with no signed-in person) queue commission requests that the `hr-commission:intents:post` job then posts through the one posting core; turning it OFF stops new intake and the poster claiming (rows already queued wait). Switching ON needs the intake system actor (`intakeActorTenantUserId`, an active tenant user; 400 `INTAKE_ACTOR_REQUIRED` / `INTAKE_ACTOR_INVALID`): the poster stamps THAT identity on every posted accrual and audit row, never the consumer's own claim. The body is strict: `commissionIntakeEnabled` (boolean) and the optional `intakeActorTenantUserId`, nothing else. Requires an Idempotency-Key; replaying it returns the stored response and does not switch again. Audited at `warning` with the before and after switch (never an amount). The `hr_commission` module must be enabled for the tenant (Module Management gate). This holds for every office, so a caller limited to one is refused with 403 `SCOPE_CONFINED`. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
 
 **Parameters**
 
@@ -16020,7 +16055,7 @@ Gated by `hr_commission.intake.configure` (high-risk, separately grantable; neve
 | 200    | The switch after the change.                                                                                   | object                                 |
 | 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
 | 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, or SUPPORT_SESSION_FORBIDDEN.                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, SUPPORT_SESSION_FORBIDDEN or SCOPE_CONFINED.                                                        | [`ApiError`](#standard-error-envelope) |
 | 409    | IDEMPOTENCY_CONFLICT.                                                                                          | [`ApiError`](#standard-error-envelope) |
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
@@ -16102,7 +16137,7 @@ Gated by `hr_commission.rules.read`. Newest first, keyset paginated (`cursor`), 
 - **operationId**: `hrCommissionRuleCreate`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_commission.rules.create`. Creates a DRAFT; the version number is assigned (the next one for `ruleKey`, or 1) and the status is always `draft`. A draft never applies to anything. A body naming `status`, `versionNo`, a stamp, an employment or a JSON-number amount is a 400. Requires an Idempotency-Key. Audited (rule key and version only). A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
+Gated by `hr_commission.rules.create`. Creates a DRAFT; the version number is assigned (the next one for `ruleKey`, or 1) and the status is always `draft`. A draft never applies to anything. A body naming `status`, `versionNo`, a stamp, an employment or a JSON-number amount is a 400. Requires an Idempotency-Key. Audited (rule key and version only). This holds for every office, so a caller limited to one is refused with 403 `SCOPE_CONFINED`. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
 
 **Parameters**
 
@@ -16120,7 +16155,7 @@ Gated by `hr_commission.rules.create`. Creates a DRAFT; the version number is as
 | 201    | The draft rule version.                                                                                        | object                                 |
 | 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
 | 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, or SUPPORT_SESSION_FORBIDDEN.                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, SUPPORT_SESSION_FORBIDDEN or SCOPE_CONFINED.                                                        | [`ApiError`](#standard-error-envelope) |
 | 409    | IDEMPOTENCY_CONFLICT.                                                                                          | [`ApiError`](#standard-error-envelope) |
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
@@ -16153,7 +16188,7 @@ Gated by `hr_commission.rules.read`. A support session of a partner or of the pl
 - **operationId**: `hrCommissionRuleUpdate`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_commission.rules.update`. Replaces every editable field of a DRAFT; `ruleKey` and the version never change. The body names the `expectedContentDigest` of the version you were shown; if the terms changed since (another editor) it is `409 RULE_CHANGED` and nothing is written. A published or retired version is immutable (`409 RULE_NOT_DRAFT`, also enforced by a database trigger): create a new version instead. Replacing a draft with the same body is a no-op, so no Idempotency-Key is required. Audited (rule key and version only). A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
+Gated by `hr_commission.rules.update`. Replaces every editable field of a DRAFT; `ruleKey` and the version never change. The body names the `expectedContentDigest` of the version you were shown; if the terms changed since (another editor) it is `409 RULE_CHANGED` and nothing is written. A published or retired version is immutable (`409 RULE_NOT_DRAFT`, also enforced by a database trigger): create a new version instead. Replacing a draft with the same body is a no-op, so no Idempotency-Key is required. Audited (rule key and version only). This holds for every office, so a caller limited to one is refused with 403 `SCOPE_CONFINED`. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
 
 **Parameters**
 
@@ -16171,7 +16206,7 @@ Gated by `hr_commission.rules.update`. Replaces every editable field of a DRAFT;
 | 200    | The updated draft.                                                                                             | object                                 |
 | 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
 | 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, or SUPPORT_SESSION_FORBIDDEN.                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, SUPPORT_SESSION_FORBIDDEN or SCOPE_CONFINED.                                                        | [`ApiError`](#standard-error-envelope) |
 | 404    | RESOURCE_NOT_FOUND.                                                                                            | [`ApiError`](#standard-error-envelope) |
 | 409    | RULE_NOT_DRAFT or RULE_CHANGED.                                                                                | [`ApiError`](#standard-error-envelope) |
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
@@ -16181,7 +16216,7 @@ Gated by `hr_commission.rules.update`. Replaces every editable field of a DRAFT;
 - **operationId**: `hrCommissionRulePublish`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_commission.rules.publish` (high-risk). Makes a draft IMMUTABLE and eligible to apply. The body names the `expectedContentDigest` of the terms the publisher reviewed: if they changed since it is `409 RULE_CHANGED`. Maker / checker: whoever created or last edited the draft cannot publish it (`403 PUBLISH_BY_AUTHOR_FORBIDDEN`). Refused with 409 `RULE_WINDOW_OVERLAP`, naming the conflicting version, when its window overlaps another published version of the same rule (race-safe: concurrent publishes serialise). Requires an Idempotency-Key; replaying it returns the stored response. Audited at warning severity (rule key, version, window and the content digest of what was published — never a rate or an amount). A window that starts BEFORE TODAY (the UTC date of the publishing transaction) is back-dated: it changes which rule applies to events that already happened but are not accrued yet, so it needs a `backdatedReason` (409 `RULE_BACKDATED_REASON_REQUIRED` without one). The database stamps `publishBackdated` and keeps the reason on the rule; the audit row carries `backdated: true` and never the reason. Accruals that already exist are untouched. A reason sent for a window starting today or later is dropped. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
+Gated by `hr_commission.rules.publish` (high-risk). Makes a draft IMMUTABLE and eligible to apply. The body names the `expectedContentDigest` of the terms the publisher reviewed: if they changed since it is `409 RULE_CHANGED`. Maker / checker: whoever created or last edited the draft cannot publish it (`403 PUBLISH_BY_AUTHOR_FORBIDDEN`). Refused with 409 `RULE_WINDOW_OVERLAP`, naming the conflicting version, when its window overlaps another published version of the same rule (race-safe: concurrent publishes serialise). Requires an Idempotency-Key; replaying it returns the stored response. Audited at warning severity (rule key, version, window and the content digest of what was published — never a rate or an amount). A window that starts BEFORE TODAY (the UTC date of the publishing transaction) is back-dated: it changes which rule applies to events that already happened but are not accrued yet, so it needs a `backdatedReason` (409 `RULE_BACKDATED_REASON_REQUIRED` without one). The database stamps `publishBackdated` and keeps the reason on the rule; the audit row carries `backdated: true` and never the reason. Accruals that already exist are untouched. A reason sent for a window starting today or later is dropped. This holds for every office, so a caller limited to one is refused with 403 `SCOPE_CONFINED`. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
 
 **Parameters**
 
@@ -16195,22 +16230,22 @@ Gated by `hr_commission.rules.publish` (high-risk). Makes a draft IMMUTABLE and 
 
 **Responses**
 
-| Status | Description                                                                                                                        | Schema                                 |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The published rule version.                                                                                                        | object                                 |
-| 400    | Validation error.                                                                                                                  | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                        | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, SUPPORT_SESSION_FORBIDDEN, or PUBLISH_BY_AUTHOR_FORBIDDEN (the creator or last editor of the draft may not publish it). | [`ApiError`](#standard-error-envelope) |
-| 404    | RESOURCE_NOT_FOUND.                                                                                                                | [`ApiError`](#standard-error-envelope) |
-| 409    | IDEMPOTENCY_CONFLICT, RULE_NOT_DRAFT, RULE_CHANGED, RULE_BACKDATED_REASON_REQUIRED or RULE_WINDOW_OVERLAP.                         | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                     | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                        | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The published rule version.                                                                                                                        | object                                 |
+| 400    | Validation error.                                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                        | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, or PUBLISH_BY_AUTHOR_FORBIDDEN (the creator or last editor of the draft may not publish it). | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, RULE_NOT_DRAFT, RULE_CHANGED, RULE_BACKDATED_REASON_REQUIRED or RULE_WINDOW_OVERLAP.                                         | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                     | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/hr-commission/rules/{id}/retire` — Retire a commission rule version
 
 - **operationId**: `hrCommissionRuleRetire`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_commission.rules.retire` (high-risk). Withdraws a draft (abandoning it) or a published version (it no longer applies to new events). Terminal: a retired version never changes again. Requires an Idempotency-Key. Audited at warning severity. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
+Gated by `hr_commission.rules.retire` (high-risk). Withdraws a draft (abandoning it) or a published version (it no longer applies to new events). Terminal: a retired version never changes again. Requires an Idempotency-Key. Audited at warning severity. This holds for every office, so a caller limited to one is refused with 403 `SCOPE_CONFINED`. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
 
 **Parameters**
 
@@ -16227,7 +16262,7 @@ Gated by `hr_commission.rules.retire` (high-risk). Withdraws a draft (abandoning
 | 200    | The retired rule version.                                                                                      | object                                 |
 | 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
 | 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, or SUPPORT_SESSION_FORBIDDEN.                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, SUPPORT_SESSION_FORBIDDEN or SCOPE_CONFINED.                                                        | [`ApiError`](#standard-error-envelope) |
 | 404    | RESOURCE_NOT_FOUND.                                                                                            | [`ApiError`](#standard-error-envelope) |
 | 409    | IDEMPOTENCY_CONFLICT or RULE_ALREADY_RETIRED.                                                                  | [`ApiError`](#standard-error-envelope) |
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
@@ -17012,7 +17047,7 @@ An `assigned` account (the default) is listed only to its assignees and to holde
 - **operationId**: `createChannelAccount`
 - **Security**: bearerAuth + tenantHeader
 
-`(provider, accountKind, authMode)` must be a combination the provider matrix admits, and `externalId` must have the shape of its kind (`422 EXTERNAL_ID_INVALID`, the same answer whether or not any tenant holds the id: a Telegram bot is a positive integer, a channel `-100...` or `@name`, a Mailketing ESP login is never an address, a sender is its lowercase address; ids of providers with no verified format are left open). An external account is claimed, per `(provider, accountKind, externalId)`, by ONE tenant (ADR-0170): for a provider and kind no connector can verify, from registration; for one whose id a connector proves (a Telegram bot, a Mailketing sender), only once it is verified, so a `pending` registration of the latter holds nothing against other tenants (it is accepted, with no oracle) and the first to verify wins. A duplicate that IS refused is `409 ACCOUNT_ALREADY_REGISTERED` whether this tenant or another holds it (one answer, so the conflict is not an oracle); a tenant that registers the same id twice is always refused. The account starts `pending` and becomes `connected` only when a connector verifies it; a verification that loses to another tenant leaves it `pending` with health `failing` and reason `ACCOUNT_ALREADY_REGISTERED`. The dispute path is `POST /api/v1/channel-accounts/claims/release` (platform). No credential is accepted here. A `businessScope` is a request, not a fact: the caller must hold that scope (`403 ACCESS_DENIED` otherwise), and a caller confined to business scopes may not omit it (an account without one is tenant-wide). Binding to a `connectionId` lends the account that connection's token, so it needs authority over the CONNECTION (its business scope; a tenant-wide connection: its creator or an unconfined caller) and `owner` authority over accounts already bound to it, which holding the connection's scope does NOT replace (only the tenant administrator, the holder of `assignments.assign`, skips that check); otherwise `422 CONNECTION_NOT_FOUND`. A connection with no account yet is bound only by its creator or by whoever holds break-glass over it (the same authority as revoking it). The account's `businessScope` must also be CONTAINED in the connection's scope, with no administrator exception: a tenant-wide connection admits any account scope, a scoped connection admits only an account of exactly that scope (a tenant-wide account never), else the same `422 CONNECTION_NOT_FOUND`. A connection of another provider answers the same `CONNECTION_NOT_FOUND` as an unknown one; so does a connection whose token belongs to a different external id than the one being registered (Issue #2010), so probing another holder's id tells the caller nothing. A connection id sent for an auth mode that takes none is refused by shape BEFORE the connection is looked up, so no answer depends on whether the id exists. `Idempotency-Key` required. Requires `channel_accounts.accounts.create`.
+`(provider, accountKind, authMode)` must be a combination the provider matrix admits, and `externalId` must have the shape of its kind (`422 EXTERNAL_ID_INVALID`, the same answer whether or not any tenant holds the id: a Telegram bot is a positive integer, a channel `-100...` or `@name`, a Mailketing ESP login is never an address, a sender is its lowercase address; ids of providers with no verified format are left open). An external account is claimed, per `(provider, accountKind, externalId)`, by ONE tenant (ADR-0170): for a provider and kind no connector can verify, from registration; for one whose id a connector proves (a Telegram bot, a Mailketing sender), only once it is verified, so a `pending` registration of the latter holds nothing against other tenants (it is accepted, with no oracle) and the first to verify wins. A duplicate that IS refused is `409 ACCOUNT_ALREADY_REGISTERED` whether this tenant or another holds it (one answer, so the conflict is not an oracle); a tenant that registers the same id twice is always refused. The account starts `pending` and becomes `connected` only when a connector verifies it. The provider's own answer is such a proof: a Facebook Page, Instagram, Threads, TikTok, YouTube or LinkedIn account whose `connectionId` holds an active grant for exactly this external id is `connected` at once (health reason `SUBJECT_VERIFIED`; Issue #2358). For a `conversation` connection that answer is required: one without a proven id is `422 CONNECTION_NOT_FOUND`; a verification that loses to another tenant leaves it `pending` with health `failing` and reason `ACCOUNT_ALREADY_REGISTERED`. The dispute path is `POST /api/v1/channel-accounts/claims/release` (platform). No credential is accepted here. A `businessScope` is a request, not a fact: the caller must hold that scope (`403 ACCESS_DENIED` otherwise), and a caller confined to business scopes may not omit it (an account without one is tenant-wide). Binding to a `connectionId` lends the account that connection's token, so it needs authority over the CONNECTION (its business scope; a tenant-wide connection: its creator or an unconfined caller) and `owner` authority over accounts already bound to it, which holding the connection's scope does NOT replace (only the tenant administrator, the holder of `assignments.assign`, skips that check); otherwise `422 CONNECTION_NOT_FOUND`. A connection with no account yet is bound only by its creator or by whoever holds break-glass over it (the same authority as revoking it). The account's `businessScope` must also be CONTAINED in the connection's scope, with no administrator exception: a tenant-wide connection admits any account scope, a scoped connection admits only an account of exactly that scope (a tenant-wide account never), else the same `422 CONNECTION_NOT_FOUND`. A connection of another provider answers the same `CONNECTION_NOT_FOUND` as an unknown one; so does a connection whose token belongs to a different external id than the one being registered (Issue #2010), so probing another holder's id tells the caller nothing. A connection id sent for an auth mode that takes none is refused by shape BEFORE the connection is looked up, so no answer depends on whether the id exists. `Idempotency-Key` required. Requires `channel_accounts.accounts.create`.
 
 **Parameters**
 
@@ -17279,7 +17314,7 @@ Each capability carries the provider matrix cell, the stored record (`absent` wh
 - **operationId**: `setChannelAccountCapability`
 - **Security**: bearerAuth + tenantHeader
 
-Refused (`422`) at write time when the provider matrix can never allow the cell (`CAPABILITY_NOT_GRANTABLE`, `PROVIDER_UNVERIFIED`, `PROVIDER_BARRED`), and a `restricted` cell needs a `contract_reference` or `written_authorization` evidence kind (`PROVIDER_RESTRICTED`). Granting does NOT make the capability usable by itself: every use is re-evaluated against the matrix, the evidence, the account status and its connection's grant. High-risk, audited at `warning`. `Idempotency-Key` required. Requires `channel_accounts.capabilities.configure`.
+Refused (`422`) at write time when the provider matrix can never allow the cell (`CAPABILITY_NOT_GRANTABLE`, `PROVIDER_UNVERIFIED`, `PROVIDER_BARRED`), and a `restricted` cell needs a `contract_reference` or `written_authorization` evidence kind (`PROVIDER_RESTRICTED`). `SCOPE_NOT_GRANTED`: the account's connection was authorized for another purpose (a `publishing` connection never carries `reply`, `dm`, `comments` or `inbound` of a social provider; a `conversation` connection never carries `publish`), or the person did not grant the scopes this capability needs. On a `conversation` connection a `scope_list_hash` evidence is written by the server from the scopes the provider reported; the `evidenceRef` sent is not used. Granting does NOT make the capability usable by itself: every use is re-evaluated against the matrix, the evidence, the account status and its connection's grant. High-risk, audited at `warning`. `Idempotency-Key` required. Requires `channel_accounts.capabilities.configure`.
 
 **Parameters**
 
@@ -17291,17 +17326,64 @@ Refused (`422`) at write time when the provider matrix can never allow the cell 
 
 **Responses**
 
-| Status | Description                                                                                                             | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The recorded capability.                                                                                                | object                                 |
-| 400    | Validation error.                                                                                                       | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                             | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                             | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                                     | [`ApiError`](#standard-error-envelope) |
-| 409    | `IDEMPOTENCY_CONFLICT`.                                                                                                 | [`ApiError`](#standard-error-envelope) |
-| 422    | `CAPABILITY_NOT_GRANTABLE`, `PROVIDER_BARRED`, `PROVIDER_UNVERIFIED`, `PROVIDER_RESTRICTED` or `ACCOUNT_STATE_INVALID`. | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.          | [`ApiError`](#standard-error-envelope) |
-| 503    | `CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment.                                  | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                  | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The recorded capability.                                                                                                                     | object                                 |
+| 400    | Validation error.                                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 409    | `IDEMPOTENCY_CONFLICT`.                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 422    | `CAPABILITY_NOT_GRANTABLE`, `PROVIDER_BARRED`, `PROVIDER_UNVERIFIED`, `PROVIDER_RESTRICTED`, `SCOPE_NOT_GRANTED` or `ACCOUNT_STATE_INVALID`. | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                               | [`ApiError`](#standard-error-envelope) |
+| 503    | `CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment.                                                       | [`ApiError`](#standard-error-envelope) |
+
+### `PUT /api/v1/channel-accounts/accounts/{id}/connection` — Point an account at an authorization of the same external account.
+
+- **operationId**: `setChannelAccountConnection`
+- **Security**: bearerAuth + tenantHeader
+
+For an account whose authorization ended or was revoked: name a new ACTIVE connection of the same provider and purpose whose token belongs to this account's external id, and the account becomes `connected`. Naming the current connection again connects an account that is still `pending` or was `revoked`; one that is `degraded` stays so. The previous connection is revoked and its token ciphertexts are deleted (`previousConnectionRevoked`), unless another live account uses it. An account that was `revoked` comes back WITHOUT the capabilities it had: record them again. Nothing is queued or sent by this call. Does not call the provider.
+
+High-risk, audited at `warning`, conditional step-up. `Idempotency-Key` required. Requires `channel_accounts.accounts.connect`, the `owner` assignment where the account is assigned, the same authority over the new connection as registering an account on it, and `channel_accounts.accounts.disconnect` when a different connection would be ended.
+
+**Parameters**
+
+| Name              | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ----------------- | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Idempotency-Key` | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Request body** (required): object
+
+**Responses**
+
+- **200**
+  - Description: The account uses the connection.
+  - Schema: object
+- **400**
+  - Description: Validation error.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **401**
+  - Description: Missing or invalid session.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **403**
+  - Description: Access denied by RBAC/ABAC.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **404**
+  - Description: Resource not found.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **409**
+  - Description: Nothing changed. `ACCOUNT_STATE_INVALID` (the account is disabled), `ACCOUNT_ALREADY_REGISTERED` (the external account is held already; the same answer as a registration), `ACCOUNT_CONNECTION_CHANGED` (the connection of the account changed during the call) or `IDEMPOTENCY_CONFLICT`.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **422**
+  - Description: `AUTH_MODE_INVALID` (the account uses no provider authorization), `CONNECTION_NOT_FOUND` (unknown, or outside the caller's authority; one answer), `CONNECTION_NOT_ACTIVE`, `CONNECTION_MISMATCH` (another provider, or a token that does not prove this external id) or `CONNECTION_PURPOSE_MISMATCH` (authorized for the other purpose).
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **429**
+  - Description: RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **503**
+  - Description: `CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment.
+  - Schema: [`ApiError`](#standard-error-envelope)
 
 ### `PUT /api/v1/channel-accounts/accounts/{id}/credential` — Write or replace the account's credential (WRITE-ONLY).
 
@@ -17522,7 +17604,7 @@ The grant becomes `revoked` (terminal; the database refuses to undo it), every c
 - **operationId**: `completeChannelOAuthCallback`
 - **Security**: bearerAuth + tenantHeader
 
-A top-level browser navigation that carries the signed-in session; it is authorised like any call (`channel_accounts.accounts.create`) and is NOT a public endpoint. The `state` must exist, be unexpired and unconsumed, belong to THIS tenant and to THIS signed-in person, and have been issued against this deployment's own redirect URI. Every failure, replay and cross-tenant or cross-person attempt answers the same `400 STATE_INVALID`. The state is consumed by a compare-and-swap, so two racing callbacks have one winner.
+A top-level browser navigation that carries the signed-in session; it is authorised like any call (`channel_accounts.accounts.create`) and is NOT a public endpoint. The `state` must exist, be unexpired and unconsumed, belong to THIS tenant, to THIS signed-in person and to the session that started it, and have been issued against this deployment's own redirect URI. Every failure, replay and cross-tenant or cross-person attempt answers the same `400 STATE_INVALID`. The state is consumed by a compare-and-swap, so two racing callbacks have one winner.
 
 It does NOT exchange the code: that is provider I/O and must not run inside this transaction. It leaves a durable hand-off (a `pending` connection holding the authorisation code as ciphertext) for the connector's job. Neither the code nor the state is echoed in the response, the audit row or any log. A provider-side denial answers `403 AUTHORIZATION_DENIED`.
 
@@ -17550,6 +17632,8 @@ It does NOT exchange the code: that is provider I/O and must not run inside this
 - **Security**: bearerAuth + tenantHeader
 
 Creates a single-use `state` (256 random bits, stored only as a SHA-256, bound to this tenant and this person, valid 10 minutes) and, where the provider offers PKCE, an S256 challenge whose verifier is held server-side as ciphertext. The redirect URI is this deployment's own fixed callback and is NOT an input. Returns the provider's authorisation URL.
+
+`purpose` says what the person authorizes: `publishing` (the default) or `conversation` (messages and comments). It is copied to the connection, never changes, and decides which job may read the token (Issue #2358, ADR-0205). A provider without a connector for the purpose is `PROVIDER_ADAPTER_UNAVAILABLE`; no connector for `conversation` is installed yet. The callback must arrive in the SAME sign-in session: a new sign-in, a tenant switch or a renewed session in between answers `400 STATE_INVALID` there, and the person starts again.
 
 `422 PROVIDER_ADAPTER_UNAVAILABLE` for a provider whose connector is not installed: this module does not guess a provider's authorisation endpoint. The same code when the deployment has no declared `APP_URL` (the callback origin comes from it alone, never a built-in default; Issue #1215 L7). Instagram (API with Instagram Login, Issue #1147) is installed only while its connector switch is on and the deployment is explicitly non-production (ADR-0174 Q10); until Meta app review it is `PROVIDER_ADAPTER_UNAVAILABLE` on every production deployment. `422 SCOPES_NOT_PERMITTED` when the scopes fall outside what the connector may request or omit one it requires (Instagram: exactly `instagram_business_basic` and `instagram_business_content_publish`); nothing is written. Instagram offers no PKCE, so no verifier is created. `429 TOO_MANY_PENDING` caps unconsumed states per person. Not idempotency-keyed: each call deliberately mints a fresh state. Requires `channel_accounts.accounts.create`.
 
@@ -19916,7 +20000,7 @@ The first touch never changes. A replay of the same source key on the same lead 
 - **operationId**: `exportCrmLeads`
 - **Security**: bearerAuth + tenantHeader
 
-Issue #1675, ADR-0153 section 4 and L9. Requires `crm_leads.leads.export` AND `crm_leads.leads.read` (neither implies the other), and a signed-in person (a machine credential is refused with `403 INTERACTIVE_SESSION_REQUIRED`). The filters of `GET /leads` except `name` (`pipelineId`, `stageCategory`, `ownerTenantUserId` or `unassigned`, `sourceKind`), decided in SQL; an unknown query parameter is a `400`. Soft-deleted leads are never exported. The columns are a closed set in this order: `id`, `pipeline_id`, `pipeline_name`, `stage_key`, `stage_category`, `status`, `owner_tenant_user_id`, `first_source_kind`, `created_at`, `updated_at`, `contact_points` (the lead's live contact points as `kind:mask` joined by `;`, in their stored MASKED form). The display name, notes, extension values and every decrypted contact value are never exported. EVERY cell, the header included, is formula-neutralised: a cell that begins with `=`, `+`, `-`, `@`, a tab or a carriage return is written with a leading single quote. At most 5,000 rows: a longer result is refused with `422 EXPORT_TOO_LARGE`, never cut, so narrow it with the filters. ADR-0181: a caller confined to business scopes gets only the leads of the pipelines they cover under BOTH keys (decided in the query), and a pipeline outside the cover is an empty file, like one with no leads. Audited at warning with counts only (rows, contact points, filters). Import is not part of this route.
+Issue #1675, ADR-0153 section 4 and L9. Requires `crm_leads.leads.export` AND `crm_leads.leads.read` (neither implies the other), and a signed-in person (a machine credential is refused with `403 INTERACTIVE_SESSION_REQUIRED`). The filters of `GET /leads` except `name` (`pipelineId`, `stageCategory`, `ownerTenantUserId` or `unassigned`, `sourceKind`), decided in SQL; an unknown query parameter is a `400`. Soft-deleted leads are never exported. The columns are a closed set in this order: `id`, `pipeline_id`, `pipeline_name`, `stage_key`, `stage_category`, `status`, `owner_tenant_user_id`, `first_source_kind`, `created_at`, `updated_at`, `contact_points` (the lead's live contact points as `kind:mask` joined by `;`, in their stored MASKED form). The display name, notes, extension values and every decrypted contact value are never exported. EVERY cell, the header included, is formula-neutralised: a cell that begins with `=`, `+`, `-`, `@`, a tab or a carriage return is written with a leading single quote. At most 5,000 rows: a longer result is refused with `422 EXPORT_TOO_LARGE`, never cut, so narrow it with the filters. ADR-0181: a caller confined to business scopes gets only the leads of the pipelines they cover under BOTH keys (decided in the query), and a pipeline outside the cover is an empty file, like one with no leads. Audited at warning with counts only (rows, contact points, filters). Rate limited to 5 requests per minute per signed-in person (`429` with `Retry-After`). Import is not part of this route.
 
 **Parameters**
 
@@ -19931,14 +20015,15 @@ Issue #1675, ADR-0153 section 4 and L9. Requires `crm_leads.leads.export` AND `c
 
 **Responses**
 
-| Status | Description                                                                                                   | Schema                                 |
-| ------ | ------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The CSV file (RFC 4180, CRLF line ends, a header row), served as an attachment with `Cache-Control no-store`. | string                                 |
-| 400    | Validation error.                                                                                             | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                   | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                   | [`ApiError`](#standard-error-envelope) |
-| 422    | `EXPORT_TOO_LARGE`: more than 5,000 leads match (`details.maxRows`).                                          | [`ApiError`](#standard-error-envelope) |
-| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization).                                   | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                               | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The CSV file (RFC 4180, CRLF line ends, a header row), served as an attachment with `Cache-Control no-store`.                             | string                                 |
+| 400    | Validation error.                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 422    | `EXPORT_TOO_LARGE`: more than 5,000 leads match (`details.maxRows`).                                                                      | [`ApiError`](#standard-error-envelope) |
+| 429    | The caller's export budget is spent (`RATE_LIMITED`, 5 per minute per authenticated principal). Nothing was read and nothing was audited. | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization).                                                               | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/crm-leads/leads/lookup` — Find leads by an exact contact value
 
@@ -23320,10 +23405,10 @@ Enum values: `owner_assigned`, `contact_point_present`, `reason_required`.
 
 ### Schema: DataLifecycleDryRunRequest
 
-| Field                   | Type    | Required | Nullable | Description                                                                                                                                                                    |
-| ----------------------- | ------- | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `descriptorKey`         | string  | yes      | no       | A key from GET /api/v1/data-lifecycle/registry.                                                                                                                                |
-| `retentionDaysOverride` | integer | no       | no       | Optional — clamped to the descriptor's [retentionMinDays, retentionMaxDays] bounds. Cannot widen eligibility around a legal hold (the hold check runs first, unconditionally). |
+| Field                   | Type    | Required | Nullable | Description                                                                                                                                                                                                                        |
+| ----------------------- | ------- | -------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `descriptorKey`         | string  | yes      | no       | A key from GET /api/v1/data-lifecycle/registry.                                                                                                                                                                                    |
+| `retentionDaysOverride` | integer | no       | no       | Optional — clamped to the descriptor's [retentionMinDays, retentionMaxDays] bounds. A value that is not an integer is refused with 400. Cannot widen eligibility around a legal hold (the hold check runs first, unconditionally). |
 
 **Example**
 
@@ -25978,7 +26063,7 @@ Enum values: `web_push`, `fcm`.
 
 ### Schema: SeoConfigUpdateRequest
 
-PUT body for seoConfigUpdate — a full replace of the mutable SEO-defaults fields. Every field is optional in the request; an omitted string field is treated as null, and omitted booleans/limit fall back to their defaults (noindex=false, sitemap/feeds enabled=true, feedItemLimit=50). Unknown keys are ignored.
+PUT body for seoConfigUpdate — a full replace of the mutable SEO-defaults fields. Every field is optional in the request; an omitted or empty string field is treated as null, a value of another type is refused with 400 and named, and omitted booleans/limit fall back to their defaults (noindex=false, sitemap/feeds enabled=true, feedItemLimit=50). Unknown keys are ignored.
 
 | Field                     | Type            | Required | Nullable | Description |
 | ------------------------- | --------------- | -------- | -------- | ----------- |

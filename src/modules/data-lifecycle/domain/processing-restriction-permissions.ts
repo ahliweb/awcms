@@ -1,6 +1,6 @@
 /**
  * The permission keys of the restriction of processing (Issue #2403, ADR-0203
- * section 4). Seeded by `sql/1221`, declared in `module.ts`, enforced by the
+ * section 4). Seeded by `sql/1234`, declared in `module.ts`, enforced by the
  * routes.
  */
 export const PROCESSING_RESTRICTION_PERMISSIONS = {

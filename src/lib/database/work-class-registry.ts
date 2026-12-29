@@ -80,6 +80,16 @@ export const JOB_WORK_CLASS_REGISTRY: Readonly<
     rationale:
       'Scheduled proposer of the 90-day anonymisation sweep (data-lifecycle:retention-anonymization:propose, Issue #1834) — tolerant of delay by construction: it only opens pending_approval requests that a human checker decides, and erases nothing, so a late pass costs a later inbox entry and never data. Both its pass and its --dry-run count pass workClass: "maintenance" explicitly.'
   },
+  "scripts/data-lifecycle-erasure-notices.ts": {
+    workClass: "maintenance",
+    rationale:
+      'Scheduled notices before the automatic erasure of a profile (data-lifecycle:erasure-notices:queue, Issue #2405), from 7 days before the date. A late pass moves the erasure of the people it did not reach, never erases somebody untold: the database asks for 72 hours after the notice. The pass and its --dry-run count pass workClass: "maintenance" explicitly.'
+  },
+  "scripts/data-lifecycle-account-erasure-notices.ts": {
+    workClass: "maintenance",
+    rationale:
+      'Scheduled notices before the erasure of an inactive account (data-lifecycle:account-erasure-notices:queue, Issue #2405), from 7 days before the date. A late pass moves the day on which a checker can approve the erasure, and never erases anybody. The pass and its --dry-run count pass workClass: "maintenance" explicitly.'
+  },
   "scripts/data-lifecycle-retained-profile-anonymization.ts": {
     workClass: "maintenance",
     rationale:
@@ -99,6 +109,11 @@ export const JOB_WORK_CLASS_REGISTRY: Readonly<
     workClass: "maintenance",
     rationale:
       'Scheduled reminder/confirmation dispatcher (booking:reminders:dispatch, Issue #943, ADR-0131/ADR-0133), every minute — database-only: each tenant pass reads through three narrow SECURITY DEFINER functions (sql/285), settles intents (sql/284) and writes the delivery module\'s queue row through its port (one INSERT; the provider is called by whatsapp:dispatch, another process). A late pass delays a notice by a minute and never touches a booking. Both its pass and its --dry-run count pass workClass: "maintenance" explicitly.'
+  },
+  "scripts/channel-accounts-authorization-notice.ts": {
+    workClass: "maintenance",
+    rationale:
+      'Scheduled notice about a conversation authorization that the provider ended (channel-accounts:authorization-notice, Issue #2358, ADR-0205), every five minutes — database-only: one short transaction per grant queues an e-mail through the workflow_notification port and writes the stamp (the provider is called by email:dispatch, another process). A late pass delays that e-mail by minutes; the admin screen shows the same fact meanwhile. Every pass, --dry-run included, passes workClass: "maintenance" explicitly.'
   },
   "scripts/crm-follow-up-dispatch.ts": {
     workClass: "maintenance",

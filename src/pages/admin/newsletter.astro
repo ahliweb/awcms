@@ -20,11 +20,15 @@
  * bearer credentials, and a screen that displayed one would let anyone reading
  * over a shoulder end somebody's subscription.
  *
- * ## Suppress is the one write
+ * ## Two writes: suppress, and remove
  *
- * And it requires a reason, because a suppression is the one state a subscriber
+ * Suppress requires a reason, because a suppression is the one state a subscriber
  * cannot leave by re-subscribing — so it is the one somebody will later ask
  * about, and "suppressed via admin" answers nothing.
+ *
+ * Remove (Issue #2449) is for a person who asks for it, has its own permission
+ * and cannot be undone. It asks for no reason, because a free text could hold the
+ * address again. A suppressed address stays in the table as a row without it.
  *
  * The pending count in the summary is load-bearing, not decoration: a tenant
  * with no active confirmation template collects `pending` rows that never
@@ -103,6 +107,11 @@ const screen = await loadAdminScreen({
       moduleKey: "newsletter",
       activityCode: "subscribers",
       action: "configure"
+    }),
+    canDelete: await canShow({
+      moduleKey: "newsletter",
+      activityCode: "subscribers",
+      action: "delete"
     })
   }),
   onError: (error) => {
@@ -123,6 +132,7 @@ const nextCursor: string | null =
 const counts: Record<string, number> =
   screen.state === "allowed" ? screen.data.counts : {};
 const canConfigure = screen.state === "allowed" && screen.data.canConfigure;
+const canDelete = screen.state === "allowed" && screen.data.canDelete;
 
 const STATUS_VARIANT: Record<string, string> = {
   pending: "info",
@@ -146,7 +156,21 @@ function linkWith(overrides: Record<string, string | null>): string {
   return query ? `/admin/newsletter?${query}` : "/admin/newsletter";
 }
 
-const columnCount = canConfigure ? 6 : 5;
+const canAct = canConfigure || canDelete;
+const columnCount = canAct ? 6 : 5;
+
+/** Says what stays, because that differs between the two cases. */
+function removeQuestion(email: string, status: string): string {
+  return status === "suppressed"
+    ? t(
+        "Remove {email} for good? The address is deleted. A code made from it stays, so that the address remains suppressed. The address cannot be read from the code.",
+        { email }
+      )
+    : t(
+        "Remove {email} from the list for good? The record of when this person agreed or left is deleted too. The address can sign up again.",
+        { email }
+      );
+}
 ---
 
 <AdminLayout
@@ -232,6 +256,28 @@ const columnCount = canConfigure ? 6 : 5;
         <span class="count-pill">{subscribers.length}</span>
       </h2>
 
+      <p
+        id="newsletter-action-error"
+        class="state-notice"
+        role="alert"
+        data-legal-hold={t(
+          "Nothing was removed: a legal hold applies to the subscriber list. Release the hold first."
+        )}
+        data-no-key={t(
+          "Nothing was removed: a suppressed address can only be removed when EMAIL_RECIPIENT_HASH_KEYS is set on the server."
+        )}
+        data-gone={t("This address was removed already. Load the page again.")}
+        data-failed={t("The address could not be removed. Please try again.")}
+        hidden
+      />
+      <p
+        id="newsletter-notice"
+        class="state-notice"
+        role="status"
+        data-flash-removed={t("The address was removed.")}
+        hidden
+      />
+
       <div
         class="data-table-scroll"
         role="region"
@@ -249,7 +295,7 @@ const columnCount = canConfigure ? 6 : 5;
               <th scope="col">{t("Source")}</th>
               <th scope="col">{t("Consent")}</th>
               <th scope="col">{t("Ended")}</th>
-              {canConfigure && <th scope="col">{t("Actions")}</th>}
+              {canAct && <th scope="col">{t("Actions")}</th>}
             </tr>
           </thead>
           <tbody>
@@ -265,7 +311,11 @@ const columnCount = canConfigure ? 6 : 5;
                   {/* `set:text`, never parsed — an address is caller-supplied
                         and reaches this table verbatim. */}
                   <td data-label={t("Address")}>
-                    <span class="cell-strong" set:text={item.email} />
+                    {item.email === null ? (
+                      <span class="cell-muted">{t("Removed address")}</span>
+                    ) : (
+                      <span class="cell-strong" set:text={item.email} />
+                    )}
                   </td>
                   <td data-label={t("Status")} data-status={item.status}>
                     <span
@@ -276,7 +326,9 @@ const columnCount = canConfigure ? 6 : 5;
                       {subscriberStatusLabel(item.status)}
                     </span>
                   </td>
-                  <td data-label={t("Source")} set:text={item.source} />
+                  <td data-label={t("Source")}>
+                    {item.email === null ? "—" : item.source}
+                  </td>
                   <td data-label={t("Consent")}>
                     <span class="cell-muted">
                       {formatTimestamp(item.consentAt)}
@@ -290,7 +342,11 @@ const columnCount = canConfigure ? 6 : 5;
                         </span>{" "}
                         <span
                           class="cell-muted"
-                          set:text={item.suppressionReason ?? ""}
+                          set:text={
+                            item.email === null
+                              ? ""
+                              : (item.suppressionReason ?? "")
+                          }
                         />
                       </>
                     ) : (
@@ -299,10 +355,10 @@ const columnCount = canConfigure ? 6 : 5;
                       </span>
                     )}
                   </td>
-                  {canConfigure && (
+                  {canAct && (
                     <td data-label={t("Actions")}>
                       <div class="row-actions">
-                        {item.status !== "suppressed" && (
+                        {canConfigure && item.status !== "suppressed" && (
                           <button
                             type="button"
                             class="btn-inline btn-inline--danger newsletter-suppress-btn"
@@ -317,6 +373,20 @@ const columnCount = canConfigure ? 6 : 5;
                             data-reason-danger
                           >
                             {t("Suppress")}
+                          </button>
+                        )}
+                        {canDelete && item.email !== null && (
+                          <button
+                            type="button"
+                            class="btn-inline btn-inline--danger js-remove-subscriber"
+                            data-confirm={removeQuestion(
+                              item.email,
+                              item.status
+                            )}
+                            data-busy={t("Please wait…")}
+                            data-subscriber-id={item.id}
+                          >
+                            {t("Remove")}
                           </button>
                         )}
                       </div>
@@ -342,6 +412,11 @@ const columnCount = canConfigure ? 6 : 5;
       <p class="form-hint">
         {t("Up to")} {SUBSCRIBER_LIST_LIMIT} {t("per page.")}
       </p>
+      <p class="form-hint">
+        {t(
+          "An address that left is deleted by the retention job one year after that day."
+        )}
+      </p>
     </section>
   )}
 
@@ -362,10 +437,59 @@ const columnCount = canConfigure ? 6 : 5;
   // `<script>` with no imports, and this app's CSP is `default-src 'self'` with
   // no `'unsafe-inline'` — an inlined script is blocked and the page's behaviour
   // dies silently. Importing forces an external `/_astro/*.js`.
+  import {
+    confirmButtonAction,
+    flashAndReload,
+    lockElement,
+    messageBox,
+    onAction,
+    sendJson,
+    showFlash
+  } from "../../lib/ui/admin-form-client";
+  import { createIdempotencyKeySource } from "../../lib/ui/admin-idempotency-key";
   import { initReasonPanel } from "../../lib/ui/reason-panel-client";
 
   // Suppress is entirely handled by `ReasonPanel` above — its
   // `data-reason-*` attributes on each button carry the target URL, the
   // description and the danger styling, so no page-specific handler remains.
   initReasonPanel();
+  showFlash("newsletter-notice");
+
+  const errorBox = messageBox("newsletter-action-error");
+  const texts = document.getElementById("newsletter-action-error")?.dataset;
+  const keyFor = createIdempotencyKeySource();
+
+  function removalFailure(errorCode: string | null): string {
+    switch (errorCode) {
+      case "LEGAL_HOLD_ACTIVE":
+        return texts?.legalHold ?? "";
+      case "KEY_RING_UNAVAILABLE":
+        return texts?.noKey ?? "";
+      case "RESOURCE_NOT_FOUND":
+      case "SUBSCRIBER_ALREADY_REMOVED":
+        return texts?.gone ?? "";
+      default:
+        return texts?.failed ?? "";
+    }
+  }
+
+  onAction(".js-remove-subscriber", async (button) => {
+    const id = button.dataset.subscriberId;
+    if (!id || !(await confirmButtonAction(button))) return;
+
+    errorBox.clear();
+    const unlock = lockElement(button, button.dataset.busy ?? "");
+    const url = `/api/v1/newsletter/subscribers/${id}`;
+    const result = await sendJson("DELETE", url, undefined, {
+      "Idempotency-Key": keyFor({ url })
+    });
+
+    if (result.ok) {
+      flashAndReload("removed");
+      return;
+    }
+
+    errorBox.show(removalFailure(result.errorCode));
+    unlock();
+  });
 </script>

@@ -809,6 +809,13 @@ suite("lead profile link (Issue #1678)", () => {
       UPDATE awcms_profiles SET deleted_at = now() - interval '100 days'
       WHERE id = ${live}
     `;
+    // Nothing but the link may hold it: the person was recorded as not reachable (#2405).
+    await admin()`
+      INSERT INTO awcms_data_lifecycle_erasure_notices
+        (tenant_id, profile_id, episode_started_at, before_outcome, before_recorded_at)
+      SELECT tenant_id, id, deleted_at, 'no_address', now()
+      FROM awcms_profiles WHERE id = ${live}
+    `;
     await admin().begin(async (tx) => {
       await tx`SELECT set_config('app.current_tenant_id', ${env.tenantId}, true)`;
 

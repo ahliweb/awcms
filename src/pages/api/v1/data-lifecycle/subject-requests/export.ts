@@ -16,6 +16,7 @@ import { recordAuditEvent } from "../../../../../modules/logging/application/aud
 import { recordSensitiveRead } from "../../../../../modules/logging/application/sensitive-read-audit";
 import { authorizeInTransaction } from "../../../../../modules/identity-access/application/access-guard";
 import { holdsTenantWidePermissionKey } from "../../../../../modules/identity-access/application/auth-context";
+import { commissionOfPersonCovered } from "../../../../../modules/hr-commission/application/commission-scope";
 import { queryCallerScopeConfined } from "../../../../../modules/identity-access/application/business-scope-confinement";
 import type { AccessRequest } from "../../../../../modules/identity-access/domain/access-control";
 import {
@@ -24,6 +25,7 @@ import {
   storedRowIds,
   type ExportedTable
 } from "../../../../../modules/data-lifecycle/domain/subject-export-payroll";
+import { officeScopeHierarchyPortAdapter } from "../../../../../modules/tenant-admin/application/office-scope-hierarchy-port-adapter";
 import { listModules } from "../../../../../modules";
 import { buildSubjectPlan } from "../../../../../modules/data-lifecycle/domain/subject-data-plan";
 import { collectSubjectDataDescriptors } from "../../../../../modules/data-lifecycle/domain/subject-data-registry";
@@ -62,9 +64,11 @@ import {
  * `awcms_hr_compensation` and `awcms_hr_payroll_run_lines`) is read only for a caller
  * who ALSO holds that table's own read permission (`PAYROLL_EXPORT_GUARDS`). For the
  * two `hr_payroll` tables that permission must be tenant-wide and the caller not
- * confined to a business scope, as on the payroll routes. Otherwise the table is
- * WITHHELD and named in `withheld`, and a read that does happen is recorded through
- * `recordSensitiveRead`. A replay is a read as well and re-checks all of it.
+ * confined to a business scope, as on the payroll routes. The commission of a person
+ * goes to a caller limited to an office only if every employment of the person is in
+ * that office or below it. Otherwise the table is WITHHELD and named in `withheld`,
+ * and a read that does happen is recorded through `recordSensitiveRead`. A replay is
+ * a read as well and re-checks all of it.
  *
  * ## A replay reads again (Issue #2417)
  *
@@ -129,7 +133,8 @@ async function authorizePayrollTable(
   tenantUserId: string,
   tokenHash: string,
   now: Date,
-  tableName: string
+  tableName: string,
+  subjectProfileId: string | null
 ): Promise<{ allowed: true } | { allowed: false; reason: string }> {
   const guard = PAYROLL_EXPORT_GUARDS[tableName];
 
@@ -152,22 +157,47 @@ async function authorizePayrollTable(
   if (decision.allowed) {
     // The rule of every payroll route (Issue #957): no filter by office exists, so a
     // caller confined to one, or holding the permission for one, gets no pay here.
+    // Commission follows the office: all of the person's rows, or none of them.
     const confined =
-      guard.moduleKey === "hr_payroll" &&
-      ((await queryCallerScopeConfined(tx, tenantId, tenantUserId, now)) ||
-        !(await holdsTenantWidePermissionKey(
-          tx,
-          tenantId,
-          tenantUserId,
-          `${guard.moduleKey}.${guard.activityCode}.${guard.action}`
-        )));
+      guard.moduleKey === "hr_payroll"
+        ? (await queryCallerScopeConfined(tx, tenantId, tenantUserId, now)) ||
+          !(await holdsTenantWidePermissionKey(
+            tx,
+            tenantId,
+            tenantUserId,
+            `${guard.moduleKey}.${guard.activityCode}.${guard.action}`
+          ))
+        : !(await commissionOfPersonCovered(
+            { tx, tenantId, tenantUserId, tokenHash, now },
+            guard,
+            subjectProfileId
+          ));
 
-    return confined
-      ? {
-          allowed: false,
-          reason: "payroll_boundary: the caller is confined to a business scope"
+    if (!confined) return { allowed: true };
+
+    // As on those routes: asked again for the whole tenant, only for the row this
+    // writes in the decision log.
+    await authorizeInTransaction(
+      tx,
+      tenantId,
+      tokenHash,
+      now,
+      {
+        ...guard,
+        resourceType: "payroll",
+        resourceAttributes: {
+          requiredScopeType: "tenant",
+          requiredScopeId: tenantId,
+          requiredScopeRelations: ["exact", "descendant"]
         }
-      : { allowed: true };
+      },
+      { hierarchyPort: officeScopeHierarchyPortAdapter }
+    );
+
+    return {
+      allowed: false,
+      reason: "payroll_boundary: the caller is confined to a business scope"
+    };
   }
 
   if (decision.code === "SUPPORT_SESSION_FORBIDDEN") {
@@ -374,7 +404,10 @@ export const POST = defineTenantRoute<Prepared>({
               auth.context.tenantUserId,
               tokenHash,
               now,
-              name
+              name,
+              replayResolution.resolved
+                ? replayResolution.subject.profileId
+                : null
             )
           : ({ allowed: true } as const);
         const entry = replayPlan?.exportEntries.find(
@@ -531,7 +564,8 @@ export const POST = defineTenantRoute<Prepared>({
         auth.context.tenantUserId,
         tokenHash,
         now,
-        entry.tableName
+        entry.tableName,
+        resolution.subject.profileId
       );
 
       if (verdict.allowed) {

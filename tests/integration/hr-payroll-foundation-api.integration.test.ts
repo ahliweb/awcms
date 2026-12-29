@@ -19,7 +19,12 @@
  *     lines is audited, and a caller confined to one office gets no pay at all;
  *   * a support session and a machine credential get nothing from any route,
  *     whatever role they were given;
- *   * an amount in a row that a constraint refuses does not reach the server log.
+ *   * an amount in a row that a constraint refuses does not reach the server log;
+ *   * privacy acceptance (Issue #1450), for the routes that exist: the masked
+ *     receipts match the published contract, every stored idempotency row is read
+ *     back, and a canary salary is searched for in every table, log line and
+ *     refusal. Routes that calculate, approve or pay a run, payout accounts and
+ *     payslips are not built (#958 to #961), so nothing here covers them.
  *
  * Every person, amount and addendum is invented. Gated on `DATABASE_URL`.
  */
@@ -45,6 +50,10 @@ import {
   teardownHandlerDatabase
 } from "./harness";
 import { seedLiveSupportGrant } from "./support-grant-fixture";
+import {
+  createContractValidator,
+  loadBundledContract
+} from "../../scripts/api-contract-lint";
 import { REPO_ROOT, listFilesRecursive } from "../../scripts/lib/repo-files";
 import {
   generateSessionToken,
@@ -52,7 +61,9 @@ import {
 } from "../../src/lib/auth/session-token";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { sanitizeErrorForLog } from "../../src/lib/logging/error-sanitizer";
+import { log } from "../../src/lib/logging/logger";
 import * as addendumGate from "../../src/modules/_shared/payroll-dpia-addendum-gate";
+import { COMPENSATION_RECEIPT_KEYS } from "../../src/modules/hr-payroll/application/hr-payroll-compensation-receipt";
 import { hrPayrollModule } from "../../src/modules/hr-payroll/module";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
 import { issueMachineCredential } from "../../src/modules/identity-access/application/machine-credential-directory";
@@ -90,6 +101,12 @@ const BASE = "/api/v1/hr-payroll";
 /** Must never be found outside the one route that returns it. */
 const AMOUNT = "98765.4321";
 const PERSON = "Canary Quillfeather";
+/**
+ * The canary salary of the privacy tests. Nine digits before the point, so that a
+ * uuid, a hash or a timestamp cannot contain them by chance.
+ */
+const CANARY = "918273645.5173";
+const CANARY_DIGITS = "918273645";
 const FUTURE = "2099-01-01";
 
 const ALL = (hrPayrollModule.permissions ?? []).map(
@@ -282,7 +299,8 @@ async function seedPeriod(): Promise<string> {
 /** A calculated run that pays `employmentId`, prepared by somebody else. */
 async function seedRun(
   employmentId?: string,
-  periodId?: string
+  periodId?: string,
+  amount = AMOUNT
 ): Promise<{ runId: string; lineId: string; actor: string }> {
   const payee = employmentId ?? (await seedEmployment());
   const period = periodId ?? (await seedPeriod());
@@ -299,7 +317,7 @@ async function seedRun(
       INSERT INTO awcms_hr_payroll_run_lines
         (tenant_id, run_id, employment_id, element_kind, element_code, amount, basis)
       VALUES (${tenantId}, ${runId}, ${payee}, 'earning', 'base_pay',
-              ${AMOUNT}::numeric, 'fixed')
+              ${amount}::numeric, 'fixed')
       RETURNING id`) as { id: string }[];
     await tx`UPDATE awcms_hr_payroll_runs SET status = 'calculated' WHERE id = ${runId}`;
 
@@ -1407,6 +1425,268 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
     });
   });
 
+  describe("privacy acceptance (Issue #1450)", () => {
+    test("the receipts of propose, approve and reject match the published contract, replays included", async () => {
+      if (!handlerReady) return;
+      const doc = await loadBundledContract();
+      const receipt = createContractValidator(
+        doc,
+        "/components/schemas/HrPayrollCompensationReceipt"
+      );
+      const paths = (
+        doc as {
+          paths: Record<
+            string,
+            {
+              post: {
+                responses: Record<
+                  string,
+                  {
+                    content: Record<
+                      string,
+                      { schema: { properties: { data: unknown } } }
+                    >;
+                  }
+                >;
+              };
+            }
+          >;
+        }
+      ).paths;
+
+      // The three operations publish that schema and no other.
+      for (const [path, status] of [
+        ["compensation", "201"],
+        ["compensation/{id}/approve", "200"],
+        ["compensation/{id}/reject", "200"]
+      ] as const) {
+        const { schema } =
+          paths[`/api/v1/hr-payroll/${path}`]!.post.responses[status]!.content[
+            "application/json"
+          ]!;
+
+        expect(schema.properties.data).toEqual({
+          $ref: "#/components/schemas/HrPayrollCompensationReceipt"
+        });
+      }
+
+      const hr = await seedPerson(ALL);
+      const boss = await seedPerson(ALL);
+      const [proposeKey, approveKey, rejectKey] = [
+        nextKey(),
+        nextKey(),
+        nextKey()
+      ];
+      const first = await seedEmployment();
+      const second = await seedEmployment();
+      const salary = { baseAmount: CANARY };
+      const proposed = await propose(hr.token, first, salary, proposeKey);
+      const other = await propose(hr.token, second, salary);
+      const id = proposed.body.data!.id as string;
+      const otherId = other.body.data!.id as string;
+      const answers = [
+        proposed,
+        other,
+        await approve(boss.token, id, approveKey),
+        await reject(boss.token, otherId, rejectKey),
+        await propose(hr.token, first, salary, proposeKey),
+        await approve(boss.token, id, approveKey),
+        await reject(boss.token, otherId, rejectKey)
+      ];
+
+      for (const answer of answers) {
+        expect([200, 201]).toContain(answer.status);
+        expect(receipt(answer.body.data)).toEqual({ valid: true, errors: "" });
+        expect(JSON.stringify(answer.body)).not.toContain(CANARY_DIGITS);
+      }
+
+      // The schema is closed, so the check above means something.
+      for (const extra of [
+        { baseAmount: CANARY },
+        { employmentId: first },
+        { accountNumber: "0000000000" }
+      ]) {
+        expect(receipt({ ...answers[0]!.body.data, ...extra }).valid).toBe(
+          false
+        );
+      }
+    });
+
+    test("no stored idempotency row of any payroll mutation holds an amount or account data", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const boss = await seedPerson(ALL);
+      const salary = { baseAmount: CANARY };
+      const first = await seedEmployment();
+      const second = await seedEmployment();
+      const id = (await propose(hr.token, first, salary)).body.data!
+        .id as string;
+      const otherId = (await propose(hr.token, second, salary)).body.data!
+        .id as string;
+      const typeId = (await draftType(hr.token)).body.data!.id as string;
+      const periodId = (await addPeriod(hr.token, "2098-02")).body.data!
+        .id as string;
+
+      for (const answer of [
+        await approve(boss.token, id),
+        await reject(boss.token, otherId),
+        await publishType(boss.token, typeId),
+        await retireType(boss.token, typeId),
+        await voidPeriod(hr.token, periodId),
+        await setPolicy(hr.token, "relaxed")
+      ]) {
+        expect(answer.status).toBe(200);
+      }
+
+      const rows = (await admin()`
+        SELECT request_scope, response_body, row_to_json(k)::text AS text
+        FROM awcms_idempotency_keys k
+        WHERE tenant_id = ${tenantId} AND request_scope LIKE 'hr_payroll%'
+      `) as { request_scope: string; response_body: unknown; text: string }[];
+      const root = "src/pages/api/v1/hr-payroll";
+      const scopes = listFilesRecursive(root, {
+        extensions: [".ts"],
+        relativeTo: `${REPO_ROOT}/${root}`
+      }).flatMap((file) =>
+        [
+          ...readFileSync(`${REPO_ROOT}/${root}/${file}`, "utf8").matchAll(
+            /"(hr_payroll_[a-z_]+)"/g
+          )
+        ].map((match) => match[1]!)
+      );
+
+      // A new idempotent route has to be added above.
+      expect([...new Set(rows.map((row) => row.request_scope))].sort()).toEqual(
+        scopes.sort()
+      );
+
+      const keysOf = (value: unknown): string[] =>
+        typeof value === "object" && value !== null
+          ? Object.entries(value).flatMap(([key, child]) => [
+              key,
+              ...keysOf(child)
+            ])
+          : [];
+
+      for (const row of rows) {
+        expect(row.text).not.toContain(CANARY_DIGITS);
+        expect(row.text).not.toContain("Quillfeather");
+        expect(
+          keysOf(row.response_body).filter((key) =>
+            /amount|account|salary|gross|totals|^net/i.test(key)
+          )
+        ).toEqual([]);
+
+        if (row.request_scope.startsWith("hr_payroll_compensation_")) {
+          const { data } = row.response_body as { data: object };
+
+          expect(["masked", ...COMPENSATION_RECEIPT_KEYS]).toEqual(
+            expect.arrayContaining(Object.keys(data))
+          );
+          expect(row.text).not.toContain(first);
+          expect(row.text).not.toContain(second);
+        }
+      }
+    });
+
+    test("a canary salary stays in the pay tables: no other table, log line or refusal holds it", async () => {
+      if (!handlerReady) return;
+      const priorLevel = process.env.LOG_LEVEL;
+      const { lines, restore } = captureConsole();
+      const refusals: Answer[] = [];
+
+      process.env.LOG_LEVEL = "debug";
+
+      try {
+        log("info", "payroll_canary_capture_probe");
+
+        const hr = await seedPerson(ALL);
+        const boss = await seedPerson(ALL);
+        const payee = await seedPerson(ALL);
+        const salary = { baseAmount: CANARY };
+        const employmentId = await seedEmployment();
+        const own = await seedEmployment({ profileId: payee.profileId });
+        const key = nextKey();
+        const id = (await propose(hr.token, employmentId, salary, key)).body
+          .data!.id as string;
+
+        refusals.push(
+          await propose(hr.token, employmentId, salary),
+          await propose(
+            hr.token,
+            employmentId,
+            { ...salary, effectiveFrom: "2099-02-01" },
+            key
+          ),
+          await propose(hr.token, employmentId, {
+            baseAmount: Number(CANARY)
+          }),
+          await propose(hr.token, employmentId, {
+            ...salary,
+            effectiveFrom: "2025-02-01"
+          }),
+          await propose(payee.token, own, salary),
+          await approve(hr.token, id)
+        );
+        await approve(boss.token, id);
+        refusals.push(await approve(boss.token, id));
+
+        const period = (await addPeriod(hr.token, "2098-02")).body.data!
+          .id as string;
+
+        await lockPeriod(period, boss.userId);
+        refusals.push(
+          await propose(hr.token, employmentId, {
+            ...salary,
+            effectiveFrom: "2098-02-10"
+          })
+        );
+
+        const { runId } = await seedRun(employmentId, undefined, CANARY);
+
+        await list(hr.token);
+        await readOne(hr.token, id);
+        await runs(hr.token);
+        await oneRun(hr.token, runId);
+        await runLines(hr.token, runId);
+      } finally {
+        restore();
+        if (priorLevel === undefined) delete process.env.LOG_LEVEL;
+        else process.env.LOG_LEVEL = priorLevel;
+      }
+
+      expect(refusals.map((answer) => answer.status)).toEqual([
+        409, 409, 400, 400, 403, 403, 409, 409
+      ]);
+      expect(JSON.stringify(refusals)).not.toContain(CANARY_DIGITS);
+      expect(lines.join("\n")).toContain("payroll_canary_capture_probe");
+      expect(lines.join("\n")).not.toContain(CANARY_DIGITS);
+
+      // Every table of the schema, so that an audit, decision log, event or
+      // outbox table added later is searched without being named here.
+      const tables = (await admin()`
+        SELECT tablename FROM pg_tables WHERE schemaname = 'public'
+        ORDER BY tablename
+      `) as { tablename: string }[];
+      const holding: string[] = [];
+
+      for (const { tablename } of tables) {
+        const hit = (await admin().unsafe(
+          `SELECT 1 FROM "${tablename}" AS r
+           WHERE row_to_json(r)::text LIKE '%${CANARY_DIGITS}%' LIMIT 1`
+        )) as unknown[];
+
+        if (hit.length > 0) holding.push(tablename);
+      }
+
+      expect(holding).toEqual([
+        "awcms_hr_compensation",
+        "awcms_hr_payroll_run_lines",
+        "awcms_hr_payroll_runs"
+      ]);
+    });
+  });
+
   describe("periods", () => {
     test("creates and lists the calendar; a used month or an overlap is refused", async () => {
       if (!handlerReady) return;
@@ -1574,6 +1854,8 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
           deductions: "0.0000",
           withholding: "0.0000",
           employerContributions: "0.0000",
+          recoveries: "0.0000",
+          claims: "0.0000",
           net: AMOUNT
         },
         calculatedBy: actor,
@@ -1599,6 +1881,9 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
           deductionTypeId: null,
           evidenceRef: null,
           compensationId: null,
+          reversesLineId: null,
+          recoversLineId: null,
+          recoveryRemaining: null,
           createdAt: expect.any(String),
           createdBy: actor
         }

@@ -1726,7 +1726,8 @@ paths:
         EXPORT_TOO_LARGE`, never cut, so narrow it with the filters. ADR-0181: a caller confined to business
         scopes gets only the leads of the pipelines they cover under BOTH keys (decided in the query), and a
         pipeline outside the cover is an empty file, like one with no leads. Audited at warning with counts
-        only (rows, contact points, filters). Import is not part of this route."
+        only (rows, contact points, filters). Rate limited to 5 requests per minute per signed-in person
+        (`429` with `Retry-After`). Import is not part of this route."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - name: pipelineId
@@ -1767,6 +1768,15 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "422":
           description: "`EXPORT_TOO_LARGE`: more than 5,000 leads match (`details.maxRows`)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          description: The caller's export budget is spent (`RATE_LIMITED`, 5 per minute per authenticated principal). Nothing was read and nothing was audited.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           content:
             application/json:
               schema:

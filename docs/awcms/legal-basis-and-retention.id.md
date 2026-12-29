@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:f6a07315538c2f637a3ce1fa9b106bc63f2032c690fe6b212fe97576d10e9358 -->
+<!-- i18n-source-hash: sha256:23912d0fbf0c0bb7840e77e34de4bece8b83234ee15a7bc421c1ae3f51582f55 -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -724,8 +724,13 @@ pemusnahan.
   karyawan akan terus-menerus mendapat pemberitahuan; alamat yang tidak dikonfirmasi bisa
   milik orang yang tidak pernah memintanya.
 - **Risiko yang diketahui:** teksnya tidak memberi pengecualian untuk keduanya.
-- **Status:** diputuskan pemilik. Belum dibangun (#2405, lanjutan
-  #1397).
+- **Diputuskan pemilik, 27 Desember 2026, jawaban kedua:** orang yang sama sekali tidak dapat
+  dikirimi email dihapus tepat waktu. Semua penghapusan otomatis lain (kiriman formulir,
+  komentar, percakapan, undangan, dan sejenisnya) hanya disebut di pemberitahuan privasi.
+  Daftarnya ada di
+  [`data-lifecycle.id.md`](data-lifecycle.id.md#penghapusan-otomatis-dan-siapa-yang-diberi-tahu).
+- **Status:** sudah dibangun: email sebelum dan sesudah, untuk profil tanpa akun (`sql/1190`,
+  `sql/1191`) dan untuk akun (`sql/1192`, `sql/1193`), #2405.
 
 #### FORM-1. Formulir kontak tanpa kotak persetujuan
 

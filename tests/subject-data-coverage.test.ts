@@ -457,7 +457,9 @@ describe("the contract version records the addition", () => {
     // 4.29.0 (Issue #2359) adds `ModuleDescriptor.whatsappMediaReceivers`; likewise nothing here.
     // 4.30.0 (Issue #2434) adds `HighVolumeTableDescriptor.purgeableRows`; likewise nothing here.
     // 4.31.0 (Issue #2402): with `subjectVia`, `hard_delete` plus an `eraser` is allowed, and the eraser is the deletion.
-    // 4.32.0 (Issue #2403) adds the condition `personVia` to `purgeableRows`; likewise nothing here.
-    expect(MODULE_CONTRACT_VERSION).toBe("4.32.0");
+    // 4.32.0 (Issue #2449) adds the condition `olderThanDays` to `purgeableRows`; nothing here.
+    // 4.33.0 (Issue #2405) adds the job schedule value `active-with-backlog`; nothing here.
+    // 4.34.0 (Issue #2403) adds the condition `personVia` to `purgeableRows`; likewise nothing here.
+    expect(MODULE_CONTRACT_VERSION).toBe("4.34.0");
   });
 });

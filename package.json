@@ -27,7 +27,7 @@
     "business-integration"
   ],
   "type": "module",
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "engines": {
     "bun": ">=1.4.0"
   },
@@ -63,10 +63,12 @@
     "push:auth-secret:backfill": "bun scripts/push-auth-secret-backfill.ts",
     "push:auth-secret:rekey": "bun scripts/push-auth-secret-backfill.ts --rekey",
     "channel-accounts:secrets:rekey": "bun scripts/channel-accounts-secrets-rekey.ts",
+    "channel-accounts:authorization-notice": "bun scripts/channel-accounts-authorization-notice.ts",
     "channel-accounts:oauth-state:sweep": "bun scripts/channel-accounts-oauth-state-sweep.ts",
     "telegram:chat:rekey": "bun scripts/telegram-chat-rekey.ts",
     "crm-leads:contacts:rekey": "bun scripts/crm-leads-contacts-rekey.ts",
     "hr-commission:intents:post": "bun scripts/hr-commission-intents-post.ts",
+    "outbound:release": "bun scripts/outbound-release.ts",
     "push:dispatch": "bun scripts/push-dispatch.ts",
     "push:queue:purge": "bun scripts/push-queue-purge.ts",
     "push:vapid:generate": "bun scripts/push-vapid-generate.ts",
@@ -118,6 +120,8 @@
     "logs:audit:purge": "bun scripts/audit-log-purge.ts",
     "data-lifecycle:archive-purge": "bun scripts/data-lifecycle-archive-purge.ts",
     "data-lifecycle:retention-anonymization:propose": "bun scripts/data-lifecycle-retention-anonymization-propose.ts",
+    "data-lifecycle:erasure-notices:queue": "bun scripts/data-lifecycle-erasure-notices.ts",
+    "data-lifecycle:account-erasure-notices:queue": "bun scripts/data-lifecycle-account-erasure-notices.ts",
     "data-lifecycle:retained-profile-anonymization:run": "bun scripts/data-lifecycle-retained-profile-anonymization.ts",
     "form-drafts:purge": "bun scripts/form-draft-purge.ts",
     "site-search:reconcile": "bun scripts/site-search-reconcile.ts",
@@ -164,7 +168,9 @@
     "check:astro-scripts:check": "bun scripts/astro-script-typecheck.ts",
     "check:astro-frontmatter:check": "bun scripts/astro-frontmatter-typecheck.ts",
     "edge-cache:purge": "bun scripts/edge-cache-purge.ts",
+    "edge-cache:vcl:smoke": "bun scripts/edge-cache-vcl-smoke.ts",
     "data-lifecycle:registry:check": "bun scripts/data-lifecycle-registry-check.ts",
+    "erasures:replay": "bun scripts/erasure-replay.ts",
     "subject-data:coverage:check": "bun scripts/subject-data-coverage-check.ts",
     "subject-data:registry:check": "bun scripts/subject-data-registry-check.ts",
     "data-lifecycle:worker-grants:check": "bun scripts/data-lifecycle-worker-grants-check.ts",
@@ -271,7 +277,7 @@
     "@axe-core/playwright": "^4.14.1",
     "@changesets/cli": "^3.2.0",
     "@playwright/test": "^1.66.1",
-    "@types/bun": "^1.4.5",
+    "@types/bun": "^1.5.0",
     "ajv": "8.20.0",
     "prettier": "^3.10.3",
     "prettier-plugin-astro": "^1.1.2",
@@ -280,7 +286,7 @@
   },
   "overrides": {
     "@astrojs/compiler-rs": "0.5.2",
-    "@astrojs/internal-helpers": ">=0.14.0",
+    "@astrojs/internal-helpers@<0.14.1": "^0.14.1",
     "css-what": ">=8.1.0",
     "domutils": ">=4.1.0",
     "postcss@<8.5.23": "^8.5.23",
@@ -296,7 +302,7 @@
     "undici": "^8.10.2"
   },
   "dependencies": {
-    "@astrojs/node": "^11.2.1",
-    "astro": "^7.5.2"
+    "@astrojs/node": "^11.2.3",
+    "astro": "^7.5.4"
   }
 }

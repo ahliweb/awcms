@@ -119,7 +119,7 @@ ownership matrix — "no shared-table write").
      the engine finds rows by age, so say which old rows may go. `rows: "all"`
      names every state-like column in `stateColumns`; `rows: "only"` lists typed
      conditions and counts from the END of the row (`before: "cutoff"` on
-     `expires_at`, `decided_at`…); `rows: "none"` keeps everything. Look at the
+     `expires_at`, `decided_at`…, or `olderThanDays` for a fixed period); `rows: "none"` keeps everything. Look at the
      foreign keys that point at the table: `NO ACTION` fails the batch (use
      `noRowIn`), `CASCADE` deletes a child that may have a longer period. Grant
      `awcms_worker` SELECT on each column a condition reads. A table with data of a

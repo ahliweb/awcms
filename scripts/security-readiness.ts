@@ -40,6 +40,7 @@
  * items that genuinely cannot be automated from this repo alone, with a
  * reason each — never silently dropped.
  */
+import { readColumnGrants, readTableGrants } from "./lib/catalog-grants";
 import {
   PROFILE_REFERRERS,
   PROFILE_REFERRER_EXEMPTIONS
@@ -81,6 +82,7 @@ import {
   CHANNEL_WEBHOOK_SECRET_READER_COLUMN_GRANTS,
   CHANNEL_WEBHOOK_SECRET_READER_ROLE,
   findChannelSecretRoleFindings,
+  findNarrowRoleFindings,
   probeChannelSecretAccess
 } from "./lib/channel-secret-access-readiness";
 import { probeLegalHoldIntegrity } from "./lib/legal-hold-integrity-probe";
@@ -111,6 +113,24 @@ import {
   checkCrmLeadNoticeReader,
   findNonUtcDefaults
 } from "./lib/crm-lead-erasure-notice-readiness";
+import {
+  ACCOUNT_ERASURE_GATE_TRIGGER,
+  ACCOUNT_ERASURE_NOTICE_FUNCTIONS,
+  ACCOUNT_ERASURE_NOTIFIER_COLUMN_GRANTS,
+  ACCOUNT_ERASURE_NOTIFIER_FLOOR_POLICIES,
+  ACCOUNT_ERASURE_NOTIFIER_ROLE,
+  checkAccountErasureNotifier
+} from "./lib/account-erasure-notice-readiness";
+import {
+  checkErasureNotifier,
+  ERASURE_NOTICE_FUNCTIONS,
+  ERASURE_NOTICE_MAIL_TRIGGER,
+  ERASURE_NOTIFIER_COLUMN_GRANTS,
+  ERASURE_NOTICE_RETENTION_FLOOR,
+  ERASURE_NOTIFIER_FLOOR_POLICIES,
+  ERASURE_NOTIFIER_ROLE,
+  readErasureNoticeState
+} from "./lib/erasure-notice-readiness";
 import {
   CRM_LEAD_REKEY_COLUMN_GRANTS,
   CRM_LEAD_REKEY_FLOOR_POLICIES,
@@ -938,6 +958,8 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   awcms_hr_payroll_runs: ["SELECT"],
   awcms_hr_payroll_run_lines: ["SELECT"],
   awcms_hr_payroll_run_events: ["SELECT"],
+  // `sql/1154`: the approval of a netting. The same.
+  awcms_hr_payroll_recovery_approvals: ["SELECT"],
   // Issue #1346 / `sql/409`. The remaining append-only ledgers, narrowed the same
   // way and for the same reason. Each was audited by call site: the runtime only
   // INSERTs and SELECTs them. The decision-log retention DELETE belongs to
@@ -1065,9 +1087,12 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // `sql/1180` (Issue #2404): the ledger of executed erasures. Written only by
   // the recording functions; the runtime role reads it and nothing else.
   awcms_executed_erasures: ["SELECT"],
-  // `sql/1220` (Issue #2403): requests to restrict processing. No DELETE, and a
+  // `sql/1233` (Issue #2403): requests to restrict processing. No DELETE, and a
   // trigger allows only the real steps (`checkProcessingRestrictionSteps`).
   awcms_processing_restrictions: ["SELECT", "INSERT", "UPDATE"],
+  // `sql/1190` (Issue #2405): written only by the recording functions (`sql/1192` too). A
+  // row written by hand would let an erasure start without its 72 hours.
+  awcms_data_lifecycle_erasure_notices: ["SELECT"],
   awcms_telegram_engagement_consents: ["SELECT", "INSERT"],
   awcms_telegram_engagement_inbound: ["SELECT", "INSERT"],
   awcms_telegram_engagement_messages: ["SELECT", "INSERT", "UPDATE"],
@@ -1640,6 +1665,8 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     SESSION_CONTAINMENT_COLUMN_GRANTS,
     CRM_LEAD_RETAINER_COLUMN_GRANTS,
     CRM_LEAD_NOTICE_READER_COLUMN_GRANTS,
+    ERASURE_NOTIFIER_COLUMN_GRANTS,
+    ACCOUNT_ERASURE_NOTIFIER_COLUMN_GRANTS,
     HR_LOCATION_SUBJECT_ERASER_COLUMN_GRANTS,
     CRM_LEAD_IDENTITY_ERASED_READER_COLUMN_GRANTS,
     CRM_LEAD_REKEY_COLUMN_GRANTS,
@@ -1649,6 +1676,7 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     CRM_LEAD_INBOUND_INTAKER_COLUMN_GRANTS,
     CRM_LEAD_CONSISTENCY_COLUMN_GRANTS,
     CHANNEL_SUBJECT_BINDER_COLUMN_GRANTS,
+    CHANNEL_GRANT_END_COLUMN_GRANTS,
     CHANNEL_WEBHOOK_SECRET_READER_COLUMN_GRANTS,
     CHANNEL_SECRET_REKEY_COLUMN_GRANTS,
     INVENTORY_RECONCILER_COLUMN_GRANTS,
@@ -2412,6 +2440,8 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // `sql/1180` (Issue #2404) -- data-lifecycle:archive-purge removes ledger
   // entries past their 400 days.
   awcms_executed_erasures: ["SELECT", "DELETE"],
+  // `sql/1190` (Issue #2405) -- data-lifecycle:archive-purge removes them after two years.
+  awcms_data_lifecycle_erasure_notices: ["SELECT", "DELETE"],
   // ADR-0152 (Issue #1156) -- data-lifecycle:archive-purge (sql/350): the
   // retention sweep over customer Telegram receipts and outbound rows. DELETE
   // only; SELECT is COLUMN-ONLY (id, tenant_id, cursor): see
@@ -2942,11 +2972,11 @@ export const WORKER_COLUMN_GRANTS: Record<
   },
   // sql/306 (Issue #970): the generic purge's candidate selection and delete
   // subquery need the key, the tenant and the cursor, nothing about the verdict.
-  // sql/1220 (Issue #2403): and whose verdict it is, to skip a restricted person.
+  // sql/1233 (Issue #2403): and whose verdict it is, to skip a restricted person.
   awcms_hr_attendance_location_evidence: {
     SELECT: ["id", "tenant_id", "evaluated_at", "employment_id"]
   },
-  // sql/1220: who is restricted. No note and no reason.
+  // sql/1233: who is restricted. No note and no reason.
   awcms_processing_restrictions: {
     SELECT: ["tenant_id", "profile_id", "status"]
   },
@@ -3003,7 +3033,14 @@ export const WORKER_COLUMN_GRANTS: Record<
     ]
   },
   awcms_newsletter_subscribers: {
-    SELECT: ["id", "tenant_id", "created_at", "status", "confirmation_sent_at"]
+    SELECT: [
+      "id",
+      "tenant_id",
+      "created_at",
+      "status",
+      "confirmation_sent_at",
+      "unsubscribed_at"
+    ]
   },
   // sql/325 (Issue #1153): the generic purge's candidate selection and delete
   // subquery need the key, the tenant and the cursor, nothing about the person.
@@ -3228,8 +3265,11 @@ export const WORKER_COLUMN_GRANTS: Record<
   // sql/322 (Issue #1141, ADR-0148 section 4): `whatsapp:dispatch` resolves a
   // tenant-owned sender through the `channel_accounts` capability ports, READ
   // ONLY and in the claimed row's tenant. Exactly the columns that resolution
-  // reads; no display name, no actor stamp, no refresh-token, OAuth-state,
-  // authorisation-code or webhook reference, and no write of any kind.
+  // reads; no refresh-token, OAuth-state, authorisation-code or webhook
+  // reference.
+  // sql/1111 (ADR-0205): `channel-accounts:authorization-notice` reads the name
+  // of the account and who is responsible for it, and its ONE write on these
+  // tables is the stamp `ended_notice_at`.
   awcms_channel_accounts: {
     SELECT: [
       "id",
@@ -3244,8 +3284,12 @@ export const WORKER_COLUMN_GRANTS: Record<
       "parent_account_id",
       "secret_id",
       "status",
-      "deleted_at"
+      "deleted_at",
+      "display_name"
     ]
+  },
+  awcms_channel_account_assignments: {
+    SELECT: ["tenant_id", "account_id", "tenant_user_id", "kind"]
   },
   awcms_channel_account_capabilities: {
     SELECT: [
@@ -3266,8 +3310,15 @@ export const WORKER_COLUMN_GRANTS: Record<
       "auth_mode",
       "grant_state",
       "access_secret_id",
-      "expires_at"
-    ]
+      "expires_at",
+      // sql/1110 (ADR-0205): may this account publish? Asked when an article is
+      // published on schedule and its social posts are queued.
+      "purpose",
+      "connected_by",
+      "ended_notice_at",
+      "updated_at"
+    ],
+    UPDATE: ["ended_notice_at"]
   },
   awcms_channel_secrets: {
     SELECT: ["id", "tenant_id", "purpose", "ciphertext"]
@@ -3518,6 +3569,8 @@ export const SOCIAL_DISPATCH_COLUMN_GRANTS: typeof WORKER_COLUMN_GRANTS = {
       "id",
       "tenant_id",
       "provider",
+      // sql/1110 (ADR-0205): the token policy names the purpose.
+      "purpose",
       "grant_state",
       "access_secret_id",
       "expires_at"
@@ -3585,7 +3638,7 @@ export const SOCIAL_DISPATCH_PINNED_POLICIES: readonly PinnedPolicy[] = [
     role: SOCIAL_DISPATCH_ROLE,
     command: "r",
     expression:
-      "(((purpose = 'provider_access_token'::text) AND (EXISTS ( SELECT 1 FROM ((awcms_channel_provider_connections c JOIN awcms_channel_accounts a ON (((a.tenant_id = c.tenant_id) AND (a.connection_id = c.id) AND (a.provider = c.provider)))) JOIN awcms_channel_account_capabilities k ON (((k.tenant_id = a.tenant_id) AND (k.account_id = a.id)))) WHERE ((c.tenant_id = awcms_channel_secrets.tenant_id) AND (c.access_secret_id = awcms_channel_secrets.id) AND (c.provider = ANY (ARRAY['facebook'::text, 'instagram'::text])) AND (c.grant_state = 'active'::text) AND (a.deleted_at IS NULL) AND (a.status = 'connected'::text) AND (k.capability = 'publish'::text) AND (k.state = 'granted'::text))))) OR ((purpose = 'bot_token'::text) AND (EXISTS ( SELECT 1 FROM (awcms_channel_accounts b JOIN awcms_channel_accounts ch ON (((ch.tenant_id = b.tenant_id) AND (ch.parent_account_id = b.id)))) WHERE ((b.tenant_id = awcms_channel_secrets.tenant_id) AND (b.secret_id = awcms_channel_secrets.id) AND (b.provider = 'telegram'::text) AND (b.account_kind = 'bot'::text) AND (b.auth_mode = 'bot_token'::text) AND (b.deleted_at IS NULL) AND (b.status = 'connected'::text) AND b.publish_authorized AND (ch.provider = 'telegram'::text) AND (ch.account_kind = 'channel'::text) AND (ch.deleted_at IS NULL) AND (ch.status = ANY (ARRAY['pending'::text, 'connected'::text, 'degraded'::text]))))))) "
+      "(((purpose = 'provider_access_token'::text) AND (EXISTS ( SELECT 1 FROM ((awcms_channel_provider_connections c JOIN awcms_channel_accounts a ON (((a.tenant_id = c.tenant_id) AND (a.connection_id = c.id) AND (a.provider = c.provider)))) JOIN awcms_channel_account_capabilities k ON (((k.tenant_id = a.tenant_id) AND (k.account_id = a.id)))) WHERE ((c.tenant_id = awcms_channel_secrets.tenant_id) AND (c.access_secret_id = awcms_channel_secrets.id) AND (c.provider = ANY (ARRAY['facebook'::text, 'instagram'::text])) AND (c.purpose = 'publishing'::text) AND (c.grant_state = 'active'::text) AND (a.deleted_at IS NULL) AND (a.status = 'connected'::text) AND (k.capability = 'publish'::text) AND (k.state = 'granted'::text))))) OR ((purpose = 'bot_token'::text) AND (EXISTS ( SELECT 1 FROM (awcms_channel_accounts b JOIN awcms_channel_accounts ch ON (((ch.tenant_id = b.tenant_id) AND (ch.parent_account_id = b.id)))) WHERE ((b.tenant_id = awcms_channel_secrets.tenant_id) AND (b.secret_id = awcms_channel_secrets.id) AND (b.provider = 'telegram'::text) AND (b.account_kind = 'bot'::text) AND (b.auth_mode = 'bot_token'::text) AND (b.deleted_at IS NULL) AND (b.status = 'connected'::text) AND b.publish_authorized AND (ch.provider = 'telegram'::text) AND (ch.account_kind = 'channel'::text) AND (ch.deleted_at IS NULL) AND (ch.status = ANY (ARRAY['pending'::text, 'connected'::text, 'degraded'::text]))))))) "
   },
   {
     table: "awcms_channel_accounts",
@@ -3785,9 +3838,10 @@ export type PinnedTrigger = {
    * the owner, so a guard that keys on `current_user` returns early. A trigger
    * function that is a definer BY DESIGN names its NOLOGIN owner here (one that
    * also appears in `DEFINER_OWNER_ROLES`); the pin then requires SECURITY
-   * DEFINER and that exact owner instead. No pin declares one today -- the one
-   * definer trigger function (`awcms_crm_follow_up_pipeline_stamp`) is pinned
-   * by `pinDefinerFunction`, whose shape is the stricter one.
+   * DEFINER and that exact owner instead. One pin declares it:
+   * `awcms_channel_provider_connections_authorization_ended` (sql/1111). The
+   * other definer trigger function (`awcms_crm_follow_up_pipeline_stamp`) is
+   * pinned by `pinDefinerFunction`, whose shape is the stricter one.
    */
   definerOwner?: string;
   /**
@@ -4133,7 +4187,7 @@ export const OMES_ENROLLMENT_SCHEME_TRIGGERS: readonly PinnedTrigger[] = [
 ];
 
 /**
- * sql/1220 (Issue #2403): the steps of a restriction of processing. Without this
+ * sql/1233 (Issue #2403): the steps of a restriction of processing. Without this
  * trigger the runtime role could end one, or change its answer, with no trace in
  * the row. And the guard that keeps a restricted profile from being merged away.
  */
@@ -4321,7 +4375,7 @@ export const AGE_PURGE_FLOOR_POLICIES: readonly PinnedPolicy[] = [
   {
     table: "awcms_newsletter_subscribers",
     expression:
-      "((status = 'pending'::text) AND (COALESCE(confirmation_sent_at, created_at) < (now() - '7 days'::interval)))"
+      "(((status = 'pending'::text) AND (COALESCE(confirmation_sent_at, created_at) < (now() - '7 days'::interval))) OR ((status = 'unsubscribed'::text) AND (unsubscribed_at < (now() - '365 days'::interval))))"
   },
   {
     table: "awcms_delegated_access_grants",
@@ -4366,24 +4420,32 @@ export const DEACTIVATION_CLOCK_TRIGGERS: readonly PinnedTrigger[] = [
   }
 ];
 
-/** sql/881 (Issue #1834): the owner of the two retention-proposal functions. */
+/** sql/881 (Issue #1834): the owner of the three functions of the retention proposal. */
 export const RETENTION_PROPOSER_ROLE = "awcms_retention_proposer";
 
 /**
- * sql/881: "who is due" (read only, STABLE, a set) and the proposer (a count,
- * VOLATILE). The proposer is executable by the worker alone; the eligibility
+ * sql/1192: the rule "who is due" with the days as an argument (read only, STABLE, a set),
+ * for the owner of the account notices alone. sql/881: "who is due" today, which calls it,
+ * and the proposer (a count, VOLATILE). The proposer is executable by the worker alone; the eligibility
  * function by the worker (the job and its dry run) and the app (the checker's
  * re-check at approval time).
  */
 export const RETENTION_ANONYMIZATION_FUNCTIONS: readonly PinnedDefinerFunction[] =
   [
     {
+      signature: "awcms_retention_anonymization_due(uuid,uuid,boolean,integer)",
+      owner: RETENTION_PROPOSER_ROLE,
+      executors: [ACCOUNT_ERASURE_NOTIFIER_ROLE],
+      returns: "set",
+      body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN -- Only the transaction's own tenant: a wrong argument is an error, not an empty -- answer that reads as \"nothing is due\". IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'retention candidates are read only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_lead_days IS NULL OR p_lead_days NOT BETWEEN 0 AND 7 THEN RAISE EXCEPTION 'the lead is 0 to 7 days' USING ERRCODE = '22023'; END IF; RETURN QUERY WITH grants AS ( SELECT ap.tenant_user_id AS holder, ap.role_id FROM awcms_access_policies ap WHERE ap.tenant_id = p_tenant_id AND ap.subject_type = 'tenant_user' AND ap.status = 'active' AND ap.effective_from <= now() AND (ap.effective_to IS NULL OR ap.effective_to > now()) UNION ALL SELECT m.tenant_user_id AS holder, ap.role_id FROM awcms_access_policies ap JOIN awcms_user_groups gr ON gr.id = ap.user_group_id AND gr.tenant_id = ap.tenant_id AND gr.deleted_at IS NULL JOIN awcms_user_group_members m ON m.user_group_id = gr.id AND m.tenant_id = gr.tenant_id WHERE ap.tenant_id = p_tenant_id AND ap.subject_type = 'user_group' AND ap.status = 'active' AND ap.effective_from <= now() AND (ap.effective_to IS NULL OR ap.effective_to > now()) ), administrators AS ( SELECT DISTINCT g.holder FROM grants g JOIN awcms_roles r ON r.id = g.role_id AND r.tenant_id = p_tenant_id WHERE r.is_system = true AND r.deleted_at IS NULL ) SELECT tu.id, tu.deactivated_at FROM awcms_tenant_users tu WHERE tu.tenant_id = p_tenant_id AND tu.status = 'inactive' AND tu.deactivated_at <= now() - make_interval(days => 90 - p_lead_days) AND (p_tenant_user_id IS NULL OR tu.id = p_tenant_user_id) -- Not the last administrator (setTenantUserStatus applies the same rule). AND NOT ( EXISTS (SELECT 1 FROM administrators a WHERE a.holder = tu.id) AND NOT EXISTS ( SELECT 1 FROM administrators a JOIN awcms_tenant_users other ON other.id = a.holder AND other.tenant_id = p_tenant_id WHERE a.holder <> tu.id AND other.status = 'active' ) ) -- No active legal hold that reaches the class (holds are per descriptor, not -- per person, so the whole class waits). AND NOT EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = p_tenant_id AND h.status = 'active' AND ( h.descriptor_key IS NULL OR h.descriptor_key LIKE 'identity\\_access.%' OR h.descriptor_key LIKE 'profile\\_identity.%' ) ) -- A person erased once is not erased again. AND NOT EXISTS ( SELECT 1 FROM awcms_subject_requests sr WHERE sr.tenant_id = p_tenant_id AND sr.subject_tenant_user_id = tu.id AND sr.request_type = 'erasure' AND sr.status = 'completed' ) AND ( NOT p_unhandled_only OR NOT EXISTS ( SELECT 1 FROM awcms_subject_requests sr WHERE sr.tenant_id = p_tenant_id AND sr.subject_tenant_user_id = tu.id AND sr.request_type = 'erasure' AND ( sr.status = 'pending_approval' OR (sr.origin = 'retention_sweep' AND sr.requested_at >= tu.deactivated_at) ) ) ); END;"
+    },
+    {
       signature:
         "awcms_retention_anonymization_eligible(uuid,uuid,boolean,integer)",
       owner: RETENTION_PROPOSER_ROLE,
       executors: [WORKER_ROLE, "awcms_app"],
       returns: "set",
-      body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN -- Only the transaction's own tenant. The tenant-isolation policies already -- confine every read below to it; this makes a wrong argument an error -- instead of an empty answer that reads as \"nothing is due\". IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'retention candidates are read only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_limit IS NULL OR p_limit < 1 THEN p_limit := 1; ELSIF p_limit > 1000 THEN p_limit := 1000; END IF; RETURN QUERY WITH grants AS ( SELECT ap.tenant_user_id AS holder, ap.role_id FROM awcms_access_policies ap WHERE ap.tenant_id = p_tenant_id AND ap.subject_type = 'tenant_user' AND ap.status = 'active' AND ap.effective_from <= now() AND (ap.effective_to IS NULL OR ap.effective_to > now()) UNION ALL SELECT m.tenant_user_id AS holder, ap.role_id FROM awcms_access_policies ap JOIN awcms_user_groups gr ON gr.id = ap.user_group_id AND gr.tenant_id = ap.tenant_id AND gr.deleted_at IS NULL JOIN awcms_user_group_members m ON m.user_group_id = gr.id AND m.tenant_id = gr.tenant_id WHERE ap.tenant_id = p_tenant_id AND ap.subject_type = 'user_group' AND ap.status = 'active' AND ap.effective_from <= now() AND (ap.effective_to IS NULL OR ap.effective_to > now()) ), administrators AS ( SELECT DISTINCT g.holder FROM grants g JOIN awcms_roles r ON r.id = g.role_id AND r.tenant_id = p_tenant_id WHERE r.is_system = true AND r.deleted_at IS NULL ) SELECT tu.id, tu.deactivated_at FROM awcms_tenant_users tu WHERE tu.tenant_id = p_tenant_id AND tu.status = 'inactive' AND tu.deactivated_at <= now() - interval '90 days' AND (p_tenant_user_id IS NULL OR tu.id = p_tenant_user_id) -- Not the last administrator (setTenantUserStatus applies the same rule). AND NOT ( EXISTS (SELECT 1 FROM administrators a WHERE a.holder = tu.id) AND NOT EXISTS ( SELECT 1 FROM administrators a JOIN awcms_tenant_users other ON other.id = a.holder AND other.tenant_id = p_tenant_id WHERE a.holder <> tu.id AND other.status = 'active' ) ) -- No active legal hold that reaches the class (holds are per descriptor, not -- per person, so the whole class waits). AND NOT EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = p_tenant_id AND h.status = 'active' AND ( h.descriptor_key IS NULL OR h.descriptor_key LIKE 'identity\\_access.%' OR h.descriptor_key LIKE 'profile\\_identity.%' ) ) -- A person erased once is not erased again. AND NOT EXISTS ( SELECT 1 FROM awcms_subject_requests sr WHERE sr.tenant_id = p_tenant_id AND sr.subject_tenant_user_id = tu.id AND sr.request_type = 'erasure' AND sr.status = 'completed' ) AND ( NOT p_unhandled_only OR NOT EXISTS ( SELECT 1 FROM awcms_subject_requests sr WHERE sr.tenant_id = p_tenant_id AND sr.subject_tenant_user_id = tu.id AND sr.request_type = 'erasure' AND ( sr.status = 'pending_approval' OR (sr.origin = 'retention_sweep' AND sr.requested_at >= tu.deactivated_at) ) ) ) ORDER BY tu.deactivated_at, tu.id LIMIT p_limit; END;"
+      body: "BEGIN RETURN QUERY SELECT d.tenant_user_id, d.deactivated_at FROM awcms_retention_anonymization_due( p_tenant_id, p_tenant_user_id, p_unhandled_only, 0 ) d ORDER BY d.deactivated_at, d.tenant_user_id LIMIT least(greatest(coalesce(p_limit, 1), 1), 1000); END;"
     },
     {
       signature: "awcms_propose_retention_anonymizations(uuid,integer)",
@@ -4470,7 +4532,7 @@ export const RETAINED_PROFILE_FUNCTIONS: readonly PinnedDefinerFunction[] = [
     owner: PROFILE_ANONYMIZER_ROLE,
     executors: [WORKER_ROLE],
     returns: "set",
-    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN -- Only the transaction's own tenant: a wrong argument is an error, not an -- empty answer that reads as \"nothing is due\". IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'retained profiles are read only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_limit IS NULL OR p_limit < 1 THEN p_limit := 1; ELSIF p_limit > 1000 THEN p_limit := 1000; END IF; -- A legal hold that reaches the class pauses all of it (fail closed). IF EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = p_tenant_id AND h.status = 'active' AND ( h.descriptor_key IS NULL OR h.descriptor_key LIKE 'profile\\_identity.%' ) ) THEN RETURN; END IF; RETURN QUERY ( SELECT 'profile'::text, p.id, p.deleted_at FROM awcms_profiles p WHERE p.tenant_id = p_tenant_id AND p.deleted_at IS NOT NULL AND p.deleted_at <= now() - interval '90 days' AND NOT EXISTS ( SELECT 1 FROM awcms_identities ri WHERE ri.tenant_id = p_tenant_id AND ri.profile_id = p.id ) AND NOT EXISTS ( SELECT 1 FROM awcms_procurement_suppliers rs WHERE rs.tenant_id = p_tenant_id AND rs.profile_id = p.id AND rs.deleted_at IS NULL ) AND NOT EXISTS ( SELECT 1 FROM awcms_hr_employments re WHERE re.tenant_id = p_tenant_id AND re.profile_id = p.id AND re.deleted_at IS NULL ) AND NOT EXISTS ( SELECT 1 FROM awcms_whatsapp_messages rm WHERE rm.tenant_id = p_tenant_id AND rm.profile_id = p.id ) AND NOT EXISTS ( SELECT 1 FROM awcms_profile_entity_links rl WHERE rl.tenant_id = p_tenant_id AND rl.profile_id = p.id ) AND ( p.display_name IS DISTINCT FROM '[erased]' OR p.legal_name IS DISTINCT FROM '[erased]' ) ORDER BY p.deleted_at, p.id LIMIT p_limit ) UNION ALL ( SELECT 'identifier'::text, d.id, d.due_since FROM ( SELECT i.id, -- No join to awcms_profiles: the owner role sees only profiles past -- the floor, so a join would drop an identifier deleted on its own -- whose profile is live. NULLs are ignored by LEAST. LEAST( i.deleted_at, (SELECT pr.deleted_at FROM awcms_profiles pr WHERE pr.id = i.profile_id AND pr.tenant_id = i.tenant_id) ) AS due_since FROM awcms_profile_identifiers i WHERE i.tenant_id = p_tenant_id AND ( (i.deleted_at IS NOT NULL AND i.deleted_at <= now() - interval '90 days') OR EXISTS ( SELECT 1 FROM awcms_profiles pr WHERE pr.id = i.profile_id AND pr.tenant_id = i.tenant_id AND pr.deleted_at IS NOT NULL AND pr.deleted_at <= now() - interval '90 days' AND NOT EXISTS ( SELECT 1 FROM awcms_identities ri WHERE ri.tenant_id = p_tenant_id AND ri.profile_id = pr.id ) AND NOT EXISTS ( SELECT 1 FROM awcms_procurement_suppliers rs WHERE rs.tenant_id = p_tenant_id AND rs.profile_id = pr.id AND rs.deleted_at IS NULL ) AND NOT EXISTS ( SELECT 1 FROM awcms_hr_employments re WHERE re.tenant_id = p_tenant_id AND re.profile_id = pr.id AND re.deleted_at IS NULL ) AND NOT EXISTS ( SELECT 1 FROM awcms_whatsapp_messages rm WHERE rm.tenant_id = p_tenant_id AND rm.profile_id = pr.id ) AND NOT EXISTS ( SELECT 1 FROM awcms_profile_entity_links rl WHERE rl.tenant_id = p_tenant_id AND rl.profile_id = pr.id ) ) ) AND ( i.normalized_value IS DISTINCT FROM '[erased]' OR i.masked_value IS DISTINCT FROM '[erased]' OR i.value_encrypted IS DISTINCT FROM '[erased]' OR i.value_hash NOT LIKE '[erased]:%' OR i.value_hash_keyed IS NULL OR i.value_hash_keyed NOT LIKE '[erased]:%' ) ) d ORDER BY d.due_since, d.id LIMIT p_limit ); END;"
+    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN -- Only the transaction's own tenant: a wrong argument is an error, not an -- empty answer that reads as \"nothing is due\". IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'retained profiles are read only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_limit IS NULL OR p_limit < 1 THEN p_limit := 1; ELSIF p_limit > 1000 THEN p_limit := 1000; END IF; -- A legal hold that reaches the class pauses all of it (fail closed). IF EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = p_tenant_id AND h.status = 'active' AND ( h.descriptor_key IS NULL OR h.descriptor_key LIKE 'profile\\_identity.%' ) ) THEN RETURN; END IF; RETURN QUERY ( SELECT 'profile'::text, p.id, p.deleted_at FROM awcms_profiles p WHERE p.tenant_id = p_tenant_id AND p.deleted_at IS NOT NULL AND p.deleted_at <= now() - interval '90 days' AND NOT EXISTS ( SELECT 1 FROM awcms_identities ri WHERE ri.tenant_id = p_tenant_id AND ri.profile_id = p.id ) AND NOT EXISTS ( SELECT 1 FROM awcms_procurement_suppliers rs WHERE rs.tenant_id = p_tenant_id AND rs.profile_id = p.id AND rs.deleted_at IS NULL ) AND NOT EXISTS ( SELECT 1 FROM awcms_hr_employments re WHERE re.tenant_id = p_tenant_id AND re.profile_id = p.id AND re.deleted_at IS NULL ) AND NOT EXISTS ( SELECT 1 FROM awcms_whatsapp_messages rm WHERE rm.tenant_id = p_tenant_id AND rm.profile_id = p.id ) AND NOT EXISTS ( SELECT 1 FROM awcms_profile_entity_links rl WHERE rl.tenant_id = p_tenant_id AND rl.profile_id = p.id ) AND ( p.display_name IS DISTINCT FROM '[erased]' OR p.legal_name IS DISTINCT FROM '[erased]' ) -- Told 72 hours ago or more, or recorded as somebody who cannot be told. AND EXISTS ( SELECT 1 FROM awcms_data_lifecycle_erasure_notices n WHERE n.tenant_id = p_tenant_id AND n.profile_id = p.id AND n.episode_started_at = p.deleted_at AND (n.before_outcome <> 'queued' OR n.before_recorded_at <= now() - interval '72 hours') ) ORDER BY p.deleted_at, p.id LIMIT p_limit ) UNION ALL ( SELECT 'identifier'::text, d.id, d.due_since FROM ( SELECT i.id, -- No join to awcms_profiles: the owner role sees only profiles past -- the floor, so a join would drop an identifier deleted on its own -- whose profile is live. NULLs are ignored by LEAST. LEAST( i.deleted_at, (SELECT pr.deleted_at FROM awcms_profiles pr WHERE pr.id = i.profile_id AND pr.tenant_id = i.tenant_id) ) AS due_since FROM awcms_profile_identifiers i WHERE i.tenant_id = p_tenant_id AND ( (i.deleted_at IS NOT NULL AND i.deleted_at <= now() - interval '90 days') OR EXISTS ( SELECT 1 FROM awcms_profiles pr WHERE pr.id = i.profile_id AND pr.tenant_id = i.tenant_id AND pr.deleted_at IS NOT NULL AND pr.deleted_at <= now() - interval '90 days' AND NOT EXISTS ( SELECT 1 FROM awcms_identities ri WHERE ri.tenant_id = p_tenant_id AND ri.profile_id = pr.id ) AND NOT EXISTS ( SELECT 1 FROM awcms_procurement_suppliers rs WHERE rs.tenant_id = p_tenant_id AND rs.profile_id = pr.id AND rs.deleted_at IS NULL ) AND NOT EXISTS ( SELECT 1 FROM awcms_hr_employments re WHERE re.tenant_id = p_tenant_id AND re.profile_id = pr.id AND re.deleted_at IS NULL ) AND NOT EXISTS ( SELECT 1 FROM awcms_whatsapp_messages rm WHERE rm.tenant_id = p_tenant_id AND rm.profile_id = pr.id ) AND NOT EXISTS ( SELECT 1 FROM awcms_profile_entity_links rl WHERE rl.tenant_id = p_tenant_id AND rl.profile_id = pr.id ) -- With its profile, or after it (an erased profile stays erased). AND ( (pr.display_name = '[erased]' AND pr.legal_name = '[erased]') OR EXISTS ( SELECT 1 FROM awcms_data_lifecycle_erasure_notices n WHERE n.tenant_id = p_tenant_id AND n.profile_id = pr.id AND n.episode_started_at = pr.deleted_at AND (n.before_outcome <> 'queued' OR n.before_recorded_at <= now() - interval '72 hours') ) ) ) ) AND ( i.normalized_value IS DISTINCT FROM '[erased]' OR i.masked_value IS DISTINCT FROM '[erased]' OR i.value_encrypted IS DISTINCT FROM '[erased]' OR i.value_hash NOT LIKE '[erased]:%' OR i.value_hash_keyed IS NULL OR i.value_hash_keyed NOT LIKE '[erased]:%' ) ) d ORDER BY d.due_since, d.id LIMIT p_limit ); END;"
   },
   {
     signature: "awcms_anonymize_retained_profiles(uuid,integer)",
@@ -4483,7 +4545,7 @@ export const RETAINED_PROFILE_FUNCTIONS: readonly PinnedDefinerFunction[] = [
 ];
 
 /**
- * sql/940: the four RESTRICTIVE floors that bound the owner role in the
+ * sql/940 and sql/1191: the six RESTRICTIVE floors that bound the owner role in the
  * database, each pinned to its EXACT canonical expression. The SELECT floors
  * rest on `deleted_at`, which the role cannot write. The UPDATE floors add what
  * keeps a row out of the job even if the function body were edited: a live
@@ -4527,6 +4589,24 @@ export const RETAINED_PROFILE_FLOOR_POLICIES: readonly PinnedPolicy[] = [
       "((((deleted_at IS NOT NULL) AND (deleted_at <= (now() - '90 days'::interval))) OR (EXISTS ( SELECT 1 FROM awcms_profiles p WHERE ((p.id = awcms_profile_identifiers.profile_id) AND (p.tenant_id = awcms_profile_identifiers.tenant_id) AND (p.deleted_at IS NOT NULL) AND (p.deleted_at <= (now() - '90 days'::interval)) AND (NOT (EXISTS ( SELECT 1 FROM awcms_identities ri WHERE ((ri.tenant_id = p.tenant_id) AND (ri.profile_id = p.id))))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_procurement_suppliers rs WHERE ((rs.tenant_id = p.tenant_id) AND (rs.profile_id = p.id) AND (rs.deleted_at IS NULL))))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_hr_employments re WHERE ((re.tenant_id = p.tenant_id) AND (re.profile_id = p.id) AND (re.deleted_at IS NULL))))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_whatsapp_messages rm WHERE ((rm.tenant_id = p.tenant_id) AND (rm.profile_id = p.id))))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_profile_entity_links rl WHERE ((rl.tenant_id = p.tenant_id) AND (rl.profile_id = p.id))))))))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE ((h.tenant_id = awcms_profile_identifiers.tenant_id) AND (h.status = 'active'::text) AND ((h.descriptor_key IS NULL) OR (h.descriptor_key ~~ 'profile\\_identity.%'::text)))))))",
     withCheck:
       "((((deleted_at IS NOT NULL) AND (deleted_at <= (now() - '90 days'::interval))) OR (EXISTS ( SELECT 1 FROM awcms_profiles p WHERE ((p.id = awcms_profile_identifiers.profile_id) AND (p.tenant_id = awcms_profile_identifiers.tenant_id) AND (p.deleted_at IS NOT NULL) AND (p.deleted_at <= (now() - '90 days'::interval)))))) AND (normalized_value = '[erased]'::text) AND (value_hash ~ '^\\[erased\\]:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text) AND (masked_value = '[erased]'::text) AND (value_encrypted = '[erased]'::text) AND (value_hash_keyed ~ '^\\[erased\\]:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text) AND (updated_at = now()))"
+  },
+  // sql/1191 (Issue #2405): no erasure without its notices, and an identifier not
+  // before its profile.
+  {
+    table: "awcms_profiles",
+    policy: "awcms_profiles_anonymizer_notice_floor",
+    role: PROFILE_ANONYMIZER_ROLE,
+    command: "w",
+    expression:
+      "(EXISTS ( SELECT 1 FROM awcms_data_lifecycle_erasure_notices n WHERE ((n.tenant_id = awcms_profiles.tenant_id) AND (n.profile_id = awcms_profiles.id) AND (n.episode_started_at = awcms_profiles.deleted_at) AND (n.after_recorded_at = now()) AND (((n.before_outcome = 'queued'::text) AND (n.before_recorded_at <= (now() - '72:00:00'::interval))) OR ((n.before_outcome <> 'queued'::text) AND (n.before_recorded_at = now()))))))"
+  },
+  {
+    table: "awcms_profile_identifiers",
+    policy: "awcms_profile_identifiers_anonymizer_notice_floor",
+    role: PROFILE_ANONYMIZER_ROLE,
+    command: "w",
+    expression:
+      "(((deleted_at IS NOT NULL) AND (deleted_at <= (now() - '90 days'::interval))) OR (EXISTS ( SELECT 1 FROM awcms_profiles p WHERE ((p.tenant_id = awcms_profile_identifiers.tenant_id) AND (p.id = awcms_profile_identifiers.profile_id) AND (p.display_name = '[erased]'::text) AND (p.legal_name = '[erased]'::text)))))"
   }
 ];
 
@@ -4540,6 +4620,17 @@ export const RETAINED_PROFILE_FLOOR_POLICIES: readonly PinnedPolicy[] = [
 export const PROFILE_ANONYMIZER_COLUMN_GRANTS: Readonly<
   Record<string, Readonly<Record<"SELECT" | "UPDATE", readonly string[]>>>
 > = {
+  awcms_data_lifecycle_erasure_notices: {
+    SELECT: [
+      "after_recorded_at",
+      "before_outcome",
+      "before_recorded_at",
+      "episode_started_at",
+      "profile_id",
+      "tenant_id"
+    ],
+    UPDATE: []
+  },
   awcms_data_lifecycle_legal_holds: {
     SELECT: ["descriptor_key", "status", "tenant_id"],
     UPDATE: []
@@ -5118,6 +5209,8 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
   {
     table: "awcms_email_messages",
     triggers: [
+      // sql/1190: the two erasure notice categories belong to their function.
+      "awcms_email_messages_erasure_notice_guard",
       "awcms_email_messages_sender_guard",
       // sql/590: AFTER INSERT / AFTER UPDATE wake triggers (NOTIFY only; an
       // AFTER trigger cannot rewrite NEW).
@@ -5285,15 +5378,27 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
   },
   {
     // sql/320 (identity guard), sql/479 and sql/482 (the split-role guards),
-    // sql/480 (set-once on the subject column). The narrower closed map
+    // sql/480 (set-once on the subject column), sql/1110 (the purpose), sql/1111
+    // (the accounts of a conversation grant end with it). The narrower closed map
     // SOCIAL_TOKEN_CONNECTION_UPDATE_TRIGGERS covers the BEFORE UPDATE
     // triggers alone; this set covers every event.
     table: "awcms_channel_provider_connections",
     triggers: [
+      "awcms_channel_provider_connections_authorization_ended",
       "awcms_channel_provider_connections_identity_guard",
+      "awcms_channel_provider_connections_purpose_of_state",
+      "awcms_channel_provider_connections_purpose_set_once",
       "awcms_channel_provider_connections_social_token_guard",
       "awcms_channel_provider_connections_social_token_insert_guard",
       "awcms_channel_provider_connections_subject_set_once"
+    ]
+  },
+  {
+    // sql/320 (single use), sql/1110 (its purpose and session never change).
+    table: "awcms_channel_oauth_states",
+    triggers: [
+      "awcms_channel_oauth_states_origin_set_once",
+      "awcms_channel_oauth_states_single_use_guard"
     ]
   },
   {
@@ -5417,13 +5522,16 @@ export async function probeSocialDispatchSecretVisibility(
         purpose: string;
         capability: "granted" | "denied";
         grantState?: string;
+        connectionPurpose?: "publishing" | "conversation";
       }): Promise<string> => {
         const secretId = await secret(input.purpose);
         const connection = (await tx`
           INSERT INTO awcms_channel_provider_connections
-            (tenant_id, provider, auth_mode, grant_state, access_secret_id)
+            (tenant_id, provider, auth_mode, grant_state, access_secret_id,
+             purpose)
           VALUES (${tenant}, ${input.provider}, 'oauth2',
-                  ${input.grantState ?? "active"}, ${secretId})
+                  ${input.grantState ?? "active"}, ${secretId},
+                  ${input.connectionPurpose ?? "publishing"})
           RETURNING id
         `) as { id: string }[];
         const created = (await tx`
@@ -5565,6 +5673,22 @@ export async function probeSocialDispatchSecretVisibility(
         purpose: "provider_refresh_token",
         capability: "granted"
       });
+
+      // sql/1110 (ADR-0205): the token of a conversation connection is not the
+      // publisher's, even when somebody recorded `publish` on its account.
+      for (const [provider, kind] of [
+        ["facebook", "page"],
+        ["instagram", "professional_account"]
+      ] as const) {
+        await account({
+          provider,
+          kind,
+          status: "connected",
+          purpose: "provider_access_token",
+          capability: "granted",
+          connectionPurpose: "conversation"
+        });
+      }
 
       // sql/570: Telegram. One bot token is visible (a `connected` bot with a
       // live `pending` channel); every other shape is not.
@@ -6851,7 +6975,7 @@ export async function probeRetentionAnonymizationSweep(
 /**
  * sql/881: the owner role of the retention-proposal functions holds EXACTLY the
  * reviewed column privileges (`RETENTION_PROPOSER_COLUMN_GRANTS`), no table-level
- * privilege, and owns exactly the two reviewed functions, so a function added to
+ * privilege, and owns exactly the reviewed functions, so a function added to
  * it later (which would run with those reads and that INSERT) is a finding.
  * Returns the findings.
  */
@@ -6859,16 +6983,8 @@ export async function checkRetentionProposerPrivileges(
   db: Bun.SQL
 ): Promise<string[]> {
   const findings: string[] = [];
-  const held = (await db`
-    SELECT table_name, column_name, privilege_type
-    FROM information_schema.column_privileges
-    WHERE grantee = ${RETENTION_PROPOSER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; column_name: string; privilege_type: string }[];
-  const tableLevel = (await db`
-    SELECT table_name, privilege_type
-    FROM information_schema.role_table_grants
-    WHERE grantee = ${RETENTION_PROPOSER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; privilege_type: string }[];
+  const held = await readColumnGrants(db, RETENTION_PROPOSER_ROLE);
+  const tableLevel = await readTableGrants(db, RETENTION_PROPOSER_ROLE);
 
   if (tableLevel.length > 0) {
     findings.push(
@@ -7317,16 +7433,8 @@ export async function checkCrmLeadRetainerPrivileges(
   db: Bun.SQL
 ): Promise<string[]> {
   const findings: string[] = [];
-  const held = (await db`
-    SELECT table_name, column_name, privilege_type
-    FROM information_schema.column_privileges
-    WHERE grantee = ${CRM_LEAD_RETAINER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; column_name: string; privilege_type: string }[];
-  const tableLevel = (await db`
-    SELECT table_name, privilege_type
-    FROM information_schema.role_table_grants
-    WHERE grantee = ${CRM_LEAD_RETAINER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; privilege_type: string }[];
+  const held = await readColumnGrants(db, CRM_LEAD_RETAINER_ROLE);
+  const tableLevel = await readTableGrants(db, CRM_LEAD_RETAINER_ROLE);
 
   if (tableLevel.length > 0) {
     findings.push(
@@ -7479,18 +7587,12 @@ export async function checkCrmLeadWorkerGrants(db: Bun.SQL): Promise<string[]> {
       table.startsWith("awcms_crm_lead") ||
       table === "awcms_contact_link_evidence"
   );
-  const columnPrivileges = (await db`
-    SELECT table_name, column_name, privilege_type
-    FROM information_schema.column_privileges
-    WHERE grantee = ${WORKER_ROLE} AND table_schema = current_schema()
-      AND table_name = ANY (${db.array(tables, "text")})
-  `) as { table_name: string; column_name: string; privilege_type: string }[];
-  const tablePrivileges = (await db`
-    SELECT table_name, privilege_type
-    FROM information_schema.role_table_grants
-    WHERE grantee = ${WORKER_ROLE} AND table_schema = current_schema()
-      AND table_name = ANY (${db.array(tables, "text")})
-  `) as { table_name: string; privilege_type: string }[];
+  const columnPrivileges = (await readColumnGrants(db, WORKER_ROLE)).filter(
+    (row) => tables.includes(row.table_name)
+  );
+  const tablePrivileges = (await readTableGrants(db, WORKER_ROLE)).filter(
+    (row) => tables.includes(row.table_name)
+  );
 
   for (const row of tablePrivileges) {
     findings.push(
@@ -8016,16 +8118,8 @@ export async function checkProfileAnonymizerPrivileges(
   db: Bun.SQL
 ): Promise<string[]> {
   const findings: string[] = [];
-  const held = (await db`
-    SELECT table_name, column_name, privilege_type
-    FROM information_schema.column_privileges
-    WHERE grantee = ${PROFILE_ANONYMIZER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; column_name: string; privilege_type: string }[];
-  const tableLevel = (await db`
-    SELECT table_name, privilege_type
-    FROM information_schema.role_table_grants
-    WHERE grantee = ${PROFILE_ANONYMIZER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; privilege_type: string }[];
+  const held = await readColumnGrants(db, PROFILE_ANONYMIZER_ROLE);
+  const tableLevel = await readTableGrants(db, PROFILE_ANONYMIZER_ROLE);
 
   if (tableLevel.length > 0) {
     findings.push(
@@ -8067,10 +8161,10 @@ export async function checkProfileAnonymizerPrivileges(
     }
   }
 
-  // The four RESTRICTIVE floors only NARROW what a PERMISSIVE policy allows. A
+  // The RESTRICTIVE floors only NARROW what a PERMISSIVE policy allows. A
   // PERMISSIVE policy added for this role (or one that names it among others)
   // is a way to widen, so every policy that reaches the role must be one of the
-  // four pinned ones.
+  // pinned ones.
   const reached = (await db`
     SELECT c.relname AS table_name, p.polname AS policy, p.polpermissive AS permissive
     FROM pg_policy p
@@ -8084,7 +8178,7 @@ export async function checkProfileAnonymizerPrivileges(
   for (const row of reached) {
     if (row.permissive || !pinnedPolicies.has(row.policy)) {
       findings.push(
-        `${row.table_name} policy ${row.policy} names ${PROFILE_ANONYMIZER_ROLE} and is ${row.permissive ? "PERMISSIVE" : "not a reviewed floor"} (the reviewed floors are the four RESTRICTIVE policies; anything else can widen the role)`
+        `${row.table_name} policy ${row.policy} names ${PROFILE_ANONYMIZER_ROLE} and is ${row.permissive ? "PERMISSIVE" : "not a reviewed floor"} (the reviewed floors are the pinned RESTRICTIVE policies; anything else can widen the role)`
       );
     }
   }
@@ -8267,6 +8361,31 @@ export async function probeRetainedProfileAnonymization(
         }
       };
 
+      // 0. Without its notices (sql/1191) nothing is erased, whoever asks.
+      await tx.unsafe(`SET LOCAL ROLE ${PROFILE_ANONYMIZER_ROLE}`);
+
+      const untold = (await tx`
+        UPDATE awcms_profiles
+        SET display_name = '[erased]', legal_name = '[erased]', updated_at = now()
+        WHERE id = ${due} RETURNING id
+      `) as unknown[];
+
+      if (untold.length !== 0) {
+        unexpected.push(
+          "the owner role erased a profile whose person was not told (the notice floor of sql/1191 no longer holds)"
+        );
+      }
+
+      await tx.unsafe("RESET ROLE");
+      await tx`
+        INSERT INTO awcms_data_lifecycle_erasure_notices
+          (tenant_id, profile_id, episode_started_at, before_outcome,
+           before_recorded_at, after_outcome, after_recorded_at)
+        SELECT tenant_id, id, deleted_at, 'no_address', now(), 'no_address', now()
+        FROM awcms_profiles
+        WHERE tenant_id IN (${tenant}, ${other}) AND deleted_at IS NOT NULL
+      `;
+
       // 1. The floors, AS THE OWNER ROLE.
       await tx.unsafe(`SET LOCAL ROLE ${PROFILE_ANONYMIZER_ROLE}`);
 
@@ -8324,11 +8443,12 @@ export async function probeRetainedProfileAnonymization(
         );
       }
 
+      // In one savepoint with the erasure of its profile: an identifier is never first.
       if (
-        await attempt(
-          (sp) =>
-            sp`UPDATE awcms_profile_identifiers SET normalized_value = 'x@y.z', value_hash = '[erased]:00000000-0000-0000-0000-000000000000', masked_value = '[erased]', value_encrypted = '[erased]', value_hash_keyed = '[erased]:00000000-0000-0000-0000-000000000000', updated_at = now() WHERE id = ${dueMail}`
-        )
+        await attempt(async (sp) => {
+          await sp`UPDATE awcms_profiles SET display_name = '[erased]', legal_name = '[erased]', updated_at = now() WHERE id = ${due}`;
+          await sp`UPDATE awcms_profile_identifiers SET normalized_value = 'x@y.z', value_hash = '[erased]:00000000-0000-0000-0000-000000000000', masked_value = '[erased]', value_encrypted = '[erased]', value_hash_keyed = '[erased]:00000000-0000-0000-0000-000000000000', updated_at = now() WHERE id = ${dueMail}`;
+        })
       ) {
         unexpected.push(
           "the owner role wrote an identifier value other than the erasure sentinel"
@@ -10364,7 +10484,8 @@ export type PinnedDefinerFunction = {
    * `integer` is a count (sql/881 proposer) and `set` is a `RETURNS TABLE`
    * (sql/881 eligibility), which PostgreSQL records as `record` with `proretset`.
    */
-  returns?: "text" | "integer" | "boolean" | "uuid" | "set" | "trigger";
+  returns?:
+    "text" | "integer" | "boolean" | "uuid" | "void" | "set" | "trigger";
   /**
    * The one `SET search_path` the function carries (default `public, pg_temp`,
    * every earlier pin). `pg_catalog, public, pg_temp` is the convention of the
@@ -10533,7 +10654,8 @@ export const SOCIAL_TOKEN_ROLE = "awcms_social_token";
 /**
  * `awcms_channel_reply` (sql/1005, Issue #2333): the role a job that REPLIES
  * logs in as. It reads the access token of an account that may reply right now,
- * holds no table-level privilege, writes nothing and executes no definer.
+ * holds no table-level privilege, writes nothing itself and executes exactly one
+ * definer: the report of a refused token (sql/1111, ADR-0205).
  */
 export const CHANNEL_REPLY_ROLE = "awcms_channel_reply";
 
@@ -10576,6 +10698,10 @@ export const CHANNEL_REPLY_COLUMN_GRANTS: Readonly<
       "id",
       "tenant_id",
       "provider",
+      // sql/1110 (ADR-0205): the token policy names the purpose, the resolver
+      // the scopes the person granted.
+      "purpose",
+      "granted_scopes",
       "grant_state",
       "access_secret_id",
       "expires_at"
@@ -10589,7 +10715,7 @@ export const CHANNEL_REPLY_COLUMN_GRANTS: Readonly<
 const CHANNEL_REPLY_PROVIDERS =
   "(provider = ANY (ARRAY['facebook'::text, 'instagram'::text]))";
 
-/** sql/1005: every row bound of the reply role, exactly. */
+/** sql/1005, sql/1110, sql/1111: every row bound of the reply role, exactly. */
 export const CHANNEL_REPLY_PINNED_POLICIES: readonly PinnedPolicy[] = [
   {
     table: "awcms_channel_accounts",
@@ -10603,7 +10729,9 @@ export const CHANNEL_REPLY_PINNED_POLICIES: readonly PinnedPolicy[] = [
     policy: "awcms_channel_account_capabilities_channel_reply_only",
     role: CHANNEL_REPLY_ROLE,
     command: "r",
-    expression: "(capability = 'reply'::text)"
+    // sql/1111: whether the token may answer a message or a comment.
+    expression:
+      "(capability = ANY (ARRAY['reply'::text, 'dm'::text, 'comments'::text]))"
   },
   {
     table: "awcms_channel_provider_connections",
@@ -10618,7 +10746,97 @@ export const CHANNEL_REPLY_PINNED_POLICIES: readonly PinnedPolicy[] = [
     role: CHANNEL_REPLY_ROLE,
     command: "r",
     expression:
-      "((purpose = 'provider_access_token'::text) AND (EXISTS ( SELECT 1 FROM ((awcms_channel_provider_connections c JOIN awcms_channel_accounts a ON (((a.tenant_id = c.tenant_id) AND (a.connection_id = c.id) AND (a.provider = c.provider)))) JOIN awcms_channel_account_capabilities k ON (((k.tenant_id = a.tenant_id) AND (k.account_id = a.id)))) WHERE ((c.tenant_id = awcms_channel_secrets.tenant_id) AND (c.access_secret_id = awcms_channel_secrets.id) AND (c.grant_state = 'active'::text) AND ((c.expires_at IS NULL) OR (c.expires_at > now())) AND (((a.provider = 'facebook'::text) AND (a.account_kind = 'page'::text)) OR ((a.provider = 'instagram'::text) AND (a.account_kind = 'professional_account'::text))) AND (a.deleted_at IS NULL) AND (a.status = 'connected'::text) AND (k.capability = 'reply'::text) AND (k.state = 'granted'::text)))))"
+      "((purpose = 'provider_access_token'::text) AND (EXISTS ( SELECT 1 FROM ((awcms_channel_provider_connections c JOIN awcms_channel_accounts a ON (((a.tenant_id = c.tenant_id) AND (a.connection_id = c.id) AND (a.provider = c.provider)))) JOIN awcms_channel_account_capabilities k ON (((k.tenant_id = a.tenant_id) AND (k.account_id = a.id)))) WHERE ((c.tenant_id = awcms_channel_secrets.tenant_id) AND (c.access_secret_id = awcms_channel_secrets.id) AND (c.purpose = 'conversation'::text) AND (c.grant_state = 'active'::text) AND ((c.expires_at IS NULL) OR (c.expires_at > now())) AND (((a.provider = 'facebook'::text) AND (a.account_kind = 'page'::text)) OR ((a.provider = 'instagram'::text) AND (a.account_kind = 'professional_account'::text))) AND (a.deleted_at IS NULL) AND (a.status = 'connected'::text) AND (k.capability = 'reply'::text) AND (k.state = 'granted'::text)))))"
+  }
+];
+
+/** sql/1111 (Issue #2358, ADR-0205): the owner of the two functions that end a grant. */
+export const CHANNEL_GRANT_END_ROLE = "awcms_channel_grant_end";
+
+/**
+ * What that owner may touch, exactly. A definer body runs with the OWNER's
+ * privileges, so these grants are the real boundary of both functions: no token
+ * column can be written, and no secret can be read.
+ */
+export const CHANNEL_GRANT_END_COLUMN_GRANTS: typeof WORKER_COLUMN_GRANTS = {
+  awcms_channel_provider_connections: {
+    SELECT: [
+      "id",
+      "tenant_id",
+      "provider",
+      "purpose",
+      "grant_state",
+      "access_secret_id",
+      "refresh_lease_until",
+      "version",
+      "updated_at"
+    ],
+    UPDATE: ["grant_state", "refresh_lease_until", "version", "updated_at"]
+  },
+  awcms_channel_accounts: {
+    SELECT: [
+      "id",
+      "tenant_id",
+      "provider",
+      "account_kind",
+      "connection_id",
+      "status",
+      "deleted_at",
+      "version"
+    ],
+    UPDATE: ["status", "status_reason", "version", "updated_at"]
+  },
+  awcms_channel_account_capabilities: {
+    SELECT: ["tenant_id", "account_id", "capability", "state"]
+  },
+  awcms_channel_account_health: {
+    SELECT: ["tenant_id", "account_id", "state", "reason_code", "checked_at"],
+    INSERT: ["tenant_id", "account_id", "state", "reason_code", "checked_at"],
+    UPDATE: ["state", "reason_code", "checked_at", "updated_at"]
+  },
+  awcms_audit_events: {
+    INSERT: [
+      "tenant_id",
+      "module_key",
+      "action",
+      "resource_type",
+      "resource_id",
+      "severity",
+      "message",
+      "attributes"
+    ]
+  }
+};
+
+/**
+ * The ONE SECURITY DEFINER function `awcms_channel_reply` may EXECUTE. The body
+ * is the boundary of a compromised reply job: it can end the grants it could
+ * already reply from, and nothing else.
+ */
+export const CHANNEL_REPLY_DEFINER_FUNCTIONS: readonly PinnedDefinerFunction[] =
+  [
+    {
+      signature:
+        "awcms_channel_report_reply_credential_rejected(uuid,uuid,uuid)",
+      owner: CHANNEL_GRANT_END_ROLE,
+      executors: [CHANNEL_REPLY_ROLE],
+      volatility: "v",
+      body: "DECLARE v_connection_id uuid; v_provider text; v_grant_state text; v_secret_id uuid; v_lease_until timestamptz; v_updated_at timestamptz; BEGIN IF p_tenant_id IS NULL OR p_account_id IS NULL OR p_secret_id IS NULL OR p_tenant_id IS DISTINCT FROM NULLIF(current_setting('app.current_tenant_id', true), '')::uuid THEN RAISE EXCEPTION 'awcms_channel_report_reply_credential_rejected: the tenant is not the transaction tenant' USING ERRCODE = '42501'; END IF; -- The connection is locked first and the accounts after it, by the trigger: -- the order every other path takes them in. SELECT c.id, c.provider, c.grant_state, c.access_secret_id, c.refresh_lease_until, c.updated_at INTO v_connection_id, v_provider, v_grant_state, v_secret_id, v_lease_until, v_updated_at FROM awcms_channel_provider_connections AS c WHERE c.tenant_id = p_tenant_id AND c.purpose = 'conversation' AND c.id = ( SELECT a.connection_id FROM awcms_channel_accounts AS a JOIN awcms_channel_account_capabilities AS k ON k.tenant_id = a.tenant_id AND k.account_id = a.id WHERE a.tenant_id = p_tenant_id AND a.id = p_account_id AND a.deleted_at IS NULL AND ( (a.provider = 'facebook' AND a.account_kind = 'page') OR (a.provider = 'instagram' AND a.account_kind = 'professional_account') ) AND k.capability = 'reply' AND k.state = 'granted' ) FOR UPDATE; IF NOT FOUND THEN RETURN 'NOT_FOUND'; END IF; IF v_grant_state <> 'active' THEN RETURN 'NOT_ACTIVE'; END IF; IF v_secret_id IS DISTINCT FROM p_secret_id THEN RETURN 'STALE'; END IF; IF v_lease_until > now() AND v_updated_at > now() - interval '130 seconds' THEN RETURN 'REFRESHING'; END IF; UPDATE awcms_channel_provider_connections SET grant_state = 'expired', refresh_lease_until = NULL, version = version + 1, updated_at = now() WHERE tenant_id = p_tenant_id AND id = v_connection_id; INSERT INTO awcms_audit_events ( tenant_id, module_key, action, resource_type, resource_id, severity, message, attributes ) VALUES ( p_tenant_id, 'channel_accounts', 'channel_accounts.connection.authorization_ended', 'channel_provider_connection', v_connection_id::text, 'warning', 'The provider refused the token of a conversation connection. The connection ended and a person must authorize again.', jsonb_build_object( 'provider', v_provider, 'code', 'TOKEN_REFUSED', 'accountId', p_account_id ) ); RETURN 'ENDED'; END;"
+    }
+  ];
+
+/**
+ * sql/1111: when a conversation grant ends, its accounts stop. For EVERY writer,
+ * so it is checked whether or not the split roles are in use.
+ */
+export const CHANNEL_AUTHORIZATION_END_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_channel_provider_connections",
+    trigger: "awcms_channel_provider_connections_authorization_ended",
+    fn: "awcms_channel_provider_connections_authorization_ended",
+    events: "update",
+    definerOwner: CHANNEL_GRANT_END_ROLE,
+    body: "BEGIN IF NEW.purpose = 'conversation' AND OLD.grant_state = 'active' AND NEW.grant_state IN ('expired', 'failed') THEN -- In id order, as every path that ends several accounts locks them. PERFORM 1 FROM awcms_channel_accounts AS a WHERE a.tenant_id = NEW.tenant_id AND a.connection_id = NEW.id AND a.status = 'connected' AND a.deleted_at IS NULL ORDER BY a.id FOR UPDATE; WITH ended AS ( UPDATE awcms_channel_accounts AS a SET status = 'degraded', status_reason = 'AUTHORIZATION_ENDED', version = a.version + 1, updated_at = now() WHERE a.tenant_id = NEW.tenant_id AND a.connection_id = NEW.id AND a.status = 'connected' AND a.deleted_at IS NULL RETURNING a.id ) INSERT INTO awcms_channel_account_health (tenant_id, account_id, state, reason_code, checked_at) SELECT NEW.tenant_id, e.id, 'failing', 'AUTHORIZATION_ENDED', now() FROM ended AS e ON CONFLICT (tenant_id, account_id) DO UPDATE SET state = EXCLUDED.state, reason_code = EXCLUDED.reason_code, checked_at = EXCLUDED.checked_at, updated_at = now(); END IF; RETURN NEW; END;"
   }
 ];
 
@@ -10677,6 +10895,40 @@ export const SOCIAL_TOKEN_DEFINER_FUNCTIONS: readonly PinnedDefinerFunction[] =
   ];
 
 /**
+ * sql/1110 (Issue #2358, ADR-0205): what a connection was authorized FOR.
+ *
+ * Which database role may read a token rests on the purpose of its connection,
+ * and who may complete an authorization on the session its state names. Both are
+ * properties of the row for EVERY writer, so a dropped or rewritten trigger is a
+ * finding whether or not the split roles are in use.
+ */
+export const CHANNEL_CONNECTION_PURPOSE_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_channel_oauth_states",
+    trigger: "awcms_channel_oauth_states_origin_set_once",
+    fn: "awcms_channel_oauth_state_origin_set_once",
+    events: "update",
+    columns: ["purpose", "initiated_session_id"],
+    body: "BEGIN IF NEW.purpose IS DISTINCT FROM OLD.purpose OR NEW.initiated_session_id IS DISTINCT FROM OLD.initiated_session_id THEN RAISE EXCEPTION 'the purpose and the session of an OAuth state never change' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+  },
+  {
+    table: "awcms_channel_provider_connections",
+    trigger: "awcms_channel_provider_connections_purpose_set_once",
+    fn: "awcms_channel_connection_purpose_set_once",
+    events: "update",
+    columns: ["purpose"],
+    body: "BEGIN IF NEW.purpose IS DISTINCT FROM OLD.purpose THEN RAISE EXCEPTION 'the purpose of a provider connection never changes' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+  },
+  {
+    table: "awcms_channel_provider_connections",
+    trigger: "awcms_channel_provider_connections_purpose_of_state",
+    fn: "awcms_channel_connection_purpose_of_state",
+    events: "insert",
+    body: "BEGIN IF NEW.oauth_state_id IS NOT NULL AND NOT EXISTS ( SELECT 1 FROM awcms_channel_oauth_states s WHERE s.tenant_id = NEW.tenant_id AND s.id = NEW.oauth_state_id AND s.purpose = NEW.purpose ) THEN RAISE EXCEPTION 'a provider connection has the purpose of the authorization it came from' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+  }
+];
+
+/**
  * sql/480 (Issue #2063 item 4; review of PR #2060, finding S3): set-once as a
  * property of the COLUMN.
  *
@@ -10696,8 +10948,8 @@ export const CHANNEL_CONNECTION_SUBJECT_SET_ONCE_TRIGGERS: readonly PinnedTrigge
       fn: "awcms_channel_connection_subject_set_once",
       events: "update",
       // sql/480 declares `BEFORE UPDATE OF external_subject_id`, so the
-      // narrowing is reviewed and pinned (Issue #1937). It is the only pin
-      // that carries a column list: widening or moving it is a finding.
+      // narrowing is reviewed and pinned (Issue #1937). Widening or moving it is
+      // a finding.
       columns: ["external_subject_id"],
       body: "BEGIN IF OLD.external_subject_id IS NOT NULL AND NEW.external_subject_id IS DISTINCT FROM OLD.external_subject_id THEN RAISE EXCEPTION 'awcms_channel_provider_connections.external_subject_id is set once and never changed' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
     }
@@ -10736,7 +10988,9 @@ export const SOCIAL_TOKEN_COLUMN_GRANTS: typeof WORKER_COLUMN_GRANTS = {
       "created_at",
       "external_subject_id",
       // sql/900 (Issue #1839 item 2): the audit policy compares it with now().
-      "updated_at"
+      "updated_at",
+      // sql/1110 (ADR-0205): which connector serves the row.
+      "purpose"
     ],
     UPDATE: [
       "grant_state",
@@ -10770,11 +11024,14 @@ export const SOCIAL_TOKEN_COLUMN_GRANTS: typeof WORKER_COLUMN_GRANTS = {
       "connected_by",
       "business_scope_type",
       "business_scope_id",
-      "external_subject_id"
+      "external_subject_id",
+      // sql/1110: copied from the hand-off.
+      "purpose"
     ]
   },
   awcms_channel_oauth_states: {
-    SELECT: ["id", "tenant_id", "pkce_secret_id", "requested_scopes"]
+    // `purpose`: sql/1110, compared by the insert trigger of the connections.
+    SELECT: ["id", "tenant_id", "pkce_secret_id", "requested_scopes", "purpose"]
   },
   // sql/482: whether an account claims a connection (the unclaimed sweep), and nothing else.
   awcms_channel_accounts: {
@@ -10957,7 +11214,13 @@ export const SOCIAL_TOKEN_CONNECTION_UPDATE_TRIGGERS: Readonly<
   // token role. The set is closed both ways, so this entry is what keeps a
   // DROPPED set-once trigger a finding as well.
   awcms_channel_provider_connections_subject_set_once:
-    "awcms_channel_connection_subject_set_once"
+    "awcms_channel_connection_subject_set_once",
+  // sql/1110 (ADR-0205).
+  awcms_channel_provider_connections_purpose_set_once:
+    "awcms_channel_connection_purpose_set_once",
+  // sql/1111 (ADR-0205).
+  awcms_channel_provider_connections_authorization_ended:
+    "awcms_channel_provider_connections_authorization_ended"
 };
 
 /**
@@ -10965,8 +11228,10 @@ export const SOCIAL_TOKEN_CONNECTION_UPDATE_TRIGGERS: Readonly<
  * function is re-created by sql/482 (the two closing transitions), sql/670
  * (ADR-0174 slice S3: a live token pointer moves only as the completion of a
  * LEASED refresh) and sql/830 (Issue #1778, audit L1: the expiry of a live
- * grant changes only together with the refreshed access token), and the pin
- * follows the latest text.
+ * grant changes only together with the refreshed access token) and sql/1111
+ * (ADR-0205: the refresh-token expiry moves only with a new refresh token, and
+ * the tokens of an ended conversation grant are erased), and the pin follows the
+ * latest text.
  */
 export const SOCIAL_TOKEN_TRIGGERS: readonly PinnedTrigger[] = [
   {
@@ -10974,7 +11239,7 @@ export const SOCIAL_TOKEN_TRIGGERS: readonly PinnedTrigger[] = [
     trigger: "awcms_channel_provider_connections_social_token_guard",
     fn: "awcms_channel_provider_connections_social_token_guard",
     events: "update",
-    body: "DECLARE v_requested text[]; BEGIN IF NOT pg_has_role(current_user, 'awcms_social_token', 'USAGE') OR EXISTS ( SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper ) THEN RETURN NEW; END IF; IF NEW.id IS DISTINCT FROM OLD.id OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id OR NEW.provider IS DISTINCT FROM OLD.provider OR NEW.auth_mode IS DISTINCT FROM OLD.auth_mode OR NEW.business_scope_type IS DISTINCT FROM OLD.business_scope_type OR NEW.business_scope_id IS DISTINCT FROM OLD.business_scope_id OR NEW.connected_by IS DISTINCT FROM OLD.connected_by OR NEW.oauth_state_id IS DISTINCT FROM OLD.oauth_state_id OR NEW.external_subject_id IS DISTINCT FROM OLD.external_subject_id OR NEW.label IS DISTINCT FROM OLD.label OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN RAISE EXCEPTION 'the social token role does not change who or what a connection is for' USING ERRCODE = '23514'; END IF; IF NEW.version IS DISTINCT FROM OLD.version + 1 OR NEW.updated_at IS DISTINCT FROM now() THEN RAISE EXCEPTION 'the social token role moves a connection version by exactly one and stamps the transaction clock' USING ERRCODE = '23514'; END IF; IF (NEW.grant_state = 'revoked' AND NEW.revoked_at IS DISTINCT FROM now()) OR (NEW.grant_state <> 'revoked' AND NEW.revoked_at IS DISTINCT FROM OLD.revoked_at) THEN RAISE EXCEPTION 'the social token role stamps a revocation with the transaction clock and nothing else' USING ERRCODE = '23514'; END IF; IF (NEW.expires_at IS NOT NULL AND NEW.expires_at > now() + interval '1 year') OR (NEW.refresh_expires_at IS NOT NULL AND NEW.refresh_expires_at > now() + interval '1 year') OR (NEW.issued_at IS NOT NULL AND NEW.issued_at IS DISTINCT FROM OLD.issued_at AND (NEW.issued_at > now() + interval '5 minutes' OR NEW.issued_at < now() - interval '1 hour')) OR (NEW.refresh_lease_until IS NOT NULL AND NEW.refresh_lease_until > now() + interval '2 hours') THEN RAISE EXCEPTION 'the social token role writes a time outside its bounds' USING ERRCODE = '23514'; END IF; IF NEW.access_secret_id IS NOT NULL AND NEW.access_secret_id IS DISTINCT FROM OLD.access_secret_id AND NOT EXISTS ( SELECT 1 FROM awcms_channel_secrets s WHERE s.tenant_id = NEW.tenant_id AND s.id = NEW.access_secret_id AND s.purpose = 'provider_access_token' AND s.created_by IS NULL AND s.created_at = now() ) THEN RAISE EXCEPTION 'the social token role points a connection only at an access token it just stored' USING ERRCODE = '23514'; END IF; IF NEW.provider = 'facebook' AND NEW.refresh_secret_id IS NOT NULL AND NEW.refresh_secret_id IS DISTINCT FROM OLD.refresh_secret_id THEN RAISE EXCEPTION 'the social token role never stores a refresh token for a Facebook connection' USING ERRCODE = '23514'; END IF; IF NEW.refresh_secret_id IS NOT NULL AND NEW.refresh_secret_id IS DISTINCT FROM OLD.refresh_secret_id AND NOT EXISTS ( SELECT 1 FROM awcms_channel_secrets s WHERE s.tenant_id = NEW.tenant_id AND s.id = NEW.refresh_secret_id AND s.purpose = 'provider_refresh_token' AND s.created_by IS NULL AND s.created_at = now() ) THEN RAISE EXCEPTION 'the social token role points a connection only at a refresh token it just stored' USING ERRCODE = '23514'; END IF; IF OLD.grant_state = 'pending' AND NEW.grant_state = 'active' THEN IF OLD.provider = 'facebook' THEN RAISE EXCEPTION 'a Facebook hand-off yields Page connections, never an active grant of its own' USING ERRCODE = '23514'; END IF; IF NEW.pending_code_secret_id IS NOT NULL OR NEW.access_secret_id IS NULL THEN RAISE EXCEPTION 'the social token role activates a grant only with its hand-off erased and an access token' USING ERRCODE = '23514'; END IF; SELECT st.requested_scopes INTO v_requested FROM awcms_channel_oauth_states st WHERE st.tenant_id = OLD.tenant_id AND st.id = OLD.oauth_state_id; IF NOT (NEW.granted_scopes <@ COALESCE(v_requested, '{}'::text[])) OR NEW.scope_list_hash IS DISTINCT FROM 'sha256:' || encode(sha256(convert_to( array_to_string(NEW.granted_scopes, ' '), 'UTF8')), 'hex') THEN RAISE EXCEPTION 'the social token role records only scopes the person was asked for' USING ERRCODE = '23514'; END IF; ELSIF OLD.grant_state = 'pending' AND NEW.grant_state = 'failed' THEN IF NEW.pending_code_secret_id IS NOT NULL OR NEW.access_secret_id IS NOT NULL OR NEW.refresh_secret_id IS NOT NULL OR NEW.granted_scopes IS DISTINCT FROM OLD.granted_scopes OR NEW.scope_list_hash IS DISTINCT FROM OLD.scope_list_hash THEN RAISE EXCEPTION 'the social token role fails a grant only with its hand-off erased and no token' USING ERRCODE = '23514'; END IF; ELSIF OLD.grant_state = 'pending' AND NEW.grant_state = 'revoked' THEN IF NEW.pending_code_secret_id IS NOT NULL OR NEW.access_secret_id IS NOT NULL OR NEW.refresh_secret_id IS NOT NULL OR NEW.refresh_lease_until IS NOT NULL OR NEW.granted_scopes IS DISTINCT FROM OLD.granted_scopes OR NEW.scope_list_hash IS DISTINCT FROM OLD.scope_list_hash OR OLD.oauth_state_id IS NULL OR NOT EXISTS ( SELECT 1 FROM awcms_channel_provider_connections d WHERE d.tenant_id = OLD.tenant_id AND d.oauth_state_id = OLD.oauth_state_id AND d.id <> OLD.id AND d.external_subject_id IS NOT NULL AND d.grant_state = 'active' AND d.created_at = now() ) THEN RAISE EXCEPTION 'the social token role closes a hand-off only after deriving its Page connections in the same transaction' USING ERRCODE = '23514'; END IF; ELSIF OLD.grant_state IN ('active', 'expired') AND NEW.grant_state = 'revoked' THEN IF OLD.external_subject_id IS NULL OR OLD.created_at >= now() - interval '24 hours' OR NEW.pending_code_secret_id IS NOT NULL OR NEW.access_secret_id IS NOT NULL OR NEW.refresh_secret_id IS NOT NULL OR NEW.refresh_lease_until IS NOT NULL OR NEW.granted_scopes IS DISTINCT FROM OLD.granted_scopes OR NEW.scope_list_hash IS DISTINCT FROM OLD.scope_list_hash OR NEW.issued_at IS DISTINCT FROM OLD.issued_at OR NEW.expires_at IS DISTINCT FROM OLD.expires_at OR NEW.refresh_expires_at IS DISTINCT FROM OLD.refresh_expires_at OR EXISTS ( SELECT 1 FROM awcms_channel_accounts a WHERE a.tenant_id = OLD.tenant_id AND a.connection_id = OLD.id AND a.deleted_at IS NULL AND a.status <> 'revoked' ) THEN RAISE EXCEPTION 'the social token role revokes only an unclaimed Page connection older than 24 hours, clearing every token' USING ERRCODE = '23514'; END IF; ELSIF OLD.grant_state = 'active' AND NEW.grant_state = 'active' THEN IF NEW.pending_code_secret_id IS DISTINCT FROM OLD.pending_code_secret_id OR NEW.granted_scopes IS DISTINCT FROM OLD.granted_scopes OR NEW.scope_list_hash IS DISTINCT FROM OLD.scope_list_hash OR NEW.issued_at IS DISTINCT FROM OLD.issued_at OR NEW.refresh_expires_at IS DISTINCT FROM OLD.refresh_expires_at OR NEW.access_secret_id IS NULL THEN RAISE EXCEPTION 'the social token role refreshes a live grant without changing its scopes or losing its access token' USING ERRCODE = '23514'; END IF; -- ADR-0174 slice S3: a token pointer of a live grant moves only as the -- completion of a refresh. The refresh LEASE must have been taken (the -- compare-and-set of acquireRefreshLease, one winner), it is released in -- the same step, the failure count resets, a NEW access token accompanies -- any pointer change, and a new expiry lies ahead. This is defence in -- depth against a BUGGY job; it is NOT a bound on a compromised one, which -- can take its own lease and then move the pointer (ADR-0174 section 1, -- residual risk; sql/479). IF (NEW.access_secret_id IS DISTINCT FROM OLD.access_secret_id OR NEW.refresh_secret_id IS DISTINCT FROM OLD.refresh_secret_id) AND (OLD.refresh_lease_until IS NULL OR NEW.refresh_lease_until IS NOT NULL OR NEW.refresh_failure_count IS DISTINCT FROM 0 OR NEW.access_secret_id IS NOT DISTINCT FROM OLD.access_secret_id OR (NEW.expires_at IS NOT NULL AND NEW.expires_at <= now())) THEN RAISE EXCEPTION 'the social token role moves a live token pointer only to complete a leased refresh with a new access token' USING ERRCODE = '23514'; END IF; -- Issue #1778 (audit L1 of PR #1777): the expiry of a live grant changes -- only together with the access token pointer, that is only in the swap -- above. The lease and backoff statements, and any other update, keep it. -- Fail-closed: it also refuses a NULL or a lengthened expiry with no -- refresh, which hid a grant from the sweep and from the status slice. IF NEW.expires_at IS DISTINCT FROM OLD.expires_at AND NEW.access_secret_id IS NOT DISTINCT FROM OLD.access_secret_id THEN RAISE EXCEPTION 'the social token role changes the expiry of a live grant only together with the refreshed access token' USING ERRCODE = '23514'; END IF; ELSIF OLD.grant_state = 'active' AND NEW.grant_state IN ('expired', 'failed') THEN IF NEW.pending_code_secret_id IS DISTINCT FROM OLD.pending_code_secret_id OR NEW.access_secret_id IS DISTINCT FROM OLD.access_secret_id OR NEW.refresh_secret_id IS DISTINCT FROM OLD.refresh_secret_id OR NEW.granted_scopes IS DISTINCT FROM OLD.granted_scopes OR NEW.scope_list_hash IS DISTINCT FROM OLD.scope_list_hash OR NEW.issued_at IS DISTINCT FROM OLD.issued_at OR NEW.expires_at IS DISTINCT FROM OLD.expires_at OR NEW.refresh_expires_at IS DISTINCT FROM OLD.refresh_expires_at THEN RAISE EXCEPTION 'the social token role ends a live grant without touching its tokens' USING ERRCODE = '23514'; END IF; ELSE RAISE EXCEPTION 'the social token role made a grant transition the connection does not allow' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+    body: "DECLARE v_requested text[]; BEGIN IF NOT pg_has_role(current_user, 'awcms_social_token', 'USAGE') OR EXISTS ( SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper ) THEN RETURN NEW; END IF; IF NEW.id IS DISTINCT FROM OLD.id OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id OR NEW.provider IS DISTINCT FROM OLD.provider OR NEW.auth_mode IS DISTINCT FROM OLD.auth_mode OR NEW.business_scope_type IS DISTINCT FROM OLD.business_scope_type OR NEW.business_scope_id IS DISTINCT FROM OLD.business_scope_id OR NEW.connected_by IS DISTINCT FROM OLD.connected_by OR NEW.oauth_state_id IS DISTINCT FROM OLD.oauth_state_id OR NEW.external_subject_id IS DISTINCT FROM OLD.external_subject_id OR NEW.label IS DISTINCT FROM OLD.label OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN RAISE EXCEPTION 'the social token role does not change who or what a connection is for' USING ERRCODE = '23514'; END IF; IF NEW.version IS DISTINCT FROM OLD.version + 1 OR NEW.updated_at IS DISTINCT FROM now() THEN RAISE EXCEPTION 'the social token role moves a connection version by exactly one and stamps the transaction clock' USING ERRCODE = '23514'; END IF; IF (NEW.grant_state = 'revoked' AND NEW.revoked_at IS DISTINCT FROM now()) OR (NEW.grant_state <> 'revoked' AND NEW.revoked_at IS DISTINCT FROM OLD.revoked_at) THEN RAISE EXCEPTION 'the social token role stamps a revocation with the transaction clock and nothing else' USING ERRCODE = '23514'; END IF; IF (NEW.expires_at IS NOT NULL AND NEW.expires_at > now() + interval '1 year') OR (NEW.refresh_expires_at IS NOT NULL AND NEW.refresh_expires_at > now() + interval '1 year') OR (NEW.issued_at IS NOT NULL AND NEW.issued_at IS DISTINCT FROM OLD.issued_at AND (NEW.issued_at > now() + interval '5 minutes' OR NEW.issued_at < now() - interval '1 hour')) OR (NEW.refresh_lease_until IS NOT NULL AND NEW.refresh_lease_until > now() + interval '2 hours') THEN RAISE EXCEPTION 'the social token role writes a time outside its bounds' USING ERRCODE = '23514'; END IF; IF NEW.access_secret_id IS NOT NULL AND NEW.access_secret_id IS DISTINCT FROM OLD.access_secret_id AND NOT EXISTS ( SELECT 1 FROM awcms_channel_secrets s WHERE s.tenant_id = NEW.tenant_id AND s.id = NEW.access_secret_id AND s.purpose = 'provider_access_token' AND s.created_by IS NULL AND s.created_at = now() ) THEN RAISE EXCEPTION 'the social token role points a connection only at an access token it just stored' USING ERRCODE = '23514'; END IF; IF NEW.provider = 'facebook' AND NEW.refresh_secret_id IS NOT NULL AND NEW.refresh_secret_id IS DISTINCT FROM OLD.refresh_secret_id THEN RAISE EXCEPTION 'the social token role never stores a refresh token for a Facebook connection' USING ERRCODE = '23514'; END IF; IF NEW.refresh_secret_id IS NOT NULL AND NEW.refresh_secret_id IS DISTINCT FROM OLD.refresh_secret_id AND NOT EXISTS ( SELECT 1 FROM awcms_channel_secrets s WHERE s.tenant_id = NEW.tenant_id AND s.id = NEW.refresh_secret_id AND s.purpose = 'provider_refresh_token' AND s.created_by IS NULL AND s.created_at = now() ) THEN RAISE EXCEPTION 'the social token role points a connection only at a refresh token it just stored' USING ERRCODE = '23514'; END IF; IF OLD.grant_state = 'pending' AND NEW.grant_state = 'active' THEN IF OLD.provider = 'facebook' THEN RAISE EXCEPTION 'a Facebook hand-off yields Page connections, never an active grant of its own' USING ERRCODE = '23514'; END IF; IF NEW.pending_code_secret_id IS NOT NULL OR NEW.access_secret_id IS NULL THEN RAISE EXCEPTION 'the social token role activates a grant only with its hand-off erased and an access token' USING ERRCODE = '23514'; END IF; SELECT st.requested_scopes INTO v_requested FROM awcms_channel_oauth_states st WHERE st.tenant_id = OLD.tenant_id AND st.id = OLD.oauth_state_id; IF NOT (NEW.granted_scopes <@ COALESCE(v_requested, '{}'::text[])) OR NEW.scope_list_hash IS DISTINCT FROM 'sha256:' || encode(sha256(convert_to( array_to_string(NEW.granted_scopes, ' '), 'UTF8')), 'hex') THEN RAISE EXCEPTION 'the social token role records only scopes the person was asked for' USING ERRCODE = '23514'; END IF; ELSIF OLD.grant_state = 'pending' AND NEW.grant_state = 'failed' THEN IF NEW.pending_code_secret_id IS NOT NULL OR NEW.access_secret_id IS NOT NULL OR NEW.refresh_secret_id IS NOT NULL OR NEW.granted_scopes IS DISTINCT FROM OLD.granted_scopes OR NEW.scope_list_hash IS DISTINCT FROM OLD.scope_list_hash THEN RAISE EXCEPTION 'the social token role fails a grant only with its hand-off erased and no token' USING ERRCODE = '23514'; END IF; ELSIF OLD.grant_state = 'pending' AND NEW.grant_state = 'revoked' THEN IF NEW.pending_code_secret_id IS NOT NULL OR NEW.access_secret_id IS NOT NULL OR NEW.refresh_secret_id IS NOT NULL OR NEW.refresh_lease_until IS NOT NULL OR NEW.granted_scopes IS DISTINCT FROM OLD.granted_scopes OR NEW.scope_list_hash IS DISTINCT FROM OLD.scope_list_hash OR OLD.oauth_state_id IS NULL OR NOT EXISTS ( SELECT 1 FROM awcms_channel_provider_connections d WHERE d.tenant_id = OLD.tenant_id AND d.oauth_state_id = OLD.oauth_state_id AND d.id <> OLD.id AND d.external_subject_id IS NOT NULL AND d.grant_state = 'active' AND d.created_at = now() ) THEN RAISE EXCEPTION 'the social token role closes a hand-off only after deriving its Page connections in the same transaction' USING ERRCODE = '23514'; END IF; ELSIF OLD.grant_state IN ('active', 'expired') AND NEW.grant_state = 'revoked' THEN IF OLD.external_subject_id IS NULL OR OLD.created_at >= now() - interval '24 hours' OR NEW.pending_code_secret_id IS NOT NULL OR NEW.access_secret_id IS NOT NULL OR NEW.refresh_secret_id IS NOT NULL OR NEW.refresh_lease_until IS NOT NULL OR NEW.granted_scopes IS DISTINCT FROM OLD.granted_scopes OR NEW.scope_list_hash IS DISTINCT FROM OLD.scope_list_hash OR NEW.issued_at IS DISTINCT FROM OLD.issued_at OR NEW.expires_at IS DISTINCT FROM OLD.expires_at OR NEW.refresh_expires_at IS DISTINCT FROM OLD.refresh_expires_at OR EXISTS ( SELECT 1 FROM awcms_channel_accounts a WHERE a.tenant_id = OLD.tenant_id AND a.connection_id = OLD.id AND a.deleted_at IS NULL AND a.status <> 'revoked' ) THEN RAISE EXCEPTION 'the social token role revokes only an unclaimed Page connection older than 24 hours, clearing every token' USING ERRCODE = '23514'; END IF; ELSIF OLD.grant_state = 'active' AND NEW.grant_state = 'active' THEN IF NEW.pending_code_secret_id IS DISTINCT FROM OLD.pending_code_secret_id OR NEW.granted_scopes IS DISTINCT FROM OLD.granted_scopes OR NEW.scope_list_hash IS DISTINCT FROM OLD.scope_list_hash OR NEW.issued_at IS DISTINCT FROM OLD.issued_at OR NEW.access_secret_id IS NULL THEN RAISE EXCEPTION 'the social token role refreshes a live grant without changing its scopes or losing its access token' USING ERRCODE = '23514'; END IF; -- ADR-0174 slice S3: a token pointer of a live grant moves only as the -- completion of a refresh. The refresh LEASE must have been taken (the -- compare-and-set of acquireRefreshLease, one winner), it is released in -- the same step, the failure count resets, a NEW access token accompanies -- any pointer change, and a new expiry lies ahead. This is defence in -- depth against a BUGGY job; it is NOT a bound on a compromised one, which -- can take its own lease and then move the pointer (ADR-0174 section 1, -- residual risk; sql/479). IF (NEW.access_secret_id IS DISTINCT FROM OLD.access_secret_id OR NEW.refresh_secret_id IS DISTINCT FROM OLD.refresh_secret_id) AND (OLD.refresh_lease_until IS NULL OR NEW.refresh_lease_until IS NOT NULL OR NEW.refresh_failure_count IS DISTINCT FROM 0 OR NEW.access_secret_id IS NOT DISTINCT FROM OLD.access_secret_id OR (NEW.expires_at IS NOT NULL AND NEW.expires_at <= now())) THEN RAISE EXCEPTION 'the social token role moves a live token pointer only to complete a leased refresh with a new access token' USING ERRCODE = '23514'; END IF; -- Issue #1778 (audit L1 of PR #1777): the expiry of a live grant changes -- only together with the access token pointer, that is only in the swap -- above. The lease and backoff statements, and any other update, keep it. -- Fail-closed: it also refuses a NULL or a lengthened expiry with no -- refresh, which hid a grant from the sweep and from the status slice. IF NEW.expires_at IS DISTINCT FROM OLD.expires_at AND NEW.access_secret_id IS NOT DISTINCT FROM OLD.access_secret_id THEN RAISE EXCEPTION 'the social token role changes the expiry of a live grant only together with the refreshed access token' USING ERRCODE = '23514'; END IF; -- sql/1111 (ADR-0205): the end of the refresh token moves only with a new -- refresh token, that is only in the leased swap above. IF NEW.refresh_expires_at IS DISTINCT FROM OLD.refresh_expires_at AND (NEW.refresh_secret_id IS NULL OR NEW.refresh_secret_id IS NOT DISTINCT FROM OLD.refresh_secret_id OR (NEW.refresh_expires_at IS NOT NULL AND NEW.refresh_expires_at <= now())) THEN RAISE EXCEPTION 'the social token role changes the expiry of a refresh token only together with a new refresh token' USING ERRCODE = '23514'; END IF; ELSIF OLD.grant_state = 'expired' AND NEW.grant_state = 'expired' THEN -- sql/1111 (ADR-0205): the tokens of a conversation grant that ended are -- erased, both at once, and nothing else changes. IF OLD.purpose <> 'conversation' OR (OLD.access_secret_id IS NULL AND OLD.refresh_secret_id IS NULL) OR NEW.access_secret_id IS NOT NULL OR NEW.refresh_secret_id IS NOT NULL OR NEW.refresh_lease_until IS NOT NULL OR NEW.refresh_failure_count IS DISTINCT FROM OLD.refresh_failure_count OR NEW.pending_code_secret_id IS DISTINCT FROM OLD.pending_code_secret_id OR NEW.granted_scopes IS DISTINCT FROM OLD.granted_scopes OR NEW.scope_list_hash IS DISTINCT FROM OLD.scope_list_hash OR NEW.issued_at IS DISTINCT FROM OLD.issued_at OR NEW.expires_at IS DISTINCT FROM OLD.expires_at OR NEW.refresh_expires_at IS DISTINCT FROM OLD.refresh_expires_at THEN RAISE EXCEPTION 'the social token role only erases the tokens of a conversation grant that ended' USING ERRCODE = '23514'; END IF; ELSIF OLD.grant_state = 'active' AND NEW.grant_state IN ('expired', 'failed') THEN IF NEW.pending_code_secret_id IS DISTINCT FROM OLD.pending_code_secret_id OR NEW.access_secret_id IS DISTINCT FROM OLD.access_secret_id OR NEW.refresh_secret_id IS DISTINCT FROM OLD.refresh_secret_id OR NEW.granted_scopes IS DISTINCT FROM OLD.granted_scopes OR NEW.scope_list_hash IS DISTINCT FROM OLD.scope_list_hash OR NEW.issued_at IS DISTINCT FROM OLD.issued_at OR NEW.expires_at IS DISTINCT FROM OLD.expires_at OR NEW.refresh_expires_at IS DISTINCT FROM OLD.refresh_expires_at THEN RAISE EXCEPTION 'the social token role ends a live grant without touching its tokens' USING ERRCODE = '23514'; END IF; ELSE RAISE EXCEPTION 'the social token role made a grant transition the connection does not allow' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
   }
 ];
 
@@ -11001,7 +11266,10 @@ export const SOCIAL_TOKEN_CONNECTION_INSERT_TRIGGERS: Readonly<
   Record<string, string>
 > = {
   awcms_channel_provider_connections_social_token_insert_guard:
-    "awcms_channel_provider_connections_social_token_insert_guard"
+    "awcms_channel_provider_connections_social_token_insert_guard",
+  // sql/1110 (ADR-0205).
+  awcms_channel_provider_connections_purpose_of_state:
+    "awcms_channel_connection_purpose_of_state"
 };
 
 /**
@@ -12597,8 +12865,8 @@ export async function checkWorkerSetupRoleGrants(
 
     // sql/1005 (Issue #2333): the reply role. Its four RESTRICTIVE policies are
     // pinned exactly and PROBED; a policy naming the role that is not a pin, a
-    // SECURITY DEFINER function it may execute, a membership or a relaxed
-    // timeout is a finding by itself.
+    // SECURITY DEFINER function it may execute other than the reviewed one, a
+    // membership or a relaxed timeout is a finding by itself.
     if (present.includes(CHANNEL_REPLY_ROLE)) {
       for (const pin of CHANNEL_REPLY_PINNED_POLICIES) {
         const finding = await pinPolicyExpression(sql, pin);
@@ -12632,10 +12900,22 @@ export async function checkWorkerSetupRoleGrants(
         ORDER BY 1
       `) as { signature: string }[];
 
+      const reviewedDefiners = new Set(
+        CHANNEL_REPLY_DEFINER_FUNCTIONS.map((pin) => pin.signature)
+      );
+
       for (const row of definers) {
+        if (reviewedDefiners.has(row.signature)) continue;
+
         findings.push(
-          `SECURITY DEFINER function ${row.signature} is executable by ${CHANNEL_REPLY_ROLE}, which reaches none`
+          `SECURITY DEFINER function ${row.signature} is executable by ${CHANNEL_REPLY_ROLE}, which reaches nothing but its reviewed definer`
         );
+      }
+
+      for (const pin of CHANNEL_REPLY_DEFINER_FUNCTIONS) {
+        const finding = await pinDefinerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
       }
 
       findings.push(
@@ -12655,11 +12935,29 @@ export async function checkWorkerSetupRoleGrants(
     // ever write NULL -> value, and this trigger is what holds the column for
     // every other writer, so a deployment that never opted into the split token
     // role must still be told when it is missing or rewritten.
-    for (const pin of CHANNEL_CONNECTION_SUBJECT_SET_ONCE_TRIGGERS) {
+    for (const pin of [
+      ...CHANNEL_CONNECTION_SUBJECT_SET_ONCE_TRIGGERS,
+      ...CHANNEL_CONNECTION_PURPOSE_TRIGGERS,
+      ...CHANNEL_AUTHORIZATION_END_TRIGGERS
+    ]) {
       const finding = await pinTriggerFunction(sql, pin);
 
       if (finding) findings.push(finding);
     }
+
+    // sql/1111: a definer body runs with the rights of its owner, so these are
+    // compared with the catalog, not only declared.
+    findings.push(
+      ...(await findNarrowRoleFindings(sql, {
+        role: CHANNEL_GRANT_END_ROLE,
+        grants: CHANNEL_GRANT_END_COLUMN_GRANTS,
+        ownedFunctions: [
+          ...CHANNEL_REPLY_DEFINER_FUNCTIONS.map((pin) => pin.signature),
+          ...CHANNEL_AUTHORIZATION_END_TRIGGERS.map((pin) => `${pin.fn}()`)
+        ],
+        mayLogIn: false
+      }))
+    );
 
     // Issue #1613: the trigger SET of every guarded table is exact, and every
     // member fires under the default session_replication_role.
@@ -13138,6 +13436,8 @@ export const NON_CREDENTIAL_LOOKALIKES: Readonly<Record<string, string>> = {
     "keyed hash of the request body that binds a replay to its first request (ADR-0145); not a login secret",
   "awcms_idn_admin_regions.source_row_hash":
     "checksum of an imported public dataset row",
+  "awcms_newsletter_subscribers.email_hash":
+    "KEYED hash (HMAC-SHA256 under EMAIL_RECIPIENT_HASH_KEYS, stored as keyId:hex) that keeps a removed suppressed address refused (sql/1230, Issue #2449); the same kind of value as awcms_email_suppression_list.recipient_hash; not a login secret",
   "awcms_newsletter_subscribers.consent_ip_hash":
     "keyed hash of the IP recorded as consent evidence; not a login secret",
   "awcms_omes_worker_nonces.nonce":
@@ -13436,6 +13736,11 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // row holds a contested external-account claim; column SELECT on eight
   // columns of `awcms_channel_accounts`, nothing else, never a write.
   "awcms_channel_claim_locator",
+  // sql/1111 (Issue #2358, ADR-0205): owns the trigger that stops the accounts
+  // of a conversation grant that ended, and the one definer
+  // `awcms_channel_reply` may EXECUTE; the columns of
+  // CHANNEL_GRANT_END_COLUMN_GRANTS and nothing else.
+  "awcms_channel_grant_end",
   // sql/999 (Issue #2010, audit M1 of PR #1952): owns the one definer
   // `awcms_social_token` may EXECUTE, which names the provider-side subject of
   // a pending Instagram connection; column SELECT on five columns and UPDATE on
@@ -13490,6 +13795,9 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // sql/306 (Issue #970): owns the operator-run erasure of one employment's
   // location-evidence verdicts; DELETE and a two-column SELECT on that table.
   "awcms_hr_geo_evidence_eraser",
+  // sql/1190 (Issue #2405): owns the three functions of the notices about an automatic
+  // erasure; column privileges only, bounded by five RESTRICTIVE policies.
+  "awcms_erasure_notifier",
   // sql/1160 (Issue #2402): owns the erasure of one person's verdicts after a
   // granted request; column SELECT on five tables and EXECUTE of the function
   // above, nothing else, never a write of its own.
@@ -15486,6 +15794,54 @@ export async function checkResponseCompressionOwnership(
 }
 
 /**
+ * Issue #2437: `restore-postgres.sh --target` sets the outbound hold as the
+ * database owner and refuses when it may not. Say so in quiet times, not during
+ * an incident. A warning: a deployment where nobody can run the grant restores
+ * with `--without-outbound-hold`.
+ */
+export async function checkOutboundHoldSettable(): Promise<SecurityCheckResult> {
+  const name = "The database owner can set the outbound hold of a restore";
+  const severity: CheckSeverity = "warning";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const [row] = (await getDatabaseClient()`
+      SELECT quote_ident(r.rolname) AS owner,
+             r.rolsuper
+             OR has_parameter_privilege(r.rolname, 'awcms.outbound_hold', 'SET')
+               AS settable
+      FROM pg_database AS d
+      JOIN pg_roles AS r ON r.oid = d.datdba
+      WHERE d.datname = current_database()
+    `) as { owner: string; settable: boolean }[];
+
+    return row!.settable
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `${row!.owner} may set awcms.outbound_hold.`
+        }
+      : {
+          name,
+          severity,
+          status: "fail",
+          evidence: `A restore would refuse. A superuser runs once: GRANT SET ON PARAMETER awcms.outbound_hold TO ${row!.owner};`
+        };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not check: ${error instanceof Error ? error.message : String(error)}`
+    };
+  }
+}
+
+/**
  * ADR-0084 — who stops being served the moment an entitlement descriptor lands.
  *
  * Not a security control; a BLAST-RADIUS report, and it lives here because this
@@ -16802,6 +17158,8 @@ export const TELEGRAM_DISPATCH_TRIGGERS: readonly PinnedTrigger[] = [
 export const EVERY_PINNED_TRIGGER_FAMILY: Readonly<
   Record<string, readonly PinnedTrigger[]>
 > = {
+  CHANNEL_CONNECTION_PURPOSE_TRIGGERS,
+  CHANNEL_AUTHORIZATION_END_TRIGGERS,
   CHANNEL_CONNECTION_SUBJECT_SET_ONCE_TRIGGERS,
   COMMENTS_REPORTS_RETENTION_TRIGGERS,
   CRM_FOLLOW_UP_RETENTION_TRIGGERS,
@@ -17072,7 +17430,7 @@ export async function checkTelegramEngagementDispatchRole(options?: {
 
 /**
  * sql/940 (Issue #1843): the AUTONOMOUS 90-day anonymisation of profiles and
- * identifiers no account owns. Both functions and the four RESTRICTIVE floors
+ * identifiers no account owns. Both functions and the six RESTRICTIVE floors
  * are pinned exactly, the owner role is held to its reviewed column privileges
  * (and no other policy may name it), the referrer registry is checked against
  * the catalogue, and the whole behaviour (89 versus 91 days, an account's
@@ -17120,7 +17478,7 @@ export async function checkRetainedProfileAnonymization(): Promise<SecurityCheck
           name,
           severity,
           status: "pass",
-          evidence: `awcms_anonymize_retained_profiles and awcms_retained_profile_eligible match their reviewed bodies, the four RESTRICTIVE floors match their exact expressions, ${PROFILE_ANONYMIZER_ROLE} holds exactly its pinned column grants and no other policy, and ${probe.ran ? "the rolled-back behaviour probe passed" : "the behaviour probe was skipped (the checking connection is not a superuser)"}.`
+          evidence: `awcms_anonymize_retained_profiles and awcms_retained_profile_eligible match their reviewed bodies, the six RESTRICTIVE floors match their exact expressions, ${PROFILE_ANONYMIZER_ROLE} holds exactly its pinned column grants and no other policy, and ${probe.ran ? "the rolled-back behaviour probe passed" : "the behaviour probe was skipped (the checking connection is not a superuser)"}.`
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {
@@ -17361,16 +17719,8 @@ export async function checkInventoryReconcilerPrivileges(
   db: Bun.SQL
 ): Promise<string[]> {
   const findings: string[] = [];
-  const held = (await db`
-    SELECT table_name, column_name, privilege_type
-    FROM information_schema.column_privileges
-    WHERE grantee = ${INVENTORY_RECONCILER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; column_name: string; privilege_type: string }[];
-  const tableLevel = (await db`
-    SELECT table_name, privilege_type
-    FROM information_schema.role_table_grants
-    WHERE grantee = ${INVENTORY_RECONCILER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; privilege_type: string }[];
+  const held = await readColumnGrants(db, INVENTORY_RECONCILER_ROLE);
+  const tableLevel = await readTableGrants(db, INVENTORY_RECONCILER_ROLE);
 
   for (const row of tableLevel) {
     findings.push(
@@ -17586,16 +17936,8 @@ export async function checkCrmLeadFunnelBuilderPrivileges(
   db: Bun.SQL
 ): Promise<string[]> {
   const findings: string[] = [];
-  const held = (await db`
-    SELECT table_name, column_name, privilege_type
-    FROM information_schema.column_privileges
-    WHERE grantee = ${CRM_LEAD_FUNNEL_BUILDER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; column_name: string; privilege_type: string }[];
-  const tableLevel = (await db`
-    SELECT table_name, privilege_type
-    FROM information_schema.role_table_grants
-    WHERE grantee = ${CRM_LEAD_FUNNEL_BUILDER_ROLE} AND table_schema = current_schema()
-  `) as { table_name: string; privilege_type: string }[];
+  const held = await readColumnGrants(db, CRM_LEAD_FUNNEL_BUILDER_ROLE);
+  const tableLevel = await readTableGrants(db, CRM_LEAD_FUNNEL_BUILDER_ROLE);
   const heldTable = new Set(
     tableLevel.map((row) => `${row.privilege_type} ${row.table_name}`)
   );
@@ -17829,6 +18171,149 @@ export async function checkCrmLeadErasureNotice(): Promise<SecurityCheckResult> 
   }
 }
 
+/** Exported for the test that damages each part and expects a finding. */
+export async function findProfileErasureNoticeFindings(
+  db: Bun.SQL
+): Promise<string[]> {
+  const findings: string[] = [];
+
+  for (const pin of [
+    ...ERASURE_NOTICE_FUNCTIONS,
+    ...ACCOUNT_ERASURE_NOTICE_FUNCTIONS
+  ]) {
+    const finding = await pinDefinerFunction(db, pin);
+
+    if (finding) findings.push(finding);
+  }
+
+  for (const pin of [
+    ...ERASURE_NOTIFIER_FLOOR_POLICIES,
+    ...ACCOUNT_ERASURE_NOTIFIER_FLOOR_POLICIES,
+    ERASURE_NOTICE_RETENTION_FLOOR
+  ]) {
+    const finding = await pinPolicyExpression(db, pin);
+
+    if (finding) findings.push(finding);
+  }
+
+  for (const pin of [
+    ERASURE_NOTICE_MAIL_TRIGGER,
+    ACCOUNT_ERASURE_GATE_TRIGGER
+  ]) {
+    const finding = await pinTriggerFunction(db, pin);
+
+    if (finding) findings.push(finding);
+  }
+
+  findings.push(...(await checkErasureNotifier(db)));
+  findings.push(...(await checkAccountErasureNotifier(db)));
+
+  return findings;
+}
+
+/**
+ * sql/1190, sql/1192 and sql/1193 (Issue #2405): the notices about the automatic erasure
+ * of a profile and of an account. The functions, their two owner roles with their column
+ * privileges and floors, the trigger that keeps the mail categories for those roles, and
+ * the trigger that makes an approval wait for the notice.
+ */
+export async function checkProfileErasureNotices(): Promise<SecurityCheckResult> {
+  const name =
+    "Erasure notices of profiles and accounts: functions, owner roles, column privileges, floors, mail guard and approval gate pinned";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const findings =
+      await findProfileErasureNoticeFindings(getDatabaseClient());
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `Every function matches its pin and is executable only by the reviewed roles; ${ERASURE_NOTIFIER_ROLE} and ${ACCOUNT_ERASURE_NOTIFIER_ROLE} hold exactly their reviewed column privileges, are bounded by their RESTRICTIVE floors, and are the only roles that can queue mail of the notice categories (sql/1190, sql/1192); a retention proposal cannot be completed without the notice (sql/1193).`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the erasure notices: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
+ * Issue #2405: whether people really are told, and in time. A warning: a duty of the
+ * operator, not a hole.
+ */
+export async function checkProfileErasureNoticeState(): Promise<SecurityCheckResult> {
+  const name =
+    "People are told about the automatic erasure of their profile or account, and it happens on time";
+  const severity: CheckSeverity = "warning";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const state = await readErasureNoticeState(getDatabaseClient());
+    const findings: string[] = [];
+
+    if (state.overdue > 0) {
+      findings.push(
+        `${state.overdue} profile(s) were deleted more than 91 days ago and are not erased; schedule data-lifecycle:erasure-notices:queue and data-lifecycle:retained-profile-anonymization:run (somebody told late waits 72 hours, so a few after an outage are normal)`
+      );
+    }
+
+    if (state.accountsNotTold > 0) {
+      findings.push(
+        `${state.accountsNotTold} account(s) have been inactive for 90 days or more and nobody tried to tell the holder; schedule data-lifecycle:account-erasure-notices:queue (their erasure cannot be approved before)`
+      );
+    }
+
+    if (state.tenantsWithoutContact > 0) {
+      findings.push(
+        `${state.tenantsWithoutContact} organization(s) with a deleted profile or an inactive account have no contact e-mail or phone in their site profile, so the notice names the organization only`
+      );
+    }
+
+    if (state.mailsNotCleared > 0) {
+      findings.push(
+        `${state.mailsNotCleared} mail(s) of erased people still hold the address after 7 days; schedule data-lifecycle:erasure-notices:queue and data-lifecycle:account-erasure-notices:queue (a legal hold on email.messages is a valid reason)`
+      );
+    }
+
+    if (state.mailsWaiting > 0) {
+      findings.push(
+        `${state.mailsWaiting} mail(s) to erased people were neither sent nor cancelled 7 days after the erasure; schedule data-lifecycle:erasure-notices:queue or data-lifecycle:retained-profile-anonymization:run, which cancel them`
+      );
+    }
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence:
+            "No profile is overdue, every account that is due was told or could not be, every organization with a deleted person or an inactive account gives a contact, and no mail of an erased person waits or holds the address for more than 7 days."
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not read the state of the erasure notices: ${errorMessage(error)}`
+    };
+  }
+}
+
 /**
  * sql/1080 (Issue #2378): the notice counts months in UTC, the retention sweep in
  * the zone of its session. A warning, because a tenant that announces nothing
@@ -18046,7 +18531,7 @@ export async function checkWorkflowRetentionExpand(): Promise<SecurityCheckResul
           name,
           severity,
           status: "pass",
-          evidence: `The two eligibility functions, the two purge functions, the completion clock, tombstone and delete-exemption triggers, the trigger sets, the six RESTRICTIVE floors, the four floors of retention, the tombstone privileges, the clock CHECK and the purge scan index match their pins, awcms_workflow_purge_owner holds exactly its reviewed privileges${probe.ran && purgeProbe.ran ? ", and the rolled-back probes behaved as sql/755-sql/795 require" : " (the behavioural probes need a superuser connection and were skipped)"}.`
+          evidence: `The two eligibility functions, the two purge functions, the completion clock, tombstone and delete-exemption triggers, the trigger sets, the six RESTRICTIVE floors, the four floors of retention, the tombstone privileges, the clock CHECK and the purge scan index match their pins, awcms_workflow_purge_owner holds exactly its reviewed privileges${probe.ran && purgeProbe.ran ? ", and the rolled-back probes behaved as sql/755-sql/795 require" : " (the behavioural probes need a superuser connection and were skipped)"}${listSkippedProbes().includes("probeWorkflowRetentionFloorRows") ? ". Not checked: the retention floor rows, which this login cannot read" : ""}.`
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {
@@ -18675,7 +19160,7 @@ export async function checkLegalHoldIntegrity(): Promise<SecurityCheckResult> {
 }
 
 /**
- * Issue #2403 (`sql/1220`): the step trigger of a restriction of processing is the
+ * Issue #2403 (`sql/1233`): the step trigger of a restriction of processing is the
  * reviewed one and the only one on its table, and so is the merge guard on
  * `awcms_profiles`. The rights on the table are `checkRuntimeRoleGrants`.
  */
@@ -19491,6 +19976,8 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkCrmLeadRetentionSweep(),
     await checkCrmLeadErasureNotice(),
     await checkCrmLeadSweepTimeZone(),
+    await checkProfileErasureNotices(),
+    await checkProfileErasureNoticeState(),
     await checkCrmLeadContactRekeyRole(),
     await checkChannelSecretCiphertextAccess(),
     await checkCrmLeadFunnelBoundary(),
@@ -19557,6 +20044,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkWebsiteEngagementTokenKeyIds(),
     await checkWebsiteEngagementContactKeyIds(),
     await checkEmailRecipientHashKeyIds(),
+    await checkOutboundHoldSettable(),
     // After EVERY probing check (it reads the skip register), and before the
     // pool-closing check below.
     checkBehaviouralProbesRan(),

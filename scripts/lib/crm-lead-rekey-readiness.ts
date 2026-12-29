@@ -11,6 +11,7 @@
  * what a `SET ROLE` probe from a superuser cannot show (the guard reads
  * `current_user`, the policies are per role).
  */
+import { readColumnGrants, readTableGrants } from "./catalog-grants";
 import type { PinnedPolicy } from "../security-readiness";
 import { findDedicatedRoleTimeoutFindings } from "./dedicated-role-timeouts";
 
@@ -183,11 +184,7 @@ export async function checkCrmLeadRekeyRole(db: Bun.SQL): Promise<string[]> {
   }
 
   // Exact privileges.
-  const tableLevel = (await db`
-    SELECT table_name, privilege_type
-    FROM information_schema.role_table_grants
-    WHERE grantee = ${role} AND table_schema = current_schema()
-  `) as { table_name: string; privilege_type: string }[];
+  const tableLevel = await readTableGrants(db, role);
 
   // A column-only grant never shows in `role_table_grants` (it lists a table
   // privilege only when it covers the whole table), so ANY row is table-level.
@@ -197,11 +194,7 @@ export async function checkCrmLeadRekeyRole(db: Bun.SQL): Promise<string[]> {
     );
   }
 
-  const columns = (await db`
-    SELECT table_name, column_name, privilege_type
-    FROM information_schema.column_privileges
-    WHERE grantee = ${role} AND table_schema = current_schema()
-  `) as { table_name: string; column_name: string; privilege_type: string }[];
+  const columns = await readColumnGrants(db, role);
   const expected = new Set<string>();
 
   for (const [table, grants] of Object.entries(CRM_LEAD_REKEY_COLUMN_GRANTS)) {

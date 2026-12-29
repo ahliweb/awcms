@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "2ffd6dc59deefae7ab3e8d56edc11371e0395fc276307d450ba8c681255c9e93",
-  "contentSha256": "f92cc9d099091725772e9d44a92d9a6a0000435dc92d5f637ee68d2cfbfc75c7",
+  "contractSha256": "fac046cd4b612f7c1d19fc9e3d1b5aef91650aa32392173cc5cd5ff63bfd25aa",
+  "contentSha256": "3d8748804f1cf0169c878049ff02e77dde7e218f9bd752ef90cda91c6db8332f",
   "summary": {
-    "operations": 818,
-    "fixtures": 2072,
-    "declared": 111,
-    "generated": 1961,
+    "operations": 820,
+    "fixtures": 2083,
+    "declared": 114,
+    "generated": 1969,
     "skipped": 9
   },
   "sharedResponses": {
@@ -12651,6 +12651,97 @@
         }
       }
     },
+    "PUT /api/v1/channel-accounts/accounts/{id}/connection": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "00000000-0000-4000-8000-000000000000",
+              "provider": "instagram",
+              "accountKind": "professional_account",
+              "externalId": "17841400000000001",
+              "displayName": "Example shop",
+              "authMode": "oauth2",
+              "status": "connected",
+              "connectionId": "00000000-0000-4000-8000-000000000001",
+              "previousConnectionRevoked": true
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "422": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "setChannelAccountConnection",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "connectionId": "00000000-0000-4000-8000-000000000000"
+        }
+      }
+    },
     "PUT /api/v1/channel-accounts/accounts/{id}/credential": {
       "responses": {
         "200": {
@@ -13121,6 +13212,7 @@
                 {
                   "id": "00000000-0000-4000-8000-000000000000",
                   "provider": "example",
+                  "purpose": "publishing",
                   "authMode": "oauth2",
                   "grantState": "pending",
                   "label": "example",
@@ -13305,6 +13397,7 @@
           "scopes": [
             "example"
           ],
+          "purpose": "publishing",
           "businessScope": {
             "type": "example",
             "id": "00000000-0000-4000-8000-000000000000"
@@ -17043,6 +17136,21 @@
           "$ref": "#/sharedResponses/Forbidden"
         },
         "422": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
           "contentType": "application/json",
           "source": "generated",
           "value": {
@@ -21416,6 +21524,21 @@
         },
         "429": {
           "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         }
       },
       "operationId": "dataLifecycleSubjectEraseDecide",
@@ -21916,16 +22039,12 @@
         },
         "409": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": false,
             "error": {
-              "code": "example",
-              "message": "example"
-            },
-            "meta": {
-              "correlationId": "example",
-              "requestId": "example"
+              "code": "ERASURE_NOTICE_NOT_CANCELLABLE",
+              "message": "This message tells a person that their data will be or was erased. It cannot be cancelled. Restore the profile or place a legal hold to stop the erasure itself."
             }
           }
         },
@@ -23521,7 +23640,14 @@
           "$ref": "#/sharedResponses/NotFound"
         }
       },
-      "operationId": "deleteFormDraft"
+      "operationId": "deleteFormDraft",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "reason": "example"
+        }
+      }
     },
     "POST /api/v1/form-drafts/{id}/submit": {
       "responses": {
@@ -26001,6 +26127,8 @@
                     "deductions": "50000.0000",
                     "withholding": "0.0000",
                     "employerContributions": "0.0000",
+                    "recoveries": "0.0000",
+                    "claims": "0.0000",
                     "net": "950000.0000"
                   },
                   "createdAt": "2027-02-20T02:00:00.000Z",
@@ -26015,7 +26143,11 @@
                   "paidBy": null,
                   "cancelledAt": null,
                   "cancelledBy": null,
-                  "cancelReasonCode": null
+                  "cancelReasonCode": null,
+                  "reversesRunId": null,
+                  "correctsRunId": null,
+                  "reversedAt": null,
+                  "reversedBy": null
                 }
               ],
               "nextCursor": null
@@ -26070,6 +26202,8 @@
                 "deductions": "50000.0000",
                 "withholding": "0.0000",
                 "employerContributions": "0.0000",
+                "recoveries": "0.0000",
+                "claims": "0.0000",
                 "net": "950000.0000"
               },
               "createdAt": "2027-02-20T02:00:00.000Z",
@@ -26084,7 +26218,11 @@
               "paidBy": null,
               "cancelledAt": null,
               "cancelledBy": null,
-              "cancelReasonCode": null
+              "cancelReasonCode": null,
+              "reversesRunId": null,
+              "correctsRunId": null,
+              "reversedAt": null,
+              "reversedBy": null
             },
             "meta": {}
           }
@@ -26149,6 +26287,9 @@
                   "deductionTypeId": "d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57",
                   "evidenceRef": "doc:agreement-7",
                   "compensationId": null,
+                  "reversesLineId": null,
+                  "recoversLineId": null,
+                  "recoveryRemaining": null,
                   "createdAt": "2027-02-20T02:05:00.000Z",
                   "createdBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
                 }
@@ -33062,6 +33203,67 @@
           "turnstileToken": "example"
         }
       }
+    },
+    "DELETE /api/v1/newsletter/subscribers/{id}": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "stillRefused": false
+            }
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "newsletterSubscriberRemove"
     },
     "POST /api/v1/newsletter/subscribers/{id}/suppress": {
       "responses": {
@@ -49630,7 +49832,9 @@
           "description": "example",
           "graph": {},
           "factsSchema": [
-            {}
+            {
+              "description": "example"
+            }
           ]
         }
       }
@@ -49704,7 +49908,9 @@
           "description": "example",
           "graph": {},
           "factsSchema": [
-            {}
+            {
+              "description": "example"
+            }
           ]
         }
       }

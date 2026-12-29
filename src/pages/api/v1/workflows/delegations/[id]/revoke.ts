@@ -1,3 +1,4 @@
+import { textFieldProblem } from "../../../../../../modules/_shared/body-fields";
 import type { APIRoute } from "astro";
 import {
   fail,
@@ -101,6 +102,9 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
           "Idempotency-Key header is required."
         );
       }
+
+      const problem = textFieldProblem(bodyRead.value, ["reason"]);
+      if (problem) return fail(400, "VALIDATION_ERROR", problem);
 
       if (reason !== undefined && reason.length > MAX_REASON_LENGTH) {
         return fail(

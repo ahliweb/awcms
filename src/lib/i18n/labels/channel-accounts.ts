@@ -239,6 +239,10 @@ export function capabilityDenialLabel(t: T, code: string): string {
       return t("The account is not connected.");
     case "CONNECTION_NOT_ACTIVE":
       return t("The provider authorisation is not active.");
+    case "SCOPE_NOT_GRANTED":
+      return t(
+        "The provider authorization of this account does not cover this."
+      );
     default:
       return code;
   }

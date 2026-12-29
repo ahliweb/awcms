@@ -22,7 +22,14 @@
  * The row cap is its own file (`crm-leads-export-cap.integration.test.ts`).
  * Gated on `DATABASE_URL` (harness section Gating).
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test
+} from "bun:test";
 
 import {
   ensureHandlerDatabaseReady,
@@ -38,6 +45,8 @@ import {
   useCrmEnv,
   type Caller
 } from "./crm-leads-fixture";
+import { resetRateLimitForTests } from "../../src/lib/security/rate-limit";
+import { EXPORT_RATE_LIMIT } from "../../src/modules/crm-leads/application/export-rate-limit";
 import { LEAD_EXPORT_COLUMNS } from "../../src/modules/crm-leads/application/lead-export";
 import { DELETE as deleteLead } from "../../src/pages/api/v1/crm-leads/leads/[id]/index";
 import { GET as exportLeads } from "../../src/pages/api/v1/crm-leads/leads/export";
@@ -179,7 +188,11 @@ suite("crm_leads CSV export (Issue #1675)", () => {
     expect(removed.status, JSON.stringify(removed.body)).toBe(200);
   });
 
+  // Each test starts with a full export budget.
+  beforeEach(() => resetRateLimitForTests());
+
   afterAll(async () => {
+    resetRateLimitForTests();
     restoreCrmEnv();
     await teardownHandlerDatabase();
   });
@@ -345,6 +358,42 @@ suite("crm_leads CSV export (Issue #1675)", () => {
 
       expect(res.status).toBe(200);
       expect(csvOf(res)).toBe(`${HEADER}\r\n`);
+    });
+  });
+
+  describe("the request budget", () => {
+    const auditCount = async () =>
+      (
+        (await fx.admin()`
+          SELECT count(*)::int AS n FROM awcms_audit_events
+          WHERE action = 'crm_leads.leads.export'
+        `) as { n: number }[]
+      )[0]!.n;
+
+    test("one request over the budget is a 429 that reads and audits nothing", async () => {
+      for (let i = 0; i < EXPORT_RATE_LIMIT.maxAttempts; i += 1) {
+        expect((await download(world.exporter.token)).status).toBe(200);
+      }
+
+      const before = await auditCount();
+      const res = await download(world.exporter.token, "sourceKind=import");
+
+      expect(res.status).toBe(429);
+      expect((res.body as any).error.code).toBe("RATE_LIMITED");
+      expect(Number(res.response.headers.get("retry-after"))).toBeGreaterThan(
+        0
+      );
+      expect(res.response.headers.get("content-type")).toContain("json");
+      expect(await auditCount()).toBe(before);
+
+      // The budget belongs to the person, not to the tenant.
+      expect((await download(world.exportConfA.token)).status).toBe(200);
+    });
+
+    test("a refused caller stays a 403 and is never charged into a 429", async () => {
+      for (let i = 0; i <= EXPORT_RATE_LIMIT.maxAttempts; i += 1) {
+        expect((await download(world.exportOnly.token)).status).toBe(403);
+      }
     });
   });
 

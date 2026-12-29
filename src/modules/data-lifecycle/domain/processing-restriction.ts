@@ -2,7 +2,7 @@
  * The rules of a request to restrict the processing of one person's data
  * (Issue #2403, ADR-0203): what each step may contain, and the clock. No I/O.
  *
- * The steps themselves are enforced by the trigger of `sql/1220`.
+ * The steps themselves are enforced by the trigger of `sql/1233`.
  */
 import { parseRealInstant } from "../../_shared/calendar-date";
 import { CONTINUABLE_PROCESSING } from "./processing-coverage";

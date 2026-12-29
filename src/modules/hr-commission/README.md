@@ -93,6 +93,22 @@ The rule and ledger-management screens are still API-only.
   tenant gave it, on every route and on the page "My commission"; the subject export
   withholds the accruals from it. Commission is pay (owner decision, 27 December 2026,
   Issue #957; hr-payroll.md section 7.5).
+- **Lists follow the office of the caller** (`application/commission-scope.ts`). A caller
+  whose permission holds for the whole tenant sees every accrual, as before. A caller who is
+  assigned to an office, or who holds the permission through a role granted for one, works
+  with the employees of that office and of the offices below it:
+  - The lists of accruals and of refused intake requests, with their counts, hold only
+    those. An accrual of another office answers 404 like one that does not exist, for
+    reading, approving, releasing, paying and voiding. Posting an accrual for an employee
+    of another office answers 404 `EMPLOYMENT_NOT_FOUND`.
+  - Rules and the intake switch hold for every office. Such a caller reads them, and
+    changing them is `403 SCOPE_CONFINED`.
+  - The office is the one the employee belongs to TODAY. After a transfer the new office
+    sees the whole history and the old one sees none of it. An employee without an office is
+    for tenant-wide callers only. An office that is closed or deleted covers nothing.
+  - The subject export hands out a person's commission only when every employment of the
+    person is covered. Otherwise the table is under `withheld`.
+  - An employee's own accruals (`my-accruals`) do not depend on an office.
 
 ## The accrual ledger (Issue #951)
 
@@ -308,10 +324,8 @@ employmentId, reason, correlationId? })` is keyed by the SAME source identity
   `fromStatus` and the reason code (never an amount or a source reference).
   `awcms.hr.commission.accrued` and `.approved` (hr-payroll.md section 10) are not
   emitted yet: nothing is published until a consumer needs them.
-- **No own-accrual read and no office scope yet.** `accruals.read` is a plain
-  permission: the "employee sees their own accruals" path (an ownership grant on
-  the employment's login) and the `office` business scope are follow-ups with the
-  self-service surface.
+- **"Today" is the date of the database**, not of the tenant's time zone. On the day of a
+  transfer the two can differ for a few hours.
 - **A person's accrual history is exported to that person** (Issue #1018,
   ADR-0142): `hr_commission.accruals` reaches the beneficiary through
   `employment_id` (`subjectVia`) and is `exportable: true`; the actor stamps are not

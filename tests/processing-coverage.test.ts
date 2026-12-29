@@ -100,6 +100,7 @@ describe("processing coverage", () => {
 
   test("a deletion by age and security cannot be named as going on", () => {
     expect(CONTINUABLE_PROCESSING).not.toContain("location_verdict_purge");
+    expect(CONTINUABLE_PROCESSING).not.toContain("automatic_erasure");
     expect(CONTINUABLE_PROCESSING).not.toContain("other_purges");
     expect(CONTINUABLE_PROCESSING).not.toContain("security");
     expect(CONTINUABLE_PROCESSING).toContain("payroll_run");
