@@ -945,6 +945,20 @@ export function socialInstagramConnectorProblems(env: EnvBag): string[] {
 }
 
 /**
+ * The probe login of `security:readiness` (Issue #2421): a postgres URL with a
+ * user that is none of the runtime logins. Checked only when a value is set.
+ */
+export function readinessProbeLoginProblems(env: EnvBag): string[] {
+  return dedicatedLoginProblems(
+    env,
+    "SECURITY_READINESS_PROBE_DATABASE_URL",
+    "SECURITY_READINESS_PROBE_DATABASE_URL must be a postgres URL with a user (a privileged login, used only for the rolled-back readiness probes).",
+    (name) =>
+      `SECURITY_READINESS_PROBE_DATABASE_URL uses the same user as ${name}; the probe login must be a separate, privileged one, and ${name} must not be privileged.`
+  );
+}
+
+/**
  * The shared rule of a dedicated-role job's login: present with a user, and
  * that user is none of the shared logins (app, worker, and since the #1271
  * audit L2 the setup one as well). No value is echoed.
@@ -1489,6 +1503,12 @@ export function validateEnv(
   // Issue #1683: the same for the crm_leads contact-point rekey job's login.
   if ((env.CRM_LEADS_REKEY_DATABASE_URL ?? "").trim() !== "") {
     problems.push(...crmLeadsRekeyLoginProblems(env));
+  }
+
+  // Issue #2421: the privileged probe login of security:readiness is a second
+  // login, never one the application or a job connects with.
+  if ((env.SECURITY_READINESS_PROBE_DATABASE_URL ?? "").trim() !== "") {
+    problems.push(...readinessProbeLoginProblems(env));
   }
 
   // Issue #2352: the same for the login of the channel-secret rekey job.

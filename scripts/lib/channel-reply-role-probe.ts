@@ -12,6 +12,7 @@
  * role skips it (`ran: false`), and the pins still apply.
  */
 
+import { probeConnection } from "./readiness-probe-connection";
 import { skipProbe } from "./readiness-probe-skips";
 
 class ProbeRollback extends Error {}
@@ -59,6 +60,8 @@ const HIDDEN: readonly Case[] = [
 export async function probeChannelReplyRole(
   sql: Bun.SQL
 ): Promise<ChannelReplyProbeResult> {
+  sql = probeConnection(sql);
+
   const can = (await sql`
     SELECT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
            OR pg_has_role(current_user, ${PROBED_ROLE}, 'MEMBER') AS can

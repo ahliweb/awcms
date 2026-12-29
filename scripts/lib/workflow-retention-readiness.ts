@@ -28,6 +28,7 @@
  * tenant, on a superuser connection. Its POSITIVE CONTROLS (an instance that IS
  * eligible) come first, so a function that refuses everything does not pass.
  */
+import { probeConnection } from "./readiness-probe-connection";
 import { readColumnGrants, readTableGrants } from "./catalog-grants";
 import type {
   PinnedDefinerFunction,
@@ -387,12 +388,13 @@ export async function pinWorkflowRetentionExpand(
   // table (checked below), so the documented login of the readiness run cannot
   // compare them: the read is then recorded as skipped, by name, instead of
   // failing the whole check with "permission denied" (Issue #2421).
-  const readable = (await db`
+  const probeDb = probeConnection(db);
+  const readable = (await probeDb`
     SELECT has_table_privilege(current_user, ${WORKFLOW_RESOURCE_RETENTION_TABLE}, 'SELECT') AS can
   `) as { can: boolean }[];
   const floors = !readable[0]?.can
     ? skipProbe("probeWorkflowRetentionFloorRows", null)
-    : ((await db`
+    : ((await probeDb`
     SELECT resource_type, min_retention_months
     FROM awcms_workflow_resource_retention ORDER BY resource_type
   `) as { resource_type: string; min_retention_months: number }[]);
@@ -1123,6 +1125,8 @@ class RollbackProbe extends Error {}
 export async function probeWorkflowRetentionExpand(
   db: Bun.SQL
 ): Promise<{ ran: boolean; findings: string[] }> {
+  db = probeConnection(db);
+
   const can = (await db`
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
@@ -1665,6 +1669,8 @@ export async function probeWorkflowRetentionExpand(
 export async function probeWorkflowPurge(
   db: Bun.SQL
 ): Promise<{ ran: boolean; findings: string[] }> {
+  db = probeConnection(db);
+
   const can = (await db`
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];

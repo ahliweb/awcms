@@ -11,6 +11,7 @@
  * and the exact pins are the only guard. The caller says so in its evidence.
  */
 
+import { probeConnection } from "./readiness-probe-connection";
 import { skipProbe } from "./readiness-probe-skips";
 const RUNTIME_ROLE = "awcms_app";
 const WORKER_ROLE = "awcms_worker";
@@ -19,6 +20,8 @@ const TABLE = "public.awcms_email_test_recipients";
 export async function probeEmailTestRecipientsGrants(
   sql: Bun.SQL
 ): Promise<{ ran: boolean; findings: string[] }> {
+  sql = probeConnection(sql);
+
   const can = (await sql`
     SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ${RUNTIME_ROLE}) AS present,
            (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS super
@@ -186,6 +189,8 @@ export async function probeEmailTestRecipientsGrants(
 export async function probeEmailTestRecipientsRetentionFloor(
   sql: Bun.SQL
 ): Promise<{ ran: boolean; findings: string[] }> {
+  sql = probeConnection(sql);
+
   const can = (await sql`
     SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ${WORKER_ROLE}) AS present,
            (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS super
