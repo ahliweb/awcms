@@ -39,6 +39,13 @@ export function assertSafeIdentifier(
 }
 
 /**
+ * For the table `o` that names the person. A request that still waits for a
+ * decision counts too: a deletion could not be undone when it is granted.
+ */
+const PERSON_NOT_RESTRICTED =
+  "NOT EXISTS (SELECT 1 FROM awcms_processing_restrictions AS p WHERE p.tenant_id = o.tenant_id AND p.profile_id = o.profile_id AND p.status IN ('requested', 'applied'))";
+
+/**
  * A generic descriptor without the statement. A named class so that
  * `lifecycleFailureCode` records a stable, data-free code.
  */
@@ -135,7 +142,8 @@ export function purgeCandidates(
   const inOtherTable = (
     other: string,
     match: Readonly<Record<string, string>>,
-    where: readonly LifecycleColumnCondition[]
+    where: readonly LifecycleColumnCondition[],
+    extra?: string
   ): string => {
     const pairs = Object.entries(match);
 
@@ -149,7 +157,8 @@ export function purgeCandidates(
         ([theirs, ours]) =>
           `o.${assertSafeIdentifier(theirs, "column")} = r.${assertSafeIdentifier(ours, "column")}`
       ),
-      ...where.map((condition) => onColumn("o", condition))
+      ...where.map((condition) => onColumn("o", condition)),
+      ...(extra ? [extra] : [])
     ].join(" AND ")})`;
   };
   const toSql = (condition: LifecycleRowCondition): string => {
@@ -158,6 +167,14 @@ export function purgeCandidates(
     }
     if ("rowIn" in condition) {
       return inOtherTable(condition.rowIn, condition.match, condition.where);
+    }
+    if ("personVia" in condition) {
+      return inOtherTable(
+        condition.personVia,
+        condition.match,
+        [],
+        PERSON_NOT_RESTRICTED
+      );
     }
 
     return onColumn("r", condition);

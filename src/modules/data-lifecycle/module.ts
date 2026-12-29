@@ -31,6 +31,8 @@ export const dataLifecycleModule = defineModule({
   // Issue #2405: the notices about an automatic erasure. Optional: with e-mail off the
   // person counts as somebody who cannot be told, and the erasure is on time.
   capabilities: {
+    // Issue #2403: `_shared/ports/processing-restriction-port.ts`.
+    provides: ["processing_restriction"],
     consumes: [
       // The subject export asks whether the caller may see the person's commission.
       { capability: "commission_subject_scope", providedBy: "hr_commission" },
@@ -135,8 +137,38 @@ export const dataLifecycleModule = defineModule({
       action: "approve",
       description:
         "Approve and execute a pending erasure request (checker half)"
+    },
+    // Issue #2403, ADR-0203: `domain/processing-restriction-permissions.ts`.
+    {
+      activityCode: "processing_restriction",
+      action: "read",
+      description:
+        "Read the requests to restrict the processing of a person's data, with their reasons"
+    },
+    {
+      activityCode: "processing_restriction",
+      action: "create",
+      description:
+        "Record a request to restrict the processing of a person's data"
+    },
+    {
+      activityCode: "processing_restriction",
+      action: "approve",
+      description:
+        "Apply, refuse or close a request to restrict processing, and record that the person was told"
+    },
+    {
+      activityCode: "processing_restriction",
+      action: "release",
+      description: "Lift a restriction of processing"
     }
   ],
+  screensPending: (["read", "create", "approve", "release"] as const).map(
+    (action) => ({
+      permission: `data_lifecycle.processing_restriction.${action}`,
+      reason: "The screen is the next step of Issue #2403 (ADR-0203)."
+    })
+  ),
   jobs: [
     {
       command: "bun run data-lifecycle:archive-purge",
@@ -313,6 +345,22 @@ export const dataLifecycleModule = defineModule({
         "What was erased and when: a record id and kind, the tenant user a data subject request was about, and for a WhatsApp recipient the keyed hashes of the number (not reachable through this column). It is what an operator repeats after restoring a backup, so erasing it would let erased data come back."
     },
     {
+      key: "data_lifecycle.processing_restrictions",
+      tableName: "awcms_processing_restrictions",
+      ownerModuleKey: "data_lifecycle",
+      subjectColumns: [
+        { column: "profile_id", references: "profile", kind: "subject" },
+        { column: "recorded_by", references: "tenant_user", kind: "actor" },
+        { column: "decided_by", references: "tenant_user", kind: "actor" },
+        { column: "informed_by", references: "tenant_user", kind: "actor" },
+        { column: "lifted_by", references: "tenant_user", kind: "actor" }
+      ],
+      exportable: true,
+      erasure: "retain_under_obligation",
+      rationale:
+        "ADR-0203: every request to restrict the processing of this person's data, with the answer, its reason and the times. Exported, because it is about them. Kept after an erasure: it proves that the request was answered in time, and a restriction does not end because the person is erased."
+    },
+    {
       key: "data_lifecycle.erasure_notices",
       tableName: "awcms_data_lifecycle_erasure_notices",
       ownerModuleKey: "data_lifecycle",
@@ -349,6 +397,11 @@ export const dataLifecycleModule = defineModule({
         table: "awcms_data_lifecycle_legal_holds",
         reason:
           "Issue #1696, class 'Bukti tata kelola' (owner decision 2026-12-06): governance evidence, retained as audit evidence with NO age-based purge, and no code deletes a row. A row is one HUMAN-AUTHORED hold, created only through createLegalHold by a holder of `legal_hold.create` (a descriptor key or the whole tenant, the authority reference, the reason) and ended only by releaseLegalHold, which flips status to released and stamps released_by, released_at and release_reason while the row stays. Growth follows administrator actions on a legal or regulatory matter, never traffic or a job, and has NO time ceiling by decision, deliberately. Basis: a hold is the record that a retention rule was suspended and on whose authority; deleting it by age could erase the evidence that data was kept (or purged) lawfully, and an age-based `generic` descriptor would also delete a still-active hold. The three actor stamps (requested_by, approved_by, released_by) are retained under the obligation the hold represents (the subjectData entry, ADR-0037, retain_under_obligation). OPEN, recorded not decided: scope_description and reason are free text an operator writes and may name the data subject; their PII status is `unknown` in the inventory and is HELD until sampling, as the owner decided for every unknown column, so no column decision is taken here. If volume ever proves the no-ceiling choice wrong, the fix is a reviewed retention descriptor for RELEASED holds only, never an age cut on active ones."
+      },
+      {
+        table: "awcms_processing_restrictions",
+        reason:
+          "ADR-0203 (Issue #2403): one row per request of a person to restrict the processing of their data, recorded by hand and never by traffic or a job. No code and no role of the application deletes one. A purge by age could end a restriction that is still in force, because it has no end date, and would remove the proof that a request was answered in time."
       }
     ]
   },

@@ -6,7 +6,7 @@ feat(payroll): the go-live gate requires the adoption of the DPIA as well as the
 
 One condition is tighter and one is looser, both by the owner's decision of 27 December 2026.
 
-**Tighter.** Payroll stays off until the deployment records that the controller adopted both the DPIA and its addendum. A new variable, `HR_PAYROLL_DPIA_ADOPTED_VERSION`, must name the current version of the DPIA; the addendum's gate record needs `dpia-version`, `dpia-adopted-on` and `dpia-adopted-by-role` (a role, not a name) and `template-version: 2`. A deployment that set only the three earlier variables, or whose addendum follows the earlier template, is refused until it completes the current template. The current version is 2.0.
+**Tighter.** Payroll stays off until the deployment records that the controller adopted both the DPIA and its addendum. A new variable, `HR_PAYROLL_DPIA_ADOPTED_VERSION`, must name the current version of the DPIA; the addendum's gate record needs `dpia-version`, `dpia-adopted-on` and `dpia-adopted-by-role` (a role, not a name) and `template-version: 2`. A deployment that set only the three earlier variables, or whose addendum follows the earlier template, is refused until it completes the current template. The current version is 2.1.
 
 **A version rise turns payroll off.** An upgrade that raises the DPIA version closes the payroll of a running deployment until the controller adopts the new version, or the deployment unsets the four variables (payroll off). Only a change of risk, purposes, data, recipients or measures raises the version; an editorial change does not.
 

@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 483   |
-| `awcms_*` tables                    | 314   |
-| Tables with `FORCE` RLS             | 292   |
+| Migrations                          | 485   |
+| `awcms_*` tables                    | 315   |
+| Tables with `FORCE` RLS             | 293   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1513  |
-| Route files                         | 770   |
+| Test files                          | 1516  |
+| Route files                         | 774   |
 | ADR                                 | 414   |
 
 ### Modules
@@ -549,6 +549,8 @@
 | 481 | `sql/1230_awcms_newsletter_period_and_removal.sql`                     |
 | 482 | `sql/1231_awcms_newsletter_subscriber_delete_permission.sql`           |
 | 483 | `sql/1232_awcms_inbox_conversation_sources.sql`                        |
+| 484 | `sql/1233_awcms_processing_restrictions.sql`                           |
+| 485 | `sql/1234_awcms_processing_restriction_permissions.sql`                |
 
 ### Tables & Row-Level Security
 
@@ -763,6 +765,7 @@
 | `awcms_principal_passkeys`                     | `sql/472_awcms_principal_passkeys.sql`                     | no  | no    |
 | `awcms_principal_preferences`                  | `sql/128_awcms_principal_preferences.sql`                  | no  | no    |
 | `awcms_principals`                             | `sql/112_awcms_principals.sql`                             | no  | no    |
+| `awcms_processing_restrictions`                | `sql/1233_awcms_processing_restrictions.sql`               | yes | yes   |
 | `awcms_procurement_document_events`            | `sql/174_awcms_procurement_schema.sql`                     | yes | yes   |
 | `awcms_procurement_document_lines`             | `sql/174_awcms_procurement_schema.sql`                     | yes | yes   |
 | `awcms_procurement_document_movements`         | `sql/174_awcms_procurement_schema.sql`                     | yes | yes   |
@@ -873,16 +876,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 1005       |
+| `(root)`      | 1007       |
 | `e2e`         | 59         |
-| `integration` | 447        |
+| `integration` | 448        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 627   |
+| `/api/v1/**`    | 631   |
 | `/admin/**`     | 111   |
 | publik / anonim | 32    |
 

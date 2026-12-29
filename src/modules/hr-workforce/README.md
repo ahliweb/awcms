@@ -46,7 +46,9 @@ needs its own DPIA and a recorded balancing test (ADR-0138, amended by ADR-0201)
 request deletes every verdict of the person in the same transaction
 (`application/hr-location-evidence-erasure.ts`, `sql/1160`); a legal hold on the table
 or the tenant stops the approval (`409 ERASURE_BLOCKED`). The stored response of a
-clock-in holds no verdict: a replay reads it from the evidence table. The legal answers are the
+clock-in holds no verdict: a replay reads it from the evidence table. For a person whose
+processing is restricted no verdict is made, the clock-in is still recorded, and old verdicts
+stay until the restriction ends (Issue #2403). The legal answers are the
 project's reading of the law, not legal advice:
 [`legal-basis-and-retention.md`](../../../docs/awcms/legal-basis-and-retention.md).
 

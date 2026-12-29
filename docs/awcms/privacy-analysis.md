@@ -107,12 +107,12 @@ This is what step 3 amounts to for a change, and the answers go into its PR:
 
 ## 4. Data subject rights — the template's position, stated honestly
 
-| Right                 | What this base provides                                                                                                         | What is missing                                                                                |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| access / portability  | per-table `subjectData` descriptor + two gates, **and the export endpoint** (`POST …/subject-requests/export`, ADR-0094 wave 2) | —                                                                                              |
-| erasure               | a **maker/checker** "erase this person" flow (`…/erase` + `…/{id}/decide`), five per-table erasure modes                        | —                                                                                              |
-| rectification         | admin surfaces for profiles and identities                                                                                      | —                                                                                              |
-| restriction/objection | deactivating a tenant user + revoking sessions                                                                                  | no per-purpose flagging, and no switch that pauses payroll for one person (decided, not built) |
+| Right                 | What this base provides                                                                                                                                                                                                           | What is missing                                                                                                                                |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| access / portability  | per-table `subjectData` descriptor + two gates, **and the export endpoint** (`POST …/subject-requests/export`, ADR-0094 wave 2)                                                                                                   | —                                                                                                                                              |
+| erasure               | a **maker/checker** "erase this person" flow (`…/erase` + `…/{id}/decide`), five per-table erasure modes                                                                                                                          | —                                                                                                                                              |
+| rectification         | admin surfaces for profiles and identities                                                                                                                                                                                        | —                                                                                                                                              |
+| restriction/objection | a request to restrict is recorded, decided and lifted per person, with a 72-hour clock (`…/processing-restrictions`, #2403); location verdicts and their purge stop by themselves; deactivating a tenant user + revoking sessions | every other processing is stopped by hand: the API lists it (`PROCESSING_COVERAGE`), payroll and commission included; no flow for an objection |
 
 **Time limit.** A correction is made, access is given, and the processing is stopped after
 a withdrawal of consent or restricted, each within 3 x 24 hours (UU PDP Pasal 30, 32, 40,
@@ -169,6 +169,11 @@ separate data controller, and FORCE RLS models the correct thing.
   or after. Decided by the owner on 27 December 2026; the law text has no exception for
   them, so this risk stays
   ([CRM-4](legal-basis-and-retention.md#crm-4-the-same-duty-for-other-automatic-erasures)).
+- **Restricted data stays longer.** The location verdicts of a person who asked to restrict
+  the processing are not erased by age until the request or the restriction ends (#2403).
+  The privacy notice has to say so, for example: "If you ask us to restrict the processing
+  of your data, we keep your attendance location results until the restriction ends, also
+  after their normal period."
 - **Newsletter addresses that left.** Kept for one year after the day the person left,
   because that record answers a later complaint. Decided by the owner on 27 December 2026.
   The permanent privacy notice names the period
