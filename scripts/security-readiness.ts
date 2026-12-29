@@ -1205,6 +1205,8 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // never deleted. (The intake QUEUE keeps all four verbs: the poster purges
   // settled rows as `awcms_app`, and a trigger refuses to delete work.)
   awcms_hr_commission_intake_settings: ["SELECT", "INSERT", "UPDATE"],
+  // `sql/1260` (Issue #2462): waiting commission steps. Never deleted.
+  awcms_hr_commission_restriction_holds: ["SELECT", "INSERT", "UPDATE"],
   // ADR-0132 / `sql/198`. The events are APPEND-ONLY: awcms_app holds no UPDATE
   // or DELETE (privilege), and a trigger refuses both as the second layer.
   awcms_hr_attendance_events: ["SELECT", "INSERT"],

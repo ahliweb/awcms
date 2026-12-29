@@ -47,6 +47,7 @@ import {
   workerRoleActivated
 } from "./harness";
 import { resetDatabaseCircuitBreakerForTests } from "../../src/lib/database/circuit-breaker";
+import { processingRestrictionPortAdapter } from "../../src/modules/data-lifecycle/application/processing-restriction-port-adapter";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import type {
   CommissionAccrualRequest,
@@ -221,8 +222,12 @@ const submitVoidAsWorker = (
 /** The poster as the app role. */
 const post = (
   tenantId: string,
-  options: Parameters<typeof runIntakePosterForTenant>[2] = {}
-) => runIntakePosterForTenant(getRuntimeSql(), tenantId, options);
+  options: Partial<Parameters<typeof runIntakePosterForTenant>[2]> = {}
+) =>
+  runIntakePosterForTenant(getRuntimeSql(), tenantId, {
+    restrictions: processingRestrictionPortAdapter,
+    ...options
+  });
 
 type Count = { n: number };
 
@@ -471,7 +476,13 @@ suite("hr_commission intake queue and poster (Issue #1189)", () => {
       );
       await expectRefused(
         asWorker(TENANT_A, (tx) =>
-          accrueCommission(tx, TENANT_A, null, sale(employment, "ORD-9"))
+          accrueCommission(
+            tx,
+            TENANT_A,
+            null,
+            sale(employment, "ORD-9"),
+            processingRestrictionPortAdapter
+          )
         ),
         /permission denied|42501/
       );
@@ -846,8 +857,8 @@ suite("hr_commission intake queue and poster (Issue #1189)", () => {
 
       // Crash 1: the ledger wrote and then the process died before the commit.
       const crashing: PostingCore = {
-        accrue: async (tx, tenantId, actor, request) => {
-          await accrueCommission(tx, tenantId, actor, request);
+        accrue: async (tx, tenantId, actor, request, restrictions) => {
+          await accrueCommission(tx, tenantId, actor, request, restrictions);
           throw new Error("simulated crash after the ledger write");
         },
         voidBySource: voidCommissionBySource
@@ -923,8 +934,14 @@ suite("hr_commission intake queue and poster (Issue #1189)", () => {
 
       try {
         const results = await Promise.all([
-          runIntakePosterForTenant(pool, TENANT_A, { claimBatch: 6 }),
-          runIntakePosterForTenant(pool, TENANT_A, { claimBatch: 6 })
+          runIntakePosterForTenant(pool, TENANT_A, {
+            claimBatch: 6,
+            restrictions: processingRestrictionPortAdapter
+          }),
+          runIntakePosterForTenant(pool, TENANT_A, {
+            claimBatch: 6,
+            restrictions: processingRestrictionPortAdapter
+          })
         ]);
 
         expect(results[0]!.posted + results[1]!.posted).toBe(20);
@@ -972,7 +989,9 @@ suite("hr_commission intake queue and poster (Issue #1189)", () => {
 
       await submitAsWorker(TENANT_A, sale(employment, "ORD-1"));
 
-      const summary = await runIntakePosterJob(getRuntimeSql(), {});
+      const summary = await runIntakePosterJob(getRuntimeSql(), {
+        restrictions: processingRestrictionPortAdapter
+      });
 
       expect(summary.tenantsChecked).toBeGreaterThanOrEqual(2);
       expect(summary.tenantsErrored).toBe(0);
@@ -1110,10 +1129,17 @@ suite("hr_commission intake queue and poster (Issue #1189)", () => {
 
       for (const action of ["approve", "release"] as const) {
         const moved = await inTenant(TENANT_A, (tx) =>
-          transitionAccrual(tx, TENANT_A, accrualId, action, {
-            actorTenantUserId: manager,
-            correlationId: undefined
-          })
+          transitionAccrual(
+            tx,
+            TENANT_A,
+            accrualId,
+            action,
+            {
+              actorTenantUserId: manager,
+              correlationId: undefined
+            },
+            processingRestrictionPortAdapter
+          )
         );
 
         expect(moved.outcome).toBe("ok");
@@ -1388,7 +1414,13 @@ suite("hr_commission intake queue and poster (Issue #1189)", () => {
 
       // A person (not this intake) accrued it.
       await inTenant(TENANT_A, (tx) =>
-        accrueCommission(tx, TENANT_A, manager, sale(employment, "ORD-MAN"))
+        accrueCommission(
+          tx,
+          TENANT_A,
+          manager,
+          sale(employment, "ORD-MAN"),
+          processingRestrictionPortAdapter
+        )
       );
 
       await submitVoidAsWorker(
@@ -1419,7 +1451,13 @@ suite("hr_commission intake queue and poster (Issue #1189)", () => {
       if (!workerRoleActivated) return;
 
       await inTenant(TENANT_A, (tx) =>
-        accrueCommission(tx, TENANT_A, manager, sale(employment, "ORD-MAN"))
+        accrueCommission(
+          tx,
+          TENANT_A,
+          manager,
+          sale(employment, "ORD-MAN"),
+          processingRestrictionPortAdapter
+        )
       );
       // The same request arrives through the intake: the ledger replays it.
       await submitAsWorker(TENANT_A, sale(employment, "ORD-MAN"));
@@ -1464,10 +1502,17 @@ suite("hr_commission intake queue and poster (Issue #1189)", () => {
         ids.find((row) => row.source_ref === ref)!.id;
       const move = (id: string, action: "approve" | "release") =>
         inTenant(TENANT_A, (tx) =>
-          transitionAccrual(tx, TENANT_A, id, action, {
-            actorTenantUserId: manager,
-            correlationId: undefined
-          })
+          transitionAccrual(
+            tx,
+            TENANT_A,
+            id,
+            action,
+            {
+              actorTenantUserId: manager,
+              correlationId: undefined
+            },
+            processingRestrictionPortAdapter
+          )
         );
 
       expect((await move(idOf("ORD-APP"), "approve")).outcome).toBe("ok");
@@ -1986,7 +2031,9 @@ suite("hr_commission intake queue and poster (Issue #1189)", () => {
 
       expect(await ids()).toEqual([TENANT_A]);
 
-      const summary = await runIntakePosterJob(getRuntimeSql(), {});
+      const summary = await runIntakePosterJob(getRuntimeSql(), {
+        restrictions: processingRestrictionPortAdapter
+      });
 
       expect(summary.tenantsSkipped).toBeGreaterThanOrEqual(1);
       expect(summary.tenantsErrored).toBe(0);

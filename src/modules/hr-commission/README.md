@@ -271,6 +271,31 @@ employmentId, reason, correlationId? })` is keyed by the SAME source identity
   #962 because releasing a claim depends on the recovery decision PS-02 has not
   made.
 
+## A restriction of processing (Issue #2462, ADR-0203 section 5a)
+
+- **What asks.** Posting (also the intake poster), approving, releasing and paying ask
+  `data_lifecycle` through `ProcessingRestrictionPort`, inside the writing transaction and after
+  every other refusal of the step. The lock on the person makes a restriction applied during a
+  step wait for it. A void does not ask.
+- **What waits.** The route answers `409 PROCESSING_RESTRICTED` with the id of the waiting step;
+  the in-process port (contract `commission_accrual` 2.1.0) answers `processing_restricted`. A
+  queued request stays `pending` with `waiting_reason`, is looked at again after the deferral
+  delay, spends no retry, and is not counted in the age of the queue.
+- **Deciding.** `GET /api/v1/hr-commission/restriction-holds` (`accruals.read`, limited to the
+  offices of the caller) and `POST .../{id}/decide` (`accruals.approve`, `Idempotency-Key`):
+  `proceed` or `leave`, with a reason and a legal ground. A decision takes no step, counts for
+  one step under one restriction, and is made once. `leave` holds until the restriction ends.
+  Nobody decides a step of their own commission (also refused by the database). The person who
+  asked for a step may decide it.
+- **Failing closed.** When the question cannot be answered the step does not go on
+  (`503 PROCESSING_RESTRICTION_UNKNOWN`). The log line holds the tenant id, the error class and
+  the SQLSTATE.
+- **Records.** `awcms_hr_commission_restriction_holds` (`sql/1260`) holds no amount and is never
+  deleted. The audit row `hr_commission.restriction_step.decided` holds ids, the step, the
+  decision and the legal ground, not the reason. The rows are part of the subject export, behind
+  the same gate as the accruals.
+- **The employee** sees a notice on "My commission". There is no screen for the approver yet.
+
 ## Map
 
 | File                                                | Holds                                                                        |

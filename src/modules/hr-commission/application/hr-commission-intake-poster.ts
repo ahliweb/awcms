@@ -34,6 +34,14 @@
  * claimed under, so a stale poster whose lease lapsed cannot overwrite the row
  * of the poster that took over.
  *
+ * ## A restricted person waits
+ *
+ * The ledger asks about a restriction of processing (Issue #2462). A restricted
+ * person's accrual stays `pending` with `waiting_reason`, looked at again every
+ * deferral delay: it is posted after a decision or after the restriction, without
+ * a new intake. Waiting is not an error and spends no retry, and so is a question
+ * that could not be answered.
+ *
  * ## Business refusals are terminal, errors are retried
  *
  * A ledger outcome that is not a success (`no_effective_rule`, `source_conflict`,
@@ -50,6 +58,7 @@ import type {
   CommissionAccrualRequest,
   CommissionVoidRequest
 } from "../../_shared/ports/commission-accrual-port";
+import type { ProcessingRestrictionPort } from "../../_shared/ports/processing-restriction-port";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import {
   INTAKE_CLAIM_BATCH,
@@ -75,6 +84,7 @@ import {
   auditAccrued,
   voidCommissionBySource
 } from "./hr-commission-accrual-ledger";
+import { closeRestrictionHolds } from "./hr-commission-restriction";
 
 const RESOURCE_TYPE = "hr_commission_intent";
 const MAX_PASSES_PER_TENANT = 20;
@@ -91,6 +101,8 @@ const DEFAULT_CORE: PostingCore = {
 };
 
 export type PosterOptions = {
+  /** The port of `data_lifecycle`, passed in by the composition root. */
+  restrictions: ProcessingRestrictionPort;
   claimBatch?: number;
   leaseSeconds?: number;
   /** Retention of `posted` rows; clamped to the declared floor and ceiling (7..90). */
@@ -277,7 +289,8 @@ async function claim(
       // mid-flight: end it rather than claim it a cap + 1st time.
       const poison = (await tx`
         UPDATE awcms_hr_commission_intents
-        SET status = 'failed', outcome_code = 'attempts_exhausted'
+        SET status = 'failed', outcome_code = 'attempts_exhausted',
+            waiting_reason = NULL
         WHERE tenant_id = ${tenantId} AND status = 'posting'
           AND next_attempt_at <= now() AND attempts >= ${INTAKE_MAX_ATTEMPTS}
         RETURNING id
@@ -440,7 +453,8 @@ async function post(
   row: ClaimedRow,
   correlationId: string | undefined,
   core: PostingCore,
-  intakeActor: string
+  intakeActor: string,
+  restrictions: ProcessingRestrictionPort
 ): Promise<RowOutcome> {
   return withTenantOrThrow(
     sql,
@@ -472,7 +486,13 @@ async function post(
 
       if (row.kind === "accrue") {
         const request = toAccrueRequest(row);
-        const outcome = await core.accrue(tx, tenantId, actor, request);
+        const outcome = await core.accrue(
+          tx,
+          tenantId,
+          actor,
+          request,
+          restrictions
+        );
 
         if (outcome.outcome === "accrued") {
           await auditAccrued(
@@ -548,7 +568,14 @@ async function post(
           UPDATE awcms_hr_commission_intents
           SET status = 'pending',
               attempts = attempts - 1,
-              deferrals = deferrals + 1,
+              -- Capped at the column's CHECK: a restriction has no end date.
+              deferrals = LEAST(deferrals + 1, 100000),
+              -- Kept when the question could not be answered.
+              waiting_reason = COALESCE(${
+                settlement.outcomeCode === "processing_restricted"
+                  ? "processing_restricted"
+                  : null
+              }::text, waiting_reason),
               next_attempt_at = now() + make_interval(secs => ${INTAKE_DEFER_DELAY_SECONDS})
           WHERE tenant_id = ${tenantId} AND id = ${row.id}
         `;
@@ -559,9 +586,20 @@ async function post(
       await tx`
         UPDATE awcms_hr_commission_intents
         SET status = ${settlement.disposition},
-            outcome_code = ${settlement.outcomeCode}
+            outcome_code = ${settlement.outcomeCode},
+            waiting_reason = NULL
         WHERE tenant_id = ${tenantId} AND id = ${row.id}
       `;
+
+      // A request that ended without an accrual leaves no step to take.
+      if (row.kind === "accrue" && settlement.disposition === "refused") {
+        await closeRestrictionHolds(tx, tenantId, "post", {
+          employmentId: row.employment_id,
+          sourceType: row.source_type,
+          sourceRef: row.source_ref,
+          sourceLine: row.source_line
+        });
+      }
 
       await recordAuditEvent(tx, {
         tenantId,
@@ -608,7 +646,7 @@ async function retryOrFail(
       if (attemptsExhausted(row.attempts)) {
         const failed = (await tx`
           UPDATE awcms_hr_commission_intents
-          SET status = 'failed', outcome_code = 'error'
+          SET status = 'failed', outcome_code = 'error', waiting_reason = NULL
           WHERE tenant_id = ${tenantId} AND id = ${row.id}
             AND status = 'posting'
             AND attempts = ${row.attempts}
@@ -780,6 +818,8 @@ async function liveAge(sql: Bun.SQL, tenantId: string): Promise<number | null> {
         SELECT extract(epoch FROM (now() - min(created_at)))::float8 AS age
         FROM awcms_hr_commission_intents
         WHERE tenant_id = ${tenantId} AND status IN ('pending', 'posting')
+          -- A request that waits for a restricted person is not a stalled queue.
+          AND waiting_reason IS NULL
       `) as { age: number | null }[];
       const age = rows[0]?.age;
 
@@ -799,7 +839,7 @@ async function liveAge(sql: Bun.SQL, tenantId: string): Promise<number | null> {
 export async function runIntakePosterForTenant(
   sql: Bun.SQL,
   tenantId: string,
-  options: PosterOptions = {}
+  options: PosterOptions
 ): Promise<PosterTenantResult> {
   const result = emptyPosterResult();
   const batch = options.claimBatch ?? INTAKE_CLAIM_BATCH;
@@ -854,7 +894,8 @@ export async function runIntakePosterForTenant(
             row,
             options.correlationId,
             options.ledger ?? DEFAULT_CORE,
-            opened.actor!
+            opened.actor!,
+            options.restrictions
           )
         );
         let outcome: RowOutcome;

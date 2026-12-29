@@ -46,7 +46,7 @@ import { HR_COMMISSION_MODULE_KEY } from "./domain/hr-commission-permissions";
 export const hrCommissionModule = defineModule({
   key: HR_COMMISSION_MODULE_KEY,
   name: "HR Commission",
-  version: "0.5.0",
+  version: "0.6.0",
   // Commission accruals are monetary pay facts: payroll data by any reading
   // (ADR-0132). Declared so that no channel that must keep payroll off it (the
   // Telegram registry and its CI gate, ADR-0140) has to guess from a name.
@@ -56,7 +56,7 @@ export const hrCommissionModule = defineModule({
   // it now declares the employee's own-commission screen.
   status: "active",
   description:
-    "Versioned commission rules (Issue #950, ADR-0132): jurisdiction-neutral, tenant-authored terms saying how a share of a source amount becomes a commission — a percent of a base amount or a fixed amount per unit, in one currency, rounded under one explicit mode and scale, with an optional floor and ceiling. A rule changes only by a new version; the database enforces that a draft may be edited, a published or retired version is immutable (a published one may only become retired), no two published versions of one rule overlap (race-safe, advisory-locked), and no row is ever deleted. The version in force for an event is the one whose half-open window contains the event's own date, never now(). Evaluation is a pure function over bigint decimal strings: no float, no expression or script, no tiers, bounded by construction. Publish and retire are high-risk, separately grantable, idempotency-keyed and audited without any rate or amount; publish is bound to the content digest the reviewer saw and refuses the draft's creator and last editor (maker / checker), and a row is born a draft. A rule references no person or employment and carries no personal data. Issue #951 adds the accrual LEDGER: a commission earned by an employment from a source event is one row whose monetary facts (rule version, inputs, rate snapshot, amount, currency, instants) are immutable by trigger and whose status advances pending -> approved -> payable -> paid, or to voided from pending or approved (a voided accrual can never be paid); the transition log is append-only and written only by the accrual's own triggers, so status and log cannot diverge and a reconciliation proves it. The same source for the same employment is accrued exactly once (a database unique key, race-safe), a downstream adapter reports a sale through a neutral port (this module imports nothing from commerce) and a redelivery returns the original; the amount is computed from the published rule in force on the event's own date and can never be asserted by the caller; the employment and rule are validated under FOR SHARE by trigger; the beneficiary cannot approve their own accrual. Approve, release, void and pay are high-risk, separately grantable, idempotency-keyed and audited without any amount. A back-dated publish of a rule now needs a stated reason. Employee commission only (not affiliate); reversal and events are later phases. Self-service (Issue #952): an employee reads their OWN accruals, read-only, at /admin/hr/my-commission through GET /api/v1/hr-commission/my-accruals, which joins the live employment linked to their login in the query itself (another person's accrual is a 404, never a 403, and there is no filter to widen it); the view carries no approver, payer or payment reference. No screen exports anyone's data. Intake (Issue #1189, ADR-0147): an event-driven consumer that runs as the worker role, and so may touch no accrual, submits a commission or a void through the `commission_intake` port (one INSERT into awcms_hr_commission_intents, default-deny per tenant behind `hr_commission.intake.configure`), and the job `hr-commission:intents:post`, which runs as awcms_app, posts it through the one posting core; refused and failed requests are listed for a human (an outcome code and masked ids, never an amount).",
+    "Versioned commission rules (Issue #950, ADR-0132): jurisdiction-neutral, tenant-authored terms saying how a share of a source amount becomes a commission — a percent of a base amount or a fixed amount per unit, in one currency, rounded under one explicit mode and scale, with an optional floor and ceiling. A rule changes only by a new version; the database enforces that a draft may be edited, a published or retired version is immutable (a published one may only become retired), no two published versions of one rule overlap (race-safe, advisory-locked), and no row is ever deleted. The version in force for an event is the one whose half-open window contains the event's own date, never now(). Evaluation is a pure function over bigint decimal strings: no float, no expression or script, no tiers, bounded by construction. Publish and retire are high-risk, separately grantable, idempotency-keyed and audited without any rate or amount; publish is bound to the content digest the reviewer saw and refuses the draft's creator and last editor (maker / checker), and a row is born a draft. A rule references no person or employment and carries no personal data. Issue #951 adds the accrual LEDGER: a commission earned by an employment from a source event is one row whose monetary facts (rule version, inputs, rate snapshot, amount, currency, instants) are immutable by trigger and whose status advances pending -> approved -> payable -> paid, or to voided from pending or approved (a voided accrual can never be paid); the transition log is append-only and written only by the accrual's own triggers, so status and log cannot diverge and a reconciliation proves it. The same source for the same employment is accrued exactly once (a database unique key, race-safe), a downstream adapter reports a sale through a neutral port (this module imports nothing from commerce) and a redelivery returns the original; the amount is computed from the published rule in force on the event's own date and can never be asserted by the caller; the employment and rule are validated under FOR SHARE by trigger; the beneficiary cannot approve their own accrual. Approve, release, void and pay are high-risk, separately grantable, idempotency-keyed and audited without any amount. A back-dated publish of a rule now needs a stated reason. Employee commission only (not affiliate); reversal and events are later phases. Self-service (Issue #952): an employee reads their OWN accruals, read-only, at /admin/hr/my-commission through GET /api/v1/hr-commission/my-accruals, which joins the live employment linked to their login in the query itself (another person's accrual is a 404, never a 403, and there is no filter to widen it); the view carries no approver, payer or payment reference. No screen exports anyone's data. A restriction of processing (Issue #2462, ADR-0203): posting, approving, releasing and paying ask `data_lifecycle` inside the writing transaction; for a restricted person the step waits (409, or a queued request that stays pending), an approver lets that one step go on or leaves it with a reason and a legal ground, and the step goes on by itself when the restriction ends. Intake (Issue #1189, ADR-0147): an event-driven consumer that runs as the worker role, and so may touch no accrual, submits a commission or a void through the `commission_intake` port (one INSERT into awcms_hr_commission_intents, default-deny per tenant behind `hr_commission.intake.configure`), and the job `hr-commission:intents:post`, which runs as awcms_app, posts it through the one posting core; refused and failed requests are listed for a human (an outcome code and masked ids, never an amount).",
   dependencies: [
     "tenant_admin",
     "identity_access",
@@ -84,6 +84,9 @@ export const hrCommissionModule = defineModule({
       "commission_accrual",
       "commission_intake",
       "commission_subject_scope"
+    ],
+    consumes: [
+      { capability: "processing_restriction", providedBy: "data_lifecycle" }
     ]
   },
   events: {
@@ -219,6 +222,16 @@ export const hrCommissionModule = defineModule({
       safeInOfflineLan: true
     }
   ],
+  // Issue #2462. The waiting steps are a record of decisions, not a queue.
+  exemptions: {
+    boundedByDesign: [
+      {
+        table: "awcms_hr_commission_restriction_holds",
+        reason:
+          "ADR-0203, Issue #2462: at most one row per commission step, item and restriction of one person, written only when a step is attempted while a restriction is in force, and a restriction is recorded by hand. No code and no role of the application deletes one. RETAINED WITH THE COMMISSION IT IS ABOUT, no period asserted: it is the record of why pay went on or was left while the processing of a person was restricted, and a purge by age could remove a step that still waits."
+      }
+    ]
+  },
   // No `dataLifecycle` descriptor for the rules, the accruals or the transitions,
   // deliberately: a descriptor must assert a retention period and an execution
   // mode, and nothing here purges them (no job, no function) and nobody in this
@@ -403,6 +416,23 @@ export const hrCommissionModule = defineModule({
       erasure: "retain_under_obligation",
       rationale:
         "The append-only log of who moved an accrual when: a status, a coded reason and the acting login. No amount and no beneficiary column (the accrual it belongs to carries those). NOT exported (Issue #1018): the row reaches the beneficiary only through its accrual, a SECOND hop that ADR-0142 deliberately does not provide, and it would add nothing about the beneficiary that the exported accrual does not already carry (the status, the timestamps and the void reason code are on the accrual itself); what it adds is who acted, and that is the actor's data. Append-only by trigger and privileges and retained with the ledger, so the stamp is not rewritten; the actor resolves to nobody once the identity is anonymised."
+    },
+    {
+      key: "hr_commission.restriction_holds",
+      tableName: "awcms_hr_commission_restriction_holds",
+      ownerModuleKey: HR_COMMISSION_MODULE_KEY,
+      subjectColumns: [],
+      subjectVia: {
+        column: "employment_id",
+        parentKey: "hr_workforce.employments",
+        parentColumns: ["profile_id"]
+      },
+      exportable: true,
+      // Who asked and who decided: the actors' data, not the subject's.
+      redactedColumns: ["requested_by", "decided_by"],
+      erasure: "retain_under_obligation",
+      rationale:
+        "ADR-0203, Issue #2462: each commission step of this person that waited because their processing was restricted, with the decision, its reason and its legal ground. Exported, because it is about them, behind the same gate as their commission (`hr_commission.accruals.read` and the office rule). No amount. Kept after an erasure: it proves why a step of their pay went on or was left while they were restricted."
     }
   ]
 });

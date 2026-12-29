@@ -9213,6 +9213,9 @@ msgstr ""
 msgid "Commission status"
 msgstr ""
 
+msgid "Processing restricted. Commission that has not been paid waits until an approver decides or the restriction ends."
+msgstr ""
+
 msgid "Amount"
 msgstr ""
 

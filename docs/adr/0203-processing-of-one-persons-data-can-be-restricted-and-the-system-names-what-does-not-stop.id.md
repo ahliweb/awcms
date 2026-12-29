@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:e5497f601db97295eec986598d9be13c6d023fb6fecf2e89eeb1455432c8cf9c -->
+<!-- i18n-source-hash: sha256:d3d1452eec2a368211f249cec1254374c20f1e8460d3ecf0dd5c2670f85f1938 -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -11,9 +11,10 @@
 
 **Yang sudah dibangun:** tabelnya, langkah-langkahnya, API-nya, putusan lokasi dan
 purge-nya (potongan 2 dari #2403), serta penghapusan otomatis akun dan profil (#2463,
-langkah 1, `sql/1250`). **Belum dibangun:** layarnya, tanda di halaman karyawan dan halaman
-pengguna, penggajian (bagian 5), komisi (#2462), purge lainnya (#2463), dan pengulangan
-setelah pemulihan (#2437). Semua itu bukan pengaman sebelum dibangun.
+langkah 1, `sql/1250`) serta komisi (#2462, bagian 5a, `sql/1260`). **Belum dibangun:**
+layarnya, tanda di halaman karyawan dan halaman pengguna, penggajian (bagian 5), purge
+lainnya (#2463), dan pengulangan setelah pemulihan (#2437). Semua itu bukan pengaman sebelum
+dibangun.
 
 ## Konteks
 
@@ -63,7 +64,7 @@ permintaan:
 | Putusan lokasi saat absen                     | `hr_workforce`                           | **Bertanya**, sebelum posisinya dinilai       |
 | Run penggajian                                | `hr_payroll`                             | Kontrak di bagian 5; dibangun bersama #960    |
 | Usulan dan persetujuan gaji                   | `hr_payroll`                             | Tidak bertanya                                |
-| Komisi: catat, setujui, cairkan, bayar        | `hr_commission`                          | Belum bertanya: #2462 (bagian 7)              |
+| Komisi: catat, setujui, cairkan, bayar        | `hr_commission`                          | **Bertanya**, dan langkahnya menunggu (5a)    |
 | Absensi, koreksi, shift, hubungan kerja       | `hr_workforce`                           | Tidak bertanya: catatan absensinya disimpan   |
 | Angka kerja; staf yang dijadwalkan di booking | `hr_workforce`, `booking`                | Tidak bertanya                                |
 | Pesan email, push, Telegram, dan WhatsApp     | modul pengiriman                         | Tidak bertanya; email keamanan selalu dikirim |
@@ -128,6 +129,24 @@ lama tidak ada yang berubah dan pemanggilnya mencoba lagi.
 5. Bila pembatasannya menyebut penggajian sebagai pemrosesan yang tetap berjalan, tidak ada
    temuan.
 
+### 5a. Komisi (#2462)
+
+- Catat (termasuk job intake), setujui, cairkan, dan bayar bertanya di dalam transaksi yang
+  menulis. Pembatalan (void) tidak bertanya: ia menarik kembali komisi dan tidak memajukan
+  apa pun.
+- Langkah untuk orang yang dibatasi menunggu, dan tampil dengan alasan "pemrosesan dibatasi".
+  Permintaannya dijawab `409`; permintaan yang antre tetap `pending` dan ditandai menunggu.
+- Pemegang `hr_commission.accruals.approve` memutuskan langkah yang menunggu, dengan alasan
+  dan salah satu dari tiga dasar hukum: biarkan berjalan, atau tinggalkan sampai
+  pembatasannya berakhir. Keputusannya hanya berlaku untuk langkah itu, item itu, di bawah
+  pembatasan itu. Ia tidak pernah mencabut pembatasan. Tidak ada yang memutuskan langkah
+  komisinya sendiri.
+- Setelah pembatasannya berakhir, langkahnya berjalan tanpa intake baru.
+- Bila pertanyaannya gagal, langkahnya tidak berjalan (`503`, atau permintaan yang antre
+  dilihat lagi).
+- Penggajian tidak bisa dinyalakan selama daftar cakupan menyebut komisi tidak bertanya.
+- Belum ada layar untuk penyetuju; dua rute API yang dipakai.
+
 ### 6. Di samping mekanisme lain
 
 - **Penghapusan yang diminta orangnya:** tidak dihalangi pembatasan, karena orangnya
@@ -171,8 +190,7 @@ pilihan. Ketiganya tercatat di #2403.
    seperti bagian 5, dengan alasan dan dasar hukum. Tanpa ini orangnya menunggu sampai
    pembatasannya berakhir, dan upah bisa terlambat.
 3. **Komisi mengikuti aturan yang sama (#2462) sebelum penggajian bisa
-   dinyalakan.** Sebelum itu dibangun, komisi tetap berjalan untuk orang yang dibatasi dan
-   harus dihentikan manual.
+   dinyalakan.** Sudah dibangun seperti bagian 5a.
 
 ## Konsekuensi
 

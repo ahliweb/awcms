@@ -45,6 +45,7 @@ import {
   runJob,
   writeJobTelemetry
 } from "../src/lib/jobs/job-runner";
+import { processingRestrictionPortAdapter } from "../src/modules/data-lifecycle/application/processing-restriction-port-adapter";
 import { runIntakePosterJob } from "../src/modules/hr-commission/application/hr-commission-intake-job";
 
 async function main() {
@@ -61,7 +62,8 @@ async function main() {
           const run = await runIntakePosterJob(sql, {
             correlationId: ctx.correlationId,
             dryRun: ctx.dryRun,
-            signal: ctx.signal
+            signal: ctx.signal,
+            restrictions: processingRestrictionPortAdapter
           });
           const partial = run.tenantsErrored > 0 || run.aborted;
 

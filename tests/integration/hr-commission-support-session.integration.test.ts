@@ -61,6 +61,11 @@ const TERMS = {
   effectiveFrom: "2026-01-01"
 };
 const DIGEST = { expectedContentDigest: "0".repeat(64) };
+const DECISION = {
+  decision: "proceed",
+  legalGround: "law_forbids",
+  reason: "Checked against the duty to pay."
+};
 
 type Entry = { file: string; method: string; body?: unknown };
 
@@ -94,6 +99,8 @@ const SURFACE: readonly Entry[] = [
   },
   { file: "my-accruals/[id].ts", method: "GET" },
   { file: "my-accruals/index.ts", method: "GET" },
+  { file: "restriction-holds/[id]/decide.ts", method: "POST", body: DECISION },
+  { file: "restriction-holds/index.ts", method: "GET" },
   { file: "rules/[id].ts", method: "GET" },
   { file: "rules/[id].ts", method: "PUT", body: { ...TERMS, ...DIGEST } },
   { file: "rules/[id]/publish.ts", method: "POST", body: DIGEST },

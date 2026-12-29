@@ -25,6 +25,8 @@ import {
   accrualStatusLabels,
   labelOf
 } from "../../../lib/hr-self-service";
+import { processingRestrictionPortAdapter } from "../../../modules/data-lifecycle/application/processing-restriction-port-adapter";
+import { ownCommissionRestricted } from "../../../modules/hr-commission/application/hr-commission-restriction";
 import { decodeKeysetCursor } from "../../../modules/_shared/keyset-pagination";
 import {
   listOwnAccruals,
@@ -54,14 +56,21 @@ const screen = await loadAdminScreen({
     activityCode: "my_accruals",
     action: "read"
   },
-  load: async ({ tx, auth }) =>
-    listOwnAccruals(
+  load: async ({ tx, auth }) => ({
+    ...(await listOwnAccruals(
       tx,
       ssr.tenantId,
       auth.context.tenantUserId,
       status ? { status } : {},
       cursor ?? undefined
-    ),
+    )),
+    restricted: await ownCommissionRestricted(
+      tx,
+      ssr.tenantId,
+      auth.context.tenantUserId,
+      processingRestrictionPortAdapter
+    )
+  }),
   onError: (error) => {
     logAdminPageError(
       "admin/hr/my-commission.astro: failed to load the accruals",
@@ -76,6 +85,7 @@ const loadError = screen.state === "error";
 const accruals: OwnCommissionAccrual[] =
   screen.state === "allowed" ? screen.data.accruals : [];
 const nextCursor = screen.state === "allowed" ? screen.data.nextCursor : null;
+const restricted = screen.state === "allowed" && screen.data.restricted;
 const filters: { value: AccrualStatus | null; label: string }[] = [
   { value: null, label: t("All") },
   ...(Object.keys(STATUS_LABEL) as AccrualStatus[]).map((value) => ({
@@ -107,6 +117,14 @@ const filters: { value: AccrualStatus | null; label: string }[] = [
 
   {canRead && !loadError && (
     <>
+      {restricted && (
+        <p class="state-notice" id="my-commission-restricted">
+          {t(
+            "Processing restricted. Commission that has not been paid waits until an approver decides or the restriction ends."
+          )}
+        </p>
+      )}
+
       <nav class="admin-segmented" aria-label={t("Commission status")}>
         {filters.map((filter) => (
           <a

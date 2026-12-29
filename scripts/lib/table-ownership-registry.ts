@@ -161,6 +161,7 @@ export const TABLE_OWNERSHIP_REGISTRY: Readonly<
     "awcms_hr_commission_accruals",
     "awcms_hr_commission_intake_settings",
     "awcms_hr_commission_intents",
+    "awcms_hr_commission_restriction_holds",
     "awcms_hr_commission_rules",
     // state-transition log of the commission accrual ledger (sql/188), written by the hr_commission accrual ledger code
     "awcms_hr_commission_transitions"

@@ -12,11 +12,21 @@
  * ask adds its kind here and sets `asks` on the line of
  * `data-lifecycle/domain/processing-coverage.ts`; a test compares the two.
  */
-export type AskingProcessing = "location_verdict";
+export type AskingProcessing = "location_verdict" | "commission";
+
+/** UU PDP Pasal 41(2), PP 33/2026 Pasal 99(2): the three legal grounds. */
+export const RESTRICTION_LEGAL_GROUNDS = [
+  "law_forbids",
+  "safety_of_others",
+  "written_agreement"
+] as const;
+export type RestrictionLegalGround = (typeof RESTRICTION_LEGAL_GROUNDS)[number];
 
 export type ProcessingRestrictionPort = {
   /**
-   * Which of `profileIds` are restricted for `processing`.
+   * Which of `profileIds` are restricted for `processing`: each such profile
+   * with the id of the restriction in force, so that a decision made under one
+   * restriction does not count under a later one.
    *
    * The answer holds until `tx` ends: the adapter takes a shared lock on each
    * person first, and applying a restriction waits for it. So do the work, or
@@ -30,5 +40,5 @@ export type ProcessingRestrictionPort = {
     tenantId: string,
     profileIds: readonly string[],
     processing: AskingProcessing
-  ): Promise<ReadonlySet<string>>;
+  ): Promise<ReadonlyMap<string, string>>;
 };

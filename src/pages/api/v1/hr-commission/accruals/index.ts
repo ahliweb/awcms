@@ -7,6 +7,7 @@ import {
   coveredOfficeIds,
   refuseUnlessEmploymentCovered
 } from "../../../../../modules/hr-commission/application/commission-scope";
+import { processingRestrictionPortAdapter } from "../../../../../modules/data-lifecycle/application/processing-restriction-port-adapter";
 import {
   projectStoredAccrueBody,
   toMutationReceipt
@@ -172,7 +173,8 @@ export const POST = defineTenantRoute<CreatePrepared>({
           tx,
           tenantId,
           auth.context.tenantUserId,
-          { ...prepared.input, correlationId: locals.correlationId }
+          { ...prepared.input, correlationId: locals.correlationId },
+          processingRestrictionPortAdapter
         );
         const refusal = accrueRefusal(result);
 

@@ -38,6 +38,7 @@ import {
   generateSessionToken,
   hashSessionToken
 } from "../../src/lib/auth/session-token";
+import { processingRestrictionPortAdapter } from "../../src/modules/data-lifecycle/application/processing-restriction-port-adapter";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
 import { createCommissionIntakePort } from "../../src/modules/hr-commission/application/hr-commission-intake-port-adapter";
@@ -459,7 +460,8 @@ suite("hr_commission intake HTTP surface (Issue #1189)", () => {
 
     const run = await runIntakePosterForTenant(
       getHandlerDatabaseClient(),
-      env.tenantId
+      env.tenantId,
+      { restrictions: processingRestrictionPortAdapter }
     );
 
     expect(run.refused).toBe(1);
