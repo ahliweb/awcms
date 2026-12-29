@@ -633,7 +633,7 @@ mengubah isinya. Untuk memperbaikinya, kirim `PATCH /api/v1/blog/posts/{id}` ber
 seluruh `contentJson` yang sudah dibetulkan tanpa `bodyPortableText`; editor lalu
 bisa membukanya.
 
-Galeri atau video tampil sebagai kartu dengan tombol "Buang" (Issue #2440). Tombol itu
+Galeri atau video tampil sebagai kartu dengan tombol "Hapus" (Issue #2440). Tombol itu
 meminta konfirmasi, dan tidak ada yang tersimpan sebelum form disimpan. Bila simpanan
 ditolak karena isinya, form menyebut blok mana dan alasannya dalam bahasa pengguna
 (`src/lib/ui/portable-text-refusals.ts`): dari jalur kolom validator Portable Text, atau

@@ -23,12 +23,14 @@ const run = Date.now().toString(36);
 const PAGES = "/api/v1/blog/pages";
 const POSTS = "/api/v1/blog/posts";
 
+// Span keys in the form the editor writes them, so that a saved block can be
+// compared with the stored one.
 const text = (key: string, value: string) => ({
   _type: "block",
   _key: key,
   style: "normal",
   markDefs: [],
-  children: [{ _type: "span", _key: `${key}s`, text: value, marks: [] }]
+  children: [{ _type: "span", _key: `${key}s0`, text: value, marks: [] }]
 });
 const gallery = {
   _type: "gallery",
@@ -89,7 +91,7 @@ const LOCALES = [
     block: "Blok 2",
     item: "gambar ke-1",
     reason: "ditambahkan lewat alamat web",
-    remove: "Buang Galeri gambar"
+    remove: "Hapus Galeri gambar"
   }
 ];
 
