@@ -71,6 +71,28 @@ async function databaseIdentity(db: Bun.SQL): Promise<string> {
 }
 
 /**
+ * A client of `url` when it reaches the same database as `primary`, else null.
+ * Whatever is not handed back is closed; errors reach the caller.
+ */
+async function connectToSameDatabase(
+  url: string,
+  primary: () => Bun.SQL
+): Promise<Bun.SQL | null> {
+  const candidate = new Bun.SQL(url, { max: 2, connectionTimeout: 10 });
+  let keep = false;
+
+  try {
+    keep =
+      (await databaseIdentity(candidate)) ===
+      (await databaseIdentity(primary()));
+
+    return keep ? candidate : null;
+  } finally {
+    if (!keep) await candidate.end();
+  }
+}
+
+/**
  * Open the probe login, if one is configured. `primary` is the connection every
  * other check uses. Never throws; a login that cannot be used is not kept.
  */
@@ -84,43 +106,41 @@ export async function openProbeConnection(
 
   if (url === "") return null;
 
-  let candidate: Bun.SQL | null = null;
+  const outcome = await connectToSameDatabase(url, primary).then(
+    (login) => ({ login, failure: null }),
+    (failure: unknown) => ({ login: null, failure })
+  );
 
-  try {
-    candidate = new Bun.SQL(url, { max: 2, connectionTimeout: 10 });
-
-    const same =
-      (await databaseIdentity(candidate)) ===
-      (await databaseIdentity(primary()));
-
-    if (!same) {
-      await candidate.end();
-
-      return {
-        usable: false,
-        evidence:
-          "SECURITY_READINESS_PROBE_DATABASE_URL does not reach the same database (server, database and schema) as DATABASE_URL, so it is not used: its probes would prove nothing about this database."
-      };
-    }
-
-    connection = candidate;
-
-    return {
-      usable: true,
-      evidence:
-        "SECURITY_READINESS_PROBE_DATABASE_URL reaches the same database as DATABASE_URL; it is used for the rolled-back behavioural probes only."
-    };
-  } catch (error) {
-    await candidate?.end().catch(() => {});
+  if (outcome.failure !== null) {
+    const reason =
+      outcome.failure instanceof Error
+        ? outcome.failure.message
+        : String(outcome.failure);
 
     return {
       usable: false,
       evidence: redactProbeSecrets(
-        `The probe login could not be used: ${error instanceof Error ? error.message : String(error)}.`,
+        `The probe login could not be used: ${reason}.`,
         env
       )
     };
   }
+
+  if (outcome.login === null) {
+    return {
+      usable: false,
+      evidence:
+        "SECURITY_READINESS_PROBE_DATABASE_URL does not reach the same database (server, database and schema) as DATABASE_URL, so it is not used: its probes would prove nothing about this database."
+    };
+  }
+
+  connection = outcome.login;
+
+  return {
+    usable: true,
+    evidence:
+      "SECURITY_READINESS_PROBE_DATABASE_URL reaches the same database as DATABASE_URL; it is used for the rolled-back behavioural probes only."
+  };
 }
 
 /** Close the probe login; `probeConnection` hands out its fallback again. */
