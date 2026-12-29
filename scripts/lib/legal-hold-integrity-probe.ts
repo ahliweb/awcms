@@ -32,6 +32,7 @@
  * `skipProbe` so `checkBehaviouralProbesRan` names it.
  */
 
+import { probeConnection } from "./readiness-probe-connection";
 import { skipProbe } from "./readiness-probe-skips";
 
 const TABLE = "awcms_data_lifecycle_legal_holds";
@@ -42,6 +43,8 @@ class ProbeRollback extends Error {}
 export async function probeLegalHoldIntegrity(
   sql: Bun.SQL
 ): Promise<string[] | null> {
+  sql = probeConnection(sql);
+
   const can = (await sql`
     SELECT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
            AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ${APP_ROLE}) AS can

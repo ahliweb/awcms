@@ -707,6 +707,13 @@ export const RULES: readonly Rule[] = [
     required: false,
     type: "url-postgres"
   },
+  // The privileged login of the rolled-back behavioural probes of
+  // security:readiness (Issue #2421). Set for that operator command only.
+  {
+    name: "SECURITY_READINESS_PROBE_DATABASE_URL",
+    required: false,
+    type: "url-postgres"
+  },
   // The sender-verify job's own login (Issue #1479). Read by the job only.
   {
     name: "EMAIL_SENDERS_VERIFY_DATABASE_URL",

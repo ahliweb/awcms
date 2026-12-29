@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](production-readiness.md)
 
-<!-- i18n-source-hash: sha256:7a88fa60ef74626483cf8ef1a5a3f37c50c64e5c5e1773f72404f99de8f07616 -->
+<!-- i18n-source-hash: sha256:f5dc6a4abdc4a0473eacaab7a7bee8c39b9c31f59533749ba5196722c5e1a234 -->
 
 # Production Security Readiness
 
@@ -148,9 +148,33 @@ dengan login ini barisnya dilaporkan tidak diperiksa
 (`probeWorkflowRetentionFloorRows`). Sebelumnya, pemeriksaan retensi workflow gagal
 di sana dengan "permission denied".
 
-**Hal terbuka (Issue #2421).** Probe perilaku di bawah tidak bisa berjalan dengan
-login ini. Probe itu dilaporkan per nama sebagai tidak berjalan, dan aturan
-produksi Issue #1837 masih meminta run terpisah dengan koneksi superuser.
+#### Login probe
+
+Probe perilaku di bawah tidak bisa berjalan dengan login aplikasi. Isi
+`SECURITY_READINESS_PROBE_DATABASE_URL` dengan login istimewa (superuser) ke
+**basis data yang sama** untuk satu perintah itu saja:
+
+```bash
+SECURITY_READINESS_PROBE_DATABASE_URL='postgres://<superuser>:<secret>@<host>:5432/awcms' \
+  bun run security:readiness
+```
+
+- Login itu dipakai untuk probe perilaku yang di-rollback, dan untuk melaporkan
+  probe mana yang bisa berjalan. Semua pemeriksaan lain tetap memakai login
+  aplikasi, sehingga "App DB connection role does not bypass RLS" tetap menilai
+  `awcms_app`.
+- Login itu harus mencapai server, basis data, dan skema yang sama dengan
+  `DATABASE_URL`. Bila tidak, atau tidak bisa tersambung, pemeriksaan "The probe
+  login reaches the database under check" gagal (critical) dan login itu tidak
+  dipakai.
+- Ini rahasia: URL dan kata sandinya dihapus dari laporan. Jangan menaruhnya di
+  environment aplikasi atau job (`config:validate` menolak login runtime di
+  dalamnya, dan runner job tidak pernah menyalinnya).
+- Pernyataannya dibatasi `statement_timeout` 30 detik dan `lock_timeout` 5 detik.
+  Pernyataan yang terpotong oleh salah satunya, atau oleh deadlock, membuat
+  pemeriksaan login probe gagal: jalankan lagi saat basis data tidak menahan
+  lock tersebut. Arahkan langsung ke PostgreSQL, bukan PgBouncer.
+- Bila kosong, probe dilaporkan dilewati, dan itu memblokir go-live di produksi.
 
 ### Probe perilaku: probe yang dilewati adalah kegagalan bernama di produksi (Issue #1837)
 
@@ -165,18 +189,17 @@ Setiap pelewatan kini melalui `skipProbe` (`scripts/lib/readiness-probe-skips.ts
 yang mencatat probe itu dengan namanya, dan check **"No behavioural probe was
 skipped"** membaca catatan itu setelah semua check yang memakai probe selesai:
 
-| `APP_ENV`                    | Sebuah probe tidak dapat berjalan                                                                                                          |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `production` (strict)        | **Kegagalan `critical` yang menyebut setiap probe yang dilewati: `GO-LIVE DIBLOKIR`**. Jalankan readiness dari koneksi yang dapat memprobe |
-| selain itu (development, CI) | Kegagalan `warning` yang menyebut setiap probe yang dilewati; diizinkan, dan terlihat di setiap run                                        |
+| `APP_ENV`                    | Sebuah probe tidak dapat berjalan                                                                                |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `production` (strict)        | **Kegagalan `critical` yang menyebut setiap probe yang dilewati: `GO-LIVE DIBLOKIR`**. Isi login probe (di atas) |
+| selain itu (development, CI) | Kegagalan `warning` yang menyebut setiap probe yang dilewati; diizinkan, dan terlihat di setiap run              |
 
 Check agregat "Behavioural probes of the dedicated DB roles ran" naik tingkat dengan
 cara yang sama. Laporan mencetak baris `Behavioural probes skipped: none.` (atau
 jumlah dan nama) pada **setiap** run. Mode strict adalah `APP_ENV=production` dan
-tidak ada yang lain: tidak ada saklar yang mematikan gerbang ini. Jalankan readiness
-produksi dari koneksi superuser atau migrator (`DATABASE_URL` menunjuk ke sana untuk
-run itu saja, bukan role runtime); deployment yang tidak dapat menyediakannya adalah
-pengecualian yang dicatat, bukan lolos diam-diam.
+tidak ada yang lain: tidak ada saklar yang mematikan gerbang ini. Jalankan
+readiness produksi dengan login probe terisi; deployment yang tidak dapat
+menyediakannya adalah pengecualian yang dicatat, bukan lolos diam-diam.
 
 `tests/security-readiness-probe-skips.test.ts` memerahkan `return { ran: false }` /
 `return null` telanjang (setiap jalan keluar awal wajib melalui `skipProbe`), dan

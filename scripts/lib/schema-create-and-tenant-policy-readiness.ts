@@ -10,6 +10,7 @@
  * wrappers live there. Everything here takes the SQL client as an argument.
  */
 
+import { probeConnection } from "./readiness-probe-connection";
 import { skipProbe } from "./readiness-probe-skips";
 
 class ProbeRollback extends Error {}
@@ -576,6 +577,8 @@ export async function probeTenantIsolationUnderDefinerRead(
   probedRoles: string[];
   skippedRoles: string[];
 }> {
+  sql = probeConnection(sql);
+
   const can = (await sql`
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];

@@ -12,6 +12,7 @@
  * are the reviewed ones; {@link probeChannelSecretAccess} says they do what the
  * review assumed.
  */
+import { probeConnection } from "./readiness-probe-connection";
 import type {
   PinnedDefinerFunction,
   PinnedPolicy,
@@ -297,6 +298,8 @@ export type ChannelSecretProbeResult = { ran: boolean; findings: string[] };
 export async function probeChannelSecretAccess(
   sql: Bun.SQL
 ): Promise<ChannelSecretProbeResult> {
+  sql = probeConnection(sql);
+
   const can = (await sql`
     SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
   `) as { can: boolean }[];
