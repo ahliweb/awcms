@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:4d9c8b33cd14adfdb0d794f76a85331fecb23d81eac87975f6f61b870933e9c0 -->
+<!-- i18n-source-hash: sha256:bb78f7db121147d8aade0d56e56335a1847db87b8312a9eda0e2464f0429ecc2 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -1016,15 +1016,15 @@ awcms_hr_pay_rule_sets 1--n awcms_hr_pay_rule_versions   (run mem-snapshot id ve
 
 ### Fase 1 (`hr_workforce`)
 
-| Tabel                             | Memuat                                                                        | Hak `awcms_app`                         | Klasifikasi                                |
-| --------------------------------- | ----------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------ |
-| `awcms_hr_workforce_settings`     | batas selisih jam, kunci workflow koreksi; **tanpa pengaturan bukti**         | SELECT, INSERT, UPDATE                  | internal                                   |
-| `awcms_hr_employments`            | FK `profile_id`, `employee_no`, `hired_on`, `tenant_user_id`, cap soft-delete | SELECT, INSERT, UPDATE (tanpa DELETE)   | rahasia (menautkan orang ke pemberi kerja) |
-| `awcms_hr_employment_terms`       | kantor, atasan, jabatan, jenis, status berlaku-efektif                        | SELECT, INSERT, UPDATE (hanya menutup)  | rahasia                                    |
-| `awcms_hr_attendance_events`      | event append-only                                                             | SELECT, INSERT                          | rahasia (data perilaku)                    |
-| `awcms_hr_attendance_corrections` | perubahan yang diusulkan, alasan, id instance workflow, status                | SELECT, INSERT, UPDATE (hanya status)   | rahasia; teks alasan sensitif              |
-| `awcms_hr_shift_templates`        | pola                                                                          | SELECT, INSERT, UPDATE (soft delete)    | internal                                   |
-| `awcms_hr_shift_assignments`      | interval UTC, kind, status                                                    | SELECT, INSERT, UPDATE (status, terbit) | rahasia                                    |
+| Tabel                             | Memuat                                                                           | Hak `awcms_app`                         | Klasifikasi                                |
+| --------------------------------- | -------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------ |
+| `awcms_hr_workforce_settings`     | batas selisih jam, kunci workflow koreksi; **tanpa pengaturan bukti**            | SELECT, INSERT, UPDATE                  | internal                                   |
+| `awcms_hr_employments`            | FK `profile_id`, `employee_no`, `hired_on`, `tenant_user_id`, cap soft-delete    | SELECT, INSERT, UPDATE (tanpa DELETE)   | rahasia (menautkan orang ke pemberi kerja) |
+| `awcms_hr_employment_terms`       | kantor, atasan, jabatan, jenis, status berlaku-efektif                           | SELECT, INSERT, UPDATE (hanya menutup)  | rahasia                                    |
+| `awcms_hr_attendance_events`      | event append-only                                                                | SELECT, INSERT                          | rahasia (data perilaku)                    |
+| `awcms_hr_attendance_corrections` | perubahan yang diusulkan, alasan, id instance workflow, status, pembukaan alasan | SELECT, INSERT, UPDATE (status, buka)   | rahasia; teks alasan sensitif              |
+| `awcms_hr_shift_templates`        | pola                                                                             | SELECT, INSERT, UPDATE (soft delete)    | internal                                   |
+| `awcms_hr_shift_assignments`      | interval UTC, kind, status                                                       | SELECT, INSERT, UPDATE (status, terbit) | rahasia                                    |
 
 ### Fase 2 (`hr_commission`)
 

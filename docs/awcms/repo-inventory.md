@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 486   |
+| Migrations                          | 487   |
 | `awcms_*` tables                    | 315   |
 | Tables with `FORCE` RLS             | 293   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1517  |
-| Route files                         | 774   |
+| Test files                          | 1519  |
+| Route files                         | 776   |
 | ADR                                 | 414   |
 
 ### Modules
@@ -552,6 +552,7 @@
 | 484 | `sql/1233_awcms_processing_restrictions.sql`                              |
 | 485 | `sql/1234_awcms_processing_restriction_permissions.sql`                   |
 | 486 | `sql/1250_awcms_automatic_erasure_waits_for_a_processing_restriction.sql` |
+| 487 | `sql/1270_awcms_hr_correction_reason_release.sql`                         |
 
 ### Tables & Row-Level Security
 
@@ -877,16 +878,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 1007       |
+| `(root)`      | 1008       |
 | `e2e`         | 59         |
-| `integration` | 449        |
+| `integration` | 450        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 631   |
+| `/api/v1/**`    | 633   |
 | `/admin/**`     | 111   |
 | publik / anonim | 32    |
 

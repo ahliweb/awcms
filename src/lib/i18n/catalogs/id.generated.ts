@@ -1424,6 +1424,7 @@ export const ID_CATALOG: CompiledCatalog = {
   "Healthy": ["Sehat"],
   "Heartbeat": ["Heartbeat"],
   "Held": ["Ditahan"],
+  "Held back until a reviewer declares that they reveal nobody else (column: number of rows):": ["Ditahan sampai pemeriksa menyatakan bahwa isinya tidak mengungkap orang lain (kolom: jumlah baris):"],
   "Held back, not published yet.": ["Tertahan, belum terbit."],
   "Held by the provider authorisation": ["Dipegang oleh otorisasi penyedia"],
   "Held: sender verification is out of date": ["Ditahan: verifikasi pengirim kedaluwarsa"],

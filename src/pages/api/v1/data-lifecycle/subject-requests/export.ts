@@ -30,6 +30,7 @@ import { listModules } from "../../../../../modules";
 import { buildSubjectPlan } from "../../../../../modules/data-lifecycle/domain/subject-data-plan";
 import { collectSubjectDataDescriptors } from "../../../../../modules/data-lifecycle/domain/subject-data-registry";
 import {
+  applyColumnReleases,
   loadColumnTypes,
   readSubjectExport,
   readSubjectRowsByIds
@@ -265,6 +266,20 @@ async function recordPayrollRead(
   }
 }
 
+/** For the audit row: table, column and number of rows still held back. */
+function heldValueCounts(
+  tables: readonly { key?: string; withheldValues?: unknown }[]
+): { key: string; column: string; rows: number }[] {
+  return tables.flatMap((table) =>
+    (
+      (table.withheldValues as
+        { column: string; rows: number }[] | undefined) ?? []
+    )
+      .filter((held) => held.rows > 0)
+      .map((held) => ({ key: table.key ?? "", ...held }))
+  );
+}
+
 type Prepared = {
   idempotencyKey: string;
   subjectTenantUserId: string;
@@ -476,10 +491,12 @@ export const POST = defineTenantRoute<Prepared>({
           payrollRowsStripped: _legacyMarker,
           ...rest
         } = table;
+        // Decided again from the rows as they are now: a release taken back
+        // since the first answer is honoured.
+        const releases = applyColumnReleases(entry, inOrder(replayed.rows));
         kept.push({
           ...rest,
-          redactedColumns: entry.redactedColumns,
-          rows: inOrder(replayed.rows),
+          ...releases,
           actorStampedRows: inOrder(replayed.actorStampedRows)
         });
       }
@@ -507,7 +524,8 @@ export const POST = defineTenantRoute<Prepared>({
               (table.actorStampedRows?.length ?? 0),
             0
           ),
-          tablesWithheld: withheldKeys
+          tablesWithheld: withheldKeys,
+          valuesWithheld: heldValueCounts(kept)
         },
         correlationId: locals.correlationId ?? undefined
       });
@@ -645,7 +663,8 @@ export const POST = defineTenantRoute<Prepared>({
         rowCount,
         tablesUnanswered: plan.unansweredEntries.length,
         tablesTruncated: truncatedTables,
-        tablesWithheld: withheld.map((entry) => entry.key)
+        tablesWithheld: withheld.map((entry) => entry.key),
+        valuesWithheld: heldValueCounts(tables)
       },
       correlationId: locals.correlationId ?? undefined
     });

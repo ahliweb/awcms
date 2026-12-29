@@ -702,15 +702,18 @@ export const hrWorkforceModule = defineModule({
       // export. It is typed by the requester (who may be a supervisor, not the
       // employee), can describe health or family circumstances including a
       // THIRD party's, and is sensitive everywhere else in this module (never
-      // in an audit row, an event, a log or the workflow store). The subject
-      // still reads their own corrections, reason included, through the
-      // ownership-granted GET /api/v1/hr-workforce/attendance-corrections/{id}.
-      // Releasing it through the export is a recorded product/legal question,
-      // answered by removing this one line.
+      // in an audit row, an event, a log or the workflow store). Issue #2407
+      // (ADR-0201): it is data about the employee, so a reviewer who holds
+      // `corrections.read` may declare, per correction, that it reveals nobody
+      // else; only then does the export carry it (sql/1270). Undeclared stays
+      // withheld, and the report counts it.
       redactedColumns: ["reason"],
+      releasableColumns: [
+        { column: "reason", releasedWhenSet: "reason_released_at" }
+      ],
       erasure: "retain_under_obligation",
       rationale:
-        "A request to change when a person is recorded as having worked: kind, the proposed event, status, who decided and when. The row reaches the employee it is about through `employment_id` -> `awcms_hr_employments` (ADR-0142), so the employee's own corrections are part of their export and another person's are not. `requested_by` and `decided_by` (the requester and the approver) are deliberately not subject columns: they name other people. The free-text `reason` (SENSITIVE: may describe health or family circumstances, a third party's included; never in an audit row, an event or the workflow store) is a redacted column: the export says it was withheld, and the subject reads it through the ownership-granted GET /api/v1/hr-workforce/attendance-corrections/{id}. Whether the export itself may release it is an open product/legal decision (Issue #1018). Status-only and never deleted; retained with the events it justifies under the employer's obligations (ADR-0132 section 13.2); erasure does NOT follow the join."
+        "A request to change when a person is recorded as having worked: kind, the proposed event, status, who decided and when. The row reaches the employee it is about through `employment_id` -> `awcms_hr_employments` (ADR-0142), so the employee's own corrections are part of their export and another person's are not. `requested_by` and `decided_by` (the requester and the approver) are deliberately not subject columns: they name other people. The free-text `reason` (SENSITIVE: may describe health or family circumstances, a third party's included; never in an audit row, an event or the workflow store) is withheld unless a reviewer who may read the correction has declared that it reveals nobody else (ADR-0201, Issue #2407); the export counts the reasons still withheld, and the employee also reads their own through the ownership-granted GET /api/v1/hr-workforce/attendance-corrections/{id}. Status-only and never deleted; retained with the events it justifies under the employer's obligations (ADR-0132 section 13.2); erasure does NOT follow the join."
     },
     {
       key: "hr_workforce.attendance_location_evidence",

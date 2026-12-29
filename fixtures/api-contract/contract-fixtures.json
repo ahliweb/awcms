@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "7babfc7b47d57eb8071ad581e622e8c5196df1472988dcd5b8d2049c0f1587c7",
-  "contentSha256": "e1d016a5801f943815bb519d9afb8e2cfab6bf1b2c86f9fdef401be84f0dc8e6",
+  "contractSha256": "bad3d7f19494a66a1aabd1a8210b9a13d735599eb3d0d75acf8e35b6b9101c82",
+  "contentSha256": "71dd59dfb1389c17892139c27a1a243d1da011aef1e3213d23a6ebcc8ec13b74",
   "summary": {
-    "operations": 820,
-    "fixtures": 2084,
+    "operations": 822,
+    "fixtures": 2090,
     "declared": 114,
-    "generated": 1970,
+    "generated": 1976,
     "skipped": 9
   },
   "sharedResponses": {
@@ -21387,6 +21387,12 @@
                   "rows": [
                     {}
                   ],
+                  "withheldValues": [
+                    {
+                      "column": "example",
+                      "rows": 1
+                    }
+                  ],
                   "actorStampedRows": [
                     {}
                   ],
@@ -26480,6 +26486,8 @@
                   "decidedBy": "00000000-0000-4000-8000-000000000000",
                   "decidedAt": "2026-01-01T00:00:00Z",
                   "createdAt": "2026-01-01T00:00:00Z",
+                  "reasonReleasedAt": "2026-01-01T00:00:00Z",
+                  "reasonReleasedByTenantUserId": "00000000-0000-4000-8000-000000000000",
                   "appliedEventId": "00000000-0000-4000-8000-000000000000",
                   "reason": "example"
                 }
@@ -26521,6 +26529,8 @@
               "decidedBy": "00000000-0000-4000-8000-000000000000",
               "decidedAt": "2026-01-01T00:00:00Z",
               "createdAt": "2026-01-01T00:00:00Z",
+              "reasonReleasedAt": "2026-01-01T00:00:00Z",
+              "reasonReleasedByTenantUserId": "00000000-0000-4000-8000-000000000000",
               "appliedEventId": "00000000-0000-4000-8000-000000000000",
               "reason": "example"
             },
@@ -26604,6 +26614,8 @@
               "decidedBy": "00000000-0000-4000-8000-000000000000",
               "decidedAt": "2026-01-01T00:00:00Z",
               "createdAt": "2026-01-01T00:00:00Z",
+              "reasonReleasedAt": "2026-01-01T00:00:00Z",
+              "reasonReleasedByTenantUserId": "00000000-0000-4000-8000-000000000000",
               "appliedEventId": "00000000-0000-4000-8000-000000000000",
               "reason": "example"
             },
@@ -26637,6 +26649,66 @@
       },
       "operationId": "hrWorkforceAttendanceCorrectionGet"
     },
+    "POST /api/v1/hr-workforce/attendance-corrections/{id}/release-reason": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "00000000-0000-4000-8000-000000000000",
+              "reasonReleasedAt": "2026-01-01T00:00:00Z",
+              "reasonReleasedByTenantUserId": "00000000-0000-4000-8000-000000000000"
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "hrWorkforceAttendanceCorrectionReleaseReason"
+    },
     "POST /api/v1/hr-workforce/attendance-corrections/{id}/settle": {
       "responses": {
         "200": {
@@ -26657,6 +26729,8 @@
               "decidedBy": "00000000-0000-4000-8000-000000000000",
               "decidedAt": "2026-01-01T00:00:00Z",
               "createdAt": "2026-01-01T00:00:00Z",
+              "reasonReleasedAt": "2026-01-01T00:00:00Z",
+              "reasonReleasedByTenantUserId": "00000000-0000-4000-8000-000000000000",
               "appliedEventId": "00000000-0000-4000-8000-000000000000",
               "reason": "example"
             },
@@ -26728,6 +26802,8 @@
               "decidedBy": "00000000-0000-4000-8000-000000000000",
               "decidedAt": "2026-01-01T00:00:00Z",
               "createdAt": "2026-01-01T00:00:00Z",
+              "reasonReleasedAt": "2026-01-01T00:00:00Z",
+              "reasonReleasedByTenantUserId": "00000000-0000-4000-8000-000000000000",
               "appliedEventId": "00000000-0000-4000-8000-000000000000",
               "reason": "example"
             },
@@ -26778,6 +26854,66 @@
         }
       },
       "operationId": "hrWorkforceAttendanceCorrectionWithdraw"
+    },
+    "POST /api/v1/hr-workforce/attendance-corrections/{id}/withhold-reason": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "00000000-0000-4000-8000-000000000000",
+              "reasonReleasedAt": "2026-01-01T00:00:00Z",
+              "reasonReleasedByTenantUserId": "00000000-0000-4000-8000-000000000000"
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "hrWorkforceAttendanceCorrectionWithholdReason"
     },
     "GET /api/v1/hr-workforce/attendance-events": {
       "responses": {

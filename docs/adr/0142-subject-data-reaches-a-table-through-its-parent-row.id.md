@@ -1,13 +1,13 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0142-subject-data-reaches-a-table-through-its-parent-row.md)
 
-<!-- i18n-source-hash: sha256:23efe42b231c04f2dec828cfc2ba8058908cb649d9602b2c2210cb9762cbb824 -->
+<!-- i18n-source-hash: sha256:22201b62423a26fbdfbb8c34cde39ec6a0f1ecec35e37d68e11b128c8a0fbb40 -->
 
 # ADR-0142 — Deskriptor data-subjek boleh menjangkau orangnya lewat SATU baris induk
 
 - **Status:** Diterima
 - **Tanggal:** 2026-10-15
 - **Pengambil keputusan:** @ahliweb
-- **Diamandemen:** 2026-12-27 oleh [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md), lihat amandemen di akhir; dan oleh Issue #2402, lihat amandemen terakhir.
+- **Diamandemen:** 2026-12-27 oleh [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md), lihat amandemen di akhir; oleh Issue #2402 dan oleh Issue #2407, lihat dua amandemen terakhir.
 - **Terkait:** Issue #985 (ADR ini dan implementasinya; tindak lanjut #945 dan #946); [ADR-0094](0094-a-data-subject-is-answered-per-tenant.id.md) (model data-subjek yang diperluas); [ADR-0108](0108-what-an-export-withholds-and-what-an-erasure-destroys-are-different-questions.id.md) (semantik penghapusan yang tidak boleh dilemahkan); [ADR-0132](0132-hr-payroll-module-family-admission.id.md) §13.2 (kewajiban retensi pemberi kerja atas baris HR)
 
 ## Konteks
@@ -106,3 +106,14 @@ Tiga pertanyaan yang dibiarkan terbuka oleh §Konsekuensi. Diputuskan sebagai be
 - **Mesin generik tetap tidak mengikuti join.** Ia tidak menulis apa pun ke tabel seperti itu dan melaporkan jumlah yang dikembalikan eraser. Deskriptor yang ditanam tanpa eraser bukan sasaran, dan eksekutor melempar galat bila menerimanya.
 - `subject-data:registry:check` menolak setiap kombinasi lain: `anonymize`, `severed_with_subject_row`, atau `status_transition_then_purge` dengan `subjectVia`; `hard_delete` tanpa eraser; dan eraser di samping `retain_under_obligation`. Ia juga menuntut kuncinya ada di `JOINED_ERASURE_KEYS`, daftar yang hari ini berisi satu entri, jadi tabel kedua butuh keputusannya sendiri. Di sini ia tidak menuntut DELETE untuk role aplikasi, karena barisnya dihapus fungsi milik modul yang memegang hak itu.
 - **Setiap tabel lain yang dijangkau lewat induk tetap pada jawabannya.** Terms, shift, absen, koreksi, pengakuan, dan akrual komisi dipertahankan.
+
+## Amandemen 2026-12-29 — pemeriksa membuka alasan koreksi, baris demi baris (#2407)
+
+Ini membangun jawaban (b) dari amandemen 2026-12-27. Pemilik memutuskan alasan dibuka setelah diperiksa; butir di bawah yang melampaui keputusan itu adalah pilihan implementasi, yang boleh diubah pemilik.
+
+- **Tempat pernyataan disimpan:** di koreksinya sendiri, `reason_released_by` dan `reason_released_at` (`sql/1270`). Keduanya kosong adalah bawaan. Alasan tidak dapat diubah, jadi pernyataan tetap berbicara tentang teks yang dibaca. Log audit menyimpan setiap pernyataan dan setiap penarikan, hanya dengan ID.
+- **Siapa yang boleh membuatnya:** orang yang perannya memberi `hr_workforce.corrections.read`, lewat `POST .../attendance-corrections/{id}/release-reason`. `data_lifecycle.subject_request.export` saja tidak cukup. Bukan kredensial mesin, bukan sesi dukungan, dan bukan karyawan yang dikoreksi (database mengulang penolakan yang terakhir). Tidak ada izin baru. Masing-masing dari kedua langkah juga dicatat sebagai pembacaan sensitif atas koreksi itu di bawah izin tersebut.
+- **Bisa ditarik:** `.../withhold-reason` mengosongkan kedua kolom. Ekspor berikutnya, dan pemutaran ulang ekspor sebelumnya, menahan alasannya lagi. Yang sudah diserahkan tidak dapat ditarik.
+- **Yang dikatakan ekspor:** `SubjectDataDescriptor.releasableColumns` (`MODULE_CONTRACT_VERSION` **4.36.0**) membuat kolomnya tetap diredaksi dan hanya membacanya dari baris yang sudah dibuka. Laporan menghitung baris yang masih menahannya (`withheldValues`). `subject-data:registry:check` menolak kolom yang dapat dibuka tetapi tidak terdaftar di `RELEASABLE_COLUMN_KEYS`.
+- **Penjaga status `sql/198`** kini menyala untuk pembaruan kolom yang memang ditulis untuknya, supaya ia tidak menolak pernyataan pada koreksi yang sudah diputuskan. Kolom yang kelak ditambahkan ke tabel harus masuk daftar itu; sebuah uji membandingkannya dengan katalog.
+- **Tidak dibangun:** layar untuk pemeriksa, pemeriksaan otomatis atas teksnya, dan penyuntingan atau penyamaran sebagian teks.

@@ -13067,6 +13067,33 @@ Gated by `hr_workforce.corrections.read`, EXCEPT for the REQUESTER, a workflow A
 | 403    | Access denied by RBAC/ABAC.                   | [`ApiError`](#standard-error-envelope) |
 | 404    | RESOURCE_NOT_FOUND.                           | [`ApiError`](#standard-error-envelope) |
 
+### `POST /api/v1/hr-workforce/attendance-corrections/{id}/release-reason` — Declare a correction reason releasable
+
+- **operationId**: `hrWorkforceAttendanceCorrectionReleaseReason`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_workforce.corrections.read`; `data_lifecycle.subject_request.export` alone is not enough. The caller declares that the reason of this correction reveals nobody else, after reading it, and the data export of the person it is about then carries it (ADR-0142 amendment, ADR-0201). Who and when are stored. Refused for a machine credential, for a support session (403 SUPPORT_SESSION_FORBIDDEN) and for the employee the correction is about (409 REASON_SELF_RELEASE). Requires an Idempotency-Key. Audited with ids only.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+
+**Responses**
+
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The declaration as it now stands. No reason text.                                                              | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, REASON_SELF_RELEASE or REASON_ALREADY_RELEASED.                                          | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+
 ### `POST /api/v1/hr-workforce/attendance-corrections/{id}/settle` — Apply the approval workflow verdict to a correction
 
 - **operationId**: `hrWorkforceAttendanceCorrectionSettle`
@@ -13119,6 +13146,33 @@ Gated by `hr_workforce.corrections.cancel` (high-risk). The REQUESTER only withd
 | 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
 | 404    | RESOURCE_NOT_FOUND.                                                                                            | [`ApiError`](#standard-error-envelope) |
 | 409    | IDEMPOTENCY_CONFLICT, CORRECTION_NOT_PENDING or CORRECTION_ALREADY_DECIDED.                                    | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/hr-workforce/attendance-corrections/{id}/withhold-reason` — Take back the release of a correction reason
+
+- **operationId**: `hrWorkforceAttendanceCorrectionWithholdReason`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `hr_workforce.corrections.read`. Takes the declaration back: the next data export, and a replay of an earlier one, withholds the reason again. What was already handed out cannot be recalled. Refused for a machine credential and for a support session. Requires an Idempotency-Key. Audited with ids only.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+
+**Responses**
+
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The declaration as it now stands. No reason text.                                                              | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT or REASON_NOT_RELEASED.                                                                   | [`ApiError`](#standard-error-envelope) |
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/hr-workforce/attendance-events` — List attendance events

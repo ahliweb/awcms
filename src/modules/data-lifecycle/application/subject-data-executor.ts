@@ -193,12 +193,19 @@ const JSON_TYPES = new Set(["json", "jsonb"]);
 /** What an anonymised text column holds. Not empty string: an operator reading the row must be able to tell "erased" from "never set". */
 export const ANONYMIZED_TEXT = "[erased]";
 
+export type WithheldValues = { column: string; rows: number };
+
 export type SubjectTableExport = {
   key: string;
   tableName: string;
   ownerModuleKey: string;
   /** Columns held back — carried so the report can SAY what it withheld. */
   redactedColumns: readonly string[];
+  /**
+   * Only for a table with `releasableColumns` (Issue #2407): in how many of
+   * `rows` each such column is still held back. Counts, never values.
+   */
+  withheldValues?: readonly WithheldValues[];
   /** Rows that ARE the person's (matched through a `subject` column), every non-redacted column. */
   rows: readonly Record<string, unknown>[];
   /**
@@ -443,6 +450,84 @@ function subjectPredicate(
 }
 
 /**
+ * The SELECT list of a whole-row read: every column that is not redacted, and
+ * each releasable column as a `CASE` on the column that records its release, so
+ * a value nobody released does not leave the database.
+ */
+function wholeRowColumns(
+  entry: SubjectPlanEntry,
+  columns: readonly ColumnType[]
+): string[] {
+  const redacted = new Set(entry.redactedColumns);
+  const names = new Set(columns.map((column) => column.column));
+  const released = entry.releasableColumns
+    .filter(
+      (release) =>
+        names.has(release.column) && names.has(release.releasedWhenSet)
+    )
+    .map(
+      (release) =>
+        `CASE WHEN ${quoted(release.releasedWhenSet)} IS NOT NULL ` +
+        `THEN ${quoted(release.column)} END AS ${quoted(release.column)}`
+    );
+
+  return [
+    ...columns
+      .map((column) => column.column)
+      .filter((column) => !redacted.has(column))
+      .map(quoted),
+    ...released
+  ];
+}
+
+/**
+ * Drops the empty member of every value that was not released and says what
+ * the table still holds back: the number of rows per releasable column, and
+ * `redactedColumns` without a column that no row withholds.
+ */
+export function applyColumnReleases(
+  entry: SubjectPlanEntry,
+  rows: readonly Record<string, unknown>[]
+): {
+  rows: Record<string, unknown>[];
+  redactedColumns: readonly string[];
+  withheldValues?: WithheldValues[];
+} {
+  if (entry.releasableColumns.length === 0) {
+    return { rows: [...rows], redactedColumns: entry.redactedColumns };
+  }
+
+  const isHeld = (row: Record<string, unknown>, releasedWhenSet: string) =>
+    row[releasedWhenSet] === null || row[releasedWhenSet] === undefined;
+  const cleaned = rows.map((row) => {
+    const copy = { ...row };
+
+    for (const release of entry.releasableColumns) {
+      if (isHeld(row, release.releasedWhenSet)) delete copy[release.column];
+    }
+
+    return copy;
+  });
+  const withheldValues = entry.releasableColumns.map((release) => ({
+    column: release.column,
+    rows: rows.filter((row) => isHeld(row, release.releasedWhenSet)).length
+  }));
+  const releasedEverywhere = new Set(
+    withheldValues
+      .filter((held) => rows.length > 0 && held.rows === 0)
+      .map((held) => held.column)
+  );
+
+  return {
+    rows: cleaned,
+    redactedColumns: entry.redactedColumns.filter(
+      (column) => !releasedEverywhere.has(column)
+    ),
+    withheldValues
+  };
+}
+
+/**
  * Read every exportable table for this subject.
  *
  * Redacted columns are excluded by SELECTing the complement rather than by
@@ -464,12 +549,8 @@ export async function readSubjectExport(
   for (const entry of plan.exportEntries) {
     const table = quoted(entry.tableName);
     const tenantColumn = quoted(entry.tenantColumn);
-    const redacted = new Set(entry.redactedColumns);
     const tableColumns = columnTypes.get(entry.tableName) ?? [];
-    const selected = tableColumns
-      .map((column) => column.column)
-      .filter((column) => !redacted.has(column))
-      .map(quoted);
+    const selected = wholeRowColumns(entry, tableColumns);
 
     // Every column redacted means the row has nothing left to disclose. Reading
     // it would return a count dressed as content.
@@ -530,8 +611,7 @@ export async function readSubjectExport(
       key: entry.key,
       tableName: entry.tableName,
       ownerModuleKey: entry.ownerModuleKey,
-      redactedColumns: entry.redactedColumns,
-      rows,
+      ...applyColumnReleases(entry, rows),
       actorStampedRows,
       truncated
     });
@@ -568,11 +648,7 @@ export async function readSubjectRowsByIds(
   if (safeIds.length === 0) return { rows: [], actorStampedRows: [] };
 
   const tableColumns = columnTypes.get(entry.tableName) ?? [];
-  const redacted = new Set(entry.redactedColumns);
-  const selected = tableColumns
-    .map((column) => column.column)
-    .filter((column) => !redacted.has(column))
-    .map(quoted);
+  const selected = wholeRowColumns(entry, tableColumns);
 
   if (selected.length === 0) return { rows: [], actorStampedRows: [] };
 
