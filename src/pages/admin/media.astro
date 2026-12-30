@@ -595,6 +595,36 @@ const columnCount = canActOnAny ? 10 : 9;
     "Every media object this tenant has registered, in any state \u2014 including the ones that never finished uploading or failed verification. Deleting is reversible; purging is not, and clears the registry row rather than the stored file."
   )}
 >
+  <span
+    id="media-script-text"
+    data-msg-choose-file={t("Choose a file to upload.")}
+    data-msg-reading={t("Reading the file…")}
+    data-msg-uploading={t("Uploading… {progress}")}
+    data-msg-uploaded={t("Uploaded. Reloading…")}
+    data-msg-disk-failed={t(
+      "The file could not be read from disk. Nothing was uploaded."
+    )}
+    data-msg-restore-failed={t(
+      "Could not restore the media object. Please try again."
+    )}
+    data-msg-restoring={t("Restoring…")}
+    data-msg-this-object={t("this object")}
+    data-msg-purge-question={t(
+      "Purge {label}? This removes its registry row permanently and cannot be undone. The stored file is removed later by the reconciliation job."
+    )}
+    data-msg-referenced={t(
+      "This object is still referenced by another resource. Remove that reference first."
+    )}
+    data-msg-purge-failed={t(
+      "Could not purge the media object. Please try again."
+    )}
+    data-msg-purging={t("Purging…")}
+    data-msg-rights-failed={t(
+      "Could not save the usage rights. Please try again."
+    )}
+    data-msg-saving={t("Saving…")}
+    hidden
+  ></span>
   {!canRead && (
     <p class="state-notice fade-in-up" id="media-denied">
       {t("You do not have permission to view the media library.")}
@@ -1258,6 +1288,9 @@ const columnCount = canActOnAny ? 10 : 9;
     formatByteSize
   } from "../../lib/ui/media-image-compression-plan";
 
+  const text: DOMStringMap =
+    document.getElementById("media-script-text")?.dataset ?? {};
+
   const actionError = messageBox("media-action-error");
 
   /**
@@ -1302,7 +1335,7 @@ const columnCount = canActOnAny ? 10 : 9;
       const file = fileInput.files?.[0];
 
       if (!file) {
-        uploadError.show("Choose a file to upload.");
+        uploadError.show(text.msgChooseFile ?? "");
         return;
       }
 
@@ -1316,7 +1349,7 @@ const columnCount = canActOnAny ? 10 : 9;
       // included; only the file input is this page's.
       fileInput.disabled = true;
 
-      showProgress("Reading the file…");
+      showProgress(text.msgReading ?? "");
 
       try {
         const outcome = await uploadMediaFile(file, {
@@ -1345,11 +1378,15 @@ const columnCount = canActOnAny ? 10 : 9;
             );
           },
           onProgress: (reading) =>
-            showProgress(`Uploading… ${formatProgress(reading)}`)
+            showProgress(
+              (text.msgUploading ?? "").replace("{progress}", () =>
+                formatProgress(reading)
+              )
+            )
         });
 
         if (outcome.ok) {
-          showProgress("Uploaded. Reloading…");
+          showProgress(text.msgUploaded ?? "");
           holdForNavigation();
           window.location.reload();
           return;
@@ -1375,9 +1412,7 @@ const columnCount = canActOnAny ? 10 : 9;
       } catch {
         showCompression("");
         showProgress("");
-        uploadError.show(
-          "The file could not be read from disk. Nothing was uploaded."
-        );
+        uploadError.show(text.msgDiskFailed ?? "");
       } finally {
         fileInput.disabled = false;
       }
@@ -1446,24 +1481,22 @@ const columnCount = canActOnAny ? 10 : 9;
           undefined,
           idempotency()
         ),
-      "Could not restore the media object. Please try again.",
-      "Restoring…"
+      text.msgRestoreFailed ?? "",
+      text.msgRestoring ?? ""
     );
   });
 
   onAction(".media-purge-btn", async (button) => {
     const id = button.dataset.mediaId;
     if (!id) return;
-    const label = button.dataset.mediaLabel ?? "this object";
+    const label = button.dataset.mediaLabel ?? text.msgThisObject ?? "";
 
     // The one action on this screen that cannot be undone.
-    if (
-      !(await confirmAction(
-        `Purge ${label}? This removes its registry row permanently and cannot be undone. The stored file is removed later by the reconciliation job.`
-      ))
-    ) {
-      return;
-    }
+    const question = (text.msgPurgeQuestion ?? "").replace(
+      "{label}",
+      () => label
+    );
+    if (!question || !(await confirmAction(question))) return;
 
     await mutateAndReload(
       button,
@@ -1479,9 +1512,9 @@ const columnCount = canActOnAny ? 10 : 9;
       // in a way "try again" is not — retrying will never succeed.
       (errorCode) =>
         errorCode === "MEDIA_OBJECT_REFERENCED"
-          ? "This object is still referenced by another resource. Remove that reference first."
-          : "Could not purge the media object. Please try again.",
-      "Purging…"
+          ? (text.msgReferenced ?? "")
+          : (text.msgPurgeFailed ?? ""),
+      text.msgPurging ?? ""
     );
   });
 
@@ -1542,8 +1575,8 @@ const columnCount = canActOnAny ? 10 : 9;
             },
             idempotency()
           ),
-        "Could not save the usage rights. Please try again.",
-        "Saving\u2026"
+        text.msgRightsFailed ?? "",
+        text.msgSaving ?? ""
       );
     });
   }

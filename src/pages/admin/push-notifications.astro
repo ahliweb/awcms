@@ -177,6 +177,36 @@ const messageColumns = canCancel ? 8 : 7;
 ---
 
 <AdminLayout title={t("Push notifications")}>
+  <span
+    id="push-notifications-script-text"
+    data-msg-not-configured={t(
+      "Push is not configured on this deployment, so this browser cannot subscribe."
+    )}
+    data-msg-no-record={t(
+      "This browser is subscribed, but the server has no active record of it. Enable again to repair."
+    )}
+    data-msg-off={t("Notifications are off on this device.")}
+    data-msg-on={t("Notifications are on for this device ({endpoint}).")}
+    data-msg-no-key={t("No VAPID public key is configured on this deployment.")}
+    data-msg-asking={t("Asking this browser for permission…")}
+    data-msg-revoke-failed={t("The device could not be revoked.")}
+    data-msg-no-device={t(
+      "You have no active device. Enable notifications above first."
+    )}
+    data-msg-disabled={t("Push delivery is switched off on this deployment.")}
+    data-msg-test-failed={t("The test notification could not be queued.")}
+    data-msg-test-queued={t(
+      "Test notification queued. It arrives on the next push:dispatch pass."
+    )}
+    data-msg-not-cancellable={t(
+      "That message is no longer waiting in the queue — it was already sent, failed, or is being sent right now."
+    )}
+    data-msg-cancel-failed={t("The message could not be cancelled.")}
+    data-msg-access-revoked={t(
+      "Your access to the push console was revoked. Reload the page to see what you can still view."
+    )}
+    hidden
+  ></span>
   <Fragment slot="page-description">
     {t(
       "The device push outbox. A notification is queued in the same transaction as the thing that caused it; delivery happens afterwards, on the"
@@ -695,6 +725,9 @@ const messageColumns = canCancel ? 8 : 7;
     detectPushEnvironment
   } from "../../lib/ui/push-install-guidance";
 
+  const text: DOMStringMap =
+    document.getElementById("push-notifications-script-text")?.dataset ?? {};
+
   const errorBox = messageBox("push-notifications-action-error");
   const devicePanel = document.getElementById("push-notifications-device");
   const stateLine = document.getElementById("push-device-state");
@@ -721,9 +754,7 @@ const messageColumns = canCancel ? 8 : 7;
     if (!devicePanel || !stateLine) return;
 
     if (devicePanel.dataset.webPushReady !== "true") {
-      setState(
-        "Push is not configured on this deployment, so this browser cannot subscribe."
-      );
+      setState(text.msgNotConfigured ?? "");
       return;
     }
 
@@ -773,8 +804,8 @@ const messageColumns = canCancel ? 8 : 7;
     if (!local || active.length === 0) {
       setState(
         active.length === 0 && local
-          ? "This browser is subscribed, but the server has no active record of it. Enable again to repair."
-          : "Notifications are off on this device."
+          ? (text.msgNoRecord ?? "")
+          : (text.msgOff ?? "")
       );
       if (enableButton) enableButton.hidden = false;
       if (disableButton) disableButton.hidden = true;
@@ -789,7 +820,9 @@ const messageColumns = canCancel ? 8 : 7;
         local.endpoint.endsWith(row.endpointMasked.slice(-6))
       ) ?? active[0]!;
 
-    setState(`Notifications are on for this device (${mine.endpointMasked}).`);
+    setState(
+      (text.msgOn ?? "").replace("{endpoint}", () => mine.endpointMasked)
+    );
     if (enableButton) enableButton.hidden = true;
     if (disableButton) {
       disableButton.hidden = false;
@@ -808,11 +841,11 @@ const messageColumns = canCancel ? 8 : 7;
     const key = devicePanel.dataset.applicationServerKey ?? "";
 
     if (key === "") {
-      errorBox.show("No VAPID public key is configured on this deployment.");
+      errorBox.show(text.msgNoKey ?? "");
       return;
     }
 
-    setState("Asking this browser for permission…");
+    setState(text.msgAsking ?? "");
 
     const outcome = await enablePushOnThisDevice(key);
 
@@ -834,7 +867,7 @@ const messageColumns = canCancel ? 8 : 7;
     const outcome = await disablePushOnThisDevice(subscriptionId);
 
     if (!outcome.ok) {
-      errorBox.show(outcome.reason ?? "The device could not be revoked.");
+      errorBox.show(outcome.reason ?? text.msgRevokeFailed ?? "");
       return;
     }
 
@@ -849,17 +882,15 @@ const messageColumns = canCancel ? 8 : 7;
     if (!result.ok) {
       errorBox.show(
         result.errorCode === "NO_ACTIVE_SUBSCRIPTION"
-          ? "You have no active device. Enable notifications above first."
+          ? (text.msgNoDevice ?? "")
           : result.errorCode === "PUSH_DISABLED"
-            ? "Push delivery is switched off on this deployment."
-            : "The test notification could not be queued."
+            ? (text.msgDisabled ?? "")
+            : (text.msgTestFailed ?? "")
       );
       return;
     }
 
-    setState(
-      "Test notification queued. It arrives on the next push:dispatch pass."
-    );
+    setState(text.msgTestQueued ?? "");
   });
 
   onAction("button.push-cancel", async (button) => {
@@ -876,8 +907,8 @@ const messageColumns = canCancel ? 8 : 7;
     if (!result.ok) {
       errorBox.show(
         result.errorCode === "PUSH_MESSAGE_NOT_CANCELLABLE"
-          ? "That message is no longer waiting in the queue — it was already sent, failed, or is being sent right now."
-          : "The message could not be cancelled."
+          ? (text.msgNotCancellable ?? "")
+          : (text.msgCancelFailed ?? "")
       );
       return;
     }
@@ -952,9 +983,7 @@ const messageColumns = canCancel ? 8 : 7;
     source.addEventListener("authorization-revoked", () => {
       source.close();
       if (liveBadge) liveBadge.hidden = true;
-      errorBox.show(
-        "Your access to the push console was revoked. Reload the page to see what you can still view."
-      );
+      errorBox.show(text.msgAccessRevoked ?? "");
     });
 
     source.addEventListener("stream-error", () => {
