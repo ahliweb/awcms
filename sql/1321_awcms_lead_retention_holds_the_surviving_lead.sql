@@ -10,13 +10,19 @@
 -- holds nothing. One step is enough: a lead that absorbed another cannot itself
 -- be absorbed while that merge is live.
 --
--- Additive: column grants to the two owner roles and two replaced functions.
+-- Additive: column grants to the two owner roles and to awcms_worker, and two
+-- replaced functions.
 -- The retainer already reads the other three columns (sql/981).
 
 GRANT SELECT (reverted_at)
   ON awcms_crm_lead_merges TO awcms_crm_lead_retainer;
 GRANT SELECT (tenant_id, survivor_lead_id, absorbed_lead_id, reverted_at)
   ON awcms_crm_lead_merges TO awcms_crm_lead_notice_reader;
+
+-- `crm-follow-up:retention:purge` asks the same of the merge records, in its
+-- hold port. No snapshot and no note.
+GRANT SELECT (tenant_id, survivor_lead_id, absorbed_lead_id, reverted_at)
+  ON awcms_crm_lead_merges TO awcms_worker;
 
 CREATE OR REPLACE FUNCTION awcms_crm_lead_retention_due(
   p_tenant_id uuid,

@@ -3162,6 +3162,10 @@ export const WORKER_COLUMN_GRANTS: Record<
   awcms_crm_leads: {
     SELECT: ["tenant_id", "id", "status", "deleted_at", "merged_into_lead_id"]
   },
+  // sql/1321 (Issue #2463): the live merges, for the same hold.
+  awcms_crm_lead_merges: {
+    SELECT: ["tenant_id", "survivor_lead_id", "absorbed_lead_id", "reverted_at"]
+  },
   // sql/382 (Issue #1164): the generic purge's key, tenant and cursor, plus
   // what the projector reads and writes when the domain-event dispatcher runs it
   // as this role (#1275 audit, H-1). Never `assignee_tenant_user_id`,

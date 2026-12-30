@@ -336,7 +336,10 @@ The owner chose two more answers on 30 December 2026, in choice dialogues, to fi
     keeps them. A table without a lifecycle descriptor needs a tenant-wide legal hold.
 11. **The surviving lead of a merge waits too.** The sweep and its notice read the merge
     records: while a merge is not reverted, a linked restricted person on the absorbed lead
-    also holds the survivor (`sql/1321`). A reverted merge holds nothing.
+    also holds the survivor (`sql/1321`). A reverted merge holds nothing. Two leads absorbed
+    into one survivor do not hold each other: a link on one of them holds that lead and the
+    survivor, not the other. The decisions of 30 December 2026 are recorded on
+    [#2463](https://github.com/ahliweb/awcms/issues/2463#issuecomment-8214125660).
 
 ## Consequences
 

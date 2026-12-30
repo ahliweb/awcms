@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:d39e1a9d636d766ff728ea6d72933fb73617d66657d2f39c1c566a765159d72c -->
+<!-- i18n-source-hash: sha256:01ceed793ed0a2b9820dd89dc9f6da527ebea44274a84653fee8409bd9f05f06 -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -357,7 +357,10 @@ menuntaskan #2463:
 11. **Prospek tujuan sebuah penggabungan juga menunggu.** Sapuan dan pemberitahuannya membaca
     catatan penggabungan: selama penggabungan belum dibatalkan, orang dibatasi yang tertaut
     pada prospek yang diserap juga menahan prospek tujuannya (`sql/1321`). Penggabungan yang
-    dibatalkan tidak menahan apa pun.
+    dibatalkan tidak menahan apa pun. Dua prospek yang diserap ke satu prospek tujuan tidak
+    saling menahan: tautan pada salah satunya menahan prospek itu dan tujuannya, bukan yang
+    lain. Keputusan 30 Desember 2026 dicatat di
+    [#2463](https://github.com/ahliweb/awcms/issues/2463#issuecomment-8214125660).
 
 ## Konsekuensi
 

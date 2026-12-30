@@ -454,7 +454,12 @@ suite("subject request records and a restriction", () => {
     const who = await person(T1);
     const id = await record(T1, who);
 
-    await assertRejected(
+    const refused = (error: Error): void => {
+      expect(String((error as { errno?: unknown }).errno)).toBe("42501");
+      expect(error.message).toContain("only the archive job marks");
+    };
+
+    const update = await assertRejected(
       withTenantOrThrow(getAppRoleSql(), T1, async (tx) => {
         await tx`
           UPDATE awcms_subject_requests SET archived_at = now() WHERE id = ${id}
@@ -462,19 +467,21 @@ suite("subject request records and a restriction", () => {
       }),
       "a mark set by the application"
     );
+    refused(update);
     resetDatabaseCircuitBreakerForTests();
-    await assertRejected(
+    const insert = await assertRejected(
       withTenantOrThrow(getAppRoleSql(), T1, async (tx) => {
         await tx`
           INSERT INTO awcms_subject_requests
             (tenant_id, subject_tenant_user_id, request_type, status, reason,
              requested_by, archived_at)
-          VALUES (${T1}, ${who.userId}, 'export', 'pending_approval', 'test',
+          VALUES (${T1}, ${who.userId}, 'erasure', 'pending_approval', 'test',
                   ${staff.get(T1)![0]}, now())
         `;
       }),
       "a new record that claims to be archived"
     );
+    refused(insert);
     resetDatabaseCircuitBreakerForTests();
     expect(await records(T1)).toEqual(new Map([[id, false]]));
 
