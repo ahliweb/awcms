@@ -9,7 +9,9 @@
 -- The SLA job applies nothing to such a row; the event consumer still does. No
 -- module of this repository declares a source, so there is nothing to backfill.
 --
--- `awcms_worker` may set it on INSERT; the guard lets no role change it.
+-- `awcms_worker` may set it on INSERT. The guard lets nobody change a value, and
+-- lets every other role fill a missing one once, so that an app which already uses
+-- a source can complete its own rows.
 --
 -- The guard also gets one exception. A withdrawal is final, so it is accepted when
 -- its event is older than the state already applied: an erasure whose delivery
@@ -36,7 +38,8 @@ BEGIN
      OR NEW.source_kind IS DISTINCT FROM OLD.source_kind
      OR NEW.source_ref IS DISTINCT FROM OLD.source_ref
      OR NEW.contact_ref IS DISTINCT FROM OLD.contact_ref
-     OR NEW.source_module IS DISTINCT FROM OLD.source_module
+     OR (NEW.source_module IS DISTINCT FROM OLD.source_module
+         AND (OLD.source_module IS NOT NULL OR awcms_inbox_is_worker()))
      OR NEW.channel_account_id IS DISTINCT FROM OLD.channel_account_id
      OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
     RAISE EXCEPTION 'an inbox conversation identity is immutable'

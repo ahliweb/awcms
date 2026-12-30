@@ -554,6 +554,42 @@ suite("inbox conversation sources, projection (#2322)", () => {
     ).toBe("23514");
   });
 
+  test("a missing source module is filled once, then the sweep applies the erasure", async () => {
+    const contact = crypto.randomUUID();
+    const ref = crypto.randomUUID();
+
+    await interaction(ref, contact, ago(10));
+    await dispatch();
+    // As a row from before sql/1371.
+    await getAdminSql().begin(async (tx) => {
+      await tx.unsafe("SET LOCAL session_replication_role = replica");
+      await tx`
+        UPDATE awcms_inbox_conversations SET source_module = NULL
+        WHERE tenant_id = ${TENANT} AND source_ref = ${ref}
+      `;
+    });
+    await erasure(contact);
+
+    const sweep = () =>
+      withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+        applyRecentSourceCustomerStates(tx, TENANT, ago(60))
+      );
+    const fill = (moduleKey: string) =>
+      getAdminSql()`
+        UPDATE awcms_inbox_conversations SET source_module = ${moduleKey}
+        WHERE tenant_id = ${TENANT} AND source_ref = ${ref}
+      `.then(
+        () => "written",
+        (error) => error.errno
+      );
+
+    expect(await sweep()).toBe(0);
+    expect(await fill(sourceModule.key)).toBe("written");
+    expect(await fill("other")).toBe("23514");
+    expect(await sweep()).toBe(1);
+    expect((await conversation(ref))!.customer_state).toBe("withdrawn");
+  });
+
   test("the projector's role cannot move a conversation to another module", async () => {
     const ref = crypto.randomUUID();
 
