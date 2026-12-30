@@ -953,7 +953,7 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
       `) as { secret_id: string }[];
 
       expect(
-        await inTenant(T1, (tx) =>
+        await inOwner(T1, (tx) =>
           newOnly.resolve(tx, {
             tenantId: T1,
             secretId: rows[0]!.secret_id,

@@ -1293,11 +1293,15 @@ suite("email sender routing against PostgreSQL (Issue #1160)", () => {
 
     expect(seen.map((row) => row.id)).not.toContain(ref.secretId);
 
-    const credential = await inTenant(TENANT_A, (tx) =>
-      credentials.resolveEmailCredential(tx, {
-        tenantId: TENANT_A,
-        accountId: sender.id
-      })
+    // As the role the dispatcher runs as: `awcms_app` selects no ciphertext.
+    const credential = await withTenantOrThrow(
+      getWorkerRoleSql(),
+      TENANT_A,
+      (tx) =>
+        credentials.resolveEmailCredential(tx, {
+          tenantId: TENANT_A,
+          accountId: sender.id
+        })
     );
 
     expect(credential).toMatchObject({
