@@ -215,6 +215,7 @@ describe("the decisions", () => {
       "identity_access.delegated_access_grants",
       "identity_access.invitations",
       "identity_access.password_reset_tokens",
+      "identity_access.registration_requests",
       "newsletter.subscribers",
       "omes_control.ai_egress_approvals",
       "omes_control.ai_privacy_posture",
@@ -224,7 +225,7 @@ describe("the decisions", () => {
       "omes_control.operation_requests",
       "omes_control.servers"
     ]);
-    expect(keys("all").length).toBe(generic.length - 14);
+    expect(keys("all").length).toBe(generic.length - 15);
   });
 });
 
@@ -289,6 +290,20 @@ describe("the clause", () => {
     );
   });
 
+  test("an account names its person, and a completed erasure lets the row go", () => {
+    const invitations = generic.find(
+      (d) => d.key === "identity_access.invitations"
+    )!;
+    const { where } = purgeCandidates(invitations, TENANT, CUTOFF);
+
+    expect(where).toContain(
+      "FROM awcms_tenant_users AS o WHERE o.tenant_id = r.tenant_id AND o.id = r.accepted_tenant_user_id AND EXISTS (SELECT 1 FROM awcms_identities AS i"
+    );
+    expect(where).toContain("p.profile_id = i.profile_id");
+    expect(where).toContain("p.subject_tenant_user_id = o.id");
+    expect(where).toContain("r.accepted_tenant_user_id IS NULL");
+  });
+
   test("the table that names the person has to name one", () => {
     expect(
       gate(
@@ -326,7 +341,7 @@ describe("the clause", () => {
         `r.tenant_id = $1 AND r.${descriptor.cursorColumn} < `
       );
       expect(where.split("EXISTS (").length).toBe(
-        where.split(/[op]\.tenant_id = [ro]\.tenant_id/).length
+        where.split(/[iop]\.tenant_id = [ro]\.tenant_id/).length
       );
     }
   });

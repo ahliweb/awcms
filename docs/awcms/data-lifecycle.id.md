@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:0c0f34a19d2f55dc61c01dff347343dc73f63bb346e2f8f0346366921e8e16f4 -->
+<!-- i18n-source-hash: sha256:f7d3226601a47bccbfd87196740904021aad2a8bed0273cfa10ed0f69223f2c1 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -407,6 +407,17 @@ Seseorang boleh meminta agar datanya hanya disimpan dan tidak dipakai lagi. Atur
   Di job surel, kegagalan yang sama membatalkan seluruh putaran tenant itu (termasuk event
   provider dan penerima uji kirim), keluarannya menghitungnya di `failedTenants`, dan tenant
   lain tetap diproses.
+- **Draf formulir, undangan, dan permintaan pendaftaran milik akun juga tetap ada** (#2463),
+  sejak permintaan diterima: `form-drafts:purge` menyimpan draf yang dibuat akun itu (tetap
+  ditandai `expired` bila sudah waktunya), dan `data-lifecycle:archive-purge` menyimpan
+  undangan yang diterima akun itu serta permintaan yang disetujui yang menjadi asal akunnya.
+  Undangan yang tidak pernah diterima dan permintaan tanpa akun hanya memuat alamat.
+  Keduanya tidak dicocokkan dan tetap dihapus menurut umur; pasang legal hold bila Anda
+  memerlukannya. Undangan dan permintaan milik akun yang penghapusannya sudah dijalankan
+  tidak ditahan. Tidak ada lantai basis data untuk ketiga tabel ini. Bila pertanyaannya
+  gagal, `form-drafts:purge` tidak menghapus apa pun untuk tenant itu dan berhenti dengan
+  galat, jadi tenant berikutnya tidak diproses pada run itu, dan
+  job arsip dan purge melaporkan descriptor yang gagal.
 - **Jangan ditulis di catatan atau alasan:** data kesehatan dan rincian lain yang tidak
   diperlukan untuk keputusannya. Teks ini ikut dalam ekspor data orangnya.
 - **Setelah pemulihan**, pembatasan yang dibuat sesudah cadangan hilang, dan tidak ada apa

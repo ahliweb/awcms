@@ -3037,8 +3037,16 @@ export const WORKER_COLUMN_GRANTS: Record<
   awcms_session_handoff_codes: { SELECT: ["id", "tenant_id", "expires_at"] },
   awcms_oidc_auth_requests: { SELECT: ["id", "tenant_id", "expires_at"] },
   // The next four carry the columns of their `purgeableRows` (sql/1210).
+  // sql/1290 (Issue #2463): the account that accepted, to skip a restricted
+  // person.
   awcms_invitations: {
-    SELECT: ["id", "tenant_id", "created_at", "expires_at"]
+    SELECT: [
+      "id",
+      "tenant_id",
+      "created_at",
+      "expires_at",
+      "accepted_tenant_user_id"
+    ]
   },
   awcms_delegated_access_grants: {
     SELECT: ["id", "tenant_id", "created_at", "expires_at"]

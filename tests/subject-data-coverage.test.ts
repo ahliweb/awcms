@@ -462,6 +462,7 @@ describe("the contract version records the addition", () => {
     // 4.34.0 (Issue #2322) adds `inboxConversationSources`; nothing here.
     // 4.35.0 (Issue #2403) adds the condition `personVia` to `purgeableRows`; likewise nothing here.
     // 4.36.0 (Issue #2407) adds `releasableColumns`: a redacted column a reviewer releases row by row.
-    expect(MODULE_CONTRACT_VERSION).toBe("4.36.0");
+    // 4.37.0 (Issue #2463) lets `personVia` name `awcms_tenant_users`; nothing here.
+    expect(MODULE_CONTRACT_VERSION).toBe("4.37.0");
   });
 });

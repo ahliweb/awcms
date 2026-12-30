@@ -176,6 +176,9 @@ separate data controller, and FORCE RLS models the correct thing.
   longer has is missed, and mail to a shared address is kept longer for everybody who uses
   it. Visit records and comment author
   details that name their account stay too (#2463); anonymous visits and comments do not.
+  Form drafts their account created, the invitation it accepted and the registration request
+  it was created from stay too; an invitation nobody accepted and a request without an
+  account hold only an address and are purged by age.
   The privacy notice has to say so, for
   example: "If you ask us to restrict the processing of your data, we keep your attendance
   location results, your account, your profile and records of messages sent to you (not WhatsApp

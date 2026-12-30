@@ -39,11 +39,20 @@ export function assertSafeIdentifier(
 }
 
 /**
- * For the table `o` that names the person. A request that still waits for a
+ * For the alias that names the person. A request that still waits for a
  * decision counts too: a deletion could not be undone when it is granted.
  */
-const PERSON_NOT_RESTRICTED =
-  "NOT EXISTS (SELECT 1 FROM awcms_processing_restrictions AS p WHERE p.tenant_id = o.tenant_id AND p.profile_id = o.profile_id AND p.status IN ('requested', 'applied'))";
+const personNotRestricted = (alias: "o" | "i"): string =>
+  `NOT EXISTS (SELECT 1 FROM awcms_processing_restrictions AS p WHERE p.tenant_id = o.tenant_id AND p.profile_id = ${alias}.profile_id AND p.status IN ('requested', 'applied'))`;
+
+/**
+ * An account whose erasure has run (Issue #2463, ADR-0203 section 6): the
+ * person asked for it, or the retention sweep erased the account, so a row
+ * about that account is not held any more. Read from the request ledger, which
+ * no visitor can write, and not from the erased columns.
+ */
+const erasureCompleted = (account: string): string =>
+  `EXISTS (SELECT 1 FROM awcms_subject_requests AS p ${account} AND p.request_type = 'erasure' AND p.status = 'completed')`;
 
 /**
  * A generic descriptor without the statement. A named class so that
@@ -169,11 +178,38 @@ export function purgeCandidates(
       return inOtherTable(condition.rowIn, condition.match, condition.where);
     }
     if ("personVia" in condition) {
+      // The two account tables do not all hold `profile_id` themselves, and
+      // their rows outlive an erasure, so both have a clause of their own.
+      if (condition.personVia === "awcms_tenant_users") {
+        const erased = erasureCompleted(
+          "WHERE p.tenant_id = o.tenant_id AND p.subject_tenant_user_id = o.id"
+        );
+
+        return inOtherTable(
+          condition.personVia,
+          condition.match,
+          [],
+          `EXISTS (SELECT 1 FROM awcms_identities AS i WHERE i.tenant_id = o.tenant_id AND i.id = o.identity_id AND (${personNotRestricted("i")} OR ${erased}))`
+        );
+      }
+      if (condition.personVia === "awcms_identities") {
+        const erased = erasureCompleted(
+          "JOIN awcms_tenant_users AS u ON u.tenant_id = p.tenant_id AND u.id = p.subject_tenant_user_id WHERE p.tenant_id = o.tenant_id AND u.identity_id = o.id"
+        );
+
+        return inOtherTable(
+          condition.personVia,
+          condition.match,
+          [],
+          `(${personNotRestricted("o")} OR ${erased})`
+        );
+      }
+
       return inOtherTable(
         condition.personVia,
         condition.match,
         [],
-        PERSON_NOT_RESTRICTED
+        personNotRestricted("o")
       );
     }
 

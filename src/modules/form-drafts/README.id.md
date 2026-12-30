@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:1acfbe3b3a73efdd954f34d773827fcfd26c8c4e23d458633cda57fbae608259 -->
+<!-- i18n-source-hash: sha256:5b0dc42a6b5fc679eea93772d9be3c62af7dc7874f6f4e21101d03cbde5e0ce5 -->
 
 # form_drafts
 
@@ -82,6 +82,13 @@ dapat dipisahkan:
    `updated_at`.
 
 Keduanya berbatas (5000/batch) dan mengaudit dirinya sendiri.
+
+### Orang yang dibatasi dilewati
+
+Selama permintaan pembatasan pemrosesan data seseorang berstatus `requested` atau `applied`
+(ADR-0203, #2463), fase 2 menyimpan draf yang dibuat akun itu. Pertanyaannya bagian dari
+`DELETE`, sebelum `LIMIT`; bila tidak bisa dijawab, tidak ada draf tenant itu yang dihapus.
+Fase 1 tidak menghapus apa pun dan tidak diberi syarat.
 
 ### Penegakan legal hold ada DI SINI, bukan di `data_lifecycle`
 

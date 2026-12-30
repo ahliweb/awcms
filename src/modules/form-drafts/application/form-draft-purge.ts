@@ -38,6 +38,13 @@ import type { LegalHoldGuardPort } from "../../_shared/ports/legal-hold-guard-po
  * `data_lifecycle`'s `application`/`domain` code — that would create a
  * forbidden circular cross-module import (the cross-module import rule); the port
  * is the documented way around it.
+ *
+ * A restricted person is skipped (Issue #2463, ADR-0203): while a request to
+ * restrict is `requested` or `applied`, step 2 keeps the drafts that account
+ * created. The question is part of the statement, before its LIMIT, so such a
+ * person takes no place in a batch, and when it cannot be answered the pass of
+ * that tenant deletes nothing. Step 1 is not gated: it deletes nothing. An
+ * erasure the person asked for removes drafts itself and is not delayed.
  */
 export const FORM_DRAFT_DEFAULT_RETENTION_DAYS = 30;
 export const FORM_DRAFT_PURGE_BATCH_LIMIT = 5000;
@@ -159,11 +166,21 @@ export async function purgeExpiredFormDrafts(
       const deleted = (await tx`
         DELETE FROM awcms_form_drafts
         WHERE id IN (
-          SELECT id FROM awcms_form_drafts
-          WHERE tenant_id = ${tenantId}
-            AND status IN ('expired', 'abandoned')
-            AND updated_at < ${cutoff}
-          ORDER BY updated_at ASC
+          SELECT d.id FROM awcms_form_drafts AS d
+          WHERE d.tenant_id = ${tenantId}
+            AND d.status IN ('expired', 'abandoned')
+            AND d.updated_at < ${cutoff}
+            AND NOT EXISTS (
+              SELECT 1
+              FROM awcms_tenant_users AS u
+              JOIN awcms_identities AS i
+                ON i.tenant_id = u.tenant_id AND i.id = u.identity_id
+              JOIN awcms_processing_restrictions AS p
+                ON p.tenant_id = i.tenant_id AND p.profile_id = i.profile_id
+              WHERE u.tenant_id = d.tenant_id AND u.id = d.created_by
+                AND p.status IN ('requested', 'applied')
+            )
+          ORDER BY d.updated_at ASC
           LIMIT ${batchLimit}
         )
         RETURNING id
@@ -250,10 +267,20 @@ export async function countPurgeableFormDrafts(
 
       const rows = (await tx`
         SELECT count(*)::int AS count
-        FROM awcms_form_drafts
-        WHERE tenant_id = ${tenantId}
-          AND status IN ('expired', 'abandoned')
-          AND updated_at < ${cutoff}
+        FROM awcms_form_drafts AS d
+        WHERE d.tenant_id = ${tenantId}
+          AND d.status IN ('expired', 'abandoned')
+          AND d.updated_at < ${cutoff}
+          AND NOT EXISTS (
+            SELECT 1
+            FROM awcms_tenant_users AS u
+            JOIN awcms_identities AS i
+              ON i.tenant_id = u.tenant_id AND i.id = u.identity_id
+            JOIN awcms_processing_restrictions AS p
+              ON p.tenant_id = i.tenant_id AND p.profile_id = i.profile_id
+            WHERE u.tenant_id = d.tenant_id AND u.id = d.created_by
+              AND p.status IN ('requested', 'applied')
+          )
       `) as { count: number }[];
 
       return rows[0]?.count ?? 0;

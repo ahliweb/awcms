@@ -97,7 +97,10 @@ export function findPurgeableRowsProblems(
         if ("personVia" in condition) {
           need(condition.personVia, [
             "tenant_id",
-            "profile_id",
+            // An account of a tenant names its person through the identity.
+            condition.personVia === "awcms_tenant_users"
+              ? "identity_id"
+              : "profile_id",
             ...Object.keys(condition.match)
           ]);
           continue;

@@ -128,12 +128,24 @@ export const PROCESSING_COVERAGE = [
     asks: true,
     mayContinue: false
   },
+  // #2463, step 4: form drafts, by the account that created them; accepted
+  // invitations, by the account that accepted them; approved registration
+  // requests, by the account created from them. An invitation nobody accepted
+  // and a request without an account hold only an address, which is not
+  // matched: they are under `other_purges`.
+  {
+    processing: "draft_and_sign_up_purge",
+    modules: ["form_drafts", "identity_access"],
+    asks: true,
+    mayContinue: false
+  },
   // #2463. Includes the email rows that are not messages or attempts (provider
   // events, test recipients), mail to an address the person no longer has, and
   // the WhatsApp rows that hold only a number or a hash of one (messages
   // without a profile, service windows, webhook receipts, media requests),
   // anonymous visits and comments, the daily visit totals, reply subscriptions,
-  // abuse reports and abuse telemetry:
+  // abuse reports, abuse telemetry, invitations nobody accepted and
+  // registration requests without an account:
   // these are not matched to a restriction here.
   {
     processing: "other_purges",
