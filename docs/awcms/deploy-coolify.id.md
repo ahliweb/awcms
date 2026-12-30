@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deploy-coolify.md)
 
-<!-- i18n-source-hash: sha256:374ab4e3973d43f2cf7086beb6a766eac55305c0090d79082d6b7549e2f5853b -->
+<!-- i18n-source-hash: sha256:52cb057ce3e9f0b23efc226848b9b629b5d03f9b7e83e8cdee62060cd477b97e -->
 
 # Deploy Coolify
 
@@ -426,11 +426,11 @@ Generate ulang dengan `bun run jobs:env-allowlist:generate`; `bun run jobs:env-a
 
 **Catatan pembaruan: rahasia webhook (`sql/1085`, `sql/1086`, Issue #2352).** Jalankan migrasi sebelum kode baru mulai: webhook masuk ditolak sampai `sql/1085` diterapkan. Ganti `ops/run-job.sh` di host dari rilis yang sama, karena job rotasi kunci membutuhkan login sendiri (lihat di bawah).
 
-**Catatan pembaruan: role web berhenti membaca ciphertext kanal (`sql/1340`, Issue #2352).** Jalankan 12.1.0 lebih dulu: versi itu memuat `sql/1085`, `sql/1086`, dan kode yang memakainya, sehingga tetap bekerja selama migrasi ini diterapkan. Versi yang lebih lama dari 12.1.0 yang masih berjalan sesudah migrasi menolak webhook bertanda tangan sampai aplikasi web baru mulai. Dengan `CHANNEL_ACCOUNTS_ENABLED=true`, setel `WORKER_DATABASE_URL` ke login `awcms_worker` sebelum migrasi: `email:dispatch`, `whatsapp:dispatch`, `whatsapp:media:fetch`, dan `telegram:dispatch` tanpa variabel itu kembali ke `DATABASE_URL`, dan `awcms_app` tidak bisa lagi membuka kredensial kanal tenant. Pada fallback itu:
+**Catatan pembaruan: role web berhenti membaca ciphertext kanal (`sql/1340`, Issue #2352).** Jalankan 12.1.0 lebih dulu: versi itu memuat `sql/1085`, `sql/1086`, dan kode yang memakainya, sehingga tetap bekerja selama migrasi ini diterapkan. Versi yang lebih lama dari 12.1.0 yang masih berjalan sesudah migrasi menolak webhook bertanda tangan sampai aplikasi web baru mulai. Dengan `CHANNEL_ACCOUNTS_ENABLED=true`, setel `WORKER_DATABASE_URL` ke login `awcms_worker` sebelum migrasi: `email:dispatch`, `whatsapp:dispatch`, dan `whatsapp:media:fetch` tanpa variabel itu kembali ke `DATABASE_URL`, dan `awcms_app` tidak bisa lagi membuka kredensial kanal tenant. Pada fallback itu:
 
 - `email:dispatch` tidak mengirim apa pun dari pengirim milik tenant: setiap pesan semacam itu ditahan (`SECRET_STORE_UNAVAILABLE`, event log `email.dispatch.sender_credential_refused`), digagalkan permanen begitu umurnya lebih dari satu jam, dan job tetap keluar dengan kode 0. Pesan dari pengirim deployment tidak terpengaruh.
 - `whatsapp:dispatch` dan `whatsapp:media:fetch` menahan pesan dan berkas tenant; tidak ada yang dikirim atau diambil, dan batas biasa lamanya sebuah item ditahan tetap berlaku.
-- `telegram:dispatch` **tidak** menahan: ia menandai pesan yang menunggu dan pendaftaran webhook sebagai gagal, dan pesan yang gagal tidak dikirim lagi. Setel `WORKER_DATABASE_URL`, atau hentikan job ini, sebelum migrasi.
+- Job yang punya role basis data sendiri, misalnya `telegram-engagement:dispatch`, tidak pernah memakai fallback itu dan tidak terpengaruh.
 
 Kembali ke 12.1.0 tidak perlu perubahan basis data, tetapi `security:readiness` versi itu lalu gagal pada pemeriksaan hibah role runtime, dengan laporan bahwa `awcms_app` tidak punya `SELECT` pada `awcms_channel_secrets`. Temuan itu memang diharapkan: aplikasi 12.1.0 bekerja dengan hibah kolom. Kembali lebih jauh memerlukan migrasi maju yang memberi lagi `SELECT` tingkat tabel.
 
