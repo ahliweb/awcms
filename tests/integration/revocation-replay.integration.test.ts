@@ -597,7 +597,9 @@ suite("erasures:replay repeats revocations (Issue #2437)", () => {
     expect(run.output).toContain(counted(GRANT, "would_revoke=1"));
     expect(run.output).toContain("last scope limit");
     expect(run.output).toContain(counted(SIGN_IN, "would_revoke=2 manual=1"));
-    expect(run.output).toContain(counted(FACTOR, "would_revoke=1 manual=1"));
+    expect(run.output).toContain(
+      counted(FACTOR, "would_revoke=1 already=4 manual=1")
+    );
     expect(run.output).toContain("not in the restored database under this id");
     expect(run.exitCode).toBe(2);
     expect(await access()).toEqual(ACTIVE);
