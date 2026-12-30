@@ -636,5 +636,99 @@ suite(
         ).toBe(404);
       }
     });
+
+    test("an allowed caller creates, edits, deletes and restores through the factory, each with one audit row", async () => {
+      if (!ready) return;
+
+      process.env.ROUTE_RATE_LIMIT_MODE = "report";
+      const audits = () =>
+        count(
+          `SELECT count(*)::int AS n FROM awcms_audit_events WHERE tenant_id = '${tenantId}'`
+        );
+      // One permitted write: its answer, and exactly one new audit row.
+      const write = async (...args: Parameters<typeof call>) => {
+        const before = await audits();
+        const answer = await call(...args);
+
+        expect(answer.status).toBe(200);
+        expect(await audits()).toBe(before + 1);
+
+        return answer.body.data!;
+      };
+      const office = { officeCode: "w5-b1", officeName: "Branch one" };
+      const officeId = String(
+        (await write(postOffice, "POST", offices, ownerToken, office)).id
+      );
+      const twice = await call(postOffice, "POST", offices, ownerToken, office);
+
+      expect(twice.status).toBe(409);
+
+      const renamed = await write(
+        patchOffice,
+        "PATCH",
+        `${offices}/[id]`,
+        ownerToken,
+        { officeName: "Branch two" },
+        undefined,
+        officeId
+      );
+
+      expect(renamed.officeName).toBe("Branch two");
+      await write(
+        deleteOffice,
+        "DELETE",
+        `${offices}/[id]`,
+        ownerToken,
+        { reason: "closed" },
+        undefined,
+        officeId
+      );
+      await write(
+        postRestoreOffice,
+        "POST",
+        `${offices}/[id]/restore`,
+        ownerToken,
+        undefined,
+        undefined,
+        officeId
+      );
+
+      // The columns the projection leaves out must not come back.
+      const hidden = ["tenantId", "createdBy", "updatedBy", "deletedBy"];
+      const expectProjected = (record: object) => {
+        for (const name of hidden) expect(record).not.toHaveProperty(name);
+      };
+      const created = await write(postProfile, "POST", profiles, ownerToken, {
+        profileType: "person",
+        displayName: "Wave Five"
+      });
+      const profileId = String(created.id);
+      const edited = await write(
+        patchProfile,
+        "PATCH",
+        `${profiles}/[id]`,
+        ownerToken,
+        { displayName: "Wave Six" },
+        undefined,
+        profileId
+      );
+      const listed = (await call(listProfiles, "GET", profiles, ownerToken))
+        .body.data!.items as { id: string; displayName: string }[];
+      const row = listed.find((item) => item.id === profileId)!;
+
+      expect(row.displayName).toBe("Wave Six");
+      expectProjected(created);
+      expectProjected(edited);
+      expectProjected(row);
+      await write(
+        deleteProfile,
+        "DELETE",
+        `${profiles}/[id]`,
+        ownerToken,
+        { reason: "duplicate" },
+        undefined,
+        profileId
+      );
+    });
   }
 );
