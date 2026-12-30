@@ -43,7 +43,7 @@ export function payoutAccountRefusal(refusal: PayoutAccountRefusal): Response {
       return fail(
         403,
         "OWN_PAYOUT_ACCOUNT_FORBIDDEN",
-        "Nobody adds, approves or retires the account they are paid to."
+        "The person who is paid cannot add, approve or retire the account, and an account they added cannot be approved."
       );
     case "own_proposal":
       return fail(

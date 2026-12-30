@@ -621,7 +621,7 @@ screen, and no run, payslip or payment reads an account yet.
   - **Never reuse a key id for another key.** Rows are found by their key id: old rows would
     be taken for current, and no reveal could open them.
   - **`duplicate` above 0**: another live row of the same employment has this account under
-    the new key. It needs a hash key that was removed too early. Find the employment with two
+    the new key. It needs a hash key that was removed too early, or a process that still ran with the old keys while others used the new one. Find the employment with two
     live rows and the same mask, retire one of them and call the rotation again.
 
 **What this does not stop.** Whoever can run SQL as `awcms_app` chooses the actor the

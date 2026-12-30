@@ -235,8 +235,8 @@ describe("what is stored", () => {
 
   test("an altered ciphertext, a missing key and a hash of another number are not read", () => {
     const row = stored();
-    const last = row.account_ciphertext.at(-1) === "A" ? "B" : "A";
-    const altered = `${row.account_ciphertext.slice(0, -2)}${last}${row.account_ciphertext.at(-1)}`;
+    const swapped = row.account_ciphertext.at(-2) === "A" ? "B" : "A";
+    const altered = `${row.account_ciphertext.slice(0, -2)}${swapped}${row.account_ciphertext.at(-1)}`;
     const other = protectAccountNumber(
       `${NUMBER}1`,
       { tenantId: TENANT, rowId: ROW, scheme: "bank" },

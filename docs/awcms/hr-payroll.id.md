@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:830afb446f46d1bf542783e7fab9849901b6592425dc0b6924413df875fb799a -->
+<!-- i18n-source-hash: sha256:c0ca6299073ea715c5c816e5266518738474fec55375cbe64d25d75b9861e6f0 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -659,7 +659,7 @@ ada layar, dan belum ada run, slip gaji, atau pembayaran yang membaca rekening.
   - **Jangan pernah memakai ulang id kunci untuk kunci lain.** Baris dicari dari id kuncinya:
     baris lama akan dianggap sudah terkini, dan tidak ada reveal yang dapat membukanya.
   - **`duplicate` di atas 0**: baris hidup lain dari kepegawaian yang sama sudah memiliki
-    rekening ini di bawah kunci baru. Ini hanya terjadi bila kunci hash dihapus terlalu cepat.
+    rekening ini di bawah kunci baru. Ini terjadi bila kunci hash dihapus terlalu cepat, atau bila satu proses masih berjalan dengan kunci lama sementara yang lain sudah memakai kunci baru.
     Cari kepegawaian dengan dua baris hidup dan mask yang sama, pensiunkan salah satunya, lalu
     panggil rotasi lagi.
 
