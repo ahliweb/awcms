@@ -2844,17 +2844,26 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       expect([seen.length, new Set(seen).size]).toEqual([200, 200]);
     });
 
-    test("publishing needs an enrolled factor", async () => {
+    test("publishing needs an enrolled factor and a fresh step-up", async () => {
       if (!handlerReady) return;
       const plain = await seedPerson(ALL, {
         enrolled: false,
         steppedUp: false
       });
+      const stale = await seedPerson(ALL, { steppedUp: false });
+      const fresh = await seedPerson(ALL);
+      const rule = await seedRule();
 
-      expect(code(await publishRule(plain.token, await seedRule()))).toEqual([
+      expect(code(await publishRule(plain.token, rule))).toEqual([
         403,
         "MFA_ENROLMENT_REQUIRED"
       ]);
+      expect(code(await publishRule(stale.token, rule))).toEqual([
+        403,
+        "STEP_UP_REQUIRED"
+      ]);
+      // The refusals published nothing: a draft is what the next one finds.
+      expect((await publishRule(fresh.token, rule)).status).toBe(200);
     });
   });
 

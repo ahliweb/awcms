@@ -13,6 +13,7 @@ import {
   validatePayRulePublication,
   type PayRulePublicationInput
 } from "../../../../../../../../modules/hr-payroll/domain/hr-payroll-pay-rule-validation";
+import { requireStepUp } from "../../../../../../../../modules/identity-access/application/mfa-session-assurance";
 
 /**
  * `POST /api/v1/hr-payroll/pay-rule-sets/{id}/versions/{versionId}/publish` — put a
@@ -22,7 +23,7 @@ import {
  *
  * Refused with 403 for the author and the last editor, also under another login; with
  * 409 when the draft was edited since, and when the decisions are not exactly the
- * affected runs, with the list of them. `Idempotency-Key` required. Audited without
+ * affected runs, with the list of them. Needs a recent step-up (ADR-0141 section 6). `Idempotency-Key` required. Audited without
  * the terms and the reasons.
  */
 export const POST = defineTenantRoute<{
@@ -59,6 +60,10 @@ export const POST = defineTenantRoute<{
     );
 
     if (refused) return refused;
+
+    const stepUp = await requireStepUp(tx, tenantId, tokenHash, now);
+
+    if (!stepUp.ok) return stepUp.denied;
 
     const { setId, versionId, input } = prepared;
 
