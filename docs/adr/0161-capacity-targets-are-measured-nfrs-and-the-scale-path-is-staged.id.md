@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0161-capacity-targets-are-measured-nfrs-and-the-scale-path-is-staged.md)
 
-<!-- i18n-source-hash: sha256:323c79276b954beaeb6d413c17b6e3bbb1fefa123920948fd15fb2fabc0409d8 -->
+<!-- i18n-source-hash: sha256:da411e96d90799afee10fd703cdd60d26e0a3bb12f6407277160682de39a6137 -->
 
 # ADR-0161 — Target kapasitas adalah NFR yang terukur, dan jalur skala bertahap
 
@@ -128,9 +128,11 @@ Ini catatan bertanggal. Teks Keputusan di atas tidak ditulis ulang. Catatan ini 
 
 Satu nilai yang menentukan, dihitung aplikasi sendiri:
 
-1. Baca `pg_current_wal_lsn()` di primary, lalu `pg_last_wal_replay_lsn()` di standby.
-2. Bila standby sudah memutar ulang setidaknya posisi itu, ketertinggalannya 0. Inilah yang diberikan sistem yang menganggur.
-3. Bila belum, ketertinggalannya `now() - pg_last_xact_replay_timestamp()` di standby. Nilai itu saja tidak cukup, karena ia juga naik saat primary menganggur. Ia membandingkan dua jam, jadi jam kedua host harus tersinkron. Nilai kosong (belum ada transaksi yang diputar ulang sejak standby menyala) berarti tidak diketahui, bukan 0.
+1. Setiap detik ia mencatat `pg_current_wal_lsn()` primary bersama jamnya sendiri.
+2. Ia membaca `pg_last_wal_replay_lsn()` di standby. Ketertinggalannya adalah umur posisi tercatat tertua yang belum diputar ulang standby, atau 0 bila semuanya sudah.
+3. Sampai standby memutar ulang setidaknya satu posisi tercatat, ketertinggalannya tidak diketahui.
+
+Hanya satu jam yang dipakai, jadi jam tiap host tidak berpengaruh. Tulisan permintaan itu sendiri, misalnya baris log keputusannya, menambah paling banyak sekitar satu detik. `now() - pg_last_xact_replay_timestamp()` tidak dipakai: ia naik saat primary menganggur, dan tepat setelah sebuah tulisan pada sistem yang sepi ia memberi umur tulisan sebelumnya.
 
 `pg_stat_replication` hanya untuk operator: ia menyembunyikan sebagian besar kolom dari peran tanpa `pg_read_all_stats`, dan `replay_lag` kosong begitu standby yang menganggur sudah menyusul. Peran aplikasi tidak mendapat hak baru.
 

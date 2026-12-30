@@ -126,9 +126,11 @@ This is a dated note. The Decision text above is not rewritten. It restates how 
 
 One value decides, computed by the application itself:
 
-1. Read `pg_current_wal_lsn()` on the primary, then `pg_last_wal_replay_lsn()` on the standby.
-2. If the standby has replayed at least that position, the lag is 0. This is what an idle system gives.
-3. Otherwise the lag is `now() - pg_last_xact_replay_timestamp()` on the standby. That value alone is not enough, because it also grows while the primary is idle. It compares two clocks, so both hosts must be synchronized. An empty value (no transaction replayed since the standby started) means unknown, not 0.
+1. Every second it notes `pg_current_wal_lsn()` of the primary together with its own clock.
+2. It reads `pg_last_wal_replay_lsn()` on the standby. The lag is the age of the oldest noted position that the standby has not replayed yet, or 0 when it has replayed them all.
+3. Until the standby has replayed at least one noted position, the lag is unknown.
+
+Only one clock is used, so the clocks of the hosts do not matter. The writes of the request itself, such as its decision-log row, add about a second at most. `now() - pg_last_xact_replay_timestamp()` is not used: it grows while the primary is idle, and right after a write on a quiet system it gives the age of the write before.
 
 `pg_stat_replication` is for the operator only: it hides most columns from a role without `pg_read_all_stats`, and `replay_lag` is empty once an idle standby has caught up. The application role gets no new right.
 
