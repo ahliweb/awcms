@@ -225,8 +225,10 @@ suite("crm_follow_up retention against PostgreSQL (sql/466)", () => {
 
     await admin`
       INSERT INTO awcms_profile_entity_links
-        (tenant_id, profile_id, module_key, entity_type, entity_id)
-      SELECT tenant_id, ${profile!.id}, 'crm_leads', 'lead', lead_id
+        (tenant_id, profile_id, module_key, entity_type, entity_id,
+         method, provenance_ref, linked_by)
+      SELECT tenant_id, ${profile!.id}, 'crm_leads', 'lead', lead_id,
+             'first_party_form', 'prov-1', ${crypto.randomUUID()}::uuid
       FROM awcms_crm_follow_up_tasks WHERE id = ${held.taskId}
     `;
 

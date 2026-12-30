@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](privacy-analysis.md)
 
-<!-- i18n-source-hash: sha256:2a354474364f30fc0bd79775f9c8c0e8734974d78bf9a82cfb0a74c60ce7969c -->
+<!-- i18n-source-hash: sha256:ec88821c851ed12367adf196185aed902f9117ce174d41f3710d5f5e5d360b1e -->
 
 # Analisis privasi (langkah 3 alur pengembangan)
 
@@ -183,8 +183,7 @@ pengendali data yang terpisah, dan FORCE RLS memodelkan hal yang benar.
   diterima dan permintaan tanpa akun tetap ada bila alamatnya identitas login atau identifier
   email orang itu; yang memakai alamat yang tidak lagi dimilikinya terlewat, dan yang memakai
   alamat bersama disimpan lebih lama.
-  Begitu juga langganan buletin pada alamatnya, catatan permintaan subjek data dan
-  pemberitahuan penghapusannya, permintaan komisinya yang sudah selesai, serta prospek yang
+  Begitu juga langganan buletin pada alamatnya, catatan pemberitahuan penghapusannya, permintaan komisinya yang sudah selesai, serta prospek yang
   tertaut ke profilnya beserta tugas tindak lanjutnya. Prospek yang tidak pernah ditautkan ke
   profil tidak ditahan.
   Pemberitahuan privasi harus
@@ -193,8 +192,7 @@ pengendali data yang terpisah, dan FORCE RLS memodelkan hal yang benar.
   WhatsApp yang hanya memuat nomor Anda, dan bukan surel ke alamat yang tidak lagi Anda pakai
   pada kami), catatan kunjungan dan komentar yang menyebut akun Anda, draf formulir yang dibuat
   akun Anda, serta undangan dan permintaan pendaftaran (kecuali yang memakai alamat yang tidak
-  lagi Anda pakai pada kami), langganan buletin pada alamat Anda, catatan permintaan Anda kepada
-  kami, permintaan komisi Anda yang sudah selesai, dan catatan penjualan yang tertaut ke profil
+  lagi Anda pakai pada kami), langganan buletin pada alamat Anda, permintaan komisi Anda yang sudah selesai, dan catatan penjualan yang tertaut ke profil
   Anda, kami simpan sampai pembatasannya berakhir, juga setelah masa simpan
   normalnya. Kunjungan yang dikumpulkan saat ini tidak menyebut akun
   Anda, jadi tetap dihapus setelah masa simpan normalnya."

@@ -212,8 +212,10 @@ changes and the caller retries.
   row already has.
   - Newsletter subscribers (unconfirmed, or unsubscribed for a year): by address, as in
     section 7 point 6.
-  - Data-subject request records: by the account the request is about. Erasure notices: by the
-    profile or the account they name. A completed erasure of that account lets the row go.
+  - Erasure notices: by the profile or the account they name. A completed erasure of that
+    account lets the row go.
+  - Data-subject request records do not ask. They are archived before they are deleted, in
+    order of age, so one held record would hold back every younger one, of everybody.
   - Settled commission intake requests: by the profile of the employment.
   - Lead retention (`sql/1311`: the sweep and the notice before it) and closed follow-up tasks:
     by the profile the lead is linked to (ADR-0188). A merged lead is also held by the link of

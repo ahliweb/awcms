@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:bbdf16eb835aa9f738dfff5e467bb8b5d4d2b9e47c3cb6bb3c617c1f2983c7ad -->
+<!-- i18n-source-hash: sha256:cabfc5f31778a8c227843436874e00d69ff5f0ee5886f7e98f64550e42b56289 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -401,7 +401,8 @@ Seseorang boleh meminta agar datanya hanya disimpan dan tidak dipakai lagi. Atur
   putaran tenant itu dan lanjut ke tenant lain; job komentar berhenti.
 - **Langganan, catatan, permintaan komisi, dan prospek juga tetap ada** (#2463), sejak
   permintaannya dicatat. `data-lifecycle:archive-purge` menyimpan langganan buletin pada alamat
-  orang itu, catatan permintaan subjek datanya, dan catatan pemberitahuan penghapusannya.
+  orang itu, dan catatan pemberitahuan penghapusannya. Catatan permintaan subjek datanya tetap
+  diarsipkan dan dihapus menurut umur; pasang legal hold bila Anda memerlukannya.
   `hr-commission:intents:post` menyimpan permintaan intake miliknya yang sudah selesai.
   `crm-leads:retention:sweep` beserta pemberitahuan sebelumnya melewati prospek yang tertaut ke
   profilnya, dan `crm-follow-up:retention:purge` menyimpan tugasnya. Tautkan prospek ke profil

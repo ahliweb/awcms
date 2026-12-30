@@ -604,8 +604,10 @@ suite("crm_leads autonomous retention sweep (#1682)", () => {
 
       await admin`
         INSERT INTO awcms_profile_entity_links
-          (tenant_id, profile_id, module_key, entity_type, entity_id)
-        VALUES (${T1}, ${profile!.id}, 'crm_leads', 'lead', ${held.id})
+          (tenant_id, profile_id, module_key, entity_type, entity_id,
+           method, provenance_ref, linked_by)
+        VALUES (${T1}, ${profile!.id}, 'crm_leads', 'lead', ${held.id},
+                'first_party_form', 'prov-1', ${users[T1]!})
       `;
       await admin`
         INSERT INTO awcms_processing_restrictions

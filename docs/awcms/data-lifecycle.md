@@ -392,7 +392,8 @@ A person may ask that their data is only stored and no longer used. The rules ar
   comment job stops.
 - **Subscriptions, records, commission requests and leads stay too** (#2463), from the moment
   of the request. `data-lifecycle:archive-purge` keeps newsletter subscriptions at the person's
-  address, the records of their data-subject requests and their erasure notices.
+  address, and their erasure notices. Records of their data-subject requests are still archived
+  and purged by age; place a legal hold if you need them.
   `hr-commission:intents:post` keeps their settled intake requests.
   `crm-leads:retention:sweep` and the notice before it leave out a lead linked to their
   profile, and `crm-follow-up:retention:purge` keeps its tasks. Link a lead to the profile if

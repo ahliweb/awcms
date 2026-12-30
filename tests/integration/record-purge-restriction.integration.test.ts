@@ -1,6 +1,5 @@
 /**
- * The deletion by age of newsletter subscribers, data-subject request records
- * and erasure notices waits while the processing of that person's data is
+ * The deletion by age of newsletter subscribers and erasure notices waits while the processing of that person's data is
  * restricted (Issue #2463 step 5, ADR-0203), against a real PostgreSQL, on the
  * role the job runs as in production (`awcms_worker`) and with two tenants.
  *
@@ -47,7 +46,6 @@ const OLD_DAYS = 4000;
 
 const KEYS = [
   "newsletter.subscribers",
-  "data_lifecycle.subject_requests",
   "data_lifecycle.erasure_notices"
 ] as const;
 
@@ -55,7 +53,6 @@ type Key = (typeof KEYS)[number];
 
 const TABLES: Record<Key, string> = {
   "newsletter.subscribers": "awcms_newsletter_subscribers",
-  "data_lifecycle.subject_requests": "awcms_subject_requests",
   "data_lifecycle.erasure_notices": "awcms_data_lifecycle_erasure_notices"
 };
 
@@ -134,21 +131,6 @@ async function subscriber(
   );
 }
 
-async function disclosedRequest(tenant: string, who: Person): Promise<string> {
-  const at = daysAgo(OLD_DAYS);
-
-  return insertedId(
-    await getAdminSql()`
-      INSERT INTO awcms_subject_requests
-        (tenant_id, subject_tenant_user_id, request_type, status, reason,
-         requested_by, created_at)
-      VALUES (${tenant}, ${who.userId}, 'export', 'disclosed',
-              'Asked by letter.', ${staff.get(tenant)![0]}, ${at})
-      RETURNING id
-    `
-  );
-}
-
 async function notice(
   tenant: string,
   who: Person,
@@ -176,7 +158,6 @@ async function rowsOf(
 ): Promise<Record<Key, string[]>> {
   return {
     "newsletter.subscribers": [await subscriber(tenant, who.login)],
-    "data_lifecycle.subject_requests": [await disclosedRequest(tenant, who)],
     "data_lifecycle.erasure_notices": [
       await notice(tenant, who, "profile"),
       await notice(tenant, who, "account")
@@ -206,12 +187,10 @@ async function left(rows: Record<Key, string[]>): Promise<Record<Key, number>> {
 
 const KEPT: Record<Key, number> = {
   "newsletter.subscribers": 1,
-  "data_lifecycle.subject_requests": 1,
   "data_lifecycle.erasure_notices": 2
 };
 const GONE: Record<Key, number> = {
   "newsletter.subscribers": 0,
-  "data_lifecycle.subject_requests": 0,
   "data_lifecycle.erasure_notices": 0
 };
 

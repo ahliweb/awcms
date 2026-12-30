@@ -160,8 +160,9 @@ export const PROCESSING_COVERAGE = [
   // recipients, reply subscriptions, abuse reports and telemetry, website form
   // submissions), anonymous visits and comments and the daily visit totals,
   // contacts and conversations of a chat channel, leads and tasks without a
-  // link, mail and addresses a person no longer has, delegated access grants
-  // and workflow history: these are not matched to a restriction here.
+  // link, mail and addresses a person no longer has, data-subject request
+  // records, delegated access grants and workflow history: these are not
+  // matched to a restriction here.
   {
     processing: "other_purges",
     modules: [],

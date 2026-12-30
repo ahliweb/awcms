@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:88d80dbc71172ff08cc3e2a42a324aef417c27bc666ecfbec0f8c8ea8775faf1 -->
+<!-- i18n-source-hash: sha256:d0a02077de35877fa2a47473c144a638b07fc6554e5f544b8c7641aa9a41f212 -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -224,9 +224,11 @@ lama tidak ada yang berubah dan pemanggilnya mencoba lagi.
   lewat ikatan yang sudah ada pada barisnya.
   - Pelanggan buletin (belum dikonfirmasi, atau berhenti setahun lalu): lewat alamat, seperti
     bagian 7 butir 6.
-  - Catatan permintaan subjek data: lewat akun yang diminta. Catatan pemberitahuan
-    penghapusan: lewat profil atau akun yang disebutnya. Penghapusan akun itu yang sudah
-    selesai meloloskan barisnya.
+  - Catatan pemberitahuan penghapusan: lewat profil atau akun yang disebutnya. Penghapusan
+    akun itu yang sudah selesai meloloskan barisnya.
+  - Catatan permintaan subjek data tidak bertanya. Catatan itu diarsipkan sebelum dihapus,
+    urut umur, jadi satu catatan yang ditahan akan menahan semua catatan yang lebih muda,
+    milik siapa pun.
   - Permintaan intake komisi yang sudah selesai: lewat profil pada hubungan kerjanya.
   - Retensi prospek (`sql/1311`: sapuan dan pemberitahuan sebelumnya) dan tugas tindak lanjut
     yang tertutup: lewat profil yang ditautkan ke prospeknya (ADR-0188). Prospek yang

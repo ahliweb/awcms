@@ -572,7 +572,7 @@ This section gives the reasons. A legal hold always stops a purge.
   purge runs), for visits and aged comments that name an account, and for form drafts,
   accepted invitations and approved registration requests of an account, and unaccepted
   invitations and requests without an account matched by address, for newsletter subscribers,
-  data-subject request records, erasure notices, settled commission intake requests, and leads
+  erasure notices, settled commission intake requests, and leads
   and follow-up tasks linked to a profile. The other purges do not ask (#2463).
 - **Status:** answered; the point above is a decision of the owner. A request can be
   recorded and decided; location verdicts, the automatic erasure of accounts and
@@ -580,7 +580,7 @@ This section gives the reasons. A legal hold always stops a purge.
   and aged comments that name an account, and the purge of form drafts, accepted
   invitations and approved registration requests of an account, and of unaccepted
   invitations and requests without an account matched by address, and of newsletter
-  subscribers, request records, erasure notices, settled commission requests, and leads and
+  subscribers, erasure notices, settled commission requests, and leads and
   follow-up tasks linked to a profile, stop by themselves. Everything else still has
   to be stopped by hand, and the API names it:
   [ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
