@@ -22268,7 +22268,7 @@ paths:
       tags:
         - HR Commission
       summary: Retire a commission rule version
-      description: "Gated by `hr_commission.rules.retire` (high-risk). Withdraws a draft (abandoning it) or a published version (it no longer applies to new events). Terminal: a retired version never changes again. Requires an Idempotency-Key. Audited at warning severity. This holds for every office, so a caller limited to one is refused with 403 `SCOPE_CONFINED`. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds."
+      description: "Gated by `hr_commission.rules.retire` (high-risk). Withdraws a draft (abandoning it) or a published version (it no longer applies to new events). Terminal: a retired version never changes again. Requires an Idempotency-Key. Audited at warning severity. The answer says how many waiting requests of the rule would now be refused (`waitingRequestsWithoutRule`); it is a warning and does not stop the retirement. This holds for every office, so a caller limited to one is refused with 403 `SCOPE_CONFINED`. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds."
       parameters:
         - name: id
           in: path
@@ -22291,7 +22291,16 @@ paths:
                     enum:
                       - true
                   data:
-                    $ref: "#/components/schemas/HrCommissionRule"
+                    allOf:
+                      - $ref: "#/components/schemas/HrCommissionRule"
+                      - type: object
+                        required:
+                          - waitingRequestsWithoutRule
+                        properties:
+                          waitingRequestsWithoutRule:
+                            type: integer
+                            minimum: 0
+                            description: Queued requests of this rule key that wait for a restricted person and that no published version covers any more. They are refused with no_effective_rule when processed. A count for the whole tenant.
                   meta:
                     type: object
         "400":

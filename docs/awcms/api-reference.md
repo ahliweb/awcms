@@ -16358,7 +16358,7 @@ Gated by `hr_commission.rules.publish` (high-risk). Makes a draft IMMUTABLE and 
 - **operationId**: `hrCommissionRuleRetire`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_commission.rules.retire` (high-risk). Withdraws a draft (abandoning it) or a published version (it no longer applies to new events). Terminal: a retired version never changes again. Requires an Idempotency-Key. Audited at warning severity. This holds for every office, so a caller limited to one is refused with 403 `SCOPE_CONFINED`. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
+Gated by `hr_commission.rules.retire` (high-risk). Withdraws a draft (abandoning it) or a published version (it no longer applies to new events). Terminal: a retired version never changes again. Requires an Idempotency-Key. Audited at warning severity. The answer says how many waiting requests of the rule would now be refused (`waitingRequestsWithoutRule`); it is a warning and does not stop the retirement. This holds for every office, so a caller limited to one is refused with 403 `SCOPE_CONFINED`. A support session of a partner or of the platform is refused with 403 `SUPPORT_SESSION_FORBIDDEN`, whatever role it holds.
 
 **Parameters**
 

@@ -15477,6 +15477,102 @@ msgstr "Lewat batas waktu"
 msgid "Deletion of old email, Telegram, push and WhatsApp messages"
 msgstr "Penghapusan pesan email, Telegram, push, dan WhatsApp lama"
 
+msgid "Waiting commission"
+msgstr "Komisi yang menunggu"
+
+msgid "Commission steps that wait because the processing of a person's data is restricted."
+msgstr "Langkah komisi yang menunggu karena pemrosesan data seseorang dibatasi."
+
+msgid "The waiting steps could not be loaded right now. Please try again later."
+msgstr "Langkah yang menunggu tidak dapat dimuat saat ini. Coba lagi nanti."
+
+msgid "A decision takes no step by itself and does not lift the restriction. A queued request is recorded by the next run; an approval, release or payment has to be repeated."
+msgstr "Keputusan tidak menjalankan langkah apa pun dan tidak mencabut pembatasan. Permintaan dalam antrean dicatat oleh proses berikutnya; persetujuan, pelepasan, atau pembayaran harus diulang."
+
+msgid "The intake queue is close to its limit. Waiting requests count toward it, and at the limit new requests are turned away."
+msgstr "Antrean masuk mendekati batasnya. Permintaan yang menunggu ikut dihitung, dan pada batas itu permintaan baru ditolak."
+
+msgid "Places taken: {live} of {cap}. Waiting requests among them: {waiting}."
+msgstr "Tempat terpakai: {live} dari {cap}. Di antaranya permintaan yang menunggu: {waiting}."
+
+msgid "Waiting since"
+msgstr "Menunggu sejak"
+
+msgid "Nothing is waiting"
+msgstr "Tidak ada yang menunggu"
+
+msgid "A step appears here when the processing of the person is restricted."
+msgstr "Langkah muncul di sini bila pemrosesan orang itu dibatasi."
+
+msgid "Record the commission"
+msgstr "Catat komisi"
+
+msgid "Approve the commission"
+msgstr "Setujui komisi"
+
+msgid "Release to payroll"
+msgstr "Teruskan ke penggajian"
+
+msgid "Record the payment"
+msgstr "Catat pembayaran"
+
+msgid "Left until the restriction ends"
+msgstr "Ditahan sampai pembatasan berakhir"
+
+msgid "Allowed to go on, not yet taken"
+msgstr "Boleh dilanjutkan, belum dijalankan"
+
+msgid "Restriction ended, no longer waits"
+msgstr "Pembatasan berakhir, tidak lagi menunggu"
+
+msgid "Let this step go on"
+msgstr "Lanjutkan langkah ini"
+
+msgid "Leave it until the restriction ends"
+msgstr "Tahan sampai pembatasan berakhir"
+
+msgid "No published rule for its date"
+msgstr "Tidak ada aturan terbit untuk tanggalnya"
+
+msgid "Nobody decides a step of their own commission. Another approver has to do it."
+msgstr "Tidak seorang pun memutuskan langkah komisinya sendiri. Pemberi persetujuan lain harus melakukannya."
+
+msgid "Decide for {person}"
+msgstr "Putuskan untuk {person}"
+
+msgid "Let this step go on although the processing of this person's data is restricted? The restriction stays."
+msgstr "Lanjutkan langkah ini walaupun pemrosesan data orang ini dibatasi? Pembatasan tetap berlaku."
+
+msgid "An export of the person's data shows the decision and the legal ground, not this text."
+msgstr "Ekspor data orang tersebut menampilkan keputusan dan dasar hukumnya, bukan teks ini."
+
+msgid "This step was already decided. Reload the page and look again."
+msgstr "Langkah ini sudah diputuskan. Muat ulang halaman dan periksa lagi."
+
+msgid "Nothing waits here any more. Reload the page and look again."
+msgstr "Tidak ada lagi yang menunggu di sini. Muat ulang halaman dan periksa lagi."
+
+msgid "This waiting step was not found."
+msgstr "Langkah yang menunggu ini tidak ditemukan."
+
+msgid "It could not be checked whether processing is restricted. Nothing was changed. Try again."
+msgstr "Tidak dapat diperiksa apakah pemrosesan dibatasi. Tidak ada yang diubah. Coba lagi."
+
+msgid "Choose a decision and a legal ground, and give a reason of 8 to 2000 characters."
+msgstr "Pilih keputusan dan dasar hukum, lalu isi alasan 8 sampai 2000 karakter."
+
+msgid "{count} queued request waits for a restricted person."
+msgid_plural "{count} queued requests wait for a restricted person."
+msgstr[0] "{count} permintaan dalam antrean menunggu orang yang dibatasi."
+
+msgid "{count} waiting request has no published rule for its date. It will be refused when it is processed, unless a rule that covers the date is published first."
+msgid_plural "{count} waiting requests have no published rule for their date. They will be refused when they are processed, unless a rule that covers the date is published first."
+msgstr[0] "{count} permintaan yang menunggu tidak memiliki aturan terbit untuk tanggalnya. Permintaan itu akan ditolak saat diproses, kecuali aturan yang mencakup tanggalnya diterbitkan lebih dulu."
+
+msgid "{count} step not yet taken"
+msgid_plural "{count} steps not yet taken"
+msgstr[0] "{count} langkah belum dijalankan"
+
 #. Operations and platform screens: text written by browser scripts (Issue #2232)
 msgid "A reason is required — it is recorded in the audit trail."
 msgstr "Alasan wajib diisi — alasan dicatat dalam jejak audit."
@@ -15753,3 +15849,6 @@ msgstr "Tidak dapat melanjutkan konsumen. Silakan coba lagi."
 
 msgid "Resuming…"
 msgstr "Melanjutkan…"
+
+msgid "A legal ground is required for both decisions, also when the step is left."
+msgstr "Dasar hukum wajib diisi untuk kedua keputusan, juga bila langkahnya ditahan."

@@ -1,0 +1,600 @@
+---
+/**
+ * "Waiting commission" (Issue #2494, ADR-0203): the commission steps that wait
+ * because the processing of a person is restricted, and the decision of an
+ * approver.
+ *
+ * The permissions and the office rule are those of the API routes:
+ *   - the list opens on `hr_commission.accruals.read`, limited to the offices of
+ *     that permission, and the read is recorded as a sensitive read;
+ *   - the decision form is rendered for `hr_commission.accruals.approve`, for a
+ *     waiting step in an office of that permission that is not the viewer's own.
+ *     The decide route remains the authority;
+ *   - the queued-request count and the two queue warnings need
+ *     `hr_commission.intake.read`, like the intake exceptions route.
+ *
+ * No amount and no reason text. A person is shown by name only with
+ * `profile_identity.profile_management.read`, else by employee number only with
+ * `hr_workforce.employments.read`, else by employment id.
+ */
+import AdminLayout from "../../../layouts/AdminLayout.astro";
+import AdminTime from "../../../components/AdminTime.astro";
+import "../../../styles/admin-screens.css";
+import { loadAdminScreen } from "../../../lib/auth/admin-screen";
+import { resolveClientIp } from "../../../lib/security/rate-limit";
+import { logAdminPageError } from "../../../lib/logging/error-log";
+import { getTranslatorFor } from "../../../lib/i18n";
+import { decodeKeysetCursor } from "../../../modules/_shared/keyset-pagination";
+import type { RestrictionLegalGround } from "../../../modules/_shared/ports/processing-restriction-port";
+import { RESTRICTION_LEGAL_GROUNDS } from "../../../modules/_shared/ports/processing-restriction-port";
+import { namesOfProfiles } from "../../../modules/data-lifecycle/application/processing-restriction-marks";
+import { processingRestrictionPortAdapter } from "../../../modules/data-lifecycle/application/processing-restriction-port-adapter";
+import {
+  coveredOfficeIds,
+  type CommissionCaller
+} from "../../../modules/hr-commission/application/commission-scope";
+import { summarizeIntake } from "../../../modules/hr-commission/application/hr-commission-intake-store";
+import {
+  listRestrictionHolds,
+  type RestrictionHold,
+  type RestrictionHoldState
+} from "../../../modules/hr-commission/application/hr-commission-restriction";
+import {
+  countWaitingWithoutRule,
+  describeHoldPeople,
+  holdsWithoutRule,
+  intakeQueueNearCap
+} from "../../../modules/hr-commission/application/hr-commission-restriction-screen";
+import { HR_COMMISSION_GUARDS } from "../../../modules/hr-commission/domain/hr-commission-permissions";
+import {
+  MAX_DECISION_REASON,
+  MIN_DECISION_REASON,
+  RESTRICTION_DECISIONS,
+  type RestrictionDecision,
+  type RestrictionStep
+} from "../../../modules/hr-commission/domain/hr-commission-restriction";
+import { recordSensitiveRead } from "../../../modules/logging/application/sensitive-read-audit";
+
+const ssr = Astro.locals.ssrContext!;
+const locale = Astro.locals.locale;
+const { t, tn, tx: tc } = getTranslatorFor(locale);
+const cursorParam = Astro.url.searchParams.get("cursor");
+const cursor = cursorParam ? decodeKeysetCursor(cursorParam) : null;
+const now = new Date();
+
+// Literal triples, so the screen-coverage check can read what this page claims.
+const APPROVE = {
+  moduleKey: "hr_commission",
+  activityCode: "accruals",
+  action: "approve"
+} as const;
+const INTAKE_READ = {
+  moduleKey: "hr_commission",
+  activityCode: "intake",
+  action: "read"
+} as const;
+
+const screen = await loadAdminScreen({
+  ssr,
+  now,
+  workClass: "interactive",
+  authorize: {
+    moduleKey: "hr_commission",
+    activityCode: "accruals",
+    action: "read"
+  },
+  load: async ({ tx, auth, can }) => {
+    const viewer = auth.context.tenantUserId;
+    const caller: CommissionCaller = {
+      tx,
+      tenantId: ssr.tenantId,
+      tenantUserId: viewer,
+      tokenHash: ssr.tokenHash,
+      now,
+      clientIp: resolveClientIp(Astro.request, Astro.clientAddress)
+    };
+
+    const page = await listRestrictionHolds(
+      tx,
+      ssr.tenantId,
+      await coveredOfficeIds(caller, HR_COMMISSION_GUARDS.accruals.read),
+      processingRestrictionPortAdapter,
+      cursor ?? undefined
+    );
+
+    // The restrictions could not be asked about: show nothing, like the route.
+    if (page === null) return null;
+
+    if (page.holds.length > 0) {
+      await recordSensitiveRead(tx, {
+        tenantId: ssr.tenantId,
+        actorTenantUserId: viewer,
+        permission: "hr_commission.accruals.read",
+        itemCount: page.holds.length,
+        resourceIds: page.holds.map((hold) => hold.id),
+        correlationId: Astro.locals.correlationId
+      });
+    }
+
+    // `[]` covers no office, so no step gets a form.
+    const approveOffices = (await can(APPROVE))
+      ? await coveredOfficeIds(caller, APPROVE)
+      : [];
+    const people = await describeHoldPeople(
+      tx,
+      ssr.tenantId,
+      page.holds.map((hold) => hold.employmentId),
+      viewer,
+      approveOffices
+    );
+    const names = (await can({
+      moduleKey: "profile_identity",
+      activityCode: "profile_management",
+      action: "read"
+    }))
+      ? await namesOfProfiles(
+          tx,
+          ssr.tenantId,
+          [...people.values()].map((person) => person.profileId)
+        )
+      : new Map<string, string>();
+    const showEmployeeNo = await can({
+      moduleKey: "hr_workforce",
+      activityCode: "employments",
+      action: "read"
+    });
+
+    let queue = null;
+
+    if (await can(INTAKE_READ)) {
+      const offices = await coveredOfficeIds(caller, INTAKE_READ);
+
+      queue = {
+        waiting: (await summarizeIntake(tx, ssr.tenantId, offices)).waiting,
+        withoutRule: await countWaitingWithoutRule(tx, ssr.tenantId, offices),
+        flagged: await holdsWithoutRule(
+          tx,
+          ssr.tenantId,
+          offices,
+          page.holds.map((hold) => hold.id)
+        ),
+        nearCap: await intakeQueueNearCap(tx, ssr.tenantId),
+        tenantWide: offices === null
+      };
+    }
+
+    return { ...page, people, names, showEmployeeNo, queue };
+  },
+  onError: (error) => {
+    logAdminPageError(
+      "admin/hr/commission-holds.astro: failed to list the waiting steps",
+      error,
+      { correlationId: Astro.locals.correlationId }
+    );
+  }
+});
+
+const canRead = screen.state !== "denied";
+const data = screen.state === "allowed" ? screen.data : null;
+const loadError =
+  screen.state === "error" || (screen.state === "allowed" && !screen.data);
+const holds: RestrictionHold[] = data?.holds ?? [];
+const queue = data?.queue ?? null;
+
+const STEP_LABEL: Record<RestrictionStep, string> = {
+  post: t("Record the commission"),
+  approve: t("Approve the commission"),
+  release: t("Release to payroll"),
+  pay: t("Record the payment")
+};
+const STATE_LABEL: Record<RestrictionHoldState, string> = {
+  waiting: t("Waiting for a decision"),
+  left: t("Left until the restriction ends"),
+  cleared: t("Allowed to go on, not yet taken"),
+  restriction_ended: t("Restriction ended, no longer waits")
+};
+const STATE_TONE: Record<RestrictionHoldState, string> = {
+  waiting: "warning",
+  left: "neutral",
+  cleared: "primary",
+  restriction_ended: "neutral"
+};
+const DECISION_LABEL: Record<RestrictionDecision, string> = {
+  proceed: t("Let this step go on"),
+  leave: t("Leave it until the restriction ends")
+};
+const GROUND_LABEL: Record<RestrictionLegalGround, string> = {
+  law_forbids: t("A law forbids restricting it"),
+  safety_of_others: t("Restricting it would endanger other people"),
+  written_agreement: t("A written agreement with the person excludes it")
+};
+
+const personOf = (hold: RestrictionHold): string => {
+  const person = data?.people.get(hold.employmentId);
+  const name = person ? data?.names.get(person.profileId) : undefined;
+
+  if (name) return name;
+
+  return person && data?.showEmployeeNo ? person.employeeNo : hold.employmentId;
+};
+
+const messages = {
+  "data-msg-decided": t(
+    "This step was already decided. Reload the page and look again."
+  ),
+  "data-msg-closed": t(
+    "Nothing waits here any more. Reload the page and look again."
+  ),
+  "data-msg-own": t(
+    "Nobody decides a step of their own commission. Another approver has to do it."
+  ),
+  "data-msg-gone": t("This waiting step was not found."),
+  "data-msg-unknown": t(
+    "It could not be checked whether processing is restricted. Nothing was changed. Try again."
+  ),
+  "data-msg-support": t(
+    "A support session cannot decide about a restriction of processing."
+  ),
+  "data-msg-invalid": t(
+    "Choose a decision and a legal ground, and give a reason of 8 to 2000 characters."
+  ),
+  "data-msg-failed": t("The change could not be saved. Please try again."),
+  "data-busy": t("Saving…")
+};
+---
+
+<AdminLayout
+  title={t("Waiting commission")}
+  description={t(
+    "Commission steps that wait because the processing of a person's data is restricted."
+  )}
+>
+  {!canRead && (
+    <p
+      class="state-notice fade-in-up"
+      id="commission-holds-denied"
+      role="alert"
+    >
+      {t("You do not have permission to view this page.")}
+    </p>
+  )}
+
+  {canRead && loadError && (
+    <p class="state-notice fade-in-up" id="commission-holds-error" role="alert">
+      {t(
+        "The waiting steps could not be loaded right now. Please try again later."
+      )}
+    </p>
+  )}
+
+  {data && (
+    <section class="fade-in-up" id="commission-holds" {...messages}>
+      <p class="admin-card-hint">
+        {t(
+          "A decision takes no step by itself and does not lift the restriction. A queued request is recorded by the next run; an approval, release or payment has to be repeated."
+        )}
+      </p>
+      <p
+        id="commission-holds-failure"
+        class="state-notice"
+        role="alert"
+        hidden
+      />
+
+      {queue && (
+        <p id="commission-holds-waiting">
+          {tn(
+            "{count} queued request waits for a restricted person.",
+            "{count} queued requests wait for a restricted person.",
+            queue.waiting,
+            { count: queue.waiting }
+          )}
+        </p>
+      )}
+
+      {queue && queue.withoutRule > 0 && (
+        <p class="state-notice" id="commission-holds-no-rule" role="status">
+          {tn(
+            "{count} waiting request has no published rule for its date. It will be refused when it is processed, unless a rule that covers the date is published first.",
+            "{count} waiting requests have no published rule for their date. They will be refused when they are processed, unless a rule that covers the date is published first.",
+            queue.withoutRule,
+            { count: queue.withoutRule }
+          )}
+        </p>
+      )}
+
+      {queue?.nearCap && (
+        <p class="state-notice" id="commission-holds-near-cap" role="status">
+          {t(
+            "The intake queue is close to its limit. Waiting requests count toward it, and at the limit new requests are turned away."
+          )}
+          {queue.tenantWide && (
+            <>
+              {" "}
+              {t(
+                "Places taken: {live} of {cap}. Waiting requests among them: {waiting}.",
+                {
+                  live: queue.nearCap.live,
+                  cap: queue.nearCap.cap,
+                  waiting: queue.nearCap.waiting
+                }
+              )}
+            </>
+          )}
+        </p>
+      )}
+
+      <div
+        class="data-table-scroll"
+        role="region"
+        tabindex="0"
+        aria-labelledby="commission-holds-caption"
+      >
+        <table class="data-table data-table--stack" id="commission-holds-table">
+          <caption id="commission-holds-caption">
+            {tn(
+              "{count} step not yet taken",
+              "{count} steps not yet taken",
+              holds.length,
+              { count: holds.length }
+            )}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">{tc("assignee", "Person")}</th>
+              <th scope="col">{t("Step")}</th>
+              <th scope="col">{t("Source")}</th>
+              <th scope="col">{t("Waiting since")}</th>
+              <th scope="col">{t("Status")}</th>
+              <th scope="col">{t("Decision")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {holds.length === 0 ? (
+              <tr>
+                <td class="data-table-empty" colspan="6">
+                  <div class="empty-state">
+                    <span class="empty-state-title">
+                      {t("Nothing is waiting")}
+                    </span>
+                    <span class="empty-state-text">
+                      {t(
+                        "A step appears here when the processing of the person is restricted."
+                      )}
+                    </span>
+                  </div>
+                </td>
+              </tr>
+            ) : (
+              holds.map((hold) => {
+                const person = data.people.get(hold.employmentId);
+                const mayDecide =
+                  hold.state === "waiting" && person?.decidable === true;
+
+                return (
+                  <tr data-hold-row={hold.id}>
+                    <td data-label={tc("assignee", "Person")}>
+                      {personOf(hold)}
+                    </td>
+                    <td data-label={t("Step")}>{STEP_LABEL[hold.step]}</td>
+                    <td data-label={t("Source")}>
+                      <code class="cell-code">
+                        {[hold.sourceType, hold.sourceRef, hold.sourceLine]
+                          .filter((part) => part !== "")
+                          .join(" · ")}
+                      </code>
+                    </td>
+                    <td data-label={t("Waiting since")}>
+                      <AdminTime value={hold.createdAt} />
+                    </td>
+                    <td data-label={t("Status")} data-status={hold.state}>
+                      <span
+                        class="admin-status-pill"
+                        data-tone={STATE_TONE[hold.state]}
+                      >
+                        <span
+                          class="admin-status-pill-dot"
+                          aria-hidden="true"
+                        />
+                        {STATE_LABEL[hold.state]}
+                      </span>
+                      {queue?.flagged.has(hold.id) && (
+                        <span class="admin-status-pill" data-tone="danger">
+                          <span
+                            class="admin-status-pill-dot"
+                            aria-hidden="true"
+                          />
+                          {t("No published rule for its date")}
+                        </span>
+                      )}
+                    </td>
+                    <td class="stacked-block" data-label={t("Decision")}>
+                      {hold.decision && hold.legalGround && (
+                        <div>
+                          {DECISION_LABEL[hold.decision]}
+                          <br />
+                          {GROUND_LABEL[hold.legalGround]}
+                          <br />
+                          {hold.decidedAt && (
+                            <AdminTime value={hold.decidedAt} />
+                          )}
+                        </div>
+                      )}
+                      {mayDecide && person.own && (
+                        <p class="admin-card-hint">
+                          {t(
+                            "Nobody decides a step of their own commission. Another approver has to do it."
+                          )}
+                        </p>
+                      )}
+                      {mayDecide && !person.own && (
+                        <details>
+                          <summary>
+                            {t("Decide for {person}", {
+                              person: personOf(hold)
+                            })}
+                          </summary>
+                          <form
+                            method="post"
+                            class="admin-form"
+                            data-hold-id={hold.id}
+                            data-confirm={t(
+                              "Let this step go on although the processing of this person's data is restricted? The restriction stays."
+                            )}
+                          >
+                            <label for={`decision-${hold.id}`}>
+                              {t("Decision")}
+                            </label>
+                            <select
+                              id={`decision-${hold.id}`}
+                              name="decision"
+                              required
+                            >
+                              <option value="">{t("Choose…")}</option>
+                              {RESTRICTION_DECISIONS.map((decision) => (
+                                <option value={decision}>
+                                  {DECISION_LABEL[decision]}
+                                </option>
+                              ))}
+                            </select>
+                            <label for={`ground-${hold.id}`}>
+                              {t("Legal ground")}
+                            </label>
+                            <select
+                              id={`ground-${hold.id}`}
+                              name="legalGround"
+                              required
+                              aria-describedby={`ground-hint-${hold.id}`}
+                            >
+                              <option value="">{t("Choose…")}</option>
+                              {RESTRICTION_LEGAL_GROUNDS.map((ground) => (
+                                <option value={ground}>
+                                  {GROUND_LABEL[ground]}
+                                </option>
+                              ))}
+                            </select>
+                            <p
+                              class="admin-field-hint"
+                              id={`ground-hint-${hold.id}`}
+                            >
+                              {t(
+                                "A legal ground is required for both decisions, also when the step is left."
+                              )}
+                            </p>
+                            <label for={`reason-${hold.id}`}>
+                              {t("Reason")}
+                            </label>
+                            <textarea
+                              id={`reason-${hold.id}`}
+                              name="reason"
+                              rows="3"
+                              required
+                              minlength={MIN_DECISION_REASON}
+                              maxlength={MAX_DECISION_REASON}
+                              aria-describedby={`reason-hint-${hold.id}`}
+                            />
+                            <p
+                              class="admin-field-hint"
+                              id={`reason-hint-${hold.id}`}
+                            >
+                              {t(
+                                "An export of the person's data shows the decision and the legal ground, not this text."
+                              )}
+                            </p>
+                            <button class="btn-secondary" type="submit">
+                              {t("Save decision")}
+                            </button>
+                          </form>
+                        </details>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {data.nextCursor && (
+        <p>
+          <a
+            class="btn btn-secondary"
+            id="commission-holds-next"
+            href={`/admin/hr/commission-holds?cursor=${data.nextCursor}`}
+          >
+            {t("Next page")}
+          </a>
+        </p>
+      )}
+    </section>
+  )}
+</AdminLayout>
+
+<script>
+  // The import makes Astro emit this as an external file, which the CSP allows.
+  import {
+    holdForNavigation,
+    lockElement,
+    messageBox,
+    onSubmitAll,
+    sendJson
+  } from "../../../lib/ui/admin-form-client";
+  import { confirmAction } from "../../../lib/ui/confirm-dialog-client";
+
+  const failures = messageBox("commission-holds-failure");
+  const texts: Record<string, string | undefined> = {
+    ...document.getElementById("commission-holds")?.dataset
+  };
+
+  function failureText(code: string | null): string {
+    const known: Record<string, string | undefined> = {
+      RESTRICTION_HOLD_DECIDED: texts.msgDecided,
+      RESTRICTION_HOLD_CLOSED: texts.msgClosed,
+      DECIDE_OWN_COMMISSION_FORBIDDEN: texts.msgOwn,
+      RESOURCE_NOT_FOUND: texts.msgGone,
+      PROCESSING_RESTRICTION_UNKNOWN: texts.msgUnknown,
+      SUPPORT_SESSION_FORBIDDEN: texts.msgSupport,
+      VALIDATION_ERROR: texts.msgInvalid
+    };
+
+    return known[code ?? ""] ?? texts.msgFailed ?? "";
+  }
+
+  onSubmitAll("form[data-hold-id]", async ({ form, data, submit }) => {
+    const id = form.dataset.holdId;
+    if (!submit || !id) return;
+
+    const decision = String(data.get("decision") ?? "");
+
+    // Letting a step go on uses the data of a restricted person: asked twice.
+    if (
+      decision === "proceed" &&
+      !(await confirmAction(form.dataset.confirm ?? ""))
+    ) {
+      return;
+    }
+
+    failures.clear();
+    const unlock = lockElement(submit, texts.busy ?? "");
+    const result = await sendJson(
+      "POST",
+      `/api/v1/hr-commission/restriction-holds/${id}/decide`,
+      {
+        decision,
+        legalGround: String(data.get("legalGround") ?? ""),
+        reason: String(data.get("reason") ?? "").trim()
+      },
+      { "Idempotency-Key": crypto.randomUUID() }
+    );
+
+    if (result.ok) {
+      holdForNavigation();
+      window.location.reload();
+      return;
+    }
+
+    failures.show(failureText(result.errorCode));
+    unlock();
+  });
+</script>
