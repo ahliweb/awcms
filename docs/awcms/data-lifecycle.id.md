@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:cabfc5f31778a8c227843436874e00d69ff5f0ee5886f7e98f64550e42b56289 -->
+<!-- i18n-source-hash: sha256:c613a58f45b1f14ef93959e73f68f71753e3ad5a5b859cbf5252e4ecfba00497 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -401,13 +401,21 @@ Seseorang boleh meminta agar datanya hanya disimpan dan tidak dipakai lagi. Atur
   putaran tenant itu dan lanjut ke tenant lain; job komentar berhenti.
 - **Langganan, catatan, permintaan komisi, dan prospek juga tetap ada** (#2463), sejak
   permintaannya dicatat. `data-lifecycle:archive-purge` menyimpan langganan buletin pada alamat
-  orang itu, dan catatan pemberitahuan penghapusannya. Catatan permintaan subjek datanya tetap
-  diarsipkan dan dihapus menurut umur; pasang legal hold bila Anda memerlukannya.
+  orang itu, catatan pemberitahuan penghapusannya, dan catatan permintaan subjek data tentang
+  akunnya. Catatan itu baru diarsipkan setelah boleh dihapus, dan tidak ditahan setelah
+  penghapusan akunnya selesai (ADR-0203 bagian 7 butir 8).
   `hr-commission:intents:post` menyimpan permintaan intake miliknya yang sudah selesai.
   `crm-leads:retention:sweep` beserta pemberitahuan sebelumnya melewati prospek yang tertaut ke
   profilnya, dan `crm-follow-up:retention:purge` menyimpan tugasnya. Tautkan prospek ke profil
   bila harus ditahan, atau pasang legal hold. Bila pertanyaannya gagal, job itu tidak menghapus
   apa pun dan melaporkan kegagalannya.
+- **Di luar cakupan** (ADR-0203 bagian 7 butir 9): baris yang tidak terikat ke orang tanpa
+  aturan identitas baru tetap dihapus menurut umur. Yaitu baris yang hanya memuat nomor
+  telepon atau nomor atau alamat yang di-hash atau dienkripsi, event provider surel dan
+  penerima uji kirim, kunjungan dan komentar anonim, kontak dan percakapan obrolan tanpa
+  profil, prospek tanpa tautan, hibah akses delegasi, instance dan riwayat workflow, serta log
+  dan antrean teknis. Pasang legal hold bila Anda memerlukannya; ia berlaku untuk seluruh
+  tabel.
 - **Bila pertanyaan pembatasan gagal** di salah satu dari ketiga job pesan, kunjungan, dan komentar (misalnya grant
   hilang), seluruh putaran tenant itu dibatalkan: tidak ada yang dihapus, dan untuk Telegram
   serta WhatsApp kedaluwarsa pesan yang menunggu, pengosongan isinya, dan pengakhiran ikatan

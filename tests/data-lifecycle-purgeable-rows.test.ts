@@ -200,6 +200,59 @@ describe("the gate", () => {
   });
 });
 
+describe("an archive mark per row (Issue #2463)", () => {
+  const requests = generic.find(
+    (d) => d.key === "data_lifecycle.subject_requests"
+  )!;
+  const table = [
+    {
+      name: "x.sql",
+      sql: "CREATE TABLE IF NOT EXISTS awcms_subject_requests (\n  id uuid,\n  tenant_id uuid,\n  status text,\n  created_at timestamptz,\n  decided_at timestamptz,\n  subject_tenant_user_id uuid\n);"
+    }
+  ];
+  const problems = (descriptor: HighVolumeTableDescriptor): string[] =>
+    [
+      ...validateLifecycleRegistry([
+        {
+          key: descriptor.ownerModuleKey,
+          dataLifecycle: [descriptor]
+        } as ModuleDescriptor
+      ]).issues,
+      ...findPurgeableRowsProblems([descriptor], parseTableColumns(table))
+    ].map((issue) => issue.message);
+
+  test("an archived table that asks about a person has to have the mark", () => {
+    const { archivedColumn: _mark, ...archive } = requests.archive;
+
+    expect(problems({ ...requests, archive }).join("\n")).toContain(
+      "needs archive.archivedColumn"
+    );
+  });
+
+  test("the mark needs an archive, and its column has to exist", () => {
+    expect(
+      problems({
+        ...requests,
+        archive: { ...requests.archive, archivable: false }
+      }).join("\n")
+    ).toContain("needs archive.archivable true");
+    expect(problems(requests).join("\n")).toContain(
+      "awcms_subject_requests.archived_at, which does not exist"
+    );
+  });
+
+  test("with the mark nothing is held back, without it the archive stops", () => {
+    const marked = purgeCandidates(requests, TENANT, CUTOFF);
+    const { archivedColumn: _mark, ...archive } = requests.archive;
+
+    expect(marked.archivedColumn).toBe("archived_at");
+    expect(marked.archiveBarrier).toBe("");
+    expect(
+      purgeCandidates({ ...requests, archive }, TENANT, CUTOFF).archiveBarrier
+    ).toContain("COALESCE");
+  });
+});
+
 describe("the decisions", () => {
   const keys = (rows: string) =>
     generic

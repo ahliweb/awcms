@@ -2834,6 +2834,8 @@ export const WORKER_COLUMN_GRANTS: Record<
     UPDATE: ["status", "decided_by", "decided_at", "updated_at"]
   },
   awcms_hr_employments: { UPDATE: ["updated_at"] },
+  // sql/1320 (Issue #2463): the archive pass marks what it has written.
+  awcms_subject_requests: { UPDATE: ["archived_at"] },
   // sql/414 (Issue ahliweb/awcms#1335): the omes_control workflow-verdict settler
   // moves a pending request / egress approval to the workflow's verdict. The
   // request itself (operation, parameters, requester, link) is not writable.
@@ -3830,6 +3832,19 @@ export const EMAIL_PROVIDER_EVENT_RETENTION_FLOOR_POLICY: PinnedPolicy = {
   command: "d",
   expression:
     "((received_at < (now() - '30 days'::interval)) AND ((review_status <> 'pending'::text) OR (received_at < (now() - '365 days'::interval))))"
+};
+
+/**
+ * sql/1320 (Issue #2463): the worker never deletes a data-subject request record
+ * that was not archived, nor one that still waits for a decision.
+ */
+export const SUBJECT_REQUEST_ARCHIVE_FLOOR_POLICY: PinnedPolicy = {
+  table: "awcms_subject_requests",
+  policy: "awcms_subject_requests_worker_retention_floor",
+  role: WORKER_ROLE,
+  command: "d",
+  expression:
+    "((archived_at IS NOT NULL) AND (status <> 'pending_approval'::text))"
 };
 
 /**
@@ -12488,6 +12503,14 @@ export async function checkWorkerSetupRoleGrants(
 
         if (finding) findings.push(finding);
       }
+
+      // sql/1320 (Issue #2463): no subject request record goes unarchived.
+      const subjectRequestFloor = await pinPolicyExpression(
+        sql,
+        SUBJECT_REQUEST_ARCHIVE_FLOOR_POLICY
+      );
+
+      if (subjectRequestFloor) findings.push(subjectRequestFloor);
 
       // sql/1210 (Issue #2434): the age purge never deletes a row in force.
       for (const pin of AGE_PURGE_FLOOR_POLICIES) {

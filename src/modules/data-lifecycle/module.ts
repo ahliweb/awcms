@@ -540,7 +540,10 @@ export const dataLifecycleModule = defineModule({
         format: "jsonl",
         port: "local_offline",
         rationale:
-          "Unlike this module's run history, these rows ARE a business record: they evidence that a data-protection obligation was discharged, by whom, and on what stated ground. Archiving them before purge is exactly the ISO 27001 evidence case the archive port exists for."
+          "Unlike this module's run history, these rows ARE a business record: they evidence that a data-protection obligation was discharged, by whom, and on what stated ground. Archiving them before purge is exactly the ISO 27001 evidence case the archive port exists for.",
+        // A mark per row (Issue #2463): the record of a restricted person, or an
+        // undecided one, is skipped by itself and holds nothing else back.
+        archivedColumn: "archived_at"
       },
       deletion: {
         mode: "hard_delete",
@@ -565,14 +568,24 @@ export const dataLifecycleModule = defineModule({
       purgeableRows: {
         rows: "only",
         anyOf: [
-          [{ column: "status", in: ["disclosed"] }],
+          [
+            { column: "status", in: ["disclosed"] },
+            {
+              personVia: "awcms_tenant_users",
+              match: { id: "subject_tenant_user_id" }
+            }
+          ],
           [
             { column: "status", in: ["rejected", "completed"] },
-            { column: "decided_at", before: "cutoff" }
+            { column: "decided_at", before: "cutoff" },
+            {
+              personVia: "awcms_tenant_users",
+              match: { id: "subject_tenant_user_id" }
+            }
           ]
         ],
         reason:
-          "A request that still waits for a decision stays. The days of a decided one count from the decision. The table is archived in order of age, so a very old request that nobody decided holds back the archive and the deletion of every younger one until somebody decides it."
+          "A request that still waits for a decision stays. The days of a decided one count from the decision. A record about a person whose processing is restricted stays (ADR-0203), unless an erasure of that account has completed. Each row is archived and purged by its own mark, so a row that stays holds back no other."
       }
     },
     {

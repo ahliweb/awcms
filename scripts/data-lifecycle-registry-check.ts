@@ -86,6 +86,10 @@ export function findPurgeableRowsProblems(
       }
     };
 
+    if (descriptor.archive?.archivedColumn) {
+      need(tableName, [descriptor.archive.archivedColumn]);
+    }
+
     if (purgeableRows.rows === "only") {
       for (const condition of purgeableRows.anyOf.flat()) {
         if ("column" in condition) {

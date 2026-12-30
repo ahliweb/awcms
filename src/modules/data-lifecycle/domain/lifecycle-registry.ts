@@ -133,6 +133,47 @@ function describePurgeableRowsProblems(
 }
 
 /**
+ * `archive.archivedColumn` (Issue #2463). Without the mark, the archive of a
+ * table stops at the oldest row that may not go, so an archived table that asks
+ * about a person has to have it: one restricted person must not stop the archive
+ * of everybody else.
+ */
+function archivedColumnProblems(
+  descriptor: Partial<
+    Pick<
+      HighVolumeTableDescriptor,
+      "archive" | "executionMode" | "purgeableRows"
+    >
+  >
+): string[] {
+  const { archive, executionMode, purgeableRows } = descriptor;
+
+  if (archive?.archivedColumn !== undefined) {
+    return archive.archivable &&
+      /^[a-z][a-z0-9_]*$/.test(archive.archivedColumn)
+      ? []
+      : [
+          "archive.archivedColumn must be a column name, and needs archive.archivable true."
+        ];
+  }
+
+  const asksAPerson =
+    purgeableRows?.rows === "only" &&
+    purgeableRows.anyOf
+      .flat()
+      .some(
+        (condition) =>
+          "personVia" in condition || "personByAddress" in condition
+      );
+
+  return executionMode === "generic" && archive?.archivable && asksAPerson
+    ? [
+        "an archivable table that asks about a person needs archive.archivedColumn, or one held row stops the archive of every younger one."
+      ]
+    : [];
+}
+
+/**
  * The descriptor shape the two registries share.
  *
  * `ownerModuleKey` is optional HERE and nowhere else. A module-declared
@@ -312,6 +353,10 @@ export function validateLifecycleDescriptorShape(
         );
       }
     }
+  }
+
+  for (const problem of archivedColumnProblems(descriptor)) {
+    push(problem);
   }
 
   if (!descriptor.deletion) {

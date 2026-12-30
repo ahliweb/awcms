@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:6109723797eb00a88062bcad9498a9c0d55f423813b0f5c0345ef7fd2ad8ffea -->
+<!-- i18n-source-hash: sha256:0870bf329a5e8832f07579b8c99b68612e1a667dd8b40b289402c186f10f535a -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -13,10 +13,13 @@
 purge-nya (potongan 2 dari #2403), serta penghapusan otomatis akun dan profil (#2463,
 langkah 1, `sql/1250`), purge baris Telegram, push, WhatsApp, dan surel (#2463, langkah 2;
 `sql/1280`), draf formulir, undangan, dan permintaan pendaftaran
-(#2463, langkah 4; `sql/1290` dan `sql/1300`), komisi (#2462, bagian 5a, `sql/1260`), serta layarnya dengan tanda di daftar
+(#2463, langkah 4; `sql/1290` dan `sql/1300`), langganan, catatan pemberitahuan penghapusan,
+permintaan komisi, dan prospek (#2463, langkah 5; `sql/1310` dan `sql/1311`), catatan
+permintaan subjek data (#2463; `sql/1320`), komisi (#2462, bagian 5a, `sql/1260`), serta layarnya dengan tanda di daftar
 pengguna dan daftar tenaga kerja (potongan 3 dari #2403; pembacaan permintaan dicatat sebagai
-pembacaan sensitif). **Belum dibangun:** penggajian (bagian 5), purge
-lainnya (#2463), dan pengulangan setelah pemulihan (#2437). Semua itu bukan pengaman sebelum
+pembacaan sensitif). **Belum dibangun:** penggajian (bagian 5) dan
+pengulangan setelah pemulihan (#2437). Purge yang tetap tanpa pertanyaan berada di luar
+cakupan (bagian 7 butir 9). Semua itu bukan pengaman sebelum
 dibangun.
 
 ## Konteks
@@ -82,7 +85,8 @@ permintaan:
 | Purge langganan dan pemberitahuan penghapusan | `newsletter`, `data_lifecycle`           | **Bertanya**, lewat alamat atau akun (bagian 6)     |
 | Purge permintaan komisi                       | `hr_commission`                          | **Bertanya**, lewat hubungan kerja (bagian 6)       |
 | Purge prospek dan tugas tindak lanjut         | `crm_leads`, `crm_follow_up`             | **Bertanya** bila prospeknya tertaut (bagian 6)     |
-| Purge retensi lainnya                         | setiap modul                             | Tidak bertanya (bagian 6): #2463                    |
+| Purge catatan permintaan subjek data          | `data_lifecycle`                         | **Bertanya**, lewat akun (bagian 6)                 |
+| Purge retensi lainnya                         | setiap modul                             | Tidak bertanya: di luar cakupan (bagian 7 butir 9)  |
 | Login, sesi, audit                            | `identity_access`, `logging`             | Tidak pernah bertanya: keamanan                     |
 
 Yang juga tidak tercakup: rekan kerja tetap bisa membuka dan mengekspor datanya; cadangan;
@@ -226,9 +230,8 @@ lama tidak ada yang berubah dan pemanggilnya mencoba lagi.
     bagian 7 butir 6.
   - Catatan pemberitahuan penghapusan: lewat profil atau akun yang disebutnya. Penghapusan
     akun itu yang sudah selesai meloloskan barisnya.
-  - Catatan permintaan subjek data tidak bertanya. Catatan itu diarsipkan sebelum dihapus,
-    urut umur, jadi satu catatan yang ditahan akan menahan semua catatan yang lebih muda,
-    milik siapa pun.
+  - Catatan permintaan subjek data (`sql/1320`): lewat akun yang dibicarakannya (bagian 7
+    butir 8). Catatan milik akun yang penghapusannya sudah selesai tidak ditahan.
   - Permintaan intake komisi yang sudah selesai: lewat profil pada hubungan kerjanya.
   - Retensi prospek (`sql/1311`: sapuan dan pemberitahuan sebelumnya) dan tugas tindak lanjut
     yang tertutup: lewat profil yang ditautkan ke prospeknya (ADR-0188). Penggabungan
@@ -243,9 +246,8 @@ lama tidak ada yang berubah dan pemanggilnya mencoba lagi.
     pemberitahuan. Melepas tautan sebuah prospek juga melepas penahanannya.
   - Tiap pertanyaan bagian dari pernyataan yang memilih barisnya, sebelum `LIMIT`-nya. Bila
     tidak bisa dijawab, tidak ada yang dihapus. Tidak ada lantai basis data untuk semua ini.
-  - Tidak dicakup: prospek tanpa tautan; baris yang hanya memuat nomor atau hash (WhatsApp,
-    kiriman situs, langganan balasan, laporan penyalahgunaan, event provider surel); kontak
-    kanal obrolan; hibah akses delegasi dan riwayat workflow.
+  - Di luar cakupan (bagian 7 butir 9): prospek tanpa tautan, dan setiap baris lain yang
+    tidak terikat ke orang tanpa aturan identitas baru.
 - **Ekspor:** tetap berjalan, dan memuat pembatasannya beserta alasannya.
 - **Penahanan hukum:** menyimpan baris; pembatasan menghentikan pemakaiannya. Keduanya bisa
   berlaku bersamaan.
@@ -317,6 +319,37 @@ dan permintaan pendaftaran tanpa akun (#2463):
    - Baris milik akun tidak dicocokkan lewat alamat: akun pada baris yang menentukan, dan
      penghapusan yang sudah selesai tetap meloloskannya.
    - Role worker mendapat satu kolom lagi, alamat yang diundang (`sql/1300`).
+
+Pemilik memilih dua jawaban lagi pada 30 Desember 2026, lewat dialog pilihan, untuk
+menuntaskan #2463:
+
+8. **Catatan permintaan subjek data juga menunggu.** Tabelnya diarsipkan urut umur, jadi satu
+   catatan yang ditahan akan menahan semua catatan yang lebih muda, milik siapa pun. Arsip
+   sekarang menandai tiap baris yang sudah ditulisnya (`archived_at`, `sql/1320`), bukan
+   mengingat satu titik waktu:
+   - lintasan arsip mengambil baris yang boleh dihapus dan belum bertanda, dan purge hanya
+     menghapus baris bertanda, jadi baris yang tidak pernah diarsipkan tidak pernah di-purge;
+   - catatan yang ditahan, atau yang masih menunggu keputusan, dilewati sendiri dan
+     diarsipkan pada run pertama setelah ia boleh dihapus;
+   - tanda dipasang menurut primary key dalam transaksi yang mencatat manifest. Kegagalan
+     sebelumnya berarti barisnya ditulis ke arsip sekali lagi, bukan hilang;
+   - pertanyaannya bagian dari pernyataan yang memilih, menandai, dan menghitung; bila tidak
+     bisa dijawab, tidak ada yang diarsipkan atau dihapus;
+   - lantai basis data menahan `awcms_worker` menghapus catatan tanpa tanda atau yang masih
+     menunggu keputusan. Penjaga usulan retensi sekarang hanya berjalan untuk kolom yang
+     dinilainya, jadi penandaan tidak menyentuhnya;
+   - akun menahan catatan tentang orang yang dibicarakannya, bukan tentang orang yang meminta
+     atau memutuskan. Catatan yang diarsipkan sebelum perubahan ini ditulis sekali lagi.
+9. **Baris yang tidak terikat ke orang tanpa aturan identitas baru berada di luar cakupan.**
+   Ini mencakup baris yang hanya memuat nomor telepon, atau hash atau salinan terenkripsi
+   nomor atau alamat (pesan WhatsApp tanpa profil, jendela layanan, tanda terima webhook,
+   permintaan media, langganan balasan, laporan dan telemetri penyalahgunaan, kiriman formulir
+   situs), event provider surel dan penerima uji kirim, kunjungan dan komentar anonim beserta
+   total kunjungan harian, kontak dan percakapan kanal obrolan tanpa profil, prospek dan tugas
+   tanpa tautan, surel dan alamat yang tidak lagi dimiliki orangnya, hibah akses delegasi,
+   instance workflow dan riwayatnya, serta log dan antrean teknis. Semuanya tetap dihapus
+   menurut umur. **Jalan keluar:** legal hold menyimpan baris seperti itu. Ia berlaku untuk
+   seluruh tabel, bukan satu orang, dan harus dilepas manual.
 
 ## Konsekuensi
 

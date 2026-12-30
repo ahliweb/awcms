@@ -46,6 +46,15 @@
  * throws if such a descriptor reaches it. The real fix is a composite
  * (cursorValue, id) tie-breaking cursor.
  *
+ * MARK PER ROW (`archive.archivedColumn`, Issue #2463): such a table is not
+ * resumed by a point in time. The archive pass picks the rows that may go and
+ * have no mark, and marks them by primary key in the transaction that records
+ * the manifest; the purge deletes marked rows only. A row that may not go yet (a
+ * restricted person, ADR-0203) is skipped by itself, holds nothing back and is
+ * archived by the first run after it may go. A failure between the artifact and
+ * the mark leaves the row unmarked: it is written again, never purged unwritten.
+ * The limitation above and the margin below do not apply to such a table.
+ *
  * CONFIRMED BUG, FIXED (millisecond/microsecond round-trip): a cursor value read
  * back from Postgres as a JS `Date` (`toDate()` below) loses everything below 1
  * millisecond — `timestamptz` itself is microsecond-resolution. This silently
@@ -194,6 +203,38 @@ function computeCutoff(descriptor: HighVolumeTableDescriptor, now: Date): Date {
 }
 
 /**
+ * Mark exactly the rows that were just written to the archive, by primary key
+ * (`archive.archivedColumn`, Issue #2463). Returns how many were marked. A row
+ * that could not be marked stays unmarked and therefore is never purged.
+ */
+async function markArchivedRows(
+  tx: Bun.SQL,
+  table: string,
+  tenantColumn: string,
+  archivedColumn: string,
+  tenantId: string,
+  rows: readonly Record<string, unknown>[]
+): Promise<number> {
+  const columns = await resolvePrimaryKeyColumns(tx, table);
+  const values: unknown[] = [tenantId];
+  const keys = rows
+    .map(
+      (row) =>
+        `(${columns.map((column) => `$${values.push(row[column])}`).join(", ")})`
+    )
+    .join(", ");
+  const marked = (await tx.unsafe(
+    `UPDATE ${table} AS r SET ${archivedColumn} = now()
+     WHERE r.${tenantColumn} = $1 AND r.${archivedColumn} IS NULL
+       AND (${columns.map((column) => `r."${column}"`).join(", ")}) IN (${keys})
+     RETURNING 1`,
+    values
+  )) as unknown[];
+
+  return marked.length;
+}
+
+/**
  * One bounded archive pass: SELECT (in a tenant transaction) -> write (OUTSIDE
  * any DB transaction, ADR-0006-style provider boundary) -> record manifest +
  * advance cursor (in a new tenant transaction). Returns `{ count: 0 }` once
@@ -218,7 +259,7 @@ export async function runGenericArchivePass(
     );
   }
 
-  const { table, cursorColumn, where, archiveBarrier, params } =
+  const { table, cursorColumn, where, archiveBarrier, archivedColumn, params } =
     purgeCandidates(descriptor, tenantId, cutoff);
 
   const selection = await withTenantOrThrow(
@@ -230,8 +271,12 @@ export async function runGenericArchivePass(
         return { rows: [], resumeAfter: null, held: true as const };
       }
 
-      const cursor = await getCursor(tx, tenantId, descriptor.key, "archive");
-      const resumeAfter = cursor?.cursorValue ?? null;
+      // A table with a mark per row is never resumed by a point in time: a
+      // skipped row lies before it.
+      const resumeAfter = archivedColumn
+        ? null
+        : ((await getCursor(tx, tenantId, descriptor.key, "archive"))
+            ?.cursorValue ?? null);
       // CURSOR_BOUNDARY_SAFETY_MARGIN_MS applied to the LOWER bound too (mirrors
       // the purge upper-bound fix above, same root cause): the stored
       // `resumeAfter` was itself written from a JS `Date` on a PREVIOUS pass, so
@@ -244,11 +289,12 @@ export async function runGenericArchivePass(
         : null;
 
       const values = [...params];
+      const unmarked = archivedColumn ? ` AND r.${archivedColumn} IS NULL` : "";
       const resume = resumeAfterBound
         ? ` AND r.${cursorColumn} >= ${cursorBoundSql(descriptor.cursorColumnType, values.push(resumeAfterBound))}`
         : "";
       const rows = (await tx.unsafe(
-        `SELECT r.* FROM ${table} AS r WHERE ${where}${archiveBarrier}${resume} ORDER BY r.${cursorColumn} ASC LIMIT $${values.push(descriptor.batchLimit)}`,
+        `SELECT r.* FROM ${table} AS r WHERE ${where}${archiveBarrier}${unmarked}${resume} ORDER BY r.${cursorColumn} ASC LIMIT $${values.push(descriptor.batchLimit)}`,
         values
       )) as Record<string, unknown>[];
 
@@ -278,6 +324,10 @@ export async function runGenericArchivePass(
   const newCursorValue = toDate(
     selection.rows[selection.rows.length - 1]![descriptor.cursorColumn]
   );
+  // For a marked table the range is only what this artifact holds.
+  const rangeStart = archivedColumn
+    ? toDate(selection.rows[0]![descriptor.cursorColumn])
+    : selection.resumeAfter;
 
   const writeResult = await archivePort.write({
     descriptorKey: descriptor.key,
@@ -285,11 +335,11 @@ export async function runGenericArchivePass(
     format: descriptor.archive.format ?? "jsonl",
     schemaVersion: DATA_LIFECYCLE_ARCHIVE_SCHEMA_VERSION,
     rows: selection.rows,
-    cursorRangeStart: selection.resumeAfter,
+    cursorRangeStart: rangeStart,
     cursorRangeEnd: newCursorValue
   });
 
-  await withTenantOrThrow(
+  const archived = await withTenantOrThrow(
     sql,
     tenantId,
     async (tx) => {
@@ -298,7 +348,7 @@ export async function runGenericArchivePass(
         archivePort: archivePort.kind,
         artifactLocation: writeResult.artifactLocation,
         rowCount: writeResult.rowCount,
-        cursorRangeStart: selection.resumeAfter,
+        cursorRangeStart: rangeStart,
         cursorRangeEnd: newCursorValue,
         checksumHex: writeResult.checksumHex,
         schemaVersion: DATA_LIFECYCLE_ARCHIVE_SCHEMA_VERSION,
@@ -310,11 +360,26 @@ export async function runGenericArchivePass(
         cursorValue: newCursorValue,
         status: "in_progress"
       });
+
+      return archivedColumn
+        ? markArchivedRows(
+            tx,
+            table,
+            assertSafeIdentifier(
+              descriptor.tenantColumn ?? "tenant_id",
+              "column"
+            ),
+            archivedColumn,
+            tenantId,
+            selection.rows
+          )
+        : selection.rows.length;
     },
     { workClass: "maintenance" }
   );
 
-  return { count: selection.rows.length };
+  // A count of 0 ends the batches, so rows that cannot be marked do not loop.
+  return { count: archived };
 }
 
 /**
@@ -347,11 +412,14 @@ export async function runGenericPurgePass(
   // Nothing goes by age, so the worker needs no DELETE on this table at all.
   if (descriptor.purgeableRows?.rows === "none") return { count: 0 };
 
-  const { table, cursorColumn, where, params } = purgeCandidates(
-    descriptor,
-    tenantId,
-    cutoff
-  );
+  const candidates = purgeCandidates(descriptor, tenantId, cutoff);
+  const { table, cursorColumn, archivedColumn, params } = candidates;
+  // A marked table: a row without the mark was never archived and never goes,
+  // however old the newest artifact is (Issue #2463).
+  const where =
+    descriptor.archive.archivable && archivedColumn
+      ? `${candidates.where} AND r.${archivedColumn} IS NOT NULL`
+      : candidates.where;
 
   return withTenantOrThrow(
     sql,
@@ -363,7 +431,7 @@ export async function runGenericPurgePass(
       }
 
       let archivedThroughBound: Date | null = null;
-      if (descriptor.archive.archivable) {
+      if (descriptor.archive.archivable && !archivedColumn) {
         const archivedThrough = await findArchivedThroughCursor(
           tx,
           tenantId,
