@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0161-capacity-targets-are-measured-nfrs-and-the-scale-path-is-staged.md)
 
-<!-- i18n-source-hash: sha256:1b8664ff25fa7a25328332416340843abd7b9508db5a5a1e95b04c8bfef40265 -->
+<!-- i18n-source-hash: sha256:53c460cac7a169ba8d0eb45573e9f359c7c34f449c6e2ab793a3df794a6f95bb -->
 
 # ADR-0161 — Target kapasitas adalah NFR yang terukur, dan jalur skala bertahap
 
@@ -91,3 +91,55 @@ Ini catatan bertanggal. Teks Keputusan di atas tidak ditulis ulang. Catatan ini 
 - **Angka tanpa cache tetap dilaporkan, tidak digerbangi.** Uji tanpa cache tetap dicatat sebagai **plafon kasus terburuk** terukur (batas cache dingin dan cache dilewati; respons terautentikasi dan ber-scope tenant tetap tidak dapat di-cache menurut §6). Ia bukan lulus/gagal baris ini.
 - **Tidak ada invarian yang dilonggarkan.** Cacheability tetap daftar izin fail-closed per permukaan (§6, ADR-0042). Menaikkan `APP_PROCESS_COUNT` di atas 1 tetap digerbangi ADR-0172 dan bukan pengganti rasio hit maupun penurunan CPU per request.
 - **Tempat perbandingan didokumentasikan.** [`load-testing.id.md`](../awcms/load-testing.id.md) (tabel "Membandingkan dengan ADR-0161") memuat kalimat yang sepadan.
+
+## Amandemen 2026-12-30 (Proposed): baca mana yang boleh memakai replika pada S2
+
+**Amandemen ini berstatus Proposed. Ia tidak mengikat siapa pun sampai pemilik menerimanya.** Isinya rancangan aturan rute baca, bagian dari "keputusan topologi replika" yang diminta §4 sebelum S2 (Issue [#2474](https://github.com/ahliweb/awcms/issues/2474)). Ia tidak menambah replika maupun kode, dan tidak memulai S2.
+
+**Mengapa perlu aturan.** Replikasi streaming PostgreSQL secara bawaan asinkron. Permintaan yang menulis lalu membaca dari standby bisa mendapat nilai lama: catatan yang baru disimpan, atau izin yang baru dicabut.
+
+### Yang dilakukan kode hari ini
+
+- **Baca oleh pengguna yang masuk juga menulis.** Dalam transaksi yang sama dengan bacaannya, pencarian sesi bisa mencap atau mencabut sesi (`UPDATE … FOR UPDATE SKIP LOCKED`, `src/modules/identity-access/application/session-lookup.ts`), dan penjaga akses menulis satu baris ke `awcms_abac_decision_logs` (`access-guard.ts`, `decision-log.ts`). Hot standby menolak keduanya: ia tidak mengizinkan `INSERT`, `UPDATE`, atau `SELECT … FOR UPDATE` ([PostgreSQL 18, Hot Standby](https://www.postgresql.org/docs/18/hot-standby.html)). Jadi rute tenant tidak bisa dipindah ke replika begitu saja.
+- **Halaman publik mengisi cache tepi.** Purge sesudah perubahan mengosongkan cache. Bila halaman untuk pembaca berikutnya dibangun dari standby yang tertinggal, teks lama masuk cache lagi dan bertahan selama seluruh TTL. Tidak ada purge berikutnya yang memperbaikinya.
+
+### Aturannya
+
+1. **Bawaannya primary.** Sebuah baca memakai replika hanya bila ia ada di daftar dalam kode, beserta alasannya. Baca baru berada di primary tanpa perlu ada yang memutuskan.
+2. **Satuannya transaksi.** Satu transaksi tidak pernah mencampur keduanya. Baca replika yang gagal atau ditolak boleh diulang di primary, tidak pernah sebaliknya.
+3. **Kelas:**
+
+   | Baca                                                                                                                                                                           | Tempat                                                                                                                                                       |
+   | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+   | Masuk, sesi, izin, status tenant, keadaan modul, kredensial dan kunci                                                                                                          | Primary, selalu                                                                                                                                              |
+   | Apa pun yang dibaca seseorang sesudah tulisannya sendiri, idempotensi, dan setiap baca yang menentukan sebuah tulis (`critical_transaction`, `interactive`, `background_sync`) | Primary                                                                                                                                                      |
+   | Penahanan hukum, pembatasan pemrosesan, persetujuan, daftar penahanan kirim, job penghapusan dan purge (`maintenance`)                                                         | Primary, selalu: jawaban lama menghapus, mengirim, atau mengungkap yang tidak boleh                                                                          |
+   | Ekspor data pribadi dan penggajian                                                                                                                                             | Primary                                                                                                                                                      |
+   | Laporan agregat (`reporting`) yang tidak menentukan apa pun                                                                                                                    | Kandidat: otorisasi berjalan di primary dulu, lalu laporannya di transaksi kedua yang hanya-baca di replika. Jawabannya menyebut setua apa datanya bisa jadi |
+   | Halaman publik, feed, dan sitemap                                                                                                                                              | Primary, sampai purge baru dikirim sesudah replika memutar ulang perubahannya                                                                                |
+   | Aliran progres (`realtime_stream`)                                                                                                                                             | Primary: setiap detak memeriksa akses lagi (ADR-0075)                                                                                                        |
+
+4. **Isolasi tenant tidak berubah.** Koneksi replika memakai peran non-pemilik yang sama, menetapkan konteks tenant dengan cara yang sama, dan tercakup kebijakan RLS yang sama. Replika bukan jalan memutar atas ADR-0003.
+5. **Jaminan dibuktikan, tidak diandaikan.** `synchronous_commit = remote_apply` hanya mencakup standby yang sinkron pada saat itu; dengan kuorum `ANY n`, `n` mana pun dari yang terdaftar sudah cukup, jadi satu standby tertentu masih bisa tertinggal. Menunggu posisi log (`pg_last_wal_replay_lsn()` dibandingkan dengan posisi tulisnya) adalah cara lain yang mungkin nanti. Ia memerlukan amandemennya sendiri.
+
+### Mengukur ketertinggalan
+
+- Di primary: `pg_stat_replication.replay_lag`, dan jarak byte antara `pg_current_wal_lsn()` dan `replay_lsn`.
+- Di standby: `now() - pg_last_xact_replay_timestamp()`. Nilainya juga naik saat primary menganggur, jadi ia dibaca bersama jarak byte.
+- **Batas:** diusulkan 5 detik, nilai awal seperti yang lain di §2. Di atasnya, atau bila ketertinggalan tidak bisa dibaca, baca replika kembali ke primary. Bila primary tidak sanggup, laporannya ditolak dengan 503 dan `Retry-After`. Jawaban lama tidak pernah diberikan tanpa disebutkan.
+
+### Ujinya
+
+Ia berjalan di CI terhadap primary dan standby sungguhan, sebelum baca pertama dipindah:
+
+1. Setel `recovery_min_apply_delay = '30s'` di standby, dengan `synchronous_commit` di bawah `remote_apply` (dengan `remote_apply` setiap commit akan menunggu jeda itu).
+2. Simpan sebuah catatan, cabut sebuah izin, dan pasang sebuah penahanan hukum di primary. Kueri langsung di standby harus masih menunjukkan keadaan lama; kalau tidak, ujinya tidak membuktikan apa pun.
+3. Lewat aplikasi: catatan yang disimpan kembali dalam keadaan baru, izin yang dicabut ditolak, dan purge melewati baris yang ditahan.
+4. Laporan yang terdaftar pergi ke primary, karena ketertinggalannya di atas batas.
+5. Masukkan salah satu baca dari langkah 3 ke daftar replika. Ujinya harus gagal.
+
+### Terbuka untuk pemilik
+
+- Menerima, mengubah, atau menolak amandemen ini.
+- Batas 5 detik.
+- Topologinya sendiri (berapa standby, di mana, dan failover) tetap terbuka dan menunggu baseline terukur (#1283).

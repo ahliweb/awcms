@@ -89,3 +89,55 @@ This is a dated note. The Decision text above is not rewritten. It restates how 
 - **Uncached figures stay reported, not gated.** An uncached run is still recorded as the measured **worst-case ceiling** (the cold-cache and cache-bypass bound; authenticated and tenant-scoped responses stay uncacheable per §6). It is not a pass/fail of this row.
 - **No invariant relaxed.** Cacheability stays a fail-closed allow-list per surface (§6, ADR-0042). Raising `APP_PROCESS_COUNT` above 1 stays gated by ADR-0172 and does not substitute for the hit ratio or for lowering CPU per request.
 - **Where the comparison is documented.** [`load-testing.md`](../awcms/load-testing.md) (the "Comparing with ADR-0161" table) carries the matching wording.
+
+## Amendment 2026-12-30 (Proposed): which reads may use a replica at S2
+
+**This amendment is Proposed. It binds nobody until the owner accepts it.** It drafts the read-routing part of the "decision on replica topology" that §4 asks for before S2 (Issue [#2474](https://github.com/ahliweb/awcms/issues/2474)). It adds no replica and no code, and it does not start S2.
+
+**Why a rule is needed.** PostgreSQL streaming replication is asynchronous by default. A request that writes and then reads from a standby can get the old value: a record just saved, or a permission just revoked.
+
+### What the code does today
+
+- **A signed-in read also writes.** In the same transaction as the read, a session lookup can stamp or revoke the session (`UPDATE … FOR UPDATE SKIP LOCKED`, `src/modules/identity-access/application/session-lookup.ts`), and the access guard writes a row to `awcms_abac_decision_logs` (`access-guard.ts`, `decision-log.ts`). A hot standby refuses both: it allows no `INSERT`, `UPDATE` or `SELECT … FOR UPDATE` ([PostgreSQL 18, Hot Standby](https://www.postgresql.org/docs/18/hot-standby.html)). A tenant route can therefore not be moved to a replica as it is.
+- **A public page fills the edge cache.** A purge after a change empties the cache. If the next reader's page is then built from a standby that lags, the old text is cached again, and it stays for the whole TTL. No later purge comes to correct it.
+
+### The rule
+
+1. **The default is the primary.** A read uses a replica only when it is on a list in the code, with a reason. A new read is on the primary without anyone deciding it.
+2. **The unit is a transaction.** One transaction never mixes both. A failed or refused replica read may be repeated on the primary, never the other way round.
+3. **Classes:**
+
+   | Read                                                                                                                                                            | Where                                                                                                                                                          |
+   | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | Sign-in, session, permission, tenant status, module state, credentials and keys                                                                                 | Primary, always                                                                                                                                                |
+   | Anything a person reads after a write of their own, idempotency, and every read that decides a write (`critical_transaction`, `interactive`, `background_sync`) | Primary                                                                                                                                                        |
+   | Legal holds, restrictions of processing, consent, suppression lists, erasure and purge jobs (`maintenance`)                                                     | Primary, always: an old answer deletes, sends or discloses what it must not                                                                                    |
+   | Exports of personal data and payroll                                                                                                                            | Primary                                                                                                                                                        |
+   | Aggregated reports (`reporting`) that decide nothing                                                                                                            | Candidate: authorization runs on the primary first, then the report in a second, read-only transaction on the replica. The answer says how old its data may be |
+   | Public pages, feeds and sitemaps                                                                                                                                | Primary, until a purge is sent only after the replica has replayed the change                                                                                  |
+   | Progress streams (`realtime_stream`)                                                                                                                            | Primary: each tick checks access again (ADR-0075)                                                                                                              |
+
+4. **Tenant isolation does not change.** The replica connection uses the same non-owner role, sets the tenant context in the same way, and is covered by the same RLS policies. A replica is not a way around ADR-0003.
+5. **A guarantee is proven, not assumed.** `synchronous_commit = remote_apply` covers only the standbys that are synchronous at that moment; with an `ANY n` quorum any `n` of the listed ones are enough, so a given standby may still lag. Waiting for a log position (`pg_last_wal_replay_lsn()` compared with the position of the write) is a possible later way. It would need its own amendment.
+
+### Measuring the lag
+
+- On the primary: `pg_stat_replication.replay_lag`, and the byte distance between `pg_current_wal_lsn()` and `replay_lsn`.
+- On the standby: `now() - pg_last_xact_replay_timestamp()`. It also grows while the primary is idle, so it is read together with the byte distance.
+- **Limit:** proposed 5 seconds, an initial value like the others in §2. Above it, or when the lag cannot be read, replica reads go back to the primary. If the primary cannot carry them, the report is refused with 503 and `Retry-After`. An old answer is never given without saying so.
+
+### The test
+
+It runs in CI against a real primary and standby, before the first read is moved:
+
+1. Set `recovery_min_apply_delay = '30s'` on the standby, with `synchronous_commit` below `remote_apply` (with `remote_apply` every commit would wait for the delay).
+2. Save a record, revoke a permission, and place a legal hold on the primary. A direct query on the standby must still show the old state; otherwise the test proves nothing.
+3. Through the application: the saved record is returned as new, the revoked permission is refused, and the purge skips the held row.
+4. A listed report goes to the primary, because the lag is above the limit.
+5. Put one of the reads of step 3 on the replica list. The test must fail.
+
+### Open for the owner
+
+- Accept, change or refuse this amendment.
+- The 5-second limit.
+- The topology itself (how many standbys, where, and failover) stays open and waits for the measured baseline (#1283).
