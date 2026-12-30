@@ -294,7 +294,19 @@ const typeOptions = [
           </table>
         </div>
 
-        <p id="sidebar-error" class="admin-error" role="alert" hidden />
+        <p
+          id="sidebar-error"
+          data-msg-save-denied={t(
+            "You do not have permission to change the sidebar arrangement."
+          )}
+          data-msg-save-failed={t("Could not save the sidebar arrangement.")}
+          data-msg-saving={t("Saving…")}
+          data-msg-reset-failed={t("Could not reset the sidebar arrangement.")}
+          data-msg-resetting={t("Resetting…")}
+          class="admin-error"
+          role="alert"
+          hidden
+        />
 
         {canConfigure && (
           <div class="admin-form-actions">
@@ -334,6 +346,8 @@ const typeOptions = [
   } from "../../lib/ui/admin-form-client";
 
   const errorBox = messageBox("sidebar-error");
+  const text: DOMStringMap =
+    document.getElementById("sidebar-error")?.dataset ?? {};
 
   function collect() {
     const form = document.getElementById(
@@ -394,9 +408,9 @@ const typeOptions = [
       () => sendJson("PUT", "/api/v1/tenant/navigation/sidebar", collect()),
       (errorCode) =>
         errorCode === "ACCESS_DENIED"
-          ? "You do not have permission to change the sidebar arrangement."
-          : "Could not save the sidebar arrangement.",
-      "Saving…"
+          ? (text.msgSaveDenied ?? "")
+          : (text.msgSaveFailed ?? ""),
+      text.msgSaving ?? ""
     );
   });
 
@@ -407,8 +421,8 @@ const typeOptions = [
       button,
       errorBox,
       () => sendJson("DELETE", "/api/v1/tenant/navigation/sidebar"),
-      "Could not reset the sidebar arrangement.",
-      "Resetting…"
+      text.msgResetFailed ?? "",
+      text.msgResetting ?? ""
     );
   });
 </script>

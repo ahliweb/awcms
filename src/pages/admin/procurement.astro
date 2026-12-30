@@ -607,6 +607,7 @@ const detailMissing =
     <>
       <p
         id="procurement-action-error"
+        data-msg-please-wait={t("Please wait…")}
         class="state-notice"
         role="alert"
         hidden
@@ -2218,6 +2219,9 @@ const detailMissing =
   } from "../../lib/ui/procurement-document-model";
 
   const errorBox = messageBox("procurement-action-error");
+  const pleaseWait =
+    document.getElementById("procurement-action-error")?.dataset
+      .msgPleaseWait ?? "";
   const errorElement = document.getElementById("procurement-action-error");
   const nextKey = createIdempotencyKeySource();
   const BASE = "/api/v1/procurement";
@@ -2430,7 +2434,7 @@ const detailMissing =
 
     hideRevealed();
     errorBox.clear();
-    const unlock = lockElement(button, "Please wait…");
+    const unlock = lockElement(button, pleaseWait);
     const outcome = await sendJsonForData<{ value?: string }>(
       "POST",
       `${BASE}/suppliers/${encodeURIComponent(id)}/identifiers/${encodeURIComponent(identifierId)}/reveal`
@@ -2600,7 +2604,7 @@ const detailMissing =
     });
 
     errorBox.clear();
-    const unlock = submit ? lockElement(submit, "Please wait…") : () => {};
+    const unlock = submit ? lockElement(submit, pleaseWait) : () => {};
     // The key is derived from the body, so pressing Create again after a dropped
     // response replays the first draft instead of creating a second one.
     const outcome = await sendJsonForData<{ id?: string }>(

@@ -15572,3 +15572,280 @@ msgstr[0] "{count} permintaan yang menunggu tidak memiliki aturan terbit untuk t
 msgid "{count} step not yet taken"
 msgid_plural "{count} steps not yet taken"
 msgstr[0] "{count} langkah belum dijalankan"
+
+#. Operations and platform screens: text written by browser scripts (Issue #2232)
+msgid "A reason is required — it is recorded in the audit trail."
+msgstr "Alasan wajib diisi — alasan dicatat dalam jejak audit."
+
+msgid "Reason for this approval (recorded against the task):"
+msgstr "Alasan persetujuan ini (dicatat pada tugas):"
+
+msgid "Reason for this rejection (recorded against the task):"
+msgstr "Alasan penolakan ini (dicatat pada tugas):"
+
+msgid "You are not an eligible decider for this task."
+msgstr "Anda bukan pemutus yang berhak untuk tugas ini."
+
+msgid "Could not record the decision. Please try again."
+msgstr "Tidak dapat mencatat keputusan. Silakan coba lagi."
+
+msgid "Reassign to which tenant user id? (find it on /admin/users)"
+msgstr "Alihkan ke id pengguna tenant mana? (lihat di /admin/users)"
+
+msgid "Reason for the reassignment:"
+msgstr "Alasan pengalihan:"
+
+msgid "Could not reassign the task. Please try again."
+msgstr "Tidak dapat mengalihkan tugas. Silakan coba lagi."
+
+msgid "Reassigning…"
+msgstr "Mengalihkan…"
+
+msgid "Force which decision — type \"approve\" or \"reject\"?"
+msgstr "Paksakan keputusan yang mana — ketik \"approve\" atau \"reject\"?"
+
+msgid "Force-approve this task? This overrides the assigned deciders and is recorded as an administrative override."
+msgstr "Paksa setujui tugas ini? Ini mengesampingkan pemutus yang ditugaskan dan dicatat sebagai penggantian keputusan oleh administrator."
+
+msgid "Force-reject this task? This overrides the assigned deciders and is recorded as an administrative override."
+msgstr "Paksa tolak tugas ini? Ini mengesampingkan pemutus yang ditugaskan dan dicatat sebagai penggantian keputusan oleh administrator."
+
+msgid "Reason for the override:"
+msgstr "Alasan mengesampingkan:"
+
+msgid "Could not force the decision. Please try again."
+msgstr "Tidak dapat memaksakan keputusan. Silakan coba lagi."
+
+msgid "Overriding…"
+msgstr "Mengesampingkan…"
+
+msgid "Cancel this workflow instance? Its pending tasks are cancelled with it and it cannot be resumed."
+msgstr "Batalkan instance alur kerja ini? Tugas yang masih menunggu ikut dibatalkan dan instance tidak dapat dilanjutkan."
+
+msgid "Reason for cancelling the instance:"
+msgstr "Alasan membatalkan instance:"
+
+msgid "Could not cancel the instance. Please try again."
+msgstr "Tidak dapat membatalkan instance. Silakan coba lagi."
+
+msgid "Revoke this delegation? The delegate stops being eligible immediately."
+msgstr "Cabut delegasi ini? Penerima delegasi langsung tidak lagi berhak."
+
+msgid "Could not revoke the delegation. Please try again."
+msgstr "Tidak dapat mencabut delegasi. Silakan coba lagi."
+
+msgid "Revoking…"
+msgstr "Mencabut…"
+
+msgid "Could not create the delegation. Please check the tenant user id and try again."
+msgstr "Tidak dapat membuat delegasi. Periksa id pengguna tenant lalu coba lagi."
+
+msgid "Creating…"
+msgstr "Membuat…"
+
+msgid "this node"
+msgstr "node ini"
+
+msgid "Deactivate {code}? It stops syncing immediately. Its queued objects and past conflicts are kept."
+msgstr "Nonaktifkan {code}? Node langsung berhenti menyinkronkan. Objek yang mengantre dan konflik masa lalunya tetap disimpan."
+
+msgid "Could not update the node. Please try again."
+msgstr "Tidak dapat memperbarui node. Silakan coba lagi."
+
+msgid "Activating…"
+msgstr "Mengaktifkan…"
+
+msgid "Deactivating…"
+msgstr "Menonaktifkan…"
+
+msgid "Resolve this conflict as \"{resolution}\"? This decides which version of the data stands and cannot be undone here."
+msgstr "Selesaikan konflik ini sebagai \"{resolution}\"? Ini menentukan versi data mana yang berlaku dan tidak dapat dibatalkan dari layar ini."
+
+msgid "Note for the resolution (optional — recorded with it):"
+msgstr "Catatan untuk penyelesaian (opsional — dicatat bersamanya):"
+
+msgid "Could not resolve the conflict. Please try again."
+msgstr "Tidak dapat menyelesaikan konflik. Silakan coba lagi."
+
+msgid "Resolving…"
+msgstr "Menyelesaikan…"
+
+msgid "Could not requeue the object. Please try again."
+msgstr "Tidak dapat mengantrekan ulang objek. Silakan coba lagi."
+
+msgid "Retrying…"
+msgstr "Mencoba lagi…"
+
+msgid "You do not have permission to change the sidebar arrangement."
+msgstr "Anda tidak memiliki izin untuk mengubah susunan bilah samping."
+
+msgid "Could not save the sidebar arrangement."
+msgstr "Tidak dapat menyimpan susunan bilah samping."
+
+msgid "Could not reset the sidebar arrangement."
+msgstr "Tidak dapat mengatur ulang susunan bilah samping."
+
+msgid "Resetting…"
+msgstr "Mengatur ulang…"
+
+msgid "That partner is already engaged for this tenant."
+msgstr "Mitra tersebut sudah dilibatkan untuk tenant ini."
+
+msgid "No such partner. Check the tenant id with them — it is not something this page can look up."
+msgstr "Mitra tidak ditemukan. Periksa id tenant bersama mereka — id itu tidak dapat dicari dari halaman ini."
+
+msgid "Could not engage that partner. Please try again."
+msgstr "Tidak dapat melibatkan mitra tersebut. Silakan coba lagi."
+
+msgid "That partner is no longer engaged, or that role no longer exists here."
+msgstr "Mitra tersebut sudah tidak dilibatkan, atau peran itu sudah tidak ada di sini."
+
+msgid "Check the date and the reason — access cannot start in the past or run past the maximum."
+msgstr "Periksa tanggal dan alasannya — akses tidak boleh mulai di masa lalu atau melewati batas maksimum."
+
+msgid "Could not approve access. Please try again."
+msgstr "Tidak dapat menyetujui akses. Silakan coba lagi."
+
+msgid "Could not sever that partnership. Please try again."
+msgstr "Tidak dapat memutus kemitraan tersebut. Silakan coba lagi."
+
+msgid "That access was already revoked or has expired."
+msgstr "Akses tersebut sudah dicabut atau sudah kedaluwarsa."
+
+msgid "Could not revoke that access. Please try again."
+msgstr "Tidak dapat mencabut akses tersebut. Silakan coba lagi."
+
+msgid "No tenant on this deployment has that id. It must already exist — this screen does not create one."
+msgstr "Tidak ada tenant di deployment ini dengan id tersebut. Tenant harus sudah ada — layar ini tidak membuatnya."
+
+msgid "That tenant is already a partner, that code is taken, or you named the platform tenant itself."
+msgstr "Tenant tersebut sudah menjadi mitra, kodenya sudah dipakai, atau Anda menyebut tenant platform itu sendiri."
+
+msgid "Check the id, the code and the name. The code is lower-case letters, digits and hyphens."
+msgstr "Periksa id, kode, dan namanya. Kode terdiri dari huruf kecil, angka, dan tanda hubung."
+
+msgid "Could not register that partner. Please try again."
+msgstr "Tidak dapat mendaftarkan mitra tersebut. Silakan coba lagi."
+
+msgid "this partner"
+msgstr "mitra ini"
+
+msgid "That partner is no longer registered. Reload the page."
+msgstr "Mitra tersebut sudah tidak terdaftar. Muat ulang halaman."
+
+msgid "Suspend {code}? Every delegated actor it placed stops being served at their next request, in every customer tenant. No grant is deleted — reinstating restores all of it."
+msgstr "Tangguhkan {code}? Setiap aktor delegasi yang ditempatkannya berhenti dilayani pada permintaan berikutnya, di semua tenant pelanggan. Tidak ada izin akses yang dihapus — memulihkannya mengembalikan semuanya."
+
+msgid "Suspending…"
+msgstr "Menangguhkan…"
+
+msgid "Could not suspend that partner. Please try again."
+msgstr "Tidak dapat menangguhkan mitra tersebut. Silakan coba lagi."
+
+msgid "Reinstate {code}? Its surviving grants start applying again."
+msgstr "Pulihkan {code}? Izin akses yang masih ada mulai berlaku lagi."
+
+msgid "Reinstating…"
+msgstr "Memulihkan…"
+
+msgid "Could not reinstate that partner. Please try again."
+msgstr "Tidak dapat memulihkan mitra tersebut. Silakan coba lagi."
+
+msgid "Could not create the office. Check the code is unique and try again."
+msgstr "Tidak dapat membuat kantor. Periksa bahwa kodenya unik lalu coba lagi."
+
+msgid "Could not save the office. Please try again."
+msgstr "Tidak dapat menyimpan kantor. Silakan coba lagi."
+
+msgid "this office"
+msgstr "kantor ini"
+
+msgid "Could not delete the office. Please try again."
+msgstr "Tidak dapat menghapus kantor. Silakan coba lagi."
+
+msgid "Cannot restore: another office already uses this code."
+msgstr "Tidak dapat dipulihkan: kantor lain sudah memakai kode ini."
+
+msgid "Could not restore the office. Please try again."
+msgstr "Tidak dapat memulihkan kantor. Silakan coba lagi."
+
+msgid "Restoring…"
+msgstr "Memulihkan…"
+
+msgid "That tenant code is already taken. Choose another."
+msgstr "Kode tenant tersebut sudah dipakai. Pilih yang lain."
+
+msgid "Check the fields and try again — the owner password must be at least 12 characters and not a commonly used password."
+msgstr "Periksa isian lalu coba lagi — kata sandi pemilik minimal 12 karakter dan bukan kata sandi yang umum dipakai."
+
+msgid "Could not provision the tenant. Please try again."
+msgstr "Tidak dapat menyediakan tenant. Silakan coba lagi."
+
+msgid "Provisioning…"
+msgstr "Menyediakan…"
+
+msgid "Could not add the domain. Check the hostname and try again."
+msgstr "Tidak dapat menambahkan domain. Periksa nama host lalu coba lagi."
+
+msgid "The DNS TXT record was not found. Publish the record shown beside the hostname, then verify again."
+msgstr "Record TXT DNS tidak ditemukan. Terbitkan record yang tampil di samping nama host, lalu verifikasi lagi."
+
+msgid "DNS could not be reached. Nothing changed — try again shortly."
+msgstr "DNS tidak dapat dijangkau. Tidak ada yang berubah — coba lagi sebentar lagi."
+
+msgid "Too many attempts. Wait a minute, then try again."
+msgstr "Terlalu banyak percobaan. Tunggu satu menit, lalu coba lagi."
+
+msgid "Could not verify the domain. Try again."
+msgstr "Tidak dapat memverifikasi domain. Coba lagi."
+
+msgid "Verifying…"
+msgstr "Memverifikasi…"
+
+msgid "Could not set the domain as primary. Only a verified domain can be primary."
+msgstr "Tidak dapat menjadikan domain ini utama. Hanya domain terverifikasi yang dapat menjadi utama."
+
+msgid "Setting…"
+msgstr "Menetapkan…"
+
+msgid "Could not enable the module. It may have dependencies that block this change."
+msgstr "Tidak dapat mengaktifkan modul. Modul mungkin memiliki dependensi yang menghalangi perubahan ini."
+
+msgid "That is not valid JSON. Check for a trailing comma."
+msgstr "Itu bukan JSON yang sah. Periksa apakah ada koma di akhir."
+
+msgid "Settings must be a JSON object, not an array or a value."
+msgstr "Pengaturan harus berupa objek JSON, bukan array atau nilai tunggal."
+
+msgid "One of those keys looks like a secret. Provider credentials belong in an environment variable, not in tenant settings."
+msgstr "Salah satu kunci tampak seperti rahasia. Kredensial penyedia disimpan dalam variabel lingkungan, bukan di pengaturan tenant."
+
+msgid "One of those values looks like a credential, whatever the field is called. Put it in an environment variable instead."
+msgstr "Salah satu nilai tampak seperti kredensial, apa pun nama bidangnya. Simpan dalam variabel lingkungan."
+
+msgid "No module is registered under that key."
+msgstr "Tidak ada modul yang terdaftar dengan kunci tersebut."
+
+msgid "The endpoint refused that patch. Settings must be a JSON object."
+msgstr "Endpoint menolak patch tersebut. Pengaturan harus berupa objek JSON."
+
+msgid "Could not apply those changes. Please try again."
+msgstr "Tidak dapat menerapkan perubahan tersebut. Silakan coba lagi."
+
+msgid "this draft"
+msgstr "draf ini"
+
+msgid "Delete the {label} draft? Any progress it holds is discarded."
+msgstr "Hapus draf {label}? Semua kemajuan yang tersimpan di dalamnya dibuang."
+
+msgid "Could not delete the draft. Please try again."
+msgstr "Tidak dapat menghapus draf. Silakan coba lagi."
+
+msgid "Could not create the profile. Check your details and try again."
+msgstr "Tidak dapat membuat profil. Periksa isian Anda lalu coba lagi."
+
+msgid "Could not resume the consumer. Please try again."
+msgstr "Tidak dapat melanjutkan konsumen. Silakan coba lagi."
+
+msgid "Resuming…"
+msgstr "Melanjutkan…"
