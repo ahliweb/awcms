@@ -75,7 +75,8 @@ for (const locale of LOCALES) {
     });
 
     test("/admin/email-templates: a refused create", async ({ page }) => {
-      await openDelegating(page, "/admin/email-templates");
+      // No delegated click handler here, so the page never marks itself ready.
+      await page.goto("/admin/email-templates");
       await answerWrites(page, "/api/v1/email/templates", FAILED);
 
       await page.locator("#email-template-name").fill("Not sent");

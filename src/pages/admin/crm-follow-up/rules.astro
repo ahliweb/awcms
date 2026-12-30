@@ -1352,10 +1352,7 @@ function durationText(totalMinutes: number): string {
 
     ruleError.clear();
     const unlock = submit
-      ? lockElement(
-          submit,
-          messages.busy ?? document.body.dataset.msgBusy ?? "…"
-        )
+      ? lockElement(submit, messages.busy ?? "…")
       : () => {};
     const result = await sendJsonRequest("POST", url, body, {
       "Idempotency-Key": keyFor({ url, body })
@@ -1540,10 +1537,7 @@ function durationText(totalMinutes: number): string {
     });
 
     ruleError.clear();
-    const unlock = lockElement(
-      button,
-      messages.busy ?? document.body.dataset.msgBusy ?? "…"
-    );
+    const unlock = lockElement(button, messages.busy ?? "…");
     const result = await sendJsonRequest(
       "POST",
       `${BASE}/rules/simulate`,

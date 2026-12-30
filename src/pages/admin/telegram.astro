@@ -241,6 +241,7 @@ const deployment = describeTelegramDeployment();
 >
   <span
     id="telegram-script-text"
+    data-msg-busy={t("Please wait…")}
     data-msg-switched-off={t(
       "Telegram is switched off, so no chat can be linked."
     )}
@@ -846,7 +847,7 @@ const deployment = describeTelegramDeployment();
     actionError.clear();
     noticeBox.clear();
 
-    const unlock = lockElement(button, document.body.dataset.msgBusy ?? "…");
+    const unlock = lockElement(button, text.msgBusy ?? "…");
     const result = await sendJsonForData<{ link: string; expiresAt: string }>(
       "POST",
       "/api/v1/telegram/links"

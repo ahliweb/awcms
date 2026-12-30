@@ -251,6 +251,7 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
 >
   <span
     id="whatsapp-script-text"
+    data-msg-busy={t("Please wait…")}
     data-msg-not-cancellable={t(
       "That message is no longer waiting — it was sent, failed, or is being sent right now."
     )}
@@ -929,7 +930,7 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
     actionError.clear();
     noticeBox.clear();
 
-    const unlock = lockElement(submit, document.body.dataset.msgBusy ?? "…");
+    const unlock = lockElement(submit, text.msgBusy ?? "…");
     const reinstate = data.get("reinstate") === "on";
     const result = await sendJsonForData("POST", "/api/v1/whatsapp/consents", {
       phone: field(data, "phone"),
@@ -965,7 +966,7 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
     actionError.clear();
     noticeBox.clear();
 
-    const unlock = lockElement(submit, document.body.dataset.msgBusy ?? "…");
+    const unlock = lockElement(submit, text.msgBusy ?? "…");
     const result = await sendJsonForData<{ alreadySuppressed?: boolean }>(
       "POST",
       "/api/v1/whatsapp/suppressions",

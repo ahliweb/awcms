@@ -111,6 +111,7 @@ const reasons = [...SUPPRESSION_REASONS];
 >
   <span
     id="email-suppression-script-text"
+    data-msg-busy={t("Please wait…")}
     data-msg-already-suppressed={t(
       "That address is already suppressed — nothing was changed. It is in the list below, masked."
     )}
@@ -308,7 +309,7 @@ const reasons = [...SUPPRESSION_REASONS];
     if (!submit) return;
     clearBoxes();
 
-    const unlock = lockElement(submit, document.body.dataset.msgBusy ?? "…");
+    const unlock = lockElement(submit, text.msgBusy ?? "…");
     const result = await sendJsonForData<{ alreadySuppressed?: boolean }>(
       "POST",
       "/api/v1/email/suppressions",
