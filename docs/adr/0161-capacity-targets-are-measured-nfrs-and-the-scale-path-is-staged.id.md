@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0161-capacity-targets-are-measured-nfrs-and-the-scale-path-is-staged.md)
 
-<!-- i18n-source-hash: sha256:40bb9e382552bedd81309122992c64dac74a5f8238f803fe0c54ac31b8c8dac7 -->
+<!-- i18n-source-hash: sha256:323c79276b954beaeb6d413c17b6e3bbb1fefa123920948fd15fb2fabc0409d8 -->
 
 # ADR-0161 — Target kapasitas adalah NFR yang terukur, dan jalur skala bertahap
 
@@ -130,11 +130,11 @@ Satu nilai yang menentukan, dihitung aplikasi sendiri:
 
 1. Baca `pg_current_wal_lsn()` di primary, lalu `pg_last_wal_replay_lsn()` di standby.
 2. Bila standby sudah memutar ulang setidaknya posisi itu, ketertinggalannya 0. Inilah yang diberikan sistem yang menganggur.
-3. Bila belum, ketertinggalannya `now() - pg_last_xact_replay_timestamp()` di standby. Nilai itu saja tidak cukup, karena ia juga naik saat primary menganggur.
+3. Bila belum, ketertinggalannya `now() - pg_last_xact_replay_timestamp()` di standby. Nilai itu saja tidak cukup, karena ia juga naik saat primary menganggur. Ia membandingkan dua jam, jadi jam kedua host harus tersinkron. Nilai kosong (belum ada transaksi yang diputar ulang sejak standby menyala) berarti tidak diketahui, bukan 0.
 
 `pg_stat_replication` hanya untuk operator: ia menyembunyikan sebagian besar kolom dari peran tanpa `pg_read_all_stats`, dan `replay_lag` kosong begitu standby yang menganggur sudah menyusul. Peran aplikasi tidak mendapat hak baru.
 
-**Batas:** diusulkan 5 detik, nilai awal seperti yang lain di §2. Di atasnya, atau bila salah satu bacaan di atas gagal, baca replika kembali ke primary. Bila primary tidak sanggup, laporannya ditolak dengan 503 dan `Retry-After`. Jawaban lama tidak pernah diberikan tanpa disebutkan.
+**Batas:** diusulkan 5 detik, nilai awal seperti yang lain di §2. Di atasnya, atau bila ketertinggalan tidak diketahui atau salah satu bacaan di atas gagal, baca replika kembali ke primary. Bila primary tidak sanggup, laporannya ditolak dengan 503 dan `Retry-After`. Jawaban lama tidak pernah diberikan tanpa disebutkan.
 
 ### Ujinya
 
@@ -146,7 +146,9 @@ Ia berjalan di CI terhadap primary dan standby sungguhan, sebelum baca pertama d
 2. Lewat aplikasi: catatan yang disimpan kembali dalam keadaan baru, izin yang dicabut ditolak, dan purge melewati baris yang ditahan.
 3. **Ujinya harus bisa gagal.** Sebuah pemeriksa yang membaca catatan itu dan tidak menulis apa pun berada di primary secara bawaan dan mengembalikan nilai baru. Ditaruh di daftar replika, pemeriksa yang sama harus mengembalikan nilai lama.
 
-**Bagian B, pengalihan.** Dengan pemeriksa ketertinggalan yang asli, laporan yang terdaftar pergi ke primary, karena standby tertinggal lebih dari 5 detik. Setelah standby menyusul, laporan yang sama memakai replika, juga bila sejak itu tidak ada yang ditulis.
+Bagian A harus selesai dalam 30 detik jeda itu. Lewat dari itu, langkah 3 gagal; ia tidak lulus secara keliru.
+
+**Bagian B, pengalihan.** Tulis sekali lagi, supaya standby tertinggal lagi, dan tunggu lebih dari 5 detik. Dengan pemeriksa ketertinggalan yang asli, laporan yang terdaftar pergi ke primary, karena standby tertinggal lebih dari 5 detik. Setelah standby menyusul, laporan yang sama memakai replika, juga bila sejak itu tidak ada yang ditulis.
 
 ### Terbuka untuk pemilik
 

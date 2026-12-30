@@ -128,11 +128,11 @@ One value decides, computed by the application itself:
 
 1. Read `pg_current_wal_lsn()` on the primary, then `pg_last_wal_replay_lsn()` on the standby.
 2. If the standby has replayed at least that position, the lag is 0. This is what an idle system gives.
-3. Otherwise the lag is `now() - pg_last_xact_replay_timestamp()` on the standby. That value alone is not enough, because it also grows while the primary is idle.
+3. Otherwise the lag is `now() - pg_last_xact_replay_timestamp()` on the standby. That value alone is not enough, because it also grows while the primary is idle. It compares two clocks, so both hosts must be synchronized. An empty value (no transaction replayed since the standby started) means unknown, not 0.
 
 `pg_stat_replication` is for the operator only: it hides most columns from a role without `pg_read_all_stats`, and `replay_lag` is empty once an idle standby has caught up. The application role gets no new right.
 
-**Limit:** proposed 5 seconds, an initial value like the others in §2. Above it, or when one of the reads above fails, replica reads go back to the primary. If the primary cannot carry them, the report is refused with 503 and `Retry-After`. An old answer is never given without saying so.
+**Limit:** proposed 5 seconds, an initial value like the others in §2. Above it, or when the lag is unknown or one of the reads above fails, replica reads go back to the primary. If the primary cannot carry them, the report is refused with 503 and `Retry-After`. An old answer is never given without saying so.
 
 ### The test
 
@@ -144,7 +144,9 @@ It runs in CI against a real primary and standby, before the first read is moved
 2. Through the application: the saved record is returned as new, the revoked permission is refused, and the purge skips the held row.
 3. **The test must be able to fail.** A probe that reads the saved record and writes nothing is on the primary by default and returns the new value. Put on the replica list, the same probe must return the old one.
 
-**Part B, fallback.** With the real lag check, a listed report goes to the primary, because the standby is more than 5 seconds behind. After the standby has caught up, the same report uses the replica, also when nothing has been written since.
+Part A must end within the 30 seconds of the delay. Past that, step 3 fails; it does not pass by mistake.
+
+**Part B, fallback.** Write once more, so that the standby is behind again, and wait more than 5 seconds. With the real lag check, a listed report goes to the primary, because the standby is more than 5 seconds behind. After the standby has caught up, the same report uses the replica, also when nothing has been written since.
 
 ### Open for the owner
 
