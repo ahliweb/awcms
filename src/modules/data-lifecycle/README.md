@@ -339,7 +339,7 @@ Verbatim match to `domain/data-lifecycle-permissions.ts`'s
 Real archive/purge execution is deliberately **not** exposed over HTTP — an
 unattended maintenance operation, not a user action.
 
-## Requests to restrict processing (Issue #2403, ADR-0203 Proposed)
+## Requests to restrict processing (Issue #2403, ADR-0203)
 
 One row per request in `awcms_processing_restrictions` (`sql/1233`), at most one open row
 per person. The steps for an operator are in
