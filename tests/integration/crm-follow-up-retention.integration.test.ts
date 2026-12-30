@@ -209,6 +209,61 @@ suite("crm_follow_up retention against PostgreSQL (sql/466)", () => {
     }
   });
 
+  test("the tasks of a lead linked to a restricted person stay, and go once the restriction ends (#2463)", async () => {
+    const worker = await requireWorker();
+    const admin = getAdminSql();
+    const held = await seedTask({
+      status: "completed",
+      ageDays: 500,
+      notifications: [{ status: "enqueued" }]
+    });
+    const unlinked = await seedTask({ status: "cancelled", ageDays: 400 });
+    const [profile] = (await admin`
+      INSERT INTO awcms_profiles (tenant_id, profile_type, display_name)
+      VALUES (${TENANT_A}, 'person', 'Held') RETURNING id
+    `) as { id: string }[];
+
+    await admin`
+      INSERT INTO awcms_profile_entity_links
+        (tenant_id, profile_id, module_key, entity_type, entity_id)
+      SELECT tenant_id, ${profile!.id}, 'crm_leads', 'lead', lead_id
+      FROM awcms_crm_follow_up_tasks WHERE id = ${held.taskId}
+    `;
+
+    const restriction = await admin.begin(async (tx) => {
+      // The recorder is not seeded: replica mode suspends the foreign key.
+      await tx.unsafe("SET LOCAL session_replication_role = replica");
+
+      const rows = (await tx`
+        INSERT INTO awcms_processing_restrictions
+          (tenant_id, profile_id, received_at, request_note, recorded_by)
+        VALUES (${TENANT_A}, ${profile!.id}, now(), 'Asked by letter.',
+                ${crypto.randomUUID()})
+        RETURNING id
+      `) as { id: string }[];
+
+      return rows[0]!.id;
+    });
+    const run = () =>
+      purgeCrmFollowUp(worker, TENANT_A, noHold, {
+        correlationId: "corr-restriction"
+      });
+
+    expect((await run()).purgedTasks).toBe(1);
+    expect(await exists("awcms_crm_follow_up_tasks", unlinked.taskId)).toBe(
+      false
+    );
+    expect(await exists("awcms_crm_follow_up_tasks", held.taskId)).toBe(true);
+
+    await admin.begin(async (tx) => {
+      await tx.unsafe("SET LOCAL session_replication_role = replica");
+      await tx`DELETE FROM awcms_processing_restrictions WHERE id = ${restriction}`;
+    });
+
+    expect((await run()).purgedTasks).toBe(1);
+    expect(await exists("awcms_crm_follow_up_tasks", held.taskId)).toBe(false);
+  });
+
   test("whole closed tasks past the window go with their actions and notifications and are audited; everything else stays", async () => {
     const worker = await requireWorker();
     const done = await seedTask({

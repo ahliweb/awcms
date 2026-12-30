@@ -78,7 +78,7 @@ function asking(): string[] {
       for (const kind of portCalls(source)) found.add(`${key} ${kind}`);
 
       if (
-        /(-queue-purge|retention-purge|comment-retention|form-draft-purge)\.ts$/.test(
+        /(-queue-purge|retention-purge|comment-retention|form-draft-purge|intake-poster)\.ts$/.test(
           file
         ) &&
         source.includes("awcms_processing_restrictions")
@@ -109,6 +109,16 @@ function asking(): string[] {
     )
   ) {
     found.add("data_lifecycle automatic_erasure");
+  }
+
+  // The lead sweep and its notice ask inside their SQL functions (sql/1311).
+  if (
+    ["awcms_crm_lead_retention_due", "awcms_crm_lead_erasure_notice_due"].every(
+      (name) =>
+        latestFunctionBody(name).includes("awcms_processing_restrictions")
+    )
+  ) {
+    found.add("crm_leads a purge");
   }
 
   return [...found].sort();
@@ -156,6 +166,7 @@ describe("processing coverage", () => {
     expect(CONTINUABLE_PROCESSING).not.toContain("message_purge");
     expect(CONTINUABLE_PROCESSING).not.toContain("visit_and_comment_purge");
     expect(CONTINUABLE_PROCESSING).not.toContain("draft_and_sign_up_purge");
+    expect(CONTINUABLE_PROCESSING).not.toContain("lead_and_record_purge");
     expect(CONTINUABLE_PROCESSING).not.toContain("other_purges");
     expect(CONTINUABLE_PROCESSING).not.toContain("security");
     expect(CONTINUABLE_PROCESSING).toContain("payroll_run");

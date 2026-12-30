@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](privacy-analysis.md)
 
-<!-- i18n-source-hash: sha256:d75e6c05954e373745fdc18b4005bdceff05fb1c02e151b43fd7ae39b86ece34 -->
+<!-- i18n-source-hash: sha256:2a354474364f30fc0bd79775f9c8c0e8734974d78bf9a82cfb0a74c60ce7969c -->
 
 # Analisis privasi (langkah 3 alur pengembangan)
 
@@ -183,13 +183,19 @@ pengendali data yang terpisah, dan FORCE RLS memodelkan hal yang benar.
   diterima dan permintaan tanpa akun tetap ada bila alamatnya identitas login atau identifier
   email orang itu; yang memakai alamat yang tidak lagi dimilikinya terlewat, dan yang memakai
   alamat bersama disimpan lebih lama.
+  Begitu juga langganan buletin pada alamatnya, catatan permintaan subjek data dan
+  pemberitahuan penghapusannya, permintaan komisinya yang sudah selesai, serta prospek yang
+  tertaut ke profilnya beserta tugas tindak lanjutnya. Prospek yang tidak pernah ditautkan ke
+  profil tidak ditahan.
   Pemberitahuan privasi harus
   menyebutkannya, misalnya: "Bila Anda meminta kami membatasi pemrosesan data Anda, hasil
   cek lokasi absensi, akun, profil, dan catatan pesan yang dikirim kepada Anda (bukan catatan
   WhatsApp yang hanya memuat nomor Anda, dan bukan surel ke alamat yang tidak lagi Anda pakai
   pada kami), catatan kunjungan dan komentar yang menyebut akun Anda, draf formulir yang dibuat
   akun Anda, serta undangan dan permintaan pendaftaran (kecuali yang memakai alamat yang tidak
-  lagi Anda pakai pada kami), kami simpan sampai pembatasannya berakhir, juga setelah masa simpan
+  lagi Anda pakai pada kami), langganan buletin pada alamat Anda, catatan permintaan Anda kepada
+  kami, permintaan komisi Anda yang sudah selesai, dan catatan penjualan yang tertaut ke profil
+  Anda, kami simpan sampai pembatasannya berakhir, juga setelah masa simpan
   normalnya. Kunjungan yang dikumpulkan saat ini tidak menyebut akun
   Anda, jadi tetap dihapus setelah masa simpan normalnya."
 - **Alamat buletin yang berhenti.** Disimpan satu tahun setelah hari orangnya berhenti,

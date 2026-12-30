@@ -210,6 +210,7 @@ describe("the decisions", () => {
   test("the tables that keep some or all old rows", () => {
     expect(keys("none")).toEqual(["omes_control.repository_progress_config"]);
     expect(keys("only")).toEqual([
+      "data_lifecycle.erasure_notices",
       "data_lifecycle.subject_requests",
       "hr_workforce.attendance_location_evidence",
       "identity_access.delegated_access_grants",
@@ -225,7 +226,7 @@ describe("the decisions", () => {
       "omes_control.operation_requests",
       "omes_control.servers"
     ]);
-    expect(keys("all").length).toBe(generic.length - 15);
+    expect(keys("all").length).toBe(generic.length - 16);
   });
 });
 

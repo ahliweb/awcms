@@ -571,14 +571,17 @@ This section gives the reasons. A legal hold always stops a purge.
   location verdicts, the automatic erasure of accounts and profiles, and the purge of Telegram, push, WhatsApp and email rows (email matched by address when the
   purge runs), for visits and aged comments that name an account, and for form drafts,
   accepted invitations and approved registration requests of an account, and unaccepted
-  invitations and requests without an account matched by address; the other purges follow
-  (#2463).
+  invitations and requests without an account matched by address, for newsletter subscribers,
+  data-subject request records, erasure notices, settled commission intake requests, and leads
+  and follow-up tasks linked to a profile. The other purges do not ask (#2463).
 - **Status:** answered; the point above is a decision of the owner. A request can be
   recorded and decided; location verdicts, the automatic erasure of accounts and
   profiles, the purge of Telegram, push, WhatsApp and email rows, the purge of visits
   and aged comments that name an account, and the purge of form drafts, accepted
   invitations and approved registration requests of an account, and of unaccepted
-  invitations and requests without an account matched by address, stop by themselves. Everything else still has
+  invitations and requests without an account matched by address, and of newsletter
+  subscribers, request records, erasure notices, settled commission requests, and leads and
+  follow-up tasks linked to a profile, stop by themselves. Everything else still has
   to be stopped by hand, and the API names it:
   [ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
   (proposed, #2403). A lawful refusal also has to say its consequences: write them in the

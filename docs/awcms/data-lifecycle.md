@@ -390,7 +390,15 @@ A person may ask that their data is only stored and no longer used. The rules ar
   for these tables. When the
   question fails, the visit purge rolls back that tenant and goes on with the others; the
   comment job stops.
-- **When the restriction question fails** in one of these three jobs (for example a missing
+- **Subscriptions, records, commission requests and leads stay too** (#2463), from the moment
+  of the request. `data-lifecycle:archive-purge` keeps newsletter subscriptions at the person's
+  address, the records of their data-subject requests and their erasure notices.
+  `hr-commission:intents:post` keeps their settled intake requests.
+  `crm-leads:retention:sweep` and the notice before it leave out a lead linked to their
+  profile, and `crm-follow-up:retention:purge` keeps its tasks. Link a lead to the profile if
+  it has to be held, or place a legal hold. When the question fails, that job deletes nothing
+  and reports the failure.
+- **When the restriction question fails** in one of the three message, visit and comment jobs (for example a missing
   grant), the whole pass of that tenant is rolled back: nothing is deleted, and for Telegram
   and WhatsApp the expiry of waiting messages, the clearing of their content and the ending
   of Telegram bindings are undone too. The job stops, so later tenants are not processed in

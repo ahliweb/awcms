@@ -15353,6 +15353,9 @@ msgstr ""
 msgid "Deletion of old form drafts, invitations and registration requests of a person"
 msgstr ""
 
+msgid "Deletion of old subscriptions, erasure notices, commission requests and leads of a person"
+msgstr ""
+
 msgid "Other deletion by age"
 msgstr ""
 

@@ -155,19 +155,22 @@ export const newsletterModule = defineModule({
         anyOf: [
           [
             { column: "status", in: ["pending"] },
-            { column: "confirmation_sent_at", before: "cutoff" }
+            { column: "confirmation_sent_at", before: "cutoff" },
+            { personByAddress: "email_normalized" }
           ],
           [
             { column: "status", in: ["pending"] },
-            { column: "confirmation_sent_at", isNull: true }
+            { column: "confirmation_sent_at", isNull: true },
+            { personByAddress: "email_normalized" }
           ],
           [
             { column: "status", in: ["unsubscribed"] },
-            { column: "unsubscribed_at", olderThanDays: 365 }
+            { column: "unsubscribed_at", olderThanDays: 365 },
+            { personByAddress: "email_normalized" }
           ]
         ],
         reason:
-          "A request nobody confirmed goes after the retention period, counted from the last confirmation mail, because asking again reuses the old row. An address that left goes one year after that day, a fixed period (owner decision, Issue #2449). Subscribers and suppressed addresses stay."
+          "A request nobody confirmed goes after the retention period, counted from the last confirmation mail, because asking again reuses the old row. An address that left goes one year after that day, a fixed period (owner decision, Issue #2449). Subscribers and suppressed addresses stay, and so does a row whose address belongs to a person whose processing is restricted (ADR-0203)."
       }
     }
   ],

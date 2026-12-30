@@ -489,16 +489,27 @@ export const dataLifecycleModule = defineModule({
       backupRestoreNotes:
         "A restore takes the notices back together with the profiles. Somebody told after the backup is told again, and the erasure waits its 72 hours again.",
       executionMode: "generic",
+      // A notice names a profile or an account (sql/1192), never both. The
+      // first group joins the table to itself to read `profile_id`.
       purgeableRows: {
-        rows: "all",
-        stateColumns: [
-          "before_outcome",
-          "before_recorded_at",
-          "after_outcome",
-          "after_recorded_at"
+        rows: "only",
+        anyOf: [
+          [
+            { column: "tenant_user_id", isNull: true },
+            {
+              personVia: "awcms_data_lifecycle_erasure_notices",
+              match: { id: "id" }
+            }
+          ],
+          [
+            {
+              personVia: "awcms_tenant_users",
+              match: { id: "tenant_user_id" }
+            }
+          ]
         ],
         reason:
-          "A row whose erasure never came (a restored profile, a long legal hold) is no reason to keep it: without the row the person is told again before an erasure."
+          "Whatever the outcome: a row whose erasure never came (a restored profile, a long legal hold) is no reason to keep it. A row of a person whose processing is restricted stays (ADR-0203)."
       }
     },
     {

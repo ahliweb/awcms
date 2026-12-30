@@ -30,6 +30,14 @@
  *
  * Stop signals (a stop must keep winning), rules and revisions.
  *
+ * ## A restricted person is skipped (Issue #2463, ADR-0203)
+ *
+ * A task is about a lead, and a lead may be linked to a person (ADR-0188). While
+ * that person's request to restrict is `requested` or `applied`, the task stays
+ * with its actions and notifications. The question is part of the statement that
+ * picks the tasks, before its LIMIT, so when it cannot be answered nothing of
+ * that tenant is removed. A lead without a link names no person.
+ *
  * ## Known residual
  *
  * The `(rule, source event)` uniqueness lives on the task row. Once a closed
@@ -130,6 +138,15 @@ export async function purgeCrmFollowUp(
             WHERE n.tenant_id = t.tenant_id AND n.task_id = t.id
               AND (n.status = 'pending'
                    OR n.terminal_at IS NULL OR n.terminal_at >= ${cutoffSql})
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM awcms_profile_entity_links k
+            JOIN awcms_processing_restrictions pr
+              ON pr.tenant_id = k.tenant_id AND pr.profile_id = k.profile_id
+            WHERE k.tenant_id = t.tenant_id
+              AND k.module_key = 'crm_leads' AND k.entity_type = 'lead'
+              AND k.entity_id = t.lead_id
+              AND pr.status IN ('requested', 'applied')
           )
         ORDER BY t.terminal_at ASC, t.id ASC
         LIMIT ${batchLimit}

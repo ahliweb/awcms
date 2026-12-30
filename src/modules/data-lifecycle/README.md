@@ -367,6 +367,10 @@ per person. The steps for an operator are in
   `sql/1290` lets `awcms_worker` read the accepting account of an invitation. An invitation
   or request without an account is matched by its address (`personByAddress`, `sql/1300`),
   like the email queue.
+- **The remaining ties (#2463, step 5):** newsletter subscribers by address, request records
+  by `subject_tenant_user_id`, erasure notices by `profile_id` or `tenant_user_id` (this
+  module), commission intake requests by employment, leads and follow-up tasks by the link to
+  a profile (`sql/1310`, `sql/1311`).
 - **A module that starts to ask** changes its line in `_shared/processing-coverage.ts` in the
   same pull request. `tests/processing-coverage.test.ts` fails otherwise.
 - **Permissions** (`sql/1234`): `data_lifecycle.processing_restriction.read`, `.create`,

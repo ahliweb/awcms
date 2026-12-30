@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:3dc32afd622a0f058a181a60e098f322fa94fe5f5da503acd61f641507bef68f -->
+<!-- i18n-source-hash: sha256:cec3951ff8aa585d853bd5ee321e915a29366802ee44ed51f6c43fb36e19208c -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -582,10 +582,12 @@ pemusnahan.
   (#2403). Sudah dibangun untuk putusan lokasi, penghapusan otomatis akun dan profil, serta purge baris Telegram, push, WhatsApp, dan surel (surel dicocokkan lewat alamat saat
   purge berjalan), untuk kunjungan dan komentar lama yang menyebut akun, serta untuk draf
   formulir, undangan yang diterima, dan permintaan pendaftaran yang disetujui milik akun,
-  serta undangan yang tidak diterima dan permintaan tanpa akun yang dicocokkan lewat alamat;
-  purge lainnya menyusul (#2463).
+  serta undangan yang tidak diterima dan permintaan tanpa akun yang dicocokkan lewat alamat,
+  untuk pelanggan buletin, catatan permintaan subjek data, catatan pemberitahuan penghapusan,
+  permintaan intake komisi yang sudah selesai, serta prospek dan tugas tindak lanjut yang
+  tertaut ke profil. Purge lainnya tidak bertanya (#2463).
 - **Status:** dijawab; butir di atas adalah keputusan pemilik. Permintaan bisa dicatat dan
-  diputuskan; putusan lokasi, penghapusan otomatis akun dan profil, purge baris Telegram, push, WhatsApp, dan surel, purge kunjungan dan komentar lama yang menyebut akun, serta purge draf formulir, undangan yang diterima, dan permintaan pendaftaran yang disetujui milik akun, serta undangan yang tidak diterima dan permintaan tanpa akun yang dicocokkan lewat alamat, berhenti sendiri. Selain itu semuanya masih harus
+  diputuskan; putusan lokasi, penghapusan otomatis akun dan profil, purge baris Telegram, push, WhatsApp, dan surel, purge kunjungan dan komentar lama yang menyebut akun, serta purge draf formulir, undangan yang diterima, dan permintaan pendaftaran yang disetujui milik akun, serta undangan yang tidak diterima dan permintaan tanpa akun yang dicocokkan lewat alamat, serta purge pelanggan buletin, catatan permintaan, catatan pemberitahuan penghapusan, permintaan komisi yang sudah selesai, dan prospek serta tugas tindak lanjut yang tertaut ke profil, berhenti sendiri. Selain itu semuanya masih harus
   dihentikan manual, dan API menyebutkannya:
   [ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.id.md)
   (usulan, #2403). Penolakan yang sah juga harus menyebut konsekuensinya: tulis di

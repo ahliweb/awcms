@@ -138,14 +138,30 @@ export const PROCESSING_COVERAGE = [
     asks: true,
     mayContinue: false
   },
-  // #2463. Includes the email rows that are not messages or attempts (provider
-  // events, test recipients), mail to an address the person no longer has, and
-  // the WhatsApp rows that hold only a number or a hash of one (messages
-  // without a profile, service windows, webhook receipts, media requests),
-  // anonymous visits and comments, the daily visit totals, reply subscriptions,
-  // abuse reports, abuse telemetry, and invitations and registration requests
-  // sent to an address the person no longer has:
-  // these are not matched to a restriction here.
+  // #2463, step 5: newsletter subscribers, by their address; the erasure
+  // notices, by the profile or account they name; settled commission requests,
+  // by the employment; and leads and their follow-up tasks, when the lead is
+  // linked to a profile.
+  {
+    processing: "lead_and_record_purge",
+    modules: [
+      "crm_follow_up",
+      "crm_leads",
+      "data_lifecycle",
+      "hr_commission",
+      "newsletter"
+    ],
+    asks: true,
+    mayContinue: false
+  },
+  // #2463. Deletions by age that do not ask: rows that hold only a number or a
+  // hash of a number or an address (WhatsApp messages without a profile, service
+  // windows, webhook receipts, media requests, email provider events and test
+  // recipients, reply subscriptions, abuse reports and telemetry, website form
+  // submissions), anonymous visits and comments and the daily visit totals,
+  // contacts and conversations of a chat channel, leads and tasks without a
+  // link, mail and addresses a person no longer has, delegated access grants
+  // and workflow history: these are not matched to a restriction here.
   {
     processing: "other_purges",
     modules: [],

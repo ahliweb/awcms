@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:8c1acbec366c694e3f64b13bf46feb4172b867f98804ed573d4e022e6f8f54a2 -->
+<!-- i18n-source-hash: sha256:bbdf16eb835aa9f738dfff5e467bb8b5d4d2b9e47c3cb6bb3c617c1f2983c7ad -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -399,7 +399,15 @@ Seseorang boleh meminta agar datanya hanya disimpan dan tidak dipakai lagi. Atur
   atas permintaan orangnya tidak ditahan. Tidak ada lantai basis data untuk tabel-tabel ini.
   Bila pertanyaannya gagal, purge kunjungan membatalkan
   putaran tenant itu dan lanjut ke tenant lain; job komentar berhenti.
-- **Bila pertanyaan pembatasan gagal** di salah satu dari ketiga job ini (misalnya grant
+- **Langganan, catatan, permintaan komisi, dan prospek juga tetap ada** (#2463), sejak
+  permintaannya dicatat. `data-lifecycle:archive-purge` menyimpan langganan buletin pada alamat
+  orang itu, catatan permintaan subjek datanya, dan catatan pemberitahuan penghapusannya.
+  `hr-commission:intents:post` menyimpan permintaan intake miliknya yang sudah selesai.
+  `crm-leads:retention:sweep` beserta pemberitahuan sebelumnya melewati prospek yang tertaut ke
+  profilnya, dan `crm-follow-up:retention:purge` menyimpan tugasnya. Tautkan prospek ke profil
+  bila harus ditahan, atau pasang legal hold. Bila pertanyaannya gagal, job itu tidak menghapus
+  apa pun dan melaporkan kegagalannya.
+- **Bila pertanyaan pembatasan gagal** di salah satu dari ketiga job pesan, kunjungan, dan komentar (misalnya grant
   hilang), seluruh putaran tenant itu dibatalkan: tidak ada yang dihapus, dan untuk Telegram
   serta WhatsApp kedaluwarsa pesan yang menunggu, pengosongan isinya, dan pengakhiran ikatan
   Telegram juga dibatalkan. Job berhenti, jadi tenant berikutnya tidak diproses pada run itu.

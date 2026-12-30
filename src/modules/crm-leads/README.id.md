@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:80ce111fd3b622691e56ce76f8653a15f64003392173eef32969d44b1b3b7fa3 -->
+<!-- i18n-source-hash: sha256:9f91234979e2e0cdcae183dcece67d6a9dae7397df3b9a88faa338ae20eb5ad3 -->
 
 # `crm_leads`
 
@@ -74,7 +74,7 @@
 - **Netralisasi formula (L9).** Setiap sel, termasuk header, lewat `csvCellForWrite` (`src/lib/security/csv-formula.ts`, satu-satunya penulis CSV repositori; `scripts/lib/csv-writer-scan.ts` menggagalkan build bila penulis berhenti memakainya): sel yang diawali `=`, `+`, `-`, `@`, tab, atau carriage return (atau padanan full-width, atau yang didahului spasi) diberi satu tanda kutip tunggal di depan. Nama pipeline adalah teks pilihan tenant dan mask bisa diawali `+`, jadi aturannya ada pada sel, tidak dipercayakan pada kolom.
 - **Batas.** Paling banyak 5.000 baris (`LEAD_EXPORT_MAX_ROWS`). Query membaca 5.001; hasil yang lebih panjang adalah `422 EXPORT_TOO_LARGE` (`details.maxRows`), tak pernah berkas yang dipotong diam-diam (persempit dengan filter). Penolakan tidak menulis baris audit karena tidak ada yang keluar dari sistem. Kelas kerjanya `reporting`.
 - **Anggaran permintaan.** Paling banyak 5 ekspor per 60 detik untuk tiap orang yang masuk di satu tenant (`EXPORT_RATE_LIMIT`, `application/export-rate-limit.ts`), sehingga mengulang permintaan dengan filter lain tidak dapat menyalin daftar tanpa batas. Yang keenam dijawab `429 RATE_LIMITED` dengan `Retry-After`; ia tidak membaca apa pun dan tidak menulis baris audit. Ia ditegakkan terlepas dari `ROUTE_RATE_LIMIT_MODE` (ADR-0193), baru dihitung setelah kedua permission diizinkan, dan ikut menghitung ekspor yang ditolak karena terlalu besar. Bila Redis mati, penghitung dalam proses yang dipakai.
-- **Pembatasan pemrosesan dan legal hold.** Legal hold mempertahankan baris dan tidak menghentikan ekspor ini. Pembatasan pemrosesan (ADR-0203, Proposed) belum dibangun, dan menunjuk profil, bukan lead: orang yang dibatasi dan juga menjadi lead harus ditangani dengan tangan.
+- **Pembatasan pemrosesan dan legal hold.** Legal hold mempertahankan baris dan tidak menghentikan ekspor ini. Pembatasan pemrosesan (ADR-0203, Proposed) juga tidak menghentikan ekspor ini. Ia menunjuk profil: ia menahan lead dari sapuan retensi hanya bila lead itu tertaut ke profil tersebut (di bawah).
 - **Audit.** Satu baris `crm_leads.leads.export` pada warning, ditulis dalam transaksi yang sama dengan pembacaan (bila audit gagal, request gagal dan tidak ada yang dikembalikan), HANYA berisi HITUNGAN: `rowCount`, `contactPointCount`, `filterCount`. Tanpa nama, nilai kontak, nilai filter, atau id lead.
 - **Impor ditunda (separuh impor dari T-X1), dan alasannya.** ADR-0153 bagian 4 menyatakan impor CSV "lewat kerangka impor bertahap", dengan batas baris, batas ukuran, hasil per baris, dan source key per baris. Kerangka itu adalah `data_exchange` (ADR-0018); statusnya Accepted tetapi BELUM dibangun di repositori ini, dan sejak ADR-0055 ia memerlukan ADR admission di sini. Impor lokal di modul akan bertentangan dengan kalimat ADR itu, dan batasnya adalah pertanyaan pemilik yang masih terbuka (ADR-0153 **O10**: batas impor dan apakah impor boleh sebelum adapter lead kerangka itu ditinjau). Dasar hukum kontak yang diimpor sudah diputuskan (ADR-0153 **O5**, diamandemen ADR-0201; pembacaan proyek atas hukum, bukan nasihat hukum): tiap berkas menyebut dasarnya, `not_stated` ditolak untuk impor, dan orangnya diberi tahu dalam 30 hari kerja. **Diputuskan, belum dibangun.** Issue #1675 tetap terbuka untuk impor; ia dibangun lewat `data_exchange` setelah diadmisi, atau secara lokal setelah keputusan O10. Tidak ada kode, route, atau permission impor.
 
@@ -260,6 +260,13 @@ Keputusan pemilik 6 dan 8 Desember 2026. `bun run crm-leads:retention:sweep` (ha
 - **Ukuran.** Paling banyak 100 lead per halaman, menurut urutan `dueAt`. Diukur dengan 100.000 lead terlambat di satu tenant: dua pengukuran memberi rata-rata 0,14 dan 0,17 detik per halaman, paling lama 0,42 detik, dan 140 dan 169 detik untuk seluruh 1.000 halaman (waktu basis data saja, di mesin bersama berprosesor 4 yang sedang sibuk). Lebih dari itu belum diukur.
 - **Untuk operator.** Jalankan job pemberitahuan paling sedikit 7 hari sebelum baris crontab sapuan benar-benar diaktifkan. Sebelum jendela dipendekkan atau hold dilepas, biarkan sapuan mati, atau hold tetap terpasang, sampai 7 hari setelah job pemberitahuan melihat lead-nya.
 - **Menghentikannya:** cabut kuncinya dari job itu, atau cabut EXECUTE pada `awcms_crm_lead_erasure_notice_due` lewat migrasi baru.
+
+**Pembatasan pemrosesan (#2463, ADR-0203, `sql/1311`).** Sapuan, dry run-nya, dan
+pemberitahuan sebelum penghapusan melewati lead yang tertaut (ADR-0188) ke profil yang
+pembatasannya `requested` atau `applied`, serta lead yang digabungkan ke lead seperti itu
+(satu langkah). Syaratnya ada di dalam kedua fungsi, sebelum tiap `LIMIT`, sehingga lead yang
+ditahan tidak mengisi tempat dalam batch, dan tidak ada yang dihapus bila syarat itu tidak bisa
+dibaca. Lead tanpa tautan tidak ditahan. Tidak ada lantai basis data untuk syarat ini.
 
 ## Proyeksi pelaporan funnel (Isu #1681, ADR-0153 T-R1, [ADR-0194](../../../docs/adr/0194-the-lead-funnel-reporting-projection-is-an-aggregate-table-of-crm-leads-with-a-code-constant-definition-version-rebuilt-from-the-transitions-and-confined-by-pipeline-scope.id.md))
 

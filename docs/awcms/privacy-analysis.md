@@ -180,13 +180,18 @@ separate data controller, and FORCE RLS models the correct thing.
   it was created from stay too. An invitation nobody accepted and a request without an
   account stay when their address is the person's login or email identifier; one for an
   address the person no longer has is missed, and one for a shared address is kept longer.
+  So do a newsletter subscription at their address, the records of their data-subject
+  requests and erasure notices, their settled commission requests, and a lead linked to their
+  profile with its follow-up tasks. A lead that was never linked to a profile is not held.
   The privacy notice has to say so, for
   example: "If you ask us to restrict the processing of your data, we keep your attendance
   location results, your account, your profile and records of messages sent to you (not WhatsApp
   records that hold only your number, and not email sent to an address you no longer use
   with us), the visit and comment records that name your account, the form drafts your account
   created, and invitations and registration requests (not those for an address you no longer use
-  with us), until the restriction ends, also after their normal period. Visits collected today are not linked to your account, so they are
+  with us), a newsletter subscription at your address, records of your requests to us, your
+  settled commission requests and sales records linked to your profile, until the restriction
+  ends, also after their normal period. Visits collected today are not linked to your account, so they are
   still deleted after their normal period."
 - **Newsletter addresses that left.** Kept for one year after the day the person left,
   because that record answers a later complaint. Decided by the owner on 27 December 2026.

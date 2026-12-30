@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:6eeec57dd084b49e22cb0ef91b2a7fd48ba4a8680c4bce041d9d2e96b0106dd7 -->
+<!-- i18n-source-hash: sha256:7ee810f2ff9d66665ce21f3e2be56699e9e95c5f5aaf4d2791147c9e03b84687 -->
 
 # `crm_follow_up`
 
@@ -115,6 +115,11 @@ Setelah ada balasan, tidak ada aturan yang membuat tugas lagi untuk lead itu. "T
 - `sql/466` menambah lantai per-baris yang tidak bergantung pada aplikasi: `terminal_at`, dicap oleh trigger dari jam database (tidak ada role yang dapat memundurkannya), trigger BEFORE DELETE yang tidak bergantung role pada tiap tabel, dan policy RESTRICTIVE `FOR DELETE TO awcms_worker` pada tiap tabel; `security:readiness` memin policy dan trigger pada ekspresi persisnya dan mengujinya pada baris yang dimundurkan dalam transaksi yang di-rollback. `awcms_app` tetap tanpa DELETE.
 - Jendela diukur dengan jam DATABASE (`transaction_timestamp()`), tidak pernah jam aplikasi. Job keluar dengan kode non-nol bila ada tenant yang gagal, sehingga penjadwal melihatnya.
 - Sisa: keunikan `(rule, source event)` hidup pada baris tugas, jadi pengiriman ulang event lead YANG SAMA yang lebih tua dari jendela dapat membuat tugas lagi; lead yang sudah berhenti tetap tidak mendapat apa pun.
+
+**Pembatasan pemrosesan (#2463, ADR-0203).** Tugas milik lead yang tertaut ke profil yang
+pembatasannya `requested` atau `applied` tetap ada, beserta aksi dan notifikasinya, sampai
+pembatasannya berakhir. Syaratnya bagian dari pernyataan yang memilih tugas. Lead tanpa tautan
+tidak ditahan. `sql/1310` mengizinkan `awcms_worker` membaca tautannya.
 
 ## Berhenti otomatis ketika kontak yang tertaut mencabut consent atau memblokir pengirim (Issue #1485 O2, ADR-0187, irisan S3)
 

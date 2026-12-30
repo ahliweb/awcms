@@ -53,6 +53,7 @@
  * codes and the error's class and SQLSTATE.
  */
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
+import { lockTenantRetentionShared } from "../../../lib/database/tenant-retention-lock";
 import { log } from "../../../lib/logging/logger";
 import type {
   CommissionAccrualRequest,
@@ -731,6 +732,11 @@ function purgeCutoffs(options: PurgeOptions) {
  * `failed` rows, which a human may still need to read, are kept longer (the
  * ceiling). Both windows are clamped to the declared floor and ceiling whatever
  * the caller passes. Pending and posting are work and never deleted.
+ *
+ * The settled requests of an employee whose processing is restricted, or asked
+ * to be, stay (Issue #2463, ADR-0203). The question is part of the DELETE,
+ * before its LIMIT, so when it cannot be answered nothing is deleted. The
+ * shared retention lock makes a restriction recorded now wait for this batch.
  */
 export async function purgeTerminalIntents(
   sql: Bun.SQL,
@@ -743,24 +749,33 @@ export async function purgeTerminalIntents(
     sql,
     tenantId,
     async (tx) => {
+      await lockTenantRetentionShared(tx, tenantId);
+
       const deleted = (await tx`
         DELETE FROM awcms_hr_commission_intents
         WHERE tenant_id = ${tenantId}
           AND id IN (
-            SELECT id FROM awcms_hr_commission_intents
-            WHERE tenant_id = ${tenantId}
+            SELECT i.id FROM awcms_hr_commission_intents AS i
+            WHERE i.tenant_id = ${tenantId}
               AND (
-                (status = 'posted'
-                  AND NOT (kind = 'accrue' AND outcome_code = 'accrued')
-                  AND updated_at < ${cutoff.posted.toISOString()}::timestamptz)
+                (i.status = 'posted'
+                  AND NOT (i.kind = 'accrue' AND i.outcome_code = 'accrued')
+                  AND i.updated_at < ${cutoff.posted.toISOString()}::timestamptz)
                 OR (
-                  (status IN ('refused', 'failed')
-                    OR (status = 'posted' AND kind = 'accrue' AND outcome_code = 'accrued'))
-                  AND updated_at < ${cutoff.exception.toISOString()}::timestamptz)
+                  (i.status IN ('refused', 'failed')
+                    OR (i.status = 'posted' AND i.kind = 'accrue' AND i.outcome_code = 'accrued'))
+                  AND i.updated_at < ${cutoff.exception.toISOString()}::timestamptz)
               )
-            ORDER BY updated_at
+              AND NOT EXISTS (
+                SELECT 1 FROM awcms_hr_employments AS e
+                JOIN awcms_processing_restrictions AS pr
+                  ON pr.tenant_id = e.tenant_id AND pr.profile_id = e.profile_id
+                WHERE e.tenant_id = i.tenant_id AND e.id = i.employment_id
+                  AND pr.status IN ('requested', 'applied')
+              )
+            ORDER BY i.updated_at
             LIMIT ${INTAKE_PURGE_BATCH}
-            FOR UPDATE SKIP LOCKED
+            FOR UPDATE OF i SKIP LOCKED
           )
         RETURNING id
       `) as { id: string }[];
@@ -788,16 +803,23 @@ async function previewTenant(
           AND next_attempt_at <= now()
       `) as { total: number }[];
       const expired = (await tx`
-        SELECT count(*)::int AS total FROM awcms_hr_commission_intents
-        WHERE tenant_id = ${tenantId}
+        SELECT count(*)::int AS total FROM awcms_hr_commission_intents AS i
+        WHERE i.tenant_id = ${tenantId}
           AND (
-            (status = 'posted'
-              AND NOT (kind = 'accrue' AND outcome_code = 'accrued')
-              AND updated_at < ${cutoff.posted.toISOString()}::timestamptz)
+            (i.status = 'posted'
+              AND NOT (i.kind = 'accrue' AND i.outcome_code = 'accrued')
+              AND i.updated_at < ${cutoff.posted.toISOString()}::timestamptz)
             OR (
-              (status IN ('refused', 'failed')
-                OR (status = 'posted' AND kind = 'accrue' AND outcome_code = 'accrued'))
-              AND updated_at < ${cutoff.exception.toISOString()}::timestamptz)
+              (i.status IN ('refused', 'failed')
+                OR (i.status = 'posted' AND i.kind = 'accrue' AND i.outcome_code = 'accrued'))
+              AND i.updated_at < ${cutoff.exception.toISOString()}::timestamptz)
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM awcms_hr_employments AS e
+            JOIN awcms_processing_restrictions AS pr
+              ON pr.tenant_id = e.tenant_id AND pr.profile_id = e.profile_id
+            WHERE e.tenant_id = i.tenant_id AND e.id = i.employment_id
+              AND pr.status IN ('requested', 'applied')
           )
       `) as { total: number }[];
 
