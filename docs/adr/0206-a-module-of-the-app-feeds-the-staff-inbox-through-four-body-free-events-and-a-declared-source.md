@@ -63,7 +63,13 @@ taken; each is part of what the owner accepts or changes with this ADR.
 - **Same rules as the built-in channels.** Idempotent by value, so a
   redelivery, the SLA job's sweep and a rebuild converge on the same row, and a
   rebuild appends no event. The inbox reads each neutral event back from the log
-  and believes it only through `readInboxSourceEvent`.
+  and believes it only through `readInboxSourceEvent`, except in the SLA
+  sweep (next point).
+- **The SLA sweep does not read the registry.** The job runs as `awcms_app`,
+  and a registry import would give it the worker login too. It applies a
+  consent change or erasure only when the module that published it also
+  published the interactions of that conversation, after the same shape check.
+  It does not apply the declaration check of point 6.
 - **A reply** moves the response stamps, ends a wait that began at or before it,
   and starts the next wait from the first message received after it. A reply
   dated before the conversation's first message, or more than 5 minutes past

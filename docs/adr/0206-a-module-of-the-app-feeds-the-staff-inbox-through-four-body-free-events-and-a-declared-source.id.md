@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0206-a-module-of-the-app-feeds-the-staff-inbox-through-four-body-free-events-and-a-declared-source.md)
 
-<!-- i18n-source-hash: sha256:24255c4c8145b04230d08aa353b963527cf3ba57ee3ad70bd6b028481757bd82 -->
+<!-- i18n-source-hash: sha256:c7dbd69f1a52f659d2276d4799e403170e249fc247fd62be92fb5844735e36a3 -->
 
 # ADR-0206 — Modul aplikasi mengisi inbox staf lewat empat event tanpa isi dan sebuah sumber yang dideklarasikan
 
@@ -71,7 +71,13 @@ atau diubah pemilik bersama ADR ini.
 - **Aturan yang sama dengan kanal bawaan.** Idempoten berdasarkan nilai,
   sehingga pengiriman ulang, sapuan job SLA, dan rebuild bermuara pada baris
   yang sama, dan rebuild tidak menambahkan event. Inbox membaca ulang setiap
-  event netral dari log dan mempercayainya hanya lewat `readInboxSourceEvent`.
+  event netral dari log dan mempercayainya hanya lewat `readInboxSourceEvent`, kecuali di sapuan SLA
+  (butir berikut).
+- **Sapuan SLA tidak membaca registry.** Job itu berjalan sebagai `awcms_app`,
+  dan impor registry akan memberinya login worker juga. Ia menerapkan perubahan
+  consent atau erasure hanya bila modul yang memublikasikannya juga
+  memublikasikan interaksi percakapan itu, setelah cek bentuk yang sama. Ia
+  tidak menerapkan cek deklarasi butir 6.
 - **Balasan** memindahkan cap respons, mengakhiri masa tunggu yang dimulai pada
   atau sebelum balasan itu, dan memulai masa tunggu berikutnya dari pesan
   pertama yang diterima sesudahnya. Balasan bertanggal sebelum pesan pertama
