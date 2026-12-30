@@ -2,7 +2,8 @@
  * An optional field of the SEO routes with a value of another type gets a 400
  * that names it, and nothing is stored (Issue #2430). Such a value counted as a
  * field that was not sent: a site name became empty, and a rule for one locale
- * became a rule for all of them.
+ * became a rule for all of them. The delete reason of a rule is checked here too:
+ * one that is too long gets its 400 before the rule is deleted.
  *
  * Gated on `DATABASE_URL` (harness section Gating).
  */
@@ -21,7 +22,10 @@ import {
 } from "./harness";
 import { POST as authLogin } from "../../src/pages/api/v1/auth/login";
 import { PUT as saveConfig } from "../../src/pages/api/v1/seo/config";
-import { PUT as changeRedirect } from "../../src/pages/api/v1/seo/redirects/[id]";
+import {
+  DELETE as removeRedirect,
+  PUT as changeRedirect
+} from "../../src/pages/api/v1/seo/redirects/[id]";
 import { POST as captureChange } from "../../src/pages/api/v1/seo/redirects/capture-url-change";
 import { POST as importRedirects } from "../../src/pages/api/v1/seo/redirects/import";
 import { POST as createRedirect } from "../../src/pages/api/v1/seo/redirects/index";
@@ -157,6 +161,30 @@ suite("the optional fields of the SEO routes", () => {
 
   afterAll(async () => {
     await teardownHandlerDatabase();
+  });
+
+  test("a delete reason over 500 characters is refused and nothing is deleted", async () => {
+    const created = await create();
+    const id = created.body.data.id;
+    const remove = (reason: string) =>
+      send(removeRedirect, "DELETE", redirects, { reason }, id);
+    const state = async () => {
+      const [row] = (await getHandlerAdminSql()`
+        SELECT
+          (SELECT deleted_at IS NOT NULL FROM awcms_seo_redirects WHERE id = ${id}) AS deleted,
+          (SELECT count(*)::int FROM awcms_audit_events
+            WHERE resource_id = ${id} AND action = 'seo_distribution.redirect.deleted') AS audits
+      `) as { deleted: boolean; audits: number }[];
+
+      return row;
+    };
+
+    expect((await remove("x".repeat(501))).status).toBe(400);
+    expect(await state()).toEqual({ deleted: false, audits: 0 });
+
+    // The limit itself is accepted.
+    expect((await remove("x".repeat(500))).status).toBe(200);
+    expect(await state()).toEqual({ deleted: true, audits: 1 });
   });
 
   test.each([...TEXT_SETTINGS, ...MEDIA_SETTINGS])(
