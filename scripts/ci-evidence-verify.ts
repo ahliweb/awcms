@@ -23,6 +23,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { safeErrorDetail } from "../src/lib/logging/error-sanitizer";
 import {
   validateEvidence,
   verifyEvidenceForSha,
@@ -262,7 +263,7 @@ function main(argv: string[]): number {
     // An expired artifact, no `gh`, no network, a broken file: nothing is known,
     // so nothing is verified.
     console.error(
-      `ci-evidence-verify: could not read the evidence: ${error instanceof Error ? error.message : String(error)}`
+      `ci-evidence-verify: could not read the evidence: ${safeErrorDetail(error)}`
     );
     return 2;
   }
