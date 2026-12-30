@@ -5,8 +5,9 @@
  * It is emitted from the projector CONSUMER (`module.ts`), right after
  * `projectEvent` applied a verified inbound, and from nowhere else:
  *
- * - **Never on a rebuild or a sweep.** `rebuildProjection` and the SLA job call
- *   `projectEvent` directly and never reach this file, so replaying history
+ * - **Never on a rebuild or a sweep.** `rebuildProjection` calls
+ *   `projectEvent` directly and the SLA job applies customer states only, so
+ *   neither reaches this file, so replaying history
  *   re-emits nothing. A redelivered envelope does not either: the runtime wraps
  *   the consumer in the effect ledger (`runtime_effect_once`), so the handler,
  *   and therefore this emission, runs at most once per source event, and a

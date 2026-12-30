@@ -194,7 +194,7 @@ export const omnichannelInboxModule = defineModule({
         if (outcome !== "created" && outcome !== "updated") return;
 
         // ADR-0187 S2: the ONE place the derived event is emitted. A rebuild
-        // and the SLA sweep call `projectEvent` directly, so they emit nothing.
+        // calls `projectEvent` directly and the SLA sweep applies states only.
         const { emitContactReplied } =
           await import("./application/contact-replied-emitter");
         await emitContactReplied(tx, ctx.tenantId, {

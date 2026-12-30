@@ -39,7 +39,7 @@ import { createCrmLeadPortAdapter } from "../../src/modules/crm-leads/applicatio
 import { appendDomainEvent } from "../../src/modules/domain-event-runtime/application/append-domain-event";
 import { dispatchDomainEventsForTenant } from "../../src/modules/domain-event-runtime/application/dispatch-domain-events";
 import { rebuildProjection } from "../../src/modules/omnichannel-inbox/application/conversation-projector";
-import { applyRecentSourceCustomerStates } from "../../src/modules/omnichannel-inbox/application/source-event-projector";
+import { applyRecentSourceCustomerStates } from "../../src/modules/omnichannel-inbox/application/source-state-sweep";
 
 setDefaultTimeout(60_000);
 

@@ -31,7 +31,6 @@ import { listModules } from "../../index";
 import { resolveModuleEnabled } from "../../identity-access/application/auth-context";
 import { log } from "../../../lib/logging/logger";
 import {
-  CUSTOMER_STATE_SWEEP_BATCH,
   OMNICHANNEL_INBOX_MODULE_KEY,
   type CustomerState
 } from "../domain/inbox-constants";
@@ -481,55 +480,4 @@ export async function projectSourceEvent(
       return applied ? "state_applied" : "state_unchanged";
     }
   }
-}
-
-/**
- * The SLA job's safety net for consent changes and erasures the consumer did not
- * apply (dead-lettered, or the inbox was off). Only events of a declared source
- * from its owner, and newer than the applied state, are read, so nothing that
- * can never apply fills the batch.
- */
-export async function applyRecentSourceCustomerStates(
-  tx: Bun.SQL,
-  tenantId: string,
-  since: Date
-): Promise<number> {
-  const owners = declaredInboxSources().map(
-    (source) => `${source.moduleKey}:${source.sourceKey}`
-  );
-
-  if (owners.length === 0) return 0;
-
-  const events = (await tx`
-    SELECT DISTINCT e.id, e.event_sequence,
-           (e.event_type = ${INBOX_SOURCE_CONTACT_ERASED_EVENT_TYPE}) AS erasure
-    FROM awcms_domain_events e
-    JOIN awcms_inbox_conversations c
-      ON c.tenant_id = e.tenant_id
-     AND c.contact_ref = e.aggregate_id
-     AND c.source_kind = e.payload->>'sourceKey'
-    WHERE e.tenant_id = ${tenantId}
-      AND e.event_type IN (${INBOX_SOURCE_CONSENT_CHANGED_EVENT_TYPE},
-                           ${INBOX_SOURCE_CONTACT_ERASED_EVENT_TYPE})
-      AND e.aggregate_type = ${INBOX_SOURCE_CONTACT_AGGREGATE_TYPE}
-      AND e.event_version = ${INBOX_SOURCE_EVENT_VERSION}
-      AND e.recorded_at >= ${since}
-      AND (e.producer_module || ':' || (e.payload->>'sourceKey'))
-            = ANY(${tx.array(owners, "text")})
-      AND e.event_sequence > c.customer_state_sequence
-      AND c.customer_state <> 'withdrawn'
-    ORDER BY erasure DESC, e.event_sequence DESC
-    LIMIT ${CUSTOMER_STATE_SWEEP_BATCH}
-  `) as { id: string }[];
-  let applied = 0;
-
-  for (const event of events) {
-    if (
-      (await projectSourceEvent(tx, tenantId, event.id)) === "state_applied"
-    ) {
-      applied += 1;
-    }
-  }
-
-  return applied;
 }
