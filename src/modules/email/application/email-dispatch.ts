@@ -1483,16 +1483,39 @@ export async function dispatchEmailQueue(
 
     // 4. The borrowed token, decrypted in memory for this lane only. Never
     //    logged, stored, put in a URL or a result (M1).
-    const credential = await withTenantOrThrow(
-      sql,
-      tenantId,
-      (tx) =>
-        credentialPort.resolveEmailCredential(tx, {
-          tenantId,
-          accountId: laneSenderId
-        }),
-      { workClass: "background_sync" }
-    );
+    let credential;
+
+    try {
+      credential = await withTenantOrThrow(
+        sql,
+        tenantId,
+        (tx) =>
+          credentialPort.resolveEmailCredential(tx, {
+            tenantId,
+            accountId: laneSenderId
+          }),
+        { workClass: "background_sync" }
+      );
+    } catch (error) {
+      // tx-swallow-ok: not a transaction handle; the transaction already ended
+      // with the error. Only a refused read (42501) is answered here: since
+      // sql/1340 a job that fell back to the web login may not select the
+      // ciphertext. The rows are held, and the pass goes on to other lanes and
+      // tenants. Any other error is rethrown.
+      if (String((error as { errno?: unknown }).errno) !== "42501") throw error;
+
+      log("error", "email.dispatch.sender_credential_refused", {
+        correlationId,
+        tenantId,
+        moduleKey: MODULE_KEY,
+        senderAccountId: laneSenderId,
+        sqlstate: "42501"
+      });
+      credential = {
+        ok: false as const,
+        reason: "SECRET_STORE_UNAVAILABLE" as const
+      };
+    }
 
     if (!credential.ok) {
       await refuseLaneRows(

@@ -773,6 +773,52 @@ suite("email sender routing against PostgreSQL (Issue #1160)", () => {
     );
   });
 
+  test("a refused credential read holds the message and the next tenant is still served (sql/1340)", async () => {
+    await requireWorker();
+    const ids: string[] = [];
+
+    for (const tenantId of [TENANT_A, TENANT_B]) {
+      const queued = await enqueue(tenantId, {
+        senderAccountId: fx(tenantId).senders[0]!.id
+      });
+
+      if (!queued.ok) throw new Error("enqueue refused");
+
+      ids.push(queued.id);
+    }
+
+    const h = harness();
+
+    // The job on the DATABASE_URL fallback: `awcms_app` selects no ciphertext.
+    for (const tenantId of [TENANT_A, TENANT_B]) {
+      const result = await dispatchEmailQueue(
+        getRuntimeSql(),
+        tenantId,
+        h.options()
+      );
+
+      expect(result.senderHeld).toBe(1);
+      expect(result.sent).toBe(0);
+      expect(result.failed).toBe(0);
+    }
+
+    expect(h.sent).toEqual([]);
+
+    for (const id of ids) {
+      const message = await row(id);
+
+      expect(message.status).toBe("queued");
+      expect(String(message.last_error)).toContain("SECRET_STORE_UNAVAILABLE");
+    }
+
+    // Held, not lost: the worker login sends it on a later pass.
+    const result = await dispatch(TENANT_A, h, {
+      now: new Date(Date.now() + 10 * 60_000)
+    });
+
+    expect(result.sent).toBe(1);
+  });
+
   test("a cancelled message is never dispatched", async () => {
     await requireWorker();
     const queued = await enqueue(TENANT_A, {

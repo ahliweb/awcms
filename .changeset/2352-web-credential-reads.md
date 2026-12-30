@@ -7,4 +7,4 @@ The web role no longer reads channel ciphertext from the table (`sql/1340`, Issu
 **Before you upgrade:**
 
 - Run 12.1.0 first. A version older than 12.1.0 that is still running after the migration refuses signed webhooks.
-- With `CHANNEL_ACCOUNTS_ENABLED=true`, set `WORKER_DATABASE_URL` to the `awcms_worker` login. Without it, `email:dispatch`, `whatsapp:dispatch` and `whatsapp:media:fetch` run as `awcms_app` and cannot open a tenant's channel credential. `security:readiness` fails for that setup.
+- With `CHANNEL_ACCOUNTS_ENABLED=true`, set `WORKER_DATABASE_URL` to the `awcms_worker` login. Without it, `email:dispatch`, `whatsapp:dispatch`, `whatsapp:media:fetch` and `telegram:dispatch` run as `awcms_app` and cannot open a tenant's channel credential. E-mail and WhatsApp hold (an e-mail older than one hour fails); `telegram:dispatch` marks waiting messages and webhook registrations failed. `security:readiness` fails for that setup.

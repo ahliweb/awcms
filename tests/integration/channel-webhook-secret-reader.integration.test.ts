@@ -34,7 +34,11 @@ import {
   setupIntegrationDatabase,
   teardownIntegrationDatabase
 } from "./harness";
-import { findChannelSecretAppReadFindings } from "../../scripts/lib/channel-secret-access-readiness";
+import {
+  findChannelSecretAppReadFindings,
+  probeChannelSecretAccess
+} from "../../scripts/lib/channel-secret-access-readiness";
+import { checkWorkerJobsReachableWithoutWorkerUrl } from "../../scripts/security-readiness";
 import { resetDatabaseCircuitBreakerForTests } from "../../src/lib/database/circuit-breaker";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { parseChannelCallbackToken } from "../../src/modules/_shared/channel-webhook-token";
@@ -408,6 +412,54 @@ suite("#2352: the web role's read of a webhook secret", () => {
           "awcms_app holds SELECT on awcms_channel_secrets at table level (sql/1340)"
         );
       });
+    });
+
+    test("the probe reports a web role that can select a ciphertext", async () => {
+      const admin = getAdminSql();
+      const finding =
+        "awcms_app can select a ciphertext from the table (sql/1340)";
+      const clean = await probeChannelSecretAccess(admin);
+
+      expect(clean.ran).toBe(true);
+      expect(clean.findings).not.toContain(finding);
+
+      // Committed: the probe runs on its own connection and transaction.
+      await admin`GRANT SELECT (ciphertext) ON awcms_channel_secrets TO awcms_app`;
+
+      try {
+        expect((await probeChannelSecretAccess(admin)).findings).toContain(
+          finding
+        );
+      } finally {
+        await admin`REVOKE SELECT (ciphertext) ON awcms_channel_secrets FROM awcms_app`;
+      }
+    });
+
+    test("jobs on the web login are reported only while channel accounts are on", async () => {
+      const missing = "awcms_channel_secrets (SELECT of ciphertext)";
+      const check = (workerDatabaseUrl: string) =>
+        checkWorkerJobsReachableWithoutWorkerUrl({
+          client: getRuntimeSql(),
+          workerDatabaseUrl
+        });
+      const enabled = process.env.CHANNEL_ACCOUNTS_ENABLED;
+
+      try {
+        process.env.CHANNEL_ACCOUNTS_ENABLED = "true";
+
+        const on = await check("");
+
+        expect(on.status).toBe("fail");
+        expect(on.evidence).toContain(missing);
+        expect(
+          (await check("postgres://worker@localhost/db")).evidence
+        ).not.toContain(missing);
+
+        process.env.CHANNEL_ACCOUNTS_ENABLED = "false";
+        expect((await check("")).evidence).not.toContain(missing);
+      } finally {
+        process.env.CHANNEL_ACCOUNTS_ENABLED = enabled;
+      }
     });
 
     test("an app-level webhook verifies, a wrong signature is refused, and revoking erases the secret", async () => {
