@@ -158,6 +158,9 @@ function domainStatusLabel(value: string): string {
       <p class="form-legend">{t("Add a domain")}</p>
       <p
         id="domain-create-error"
+        data-msg-add-failed={t(
+          "Could not add the domain. Check the hostname and try again."
+        )}
         class="admin-create-error"
         role="alert"
         data-msg-conflict={t("This tenant already has that hostname.")}
@@ -207,6 +210,21 @@ function domainStatusLabel(value: string): string {
   {canRead && !loadError && (
     <p
       id="domain-action-error"
+      data-msg-record-not-found={t(
+        "The DNS TXT record was not found. Publish the record shown beside the hostname, then verify again."
+      )}
+      data-msg-dns-unreachable={t(
+        "DNS could not be reached. Nothing changed — try again shortly."
+      )}
+      data-msg-rate-limited={t(
+        "Too many attempts. Wait a minute, then try again."
+      )}
+      data-msg-verify-failed={t("Could not verify the domain. Try again.")}
+      data-msg-verifying={t("Verifying…")}
+      data-msg-primary-failed={t(
+        "Could not set the domain as primary. Only a verified domain can be primary."
+      )}
+      data-msg-setting={t("Setting…")}
       class="admin-create-error"
       role="alert"
       data-msg-conflict={t(
@@ -378,6 +396,10 @@ function domainStatusLabel(value: string): string {
 
   const createError = messageBox("domain-create-error");
   const actionError = messageBox("domain-action-error");
+  const createText: DOMStringMap =
+    document.getElementById("domain-create-error")?.dataset ?? {};
+  const text: DOMStringMap =
+    document.getElementById("domain-action-error")?.dataset ?? {};
 
   /** The translated conflict text that the page rendered on a message box. */
   function conflictText(id: string): string {
@@ -405,7 +427,7 @@ function domainStatusLabel(value: string): string {
       (errorCode) =>
         errorCode === "HOSTNAME_CONFLICT"
           ? conflictText("domain-create-error")
-          : "Could not add the domain. Check the hostname and try again."
+          : (createText.msgAddFailed ?? "")
     );
   });
 
@@ -425,15 +447,15 @@ function domainStatusLabel(value: string): string {
         ),
       (errorCode) =>
         errorCode === "DOMAIN_NOT_VERIFIED"
-          ? "The DNS TXT record was not found. Publish the record shown beside the hostname, then verify again."
+          ? (text.msgRecordNotFound ?? "")
           : errorCode === "HOSTNAME_CONFLICT"
             ? conflictText("domain-action-error")
             : errorCode === "SERVICE_UNAVAILABLE"
-              ? "DNS could not be reached. Nothing changed — try again shortly."
+              ? (text.msgDnsUnreachable ?? "")
               : errorCode === "RATE_LIMITED"
-                ? "Too many attempts. Wait a minute, then try again."
-                : "Could not verify the domain. Try again.",
-      "Verifying…"
+                ? (text.msgRateLimited ?? "")
+                : (text.msgVerifyFailed ?? ""),
+      text.msgVerifying ?? ""
     );
   });
 
@@ -451,8 +473,8 @@ function domainStatusLabel(value: string): string {
           undefined,
           idempotency()
         ),
-      "Could not set the domain as primary. Only a verified domain can be primary.",
-      "Setting…"
+      text.msgPrimaryFailed ?? "",
+      text.msgSetting ?? ""
     );
   });
 

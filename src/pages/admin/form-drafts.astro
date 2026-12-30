@@ -252,7 +252,20 @@ const summary = filtered
   )}
 
   {canRead && !loadError && (
-    <p id="draft-action-error" class="admin-create-error" role="alert" hidden />
+    <p
+      id="draft-action-error"
+      data-msg-this-draft={t("this draft")}
+      data-msg-delete-question={t(
+        "Delete the {label} draft? Any progress it holds is discarded."
+      )}
+      data-msg-delete-failed={t(
+        "Could not delete the draft. Please try again."
+      )}
+      data-msg-deleting={t("Deleting…")}
+      class="admin-create-error"
+      role="alert"
+      hidden
+    />
   )}
 
   {canRead && !loadError && (
@@ -401,20 +414,20 @@ const summary = filtered
   import { confirmAction } from "../../lib/ui/confirm-dialog-client";
 
   const actionError = messageBox("draft-action-error");
+  const text: DOMStringMap =
+    document.getElementById("draft-action-error")?.dataset ?? {};
 
   onAction(".draft-delete-btn", async (button) => {
     const id = button.dataset.draftId;
     if (!id) return;
-    const label = button.dataset.draftLabel ?? "this draft";
+    const label = button.dataset.draftLabel ?? text.msgThisDraft ?? "";
 
     // Destructive and not undoable from this screen — confirm first.
-    if (
-      !(await confirmAction(
-        `Delete the ${label} draft? Any progress it holds is discarded.`
-      ))
-    ) {
-      return;
-    }
+    const question = (text.msgDeleteQuestion ?? "").replace(
+      "{label}",
+      () => label
+    );
+    if (!question || !(await confirmAction(question))) return;
 
     await mutateAndReload(
       button,
@@ -427,8 +440,8 @@ const summary = filtered
           reason: "Deleted from the admin form drafts screen."
         }),
       // Generic copy only — never surface internal detail (Issue #540).
-      "Could not delete the draft. Please try again.",
-      "Deleting…"
+      text.msgDeleteFailed ?? "",
+      text.msgDeleting ?? ""
     );
   });
 </script>

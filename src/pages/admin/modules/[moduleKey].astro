@@ -128,6 +128,25 @@ function pretty(value: Record<string, unknown>): string {
     <>
       <p
         id="module-settings-action-error"
+        data-msg-invalid-json={t(
+          "That is not valid JSON. Check for a trailing comma."
+        )}
+        data-msg-not-object={t(
+          "Settings must be a JSON object, not an array or a value."
+        )}
+        data-msg-secret-key={t(
+          "One of those keys looks like a secret. Provider credentials belong in an environment variable, not in tenant settings."
+        )}
+        data-msg-secret-value={t(
+          "One of those values looks like a credential, whatever the field is called. Put it in an environment variable instead."
+        )}
+        data-msg-unknown-module={t("No module is registered under that key.")}
+        data-msg-patch-refused={t(
+          "The endpoint refused that patch. Settings must be a JSON object."
+        )}
+        data-msg-apply-failed={t(
+          "Could not apply those changes. Please try again."
+        )}
         class="state-notice"
         role="alert"
         hidden
@@ -229,6 +248,8 @@ function pretty(value: Record<string, unknown>): string {
   } from "../../../lib/ui/admin-form-client";
 
   const errorBox = messageBox("module-settings-action-error");
+  const text: DOMStringMap =
+    document.getElementById("module-settings-action-error")?.dataset ?? {};
 
   onSubmit("module-settings-form", async ({ data, submit }) => {
     // Parsed here so a typo is a message next to the field rather than a 400
@@ -238,12 +259,12 @@ function pretty(value: Record<string, unknown>): string {
     try {
       patch = JSON.parse(String(data.get("patch") ?? ""));
     } catch {
-      errorBox.show("That is not valid JSON. Check for a trailing comma.");
+      errorBox.show(text.msgInvalidJson ?? "");
       return;
     }
 
     if (patch === null || typeof patch !== "object" || Array.isArray(patch)) {
-      errorBox.show("Settings must be a JSON object, not an array or a value.");
+      errorBox.show(text.msgNotObject ?? "");
       return;
     }
 
@@ -260,14 +281,14 @@ function pretty(value: Record<string, unknown>): string {
         ),
       (errorCode) =>
         errorCode === "SETTINGS_SENSITIVE_KEY_REJECTED"
-          ? "One of those keys looks like a secret. Provider credentials belong in an environment variable, not in tenant settings."
+          ? (text.msgSecretKey ?? "")
           : errorCode === "SETTINGS_SECRET_SHAPED_VALUE_REJECTED"
-            ? "One of those values looks like a credential, whatever the field is called. Put it in an environment variable instead."
+            ? (text.msgSecretValue ?? "")
             : errorCode === "RESOURCE_NOT_FOUND"
-              ? "No module is registered under that key."
+              ? (text.msgUnknownModule ?? "")
               : errorCode === "VALIDATION_ERROR"
-                ? "The endpoint refused that patch. Settings must be a JSON object."
-                : "Could not apply those changes. Please try again."
+                ? (text.msgPatchRefused ?? "")
+                : (text.msgApplyFailed ?? "")
     );
   });
 </script>

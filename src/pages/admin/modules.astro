@@ -117,6 +117,9 @@ const canToggle = canEnable || canDisable;
   {canToggle && (
     <p
       id="modules-toggle-error"
+      data-msg-enable-failed={t(
+        "Could not enable the module. It may have dependencies that block this change."
+      )}
       class="admin-create-error"
       role="alert"
       hidden
@@ -279,6 +282,8 @@ const canToggle = canEnable || canDisable;
   import { initReasonPanel } from "../../lib/ui/reason-panel-client";
 
   const errorBox = messageBox("modules-toggle-error");
+  const text: DOMStringMap =
+    document.getElementById("modules-toggle-error")?.dataset ?? {};
 
   // Disabling is handled entirely by `ReasonPanel` above (its
   // `data-reason-*` attributes carry the target URL and reason) — this
@@ -298,7 +303,7 @@ const canToggle = canEnable || canDisable;
           `/api/v1/tenant/modules/${encodeURIComponent(moduleKey)}/${action}`
         ),
       // Generic message only — never surface internal detail (Issue #540).
-      `Could not ${action} the module. It may have dependencies that block this change.`
+      text.msgEnableFailed ?? ""
     );
   });
 

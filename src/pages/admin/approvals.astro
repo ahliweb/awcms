@@ -315,6 +315,61 @@ const selectedTask = selectedInstanceId
   {canSeeAnything && !loadError && (
     <p
       id="approvals-action-error"
+      data-msg-reason-required={t(
+        "A reason is required — it is recorded in the audit trail."
+      )}
+      data-msg-approve-reason-prompt={t(
+        "Reason for this approval (recorded against the task):"
+      )}
+      data-msg-reject-reason-prompt={t(
+        "Reason for this rejection (recorded against the task):"
+      )}
+      data-msg-not-eligible={t(
+        "You are not an eligible decider for this task."
+      )}
+      data-msg-decision-failed={t(
+        "Could not record the decision. Please try again."
+      )}
+      data-msg-submitting={t("Submitting…")}
+      data-msg-reassign-prompt={t(
+        "Reassign to which tenant user id? (find it on /admin/users)"
+      )}
+      data-msg-reassign-reason-prompt={t("Reason for the reassignment:")}
+      data-msg-reassign-failed={t(
+        "Could not reassign the task. Please try again."
+      )}
+      data-msg-reassigning={t("Reassigning…")}
+      data-msg-force-prompt={t(
+        'Force which decision — type "approve" or "reject"?'
+      )}
+      data-msg-force-approve-question={t(
+        "Force-approve this task? This overrides the assigned deciders and is recorded as an administrative override."
+      )}
+      data-msg-force-reject-question={t(
+        "Force-reject this task? This overrides the assigned deciders and is recorded as an administrative override."
+      )}
+      data-msg-override-reason-prompt={t("Reason for the override:")}
+      data-msg-force-failed={t(
+        "Could not force the decision. Please try again."
+      )}
+      data-msg-overriding={t("Overriding…")}
+      data-msg-cancel-instance-question={t(
+        "Cancel this workflow instance? Its pending tasks are cancelled with it and it cannot be resumed."
+      )}
+      data-msg-cancel-instance-reason-prompt={t(
+        "Reason for cancelling the instance:"
+      )}
+      data-msg-cancel-instance-failed={t(
+        "Could not cancel the instance. Please try again."
+      )}
+      data-msg-cancelling={t("Cancelling…")}
+      data-msg-revoke-delegation-question={t(
+        "Revoke this delegation? The delegate stops being eligible immediately."
+      )}
+      data-msg-revoke-delegation-failed={t(
+        "Could not revoke the delegation. Please try again."
+      )}
+      data-msg-revoking={t("Revoking…")}
       class="admin-create-error"
       role="alert"
       hidden
@@ -774,6 +829,10 @@ const selectedTask = selectedInstanceId
           <p class="form-legend">{t("Delegate your decisions")}</p>
           <p
             id="delegation-create-error"
+            data-msg-create-failed={t(
+              "Could not create the delegation. Please check the tenant user id and try again."
+            )}
+            data-msg-creating={t("Creating…")}
             class="admin-create-error"
             role="alert"
             hidden
@@ -863,6 +922,10 @@ const selectedTask = selectedInstanceId
 
   const actionError = messageBox("approvals-action-error");
   const createError = messageBox("delegation-create-error");
+  const text: DOMStringMap =
+    document.getElementById("approvals-action-error")?.dataset ?? {};
+  const createText: DOMStringMap =
+    document.getElementById("delegation-create-error")?.dataset ?? {};
 
   /** Every mutation below requires the header; a fresh value per click is also what makes a deliberate second action run instead of replaying the first. */
   function idempotency(): Record<string, string> {
@@ -870,13 +933,12 @@ const selectedTask = selectedInstanceId
   }
 
   function askReason(prompt: string): string | null {
+    if (!prompt) return null;
     const reason = window.prompt(prompt);
     if (reason === null) return null;
     const trimmed = reason.trim();
     if (trimmed === "") {
-      actionError.show(
-        "A reason is required — it is recorded in the audit trail."
-      );
+      actionError.show(text.msgReasonRequired ?? "");
       return null;
     }
     return trimmed;
@@ -888,7 +950,9 @@ const selectedTask = selectedInstanceId
     if (!taskId || !decision) return;
 
     const reason = askReason(
-      `Reason for this ${decision} (recorded against the task):`
+      decision === "approve"
+        ? (text.msgApproveReasonPrompt ?? "")
+        : (text.msgRejectReasonPrompt ?? "")
     );
     if (reason === null) return;
 
@@ -908,9 +972,9 @@ const selectedTask = selectedInstanceId
       // permission, so it is worth distinguishing.
       (errorCode) =>
         errorCode === "ACCESS_DENIED"
-          ? "You are not an eligible decider for this task."
-          : "Could not record the decision. Please try again.",
-      "Submitting…"
+          ? (text.msgNotEligible ?? "")
+          : (text.msgDecisionFailed ?? ""),
+      text.msgSubmitting ?? ""
     );
   });
 
@@ -918,12 +982,11 @@ const selectedTask = selectedInstanceId
     const taskId = button.dataset.taskId;
     if (!taskId) return;
 
-    const toTenantUserId = window.prompt(
-      "Reassign to which tenant user id? (find it on /admin/users)"
-    );
+    if (!text.msgReassignPrompt) return;
+    const toTenantUserId = window.prompt(text.msgReassignPrompt);
     if (toTenantUserId === null || toTenantUserId.trim() === "") return;
 
-    const reason = askReason("Reason for the reassignment:");
+    const reason = askReason(text.msgReassignReasonPrompt ?? "");
     if (reason === null) return;
 
     await mutateAndReload(
@@ -936,8 +999,8 @@ const selectedTask = selectedInstanceId
           { toTenantUserId: toTenantUserId.trim(), reason },
           idempotency()
         ),
-      "Could not reassign the task. Please try again.",
-      "Reassigning…"
+      text.msgReassignFailed ?? "",
+      text.msgReassigning ?? ""
     );
   });
 
@@ -945,22 +1008,19 @@ const selectedTask = selectedInstanceId
     const taskId = button.dataset.taskId;
     if (!taskId) return;
 
-    const decision = window.prompt(
-      'Force which decision — type "approve" or "reject"?'
-    );
+    if (!text.msgForcePrompt) return;
+    const decision = window.prompt(text.msgForcePrompt);
     if (decision !== "approve" && decision !== "reject") return;
 
     // An administrative override decides on someone else's behalf and is
     // recorded as such. Confirm before asking for the reason.
-    if (
-      !(await confirmAction(
-        `Force-${decision} this task? This overrides the assigned deciders and is recorded as an administrative override.`
-      ))
-    ) {
-      return;
-    }
+    const question =
+      decision === "approve"
+        ? text.msgForceApproveQuestion
+        : text.msgForceRejectQuestion;
+    if (!question || !(await confirmAction(question))) return;
 
-    const reason = askReason("Reason for the override:");
+    const reason = askReason(text.msgOverrideReasonPrompt ?? "");
     if (reason === null) return;
 
     await mutateAndReload(
@@ -973,8 +1033,8 @@ const selectedTask = selectedInstanceId
           { decision, reason },
           idempotency()
         ),
-      "Could not force the decision. Please try again.",
-      "Overriding…"
+      text.msgForceFailed ?? "",
+      text.msgOverriding ?? ""
     );
   });
 
@@ -982,15 +1042,10 @@ const selectedTask = selectedInstanceId
     const instanceId = button.dataset.instanceId;
     if (!instanceId) return;
 
-    if (
-      !(await confirmAction(
-        "Cancel this workflow instance? Its pending tasks are cancelled with it and it cannot be resumed."
-      ))
-    ) {
-      return;
-    }
+    const question = text.msgCancelInstanceQuestion;
+    if (!question || !(await confirmAction(question))) return;
 
-    const reason = askReason("Reason for cancelling the instance:");
+    const reason = askReason(text.msgCancelInstanceReasonPrompt ?? "");
     if (reason === null) return;
 
     await mutateAndReload(
@@ -1003,8 +1058,8 @@ const selectedTask = selectedInstanceId
           { reason },
           idempotency()
         ),
-      "Could not cancel the instance. Please try again.",
-      "Cancelling…"
+      text.msgCancelInstanceFailed ?? "",
+      text.msgCancelling ?? ""
     );
   });
 
@@ -1012,13 +1067,8 @@ const selectedTask = selectedInstanceId
     const id = button.dataset.delegationId;
     if (!id) return;
 
-    if (
-      !(await confirmAction(
-        "Revoke this delegation? The delegate stops being eligible immediately."
-      ))
-    ) {
-      return;
-    }
+    const question = text.msgRevokeDelegationQuestion;
+    if (!question || !(await confirmAction(question))) return;
 
     await mutateAndReload(
       button,
@@ -1031,8 +1081,8 @@ const selectedTask = selectedInstanceId
           { reason: "Revoked from the admin approvals screen." },
           idempotency()
         ),
-      "Could not revoke the delegation. Please try again.",
-      "Revoking…"
+      text.msgRevokeDelegationFailed ?? "",
+      text.msgRevoking ?? ""
     );
   });
 
@@ -1060,8 +1110,8 @@ const selectedTask = selectedInstanceId
       createError,
       () =>
         sendJson("POST", "/api/v1/workflows/delegations", body, idempotency()),
-      "Could not create the delegation. Please check the tenant user id and try again.",
-      "Creating…"
+      createText.msgCreateFailed ?? "",
+      createText.msgCreating ?? ""
     );
   });
 </script>

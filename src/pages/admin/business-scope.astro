@@ -1224,6 +1224,7 @@ const decidedColumns = canRevokeException ? 7 : 6;
       const id = button.dataset.exceptionId;
       if (!id) return;
 
+      if (!prompt) return;
       const reason = window.prompt(prompt);
       if (reason === null) return;
 

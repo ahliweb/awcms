@@ -130,6 +130,10 @@ const canCreate = screen.state === "allowed" && screen.data.canCreate;
       </button>
       <p
         id="profile-create-error"
+        data-msg-create-failed={t(
+          "Could not create the profile. Check your details and try again."
+        )}
+        data-msg-creating={t("Creating…")}
         class="admin-create-error"
         role="alert"
         hidden
@@ -234,6 +238,8 @@ const canCreate = screen.state === "allowed" && screen.data.canCreate;
     } from "../../lib/ui/admin-form-client";
 
     const errorBox = messageBox("profile-create-error");
+    const text: DOMStringMap =
+      document.getElementById("profile-create-error")?.dataset ?? {};
 
     onSubmit("profile-create-form", async ({ data, submit }) => {
       await mutateAndReload(
@@ -246,8 +252,8 @@ const canCreate = screen.state === "allowed" && screen.data.canCreate;
           }),
         // Generic message only — never reconstruct a specific deny/validation
         // reason or surface internal detail (Issue #540).
-        "Could not create the profile. Check your details and try again.",
-        "Creating…"
+        text.msgCreateFailed ?? "",
+        text.msgCreating ?? ""
       );
     });
   </script>
