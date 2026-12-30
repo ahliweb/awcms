@@ -126,15 +126,15 @@ This is a dated note. The Decision text above is not rewritten. It restates how 
 
 One value decides, computed by the application itself:
 
-1. Every second it notes `pg_current_wal_lsn()` of the primary together with its own clock.
-2. It reads `pg_last_wal_replay_lsn()` on the standby. The lag is the age of the oldest noted position that the standby has not replayed yet, or 0 when it has replayed them all.
-3. Until the standby has replayed at least one noted position, or when the newest noted position is more than 3 seconds old because the noting has stopped, the lag is unknown.
+1. Every second it notes the time on its own clock, then `pg_current_wal_lsn()` of the primary.
+2. It reads `pg_last_wal_replay_lsn()` on the standby. The lag is the age of the newest noted position that the standby has replayed.
+3. If the standby has replayed none of them, the lag is unknown.
 
-Only one clock is used, so the clocks of the hosts do not matter. The writes of the request itself, such as its decision-log row, add about a second at most. `now() - pg_last_xact_replay_timestamp()` is not used: it grows while the primary is idle, and right after a write on a quiet system it gives the age of the write before.
+The data is never older than this value. An idle or healthy system gives about one second. If the noting stops, the value grows, so reads go back to the primary by themselves. The writes of the request itself do not change it, and only one clock is used. `now() - pg_last_xact_replay_timestamp()` is not used: it grows while the primary is idle, and right after a write on a quiet system it gives the age of the write before.
 
 `pg_stat_replication` is for the operator only: it hides most columns from a role without `pg_read_all_stats`, and `replay_lag` is empty once an idle standby has caught up. The application role gets no new right.
 
-**Limit:** proposed 5 seconds, an initial value like the others in §2. Above it, or when the lag is unknown or one of the reads above fails, replica reads go back to the primary. If the primary cannot carry them, the report is refused with 503 and `Retry-After`. An old answer is never given without saying so; the age it states is the lag plus the second between two notes.
+**Limit:** proposed 5 seconds, an initial value like the others in §2. Above it, or when the lag is unknown or one of the reads above fails, replica reads go back to the primary. If the primary cannot carry them, the report is refused with 503 and `Retry-After`. An old answer is never given without saying so; the age it states is this lag.
 
 ### The test
 
@@ -148,7 +148,11 @@ It runs in CI against a real primary and standby, before the first read is moved
 
 Part A must end within the 30 seconds of the delay. Past that, step 3 fails; it does not pass by mistake.
 
-**Part B, fallback.** With the real lag check, first wait until a listed report uses the replica: the lag is then known. Write once more, wait 10 seconds (more than the limit and one note, less than the delay), and the report goes to the primary. After the standby has caught up, the same report uses the replica, also when nothing has been written since.
+**Part B, fallback.** The real lag check is on. A report request writes a decision-log row, which holds the standby for 30 seconds, so the test never polls with reports.
+
+1. Query the standby directly until it has replayed the current position of the primary, and wait 2 seconds. One listed report must use the replica.
+2. Write once more and wait 10 seconds without any request: more than the limit, less than the delay. The report must go to the primary.
+3. Repeat step 1. The report uses the replica again, although nothing else has been written.
 
 ### Open for the owner
 
