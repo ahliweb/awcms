@@ -12378,6 +12378,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/comments/admin/{id}/delete:
     post:
       operationId: deleteCommentAsModerator
@@ -12503,6 +12505,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/comments/admin/{id}/restore:
     post:
       operationId: restoreComment
@@ -12557,6 +12561,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/comments/admin/bulk-moderate:
     post:
       operationId: bulkModerateComments
@@ -12619,6 +12625,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/comments/admin/queue:
     get:
       operationId: listCommentModerationQueue
@@ -12742,6 +12750,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/crm-follow-up/leads/{leadId}/stop-signals:
     get:
       operationId: listCrmFollowUpStopSignals
@@ -30100,6 +30110,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/offices/{id}:
     get:
       operationId: getOffice
@@ -30191,6 +30203,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: deleteOffice
       tags:
@@ -30245,6 +30259,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/offices/{id}/restore:
     post:
       operationId: restoreOffice
@@ -30286,6 +30302,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omes/ai-privacy/egress-approvals:
     post:
       tags:
@@ -34557,6 +34575,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/profiles/{id}:
     get:
       operationId: getProfile
@@ -34657,6 +34677,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: deleteProfile
       tags:
@@ -34708,6 +34730,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/profiles/{id}/identifiers:
     post:
       operationId: addProfileIdentifier
@@ -34776,6 +34800,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`IDENTIFIER_PROTECTION_UNCONFIGURED`: a `national_id` or `tax_id` was sent to a deployment whose profile identifier key rings are missing, malformed or overlapping. Nothing is stored."
           content:

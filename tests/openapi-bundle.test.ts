@@ -507,9 +507,9 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         // than documenting one the handlers already applied, so the behaviour is
         // stricter and recorded in the changeset; shape-wise it is additive.
         "/api/v1/offices":
-          "#2016 officeName maxLength 200 + shared-rule description on POST (new keys; newly enforced bound)",
+          "#2016 officeName maxLength 200 + shared-rule description on POST (new keys; newly enforced bound); ADR-0193 step 4 wave 5 added the shared 429 RateLimited on POST (additive)",
         "/api/v1/offices/{id}":
-          "#2016 officeName maxLength 200 + shared-rule description on PATCH (new keys; newly enforced bound)",
+          "#2016 officeName maxLength 200 + shared-rule description on PATCH (new keys; newly enforced bound); ADR-0193 step 4 wave 5 added the shared 429 RateLimited on PATCH and DELETE (additive)",
         // Turnstile #186 adds an OPTIONAL `turnstileToken` to the request body.
         "/api/v1/auth/login":
           "#186 optional turnstileToken (backward-compatible)",
@@ -564,9 +564,9 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         // create/update: a `maxLength: 200` and a description on `displayName`
         // (new keys only; the 400 VALIDATION_ERROR was already declared).
         "/api/v1/profiles":
-          "#1922 displayName maxLength + shared-rule description (additive)",
+          "#1922 displayName maxLength + shared-rule description (additive); ADR-0193 step 4 wave 5 added the shared 429 RateLimited on POST (additive)",
         "/api/v1/profiles/{id}":
-          "#1922 displayName maxLength + shared-rule description (additive)",
+          "#1922 displayName maxLength + shared-rule description (additive); ADR-0193 step 4 wave 5 added the shared 429 RateLimited on PATCH and DELETE (additive)",
         // #1820 L6 (ADR-0183 section 5): the outbox read surface answers
         // 403 SCOPE_CONFINED to a business-scope-confined caller. The 403 response
         // itself is unchanged; the operations gain a `description` (a new key).
@@ -583,7 +583,7 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         "/api/v1/domain-events/consumers/{name}/resume":
           "#1820 L6 description of the 403 SCOPE_CONFINED refusal (additive)",
         "/api/v1/profiles/{id}/identifiers":
-          "#1704 added 503 IDENTIFIER_PROTECTION_UNCONFIGURED + value byte bound description (additive)",
+          "#1704 added 503 IDENTIFIER_PROTECTION_UNCONFIGURED + value byte bound description (additive); ADR-0193 step 4 wave 5 added the shared 429 RateLimited on POST (additive)",
         "/api/v1/access/assignments":
           "ADR-0191 step 3a added an `examples` entry on the 409 for ROLE_NOT_WITHIN_HOLDINGS (additive; existing strings unchanged); ADR-0193 step 4 added the shared 429 RateLimited on the write methods (additive)",
         "/api/v1/roles/{id}/permissions":
@@ -679,6 +679,8 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
           "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
         "/api/v1/roles/{id}":
           "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/offices/{id}/restore":
+          "ADR-0193 step 4 wave 5 added the shared 429 RateLimited on POST (additive)",
         "/api/v1/workflows/definitions":
           "Issue #2430 documented the optional `factsSchema[].description` (additive)",
         "/api/v1/workflows/definitions/{id}":
