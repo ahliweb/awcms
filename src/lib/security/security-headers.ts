@@ -458,6 +458,14 @@ export type SecurityHeaderOptions = {
 
 const CHALLENGE_ORIGIN_SHAPE = /^https:\/\/[a-z0-9.-]+(?::\d{1,5})?$/;
 
+/**
+ * Whether a header a route already set stays instead of the deployment value.
+ * Only `Referrer-Policy: no-referrer`, which is stricter (the OAuth callback).
+ */
+export function keepsRouteHeader(name: string, value: string | null): boolean {
+  return name === "Referrer-Policy" && value === "no-referrer";
+}
+
 export function buildSecurityHeaders(
   options: SecurityHeaderOptions
 ): Array<[string, string]> {

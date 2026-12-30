@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](PROJECT_STATE.md)
 
-<!-- i18n-source-hash: sha256:d9d573bde74f6293bc918649094995ff804f199bb72150d2c15d86cf46e9196a -->
+<!-- i18n-source-hash: sha256:da1763f6e6c7b20b577067d17c662d64c236bf35ee03f557a1f6ca6a14f405ae -->
 
 # AWCMS — Project State & Continuation
 
@@ -139,7 +139,7 @@ Model tata kelola dipakai-langsung/tanpa-repo-turunan (ADR-0034 §2/§3) **tidak
 | Migrasi                            | **503** (`sql/001`–`1360`)                                                                                                   | `ls sql/`                                                                               |
 | ADR                                | **0000**–**0208** (`0000` = template; status ADR tertinggi: **Proposed**)                                                    | `ls docs/adr/`                                                                          |
 | Layar admin                        | **111** berkas `.astro` di `src/pages/admin/`; **2 dari 41** modul tanpa `navigation:` (`hr-payroll`, `telegram-engagement`) | `find src/pages/admin -name '*.astro'`, `grep -L 'navigation:' src/modules/*/module.ts` |
-| Berkas `.astro`                    | **144** (86.834 baris) — soal typecheck lihat §6                                                                             | `find src -name '*.astro'`                                                              |
+| Berkas `.astro`                    | **144** (86.978 baris) — soal typecheck lihat §6                                                                             | `find src -name '*.astro'`                                                              |
 | Gerbang                            | **86** di rantai `bun run check`                                                                                             | `scripts.check` di `package.json`, dipisah pada `&&`                                    |
 | Kontrak                            | OpenAPI modular per-modul + AsyncAPI; `MODULE_CONTRACT_VERSION` **4.40.0**                                                   | `openapi/`, `asyncapi/`, `_shared/module-contract.ts`                                   |
 

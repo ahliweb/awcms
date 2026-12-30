@@ -292,10 +292,15 @@ describe("mutations are idempotent and their errors are real codes", () => {
       "${ACCOUNTS_URL}/${accountId}/assignments/${assignmentId}"
     );
     expect(client).toContain("${ACCOUNTS_URL}/${accountId}/access-mode");
+    expect(client).toContain(
+      '"/api/v1/channel-accounts/connections/oauth/start"'
+    );
   });
 
   const emitters = [
     "src/pages/api/v1/channel-accounts/accounts/index.ts",
+    "src/pages/api/v1/channel-accounts/connections/oauth/start.ts",
+    "src/modules/channel-accounts/application/connection-directory.ts",
     "src/pages/api/v1/channel-accounts/accounts/[id]/assignments/index.ts",
     "src/pages/api/v1/channel-accounts/accounts/[id]/assignments/[assignmentId].ts",
     "src/pages/api/v1/channel-accounts/accounts/[id]/access-mode.ts",

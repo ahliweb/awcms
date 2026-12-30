@@ -37,7 +37,8 @@ import {
 import { requiresAuthenticatedCallerBeforeBody } from "./lib/security/api-body-auth-boundary";
 import {
   buildSecurityHeaders,
-  documentKindForContentType
+  documentKindForContentType,
+  keepsRouteHeader
 } from "./lib/security/security-headers";
 import { resolvePublicFormChallengeCspOrigins } from "./lib/security/public-form-challenge";
 import {
@@ -124,6 +125,8 @@ function applyResponseHeaders(
     // declared; none when no provider is on (and on any error).
     challengeWidgetOrigins: resolvePublicFormChallengeCspOrigins()
   })) {
+    if (keepsRouteHeader(name, response.headers.get(name))) continue;
+
     response.headers.set(name, value);
   }
 

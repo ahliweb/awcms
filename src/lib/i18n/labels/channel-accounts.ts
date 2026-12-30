@@ -65,7 +65,7 @@ const GRANT_STATE_TONE: Record<string, StatusTone> = {
 export function channelGrantStateLabel(t: T, state: string): string {
   switch (state) {
     case "pending":
-      return t("Awaiting authorisation");
+      return t("Not ready yet");
     case "active":
       return t("Active");
     case "expired":
@@ -419,4 +419,46 @@ export function channelRefreshFailuresLabel(
         { count: failures }
       )
     : null;
+}
+
+/**
+ * What the screen says after the provider sent the browser back (`?connect=`).
+ * A value outside the closed set says nothing.
+ */
+export function channelConnectResultNotice(
+  t: T,
+  value: string | null
+): { text: string; failed: boolean } | null {
+  switch (value) {
+    case "pending":
+      return {
+        failed: false,
+        text: t(
+          "The provider accepted the authorization. The connection is not ready at once: it is completed about once a minute. Reload this page until the list of provider connections shows it as Active."
+        )
+      };
+    case "denied":
+      return {
+        failed: true,
+        text: t(
+          "The authorization was cancelled or refused at the provider. Nothing was connected."
+        )
+      };
+    case "invalid":
+      return {
+        failed: true,
+        text: t(
+          "The answer from the provider was not valid or had expired. Nothing was connected. Start again."
+        )
+      };
+    case "unavailable":
+      return {
+        failed: true,
+        text: t(
+          "The connection could not be completed. Nothing was connected. Check that you are signed in and try again, or ask an administrator."
+        )
+      };
+    default:
+      return null;
+  }
 }

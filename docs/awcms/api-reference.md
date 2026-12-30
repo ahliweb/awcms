@@ -17732,6 +17732,8 @@ A top-level browser navigation that carries the signed-in session; it is authori
 
 It does NOT exchange the code: that is provider I/O and must not run inside this transaction. It leaves a durable hand-off (a `pending` connection holding the authorisation code as ciphertext) for the connector's job. Neither the code nor the state is echoed in the response, the audit row or any log. A provider-side denial answers `403 AUTHORIZATION_DENIED`.
 
+A browser page load (`Sec-Fetch-Mode: navigate` with `Sec-Fetch-Dest: document`) gets `303` to `/admin/channel-accounts?connect=` with `pending`, `denied`, `invalid` or `unavailable` instead of any of the JSON answers. Nothing else is in the address. Every other caller gets JSON.
+
 **Parameters**
 
 | Name    | In    | Required | Type   | Description |
@@ -17742,13 +17744,14 @@ It does NOT exchange the code: that is provider I/O and must not run inside this
 
 **Responses**
 
-| Status | Description                                                | Schema                                 |
-| ------ | ---------------------------------------------------------- | -------------------------------------- |
-| 200    | The hand-off was recorded.                                 | object                                 |
-| 400    | `STATE_INVALID`.                                           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                | [`ApiError`](#standard-error-envelope) |
-| 503    | `CHANNEL_ACCOUNTS_DISABLED` or `SECRET_STORE_UNAVAILABLE`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                | Schema                                 |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The hand-off was recorded.                                                                                                                                 | object                                 |
+| 303    | A browser page load: redirect to the channel accounts screen with one result code. Sent with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. |                                        |
+| 400    | `STATE_INVALID`.                                                                                                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 503    | `CHANNEL_ACCOUNTS_DISABLED` or `SECRET_STORE_UNAVAILABLE`.                                                                                                 | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/channel-accounts/connections/oauth/start` — Begin an OAuth 2.0 authorisation for a provider.
 

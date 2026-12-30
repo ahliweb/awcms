@@ -9560,9 +9560,6 @@ msgstr "Terhubung"
 msgid "Disconnected"
 msgstr "Terputus"
 
-msgid "Awaiting authorisation"
-msgstr "Menunggu otorisasi"
-
 msgid "OAuth authorisation"
 msgstr "Otorisasi OAuth"
 
@@ -9863,9 +9860,6 @@ msgstr "Menunggu konektor menyelesaikan"
 
 msgid "What can be connected"
 msgstr "Yang dapat dihubungkan"
-
-msgid "Provider matrix v{version}. A provider without a connector on this deployment cannot be connected from here; connecting it needs the provider's approval and a connector, so there is no Connect button."
-msgstr "Matriks penyedia v{version}. Penyedia tanpa konektor pada deployment ini tidak dapat dihubungkan dari sini; menghubungkannya memerlukan persetujuan penyedia dan sebuah konektor, sehingga tidak ada tombol Hubungkan."
 
 msgid "Providers and how they connect"
 msgstr "Penyedia dan cara terhubung"
@@ -16421,3 +16415,45 @@ msgstr "Periksa nomor telepon (+kode negara) dan alasannya."
 
 msgid "Could not suppress that number. Please try again."
 msgstr "Nomor itu tidak dapat ditahan. Silakan coba lagi."
+
+msgid "Connect {provider}"
+msgstr "Hubungkan {provider}"
+
+msgid "Could not start the authorization. Please try again."
+msgstr "Tidak dapat memulai otorisasi. Silakan coba lagi."
+
+msgid "It cannot be used. Authorize again."
+msgstr "Tidak dapat dipakai. Lakukan otorisasi lagi."
+
+msgid "Not ready yet"
+msgstr "Belum siap"
+
+msgid "Provider matrix v{version}. A provider without a connector on this deployment cannot be connected from here; connecting it needs the provider's approval and a connector, so it has no Connect button."
+msgstr "Matriks penyedia v{version}. Penyedia tanpa konektor di deployment ini tidak dapat dihubungkan dari sini; menghubungkannya memerlukan persetujuan penyedia dan sebuah konektor, sehingga tidak punya tombol Hubungkan."
+
+msgid "Register the account"
+msgstr "Daftarkan akunnya"
+
+msgid "Reload the page to see the result."
+msgstr "Muat ulang halaman untuk melihat hasilnya."
+
+msgid "The answer from the provider was not valid or had expired. Nothing was connected. Start again."
+msgstr "Jawaban dari penyedia tidak valid atau sudah kedaluwarsa. Tidak ada yang terhubung. Mulai lagi."
+
+msgid "The authorization was cancelled or refused at the provider. Nothing was connected."
+msgstr "Otorisasi dibatalkan atau ditolak di penyedia. Tidak ada yang terhubung."
+
+msgid "The connection could not be completed. Nothing was connected. Check that you are signed in and try again, or ask an administrator."
+msgstr "Koneksi tidak dapat diselesaikan. Tidak ada yang terhubung. Pastikan Anda sudah masuk lalu coba lagi, atau tanyakan kepada administrator."
+
+msgid "The connector refused the permissions this screen asked for."
+msgstr "Konektor menolak izin yang diminta layar ini."
+
+msgid "The provider accepted the authorization. The connection is not ready at once: it is completed about once a minute. Reload this page until the list of provider connections shows it as Active."
+msgstr "Penyedia menerima otorisasi. Koneksi tidak langsung siap: penyelesaiannya dilakukan kira-kira sekali per menit. Muat ulang halaman ini sampai daftar koneksi penyedia menampilkannya sebagai Aktif."
+
+msgid "This provider cannot be connected on this deployment right now. Ask an administrator."
+msgstr "Penyedia ini tidak dapat dihubungkan di deployment ini saat ini. Tanyakan kepada administrator."
+
+msgid "You have too many unfinished authorizations. Wait ten minutes and try again."
+msgstr "Terlalu banyak otorisasi Anda yang belum selesai. Tunggu sepuluh menit lalu coba lagi."

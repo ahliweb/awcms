@@ -1,6 +1,6 @@
 /**
  * Browser side of the channel-account WRITE forms (Issue #1154, ADR-0148 UP-08):
- * register a token or device account, set who may operate an account, and
+ * start a provider authorization, register a token or device account, set who may operate an account, and
  * record capability evidence with a review step.
  *
  * ## What it never does
@@ -30,6 +30,7 @@ import {
   lockElement
 } from "./admin-form-client";
 import { createIdempotencyKeySource } from "./admin-idempotency-key";
+import { authorizationTarget } from "./channel-accounts-connect";
 import { confirmationMatches } from "./channel-accounts-screen";
 
 const ACCOUNTS_URL = "/api/v1/channel-accounts/accounts";
@@ -91,6 +92,81 @@ function commonMessage(
     default:
       return null;
   }
+}
+
+// ---- Connect a provider (list page) ----------------------------------------
+const START_URL = "/api/v1/channel-accounts/connections/oauth/start";
+
+export function mountConnect(): void {
+  const say = sayFrom("channel-connect-i18n");
+  const error = errorBox("channel-connect-error");
+
+  function message(code: string | null): string {
+    switch (code) {
+      case "PROVIDER_ADAPTER_UNAVAILABLE":
+      case "SECRET_STORE_UNAVAILABLE":
+      case "CHANNEL_ACCOUNTS_DISABLED":
+        return say("notConfigured");
+      case "SCOPES_NOT_PERMITTED":
+        return say("scopesRefused");
+      case "TOO_MANY_PENDING":
+        return say("tooMany");
+      case "SCOPE_UNRESOLVED":
+        return say("scopeRefused");
+      default:
+        return commonMessage(say, code) ?? say("failed");
+    }
+  }
+
+  onAction(".js-channel-connect", async (button) => {
+    error.clear();
+
+    const { provider, scopes, scopeSelectId } = button.dataset;
+
+    if (!provider) return;
+
+    const body: Record<string, unknown> = {
+      provider,
+      purpose: "publishing",
+      scopes: (scopes ?? "").split(" ").filter(Boolean)
+    };
+
+    // Only a person limited to business scopes gets the list, and must choose.
+    if (scopeSelectId) {
+      const chosen = value(scopeSelectId);
+      const at = chosen.indexOf(":");
+
+      if (at < 0) {
+        error.show(say("chooseScope"));
+        return;
+      }
+
+      body.businessScope = {
+        type: chosen.slice(0, at),
+        id: chosen.slice(at + 1)
+      };
+    }
+
+    const unlock = lockElement(button, say("busy"));
+    const result = await sendJsonForData<{ authorizationUrl?: unknown }>(
+      "POST",
+      START_URL,
+      body,
+      { "Idempotency-Key": keyFor({ method: "POST", url: START_URL, body }) }
+    );
+    const target = result.ok
+      ? authorizationTarget(result.data?.authorizationUrl)
+      : null;
+
+    if (target) {
+      holdForNavigation();
+      window.location.assign(target);
+      return;
+    }
+
+    error.show(message(result.errorCode));
+    unlock();
+  });
 }
 
 // ---- Register an account (list page) ---------------------------------------
