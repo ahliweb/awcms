@@ -3179,9 +3179,12 @@ export const WORKER_COLUMN_GRANTS: Record<
   },
   // sql/382 (Issue #1164): the generic purge's key, tenant and cursor, plus
   // what the projector reads and writes when the domain-event dispatcher runs it
-  // as this role (#1275 audit, H-1). Never `assignee_tenant_user_id`,
-  // `assigned_at` or `last_responded_at`: the dispatcher cannot assign work or
-  // fake a response.
+  // as this role (#1275 audit, H-1). Never `assignee_tenant_user_id` or
+  // `assigned_at`: the dispatcher cannot assign work. sql/1360 (Issue #2322)
+  // adds `contact_ref` and the response stamps; the worker guard trigger moves
+  // the stamps only to what a stored reply event says. The worker may also
+  // append events, so for a neutral source this is not proof of a real reply
+  // (residual risk, inbox README).
   awcms_inbox_conversations: {
     SELECT: [
       "id",
@@ -3205,7 +3208,10 @@ export const WORKER_COLUMN_GRANTS: Record<
       "sla_breached_at",
       "version",
       "created_at",
-      "updated_at"
+      "updated_at",
+      "contact_ref",
+      "last_responded_at",
+      "reply_event_sequence"
     ],
     INSERT: [
       "tenant_id",
@@ -3215,7 +3221,8 @@ export const WORKER_COLUMN_GRANTS: Record<
       "business_scope_type",
       "business_scope_id",
       "first_inbound_at",
-      "last_inbound_at"
+      "last_inbound_at",
+      "contact_ref"
     ],
     UPDATE: [
       "business_scope_type",
@@ -3232,7 +3239,10 @@ export const WORKER_COLUMN_GRANTS: Record<
       "response_due_at",
       "sla_breached_at",
       "version",
-      "updated_at"
+      "updated_at",
+      "first_responded_at",
+      "last_responded_at",
+      "reply_event_sequence"
     ]
   },
   // sql/382: the delegated descriptors' dry-run snapshot (tenant, cursor); the
@@ -19164,8 +19174,8 @@ export async function checkProfileLinkEvidenceCleanupGuards(): Promise<SecurityC
 }
 
 /**
- * sql/1180 (Issue #2404). The ledger of executed erasures is only as whole as
- * its recorders: each trigger is pinned with its events and WHEN clause, and
+ * sql/1180 (Issue #2404) and sql/1330 (Issue #2437). The ledger of executed
+ * erasures and revocations is only as whole as its recorders: each trigger is pinned with its events and WHEN clause, and
  * both functions with their body, owner and `search_path`.
  */
 export const ERASURE_RECORDER_TRIGGERS: readonly {
@@ -19173,6 +19183,30 @@ export const ERASURE_RECORDER_TRIGGERS: readonly {
   trigger: string;
   definition: string;
 }[] = [
+  {
+    table: "awcms_access_policies",
+    trigger: "awcms_access_policies_record_revocation",
+    definition:
+      "CREATE TRIGGER awcms_access_policies_record_revocation AFTER UPDATE OF status ON public.awcms_access_policies FOR EACH ROW WHEN (((new.status = 'revoked'::text) AND (old.status IS DISTINCT FROM new.status))) EXECUTE FUNCTION awcms_record_executed_erasure('access_policy_revoked')"
+  },
+  {
+    table: "awcms_business_scope_assignments",
+    trigger: "awcms_business_scope_assignments_record_revocation",
+    definition:
+      "CREATE TRIGGER awcms_business_scope_assignments_record_revocation AFTER UPDATE OF status ON public.awcms_business_scope_assignments FOR EACH ROW WHEN (((new.status = 'revoked'::text) AND (old.status IS DISTINCT FROM new.status))) EXECUTE FUNCTION awcms_record_executed_erasure('scope_assignment_revoked')"
+  },
+  {
+    table: "awcms_machine_credentials",
+    trigger: "awcms_machine_credentials_record_revocation",
+    definition:
+      "CREATE TRIGGER awcms_machine_credentials_record_revocation AFTER UPDATE OF revoked_at ON public.awcms_machine_credentials FOR EACH ROW WHEN (((new.revoked_at IS NOT NULL) AND (old.revoked_at IS NULL))) EXECUTE FUNCTION awcms_record_executed_erasure('machine_credential_revoked')"
+  },
+  {
+    table: "awcms_delegated_access_grants",
+    trigger: "awcms_delegated_access_grants_record_revocation",
+    definition:
+      "CREATE TRIGGER awcms_delegated_access_grants_record_revocation AFTER UPDATE OF revoked_at ON public.awcms_delegated_access_grants FOR EACH ROW WHEN (((new.revoked_at IS NOT NULL) AND (old.revoked_at IS NULL) AND ((new.revoke_reason IS DISTINCT FROM 'expired'::text) OR (new.revoked_by_tenant_user_id IS NOT NULL)))) EXECUTE FUNCTION awcms_record_executed_erasure('delegated_grant_revoked')"
+  },
   {
     table: "awcms_crm_lead_notes",
     trigger: "awcms_crm_lead_notes_record_erasure",

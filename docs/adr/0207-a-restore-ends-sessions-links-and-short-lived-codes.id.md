@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0207-a-restore-ends-sessions-links-and-short-lived-codes.md)
 
-<!-- i18n-source-hash: sha256:74dd49ed28f84b545777b84b58a4b9df2307cc4a046859902484f6be78f07397 -->
+<!-- i18n-source-hash: sha256:8ef3db1d1784864d908812e719b378bb2762b5a40354556f22d25698eb796678 -->
 
 # ADR-0207 — Pemulihan mengakhiri sesi, tautan, dan kode berumur pendek
 
@@ -65,8 +65,10 @@ pemulihan yang menyebut yang mana.
 - Tidak diakhiri, tanpa kedaluwarsa: kode pemulihan MFA. Kode yang dipakai
   sesudah cadangan berlaku lagi. Runbook restore drill meninjau yang sudah
   dipakai dan mereset MFA akun itu.
-- Tidak diulang: perubahan pada kredensial mesin, rahasia klien BFF, token sumber
-  engagement, hak akses titipan, peran, cakupan bisnis, penonaktifan, dan koneksi
-  channel, serta permintaan berhenti. Runbook restore drill meninjaunya secara
+- Tidak diulang oleh langkah ini: perubahan pada rahasia klien BFF, token sumber
+  engagement, penonaktifan, dan koneksi channel, serta permintaan berhenti.
+  Kredensial mesin, hak akses titipan, hibah peran, dan cakupan bisnis yang
+  dicabut diulang oleh replay
+  ([ADR-0208](0208-a-restore-repeats-the-final-revocations-of-access.id.md)). Runbook restore drill meninjaunya secara
   manual. Baris yang dihapus, misalnya keanggotaan grup, hanya tampak di
   peristiwa audit.

@@ -1077,8 +1077,8 @@ channels:
     description: >-
       A person wrote on a channel that a module of the app owns. Payload `InboxSourceInteractionReceived`. The aggregate is the conversation. Contract of the inbox conversation sources (ADR-0206, Issue #2322):
       body-free, a closed payload that the outbox enforces, is believed only from
-      the module that declares the source. No consumer in this repository
-      yet.
+      the module that declares the source. Consumed by the inbox projector
+      (`omnichannel_inbox.conversation_projector`).
   awcms.inbox_source.reply.recorded:
     address: awcms.inbox_source.reply.recorded
     messages:
@@ -1087,8 +1087,8 @@ channels:
     description: >-
       A staff member answered that conversation through the source module's own route. Payload `InboxSourceReplyRecorded`. The aggregate is the conversation. Contract of the inbox conversation sources (ADR-0206, Issue #2322):
       body-free, a closed payload that the outbox enforces, is believed only from
-      the module that declares the source. No consumer in this repository
-      yet.
+      the module that declares the source. Consumed by the inbox projector
+      (`omnichannel_inbox.conversation_projector`).
   awcms.inbox_source.consent.changed:
     address: awcms.inbox_source.consent.changed
     messages:
@@ -1097,8 +1097,8 @@ channels:
     description: >-
       Whether the contact may be answered changed. Payload `InboxSourceConsentChanged`. The aggregate is the contact. Contract of the inbox conversation sources (ADR-0206, Issue #2322):
       body-free, a closed payload that the outbox enforces, is believed only from
-      the module that declares the source. No consumer in this repository
-      yet.
+      the module that declares the source. Consumed by the inbox projector
+      (`omnichannel_inbox.conversation_projector`).
   awcms.inbox_source.contact.erased:
     address: awcms.inbox_source.contact.erased
     messages:
@@ -1107,8 +1107,8 @@ channels:
     description: >-
       The source module erased the contact. Payload `InboxSourceContactErased`. The aggregate is the contact. Contract of the inbox conversation sources (ADR-0206, Issue #2322):
       body-free, a closed payload that the outbox enforces, is believed only from
-      the module that declares the source. No consumer in this repository
-      yet.
+      the module that declares the source. Consumed by the inbox projector
+      (`omnichannel_inbox.conversation_projector`).
 operations:
   publishDomainEventRuntimeSampleRecorded:
     action: send
@@ -2350,7 +2350,11 @@ components:
       properties:
         contractVersion: { type: string, enum: ["1"] }
         privacyClass: { type: string, enum: [pseudonymous] }
-        sourceKind: { type: string, enum: [telegram, website] }
+        sourceKind:
+          type: string
+          pattern: "^[a-z][a-z0-9_]{2,39}$"
+          description: >-
+            `telegram`, `website` or a source a module declares (ADR-0206).
         channelAccountId: { type: string, format: uuid }
         contactRef:
           type: string

@@ -1,20 +1,12 @@
-import type { APIRoute } from "astro";
-
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   fail,
   jsonResponse
 } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
 import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../../lib/security/request-body-limit";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
 import { textFieldProblem } from "../../../../../modules/_shared/body-fields";
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
 import {
@@ -49,51 +41,57 @@ const CREATE_GUARD = {
   action: "create" as const
 };
 const IDEMPOTENCY_SCOPE = "seo_distribution_redirect_capture_url_change";
+
+type CapturePrepared = {
+  body: Record<string, unknown>;
+  oldPath: string;
+  newPath: string;
+  changeType: unknown;
+  policyOverride: (typeof URL_CHANGE_AUTO_POLICIES)[number] | null;
+  requestHash: string;
+};
+
 const CHANGE_TYPES: readonly UrlChangeType[] = [
   "slug_change",
   "domain_change",
   "locale_change"
 ];
 
-export const POST: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+export const POST = defineTenantRoute<CapturePrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  authorize: CREATE_GUARD,
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
+    if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
 
-  const idempotencyKey = request.headers.get("idempotency-key");
+    const body = (bodyRead.value ?? {}) as Record<string, unknown>;
+    const oldPath = typeof body.oldPath === "string" ? body.oldPath : "";
+    const newPath = typeof body.newPath === "string" ? body.newPath : "";
+    const changeType = body.changeType;
 
-  const bodyRead = await readJsonBody(request);
-  if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
+    const policyOverride =
+      URL_CHANGE_AUTO_POLICIES.find((policy) => policy === body.policy) ?? null;
 
-  const body = (bodyRead.value ?? {}) as Record<string, unknown>;
-  const oldPath = typeof body.oldPath === "string" ? body.oldPath : "";
-  const newPath = typeof body.newPath === "string" ? body.newPath : "";
-  const changeType = body.changeType;
-
-  const policyOverride =
-    URL_CHANGE_AUTO_POLICIES.find((policy) => policy === body.policy) ?? null;
-
-  const requestHash = computeRequestHash({
-    oldPath,
-    newPath,
-    changeType,
-    policy: policyOverride
-  });
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CREATE_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
+    return {
+      body,
+      oldPath,
+      newPath,
+      changeType,
+      policyOverride,
+      requestHash: computeRequestHash({
+        oldPath,
+        newPath,
+        changeType,
+        policy: policyOverride
+      })
+    };
+  },
+  handler: async ({ tx, tenantId, auth, prepared, request, locals, now }) => {
+    const { body, oldPath, newPath, changeType, policyOverride, requestHash } =
+      prepared;
+    const idempotencyKey = request.headers.get("idempotency-key");
+    const correlationId = locals.correlationId;
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and
     // the decision log now carries the row saying they were here.
@@ -223,5 +221,5 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
       responseBody
     );
     return jsonResponse(responseBody, { status: 200 });
-  });
-};
+  }
+});

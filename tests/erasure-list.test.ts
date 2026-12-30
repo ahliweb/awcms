@@ -47,6 +47,22 @@ describe("parseErasureList", () => {
     ]);
   });
 
+  test("reads a revocation of access, and only in its own form", () => {
+    const revoked = { ...lead, kind: "access_policy_revoked" };
+
+    expect(
+      parseErasureList(list(header, revoked, trailer)).entries[0]!.kind
+    ).toBe("access_policy_revoked");
+    for (const wrong of [
+      { ...revoked, id: null },
+      { ...revoked, scope: "full" }
+    ]) {
+      expect(() => parseErasureList(list(header, wrong, trailer))).toThrow(
+        "is not an entry"
+      );
+    }
+  });
+
   test.each([
     ["no trailer", list(header, lead)],
     ["a short count", list(header, trailer)],

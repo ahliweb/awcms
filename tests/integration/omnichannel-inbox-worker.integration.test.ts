@@ -395,7 +395,7 @@ suite("omnichannel inbox projector as awcms_worker (#1275 H-1)", () => {
     );
   });
 
-  test("the worker's grants stay narrow: no assignee, no response stamps, append-only activity", async () => {
+  test("the worker's grants stay narrow: no assignee, no forged response, append-only activity", async () => {
     const bot = await seedBot();
     const contact = crypto.randomUUID();
     await telegramInbound(bot, contact);
@@ -416,13 +416,16 @@ suite("omnichannel inbox projector as awcms_worker (#1275 H-1)", () => {
       ),
       "reading the assignee"
     );
-    await denied(
+    // sql/1360 grants the column for reply events of other sources; the guard
+    // trigger refuses it without one (Issue #2322).
+    const forged = await assertRejected(
       asWorker(
         (tx) =>
           tx`UPDATE awcms_inbox_conversations SET last_responded_at = now()`
       ),
       "faking a response"
     );
+    expect(forged.message).toContain("WORKER_RESPONSE_ONLY_FROM_A_REPLY");
     await denied(
       asWorker(
         (tx) => tx`UPDATE awcms_inbox_conversations SET assigned_at = now()`

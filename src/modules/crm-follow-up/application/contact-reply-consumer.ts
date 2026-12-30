@@ -25,7 +25,9 @@
  *     the ones the source event itself carries (Telegram: `channelAccountId`
  *     and `conversationRef`; website: the `submissionId`, which has no account
  *     of its own, so none is claimed for it). A payload that names another
- *     contact than its source is refused.
+ *     contact than its source is refused. The neutral interaction of a source
+ *     another module declares (ADR-0206) is bound the same way, read with
+ *     `readInboxSourceEvent`, so only the source's owner is believed.
  *
  * ## Ordering
  *
@@ -42,6 +44,12 @@
  */
 import type { DomainEventForHandler } from "../../_shared/domain-event-consumer-contract";
 import {
+  INBOX_SOURCE_INTERACTION_RECEIVED_EVENT_TYPE,
+  INBOX_SOURCE_KEY_PATTERN,
+  readInboxSourceEvent
+} from "../../_shared/inbox-source-contract";
+import { listModules } from "../../index";
+import {
   CONTACT_REPLIED_EVENT,
   CONTACT_REPLIED_PRODUCER_MODULE,
   CONTACT_REPLY_SOURCE_EVENT_TYPES,
@@ -56,7 +64,6 @@ import type { CrmFollowUpContactStopResult } from "../../_shared/ports/crm-follo
 type Sql = Bun.SQL;
 
 const CONTACT_REF_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
-const SOURCE_KINDS = ["telegram", "website"];
 
 export type ContactReplyResult =
   | {
@@ -115,6 +122,55 @@ function refuse(
   return { handled: false, reason };
 }
 
+type SourceRow = {
+  event_type: string;
+  producer_module: string;
+  payload: Record<string, unknown> | null;
+  aggregate_type: string;
+  aggregate_id: string;
+};
+
+type Claim = {
+  sourceKind: string;
+  contactRef: string;
+  channelAccountId: string;
+};
+
+function boundToEnvelope(row: SourceRow, claim: Claim): boolean {
+  const binding =
+    SOURCE_BINDINGS[row.event_type as keyof typeof SOURCE_BINDINGS];
+  const payload = row.payload ?? {};
+
+  return (
+    binding !== undefined &&
+    row.producer_module === binding.producer &&
+    claim.sourceKind === binding.sourceKind &&
+    same(payload[binding.contactField], claim.contactRef) &&
+    (binding.accountField === null ||
+      same(payload[binding.accountField], claim.channelAccountId)) &&
+    typeof payload[binding.kinds.field] === "string" &&
+    binding.kinds.allowed.includes(payload[binding.kinds.field] as string)
+  );
+}
+
+function boundToSourceInteraction(row: SourceRow, claim: Claim): boolean {
+  const read = readInboxSourceEvent(listModules(), {
+    eventType: row.event_type,
+    aggregateType: row.aggregate_type,
+    aggregateId: row.aggregate_id,
+    producerModule: row.producer_module,
+    payload: row.payload
+  });
+
+  return (
+    read.ok &&
+    read.fact.kind === "interaction" &&
+    read.fact.sourceKey === claim.sourceKind &&
+    same(read.fact.contactRef, claim.contactRef) &&
+    same(read.fact.channelAccountId, claim.channelAccountId)
+  );
+}
+
 export async function handleContactReplied(
   tx: Sql,
   tenantId: string,
@@ -147,7 +203,7 @@ export async function handleContactReplied(
     !CONTACT_REF_PATTERN.test(contactRef) ||
     !isUuid(sourceEventId) ||
     typeof sourceKind !== "string" ||
-    !SOURCE_KINDS.includes(sourceKind) ||
+    !INBOX_SOURCE_KEY_PATTERN.test(sourceKind) ||
     inboundAt === null ||
     Number.isNaN(inboundAt.getTime())
   ) {
@@ -155,7 +211,8 @@ export async function handleContactReplied(
   }
 
   const source = (await tx`
-    SELECT event_type, producer_module, payload,
+    SELECT event_type, producer_module, payload, aggregate_type,
+           aggregate_id::text AS aggregate_id,
            event_sequence::text AS event_sequence
     FROM awcms_domain_events
     WHERE tenant_id = ${tenantId} AND id = ${sourceEventId.toLowerCase()}
@@ -163,29 +220,22 @@ export async function handleContactReplied(
     event_type: string;
     producer_module: string;
     payload: Record<string, unknown> | null;
+    aggregate_type: string;
+    aggregate_id: string;
     event_sequence: string;
   }[];
   const row = source[0];
-  const binding = row
-    ? SOURCE_BINDINGS[row.event_type as keyof typeof SOURCE_BINDINGS]
-    : undefined;
-  const sourcePayload = row?.payload ?? {};
+  const bound =
+    row?.event_type === INBOX_SOURCE_INTERACTION_RECEIVED_EVENT_TYPE
+      ? boundToSourceInteraction(row, {
+          sourceKind,
+          contactRef,
+          channelAccountId
+        })
+      : row !== undefined &&
+        boundToEnvelope(row, { sourceKind, contactRef, channelAccountId });
 
-  if (
-    !row ||
-    !binding ||
-    row.producer_module !== binding.producer ||
-    sourceKind !== binding.sourceKind ||
-    !same(sourcePayload[binding.contactField], contactRef) ||
-    (binding.accountField !== null &&
-      !same(sourcePayload[binding.accountField], channelAccountId)) ||
-    typeof sourcePayload[binding.kinds.field] !== "string" ||
-    !binding.kinds.allowed.includes(
-      sourcePayload[binding.kinds.field] as string
-    )
-  ) {
-    return refuse(tenantId, event, "malformed");
-  }
+  if (!row || !bound) return refuse(tenantId, event, "malformed");
 
   const counts = await recordContactStop(
     tx,
