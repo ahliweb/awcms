@@ -202,10 +202,10 @@ export function validateCreateAccount(
 
   const provider = text(raw, "provider", errors, { min: 2, max: 32 });
   const accountKind = text(raw, "accountKind", errors, { min: 2, max: 48 });
-  // May be left out only for an `oauth2` registration on a connection, whose
-  // subject then is the id (checked against the connection row).
+  // May be left out (not sent as null) only for an `oauth2` registration on a
+  // connection, whose subject then is the id (checked against the row).
   const derivable =
-    (raw.externalId === undefined || raw.externalId === null) &&
+    raw.externalId === undefined &&
     raw.authMode === "oauth2" &&
     typeof raw.connectionId === "string";
   const externalId = derivable

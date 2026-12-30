@@ -212,9 +212,12 @@ export function announceConnectResult(): void {
 /**
  * "Use for <account>": `PUT accounts/{id}/connection`, confirmed first. When
  * the endpoint asks for a step-up, the code is asked for under the table and
- * the same button is pressed again.
+ * the same button is pressed again. The box closes on every other outcome.
  */
-export function mountUseConnection(): void {
+export function mountUseConnection(
+  /** Only a test answers without the dialog. */
+  ask?: (message: string) => Promise<boolean>
+): void {
   const say = sayFrom("channel-use-i18n");
   const error = errorBox("channel-use-error");
 
@@ -232,8 +235,6 @@ export function mountUseConnection(): void {
         return say("changed");
       case "ACCOUNT_ALREADY_REGISTERED":
         return say("alreadyRegistered");
-      case "STEP_UP_REQUIRED":
-        return say("stepUpPrompt");
       case "MFA_INVALID_CODE":
         return say("codeInvalid");
       case "MFA_LOCKED":
@@ -241,6 +242,20 @@ export function mountUseConnection(): void {
       default:
         return commonMessage(say, code) ?? say("failed");
     }
+  }
+
+  // Which row the code box is asking for. A code, and the confirmation given
+  // before it, belong to that account and authorization only.
+  let pending: string | null = null;
+
+  function closeStepUp(): void {
+    pending = null;
+
+    const box = document.getElementById("channel-use-stepup");
+    const input = document.getElementById("channel-use-stepup-code");
+
+    if (box) box.hidden = true;
+    if (input instanceof HTMLInputElement) input.value = "";
   }
 
   onAction(".js-channel-use-connection", async (button) => {
@@ -257,18 +272,24 @@ export function mountUseConnection(): void {
       return;
     }
 
-    const stepUpBox = document.getElementById("channel-use-stepup");
-    const asking = stepUpBox !== null && !stepUpBox.hidden;
-    const code = asking ? value("channel-use-stepup-code").trim() : "";
+    const row = `${accountId}:${connectionId}`;
+    const answering = pending === row;
+    const prompt = button.dataset.stepUpPrompt ?? "";
+    let code = "";
 
-    if (asking && code === "") {
-      error.show(say("stepUpPrompt"));
-      document.getElementById("channel-use-stepup-code")?.focus();
-      return;
+    if (answering) {
+      code = value("channel-use-stepup-code").trim();
+
+      if (code === "") {
+        error.show(prompt);
+        document.getElementById("channel-use-stepup-code")?.focus();
+        return;
+      }
+    } else {
+      closeStepUp();
+
+      if (!(await confirmButtonAction(button, ask))) return;
     }
-
-    // Asked once: the second press is the code for the same decision.
-    if (!asking && !(await confirmButtonAction(button))) return;
 
     const url = `${ACCOUNTS_URL}/${accountId}/connection`;
     const body = { connectionId };
@@ -279,14 +300,7 @@ export function mountUseConnection(): void {
     };
 
     if (code !== "") {
-      result = await sendJson(
-        "POST",
-        "/api/v1/auth/mfa/step-up",
-        { code },
-        {
-          "Idempotency-Key": keyFor({ method: "POST", url, body: { code } })
-        }
-      );
+      result = await sendJson("POST", "/api/v1/auth/mfa/step-up", { code });
     }
 
     if (result.ok) {
@@ -296,6 +310,7 @@ export function mountUseConnection(): void {
     }
 
     if (result.ok) {
+      closeStepUp();
       holdForNavigation();
       window.location.assign(
         `/admin/channel-accounts/${accountId}?notice=connection-set`
@@ -303,21 +318,31 @@ export function mountUseConnection(): void {
       return;
     }
 
-    error.show(message(result.errorCode));
+    closeStepUp();
     unlock();
 
     if (
-      stepUpBox &&
-      (result.errorCode === "STEP_UP_REQUIRED" ||
-        result.errorCode === "MFA_INVALID_CODE" ||
-        result.errorCode === "MFA_LOCKED")
+      result.errorCode !== "STEP_UP_REQUIRED" &&
+      result.errorCode !== "MFA_INVALID_CODE" &&
+      result.errorCode !== "MFA_LOCKED"
     ) {
-      stepUpBox.hidden = false;
-      const input = document.getElementById("channel-use-stepup-code");
-
-      if (input instanceof HTMLInputElement) input.value = "";
-      input?.focus();
+      error.show(message(result.errorCode));
+      return;
     }
+
+    pending = row;
+
+    const box = document.getElementById("channel-use-stepup");
+    const named = document.getElementById("channel-use-stepup-for");
+
+    if (box) box.hidden = false;
+    if (named) named.textContent = prompt;
+    error.show(
+      result.errorCode === "STEP_UP_REQUIRED"
+        ? prompt
+        : message(result.errorCode)
+    );
+    document.getElementById("channel-use-stepup-code")?.focus();
   });
 }
 

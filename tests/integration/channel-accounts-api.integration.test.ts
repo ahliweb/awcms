@@ -48,6 +48,7 @@ import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
 import { linkIdentityToPrincipal } from "../../src/modules/identity-access/application/principal-store";
 import { channelAccountsModule } from "../../src/modules/channel-accounts/module";
+import { PROVIDER_MATRIX } from "../../src/modules/channel-accounts/domain/provider-matrix";
 import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize";
 import { POST as authLogin } from "../../src/pages/api/v1/auth/login";
 import { GET as getProviders } from "../../src/pages/api/v1/channel-accounts/providers";
@@ -1915,7 +1916,7 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
         path: `${BASE}/accounts`,
         body: {
           provider: "instagram",
-          accountKind: "profile",
+          accountKind: Object.keys(PROVIDER_MATRIX.instagram!.kinds)[0]!,
           authMode: "oauth2",
           displayName: "Shop",
           connectionId,
@@ -1957,19 +1958,19 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
     test("another tenant's connection supplies no identity", async () => {
       if (!handlerReady) return;
 
-      const connectionId = await activeConnection("17840000000000004");
       const other = (await admin()`
         INSERT INTO awcms_tenants (tenant_code, tenant_name)
         VALUES ('ca-other', 'Other')
         RETURNING id
       `) as { id: string }[];
-
-      await admin()`
-        UPDATE awcms_channel_provider_connections
-        SET tenant_id = ${other[0]!.id}, oauth_state_id = NULL,
-            connected_by = NULL
-        WHERE id = ${connectionId}
-      `;
+      const foreign = (await admin()`
+        INSERT INTO awcms_channel_provider_connections
+          (tenant_id, provider, auth_mode, grant_state, external_subject_id)
+        VALUES (${other[0]!.id}, 'instagram', 'oauth2', 'active',
+                '17840000000000004')
+        RETURNING id
+      `) as { id: string }[];
+      const connectionId = foreign[0]!.id;
 
       const refused = await register(connectionId);
 

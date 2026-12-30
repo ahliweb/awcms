@@ -143,7 +143,7 @@ describe("tokenExpiryStatus", () => {
         false
       )!.hint!;
 
-      expect(hint).toContain("cannot authorize");
+      expect(hint).toContain("cannot authorise");
       expect(hint).not.toMatch(/Authorise the provider again/);
     }
   });

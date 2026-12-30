@@ -39,16 +39,22 @@ import { listOffices } from "../../tenant-admin/application/office-directory";
 import { OFFICE_SCOPE_TYPE } from "../../tenant-admin/application/office-scope-hierarchy-port-adapter";
 import { CHANNEL_ACCOUNTS_GUARDS } from "../domain/channel-accounts-constants";
 import { PROVIDER_MATRIX } from "../domain/provider-matrix";
-import type { AccountView } from "./account-directory";
 import {
+  listConnectionAccountBindings,
+  type AccountView
+} from "./account-directory";
+import {
+  accountScopeWithinConnection,
   authorizeConnectionBinding,
-  callerAlsoHolds,
   callerIsScopeConfined,
+  canSeeAllAccounts,
   coveredScopesFor,
-  loadAuthorizedAccount,
   scopeCoveredFor
 } from "./channel-accounts-route-support";
-import { fetchConnection, type ConnectionView } from "./connection-directory";
+import {
+  fetchConnectionsByIds,
+  type ConnectionView
+} from "./connection-directory";
 
 type RouteContext = Parameters<typeof coveredScopesFor>[0];
 
@@ -286,9 +292,19 @@ export type SubjectAccount =
       status: string;
       current: boolean;
     }
-  /** The caller sees it but may not move it. */
-  | { access: "visible"; name: string; status: string; current: boolean }
-  /** Nothing is said or offered: invisible to the caller, or the route would refuse anyone. */
+  /**
+   * The caller sees it but may not move it (`visible`), or nobody can: the
+   * connection is for a business scope that does not cover the account's.
+   */
+  | {
+      access: "visible" | "wrong_scope";
+      name: string;
+      status: string;
+      current: boolean;
+    }
+  /** Already on this connection with nothing left to do. */
+  | { access: "settled" }
+  /** Nothing is said or offered: invisible to the caller, or refused for everybody. */
   | { access: "hidden" };
 
 export type ConnectionSubject = {
@@ -298,17 +314,38 @@ export type ConnectionSubject = {
   account: SubjectAccount | null;
 };
 
+type HolderRow = {
+  connection_id: string;
+  has_subject: boolean;
+  account_id: string | null;
+  display_name: string;
+  status: string;
+  auth_mode: string;
+  account_connection_id: string | null;
+  business_scope_type: string | null;
+  business_scope_id: string | null;
+};
+
 /**
  * For each listed connection: whether it names a subject, and what may be done
- * with the account that already has that identity. The decisions are the
- * connection route's own (`loadAuthorizedAccount` as `owner`,
+ * with the account that already has that identity. Offer only; the connection
+ * route decides again when called. The rules are its own: the assignment
+ * bindings behind `loadAuthorizedAccount`, `scopeCoveredFor`,
  * `authorizeConnectionBinding`, and `accounts.revoke` to end another
- * authorization); the route decides again when it is called.
+ * authorization. ALLOW rows are not logged, and the statements do not grow with
+ * the connections except for the rows that can get the button.
+ *
+ * Only accounts on a connection are seen, which every `oauth2` account is.
  */
 export async function loadConnectionSubjects(
   context: RouteContext,
   connections: readonly ConnectionView[],
-  mayConnect: boolean
+  offer: {
+    /** The caller holds `accounts.create`. */
+    mayConnect: boolean;
+    /** Whether to offer what needs `accounts.revoke`; asked at most once. */
+    mayDisconnect: () => Promise<boolean>;
+  }
 ): Promise<Record<string, ConnectionSubject>> {
   const result: Record<string, ConnectionSubject> = {};
 
@@ -318,7 +355,9 @@ export async function loadConnectionSubjects(
   const rows = (await context.tx`
     SELECT c.id AS connection_id,
            c.external_subject_id IS NOT NULL AS has_subject,
-           acc.id AS account_id
+           acc.id AS account_id, acc.display_name, acc.status, acc.auth_mode,
+           acc.connection_id AS account_connection_id,
+           acc.business_scope_type, acc.business_scope_id
     FROM awcms_channel_provider_connections AS c
     LEFT JOIN awcms_channel_accounts AS acc
       ON acc.tenant_id = c.tenant_id AND acc.provider = c.provider
@@ -329,82 +368,144 @@ export async function loadConnectionSubjects(
         "uuid"
       )})
     ORDER BY c.id, acc.created_at
-  `) as {
-    connection_id: string;
-    has_subject: boolean;
-    account_id: string | null;
-  }[];
+  `) as HolderRow[];
+
+  const listed = new Map(connections.map((item) => [item.id, item]));
+  const open: HolderRow[] = [];
 
   for (const row of rows) {
-    const connection = connections.find(
-      (item) => item.id === row.connection_id
-    )!;
-    const entry = (result[row.connection_id] ??= {
+    if (result[row.connection_id]) continue;
+
+    const entry: ConnectionSubject = {
       hasSubject: row.has_subject,
       account: null
-    });
+    };
 
-    // Only an active publishing authorization is acted on.
+    result[row.connection_id] = entry;
+
+    if (row.account_id === null) continue;
+
     if (
-      row.account_id === null ||
-      entry.account?.access === "eligible" ||
-      connection.grantState !== "active" ||
-      connection.purpose !== "publishing"
+      row.account_connection_id === row.connection_id &&
+      row.status !== "pending" &&
+      row.status !== "revoked"
     ) {
+      entry.account = { access: "settled" };
       continue;
     }
 
-    const seen = await loadAuthorizedAccount(context, row.account_id, G.read);
+    entry.account = { access: "hidden" };
 
-    if ("denied" in seen) {
-      entry.account ??= { access: "hidden" };
-      continue;
-    }
+    if (listed.get(row.connection_id)!.grantState === "active") open.push(row);
+  }
 
-    const account = seen.account;
-    const previous =
-      account.connectionId === null
-        ? null
-        : await fetchConnection(
-            context.tx,
-            context.tenantId,
-            account.connectionId
-          );
+  const accountConnectionIds = [
+    ...new Set(
+      open.flatMap((row) =>
+        row.account_connection_id ? [row.account_connection_id] : []
+      )
+    )
+  ];
 
-    // Refused for everybody: not an authorization account, or one registered
-    // for another purpose.
+  if (accountConnectionIds.length === 0) return result;
+
+  const viewer = {
+    tenantUserId: context.auth.context.tenantUserId,
+    bypass: await canSeeAllAccounts(context)
+  };
+  const assignable = async (minimumKind: "viewer" | "owner") =>
+    new Set(
+      (
+        await listConnectionAccountBindings(
+          context.tx,
+          context.tenantId,
+          viewer,
+          minimumKind,
+          { connectionId: null, connectionIds: accountConnectionIds }
+        )
+      )
+        .filter((binding) => binding.assignable)
+        .map((binding) => binding.accountId)
+    );
+  const seen = await assignable("viewer");
+  const owned = offer.mayConnect ? await assignable("owner") : new Set();
+  const previous = new Map(listed);
+
+  for (const connection of await fetchConnectionsByIds(
+    context.tx,
+    context.tenantId,
+    accountConnectionIds.filter((id) => !previous.has(id))
+  )) {
+    previous.set(connection.id, connection);
+  }
+
+  const quiet = { recordDecision: false };
+  const covers = (
+    guard: typeof G.read | typeof G.connect,
+    scope: { type: string; id: string }
+  ) =>
+    scopeCoveredFor(context, guard, scope, { type: "channel_account" }, quiet);
+  let disconnect: Promise<boolean> | null = null;
+
+  for (const row of open) {
+    const connection = listed.get(row.connection_id)!;
+    const accountId = row.account_id!;
+    const scope =
+      row.business_scope_type && row.business_scope_id
+        ? { type: row.business_scope_type, id: row.business_scope_id }
+        : null;
+    const before = row.account_connection_id
+      ? previous.get(row.account_connection_id)
+      : undefined;
+
     if (
-      account.authMode !== "oauth2" ||
-      (previous !== null && previous.purpose !== connection.purpose)
+      !seen.has(accountId) ||
+      (scope && !(await covers(G.read, scope))) ||
+      // Refused for everybody: not an authorization account, or one
+      // registered for another purpose.
+      row.auth_mode !== "oauth2" ||
+      (before && before.purpose !== connection.purpose)
     ) {
-      entry.account ??= { access: "hidden" };
       continue;
     }
 
     const facts = {
-      name: account.displayName,
-      status: account.status,
-      current: account.connectionId === connection.id
+      name: row.display_name,
+      status: row.status,
+      current: row.account_connection_id === connection.id
     };
-    const eligible =
-      mayConnect &&
-      !(
-        "denied" in
-        (await loadAuthorizedAccount(context, account.id, G.connect, "owner"))
-      ) &&
+    const entry = result[row.connection_id]!;
+
+    if (!accountScopeWithinConnection(scope, connection.businessScope)) {
+      entry.account = { access: "wrong_scope", ...facts };
+      continue;
+    }
+
+    let eligible =
+      connection.purpose === "publishing" &&
+      row.status !== "disabled" &&
+      owned.has(accountId) &&
+      (!scope || (await covers(G.connect, scope))) &&
       (await authorizeConnectionBinding(
         context,
         G.connect,
         connection,
-        account.businessScope
-      )) === null &&
-      (previous === null ||
-        previous.id === connection.id ||
-        previous.grantState === "revoked" ||
-        (await callerAlsoHolds(context, G.disconnect, "channel_account")));
+        scope,
+        quiet
+      )) === null;
+
+    if (
+      eligible &&
+      before &&
+      before.id !== connection.id &&
+      before.grantState !== "revoked"
+    ) {
+      disconnect ??= offer.mayDisconnect();
+      eligible = await disconnect;
+    }
 
     entry.account = eligible
-      ? { access: "eligible", id: account.id, ...facts }
+      ? { access: "eligible", id: accountId, ...facts }
       : { access: "visible", ...facts };
   }
 

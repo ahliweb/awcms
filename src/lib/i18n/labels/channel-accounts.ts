@@ -398,7 +398,7 @@ export function channelTokenStatusLabel(
               "The automatic refresh has not renewed this authorisation. Authorise the provider again before it ends."
             )
           : t(
-              "The automatic refresh has not renewed this authorisation. You cannot authorize this provider from here; ask an administrator."
+              "The automatic refresh has not renewed this authorisation. You cannot authorise this provider from here; ask an administrator."
             )
       };
     case "expired":
@@ -410,7 +410,7 @@ export function channelTokenStatusLabel(
               "This authorisation has ended, so nothing can be sent or published with it. Authorise the provider again."
             )
           : t(
-              "This authorisation has ended, so nothing can be sent or published with it. You cannot authorize this provider from here; ask an administrator."
+              "This authorisation has ended, so nothing can be sent or published with it. You cannot authorise this provider from here; ask an administrator."
             )
       };
   }
@@ -444,14 +444,14 @@ export function channelConnectResultNotice(
       return {
         failed: false,
         text: t(
-          'The provider accepted the authorization. Completing it normally takes a minute or two: reload this page to see the result. If the connection stays "Not ready yet", ask an administrator.'
+          'The provider accepted the authorisation. Completing it normally takes a minute or two: reload this page to see the result. If the connection stays "Not ready yet", ask an administrator.'
         )
       };
     case "denied":
       return {
         failed: true,
         text: t(
-          "The authorization was cancelled or refused at the provider. Nothing was connected."
+          "The authorisation was cancelled or refused at the provider. Nothing was connected."
         )
       };
     case "invalid":

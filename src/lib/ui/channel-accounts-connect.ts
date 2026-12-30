@@ -55,7 +55,8 @@ export type ConnectionRowAction =
   | { kind: "register" }
   | { kind: "use_for"; accountId: string; name: string }
   | { kind: "not_yours"; name: string }
-  | { kind: "enable_first"; name: string }
+  | { kind: "wrong_scope"; name: string }
+  | { kind: "disabled"; name: string }
   | null;
 
 export function connectionRowAction(input: {
@@ -84,21 +85,34 @@ export function connectionRowAction(input: {
       : null;
   }
 
-  if (account.access === "hidden") return null;
-  // Already on this connection: only one that never became connected, or was
-  // revoked, has something left to do.
-  if (
-    account.current &&
-    account.status !== "pending" &&
-    account.status !== "revoked"
-  ) {
-    return null;
-  }
+  if (account.access === "hidden" || account.access === "settled") return null;
   if (account.status === "disabled") {
-    return { kind: "enable_first", name: account.name };
+    return { kind: "disabled", name: account.name };
+  }
+  if (account.access === "eligible") {
+    return { kind: "use_for", accountId: account.id, name: account.name };
   }
 
-  return account.access === "eligible"
-    ? { kind: "use_for", accountId: account.id, name: account.name }
+  return account.access === "wrong_scope"
+    ? { kind: "wrong_scope", name: account.name }
     : { kind: "not_yours", name: account.name };
+}
+
+/**
+ * Whether a row says that its authorization is revoked when no account uses it
+ * (`UNCLAIMED_CONNECTION_SECONDS`). A revoked account does not use it. Silent
+ * about an account the caller cannot see: either answer would describe it.
+ */
+export function showsUnclaimedNotice(input: {
+  grantState: string;
+  subject: ConnectionSubject | undefined;
+}): boolean {
+  if (input.grantState !== "active" || !input.subject?.hasSubject) return false;
+
+  const account = input.subject.account;
+
+  if (account === null) return true;
+  if (account.access === "hidden" || account.access === "settled") return false;
+
+  return !account.current || account.status === "revoked";
 }

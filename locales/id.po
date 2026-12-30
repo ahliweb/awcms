@@ -5563,8 +5563,6 @@ msgstr "Konsol token pendaftaran OMES tidak dapat dimuat saat ini. Ini adalah ma
 
 
 
-
-
 msgid "Issue a token"
 msgstr "Terbitkan token"
 
@@ -16419,12 +16417,6 @@ msgstr "Nomor itu tidak dapat ditahan. Silakan coba lagi."
 msgid "Connect {provider}"
 msgstr "Hubungkan {provider}"
 
-msgid "Could not start the authorization. Please try again."
-msgstr "Tidak dapat memulai otorisasi. Silakan coba lagi."
-
-msgid "It cannot be used. Authorize again."
-msgstr "Tidak dapat dipakai. Lakukan otorisasi lagi."
-
 msgid "Not ready yet"
 msgstr "Belum siap"
 
@@ -16434,26 +16426,11 @@ msgstr "Matriks penyedia v{version}. Penyedia tanpa konektor di deployment ini t
 msgid "Register the account"
 msgstr "Daftarkan akunnya"
 
-msgid "The authorization was cancelled or refused at the provider. Nothing was connected."
-msgstr "Otorisasi dibatalkan atau ditolak di penyedia. Tidak ada yang terhubung."
-
 msgid "The connector refused the permissions this screen asked for."
 msgstr "Konektor menolak izin yang diminta layar ini."
 
 msgid "This provider cannot be connected on this deployment right now. Ask an administrator."
 msgstr "Penyedia ini tidak dapat dihubungkan di deployment ini saat ini. Tanyakan kepada administrator."
-
-msgid "You have too many unfinished authorizations. Wait ten minutes and try again."
-msgstr "Terlalu banyak otorisasi Anda yang belum selesai. Tunggu sepuluh menit lalu coba lagi."
-
-msgid "The automatic refresh has not renewed this authorisation. You cannot authorize this provider from here; ask an administrator."
-msgstr "Penyegaran otomatis belum memperbarui otorisasi ini. Anda tidak dapat mengotorisasi penyedia ini dari sini; hubungi administrator."
-
-msgid "This authorisation has ended, so nothing can be sent or published with it. You cannot authorize this provider from here; ask an administrator."
-msgstr "Otorisasi ini sudah berakhir, jadi tidak ada yang dapat dikirim atau diterbitkan dengannya. Anda tidak dapat mengotorisasi penyedia ini dari sini; hubungi administrator."
-
-msgid "The provider accepted the authorization. Completing it normally takes a minute or two: reload this page to see the result. If the connection stays \"Not ready yet\", ask an administrator."
-msgstr "Penyedia menerima otorisasi. Penyelesaiannya biasanya memakan satu atau dua menit: muat ulang halaman ini untuk melihat hasilnya. Bila koneksinya tetap \"Belum siap\", hubungi administrator."
 
 msgid "The answer from the provider was not valid or had expired. Loading the answer a second time does this too, so check the list of provider connections before you start again."
 msgstr "Jawaban dari penyedia tidak valid atau sudah kedaluwarsa. Memuat jawaban itu untuk kedua kalinya juga berakibat begini, jadi periksa daftar koneksi penyedia sebelum memulai lagi."
@@ -16467,32 +16444,11 @@ msgstr "Biasanya memakan satu atau dua menit. Muat ulang halaman; bila tetap \"B
 msgid "It cannot be used. Ask an administrator."
 msgstr "Tidak dapat dipakai. Hubungi administrator."
 
-msgid "Move {name} to this authorization? Its previous authorization is ended unless another account uses it. A revoked account comes back without its capabilities."
-msgstr "Pindahkan {name} ke otorisasi ini? Otorisasi sebelumnya diakhiri kecuali akun lain memakainya. Akun yang dicabut kembali tanpa kapabilitasnya."
-
 msgid "Use for {name}"
 msgstr "Gunakan untuk {name}"
 
-msgid "Registered already as {name}. An owner of that account, with the right to disconnect it, has to move it to this authorization."
-msgstr "Sudah terdaftar sebagai {name}. Pemilik akun itu, yang berhak memutusnya, harus memindahkannya ke otorisasi ini."
-
-msgid "{name} has this identity and is disabled. Enable it before it can use this authorization."
-msgstr "{name} memiliki identitas ini dan dinonaktifkan. Aktifkan dulu sebelum dapat memakai otorisasi ini."
-
-msgid "An authorization that no account uses is revoked after {hours} hours."
-msgstr "Otorisasi yang tidak dipakai akun mana pun dicabut setelah {hours} jam."
-
-msgid "The account cannot use this authorization. Reload the page."
-msgstr "Akun itu tidak dapat memakai otorisasi ini. Muat ulang halaman."
-
-msgid "Enable the account before you connect it."
-msgstr "Aktifkan akunnya sebelum menghubungkannya."
-
 msgid "The account changed meanwhile. Reload the page and try again."
 msgstr "Akunnya berubah sementara itu. Muat ulang halaman dan coba lagi."
-
-msgid "Enter the current six-digit code, then press the button again."
-msgstr "Masukkan kode enam digit saat ini, lalu tekan tombolnya lagi."
 
 msgid "That code is not valid. Try again."
 msgstr "Kode itu tidak valid. Coba lagi."
@@ -16500,11 +16456,59 @@ msgstr "Kode itu tidak valid. Coba lagi."
 msgid "Too many wrong codes. Wait before trying again."
 msgstr "Terlalu banyak kode salah. Tunggu sebelum mencoba lagi."
 
-msgid "Could not move the account to this authorization. Please try again."
-msgstr "Tidak dapat memindahkan akun ke otorisasi ini. Coba lagi."
-
 msgid "Business scope for {provider}"
 msgstr "Cakupan bisnis untuk {provider}"
 
-msgid "The account now uses the new authorization."
+msgid "Could not start the authorisation. Please try again."
+msgstr "Tidak dapat memulai otorisasi. Silakan coba lagi."
+
+msgid "It cannot be used. Authorise again."
+msgstr "Tidak dapat dipakai. Lakukan otorisasi lagi."
+
+msgid "The authorisation was cancelled or refused at the provider. Nothing was connected."
+msgstr "Otorisasi dibatalkan atau ditolak di penyedia. Tidak ada yang terhubung."
+
+msgid "You have too many unfinished authorisations. Wait ten minutes and try again."
+msgstr "Terlalu banyak otorisasi Anda yang belum selesai. Tunggu sepuluh menit lalu coba lagi."
+
+msgid "The automatic refresh has not renewed this authorisation. You cannot authorise this provider from here; ask an administrator."
+msgstr "Penyegaran otomatis belum memperbarui otorisasi ini. Anda tidak dapat mengotorisasi penyedia ini dari sini; hubungi administrator."
+
+msgid "This authorisation has ended, so nothing can be sent or published with it. You cannot authorise this provider from here; ask an administrator."
+msgstr "Otorisasi ini sudah berakhir, jadi tidak ada yang dapat dikirim atau diterbitkan dengannya. Anda tidak dapat mengotorisasi penyedia ini dari sini; hubungi administrator."
+
+msgid "The provider accepted the authorisation. Completing it normally takes a minute or two: reload this page to see the result. If the connection stays \"Not ready yet\", ask an administrator."
+msgstr "Penyedia menerima otorisasi. Penyelesaiannya biasanya memakan satu atau dua menit: muat ulang halaman ini untuk melihat hasilnya. Bila koneksinya tetap \"Belum siap\", hubungi administrator."
+
+msgid "Move {name} to this authorisation? Its previous authorisation is ended unless another account uses it. A revoked account comes back without its capabilities."
+msgstr "Pindahkan {name} ke otorisasi ini? Otorisasi sebelumnya diakhiri kecuali akun lain memakainya. Akun yang dicabut kembali tanpa kapabilitasnya."
+
+msgid "An authorisation that no account uses is revoked after {hours} hours."
+msgstr "Otorisasi yang tidak dipakai akun mana pun dicabut setelah {hours} jam."
+
+msgid "The account cannot use this authorisation. Reload the page."
+msgstr "Akun itu tidak dapat memakai otorisasi ini. Muat ulang halaman."
+
+msgid "Could not move the account to this authorisation. Please try again."
+msgstr "Tidak dapat memindahkan akun ke otorisasi ini. Coba lagi."
+
+msgid "The account now uses the new authorisation."
 msgstr "Akun sekarang memakai otorisasi yang baru."
+
+msgid "Use for {name} (authorisation {id})"
+msgstr "Gunakan untuk {name} (otorisasi {id})"
+
+msgid "Enter the current six-digit code, then press \"Use for {name}\" again."
+msgstr "Masukkan kode enam digit saat ini, lalu tekan \"Gunakan untuk {name}\" lagi."
+
+msgid "Registered already as {name}. An administrator can move it to this authorisation, or an owner of that account who may connect and disconnect accounts can authorise the provider and move it there."
+msgstr "Sudah terdaftar sebagai {name}. Administrator dapat memindahkannya ke otorisasi ini, atau pemilik akun itu yang boleh menghubungkan dan memutus akun dapat mengotorisasi penyedia lalu memindahkannya ke sana."
+
+msgid "Registered already as {name}. This authorisation is for another business scope, so it cannot be used for that account. A new authorisation for the account's business scope is needed."
+msgstr "Sudah terdaftar sebagai {name}. Otorisasi ini untuk cakupan bisnis lain, sehingga tidak dapat dipakai untuk akun tersebut. Diperlukan otorisasi baru untuk cakupan bisnis akun itu."
+
+msgid "{name} has this identity and is disabled. It cannot be moved until an administrator enables it through the API."
+msgstr "{name} memiliki identitas ini dan dinonaktifkan. Akun itu tidak dapat dipindahkan sampai administrator mengaktifkannya melalui API."
+
+msgid "The account is disabled and cannot be moved. An administrator can enable it through the API."
+msgstr "Akun dinonaktifkan dan tidak dapat dipindahkan. Administrator dapat mengaktifkannya melalui API."

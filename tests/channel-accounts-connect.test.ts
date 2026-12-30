@@ -16,10 +16,12 @@ import {
   isDocumentNavigation,
   redirectToConnectResult
 } from "../src/modules/channel-accounts/domain/oauth-return";
+import { validateCreateAccount } from "../src/modules/channel-accounts/domain/channel-accounts-validation";
 import {
   authorizationTarget,
   connectOffer,
-  connectionRowAction
+  connectionRowAction,
+  showsUnclaimedNotice
 } from "../src/lib/ui/channel-accounts-connect";
 import { channelConnectResultNotice } from "../src/lib/i18n/labels/channel-accounts";
 import { keepsRouteHeader } from "../src/lib/security/security-headers";
@@ -156,66 +158,97 @@ describe("keepsRouteHeader", () => {
   });
 });
 
-describe("connectionRowAction", () => {
-  const base = {
-    grantState: "active",
-    purpose: "publishing",
-    authMode: "oauth2",
-    mayRegister: true,
-    boundAccounts: 0,
-    subject: { hasSubject: true, account: null }
-  };
-  const holder = (
-    access: "eligible" | "visible",
-    status = "degraded",
-    current = false
-  ) => ({
-    ...base,
-    subject: {
-      hasSubject: true,
-      account: { access, id: "acc", name: "Shop", status, current }
-    }
-  });
+const activeRow = {
+  grantState: "active",
+  purpose: "publishing",
+  authMode: "oauth2",
+  mayRegister: true,
+  boundAccounts: 0,
+  subject: { hasSubject: true, account: null }
+};
+const holder = (
+  access: "eligible" | "visible" | "wrong_scope",
+  status = "degraded",
+  current = false
+) => ({
+  ...activeRow,
+  subject: {
+    hasSubject: true,
+    account:
+      access === "eligible"
+        ? { access, id: "acc", name: "Shop", status, current }
+        : { access, name: "Shop", status, current }
+  }
+});
+const withAccess = (access: "hidden" | "settled") => ({
+  ...activeRow,
+  subject: { hasSubject: true, account: { access } }
+});
 
+describe("connectionRowAction", () => {
   test("offers registration when no account has the identity", () => {
-    expect(connectionRowAction(base)).toEqual({ kind: "register" });
-    expect(connectionRowAction({ ...base, subject: undefined })).toEqual({
+    expect(connectionRowAction(activeRow)).toEqual({ kind: "register" });
+    expect(connectionRowAction({ ...activeRow, subject: undefined })).toEqual({
       kind: "register"
     });
-    expect(connectionRowAction({ ...base, mayRegister: false })).toBeNull();
-    expect(connectionRowAction({ ...base, boundAccounts: 1 })).toBeNull();
+    expect(
+      connectionRowAction({ ...activeRow, mayRegister: false })
+    ).toBeNull();
+    expect(connectionRowAction({ ...activeRow, boundAccounts: 1 })).toBeNull();
   });
 
-  test("offers the move for a registered account the person may move", () => {
+  test("says what can be done with a registered account", () => {
     expect(connectionRowAction(holder("eligible"))).toEqual({
       kind: "use_for",
       accountId: "acc",
       name: "Shop"
     });
-    expect(connectionRowAction(holder("eligible", "revoked", true))?.kind).toBe(
-      "use_for"
+    expect(connectionRowAction(holder("visible"))?.kind).toBe("not_yours");
+    expect(connectionRowAction(holder("wrong_scope"))?.kind).toBe(
+      "wrong_scope"
     );
-    expect(connectionRowAction(holder("visible"))).toEqual({
-      kind: "not_yours",
-      name: "Shop"
-    });
     expect(connectionRowAction(holder("eligible", "disabled"))?.kind).toBe(
-      "enable_first"
+      "disabled"
     );
   });
 
   test("offers nothing otherwise", () => {
     for (const input of [
-      holder("eligible", "connected", true),
-      {
-        ...base,
-        subject: { hasSubject: true, account: { access: "hidden" as const } }
-      },
-      { ...base, grantState: "pending" },
-      { ...base, purpose: "conversation" },
-      { ...base, authMode: "api_token" }
+      withAccess("hidden"),
+      withAccess("settled"),
+      { ...activeRow, grantState: "pending" },
+      { ...activeRow, purpose: "conversation" },
+      { ...activeRow, authMode: "api_token" }
     ]) {
       expect(connectionRowAction(input)).toBeNull();
+    }
+  });
+});
+
+describe("showsUnclaimedNotice", () => {
+  test("is said on every active row no account uses", () => {
+    for (const input of [
+      activeRow,
+      holder("eligible"),
+      holder("visible"),
+      holder("wrong_scope"),
+      holder("visible", "disabled"),
+      // A revoked account on the connection does not use it.
+      holder("eligible", "revoked", true)
+    ]) {
+      expect(showsUnclaimedNotice(input)).toBe(true);
+    }
+  });
+
+  test("is not said where an account uses it, or would describe a hidden one", () => {
+    for (const input of [
+      holder("eligible", "pending", true),
+      withAccess("settled"),
+      withAccess("hidden"),
+      { ...activeRow, grantState: "pending" },
+      { ...activeRow, subject: { hasSubject: false, account: null } }
+    ]) {
+      expect(showsUnclaimedNotice(input)).toBe(false);
     }
   });
 });
@@ -240,4 +273,27 @@ describe("the middleware", () => {
       "applySecurityHeaders(response.headers, {"
     );
   }, 30_000);
+});
+
+describe("validateCreateAccount externalId", () => {
+  const body = {
+    provider: "instagram",
+    accountKind: "professional_account",
+    authMode: "oauth2",
+    displayName: "Shop",
+    connectionId: "11111111-1111-1111-1111-111111111111"
+  };
+
+  test("may be left out under a connection, never sent as null", () => {
+    expect(validateCreateAccount(body)).toMatchObject({
+      valid: true,
+      value: { externalId: null }
+    });
+    expect(validateCreateAccount({ ...body, externalId: null }).valid).toBe(
+      false
+    );
+    expect(
+      validateCreateAccount({ ...body, authMode: "api_token" }).valid
+    ).toBe(false);
+  });
 });

@@ -282,8 +282,11 @@ describe("mutations are idempotent and their errors are real codes", () => {
     ];
     const withKey = [...client.matchAll(/"Idempotency-Key":/g)];
 
+    // The step-up route reads no Idempotency-Key, so that send carries none.
+    const stepUps = [...client.matchAll(/"\/api\/v1\/auth\/mfa\/step-up"/g)];
+
     expect(sends.length).toBeGreaterThanOrEqual(6);
-    expect(withKey.length).toBe(sends.length);
+    expect(withKey.length).toBe(sends.length - stepUps.length);
   });
 
   test("the endpoints the module calls are the ones that exist", () => {

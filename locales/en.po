@@ -5573,8 +5573,6 @@ msgstr ""
 
 
 
-
-
 msgid "Issue a token"
 msgstr ""
 
@@ -16500,12 +16498,6 @@ msgstr ""
 msgid "Connect {provider}"
 msgstr ""
 
-msgid "Could not start the authorization. Please try again."
-msgstr ""
-
-msgid "It cannot be used. Authorize again."
-msgstr ""
-
 msgid "Not ready yet"
 msgstr ""
 
@@ -16515,26 +16507,11 @@ msgstr ""
 msgid "Register the account"
 msgstr ""
 
-msgid "The authorization was cancelled or refused at the provider. Nothing was connected."
-msgstr ""
-
 msgid "The connector refused the permissions this screen asked for."
 msgstr ""
 
 msgid "This provider cannot be connected on this deployment right now. Ask an administrator."
 msgstr ""
-
-msgid "You have too many unfinished authorizations. Wait ten minutes and try again."
-msgstr ""
-
-msgid "The automatic refresh has not renewed this authorisation. You cannot authorize this provider from here; ask an administrator."
-msgstr "The automatic refresh has not renewed this authorisation. You cannot authorize this provider from here; ask an administrator."
-
-msgid "This authorisation has ended, so nothing can be sent or published with it. You cannot authorize this provider from here; ask an administrator."
-msgstr "This authorisation has ended, so nothing can be sent or published with it. You cannot authorize this provider from here; ask an administrator."
-
-msgid "The provider accepted the authorization. Completing it normally takes a minute or two: reload this page to see the result. If the connection stays \"Not ready yet\", ask an administrator."
-msgstr "The provider accepted the authorization. Completing it normally takes a minute or two: reload this page to see the result. If the connection stays \"Not ready yet\", ask an administrator."
 
 msgid "The answer from the provider was not valid or had expired. Loading the answer a second time does this too, so check the list of provider connections before you start again."
 msgstr "The answer from the provider was not valid or had expired. Loading the answer a second time does this too, so check the list of provider connections before you start again."
@@ -16548,32 +16525,11 @@ msgstr "This normally takes a minute or two. Reload the page; if it stays \"Not 
 msgid "It cannot be used. Ask an administrator."
 msgstr "It cannot be used. Ask an administrator."
 
-msgid "Move {name} to this authorization? Its previous authorization is ended unless another account uses it. A revoked account comes back without its capabilities."
-msgstr "Move {name} to this authorization? Its previous authorization is ended unless another account uses it. A revoked account comes back without its capabilities."
-
 msgid "Use for {name}"
 msgstr "Use for {name}"
 
-msgid "Registered already as {name}. An owner of that account, with the right to disconnect it, has to move it to this authorization."
-msgstr "Registered already as {name}. An owner of that account, with the right to disconnect it, has to move it to this authorization."
-
-msgid "{name} has this identity and is disabled. Enable it before it can use this authorization."
-msgstr "{name} has this identity and is disabled. Enable it before it can use this authorization."
-
-msgid "An authorization that no account uses is revoked after {hours} hours."
-msgstr "An authorization that no account uses is revoked after {hours} hours."
-
-msgid "The account cannot use this authorization. Reload the page."
-msgstr "The account cannot use this authorization. Reload the page."
-
-msgid "Enable the account before you connect it."
-msgstr "Enable the account before you connect it."
-
 msgid "The account changed meanwhile. Reload the page and try again."
 msgstr "The account changed meanwhile. Reload the page and try again."
-
-msgid "Enter the current six-digit code, then press the button again."
-msgstr "Enter the current six-digit code, then press the button again."
 
 msgid "That code is not valid. Try again."
 msgstr "That code is not valid. Try again."
@@ -16581,11 +16537,59 @@ msgstr "That code is not valid. Try again."
 msgid "Too many wrong codes. Wait before trying again."
 msgstr "Too many wrong codes. Wait before trying again."
 
-msgid "Could not move the account to this authorization. Please try again."
-msgstr "Could not move the account to this authorization. Please try again."
-
 msgid "Business scope for {provider}"
 msgstr "Business scope for {provider}"
 
-msgid "The account now uses the new authorization."
-msgstr "The account now uses the new authorization."
+msgid "Could not start the authorisation. Please try again."
+msgstr "Could not start the authorisation. Please try again."
+
+msgid "It cannot be used. Authorise again."
+msgstr "It cannot be used. Authorise again."
+
+msgid "The authorisation was cancelled or refused at the provider. Nothing was connected."
+msgstr "The authorisation was cancelled or refused at the provider. Nothing was connected."
+
+msgid "You have too many unfinished authorisations. Wait ten minutes and try again."
+msgstr "You have too many unfinished authorisations. Wait ten minutes and try again."
+
+msgid "The automatic refresh has not renewed this authorisation. You cannot authorise this provider from here; ask an administrator."
+msgstr "The automatic refresh has not renewed this authorisation. You cannot authorise this provider from here; ask an administrator."
+
+msgid "This authorisation has ended, so nothing can be sent or published with it. You cannot authorise this provider from here; ask an administrator."
+msgstr "This authorisation has ended, so nothing can be sent or published with it. You cannot authorise this provider from here; ask an administrator."
+
+msgid "The provider accepted the authorisation. Completing it normally takes a minute or two: reload this page to see the result. If the connection stays \"Not ready yet\", ask an administrator."
+msgstr "The provider accepted the authorisation. Completing it normally takes a minute or two: reload this page to see the result. If the connection stays \"Not ready yet\", ask an administrator."
+
+msgid "Move {name} to this authorisation? Its previous authorisation is ended unless another account uses it. A revoked account comes back without its capabilities."
+msgstr "Move {name} to this authorisation? Its previous authorisation is ended unless another account uses it. A revoked account comes back without its capabilities."
+
+msgid "An authorisation that no account uses is revoked after {hours} hours."
+msgstr "An authorisation that no account uses is revoked after {hours} hours."
+
+msgid "The account cannot use this authorisation. Reload the page."
+msgstr "The account cannot use this authorisation. Reload the page."
+
+msgid "Could not move the account to this authorisation. Please try again."
+msgstr "Could not move the account to this authorisation. Please try again."
+
+msgid "The account now uses the new authorisation."
+msgstr "The account now uses the new authorisation."
+
+msgid "Use for {name} (authorisation {id})"
+msgstr "Use for {name} (authorisation {id})"
+
+msgid "Enter the current six-digit code, then press \"Use for {name}\" again."
+msgstr "Enter the current six-digit code, then press \"Use for {name}\" again."
+
+msgid "Registered already as {name}. An administrator can move it to this authorisation, or an owner of that account who may connect and disconnect accounts can authorise the provider and move it there."
+msgstr "Registered already as {name}. An administrator can move it to this authorisation, or an owner of that account who may connect and disconnect accounts can authorise the provider and move it there."
+
+msgid "Registered already as {name}. This authorisation is for another business scope, so it cannot be used for that account. A new authorisation for the account's business scope is needed."
+msgstr "Registered already as {name}. This authorisation is for another business scope, so it cannot be used for that account. A new authorisation for the account's business scope is needed."
+
+msgid "{name} has this identity and is disabled. It cannot be moved until an administrator enables it through the API."
+msgstr "{name} has this identity and is disabled. It cannot be moved until an administrator enables it through the API."
+
+msgid "The account is disabled and cannot be moved. An administrator can enable it through the API."
+msgstr "The account is disabled and cannot be moved. An administrator can enable it through the API."

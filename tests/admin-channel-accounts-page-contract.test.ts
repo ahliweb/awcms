@@ -269,7 +269,10 @@ describe("capability evidence and the Connect button", () => {
     expect(code).toContain("announceConnectResult();");
     // The row actions come from the pure function, over the server's answer.
     expect(code).toContain("connectionRowAction({");
-    expect(code).toContain("loadConnectionSubjects( context, connections,");
+    expect(code).toContain("loadConnectionSubjects(context, connections, {");
+    expect(code).toContain("canShow({ ...DISCONNECT_GUARD");
+    // Only the Connect button authorizes again, and only for publishing.
+    expect(code).toContain('connection.purpose === "publishing" &&');
     // One button, never a disabled one.
     expect(list.match(/js-channel-connect/g)).toHaveLength(1);
     expect(list).not.toMatch(/<button[^>]*\sdisabled/);

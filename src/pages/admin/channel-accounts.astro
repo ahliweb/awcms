@@ -87,7 +87,8 @@ import {
 } from "../../lib/ui/channel-accounts-screen";
 import {
   connectOffer,
-  connectionRowAction
+  connectionRowAction,
+  showsUnclaimedNotice
 } from "../../lib/ui/channel-accounts-connect";
 import {
   connectionFieldKey,
@@ -171,6 +172,13 @@ const CONNECT_GUARD = {
   action: "create"
 } as const;
 
+// Ending another authorization; asked only to decide whether to offer it.
+const DISCONNECT_GUARD = {
+  moduleKey: "channel_accounts",
+  activityCode: "accounts",
+  action: "revoke"
+} as const;
+
 // The result of an authorization the provider sent the browser back from.
 const connectNotice = channelConnectResultNotice(
   t,
@@ -209,7 +217,7 @@ const screen = await loadAdminScreen({
   ssr,
   workClass: "interactive",
   authorize: READ_GUARD,
-  load: async ({ tx, auth, can }) => {
+  load: async ({ tx, auth, can, canShow }) => {
     // The deployment switch is checked AFTER authorization, as the API does,
     // so an unauthorised caller learns nothing about it.
     if (!isChannelAccountsEnabled()) {
@@ -356,11 +364,14 @@ const screen = await loadAdminScreen({
 
     // Which authorizations name their own account, and what may be done with
     // an account that already has that identity.
-    const subjects = await loadConnectionSubjects(
-      context,
-      connections,
-      canRegister
-    );
+    const subjects = await loadConnectionSubjects(context, connections, {
+      mayConnect: canRegister,
+      mayDisconnect: () =>
+        canShow({
+          ...DISCONNECT_GUARD,
+          resourceType: "channel_account"
+        })
+    });
 
     return {
       enabled: true as const,
@@ -529,6 +540,10 @@ const connectOffers = new Map(
     return offer ? [[provider, offer] as const] : [];
   })
 );
+// The Connect button authorizes publishing only, so only such a row may say to
+// authorize again.
+const mayAuthorizeAgain = (connection: ConnectionView) =>
+  connection.purpose === "publishing" && connectOffers.has(connection.provider);
 // The token status of each connection (ADR-0174 section 4, slice S4): days
 // left, the 7-day warning, "Expired", and the failed refresh attempts.
 const tokenViews = new Map(
@@ -546,7 +561,7 @@ const tokenViews = new Map(
               : new Date(connection.expiresAt),
           now: pageNow
         }),
-        connectOffers.has(connection.provider)
+        mayAuthorizeAgain(connection)
       ),
       failures: channelRefreshFailuresLabel(
         tn,
@@ -1209,8 +1224,8 @@ function scopeText(scope: { type: string; id: string } | null): string {
                       {connection.grantState === "failed" && (
                         <span class="cell-muted">
                           {" "}
-                          {connectOffers.has(connection.provider)
-                            ? t("It cannot be used. Authorize again.")
+                          {mayAuthorizeAgain(connection)
+                            ? t("It cannot be used. Authorise again.")
                             : t("It cannot be used. Ask an administrator.")}
                         </span>
                       )}
@@ -1276,13 +1291,16 @@ function scopeText(scope: { type: string; id: string } | null): string {
                           {" "}
                           <a href="#channel-register">
                             {t("Register the account")}
-                          </a>
+                          </a>{" "}
                         </>
                       )}
                       {(() => {
                         const action = rowActions.get(connection.id);
 
-                        if (action?.kind === "use_for") {
+                        if (action === null || action === undefined) {
+                          return null;
+                        }
+                        if (action.kind === "use_for") {
                           return (
                             <>
                               {" "}
@@ -1291,8 +1309,19 @@ function scopeText(scope: { type: string; id: string } | null): string {
                                 class="btn js-channel-use-connection"
                                 data-account-id={action.accountId}
                                 data-connection-id={connection.id}
+                                aria-label={t(
+                                  "Use for {name} (authorisation {id})",
+                                  {
+                                    name: action.name,
+                                    id: connection.id.slice(0, 8)
+                                  }
+                                )}
                                 data-confirm={t(
-                                  "Move {name} to this authorization? Its previous authorization is ended unless another account uses it. A revoked account comes back without its capabilities.",
+                                  "Move {name} to this authorisation? Its previous authorisation is ended unless another account uses it. A revoked account comes back without its capabilities.",
+                                  { name: action.name }
+                                )}
+                                data-step-up-prompt={t(
+                                  'Enter the current six-digit code, then press "Use for {name}" again.',
                                   { name: action.name }
                                 )}
                               >
@@ -1301,41 +1330,40 @@ function scopeText(scope: { type: string; id: string } | null): string {
                             </>
                           );
                         }
+                        if (action.kind === "register") return null;
 
-                        if (action?.kind === "not_yours") {
-                          return (
-                            <span class="cell-muted">
-                              {" "}
-                              {t(
-                                "Registered already as {name}. An owner of that account, with the right to disconnect it, has to move it to this authorization.",
-                                { name: action.name }
-                              )}
-                            </span>
-                          );
-                        }
-
-                        return action?.kind === "enable_first" ? (
+                        return (
                           <span class="cell-muted">
                             {" "}
-                            {t(
-                              "{name} has this identity and is disabled. Enable it before it can use this authorization.",
-                              { name: action.name }
-                            )}
+                            {action.kind === "not_yours"
+                              ? t(
+                                  "Registered already as {name}. An administrator can move it to this authorisation, or an owner of that account who may connect and disconnect accounts can authorise the provider and move it there.",
+                                  { name: action.name }
+                                )
+                              : action.kind === "wrong_scope"
+                                ? t(
+                                    "Registered already as {name}. This authorisation is for another business scope, so it cannot be used for that account. A new authorisation for the account's business scope is needed.",
+                                    { name: action.name }
+                                  )
+                                : t(
+                                    "{name} has this identity and is disabled. It cannot be moved until an administrator enables it through the API.",
+                                    { name: action.name }
+                                  )}
                           </span>
-                        ) : null;
+                        );
                       })()}
-                      {subjects[connection.id]?.hasSubject &&
-                        (rowActions.get(connection.id)?.kind === "register" ||
-                          rowActions.get(connection.id)?.kind ===
-                            "use_for") && (
-                          <span class="cell-muted">
-                            {" "}
-                            {t(
-                              "An authorization that no account uses is revoked after {hours} hours.",
-                              { hours: unclaimedHours }
-                            )}
-                          </span>
-                        )}
+                      {showsUnclaimedNotice({
+                        grantState: connection.grantState,
+                        subject: subjects[connection.id]
+                      }) && (
+                        <span class="cell-muted">
+                          {" "}
+                          {t(
+                            "An authorisation that no account uses is revoked after {hours} hours.",
+                            { hours: unclaimedHours }
+                          )}
+                        </span>
+                      )}
                     </td>
                   </tr>
                 ))
@@ -1363,7 +1391,9 @@ function scopeText(scope: { type: string; id: string } | null): string {
                 autocomplete="one-time-code"
                 maxlength="12"
                 spellcheck="false"
+                aria-describedby="channel-use-stepup-for"
               />
+              <p class="admin-field-hint" id="channel-use-stepup-for" />
             </div>
             <div
               id="channel-use-i18n"
@@ -1378,10 +1408,10 @@ function scopeText(scope: { type: string; id: string } | null): string {
               )}
               data-invalid={t("Check the values you entered and try again.")}
               data-cannot-use={t(
-                "The account cannot use this authorization. Reload the page."
+                "The account cannot use this authorisation. Reload the page."
               )}
               data-account-state={t(
-                "Enable the account before you connect it."
+                "The account is disabled and cannot be moved. An administrator can enable it through the API."
               )}
               data-changed={t(
                 "The account changed meanwhile. Reload the page and try again."
@@ -1389,15 +1419,12 @@ function scopeText(scope: { type: string; id: string } | null): string {
               data-already-registered={t(
                 "This external account is already registered."
               )}
-              data-step-up-prompt={t(
-                "Enter the current six-digit code, then press the button again."
-              )}
               data-code-invalid={t("That code is not valid. Try again.")}
               data-code-locked={t(
                 "Too many wrong codes. Wait before trying again."
               )}
               data-failed={t(
-                "Could not move the account to this authorization. Please try again."
+                "Could not move the account to this authorisation. Please try again."
               )}
             />
           </>
@@ -1534,10 +1561,10 @@ function scopeText(scope: { type: string; id: string } | null): string {
               "The connector refused the permissions this screen asked for."
             )}
             data-too-many={t(
-              "You have too many unfinished authorizations. Wait ten minutes and try again."
+              "You have too many unfinished authorisations. Wait ten minutes and try again."
             )}
             data-failed={t(
-              "Could not start the authorization. Please try again."
+              "Could not start the authorisation. Please try again."
             )}
           />
         )}
