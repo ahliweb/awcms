@@ -25,7 +25,9 @@ nothing and `bun run omnichannel-inbox:sla` is inert.
   runs the consumer on `WORKER_DATABASE_URL`. `sql/382` gives that role
   column-level INSERT/UPDATE on exactly the columns the projector writes, an
   append-only INSERT on the activity history, and a read of the SLA policy
-  terms. It cannot read or write the assignee or the response stamps.
+  terms. It cannot read or write the assignee. It may move the response stamps only
+  to what a stored reply event of another module's source says (`sql/1360`),
+  never on a `telegram` or `website` conversation.
   Triggers in `sql/384` narrow the VALUES too, so a leaked worker credential
   can write only what the projector writes: the business scope must be the
   channel account's; the status moves only to `open` (reopening active
@@ -190,6 +192,10 @@ never tenant-authored).
   telling a forged write from a real one would need the event itself, which a
   grant or a row trigger cannot see without re-running the projector in SQL.
   Accepted as the residual; the worker credential is an operator secret.
+- For a conversation of another module's source, the same credential can also
+  make it look answered: the role may append to the event log, and the guard of
+  `sql/1360` checks that a reply event is stored, not who stored it. The event
+  stays in the log. `telegram` and `website` conversations are not affected.
 
 ## Screens (Issue #1164, UP-14)
 
@@ -277,7 +283,7 @@ A module of the app declares a source in its own `module.ts` (`inboxConversation
 | `awcms.inbox_source.consent.changed`      | `contactRef`, `action` (`opt_in`, `opt_out`), `occurredAt`                 |
 | `awcms.inbox_source.contact.erased`       | `contactRef`, `erasedAt`                                                   |
 
-The payloads are closed: the outbox refuses any other field. The references are version 4 or 7 UUIDs the source module mints at random, never made from a number, a name or a provider id. `sql/1232` accepts such a source in `source_kind` and keeps its contact in `contact_ref`; `sql/1360` grants the projector `contact_ref` and the response stamps, which its guard trigger moves only with a real reply event.
+The payloads are closed: the outbox refuses any other field. An instant is written as `Date.toISOString()` writes it. The references are version 4 or 7 UUIDs the source module mints at random, never made from a number, a name or a provider id. `sql/1232` accepts such a source in `source_kind` and keeps its contact in `contact_ref`; `sql/1360` grants the projector `contact_ref` and the response stamps, which its guard trigger moves only with a real reply event.
 
 - **Channel account.** An interaction may name one only of a provider listed in the source's `channelProviders`; otherwise it is not projected. Without one the conversation is tenant-wide.
 - **Reply.** It moves the response stamps and ends a wait that began at or before it. It writes no history entry.

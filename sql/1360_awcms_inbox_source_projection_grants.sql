@@ -9,9 +9,13 @@
 --      before any reply event).
 --   2. `awcms_worker`, which runs the projector, gets `contact_ref` and the
 --      response stamps. `sql/382` kept the stamps from it so that a compromised
---      dispatcher cannot fake a response. It still cannot: the guard below
---      lets the worker move them only to what a REAL reply event of that
---      conversation says.
+--      dispatcher cannot fake a response. The guard below is narrower than
+--      that: the worker may move them only to what a STORED reply event of
+--      that conversation says. It does not prove who stored the event. The
+--      worker may INSERT into `awcms_domain_events` (`sql/022`), so a holder
+--      of that credential can, for a neutral source, record a reply event and
+--      move the stamps to match. This residual risk is accepted here and
+--      recorded in the inbox README; the built-in channels are refused.
 --   3. The state provenance of `sql/384` learns the consent and erasure events
 --      of a neutral source. The built-in channels keep their rule.
 --

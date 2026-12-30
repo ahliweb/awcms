@@ -7,8 +7,14 @@
  * SLA job runs as `awcms_app`, and the registry's import closure reaches the
  * worker client, which would hand that job the worker login as well
  * (`ops/run-job.sh`). Ownership is therefore read from the log: an event is
- * applied only when the module that published it also published the
- * interactions of that conversation, which the projector believed.
+ * applied only when the module that published it also published an interaction
+ * of that conversation under the same source key.
+ *
+ * This is weaker than the consumer path: it does not check the source
+ * declaration, nor that the projector believed that interaction. It also
+ * depends on that interaction still being in the log: event retention
+ * (`sql/993`) can be shorter than a conversation's, and after the purge an
+ * event the consumer missed is not applied here (a rebuild reads it).
  */
 import {
   INBOX_SOURCE_CONSENT_CHANGED_EVENT_TYPE,

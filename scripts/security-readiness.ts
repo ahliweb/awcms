@@ -3182,7 +3182,9 @@ export const WORKER_COLUMN_GRANTS: Record<
   // as this role (#1275 audit, H-1). Never `assignee_tenant_user_id` or
   // `assigned_at`: the dispatcher cannot assign work. sql/1360 (Issue #2322)
   // adds `contact_ref` and the response stamps; the worker guard trigger moves
-  // the stamps only with a real reply event, so it cannot fake a response.
+  // the stamps only to what a stored reply event says. The worker may also
+  // append events, so for a neutral source this is not proof of a real reply
+  // (residual risk, inbox README).
   awcms_inbox_conversations: {
     SELECT: [
       "id",

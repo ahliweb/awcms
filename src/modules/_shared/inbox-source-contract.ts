@@ -198,8 +198,10 @@ const UUID_PATTERN =
  */
 const REFERENCE_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const INSTANT_PATTERN =
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
+// Only what `Date.toISOString()` writes, from year 1000. `Date` also accepts
+// forms PostgreSQL refuses or reads differently (30 February, a +16:00 offset,
+// year 0), and the projector casts the stored text to `timestamptz`.
+const INSTANT_PATTERN = /^[1-9]\d{3}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 export function isInboxSourceEventType(eventType: string): boolean {
   return eventType.startsWith(INBOX_SOURCE_EVENT_PREFIX);
@@ -222,7 +224,10 @@ function instant(value: unknown): Date | null {
 
   const date = new Date(value);
 
-  return Number.isNaN(date.getTime()) ? null : date;
+  // The round trip refuses a date that was rolled over.
+  return !Number.isNaN(date.getTime()) && date.toISOString() === value
+    ? date
+    : null;
 }
 
 /**
@@ -305,7 +310,9 @@ function parseInboxSourceEvent(
   const at = instant(record[shape.instant]);
 
   if (!at) {
-    errors.push(`${shape.instant} must be an ISO 8601 instant with a zone.`);
+    errors.push(
+      `${shape.instant} must be an instant as Date.toISOString() writes it.`
+    );
   }
 
   if (

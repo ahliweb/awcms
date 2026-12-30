@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:eca720cc01efce0e07f4f9b71b032a0d966197b73e9c7fea09dc429f0eab404c -->
+<!-- i18n-source-hash: sha256:4eaf8fe7d2913183049a884411f61796af2ef6f35bedc0da82c30409e442e250 -->
 
 # `omnichannel_inbox`
 
@@ -28,8 +28,10 @@ omnichannel-inbox:sla` inert.
 domain-events:dispatch`) menjalankan konsumen di `WORKER_DATABASE_URL`.
   `sql/382` memberi role itu INSERT/UPDATE tingkat kolom tepat pada kolom yang
   ditulis proyektor, INSERT append-only pada riwayat aktivitas, dan baca atas
-  ketentuan kebijakan SLA. Ia tidak dapat membaca atau menulis penanggung jawab
-  maupun cap waktu respons. Trigger di `sql/384` juga mempersempit NILAINYA,
+  ketentuan kebijakan SLA. Ia tidak dapat membaca atau menulis penanggung jawab. Cap
+  waktu respons hanya dapat digesernya ke nilai yang disebut event balasan
+  tersimpan dari sumber milik modul lain (`sql/1360`), tidak pernah pada
+  percakapan `telegram` atau `website`. Trigger di `sql/384` juga mempersempit NILAINYA,
   sehingga kredensial worker yang bocor hanya dapat menulis apa yang ditulis
   proyektor: business scope wajib sama dengan scope akun kanal; status hanya
   berpindah ke `open` (membuka kembali pekerjaan aktif yang sudah selesai) atau
@@ -200,6 +202,11 @@ pernah dibuat tenant).
   dari yang asli butuh event-nya sendiri, yang tidak dapat dilihat grant maupun
   trigger baris tanpa menjalankan ulang proyektor di SQL. Diterima sebagai
   sisa risiko; kredensial worker adalah rahasia operator.
+- Untuk percakapan dari sumber milik modul lain, kredensial yang sama juga
+  dapat membuatnya tampak sudah dijawab: role itu boleh menambah baris ke log
+  event, dan guard `sql/1360` memeriksa bahwa event balasan tersimpan, bukan
+  siapa yang menyimpannya. Event itu tetap ada di log. Percakapan `telegram`
+  dan `website` tidak terdampak.
 
 ## Layar (Issue #1164, UP-14)
 
@@ -275,7 +282,7 @@ Biaya hitungan mengikuti pekerjaan aktif (`awcms_inbox_conversations_active_work
 
 Consumer proyektor memancarkan SATU event tanpa isi pesan, `awcms.omnichannel_inbox.conversation.contact_replied` (versi 1.0), saat ia menerapkan inbound terverifikasi untuk pertama kalinya, agar `crm_follow_up` dapat menghentikan cadence staf dari lead yang tertaut ke kontak itu. Inbox tidak membaca tabel `crm_*` dan tidak mengenal lead: event itu hanya menghabiskan satu baris outbox bila tak ada yang mengonsumsi (ADR-0013: modul System memancarkan, modul domain mengonsumsi). Payload: hanya id, `sourceKind`, `channelAccountId`, `contactRef` (referensi opak yang sudah dibawa event sumber), `sourceEventId` (event amplop inbound asalnya; consumer mengurutkan menurut `event_sequence` event ITU) dan `inboundAt`; tidak pernah isi pesan, nama, id Telegram, atau nilai kontak. Tidak pernah saat rebuild atau replay; tidak pernah untuk respons staf, gema outbound, atau notifikasi.
 
-**Status: dipancarkan (irisan S2).** SATU-satunya titik panggilnya adalah consumer proyektor di `module.ts`, tepat setelah `projectEvent` (`application/contact-replied-emitter.ts`). Rebuild (`rebuildProjection`) memanggil `projectEvent` langsung dan sapuan SLA hanya menerapkan status pelanggan, sehingga keduanya tidak pernah sampai ke sana, sehingga memutar ulang riwayat tidak memancarkan apa pun; ledger efek (`runtime_effect_once`) menjadikan delivery yang dikirim ulang atau di-replay operator sebagai no-op. Emitter membaca amplop dengan pembaca milik proyeksi sendiri, sehingga hanya inbound terverifikasi yang dihitung: pembaruan keanggotaan, perubahan consent, penarikan submission website, respons staf, gema outbound, dan notifikasi tidak pernah menghasilkannya. **Submission website juga tidak dipancarkan**: kontrak payload mewajibkan `channelAccountId` (tautan mengikat lead, AKUN, dan kontak, ADR-0148 bagian 6) dan sebuah submission tidak menyebut akun; ia satu pesan dan lead yang dibuatnya dibuat OLEH pesan itu. Aggregate event adalah percakapan, `causationId`-nya adalah event inbound, dan ia di-append di transaksi consumer sendiri sebagai `awcms_worker` (haknya ada sejak `sql/022`, diverifikasi tes sebagai role itu): append yang gagal membatalkan proyeksi dan delivery dicoba ulang, sehingga tidak ada percakapan tanpa event-nya. Dengan inbox dimatikan, atau modulnya mati untuk tenant, consumer kembali sebelum memproyeksikan dan tidak ada yang dipancarkan. Bila deployment tidak punya consumer event itu, biayanya satu baris outbox, dibatasi retensi log event.
+**Status: dipancarkan (irisan S2).** SATU-satunya titik panggilnya adalah consumer proyektor di `module.ts`, tepat setelah `projectEvent` (`application/contact-replied-emitter.ts`). Rebuild (`rebuildProjection`) memanggil `projectEvent` langsung dan sapuan SLA hanya menerapkan status pelanggan, sehingga keduanya tidak pernah sampai ke sana dan memutar ulang riwayat tidak memancarkan apa pun; ledger efek (`runtime_effect_once`) menjadikan delivery yang dikirim ulang atau di-replay operator sebagai no-op. Emitter membaca amplop dengan pembaca milik proyeksi sendiri, sehingga hanya inbound terverifikasi yang dihitung: pembaruan keanggotaan, perubahan consent, penarikan submission website, respons staf, gema outbound, dan notifikasi tidak pernah menghasilkannya. **Submission website juga tidak dipancarkan**: kontrak payload mewajibkan `channelAccountId` (tautan mengikat lead, AKUN, dan kontak, ADR-0148 bagian 6) dan sebuah submission tidak menyebut akun; ia satu pesan dan lead yang dibuatnya dibuat OLEH pesan itu. Aggregate event adalah percakapan, `causationId`-nya adalah event inbound, dan ia di-append di transaksi consumer sendiri sebagai `awcms_worker` (haknya ada sejak `sql/022`, diverifikasi tes sebagai role itu): append yang gagal membatalkan proyeksi dan delivery dicoba ulang, sehingga tidak ada percakapan tanpa event-nya. Dengan inbox dimatikan, atau modulnya mati untuk tenant, consumer kembali sebelum memproyeksikan dan tidak ada yang dipancarkan. Bila deployment tidak punya consumer event itu, biayanya satu baris outbox, dibatasi retensi log event.
 
 ## Sumber milik modul lain (Issue #2322, ADR-0206 `Usulan`)
 
@@ -290,7 +297,7 @@ Modul aplikasi mendeklarasikan sumber di `module.ts` miliknya (`inboxConversatio
 | `awcms.inbox_source.consent.changed`      | `contactRef`, `action` (`opt_in`, `opt_out`), `occurredAt`                 |
 | `awcms.inbox_source.contact.erased`       | `contactRef`, `erasedAt`                                                   |
 
-Payload-nya tertutup: outbox menolak field lain. Referensinya UUID versi 4 atau 7 yang dibuat acak oleh modul sumber, tidak pernah dibentuk dari nomor, nama, atau id penyedia. `sql/1232` menerima sumber seperti itu di `source_kind` dan menyimpan kontaknya di `contact_ref`; `sql/1360` memberi proyektor `contact_ref` dan cap respons, yang dipindahkan trigger penjaganya hanya dengan event balasan nyata.
+Payload-nya tertutup: outbox menolak field lain. Waktu ditulis persis seperti keluaran `Date.toISOString()`. Referensinya UUID versi 4 atau 7 yang dibuat acak oleh modul sumber, tidak pernah dibentuk dari nomor, nama, atau id penyedia. `sql/1232` menerima sumber seperti itu di `source_kind` dan menyimpan kontaknya di `contact_ref`; `sql/1360` memberi proyektor `contact_ref` dan cap respons, yang dipindahkan trigger penjaganya hanya dengan event balasan nyata.
 
 - **Akun kanal.** Interaksi boleh menyebutnya hanya dari penyedia yang tercantum di `channelProviders` sumber; selain itu ia tidak diproyeksikan. Tanpa akun, percakapan bersifat seluruh tenant.
 - **Balasan.** Ia memindahkan cap respons dan mengakhiri masa tunggu yang dimulai pada atau sebelum balasan itu. Ia tidak menulis entri riwayat.

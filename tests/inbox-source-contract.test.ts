@@ -146,6 +146,30 @@ describe("neutral inbox source events", () => {
     }
   });
 
+  test("an instant is accepted only as toISOString() writes it", () => {
+    const event = buildInboxSourceEvent("m", INTERACTION);
+    const errorsFor = (receivedAt: string) =>
+      inboxSourceShapeErrors({
+        ...event,
+        payload: { ...event.payload, receivedAt }
+      });
+
+    expect(errorsFor("2026-12-29T03:04:05.000Z")).toEqual([]);
+
+    for (const wrong of [
+      "2026-02-30T03:04:05.000Z",
+      "2026-12-29T24:00:00.000Z",
+      "2026-12-29T03:04:05.000+16:00",
+      "2026-12-29T03:04:05.000+07:00",
+      "2026-12-29T03:04:05Z",
+      "2026-12-29T03:04:05.000000Z",
+      "0000-01-01T00:00:00.000Z",
+      "+010000-01-01T00:00:00.000Z"
+    ]) {
+      expect(errorsFor(wrong)).not.toEqual([]);
+    }
+  });
+
   test("a reference is a lower-cased version 4 or 7 UUID", () => {
     const upper = buildInboxSourceEvent("m", {
       ...INTERACTION,

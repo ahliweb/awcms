@@ -13,6 +13,7 @@ import {
   describe,
   expect,
   setDefaultTimeout,
+  spyOn,
   test
 } from "bun:test";
 
@@ -184,6 +185,61 @@ async function eventCount(): Promise<number> {
   `) as { n: number }[];
 
   return rows[0]!.n;
+}
+
+/** An event of the source as another module of the app would publish it. */
+async function publishAs(
+  producer: string,
+  fact: InboxSourceFact
+): Promise<void> {
+  await withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+    appendDomainEvent(tx, TENANT, buildInboxSourceEvent(producer, fact))
+  );
+}
+
+/** Every log line written while `work` runs. */
+async function capturedLogs(work: () => Promise<unknown>): Promise<string> {
+  const lines: string[] = [];
+  const spy = spyOn(console, "log").mockImplementation((...args) => {
+    lines.push(args.map(String).join(" "));
+  });
+
+  try {
+    await work();
+  } finally {
+    spy.mockRestore();
+  }
+
+  return lines.join("\n");
+}
+
+async function sequenceOf(eventId: string): Promise<string> {
+  const rows = (await getAdminSql()`
+    SELECT event_sequence::text AS seq FROM awcms_domain_events
+    WHERE tenant_id = ${TENANT} AND id = ${eventId}
+  `) as { seq: string }[];
+
+  return rows[0]!.seq;
+}
+
+/** The stamp update the projector makes, run as its role. */
+function stampAsWorker(sourceRef: string, at: Date, sequence: string) {
+  return getWorkerRoleSql().begin(async (tx) => {
+    await tx`SELECT set_config('app.current_tenant_id', ${TENANT}, true)`;
+    await tx`
+      UPDATE awcms_inbox_conversations
+      SET first_responded_at = ${at}, last_responded_at = ${at},
+          reply_event_sequence = ${sequence}::bigint
+      WHERE tenant_id = ${TENANT} AND source_ref = ${sourceRef}
+    `;
+  });
+}
+
+async function fullRows() {
+  return (await getAdminSql()`
+    SELECT * FROM awcms_inbox_conversations
+    WHERE tenant_id = ${TENANT} ORDER BY id
+  `) as Record<string, unknown>[];
 }
 
 const suite = integrationEnabled ? describe : describe.skip;
@@ -504,5 +560,187 @@ suite("inbox conversation sources, projection (#2322)", () => {
     );
 
     expect(error.message).toContain("WORKER_RESPONSE_ONLY_FROM_A_REPLY");
+  });
+
+  test("replaying onto existing rows changes nothing and emits nothing again", async () => {
+    const bot = await seedBot();
+    const ref = crypto.randomUUID();
+    const contact = crypto.randomUUID();
+
+    await interaction(ref, contact, ago(30), bot);
+    await reply(ref, ago(20));
+    await interaction(ref, contact, ago(10), bot);
+    await optOut(contact);
+    await dispatch();
+
+    const rows = await fullRows();
+    const events = await eventCount();
+    const emitted = (await repliedEvents()).length;
+    expect(rows).toHaveLength(1);
+    expect(emitted).toBeGreaterThanOrEqual(1);
+
+    // A rebuild over the rows that are there.
+    await withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+      rebuildProjection(tx, TENANT)
+    );
+
+    expect(await fullRows()).toEqual(rows);
+    expect(await eventCount()).toBe(events);
+
+    // The same deliveries handed to the consumer again.
+    await getAdminSql()`
+      UPDATE awcms_domain_event_deliveries SET status = 'pending'
+      WHERE tenant_id = ${TENANT}
+        AND consumer_name = 'omnichannel_inbox.conversation_projector'
+    `;
+    const redelivered = await dispatchDomainEventsForTenant(
+      getWorkerRoleSql(),
+      TENANT,
+      { limit: 100 }
+    );
+    expect(redelivered.claimed).toBeGreaterThanOrEqual(1);
+    await dispatch();
+
+    expect(await fullRows()).toEqual(rows);
+    expect(await repliedEvents()).toHaveLength(emitted);
+  });
+
+  test("a refused event leaves no planted value in the logs", async () => {
+    const ref = crypto.randomUUID();
+    const built = buildInboxSourceEvent(APP, {
+      kind: "interaction",
+      sourceKey: SOURCE,
+      conversationRef: ref,
+      contactRef: crypto.randomUUID(),
+      channelAccountId: null,
+      receivedAt: ago(10)
+    });
+
+    for (const payload of [
+      { ...built.payload, body: PLANTED },
+      { ...built.payload, [PLANTED]: true },
+      { ...built.payload, receivedAt: PLANTED }
+    ]) {
+      await getAdminSql()`
+        INSERT INTO awcms_domain_events
+          (tenant_id, event_type, event_version, aggregate_type, aggregate_id,
+           order_key, producer_module, payload)
+        VALUES (${TENANT}, ${built.eventType}, '1.0', ${built.aggregateType},
+                ${ref}, ${`${built.aggregateType}:${ref}`}, ${APP}, ${payload})
+      `;
+    }
+
+    const logs = await capturedLogs(() =>
+      withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+        rebuildProjection(tx, TENANT)
+      )
+    );
+
+    expect(logs).toContain("omnichannel_inbox.source_event_refused");
+    expect(logs).not.toContain(PLANTED);
+    expect(await conversations()).toHaveLength(0);
+  });
+
+  test("another module's events under this source key change nothing", async () => {
+    const other = "sample_other_app";
+    const ref = crypto.randomUUID();
+    const contact = crypto.randomUUID();
+
+    await interaction(ref, contact, ago(30));
+    await dispatch();
+    const before = await fullRows();
+
+    await publishAs(other, {
+      kind: "interaction",
+      sourceKey: SOURCE,
+      conversationRef: crypto.randomUUID(),
+      contactRef: contact,
+      channelAccountId: null,
+      receivedAt: ago(10)
+    });
+    await publishAs(other, {
+      kind: "reply",
+      sourceKey: SOURCE,
+      conversationRef: ref,
+      repliedAt: ago(5)
+    });
+    await publishAs(other, {
+      kind: "erasure",
+      sourceKey: SOURCE,
+      contactRef: contact,
+      erasedAt: new Date()
+    });
+    await dispatch();
+
+    const applied = await withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+      applyRecentSourceCustomerStates(tx, TENANT, ago(60))
+    );
+
+    expect(applied).toBe(0);
+    expect(await fullRows()).toEqual(before);
+  });
+
+  test("an interaction naming another contact is not projected", async () => {
+    const ref = crypto.randomUUID();
+    const contact = crypto.randomUUID();
+
+    await interaction(ref, contact, ago(30));
+    await dispatch();
+    const before = await fullRows();
+
+    await interaction(ref, crypto.randomUUID(), ago(10));
+    const logs = await capturedLogs(dispatch);
+
+    expect(logs).toContain("contact_mismatch");
+    expect(await fullRows()).toEqual(before);
+  });
+
+  test("a reply before the first message or past the skew limit is ignored", async () => {
+    const ref = crypto.randomUUID();
+
+    await interaction(ref, crypto.randomUUID(), ago(30));
+    await dispatch();
+    await reply(ref, ago(31));
+    await reply(ref, ago(-10));
+    await dispatch();
+
+    const waiting = await conversation(ref);
+    expect(waiting!.first_responded_at).toBeNull();
+    expect(waiting!.awaiting_since).not.toBeNull();
+
+    const within = ago(-4);
+    await reply(ref, within);
+    await dispatch();
+
+    expect((await conversation(ref))!.first_responded_at).toEqual(within);
+  });
+
+  test("the guard takes only this conversation's reply event and its instant", async () => {
+    const ref = crypto.randomUUID();
+    const otherRef = crypto.randomUUID();
+
+    await interaction(ref, crypto.randomUUID(), ago(30));
+    await interaction(otherRef, crypto.randomUUID(), ago(30));
+    await dispatch();
+
+    // Stored but not dispatched: the rows are still unanswered.
+    const repliedAt = ago(20);
+    const own = await sequenceOf(await reply(ref, repliedAt));
+    const foreign = await sequenceOf(await reply(otherRef, repliedAt));
+
+    for (const [at, sequence, what] of [
+      [repliedAt, foreign, "another conversation's reply"],
+      [ago(5), own, "a stamp the reply does not say"]
+    ] as const) {
+      const error = await assertRejected(
+        stampAsWorker(ref, at, sequence),
+        what
+      );
+
+      expect(error.message).toContain("WORKER_RESPONSE_ONLY_FROM_A_REPLY");
+    }
+
+    await stampAsWorker(ref, repliedAt, own);
+    expect((await conversation(ref))!.first_responded_at).toEqual(repliedAt);
   });
 });
