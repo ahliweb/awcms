@@ -202,11 +202,11 @@ describe("the sweep's own condition, 7 days ahead", () => {
   });
 });
 
-// sql/1311 replaced the body of the first function; its grants stay in sql/1080.
+// sql/1321 holds the latest body of the first function; its grants stay in sql/1080.
 for (const [file, bodyFile, pin] of [
   [
     "sql/1080_awcms_crm_leads_erasure_notice_due.sql",
-    "sql/1311_awcms_lead_retention_waits_for_a_processing_restriction.sql",
+    "sql/1321_awcms_lead_retention_holds_the_surviving_lead.sql",
     CRM_LEAD_ERASURE_NOTICE_FUNCTION
   ],
   [

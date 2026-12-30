@@ -225,17 +225,16 @@ changes and the caller retries.
     by the profile the lead is linked to (ADR-0188). A merge keeps the link on the lead it was
     made for, so:
     - follow-up tasks are held in both directions, one step each way;
-    - the sweep and the notice hold a lead that was merged into a linked one, **but not the
-      surviving lead when only the absorbed one is linked**. That lead is due and erased as
-      usual; link the survivor too. Closing this needs the notice function to read the merge
-      records.
+    - the sweep and the notice hold a lead that was merged into a linked one, and the
+      surviving lead when only the absorbed one is linked (`sql/1321`, section 7 point 11).
   - A held lead gets no notice. Once the restriction is refused, closed or lifted, an overdue
     lead can be erased by the next sweep before any notice goes out. Removing the link of a
     lead releases the hold too.
   - Each question is part of the statement that picks the rows, before its `LIMIT`. When it
     cannot be answered, nothing is deleted. There is no database floor for these.
-  - Out of scope (section 7 point 9): a lead without a link, and every other row that is not
-    tied to a person without a new identity rule.
+  - Out of scope: a lead without a link and every other row that is not tied to a person
+    without a new identity rule (section 7 point 9), and records of authority and of who acted
+    (point 10).
 - **Export:** goes on, and contains the restriction with its reason.
 - **Legal hold:** keeps rows; a restriction stops their use. Both can apply.
 - **Restore:** a restriction made after the backup is lost and processing would resume
@@ -327,10 +326,17 @@ The owner chose two more answers on 30 December 2026, in choice dialogues, to fi
    requests, reply subscriptions, abuse reports and telemetry, website form submissions),
    email provider events and test-send recipients, anonymous visits and comments and the
    daily visit totals, contacts and conversations of a chat channel without a profile, leads
-   and tasks without a link, mail and addresses a person no longer has, delegated access
-   grants, workflow instances and their history, and technical logs and queues. They are
-   deleted by age as before. **Workaround:** a legal hold keeps such rows. It covers the
-   whole table, not one person, and has to be released by hand.
+   and tasks without a link, mail and addresses a person no longer has, and technical logs
+   and queues. They are deleted by age as before. **Workaround:** a legal hold keeps such
+   rows. It covers a whole table, not one person, and has to be released by hand.
+10. **Delegated access grants, workflow instances and their history are out of scope for
+    another reason.** They name accounts, so they can be tied to a person, but they are
+    records of authority and of who acted, not data about that person. They are deleted by
+    age as before. **Workaround:** a legal hold on the lifecycle descriptor of the table
+    keeps them. A table without a lifecycle descriptor needs a tenant-wide legal hold.
+11. **The surviving lead of a merge waits too.** The sweep and its notice read the merge
+    records: while a merge is not reverted, a linked restricted person on the absorbed lead
+    also holds the survivor (`sql/1321`). A reverted merge holds nothing.
 
 ## Consequences
 

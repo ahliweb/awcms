@@ -361,24 +361,30 @@ export async function runGenericArchivePass(
         status: "in_progress"
       });
 
-      return archivedColumn
-        ? markArchivedRows(
-            tx,
-            table,
-            assertSafeIdentifier(
-              descriptor.tenantColumn ?? "tenant_id",
-              "column"
-            ),
-            archivedColumn,
-            tenantId,
-            selection.rows
-          )
-        : selection.rows.length;
+      if (!archivedColumn) return selection.rows.length;
+
+      const marked = await markArchivedRows(
+        tx,
+        table,
+        assertSafeIdentifier(descriptor.tenantColumn ?? "tenant_id", "column"),
+        archivedColumn,
+        tenantId,
+        selection.rows
+      );
+
+      // Written but not marked would look like "nothing left to archive". The
+      // throw also takes back the manifest and the cursor.
+      if (marked === 0) {
+        throw new Error(
+          `data-lifecycle archive: descriptor "${descriptor.key}" wrote ${selection.rows.length} row(s) and marked none as archived`
+        );
+      }
+
+      return marked;
     },
     { workClass: "maintenance" }
   );
 
-  // A count of 0 ends the batches, so rows that cannot be marked do not loop.
   return { count: archived };
 }
 

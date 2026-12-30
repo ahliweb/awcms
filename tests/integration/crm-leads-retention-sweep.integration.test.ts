@@ -631,6 +631,74 @@ suite("crm_leads autonomous retention sweep (#1682)", () => {
       expect((await runAsWorker(T1)).leads).toBe(2);
       expectAnonymised(await remains(held));
     });
+
+    test("the survivor of a live merge is held by the link of the lead merged into it; a reverted merge holds nothing", async () => {
+      if (!workerReady()) return;
+
+      const admin = getAdminSql();
+      const survivor = await lead({
+        category: "working",
+        age: ago("12 months", "3 days")
+      });
+      const absorbed = await lead({
+        category: "working",
+        age: ago("12 months", "2 days"),
+        status: "merged",
+        mergedInto: survivor.id,
+        updatedDaysAgo: 400
+      });
+      const afterRevert = await lead({
+        category: "working",
+        age: ago("12 months", "1 day")
+      });
+      // Young, so it is never due itself.
+      const former = await lead({ category: "working", age: ago("1 month") });
+
+      await mergeNote(T1, survivor.id, absorbed.id);
+      const reverted = await mergeNote(T1, afterRevert.id, former.id);
+      await admin.begin(async (tx) => {
+        await tx.unsafe("SET LOCAL session_replication_role = replica");
+        await tx`
+          UPDATE awcms_crm_lead_merges
+          SET reverted_at = now(), reverted_by = ${users[T1]!}
+          WHERE id = ${reverted}
+        `;
+      });
+      const [profile] = (await admin`
+        INSERT INTO awcms_profiles (tenant_id, profile_type, display_name)
+        VALUES (${T1}, 'person', 'Held') RETURNING id
+      `) as { id: string }[];
+
+      for (const linked of [absorbed.id, former.id]) {
+        await admin`
+          INSERT INTO awcms_profile_entity_links
+            (tenant_id, profile_id, module_key, entity_type, entity_id,
+             method, provenance_ref, linked_by)
+          VALUES (${T1}, ${profile!.id}, 'crm_leads', 'lead', ${linked},
+                  'first_party_form', 'prov-1', ${users[T1]!})
+        `;
+      }
+
+      await admin`
+        INSERT INTO awcms_processing_restrictions
+          (tenant_id, profile_id, received_at, request_note, recorded_by)
+        VALUES (${T1}, ${profile!.id}, now(), 'Asked by letter.', ${users[T1]!})
+      `;
+
+      expect((await dueAsWorker(T1)).leadsAnonymized).toBe(1);
+      expect(await runAsWorker(T1)).toEqual({ leads: 1, texts: 0 });
+      expectAnonymised(await remains(afterRevert));
+      expectUntouched(await remains(survivor));
+      expect((await leadRow(absorbed.id)).status).toBe("merged");
+
+      await admin.begin(async (tx) => {
+        await tx.unsafe("SET LOCAL session_replication_role = replica");
+        await tx`DELETE FROM awcms_processing_restrictions WHERE tenant_id = ${T1}`;
+      });
+
+      expect((await runAsWorker(T1)).leads).toBe(2);
+      expectAnonymised(await remains(survivor));
+    });
   });
 
   describe("the windows, on the database clock, one day either side", () => {

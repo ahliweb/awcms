@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:0870bf329a5e8832f07579b8c99b68612e1a667dd8b40b289402c186f10f535a -->
+<!-- i18n-source-hash: sha256:d39e1a9d636d766ff728ea6d72933fb73617d66657d2f39c1c566a765159d72c -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -237,17 +237,17 @@ lama tidak ada yang berubah dan pemanggilnya mencoba lagi.
     yang tertutup: lewat profil yang ditautkan ke prospeknya (ADR-0188). Penggabungan
     membiarkan tautan pada prospek tempat ia dibuat, jadi:
     - tugas tindak lanjut ditahan ke dua arah, satu langkah tiap arah;
-    - sapuan dan pemberitahuan menahan prospek yang digabungkan ke prospek tertaut, **tetapi
-      tidak menahan prospek tujuan bila hanya prospek yang diserap yang tertaut**. Prospek itu
-      jatuh tempo dan dihapus seperti biasa; tautkan juga prospek tujuannya. Menutup celah ini
-      memerlukan fungsi pemberitahuan membaca catatan penggabungan.
+    - sapuan dan pemberitahuan menahan prospek yang digabungkan ke prospek tertaut, dan
+      prospek tujuan bila hanya prospek yang diserap yang tertaut (`sql/1321`, bagian 7
+      butir 11).
   - Prospek yang ditahan tidak diberi pemberitahuan. Setelah pembatasannya ditolak, ditutup,
     atau dicabut, prospek yang sudah lewat masa bisa dihapus sapuan berikutnya sebelum ada
     pemberitahuan. Melepas tautan sebuah prospek juga melepas penahanannya.
   - Tiap pertanyaan bagian dari pernyataan yang memilih barisnya, sebelum `LIMIT`-nya. Bila
     tidak bisa dijawab, tidak ada yang dihapus. Tidak ada lantai basis data untuk semua ini.
-  - Di luar cakupan (bagian 7 butir 9): prospek tanpa tautan, dan setiap baris lain yang
-    tidak terikat ke orang tanpa aturan identitas baru.
+  - Di luar cakupan: prospek tanpa tautan dan setiap baris lain yang tidak terikat ke orang
+    tanpa aturan identitas baru (bagian 7 butir 9), serta catatan kewenangan dan siapa
+    bertindak (butir 10).
 - **Ekspor:** tetap berjalan, dan memuat pembatasannya beserta alasannya.
 - **Penahanan hukum:** menyimpan baris; pembatasan menghentikan pemakaiannya. Keduanya bisa
   berlaku bersamaan.
@@ -346,10 +346,18 @@ menuntaskan #2463:
    permintaan media, langganan balasan, laporan dan telemetri penyalahgunaan, kiriman formulir
    situs), event provider surel dan penerima uji kirim, kunjungan dan komentar anonim beserta
    total kunjungan harian, kontak dan percakapan kanal obrolan tanpa profil, prospek dan tugas
-   tanpa tautan, surel dan alamat yang tidak lagi dimiliki orangnya, hibah akses delegasi,
-   instance workflow dan riwayatnya, serta log dan antrean teknis. Semuanya tetap dihapus
-   menurut umur. **Jalan keluar:** legal hold menyimpan baris seperti itu. Ia berlaku untuk
-   seluruh tabel, bukan satu orang, dan harus dilepas manual.
+   tanpa tautan, surel dan alamat yang tidak lagi dimiliki orangnya, serta log dan antrean
+   teknis. Semuanya tetap dihapus menurut umur. **Jalan keluar:** legal hold menyimpan baris
+   seperti itu. Ia berlaku untuk seluruh tabel, bukan satu orang, dan harus dilepas manual.
+10. **Hibah akses delegasi, instance workflow, dan riwayatnya berada di luar cakupan karena
+    alasan lain.** Barisnya menyebut akun, jadi bisa diikat ke orang, tetapi barisnya catatan
+    kewenangan dan catatan siapa bertindak, bukan data tentang orang itu. Semuanya tetap
+    dihapus menurut umur. **Jalan keluar:** legal hold pada deskriptor lifecycle tabelnya
+    menyimpannya. Tabel tanpa deskriptor lifecycle memerlukan legal hold seluruh tenant.
+11. **Prospek tujuan sebuah penggabungan juga menunggu.** Sapuan dan pemberitahuannya membaca
+    catatan penggabungan: selama penggabungan belum dibatalkan, orang dibatasi yang tertaut
+    pada prospek yang diserap juga menahan prospek tujuannya (`sql/1321`). Penggabungan yang
+    dibatalkan tidak menahan apa pun.
 
 ## Konsekuensi
 

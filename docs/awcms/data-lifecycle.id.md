@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:c613a58f45b1f14ef93959e73f68f71753e3ad5a5b859cbf5252e4ecfba00497 -->
+<!-- i18n-source-hash: sha256:5cb84c68726c99216a9dd640e3cb3bfbfa23f8cd7ee443654ea949979abb3e60 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -413,9 +413,12 @@ Seseorang boleh meminta agar datanya hanya disimpan dan tidak dipakai lagi. Atur
   aturan identitas baru tetap dihapus menurut umur. Yaitu baris yang hanya memuat nomor
   telepon atau nomor atau alamat yang di-hash atau dienkripsi, event provider surel dan
   penerima uji kirim, kunjungan dan komentar anonim, kontak dan percakapan obrolan tanpa
-  profil, prospek tanpa tautan, hibah akses delegasi, instance dan riwayat workflow, serta log
-  dan antrean teknis. Pasang legal hold bila Anda memerlukannya; ia berlaku untuk seluruh
-  tabel.
+  profil, prospek tanpa tautan, serta log dan antrean teknis. Pasang legal hold bila Anda
+  memerlukannya; ia berlaku untuk seluruh tabel.
+- **Juga di luar cakupan, karena alasan lain** (butir 10): hibah akses delegasi, instance dan
+  riwayat workflow. Barisnya menyebut akun, tetapi barisnya catatan kewenangan dan siapa
+  bertindak, bukan data tentang orang itu. Legal hold pada deskriptor lifecycle tabelnya
+  menyimpannya; tabel tanpa deskriptor memerlukan legal hold seluruh tenant.
 - **Bila pertanyaan pembatasan gagal** di salah satu dari ketiga job pesan, kunjungan, dan komentar (misalnya grant
   hilang), seluruh putaran tenant itu dibatalkan: tidak ada yang dihapus, dan untuk Telegram
   serta WhatsApp kedaluwarsa pesan yang menunggu, pengosongan isinya, dan pengakhiran ikatan

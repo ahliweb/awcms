@@ -163,9 +163,12 @@ export const PROCESSING_COVERAGE = [
   // reports and telemetry, website form submissions), email provider events and
   // test recipients, anonymous visits and comments and the daily visit totals,
   // contacts and conversations of a chat channel, leads and tasks without a
-  // link, mail and addresses a person no longer has, delegated access grants,
-  // workflow instances and their history, and technical logs and queues. Who
-  // needs such rows kept places a legal hold, which covers the whole table.
+  // link, mail and addresses a person no longer has, and technical logs and
+  // queues. Out of scope for another reason: delegated access grants, workflow
+  // instances and their history name accounts, but are records of authority and
+  // of who acted, not data about that person. Who needs any of these rows kept
+  // places a legal hold, which covers a whole table; a table without a
+  // lifecycle descriptor needs a tenant-wide hold.
   {
     processing: "other_purges",
     modules: [],

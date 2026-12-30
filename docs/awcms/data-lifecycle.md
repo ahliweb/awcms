@@ -404,8 +404,12 @@ A person may ask that their data is only stored and no longer used. The rules ar
   new identity rule are still deleted by age. These are rows with only a phone number or a
   hashed or encrypted number or address, email provider events and test-send recipients,
   anonymous visits and comments, chat contacts and conversations without a profile, leads
-  without a link, delegated access grants, workflow instances and history, and technical logs
-  and queues. Place a legal hold when you need them; it covers the whole table.
+  without a link, and technical logs and queues. Place a legal hold when you need them; it
+  covers a whole table.
+- **Also out of scope, for another reason** (point 10): delegated access grants, workflow
+  instances and history. They name accounts, but they are records of authority and of who
+  acted, not data about that person. A legal hold on the table's lifecycle descriptor keeps
+  them; a table without a descriptor needs a tenant-wide legal hold.
 - **When the restriction question fails** in one of the three message, visit and comment jobs (for example a missing
   grant), the whole pass of that tenant is rolled back: nothing is deleted, and for Telegram
   and WhatsApp the expiry of waiting messages, the clearing of their content and the ending

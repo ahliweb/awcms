@@ -14,6 +14,10 @@
  * - Drop the mark condition of the purge -> "never purged unarchived" goes RED.
  * - Mark before the artifact is written -> "a failed write" goes RED.
  * - Fire the proposal guard on every column -> "a retention proposal" goes RED.
+ * - Mark outside the manifest transaction -> "a failed mark" goes RED.
+ * - Return 0 when nothing was marked -> "no row marked" goes RED.
+ * - Drop the mark guard -> "the application role" goes RED.
+ * - Drop the age from the DELETE floor -> "a young marked record" goes RED.
  *
  * Gated on `DATABASE_URL` (harness section Gating).
  */
@@ -27,8 +31,10 @@ import {
 } from "bun:test";
 
 import {
+  appRoleActivated,
   assertRejected,
   getAdminSql,
+  getAppRoleSql,
   getWorkerRoleSql,
   integrationEnabled,
   resetDatabase,
@@ -364,6 +370,139 @@ suite("subject request records and a restriction", () => {
     await run(T1);
     expect(written).toEqual([id]);
     expect(await records(T1)).toEqual(new Map());
+  });
+
+  async function manifests(): Promise<number> {
+    const rows = (await getAdminSql()`
+      SELECT count(*)::int AS n FROM awcms_data_lifecycle_archive_manifests
+      WHERE tenant_id = ${T1}
+    `) as { n: number }[];
+
+    return rows[0]!.n;
+  }
+
+  test("a failed mark leaves no manifest, and the rows are written again", async () => {
+    if (!workerReady()) return;
+
+    const who = await person(T1);
+    const id = await record(T1, who);
+
+    await getAdminSql()`
+      REVOKE UPDATE (archived_at) ON awcms_subject_requests FROM awcms_worker
+    `;
+
+    try {
+      // The write succeeds; the transaction after it fails.
+      await assertRejected(archive(T1), "the mark");
+      resetDatabaseCircuitBreakerForTests();
+    } finally {
+      await getAdminSql()`
+        GRANT UPDATE (archived_at) ON awcms_subject_requests TO awcms_worker
+      `;
+    }
+
+    expect(written).toEqual([id]);
+    expect(await records(T1)).toEqual(new Map([[id, false]]));
+    expect(await manifests()).toBe(0);
+    expect(await purge(T1)).toBe(0);
+
+    await run(T1);
+    expect(written).toEqual([id, id]);
+    expect(await records(T1)).toEqual(new Map());
+  });
+
+  test("no row marked after a write is an error, not an empty pass", async () => {
+    if (!workerReady()) return;
+
+    const who = await person(T1);
+    const id = await record(T1, who);
+    const admin = getAdminSql();
+
+    // Stands for anything that makes the update change no row.
+    await admin.unsafe(`
+      CREATE FUNCTION test_2463_skip() RETURNS trigger LANGUAGE plpgsql
+      AS $$ BEGIN RETURN NULL; END $$
+    `);
+    await admin.unsafe(`
+      CREATE TRIGGER test_2463_skip BEFORE UPDATE ON awcms_subject_requests
+      FOR EACH ROW EXECUTE FUNCTION test_2463_skip()
+    `);
+
+    try {
+      await assertRejected(archive(T1), "a pass that marked nothing");
+      resetDatabaseCircuitBreakerForTests();
+    } finally {
+      await admin.unsafe(
+        "DROP TRIGGER test_2463_skip ON awcms_subject_requests"
+      );
+      await admin.unsafe("DROP FUNCTION test_2463_skip()");
+    }
+
+    expect(await records(T1)).toEqual(new Map([[id, false]]));
+    expect(await manifests()).toBe(0);
+  });
+
+  test("the application role cannot set the mark", async () => {
+    if (!workerReady()) return;
+
+    if (!appRoleActivated) {
+      if (process.env.CI) throw new Error("awcms_app is not activated.");
+
+      return;
+    }
+
+    const who = await person(T1);
+    const id = await record(T1, who);
+
+    await assertRejected(
+      withTenantOrThrow(getAppRoleSql(), T1, async (tx) => {
+        await tx`
+          UPDATE awcms_subject_requests SET archived_at = now() WHERE id = ${id}
+        `;
+      }),
+      "a mark set by the application"
+    );
+    resetDatabaseCircuitBreakerForTests();
+    await assertRejected(
+      withTenantOrThrow(getAppRoleSql(), T1, async (tx) => {
+        await tx`
+          INSERT INTO awcms_subject_requests
+            (tenant_id, subject_tenant_user_id, request_type, status, reason,
+             requested_by, archived_at)
+          VALUES (${T1}, ${who.userId}, 'export', 'pending_approval', 'test',
+                  ${staff.get(T1)![0]}, now())
+        `;
+      }),
+      "a new record that claims to be archived"
+    );
+    resetDatabaseCircuitBreakerForTests();
+    expect(await records(T1)).toEqual(new Map([[id, false]]));
+
+    // The other columns stay writable.
+    await withTenantOrThrow(getAppRoleSql(), T1, async (tx) => {
+      await tx`
+        UPDATE awcms_subject_requests SET reason = 'changed' WHERE id = ${id}
+      `;
+    });
+  });
+
+  test("a young marked record is not deleted by the worker", async () => {
+    if (!workerReady()) return;
+
+    const who = await person(T1);
+    const young = await record(T1, who, { ageDays: 700 });
+    const old = await record(T1, who, { ageDays: 760 });
+
+    await getAdminSql()`
+      UPDATE awcms_subject_requests SET archived_at = now()
+      WHERE tenant_id = ${T1}
+    `;
+    await withTenantOrThrow(getWorkerRoleSql(), T1, async (tx) => {
+      await tx`DELETE FROM awcms_subject_requests WHERE tenant_id = ${T1}`;
+    });
+
+    expect([...(await records(T1)).keys()]).toEqual([young]);
+    expect(old).not.toBe(young);
   });
 
   test("the dry run counts what may go, and writes nothing", async () => {

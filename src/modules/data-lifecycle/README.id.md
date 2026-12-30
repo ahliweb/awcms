@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:9c9bda87176a32f3077043006297d8a0430a66ec6bea46522ee53ebe2773a495 -->
+<!-- i18n-source-hash: sha256:206f9750d9e4c6f84d1c78ef35caf7f44ff4491d7bba8ddaa6758f4e2b0d7cb7 -->
 
 # Data Lifecycle
 
@@ -400,11 +400,13 @@ satu baris terbuka per orang. Langkah untuk operator ada di
   (`personByAddress`, `sql/1300`), seperti antrean surel.
 - **Ikatan sisanya (#2463, langkah 5):** pelanggan buletin lewat alamat, catatan pemberitahuan penghapusan lewat `profile_id` atau
   `tenant_user_id` (modul ini), permintaan intake komisi lewat hubungan kerja, serta prospek
-  dan tugas tindak lanjut lewat tautan ke profil (`sql/1310`, `sql/1311`).
+  dan tugas tindak lanjut lewat tautan ke profil (`sql/1310`, `sql/1311`, `sql/1321`).
 - **Catatan permintaan subjek data bertanya lewat akun yang dibicarakannya**
   (`subject_tenant_user_id`, `sql/1320`). Karena tabelnya diarsipkan sebelum di-purge, ia
   memakai tanda per baris, di bawah. Baris yang tidak terikat ke orang tanpa aturan identitas
-  baru berada di luar cakupan (ADR-0203 bagian 7 butir 9); legal hold menyimpannya.
+  baru berada di luar cakupan (ADR-0203 bagian 7 butir 9); legal hold menyimpannya. Begitu
+  juga hibah akses delegasi, instance dan riwayat workflow, sebagai catatan kewenangan dan
+  siapa bertindak (butir 10).
 - **Modul yang mulai bertanya** mengubah barisnya di `_shared/processing-coverage.ts` dalam
   pull request yang sama. Bila tidak, `tests/processing-coverage.test.ts` gagal.
 - **Izin** (`sql/1234`): `data_lifecycle.processing_restriction.read`, `.create`,

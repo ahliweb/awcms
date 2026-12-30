@@ -575,8 +575,10 @@ This section gives the reasons. A legal hold always stops a purge.
   erasure notices, settled commission intake requests, and leads
   and follow-up tasks linked to a profile, and data-subject request records of an account.
   The other purges do not ask: their rows are not tied to a person without a new identity
-  rule, which the owner put out of scope on 30 December 2026 (ADR-0203 section 7 point 9). A
-  legal hold keeps them, for a whole table.
+  rule (ADR-0203 section 7 point 9), or they are records of authority and of who acted, not
+  data about the person (delegated access grants, workflow instances and history, point 10).
+  The owner put both out of scope on 30 December 2026. A legal hold keeps them, for a whole
+  table; a table without a lifecycle descriptor needs a tenant-wide hold.
 - **Status:** answered; the point above is a decision of the owner. A request can be
   recorded and decided; location verdicts, the automatic erasure of accounts and
   profiles, the purge of Telegram, push, WhatsApp and email rows, the purge of visits

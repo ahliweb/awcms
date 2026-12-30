@@ -148,6 +148,29 @@ describe("deriveRequiredGrants", () => {
     expect(entry?.privileges).toEqual(["SELECT", "DELETE"]);
   });
 
+  test("a table the archive marks asks for UPDATE of that column too", () => {
+    const entry = required.find(
+      (r) => r.tableName === "awcms_subject_requests"
+    );
+    expect(entry?.privileges).toEqual([
+      "SELECT",
+      "DELETE",
+      "UPDATE(archived_at)"
+    ]);
+
+    const grant = (list: string) =>
+      grantsPrivilege(
+        `GRANT ${list} ON awcms_x TO awcms_worker;`,
+        "awcms_x",
+        "UPDATE(archived_at)"
+      );
+    expect(grant("UPDATE (archived_at)")).toBe(true);
+    expect(grant("SELECT, UPDATE (status, archived_at)")).toBe(true);
+    expect(grant("SELECT, UPDATE")).toBe(true);
+    expect(grant("UPDATE (status)")).toBe(false);
+    expect(grant("SELECT (archived_at)")).toBe(false);
+  });
+
   test("every entry asks for SELECT", () => {
     expect(required.every((r) => r.privileges.includes("SELECT"))).toBe(true);
   });

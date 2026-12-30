@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:bf0d2cbe3b78f5e96da18c5b7e8305a8979d328f74dc8660e76dfe17cb7db357 -->
+<!-- i18n-source-hash: sha256:ec6cfc53eccd075fd1010eedfb6cd7d409f3d602a58d44e288e1b99b07b31e05 -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -586,9 +586,11 @@ pemusnahan.
   untuk pelanggan buletin, catatan pemberitahuan penghapusan,
   permintaan intake komisi yang sudah selesai, serta prospek dan tugas tindak lanjut yang
   tertaut ke profil, serta catatan permintaan subjek data milik akun. Purge lainnya tidak
-  bertanya: barisnya tidak terikat ke orang tanpa aturan identitas baru, yang oleh pemilik
-  dinyatakan di luar cakupan pada 30 Desember 2026 (ADR-0203 bagian 7 butir 9). Legal hold
-  menyimpannya, untuk seluruh tabel.
+  bertanya: barisnya tidak terikat ke orang tanpa aturan identitas baru (ADR-0203 bagian 7
+  butir 9), atau merupakan catatan kewenangan dan siapa bertindak, bukan data tentang
+  orangnya (hibah akses delegasi, instance dan riwayat workflow, butir 10). Pemilik
+  menyatakan keduanya di luar cakupan pada 30 Desember 2026. Legal hold menyimpannya, untuk
+  seluruh tabel; tabel tanpa deskriptor lifecycle memerlukan hold seluruh tenant.
 - **Status:** dijawab; butir di atas adalah keputusan pemilik. Permintaan bisa dicatat dan
   diputuskan; putusan lokasi, penghapusan otomatis akun dan profil, purge baris Telegram, push, WhatsApp, dan surel, purge kunjungan dan komentar lama yang menyebut akun, serta purge draf formulir, undangan yang diterima, dan permintaan pendaftaran yang disetujui milik akun, serta undangan yang tidak diterima dan permintaan tanpa akun yang dicocokkan lewat alamat, serta purge pelanggan buletin, catatan pemberitahuan penghapusan, permintaan komisi yang sudah selesai, dan prospek serta tugas tindak lanjut yang tertaut ke profil, serta catatan permintaan subjek data, berhenti sendiri. Selain itu semuanya masih harus
   dihentikan manual, dan API menyebutkannya:

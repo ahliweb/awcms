@@ -47,7 +47,7 @@ import {
 } from "../src/modules/data-lifecycle/domain/known-unreadable-delegated";
 import { isPayrollTable } from "../src/modules/_shared/payroll-data-boundary";
 import { loadMigrations } from "./lib/migrations";
-import { grantsPrivilegeToRole } from "./sql-grants";
+import { grantsPrivilegeToRole, parsePrivilegeStatements } from "./sql-grants";
 
 const WORKER_ROLE = "awcms_worker";
 
@@ -96,6 +96,13 @@ export function deriveRequiredGrants(
       } else if (mode === "anonymize") {
         privileges.push("UPDATE");
         reason += " + anonymize";
+      }
+
+      // Issue #2463: the archive marks each row it has written. Column scoped.
+      const archivedColumn = descriptor.archive.archivedColumn;
+      if (descriptor.archive.archivable && archivedColumn) {
+        privileges.push(`UPDATE(${archivedColumn})`);
+        reason += " + archive mark";
       }
 
       required.push({
@@ -312,6 +319,9 @@ export function checkNotCountedPayrollTables(
 /**
  * Does any migration grant `privilege` on `table` to the worker?
  *
+ * `UPDATE(column)` is satisfied by a grant that names that column, or by a
+ * grant of the whole table.
+ *
  * The parse itself lives in `sql-grants.ts` — one scanner, because
  * `data-lifecycle:table-coverage:check` asks the same text a different question
  * ("does ANY role hold INSERT") and a second regex is a second place for the
@@ -322,7 +332,31 @@ export function grantsPrivilege(
   tableName: string,
   privilege: string
 ): boolean {
-  return grantsPrivilegeToRole(sql, tableName, privilege, WORKER_ROLE);
+  const column = /^UPDATE\((\w+)\)$/.exec(privilege)?.[1];
+
+  if (!column) {
+    return grantsPrivilegeToRole(sql, tableName, privilege, WORKER_ROLE);
+  }
+
+  return parsePrivilegeStatements(sql).some((statement) => {
+    if (statement.kind !== "grant") return false;
+    if (!statement.roles.includes(WORKER_ROLE)) return false;
+    if (!statement.tables.includes(tableName.toLowerCase())) return false;
+
+    // The parser splits the list at every comma, those of a column list too.
+    const list = statement.privileges.join(",");
+    const columns = /\bUPDATE\s*\(([^)]*)\)/.exec(list)?.[1];
+
+    if (columns === undefined) {
+      return statement.privileges.some(
+        (entry) => entry === "UPDATE" || entry.startsWith("ALL")
+      );
+    }
+
+    return columns
+      .split(",")
+      .some((entry) => entry.trim() === column.toUpperCase());
+  });
 }
 
 function loadMigrationText(): string {
