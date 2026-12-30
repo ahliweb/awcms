@@ -15930,3 +15930,6 @@ msgstr ""
 
 msgid "Resuming…"
 msgstr ""
+
+msgid "A legal ground is required for both decisions, also when the step is left."
+msgstr "A legal ground is required for both decisions, also when the step is left."

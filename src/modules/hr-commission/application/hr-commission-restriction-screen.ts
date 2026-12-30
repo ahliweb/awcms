@@ -115,6 +115,7 @@ export async function countWaitingWithoutRule(
 export async function holdsWithoutRule(
   tx: Bun.SQL,
   tenantId: string,
+  officeIds: readonly string[] | null,
   holdIds: readonly string[]
 ): Promise<ReadonlySet<string>> {
   if (holdIds.length === 0) return new Set();
@@ -128,6 +129,11 @@ export async function holdsWithoutRule(
      AND i.source_line = h.source_line
     WHERE h.tenant_id = ${tenantId}
       AND h.id = ANY(${tx.array([...holdIds], "uuid")}::uuid[])
+      AND ${
+        officeIds
+          ? tx`h.employment_id IN (${employmentsOfOffices(tx, tenantId, officeIds)})`
+          : tx`true`
+      }
       AND h.step = 'post' AND i.status IN ('pending', 'posting')
       AND i.waiting_reason IS NOT NULL AND i.kind = 'accrue'
       AND ${noRuleCovers(tx)}

@@ -155,6 +155,7 @@ const screen = await loadAdminScreen({
         flagged: await holdsWithoutRule(
           tx,
           ssr.tenantId,
+          offices,
           page.holds.map((hold) => hold.id)
         ),
         nearCap: await intakeQueueNearCap(tx, ssr.tenantId),
@@ -463,6 +464,7 @@ const messages = {
                               id={`ground-${hold.id}`}
                               name="legalGround"
                               required
+                              aria-describedby={`ground-hint-${hold.id}`}
                             >
                               <option value="">{t("Choose…")}</option>
                               {RESTRICTION_LEGAL_GROUNDS.map((ground) => (
@@ -471,6 +473,14 @@ const messages = {
                                 </option>
                               ))}
                             </select>
+                            <p
+                              class="admin-field-hint"
+                              id={`ground-hint-${hold.id}`}
+                            >
+                              {t(
+                                "A legal ground is required for both decisions, also when the step is left."
+                              )}
+                            </p>
                             <label for={`reason-${hold.id}`}>
                               {t("Reason")}
                             </label>

@@ -10,6 +10,7 @@ import type { CompiledCatalog } from "../catalog";
 
 export const EN_CATALOG: CompiledCatalog = {
   "A decision takes no step by itself and does not lift the restriction. A queued request is recorded by the next run; an approval, release or payment has to be repeated.": ["A decision takes no step by itself and does not lift the restriction. A queued request is recorded by the next run; an approval, release or payment has to be repeated."],
+  "A legal ground is required for both decisions, also when the step is left.": ["A legal ground is required for both decisions, also when the step is left."],
   "A step appears here when the processing of the person is restricted.": ["A step appears here when the processing of the person is restricted."],
   "Allowed to go on, not yet taken": ["Allowed to go on, not yet taken"],
   "An export of the person's data shows the decision and the legal ground, not this text.": ["An export of the person's data shows the decision and the legal ground, not this text."],

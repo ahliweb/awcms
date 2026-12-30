@@ -673,8 +673,11 @@ suite("commission and a restriction of processing (Issue #2462)", () => {
       0
     );
     expect([
-      ...(await read((tx) => holdsWithoutRule(tx, tenantId, [hold!.id])))
+      ...(await read((tx) => holdsWithoutRule(tx, tenantId, null, [hold!.id])))
     ]).toEqual([hold!.id]);
+    expect(
+      (await read((tx) => holdsWithoutRule(tx, tenantId, [], [hold!.id]))).size
+    ).toBe(0);
 
     // One live row, and it waits: under the real threshold, over a low one.
     expect(await read((tx) => intakeQueueNearCap(tx, tenantId))).toBeNull();

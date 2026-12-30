@@ -15849,3 +15849,6 @@ msgstr "Tidak dapat melanjutkan konsumen. Silakan coba lagi."
 
 msgid "Resuming…"
 msgstr "Melanjutkan…"
+
+msgid "A legal ground is required for both decisions, also when the step is left."
+msgstr "Dasar hukum wajib diisi untuk kedua keputusan, juga bila langkahnya ditahan."

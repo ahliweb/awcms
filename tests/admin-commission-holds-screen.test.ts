@@ -24,6 +24,51 @@ describe("the gates are those of the API", () => {
     expect(entry?.requiredPermission).toBe("hr_commission.accruals.read");
   });
 
+  test("the page itself opens on the permission of the list", async () => {
+    expect(await read()).toMatch(
+      /workClass: "interactive",\s*authorize: \{\s*moduleKey: "hr_commission",\s*activityCode: "accruals",\s*action: "read"\s*\},/
+    );
+  });
+
+  test("every queue read takes the offices of the intake permission", async () => {
+    const page = await read();
+
+    expect(page).toMatch(
+      /const offices = await coveredOfficeIds\(caller, INTAKE_READ\);/
+    );
+    expect(page).toMatch(/summarizeIntake\(tx, ssr\.tenantId, offices\)/);
+    expect(page).toMatch(
+      /countWaitingWithoutRule\(tx, ssr\.tenantId, offices\)/
+    );
+    expect(page).toMatch(
+      /holdsWithoutRule\(\s*tx,\s*ssr\.tenantId,\s*offices,/
+    );
+  });
+
+  test("the numbers of the whole tenant are shown to tenant-wide readers only", async () => {
+    const page = await read();
+
+    expect(page).toMatch(/tenantWide: offices === null\n/);
+    expect(page).toMatch(
+      /\{queue\.tenantWide && \(\s*<>\s*\{" "\}\s*\{t\(\s*"Places taken:/
+    );
+    expect(page.match(/queue\.nearCap\.(live|waiting|cap)/g)).toHaveLength(3);
+  });
+
+  test("names and employee numbers each need their own permission", async () => {
+    const page = await read();
+
+    expect(page).toMatch(
+      /const names = \(await can\(\{\s*moduleKey: "profile_identity",\s*activityCode: "profile_management",\s*action: "read"\s*\}\)\)\s*\? await namesOfProfiles\(/
+    );
+    expect(page).toMatch(
+      /const showEmployeeNo = await can\(\{\s*moduleKey: "hr_workforce",\s*activityCode: "employments",\s*action: "read"\s*\}\);/
+    );
+    expect(page).toContain(
+      "return person && data?.showEmployeeNo ? person.employeeNo : hold.employmentId;"
+    );
+  });
+
   test("the list and the form are limited to the offices of each permission", async () => {
     const page = await read();
 
