@@ -650,7 +650,8 @@ suite(
         const before = await audits();
         const answer = await call(...args);
 
-        expect(answer.status).toBe(200);
+        // Creating an office is the one that answers 201.
+        expect(answer.status).toBe(args[0] === postOffice ? 201 : 200);
         expect(await audits()).toBe(before + 1);
 
         return answer.body.data!;
