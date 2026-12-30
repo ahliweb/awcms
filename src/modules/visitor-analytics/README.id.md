@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:0c3d8aec0b1cd07ec59f9dc75537f173468f440d06b9fae5463a4a391c5b82ad -->
+<!-- i18n-source-hash: sha256:4c09e49f0404df6dbf867ee6dfcee6fece3d6baede97fe07eb36e52781f69b82 -->
 
 # visitor_analytics
 
@@ -56,6 +56,10 @@ justru itulah sebabnya ia menjadi modul tersendiri.
   sesi yang melewati `rawDetailRetentionDays`, **menghapus sesi yang menganggur
   13 bulan, menganonimkan sesi yang menganggur 90 hari** (di bawah), dan menghapus
   rollup yang melewati `rollupRetentionDays`.
+- **Orang yang dibatasi dilewati** (ADR-0203, Isu #2463). Selama sebuah pembatasan
+  `requested` atau `applied`, event dan sesi yang menyebut akunnya tidak dihapus,
+  dikosongkan, atau dianonimkan. Baris tanpa akun dihapus menurut umur, dan beacon publik
+  saat ini tidak mencatat akun.
 
 ## Retensi sesi (Issue #1686, keputusan pemilik K19, 6 Des 2026)
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:9915b4b61d9c269783c8d0a08c7f04fa71d7aaf0e3bb2901bab8a5ad2eb0e41e -->
+<!-- i18n-source-hash: sha256:179292b6941c0008aeaaee61c266a60edae07b18b3c493d9c26ccf2d5c068f15 -->
 
 # comments
 
@@ -123,6 +123,9 @@ memungkinkan mesinnya digerakkan dari registry fixture di dalam pengujian.
   menambahkan event moderasi `anonymize`, dan menghapus langganan balasan yang
   belum dikonfirmasi. Melewati tenant mana pun yang berada di bawah legal hold
   aktif pada `comments.comments`.
+  Komentar penulis terdaftar yang pemrosesan datanya dibatasi (permintaan `requested` atau
+  `applied`, ADR-0203, Isu #2463) tetap memuat isian penulisnya; komentar anonim, langganan,
+  dan laporan tidak menyebut akun dan tidak ditahan.
 
 ## Retensi laporan penyalahgunaan (ditegakkan, Isu #1933)
 

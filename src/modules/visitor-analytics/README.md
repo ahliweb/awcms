@@ -51,6 +51,10 @@ needs than `reporting`/`logging` are exactly why it is its own module.
   `rawDetailRetentionDays`, **deletes sessions idle for 13 months, anonymises
   sessions idle for 90 days** (below), and deletes rollups past
   `rollupRetentionDays`.
+- **A restricted person is skipped** (ADR-0203, Issue #2463). While a restriction is
+  `requested` or `applied`, the events and sessions that name the account are not deleted,
+  cleared or anonymized. Rows without an account are purged by age, and the public beacon
+  records none today.
 
 ## Session retention (Issue #1686, owner decision K19, 6 Dec 2026)
 

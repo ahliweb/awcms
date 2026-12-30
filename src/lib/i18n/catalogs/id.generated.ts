@@ -1160,6 +1160,7 @@ export const ID_CATALOG: CompiledCatalog = {
   "Deletion": ["Penghapusan"],
   "Deletion of old email, Telegram, push and WhatsApp messages": ["Penghapusan pesan email, Telegram, push, dan WhatsApp lama"],
   "Deletion of old location checks": ["Penghapusan pemeriksaan lokasi lama"],
+  "Deletion of old visits and comments of a signed-in account": ["Penghapusan kunjungan dan komentar lama milik akun yang masuk"],
   "Delivered": ["Terkirim"],
   "Deliveries": ["Pengiriman"],
   "Deliveries pagination": ["Pemaginasian pengiriman"],

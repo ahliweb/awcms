@@ -16,6 +16,14 @@
  *      never confirmed within the confirmation window (they can never be used to
  *      notify, so retaining a recipient reference serves no purpose).
  *
+ * A registered author whose processing is restricted is skipped by pass 1
+ * (Issue #2463, ADR-0203): while a request is `requested` or `applied`, the
+ * comments that name that account keep their identity fields. The question is
+ * part of the statement that picks the batch, so when it cannot be answered
+ * nothing is anonymized. An anonymous comment names no account and is
+ * anonymized by age, whoever wrote it. Subscriptions and reports name no
+ * account either.
+ *
  * Two more passes own the abuse-report ledger (`awcms_comments_reports`, Issue
  * #1933, sql/985): `anonymizeResolvedReports` (90 days after the report was
  * CREATED, any status, `open` included) and `purgeResolvedReports` (395 days,
@@ -81,13 +89,24 @@ export async function anonymizeAgedComments(
   const batchLimit = Math.min(Math.max(1, options.batchLimit ?? 1000), 5000);
   const rows = (await tx`
     WITH candidates AS (
-      SELECT id FROM awcms_comments_comments
-      WHERE tenant_id = ${tenantId}
-        AND created_at < ${cutoff}
-        AND (author_email_hash IS NOT NULL
-             OR author_ip_hash IS NOT NULL
-             OR author_display_name IS NOT NULL)
-      ORDER BY created_at
+      SELECT c.id FROM awcms_comments_comments c
+      WHERE c.tenant_id = ${tenantId}
+        AND c.created_at < ${cutoff}
+        AND (c.author_email_hash IS NOT NULL
+             OR c.author_ip_hash IS NOT NULL
+             OR c.author_display_name IS NOT NULL)
+        -- Issue #2463: the registered author is restricted.
+        AND NOT EXISTS (
+          SELECT 1 FROM awcms_processing_restrictions pr
+          JOIN awcms_identities i
+            ON i.tenant_id = pr.tenant_id AND i.profile_id = pr.profile_id
+          JOIN awcms_tenant_users tu
+            ON tu.tenant_id = i.tenant_id AND tu.identity_id = i.id
+          WHERE pr.tenant_id = ${tenantId}
+            AND pr.status IN ('requested', 'applied')
+            AND tu.id = c.author_user_id
+        )
+      ORDER BY c.created_at
       LIMIT ${batchLimit}
     )
     UPDATE awcms_comments_comments c
@@ -200,12 +219,22 @@ export async function previewCommentsRetention(
     ? [{ count: 0 }]
     : ((await tx`
         SELECT count(*)::int AS count
-        FROM awcms_comments_comments
-        WHERE tenant_id = ${tenantId}
-          AND created_at < ${anonymizeCutoff}
-          AND (author_email_hash IS NOT NULL
-               OR author_ip_hash IS NOT NULL
-               OR author_display_name IS NOT NULL)
+        FROM awcms_comments_comments c
+        WHERE c.tenant_id = ${tenantId}
+          AND c.created_at < ${anonymizeCutoff}
+          AND (c.author_email_hash IS NOT NULL
+               OR c.author_ip_hash IS NOT NULL
+               OR c.author_display_name IS NOT NULL)
+          AND NOT EXISTS (
+            SELECT 1 FROM awcms_processing_restrictions pr
+            JOIN awcms_identities i
+              ON i.tenant_id = pr.tenant_id AND i.profile_id = pr.profile_id
+            JOIN awcms_tenant_users tu
+              ON tu.tenant_id = i.tenant_id AND tu.identity_id = i.id
+            WHERE pr.tenant_id = ${tenantId}
+              AND pr.status IN ('requested', 'applied')
+              AND tu.id = c.author_user_id
+          )
       `) as { count: number }[]);
 
   const subscriptionRows = (await tx`

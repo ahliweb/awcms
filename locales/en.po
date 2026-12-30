@@ -15347,6 +15347,9 @@ msgstr ""
 msgid "Automatic erasure of accounts and profiles"
 msgstr ""
 
+msgid "Deletion of old visits and comments of a signed-in account"
+msgstr ""
+
 msgid "Other deletion by age"
 msgstr ""
 

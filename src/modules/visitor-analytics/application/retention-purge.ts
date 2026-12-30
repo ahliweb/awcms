@@ -59,6 +59,21 @@
  * that is evaluated on the database's. Steps 1 and 5 keep the `now` argument:
  * their tables are not the subject of #1686 and their callers pass it.
  *
+ * ## A restricted person is skipped (Issue #2463, ADR-0203)
+ *
+ * While a request to restrict is `requested` or `applied`, steps 1-4 leave the
+ * rows of that account: an event that names the account or belongs to a session
+ * that names it, and a session that names the account or holds such an event.
+ * The question is part of each statement, before its LIMIT: a restriction
+ * applied between two passes is respected by the next one, a restricted person
+ * takes no place in a batch, and when the question cannot be answered the
+ * statement fails and the whole pass of that tenant rolls back.
+ *
+ * A row is tied to a person by `identity_id` only. A row without one (an
+ * anonymous visit, and every row the public beacon writes today) is purged by
+ * age, even if the same browser belongs to a restricted person: the keyed
+ * hashes are not matched to anybody. The daily rollups are totals.
+ *
  * The two windows of steps 3-4 are held to the descriptor's bounds by
  * `resolveSessionRetentionWindows` (domain), the same numbers `sql/610` enforces
  * on the worker role. A statement the worker's guard refuses (SQLSTATE 23514)
@@ -190,9 +205,29 @@ export async function purgeVisitorAnalyticsData(
   const deletedEvents = await tx`
     DELETE FROM awcms_visit_events
     WHERE id IN (
-      SELECT id FROM awcms_visit_events
-      WHERE tenant_id = ${tenantId} AND occurred_at < ${eventCutoff}
-      ORDER BY occurred_at ASC
+      SELECT e.id FROM awcms_visit_events e
+      WHERE e.tenant_id = ${tenantId} AND e.occurred_at < ${eventCutoff}
+        -- Issue #2463: the account of the event is restricted ...
+        AND NOT EXISTS (
+          SELECT 1 FROM awcms_processing_restrictions pr
+          JOIN awcms_identities i
+            ON i.tenant_id = pr.tenant_id AND i.profile_id = pr.profile_id
+          WHERE pr.tenant_id = ${tenantId}
+            AND pr.status IN ('requested', 'applied')
+            AND i.id = e.identity_id
+        )
+        -- ... or the account of its session.
+        AND NOT EXISTS (
+          SELECT 1 FROM awcms_processing_restrictions pr
+          JOIN awcms_identities i
+            ON i.tenant_id = pr.tenant_id AND i.profile_id = pr.profile_id
+          JOIN awcms_visitor_sessions s
+            ON s.tenant_id = i.tenant_id AND s.identity_id = i.id
+          WHERE pr.tenant_id = ${tenantId}
+            AND pr.status IN ('requested', 'applied')
+            AND s.id = e.visitor_session_id
+        )
+      ORDER BY e.occurred_at ASC
       LIMIT ${batchLimit}
     )
     RETURNING id
@@ -207,11 +242,30 @@ export async function purgeVisitorAnalyticsData(
     UPDATE awcms_visitor_sessions
     SET ip_address = NULL, login_identifier_snapshot = NULL, updated_at = now()
     WHERE id IN (
-      SELECT id FROM awcms_visitor_sessions
-      WHERE tenant_id = ${tenantId}
-        AND last_seen_at < now() - make_interval(days => ${rawDetailRetentionDays})
-        AND (ip_address IS NOT NULL OR login_identifier_snapshot IS NOT NULL)
-      ORDER BY last_seen_at ASC
+      SELECT s.id FROM awcms_visitor_sessions s
+      WHERE s.tenant_id = ${tenantId}
+        AND s.last_seen_at < now() - make_interval(days => ${rawDetailRetentionDays})
+        AND (s.ip_address IS NOT NULL OR s.login_identifier_snapshot IS NOT NULL)
+        -- Issue #2463
+        AND NOT EXISTS (
+          SELECT 1 FROM awcms_processing_restrictions pr
+          JOIN awcms_identities i
+            ON i.tenant_id = pr.tenant_id AND i.profile_id = pr.profile_id
+          WHERE pr.tenant_id = ${tenantId}
+            AND pr.status IN ('requested', 'applied')
+            AND i.id = s.identity_id
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM awcms_processing_restrictions pr
+          JOIN awcms_identities i
+            ON i.tenant_id = pr.tenant_id AND i.profile_id = pr.profile_id
+          JOIN awcms_visit_events e
+            ON e.tenant_id = i.tenant_id AND e.identity_id = i.id
+          WHERE pr.tenant_id = ${tenantId}
+            AND pr.status IN ('requested', 'applied')
+            AND e.visitor_session_id = s.id
+        )
+      ORDER BY s.last_seen_at ASC
       LIMIT ${batchLimit}
     )
     RETURNING id
@@ -230,6 +284,15 @@ export async function purgeVisitorAnalyticsData(
         AND NOT EXISTS (
           SELECT 1 FROM awcms_visit_events e
           WHERE e.visitor_session_id = s.id
+        )
+        -- Issue #2463
+        AND NOT EXISTS (
+          SELECT 1 FROM awcms_processing_restrictions pr
+          JOIN awcms_identities i
+            ON i.tenant_id = pr.tenant_id AND i.profile_id = pr.profile_id
+          WHERE pr.tenant_id = ${tenantId}
+            AND pr.status IN ('requested', 'applied')
+            AND i.id = s.identity_id
         )
       ORDER BY s.last_seen_at ASC
       LIMIT ${batchLimit}
@@ -264,11 +327,30 @@ export async function purgeVisitorAnalyticsData(
         visitor_key_hash = ${ANONYMIZED_VISITOR_KEY_PREFIX} || gen_random_uuid()::text,
         updated_at = now()
     WHERE id IN (
-      SELECT id FROM awcms_visitor_sessions
-      WHERE tenant_id = ${tenantId}
-        AND last_seen_at < now() - make_interval(days => ${anonymizeAfterDays})
-        AND visitor_key_hash NOT LIKE 'anonymized:%'
-      ORDER BY last_seen_at ASC
+      SELECT s.id FROM awcms_visitor_sessions s
+      WHERE s.tenant_id = ${tenantId}
+        AND s.last_seen_at < now() - make_interval(days => ${anonymizeAfterDays})
+        AND s.visitor_key_hash NOT LIKE 'anonymized:%'
+        -- Issue #2463
+        AND NOT EXISTS (
+          SELECT 1 FROM awcms_processing_restrictions pr
+          JOIN awcms_identities i
+            ON i.tenant_id = pr.tenant_id AND i.profile_id = pr.profile_id
+          WHERE pr.tenant_id = ${tenantId}
+            AND pr.status IN ('requested', 'applied')
+            AND i.id = s.identity_id
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM awcms_processing_restrictions pr
+          JOIN awcms_identities i
+            ON i.tenant_id = pr.tenant_id AND i.profile_id = pr.profile_id
+          JOIN awcms_visit_events e
+            ON e.tenant_id = i.tenant_id AND e.identity_id = i.id
+          WHERE pr.tenant_id = ${tenantId}
+            AND pr.status IN ('requested', 'applied')
+            AND e.visitor_session_id = s.id
+        )
+      ORDER BY s.last_seen_at ASC
       LIMIT ${batchLimit}
     )
     RETURNING id

@@ -56,23 +56,24 @@ per request:
 
 ### 2. What asks, and what does not
 
-| Processing                                   | Module                                   | First version                               |
-| -------------------------------------------- | ---------------------------------------- | ------------------------------------------- |
-| Location verdict at a clock-in               | `hr_workforce`                           | **Asks**, before the position is evaluated  |
-| Payroll run                                  | `hr_payroll`                             | Contract in section 5; built with #960      |
-| Pay proposals and approvals                  | `hr_payroll`                             | Does not ask                                |
-| Commission: post, approve, release, pay      | `hr_commission`                          | **Asks**, and the step waits (section 5a)   |
-| Attendance, corrections, shifts, employment  | `hr_workforce`                           | Does not ask: the attendance record is kept |
-| Work figures; staff planned on bookings      | `hr_workforce`, `booking`                | Does not ask                                |
-| Email, push, Telegram and WhatsApp messages  | the delivery modules                     | Does not ask; security mail always goes     |
-| Workflow tasks, visits of a signed-in person | `workflow`, `visitor_analytics`          | Does not ask                                |
-| Reports, comments, media                     | `reporting`, `comments`, `media_library` | Does not ask                                |
-| Purge of location verdicts                   | `hr_workforce`                           | **Asks**: a restricted person is skipped    |
-| Automatic erasure of accounts and profiles   | `data_lifecycle`                         | **Asks**, in the database (section 6)       |
-| Purge of Telegram, push and WhatsApp rows    | the delivery modules                     | **Asks**: a restricted person is skipped    |
-| Purge of email messages and attempts         | `email`                                  | **Asks**, matched by address (section 7)    |
-| Other retention purges                       | every module                             | Do not ask yet: #2463 (section 7)           |
-| Login, sessions, audit                       | `identity_access`, `logging`             | Never ask: security                         |
+| Processing                                   | Module                                   | First version                                       |
+| -------------------------------------------- | ---------------------------------------- | --------------------------------------------------- |
+| Location verdict at a clock-in               | `hr_workforce`                           | **Asks**, before the position is evaluated          |
+| Payroll run                                  | `hr_payroll`                             | Contract in section 5; built with #960              |
+| Pay proposals and approvals                  | `hr_payroll`                             | Does not ask                                        |
+| Commission: post, approve, release, pay      | `hr_commission`                          | **Asks**, and the step waits (section 5a)           |
+| Attendance, corrections, shifts, employment  | `hr_workforce`                           | Does not ask: the attendance record is kept         |
+| Work figures; staff planned on bookings      | `hr_workforce`, `booking`                | Does not ask                                        |
+| Email, push, Telegram and WhatsApp messages  | the delivery modules                     | Does not ask; security mail always goes             |
+| Workflow tasks, visits of a signed-in person | `workflow`, `visitor_analytics`          | Does not ask                                        |
+| Reports, comments, media                     | `reporting`, `comments`, `media_library` | Does not ask                                        |
+| Purge of location verdicts                   | `hr_workforce`                           | **Asks**: a restricted person is skipped            |
+| Automatic erasure of accounts and profiles   | `data_lifecycle`                         | **Asks**, in the database (section 6)               |
+| Purge of Telegram, push and WhatsApp rows    | the delivery modules                     | **Asks**: a restricted person is skipped            |
+| Purge of email messages and attempts         | `email`                                  | **Asks**, matched by address (section 7)            |
+| Purge of visits and aged comments            | `visitor_analytics`, `comments`          | **Asks** where the row names an account (section 6) |
+| Other retention purges                       | every module                             | Do not ask yet: #2463 (section 7)                   |
+| Login, sessions, audit                       | `identity_access`, `logging`             | Never ask: security                                 |
 
 Also not covered: colleagues can still open and export the data; backups; data already
 with a provider; WhatsApp to a bare number, which names no person.
@@ -167,6 +168,19 @@ changes and the caller retries.
     the statement fails, that tenant loses nothing and the run reports it.
   - Every pass that tells, proposes or erases takes the shared form of the retention lock of
     the tenant before it reads, so recording a request (section 3) waits for it.
+- **Visits and comments (#2463, step 3):** a row is tied to a person only through the account
+  it names. No row is matched by an address, a cookie or a network hash.
+  - `analytics:purge` and `POST /api/v1/analytics/retention/purge` keep the visit events and
+    sessions of a restricted account: nothing of them is deleted, cleared or anonymized. A
+    session and its events count together, whichever of the two names the account.
+  - `comments:retention` keeps the author fields of the aged comments of a restricted
+    registered author.
+  - The question is part of each statement, before its `LIMIT`. When it cannot be answered,
+    the pass of that tenant deletes and changes nothing.
+  - Not covered: anonymous visits and comments, the daily visit totals, reply subscriptions
+    (they hold a keyed hash and an encrypted address), abuse reports and abuse telemetry.
+    The public visit beacon records no account today, so the visits it collects are tied to
+    nobody and are purged by age.
 - **Export:** goes on, and contains the restriction with its reason.
 - **Legal hold:** keeps rows; a restriction stops their use. Both can apply.
 - **Restore:** a restriction made after the backup is lost and processing would resume

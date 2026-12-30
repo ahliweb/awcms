@@ -380,6 +380,14 @@ A person may ask that their data is only stored and no longer used. The rules ar
   test-send recipients are still purged by age. WhatsApp rows that hold only a number or a hash of one (a message without a
   profile, service windows, webhook receipts, media requests) are not matched here and are
   still purged. Expiry of waiting messages goes on. If you need evidence that is not covered here, place a legal hold.
+- **Visits and comments of an account stay too** (#2463), from the moment of the request:
+  `analytics:purge` (and the on-demand purge) neither deletes, clears nor anonymizes the visit
+  events and sessions that name the account, and `comments:retention` keeps the author fields
+  of the registered author's comments. Anonymous visits and comments, reply subscriptions,
+  abuse reports and the daily totals name no account and are not covered. The public visit
+  beacon records no account today, so the visits it collects are purged by age. When the
+  question fails, the visit purge rolls back that tenant and goes on with the others; the
+  comment job stops.
 - **When the restriction question fails** in one of these three jobs (for example a missing
   grant), the whole pass of that tenant is rolled back: nothing is deleted, and for Telegram
   and WhatsApp the expiry of waiting messages, the clearing of their content and the ending

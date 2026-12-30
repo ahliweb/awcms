@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:412f28c8bffc0bea48affa04d5cf433bb8800bd78c8decf8cd8e13f952fb5c09 -->
+<!-- i18n-source-hash: sha256:076c40a0bc5e3be8b131a7a066f7761cea99245c98f12f767b3eb756c9968d10 -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -61,23 +61,24 @@ permintaan:
 
 ### 2. Apa yang bertanya, dan apa yang tidak
 
-| Pemrosesan                                    | Modul                                    | Versi pertama                                    |
-| --------------------------------------------- | ---------------------------------------- | ------------------------------------------------ |
-| Putusan lokasi saat absen                     | `hr_workforce`                           | **Bertanya**, sebelum posisinya dinilai          |
-| Run penggajian                                | `hr_payroll`                             | Kontrak di bagian 5; dibangun bersama #960       |
-| Usulan dan persetujuan gaji                   | `hr_payroll`                             | Tidak bertanya                                   |
-| Komisi: catat, setujui, cairkan, bayar        | `hr_commission`                          | **Bertanya**, dan langkahnya menunggu (5a)       |
-| Absensi, koreksi, shift, hubungan kerja       | `hr_workforce`                           | Tidak bertanya: catatan absensinya disimpan      |
-| Angka kerja; staf yang dijadwalkan di booking | `hr_workforce`, `booking`                | Tidak bertanya                                   |
-| Pesan email, push, Telegram, dan WhatsApp     | modul pengiriman                         | Tidak bertanya; email keamanan selalu dikirim    |
-| Tugas workflow, kunjungan orang yang login    | `workflow`, `visitor_analytics`          | Tidak bertanya                                   |
-| Laporan, komentar, media                      | `reporting`, `comments`, `media_library` | Tidak bertanya                                   |
-| Purge putusan lokasi                          | `hr_workforce`                           | **Bertanya**: orang yang dibatasi dilewati       |
-| Penghapusan otomatis akun dan profil          | `data_lifecycle`                         | **Bertanya**, di basis data (bagian 6)           |
-| Purge baris Telegram, push, dan WhatsApp      | modul pengiriman                         | **Bertanya**: orang yang dibatasi dilewati       |
-| Purge pesan surel dan percobaan kirimnya      | `email`                                  | **Bertanya**, dicocokkan lewat alamat (bagian 7) |
-| Purge retensi lainnya                         | setiap modul                             | Belum bertanya: #2463 (bagian 7)                 |
-| Login, sesi, audit                            | `identity_access`, `logging`             | Tidak pernah bertanya: keamanan                  |
+| Pemrosesan                                    | Modul                                    | Versi pertama                                       |
+| --------------------------------------------- | ---------------------------------------- | --------------------------------------------------- |
+| Putusan lokasi saat absen                     | `hr_workforce`                           | **Bertanya**, sebelum posisinya dinilai             |
+| Run penggajian                                | `hr_payroll`                             | Kontrak di bagian 5; dibangun bersama #960          |
+| Usulan dan persetujuan gaji                   | `hr_payroll`                             | Tidak bertanya                                      |
+| Komisi: catat, setujui, cairkan, bayar        | `hr_commission`                          | **Bertanya**, dan langkahnya menunggu (5a)          |
+| Absensi, koreksi, shift, hubungan kerja       | `hr_workforce`                           | Tidak bertanya: catatan absensinya disimpan         |
+| Angka kerja; staf yang dijadwalkan di booking | `hr_workforce`, `booking`                | Tidak bertanya                                      |
+| Pesan email, push, Telegram, dan WhatsApp     | modul pengiriman                         | Tidak bertanya; email keamanan selalu dikirim       |
+| Tugas workflow, kunjungan orang yang login    | `workflow`, `visitor_analytics`          | Tidak bertanya                                      |
+| Laporan, komentar, media                      | `reporting`, `comments`, `media_library` | Tidak bertanya                                      |
+| Purge putusan lokasi                          | `hr_workforce`                           | **Bertanya**: orang yang dibatasi dilewati          |
+| Penghapusan otomatis akun dan profil          | `data_lifecycle`                         | **Bertanya**, di basis data (bagian 6)              |
+| Purge baris Telegram, push, dan WhatsApp      | modul pengiriman                         | **Bertanya**: orang yang dibatasi dilewati          |
+| Purge pesan surel dan percobaan kirimnya      | `email`                                  | **Bertanya**, dicocokkan lewat alamat (bagian 7)    |
+| Purge kunjungan dan komentar lama             | `visitor_analytics`, `comments`          | **Bertanya** bila barisnya menyebut akun (bagian 6) |
+| Purge retensi lainnya                         | setiap modul                             | Belum bertanya: #2463 (bagian 7)                    |
+| Login, sesi, audit                            | `identity_access`, `logging`             | Tidak pernah bertanya: keamanan                     |
 
 Yang juga tidak tercakup: rekan kerja tetap bisa membuka dan mengekspor datanya; cadangan;
 data yang sudah ada di penyedia; WhatsApp ke nomor saja, yang tidak menyebut orang.
@@ -177,6 +178,21 @@ lama tidak ada yang berubah dan pemanggilnya mencoba lagi.
     dijawab, pernyataannya gagal, tenant itu tidak kehilangan apa pun, dan run melaporkannya.
   - Setiap putaran yang memberi tahu, mengusulkan, atau menghapus mengambil bentuk bersama
     kunci retensi tenant sebelum membaca, jadi pencatatan permintaan (bagian 3) menunggunya.
+- **Kunjungan dan komentar (#2463, langkah 3):** sebuah baris terikat ke orang hanya lewat
+  akun yang disebutnya. Tidak ada baris yang dicocokkan lewat alamat, cookie, atau hash
+  jaringan.
+  - `analytics:purge` dan `POST /api/v1/analytics/retention/purge` menahan event kunjungan
+    dan sesi milik akun yang dibatasi: tidak ada yang dihapus, dikosongkan, atau
+    dianonimkan. Sebuah sesi dan event-nya dihitung bersama, siapa pun di antara keduanya
+    yang menyebut akunnya.
+  - `comments:retention` menahan isian penulis pada komentar lama milik penulis terdaftar
+    yang dibatasi.
+  - Pertanyaannya bagian dari tiap pernyataan, sebelum `LIMIT`-nya. Bila tidak bisa dijawab,
+    putaran tenant itu tidak menghapus atau mengubah apa pun.
+  - Tidak dicakup: kunjungan dan komentar anonim, total kunjungan harian, langganan balasan
+    (isinya hash berkunci dan alamat terenkripsi), laporan penyalahgunaan, dan telemetri
+    penyalahgunaan. Beacon kunjungan publik saat ini tidak mencatat akun, jadi kunjungan
+    yang dikumpulkannya tidak terikat ke siapa pun dan dihapus menurut umur.
 - **Ekspor:** tetap berjalan, dan memuat pembatasannya beserta alasannya.
 - **Penahanan hukum:** menyimpan baris; pembatasan menghentikan pemakaiannya. Keduanya bisa
   berlaku bersamaan.

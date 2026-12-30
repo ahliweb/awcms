@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](privacy-analysis.md)
 
-<!-- i18n-source-hash: sha256:edf06739bdca784cabffc002927d2c244c74e294c5a29a93ba79b524b938a41e -->
+<!-- i18n-source-hash: sha256:269f76f66bbe32be3ab3c1eb121d530e4279a24238a54de76f2b8338f0c26f56 -->
 
 # Analisis privasi (langkah 3 alur pengembangan)
 
@@ -176,11 +176,13 @@ pengendali data yang terpisah, dan FORCE RLS memodelkan hal yang benar.
   berakhir (#2403), begitu juga akun dan profilnya, serta baris Telegram, push, WhatsApp, dan surel
   miliknya yang sudah selesai (#2463). Surel dicocokkan lewat alamat, jadi surel ke alamat
   yang tidak lagi dimiliki orangnya terlewat, dan surel ke alamat bersama disimpan lebih
-  lama untuk semua pemakainya. Pemberitahuan privasi harus
+  lama untuk semua pemakainya. Catatan kunjungan dan
+  isian penulis komentar yang menyebut akunnya juga tetap ada (#2463); kunjungan dan
+  komentar anonim tidak. Pemberitahuan privasi harus
   menyebutkannya, misalnya: "Bila Anda meminta kami membatasi pemrosesan data Anda, hasil
   cek lokasi absensi, akun, profil, dan catatan pesan yang dikirim kepada Anda (bukan catatan
   WhatsApp yang hanya memuat nomor Anda, dan bukan surel ke alamat yang tidak lagi Anda pakai
-  pada kami) kami simpan sampai pembatasannya berakhir, juga
+  pada kami), serta catatan kunjungan dan komentar yang menyebut akun Anda, kami simpan sampai pembatasannya berakhir, juga
   setelah masa simpan normalnya."
 - **Alamat buletin yang berhenti.** Disimpan satu tahun setelah hari orangnya berhenti,
   karena catatan itu menjawab keluhan di kemudian hari. Diputuskan pemilik pada
