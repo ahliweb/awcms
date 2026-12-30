@@ -23,6 +23,7 @@ import path from "node:path";
 
 import {
   normalizeRegionRows,
+  RegionNormalizationError,
   type NormalizedRegion
 } from "../domain/region-normalization";
 import {
@@ -128,6 +129,15 @@ export function deriveDatasetCode(
 }
 
 /**
+ * The code of a rejected attempt. It differs from the code of the dataset, so
+ * the same bytes can still be imported once the cause is gone: a wrong manifest
+ * or a parser bug is fixed without changing the dump.
+ */
+export function deriveRejectedDatasetCode(datasetCode: string): string {
+  return `${datasetCode}-rejected`;
+}
+
+/**
  * Parses + normalizes + validates the vendored dump. Pure enough to run in a
  * dry run: reads files, touches no database.
  */
@@ -194,13 +204,20 @@ export async function planDatasetImport(options: {
   let regions: NormalizedRegion[] = [];
 
   if (parsed.rows.length > 0) {
-    const normalized = normalizeRegionRows(parsed.rows);
-    regions = normalized.regions;
+    try {
+      const normalized = normalizeRegionRows(parsed.rows);
+      regions = normalized.regions;
 
-    if (normalized.orphanCodes.length > 0) {
-      errors.push(
-        `${normalized.orphanCodes.length} region(s) reference a parent absent from the file: ${normalized.orphanCodes.slice(0, 5).join(", ")}.`
-      );
+      if (normalized.orphanCodes.length > 0) {
+        errors.push(
+          `${normalized.orphanCodes.length} region(s) reference a parent absent from the file: ${normalized.orphanCodes.slice(0, 5).join(", ")}.`
+        );
+      }
+    } catch (error) {
+      // A code with a shape no tier has is a problem of the dump like the others.
+      if (!(error instanceof RegionNormalizationError)) throw error;
+
+      errors.push(`${dumpPath}: ${error.message}`);
     }
   } else {
     errors.push(`${dumpPath} produced no region rows at all.`);
@@ -413,17 +430,10 @@ export async function commitDatasetImport(
  *
  * ## The re-run-the-same-bad-dump case
  *
- * `dataset_code` is deterministic (upstream commit + file checksum), so
- * re-running identical bytes recomputes the identical code. `ON CONFLICT …
- * DO UPDATE … WHERE status = 'rejected'` makes that an update-in-place
- * (refreshed reason and timestamp) instead of a unique-violation or a second,
- * duplicate row an operator would have to puzzle over — no `error.errno`/
- * `error.code` branching needed, since the database resolves the collision
- * declaratively in one round trip. If the existing row somehow is NOT
- * `rejected` (only possible if the same bytes previously validated — not
- * achievable through this pipeline, since a fixed `planDatasetImport` result
- * for identical bytes is deterministic), the `WHERE` guard refuses to touch it
- * and this function reports the existing row without altering it.
+ * The code is deterministic (`deriveRejectedDatasetCode`), so the same bytes
+ * hit the same row and `ON CONFLICT … DO UPDATE` refreshes its reason and
+ * timestamp. It never touches an imported dataset: those have another code, and
+ * a row under this code that is not `rejected` would fail the CHECK of sql/149.
  */
 export async function recordRejectedImport(
   sql: Bun.SQL,
@@ -447,7 +457,7 @@ export async function recordRejectedImport(
        source_license, source_reference, source_file_sha256, row_count,
        status, rejection_reason, created_by)
     VALUES
-      (${plan.datasetCode}, ${IDN_ADMIN_REGIONS_SOURCE_REPOSITORY},
+      (${deriveRejectedDatasetCode(plan.datasetCode)}, ${IDN_ADMIN_REGIONS_SOURCE_REPOSITORY},
        ${IDN_ADMIN_REGIONS_SOURCE_PATH}, ${plan.sourceCommitSha},
        ${IDN_ADMIN_REGIONS_SOURCE_LICENSE}, ${plan.decreeReference},
        ${plan.sourceFileSha256}, 0, 'rejected', ${reason},
@@ -455,42 +465,15 @@ export async function recordRejectedImport(
     ON CONFLICT (dataset_code) DO UPDATE
       SET rejection_reason = EXCLUDED.rejection_reason,
           created_at = now()
-      WHERE awcms_idn_region_datasets.status = 'rejected'
     RETURNING id, dataset_code, (xmax = 0) AS inserted
   `) as { id: string; dataset_code: string; inserted: boolean }[];
 
-  const row = inserted[0];
-
-  if (row) {
-    return {
-      datasetId: row.id,
-      datasetCode: row.dataset_code,
-      status: "rejected",
-      inserted: row.inserted
-    };
-  }
-
-  // The `WHERE` guard refused the update: the conflicting row exists with a
-  // status other than `rejected`. Report it rather than throw — see the
-  // doc comment above for why this should be unreachable in practice.
-  const existing = (await sql`
-    SELECT id, dataset_code FROM awcms_idn_region_datasets
-    WHERE dataset_code = ${plan.datasetCode}
-  `) as { id: string; dataset_code: string }[];
-
-  const found = existing[0];
-
-  if (!found) {
-    throw new DatasetImportError(
-      "Failed to record the rejected dataset, and no conflicting row was found either.",
-      plan.errors
-    );
-  }
+  const row = inserted[0]!;
 
   return {
-    datasetId: found.id,
-    datasetCode: found.dataset_code,
+    datasetId: row.id,
+    datasetCode: row.dataset_code,
     status: "rejected",
-    inserted: false
+    inserted: row.inserted
   };
 }

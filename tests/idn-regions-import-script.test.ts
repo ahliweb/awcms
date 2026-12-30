@@ -1,101 +1,69 @@
 /**
- * `bun run idn-regions:import` (ADR-0046, Issue #768): a `--commit` run whose
- * dump fails validation leaves a `rejected` dataset row. The writer itself is
- * covered in `tests/integration/idn-admin-regions.integration.test.ts`; this
- * pins that the command calls it, which it did not until this test.
+ * `bun run idn-regions:import` on a dump that fails validation (ADR-0046,
+ * Issue #768), without a database. Recording the rejection and importing the
+ * corrected dump run in `tests/integration/idn-admin-regions.integration.test.ts`.
  */
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
-import { main } from "../scripts/idn-regions-import";
-import type { DatasetImportPlan } from "../src/modules/idn-admin-regions/application/dataset-import";
+import {
+  runImportCommand,
+  writeImportFixture
+} from "./support/idn-regions-import-fixture";
 
-const plan = (errors: string[]) =>
-  ({
-    sourceFile: "wilayah.sql",
-    sourceCommitSha: "c0ffee",
-    sourceFileSha256: "00",
-    decreeReference: "decree",
-    datasetCode: "code",
-    rowCount: 0,
-    countsByType: {},
-    errors
-  }) as unknown as DatasetImportPlan;
+// Nothing listens there.
+const UNREACHABLE = "postgres://nobody@127.0.0.1:1/none";
+const env = { DATABASE_URL: UNREACHABLE, WORKER_DATABASE_URL: UNREACHABLE };
 
-const calls: string[] = [];
-const deps = (errors: string[], record?: () => Promise<never>) => ({
-  plan: async () => plan(errors),
-  reject:
-    record ??
-    (async (rejected: DatasetImportPlan) => {
-      calls.push(`reject:${rejected.errors.join()}`);
+let rootDir: string;
 
-      return {
-        datasetId: "id",
-        datasetCode: rejected.datasetCode,
-        status: "rejected" as const,
-        inserted: true
-      };
-    }),
-  commit: async () => {
-    calls.push("commit");
-
-    return {
-      datasetId: "id",
-      datasetCode: "code",
-      rowCount: 1,
-      status: "validated" as const
-    };
-  }
+beforeEach(async () => {
+  rootDir = await mkdtemp(path.join(tmpdir(), "idn-regions-command-"));
 });
 
-const silenced: { mockRestore(): void }[] = [];
-
-beforeEach(() => {
-  calls.length = 0;
-  process.exitCode = 0;
-  silenced.push(
-    spyOn(console, "log").mockImplementation(() => {}),
-    spyOn(console, "error").mockImplementation(() => {})
-  );
-});
-
-afterEach(() => {
-  for (const spy of silenced.splice(0)) spy.mockRestore();
-  process.exitCode = 0;
-});
+afterEach(() => rm(rootDir, { recursive: true, force: true }));
 
 describe("idn-regions:import", () => {
-  test("a rejected dump is recorded with --commit, and the run still fails", async () => {
-    await main(["--commit"], deps(["bad row"]));
+  test("a valid dump passes the dry run", async () => {
+    await writeImportFixture(rootDir);
 
-    expect(calls).toEqual(["reject:bad row"]);
-    expect(process.exitCode).toBe(1);
+    const { exitCode, output } = runImportCommand(rootDir, [], env);
+
+    expect(exitCode, output).toBe(0);
+    expect(output).toContain("nothing written");
   });
 
-  test("a dry run of a rejected dump writes nothing", async () => {
-    await main([], deps(["bad row"]));
+  test("a dry run of a rejected dump lists the problem and needs no database", async () => {
+    await writeImportFixture(rootDir, { manifestSha256: "wrong" });
 
-    expect(calls).toEqual([]);
-    expect(process.exitCode).toBe(1);
+    const { exitCode, output } = runImportCommand(rootDir, [], env);
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("Checksum mismatch");
+    expect(output).not.toContain("ERR_POSTGRES");
+    expect(output).not.toContain("recorded as rejected");
   });
 
-  test("a valid dump is imported only with --commit", async () => {
-    await main([], deps([]));
-    expect(calls).toEqual([]);
+  test("with --commit the rejection goes to the database, and a database failure hides nothing", async () => {
+    await writeImportFixture(rootDir, { manifestSha256: "wrong" });
 
-    await main(["--commit"], deps([]));
-    expect(calls).toEqual(["commit"]);
-    expect(process.exitCode).toBe(0);
+    const { exitCode, output } = runImportCommand(rootDir, ["--commit"], env);
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("Checksum mismatch");
+    expect(output).toContain("idn-regions:import —");
+    expect(output).not.toContain("recorded as rejected");
   });
 
-  test("a rejection that cannot be recorded does not hide the failure", async () => {
-    await main(
-      ["--commit"],
-      deps(["bad row"], async () => {
-        throw new Error("no database");
-      })
-    );
+  test("a region code with a shape no tier has is a listed problem", async () => {
+    await writeImportFixture(rootDir, { villageCode: "11.01.01.2001.9" });
 
-    expect(process.exitCode).toBe(1);
+    const { exitCode, output } = runImportCommand(rootDir, [], env);
+
+    expect(exitCode).toBe(1);
+    expect(output).toContain("idn-regions:import FAILED");
+    expect(output).toContain("11.01.01.2001.9");
   });
 });
