@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { buildEvidence } from "../scripts/ci-evidence";
 import {
   artifactName,
@@ -23,6 +23,7 @@ const hosted = (overrides: Partial<HostedRun> = {}): HostedRun => ({
   run_attempt: 1,
   path: ".github/workflows/ci.yml",
   status: "completed",
+  conclusion: "success",
   head_sha: SHA_A,
   repository: { full_name: "example/repo" },
   ...overrides
@@ -81,6 +82,15 @@ describe("ci-evidence-verify", () => {
     ).toBe("INVALID");
   });
 
+  test("a run that GitHub does not report as successful is never verified", () => {
+    const judge = (conclusion: string | null) =>
+      judgeEvidence(evidence(), SHA_A, hosted({ conclusion }));
+
+    expect(judge("failure")).toBe("failed");
+    expect(judge("cancelled")).toBe("incomplete");
+    expect(judge(null)).toBe("incomplete");
+  });
+
   test("only a verified run exits 0", () => {
     expect(
       Object.entries(EXIT_CODES)
@@ -128,5 +138,50 @@ describe("ci-evidence-verify", () => {
     expect(verify(JSON.stringify(evidence({ quality: "skipped" })))[0]).toBe(2);
     expect(verify("{}")[0]).toBe(1);
     expect(verify("not json")[0]).toBe(2);
+  });
+
+  test("the command reads the run and its artifact through gh", () => {
+    // A stand-in for `gh`: the first call lists the runs, the second downloads.
+    const gh = join(directory, "gh");
+    const runs = join(directory, "runs.json");
+    const artifact = join(directory, "artifact.json");
+
+    writeFileSync(
+      gh,
+      `#!/bin/sh
+if [ "$1" = api ]; then cat "${runs}"; exit; fi
+test "$5" = ci-evidence-123-1 || exit 1
+test -s "${artifact}" || { echo "no artifact" >&2; exit 1; }
+cp "${artifact}" "$7/ci-evidence.json"
+`
+    );
+    chmodSync(gh, 0o755);
+
+    const verify = (list: HostedRun[], content: string) => {
+      writeFileSync(runs, JSON.stringify({ workflow_runs: list }));
+      writeFileSync(artifact, content);
+
+      return Bun.spawnSync(
+        [process.execPath, "scripts/ci-evidence-verify.ts", "--sha", SHA_A],
+        {
+          env: {
+            ...process.env,
+            PATH: `${directory}${delimiter}${process.env.PATH}`
+          }
+        }
+      ).exitCode;
+    };
+    const text = JSON.stringify(evidence());
+
+    expect(verify([hosted()], text)).toBe(0);
+    expect(verify([hosted({ conclusion: "failure" })], text)).toBe(1);
+    expect(verify([hosted({ conclusion: "cancelled" })], text)).toBe(2);
+    expect(verify([], text)).toBe(2);
+    expect(
+      verify([hosted({ status: "in_progress", conclusion: null })], text)
+    ).toBe(2);
+    // The artifact expired, or arrived broken.
+    expect(verify([hosted()], "")).toBe(2);
+    expect(verify([hosted()], "{")).toBe(2);
   });
 });

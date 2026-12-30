@@ -10,11 +10,15 @@
  * the commit, then its artifact, into a temporary directory that it removes.
  *
  * Exit codes follow `ci:local`: 0 verified, 1 failed or invalid, 2 not run,
- * incomplete or unreadable, 3 stale.
+ * incomplete or unreadable, 3 stale, 64 usage error.
  *
- * This is not a merge gate. The document is written by the code of the commit it
- * describes, so a pull request that changes the evidence script can write what it
- * likes. The required checks and the ruleset decide about merging.
+ * What it does not prove:
+ * - With `--file` no run is asked: a file that somebody wrote by hand passes.
+ * - The run of a pull request tests the merge of the commit with `main` as it was
+ *   then. A later change of `main` is not `STALE`.
+ * - Only the CI run with the highest id counts, not an older one that ran again.
+ * - It is not a merge gate. The document is written by the code of the commit it
+ *   describes. The required checks and the ruleset decide about merging.
  */
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -35,6 +39,7 @@ export type HostedRun = {
   run_attempt: number;
   path: string;
   status: string;
+  conclusion: string | null;
   head_sha: string;
   repository: { full_name: string };
 };
@@ -69,7 +74,11 @@ export function artifactName(
   return `ci-evidence-${run.id}-${run.run_attempt}`;
 }
 
-/** The verdict for `sha`; a document of another run than `run` is INVALID. */
+/**
+ * The verdict for `sha`. A document of another run than `run` is INVALID. The
+ * conclusion of the run comes from GitHub and not from the document: a run can fail
+ * after the document was uploaded, or in a job that the document does not know.
+ */
 export function judgeEvidence(
   doc: unknown,
   sha: string,
@@ -81,11 +90,17 @@ export function judgeEvidence(
 
   const claimed = (doc as CiEvidence).run;
 
-  return claimed.id === String(run.id) &&
-    claimed.attempt === String(run.run_attempt) &&
-    claimed.repository === run.repository.full_name
-    ? verdict
-    : "INVALID";
+  if (
+    claimed.id !== String(run.id) ||
+    claimed.attempt !== String(run.run_attempt) ||
+    claimed.repository !== run.repository.full_name
+  ) {
+    return "INVALID";
+  }
+
+  if (verdict !== "verified" || run.conclusion === "success") return verdict;
+
+  return run.conclusion === "failure" ? "failed" : "incomplete";
 }
 
 export type Options = { sha: string | null; file: string | null };
@@ -164,6 +179,9 @@ function readHosted(sha: string): { run: HostedRun | null; doc: unknown } {
   }
 }
 
+/** Text of the document on one line, without control characters. */
+const printable = (text: string): string => text.replace(/[^\x20-\x7e]/g, "?");
+
 function report(
   verdict: EvidenceVerdict,
   sha: string,
@@ -178,13 +196,19 @@ function report(
     console.log(
       problems.length > 0
         ? `  ${problems.join("\n  ")}`
-        : "  the document names another run than the one it was read from"
+        : "  the document names another run, or its verdicts do not follow from its jobs"
     );
   } else if (verdict === "STALE") {
     console.log(`  the document describes ${(doc as CiEvidence).commit.sha}`);
   } else if (verdict !== "NOT_RUN") {
-    for (const job of (doc as CiEvidence).jobs) {
-      console.log(`  ${job.verdict.padEnd(8)} ${job.id} (${job.result})`);
+    const { commit, jobs } = doc as CiEvidence;
+
+    console.log(`  ${printable(commit.event)} run of ${printable(commit.ref)}`);
+
+    for (const job of jobs) {
+      console.log(
+        `  ${job.verdict.padEnd(8)} ${printable(job.id)} (${printable(job.result)})`
+      );
     }
   }
 
@@ -198,7 +222,7 @@ function main(argv: string[]): number {
     console.error(
       "usage: bun run ci:evidence:verify [--sha <40 hex digits>] [--file <ci-evidence.json>]"
     );
-    return 2;
+    return 64;
   }
 
   try {
@@ -207,7 +231,12 @@ function main(argv: string[]): number {
     if (options.file !== null) {
       const doc: unknown = JSON.parse(readFileSync(options.file, "utf8"));
 
-      return report(judgeEvidence(doc, sha, null), sha, doc);
+      return report(
+        judgeEvidence(doc, sha, null),
+        sha,
+        doc,
+        " (from a file, the CI run was not checked)"
+      );
     }
 
     const hosted = readHosted(sha);
@@ -227,7 +256,7 @@ function main(argv: string[]): number {
       judgeEvidence(hosted.doc, sha, hosted.run),
       sha,
       hosted.doc,
-      ` (run ${hosted.run.id}, attempt ${hosted.run.run_attempt})`
+      ` (run ${hosted.run.id}, attempt ${hosted.run.run_attempt}, concluded ${hosted.run.conclusion})`
     );
   } catch (error) {
     // An expired artifact, no `gh`, no network, a broken file: nothing is known,

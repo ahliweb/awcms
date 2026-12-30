@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ci-cd-hybrid-roadmap.md)
 
-<!-- i18n-source-hash: sha256:a0dc69de5732181d7268c64ecd267d56a376bd40af7decf27910f29bfa3bd822 -->
+<!-- i18n-source-hash: sha256:a16c05801d98e000366347be3d23b61af6821bf5aa9dbb8aa352623c6a868c8b -->
 
 # CI portabel dan keamanan rantai pasok AWCMS
 
@@ -43,7 +43,8 @@ Bukti per SHA commit adalah artifact JSON yang diunggah run GitHub-hosted. Tidak
 - Verdict: hanya hasil job `success` yang `verified`; `failure` adalah `failed`; `skipped`, `cancelled`, atau yang tak dikenal adalah `not_run`, tidak pernah `verified`. Run adalah `failed` bila ada job gagal, `incomplete` bila ada job tidak berjalan, selain itu `verified`.
 - Keluarannya deterministik (tanpa jam dinding), skrip tidak memanggil jaringan dan tidak membaca rahasia.
 - Deteksi basi: `verifyEvidenceForSha` mengembalikan `STALE` bila dokumen menyebut commit yang berbeda dari yang dinilai, dan `INVALID` bila tidak sesuai skema.
-- Membacanya kembali: `bun run ci:evidence:verify [--sha <sha lengkap>]` mencari run CI terbaru untuk commit itu, mengunduh artifact-nya, lalu menilainya. Dokumennya juga harus menyebut run tersebut. Kode keluar: 0 `verified`, 1 `failed` atau `INVALID`, 2 `incomplete`, `NOT_RUN`, atau tidak terbaca (artifact kedaluwarsa setelah 90 hari), 3 `STALE`. Dengan `--file`, yang dinilai adalah berkas yang sudah ada. Perintah ini memerlukan CLI `gh` yang sudah masuk, dan hanya membaca.
+- Membacanya kembali: `bun run ci:evidence:verify [--sha <sha lengkap>]` mencari run CI terbaru untuk commit itu, mengunduh artifact-nya, lalu menilainya. Dokumennya harus menyebut run itu, penilaiannya harus sesuai dengan hasil job di dalamnya, dan GitHub harus melaporkan run itu berhasil. Kode keluar: 0 `verified`, 1 `failed` atau `INVALID`, 2 `incomplete`, `NOT_RUN`, atau tidak terbaca (artifact kedaluwarsa setelah 90 hari), 3 `STALE`, 64 salah pemakaian. Dengan `--file`, yang dinilai adalah berkas yang sudah ada tanpa memeriksa run-nya, sehingga berkas buatan tangan pun lolos. Perintah ini memerlukan CLI `gh` yang sudah masuk, dan hanya membaca.
+- Run sebuah pull request menguji gabungan commit itu dengan `main` pada saat itu. Perubahan `main` sesudahnya tidak membuat buktinya `STALE`. Yang dihitung hanya run CI dengan id tertinggi, bukan run lama yang dijalankan ulang.
 - Ini bukan gerbang merge. Dokumennya ditulis oleh kode dari commit yang dijelaskannya, sehingga pull request yang mengubah skrip bukti dapat menulis apa saja. Yang memutuskan adalah check wajib dan ruleset.
 - Tersisa, tidak tercakup di sini: SBOM atau digest artefak dalam catatan ini (SBOM dan provenance image terbit tetap di `release.yml`).
 
