@@ -194,6 +194,15 @@ export const DELETE = defineTenantRoute<DeletePrepared>({
       );
     }
 
+    // Before the write: a returned 400 does not roll the transaction back.
+    if (reason.length > 500) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "Delete reason must be at most 500 characters."
+      );
+    }
+
     const deleted = await softDeleteRedirect(
       tx,
       tenantId,
@@ -216,14 +225,6 @@ export const DELETE = defineTenantRoute<DeletePrepared>({
       attributes: { reason },
       correlationId
     });
-
-    if (reason.length > 500) {
-      return fail(
-        400,
-        "VALIDATION_ERROR",
-        "Delete reason must be at most 500 characters."
-      );
-    }
 
     return ok(deleted);
   }
