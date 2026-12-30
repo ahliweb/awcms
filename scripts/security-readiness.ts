@@ -1072,6 +1072,10 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // unchanged: actively written, DELETE removed (a lead is soft-deleted or
   // anonymised, never hard-deleted by the runtime).
   awcms_crm_leads: ["SELECT", "INSERT", "UPDATE"],
+  // Moved here from `crm_leads.expectedPrivileges` for the same reason by
+  // `sql/1321` (Issue #2463): awcms_worker reads four columns of the merge
+  // records. The runtime privilege is unchanged.
+  awcms_crm_lead_merges: ["SELECT", "INSERT", "UPDATE"],
   // ADR-0152 / `sql/350` (Issue #1156). NOT retired -- the customer Telegram
   // endpoints, contacts, consent evidence, inbound receipts and outbound queue,
   // all actively written. Narrowed by removing DELETE everywhere (an endpoint is
@@ -2834,6 +2838,8 @@ export const WORKER_COLUMN_GRANTS: Record<
     UPDATE: ["status", "decided_by", "decided_at", "updated_at"]
   },
   awcms_hr_employments: { UPDATE: ["updated_at"] },
+  // sql/1320 (Issue #2463): the archive pass marks what it has written.
+  awcms_subject_requests: { UPDATE: ["archived_at"] },
   // sql/414 (Issue ahliweb/awcms#1335): the omes_control workflow-verdict settler
   // moves a pending request / egress approval to the workflow's verdict. The
   // request itself (operation, parameters, requester, link) is not writable.
@@ -3159,6 +3165,10 @@ export const WORKER_COLUMN_GRANTS: Record<
   // both sides of a merge.
   awcms_crm_leads: {
     SELECT: ["tenant_id", "id", "status", "deleted_at", "merged_into_lead_id"]
+  },
+  // sql/1321 (Issue #2463): the live merges, for the same hold.
+  awcms_crm_lead_merges: {
+    SELECT: ["tenant_id", "survivor_lead_id", "absorbed_lead_id", "reverted_at"]
   },
   // sql/382 (Issue #1164): the generic purge's key, tenant and cursor, plus
   // what the projector reads and writes when the domain-event dispatcher runs it
@@ -3830,6 +3840,29 @@ export const EMAIL_PROVIDER_EVENT_RETENTION_FLOOR_POLICY: PinnedPolicy = {
   command: "d",
   expression:
     "((received_at < (now() - '30 days'::interval)) AND ((review_status <> 'pending'::text) OR (received_at < (now() - '365 days'::interval))))"
+};
+
+/**
+ * sql/1320 (Issue #2463): the worker never deletes a data-subject request record
+ * that was not archived, one that still waits for a decision, or one younger than
+ * the descriptor's `retentionMinDays`.
+ */
+export const SUBJECT_REQUEST_ARCHIVE_FLOOR_POLICY: PinnedPolicy = {
+  table: "awcms_subject_requests",
+  policy: "awcms_subject_requests_worker_retention_floor",
+  role: WORKER_ROLE,
+  command: "d",
+  expression:
+    "((archived_at IS NOT NULL) AND (status <> 'pending_approval'::text) AND (created_at < (now() - '730 days'::interval)))"
+};
+
+/** sql/1320 (Issue #2463): the application role never sets the archive mark. */
+export const SUBJECT_REQUEST_ARCHIVE_MARK_TRIGGER: PinnedTrigger = {
+  table: "awcms_subject_requests",
+  trigger: "awcms_subject_requests_archive_mark_guard",
+  fn: "awcms_subject_requests_archive_mark_guard",
+  columns: ["archived_at"],
+  body: "BEGIN IF current_user = 'awcms_app' AND NEW.archived_at IS DISTINCT FROM (CASE WHEN TG_OP = 'UPDATE' THEN OLD.archived_at END) THEN RAISE EXCEPTION 'only the archive job marks a data-subject request as archived' USING ERRCODE = '42501'; END IF; RETURN NEW; END;"
 };
 
 /**
@@ -7172,7 +7205,7 @@ export const CRM_LEAD_RETENTION_FUNCTIONS: readonly PinnedDefinerFunction[] = [
     owner: CRM_LEAD_RETAINER_ROLE,
     executors: [WORKER_ROLE, CRM_LEAD_RETAINER_ROLE],
     returns: "set",
-    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); v_unconverted integer; v_closed integer; v_text integer; BEGIN -- Only the transaction's own tenant: a wrong argument is an error, not an -- empty answer that reads as \"nothing is due\". IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'lead retention is read only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_limit IS NULL OR p_limit < 1 THEN p_limit := 1; ELSIF p_limit > 1000 THEN p_limit := 1000; END IF; -- A legal hold that reaches the class pauses all of it (fail closed). IF EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = p_tenant_id AND h.status = 'active' AND (h.descriptor_key IS NULL OR h.descriptor_key LIKE 'crm\\_leads.%') ) THEN RETURN; END IF; -- The tenant's windows, never longer than the platform's (the CHECKs say so -- too). No settings row, or a row never changed, is the platform limit. SELECT s.retention_unconverted_months, s.retention_closed_months, s.retention_converted_text_days INTO v_unconverted, v_closed, v_text FROM awcms_crm_leads_settings s WHERE s.tenant_id = p_tenant_id; v_unconverted := GREATEST(LEAST(COALESCE(v_unconverted, 12), 12), 1); v_closed := GREATEST(LEAST(COALESCE(v_closed, 6), 6), 1); v_text := GREATEST(LEAST(COALESCE(v_text, 90), 90), 7); RETURN QUERY ( SELECT 'anonymize'::text, l.id, l.stage_entered_at FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.status = 'open' AND NOT EXISTS ( SELECT 1 FROM awcms_profile_entity_links k JOIN awcms_processing_restrictions pr ON pr.tenant_id = k.tenant_id AND pr.profile_id = k.profile_id WHERE k.tenant_id = l.tenant_id AND k.module_key = 'crm_leads' AND k.entity_type = 'lead' AND k.entity_id IN (l.id, l.merged_into_lead_id) AND pr.status IN ('requested', 'applied') ) AND ( ( l.stage_category IN ('new', 'working', 'qualified') AND l.stage_entered_at <= now() - make_interval(months => v_unconverted) ) OR ( l.stage_category IN ('lost', 'disqualified') AND l.stage_entered_at <= now() - make_interval(months => v_closed) ) ) ORDER BY l.stage_entered_at, l.id LIMIT p_limit ) UNION ALL ( -- A MERGED lead keeps its personal data like any other (merging a stale lead -- into a fresh one must not extend its retention). It is due on its OWN -- clock, once its merge can no longer be undone: the merge wrote the lead's -- `updated_at`, the undo window is at most 720 hours (sql/342 CHECK), so a -- lead not written for 30 days is past it. Any later write only delays. SELECT 'anonymize_merged'::text, l.id, l.stage_entered_at FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.status = 'merged' AND NOT EXISTS ( SELECT 1 FROM awcms_profile_entity_links k JOIN awcms_processing_restrictions pr ON pr.tenant_id = k.tenant_id AND pr.profile_id = k.profile_id WHERE k.tenant_id = l.tenant_id AND k.module_key = 'crm_leads' AND k.entity_type = 'lead' AND k.entity_id IN (l.id, l.merged_into_lead_id) AND pr.status IN ('requested', 'applied') ) AND l.updated_at <= now() - interval '30 days' AND ( ( l.stage_category IN ('new', 'working', 'qualified') AND l.stage_entered_at <= now() - make_interval(months => v_unconverted) ) OR ( l.stage_category IN ('lost', 'disqualified') AND l.stage_entered_at <= now() - make_interval(months => v_closed) ) ) ORDER BY l.stage_entered_at, l.id LIMIT p_limit ) UNION ALL ( -- A converted lead is due only while some free text is left on it, so a -- lead already cleaned is never counted, never starves one that is not, -- and a note written after the first clean is caught by the next pass. SELECT 'erase_text'::text, l.id, l.stage_entered_at FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.status = 'open' AND NOT EXISTS ( SELECT 1 FROM awcms_profile_entity_links k JOIN awcms_processing_restrictions pr ON pr.tenant_id = k.tenant_id AND pr.profile_id = k.profile_id WHERE k.tenant_id = l.tenant_id AND k.module_key = 'crm_leads' AND k.entity_type = 'lead' AND k.entity_id IN (l.id, l.merged_into_lead_id) AND pr.status IN ('requested', 'applied') ) AND l.stage_category = 'converted' AND l.stage_entered_at <= now() - make_interval(days => v_text) AND ( EXISTS ( SELECT 1 FROM awcms_crm_lead_transitions t WHERE t.tenant_id = l.tenant_id AND t.lead_id = l.id AND t.reason IS NOT NULL ) OR EXISTS ( SELECT 1 FROM awcms_crm_lead_conversions c WHERE c.tenant_id = l.tenant_id AND c.lead_id = l.id AND c.note IS NOT NULL ) OR EXISTS ( SELECT 1 FROM awcms_crm_lead_notes n WHERE n.tenant_id = l.tenant_id AND n.lead_id = l.id AND n.erased_at IS NULL ) OR EXISTS ( SELECT 1 FROM awcms_crm_lead_merges m WHERE m.tenant_id = l.tenant_id AND l.id IN (m.survivor_lead_id, m.absorbed_lead_id) AND m.note IS NOT NULL ) ) ORDER BY l.stage_entered_at, l.id LIMIT p_limit ) UNION ALL ( -- The NAME and the CONTACT POINTS of a converted lead (Issue #2338). Off -- until the tenant sets a period, and never without a reported end of the -- relationship. No COALESCE and no GREATEST around the setting: either would -- turn \"off\" (NULL) into a number. Only once the text window has passed too, -- because the floors do not show the lead to this role before that. A -- REVOKED contact point still holds its value, so what counts is `erased_at`. SELECT 'erase_identity'::text, l.id, l.relationship_ended_at FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.status = 'open' AND NOT EXISTS ( SELECT 1 FROM awcms_profile_entity_links k JOIN awcms_processing_restrictions pr ON pr.tenant_id = k.tenant_id AND pr.profile_id = k.profile_id WHERE k.tenant_id = l.tenant_id AND k.module_key = 'crm_leads' AND k.entity_type = 'lead' AND k.entity_id IN (l.id, l.merged_into_lead_id) AND pr.status IN ('requested', 'applied') ) AND l.stage_category = 'converted' AND l.stage_entered_at <= now() - make_interval(days => v_text) AND EXISTS ( SELECT 1 FROM awcms_crm_leads_settings s WHERE s.tenant_id = l.tenant_id AND s.retention_converted_identity_months BETWEEN 1 AND 120 AND s.retention_converted_identity_changed_at <= now() - interval '30 days' AND l.relationship_end_recorded_at <= now() - interval '30 days' AND l.relationship_ended_at <= now() - make_interval(months => s.retention_converted_identity_months) ) AND ( l.display_name IS NOT NULL OR EXISTS ( SELECT 1 FROM awcms_crm_lead_contact_points c WHERE c.tenant_id = l.tenant_id AND c.lead_id = l.id AND c.erased_at IS NULL ) ) ORDER BY l.relationship_ended_at, l.id LIMIT p_limit ); END;"
+    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); v_unconverted integer; v_closed integer; v_text integer; BEGIN -- Only the transaction's own tenant: a wrong argument is an error, not an -- empty answer that reads as \"nothing is due\". IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'lead retention is read only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_limit IS NULL OR p_limit < 1 THEN p_limit := 1; ELSIF p_limit > 1000 THEN p_limit := 1000; END IF; -- A legal hold that reaches the class pauses all of it (fail closed). IF EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = p_tenant_id AND h.status = 'active' AND (h.descriptor_key IS NULL OR h.descriptor_key LIKE 'crm\\_leads.%') ) THEN RETURN; END IF; -- The tenant's windows, never longer than the platform's (the CHECKs say so -- too). No settings row, or a row never changed, is the platform limit. SELECT s.retention_unconverted_months, s.retention_closed_months, s.retention_converted_text_days INTO v_unconverted, v_closed, v_text FROM awcms_crm_leads_settings s WHERE s.tenant_id = p_tenant_id; v_unconverted := GREATEST(LEAST(COALESCE(v_unconverted, 12), 12), 1); v_closed := GREATEST(LEAST(COALESCE(v_closed, 6), 6), 1); v_text := GREATEST(LEAST(COALESCE(v_text, 90), 90), 7); RETURN QUERY ( SELECT 'anonymize'::text, l.id, l.stage_entered_at FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.status = 'open' AND NOT EXISTS ( SELECT 1 FROM awcms_profile_entity_links k JOIN awcms_processing_restrictions pr ON pr.tenant_id = k.tenant_id AND pr.profile_id = k.profile_id WHERE k.tenant_id = l.tenant_id AND k.module_key = 'crm_leads' AND k.entity_type = 'lead' AND ( k.entity_id IN (l.id, l.merged_into_lead_id) OR EXISTS ( SELECT 1 FROM awcms_crm_lead_merges m WHERE m.tenant_id = l.tenant_id AND m.survivor_lead_id = l.id AND m.absorbed_lead_id = k.entity_id AND m.reverted_at IS NULL ) ) AND pr.status IN ('requested', 'applied') ) AND ( ( l.stage_category IN ('new', 'working', 'qualified') AND l.stage_entered_at <= now() - make_interval(months => v_unconverted) ) OR ( l.stage_category IN ('lost', 'disqualified') AND l.stage_entered_at <= now() - make_interval(months => v_closed) ) ) ORDER BY l.stage_entered_at, l.id LIMIT p_limit ) UNION ALL ( -- A MERGED lead keeps its personal data like any other (merging a stale lead -- into a fresh one must not extend its retention). It is due on its OWN -- clock, once its merge can no longer be undone: the merge wrote the lead's -- `updated_at`, the undo window is at most 720 hours (sql/342 CHECK), so a -- lead not written for 30 days is past it. Any later write only delays. SELECT 'anonymize_merged'::text, l.id, l.stage_entered_at FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.status = 'merged' AND NOT EXISTS ( SELECT 1 FROM awcms_profile_entity_links k JOIN awcms_processing_restrictions pr ON pr.tenant_id = k.tenant_id AND pr.profile_id = k.profile_id WHERE k.tenant_id = l.tenant_id AND k.module_key = 'crm_leads' AND k.entity_type = 'lead' AND ( k.entity_id IN (l.id, l.merged_into_lead_id) OR EXISTS ( SELECT 1 FROM awcms_crm_lead_merges m WHERE m.tenant_id = l.tenant_id AND m.survivor_lead_id = l.id AND m.absorbed_lead_id = k.entity_id AND m.reverted_at IS NULL ) ) AND pr.status IN ('requested', 'applied') ) AND l.updated_at <= now() - interval '30 days' AND ( ( l.stage_category IN ('new', 'working', 'qualified') AND l.stage_entered_at <= now() - make_interval(months => v_unconverted) ) OR ( l.stage_category IN ('lost', 'disqualified') AND l.stage_entered_at <= now() - make_interval(months => v_closed) ) ) ORDER BY l.stage_entered_at, l.id LIMIT p_limit ) UNION ALL ( -- A converted lead is due only while some free text is left on it, so a -- lead already cleaned is never counted, never starves one that is not, -- and a note written after the first clean is caught by the next pass. SELECT 'erase_text'::text, l.id, l.stage_entered_at FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.status = 'open' AND NOT EXISTS ( SELECT 1 FROM awcms_profile_entity_links k JOIN awcms_processing_restrictions pr ON pr.tenant_id = k.tenant_id AND pr.profile_id = k.profile_id WHERE k.tenant_id = l.tenant_id AND k.module_key = 'crm_leads' AND k.entity_type = 'lead' AND ( k.entity_id IN (l.id, l.merged_into_lead_id) OR EXISTS ( SELECT 1 FROM awcms_crm_lead_merges m WHERE m.tenant_id = l.tenant_id AND m.survivor_lead_id = l.id AND m.absorbed_lead_id = k.entity_id AND m.reverted_at IS NULL ) ) AND pr.status IN ('requested', 'applied') ) AND l.stage_category = 'converted' AND l.stage_entered_at <= now() - make_interval(days => v_text) AND ( EXISTS ( SELECT 1 FROM awcms_crm_lead_transitions t WHERE t.tenant_id = l.tenant_id AND t.lead_id = l.id AND t.reason IS NOT NULL ) OR EXISTS ( SELECT 1 FROM awcms_crm_lead_conversions c WHERE c.tenant_id = l.tenant_id AND c.lead_id = l.id AND c.note IS NOT NULL ) OR EXISTS ( SELECT 1 FROM awcms_crm_lead_notes n WHERE n.tenant_id = l.tenant_id AND n.lead_id = l.id AND n.erased_at IS NULL ) OR EXISTS ( SELECT 1 FROM awcms_crm_lead_merges m WHERE m.tenant_id = l.tenant_id AND l.id IN (m.survivor_lead_id, m.absorbed_lead_id) AND m.note IS NOT NULL ) ) ORDER BY l.stage_entered_at, l.id LIMIT p_limit ) UNION ALL ( -- The NAME and the CONTACT POINTS of a converted lead (Issue #2338). Off -- until the tenant sets a period, and never without a reported end of the -- relationship. No COALESCE and no GREATEST around the setting: either would -- turn \"off\" (NULL) into a number. Only once the text window has passed too, -- because the floors do not show the lead to this role before that. A -- REVOKED contact point still holds its value, so what counts is `erased_at`. SELECT 'erase_identity'::text, l.id, l.relationship_ended_at FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.status = 'open' AND NOT EXISTS ( SELECT 1 FROM awcms_profile_entity_links k JOIN awcms_processing_restrictions pr ON pr.tenant_id = k.tenant_id AND pr.profile_id = k.profile_id WHERE k.tenant_id = l.tenant_id AND k.module_key = 'crm_leads' AND k.entity_type = 'lead' AND ( k.entity_id IN (l.id, l.merged_into_lead_id) OR EXISTS ( SELECT 1 FROM awcms_crm_lead_merges m WHERE m.tenant_id = l.tenant_id AND m.survivor_lead_id = l.id AND m.absorbed_lead_id = k.entity_id AND m.reverted_at IS NULL ) ) AND pr.status IN ('requested', 'applied') ) AND l.stage_category = 'converted' AND l.stage_entered_at <= now() - make_interval(days => v_text) AND EXISTS ( SELECT 1 FROM awcms_crm_leads_settings s WHERE s.tenant_id = l.tenant_id AND s.retention_converted_identity_months BETWEEN 1 AND 120 AND s.retention_converted_identity_changed_at <= now() - interval '30 days' AND l.relationship_end_recorded_at <= now() - interval '30 days' AND l.relationship_ended_at <= now() - make_interval(months => s.retention_converted_identity_months) ) AND ( l.display_name IS NOT NULL OR EXISTS ( SELECT 1 FROM awcms_crm_lead_contact_points c WHERE c.tenant_id = l.tenant_id AND c.lead_id = l.id AND c.erased_at IS NULL ) ) ORDER BY l.relationship_ended_at, l.id LIMIT p_limit ); END;"
   },
   {
     signature: "awcms_crm_lead_retention_held(uuid)",
@@ -7462,8 +7495,16 @@ export const CRM_LEAD_RETAINER_COLUMN_GRANTS: Readonly<
       "value_text"
     ]
   },
+  // sql/1321 (Issue #2463): `reverted_at`, so only a live merge holds.
   awcms_crm_lead_merges: {
-    SELECT: ["absorbed_lead_id", "id", "note", "survivor_lead_id", "tenant_id"],
+    SELECT: [
+      "absorbed_lead_id",
+      "id",
+      "note",
+      "reverted_at",
+      "survivor_lead_id",
+      "tenant_id"
+    ],
     UPDATE: ["note"]
   },
   awcms_crm_lead_milestones: {
@@ -12488,6 +12529,21 @@ export async function checkWorkerSetupRoleGrants(
 
         if (finding) findings.push(finding);
       }
+
+      // sql/1320 (Issue #2463): no subject request record goes unarchived.
+      const subjectRequestFloor = await pinPolicyExpression(
+        sql,
+        SUBJECT_REQUEST_ARCHIVE_FLOOR_POLICY
+      );
+
+      if (subjectRequestFloor) findings.push(subjectRequestFloor);
+
+      const subjectRequestMark = await pinTriggerFunction(
+        sql,
+        SUBJECT_REQUEST_ARCHIVE_MARK_TRIGGER
+      );
+
+      if (subjectRequestMark) findings.push(subjectRequestMark);
 
       // sql/1210 (Issue #2434): the age purge never deletes a row in force.
       for (const pin of AGE_PURGE_FLOOR_POLICIES) {

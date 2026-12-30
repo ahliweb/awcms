@@ -706,8 +706,24 @@ suite("the age purge spares rows that still count (#2434)", () => {
   );
 
   workerTest(
-    "subject requests: an open one stays, and nothing newer is purged without an archive",
+    "subject requests: an open one stays and holds nothing back, and only an archived row is purged",
     async () => {
+      // The purge asks about the account a record is about, so it has to exist.
+      const admin = getAdminSql();
+      const [profile] = (await admin`
+        INSERT INTO awcms_profiles (tenant_id, profile_type, display_name)
+        VALUES (${TENANT}, 'person', 'Subject') RETURNING id
+      `) as { id: string }[];
+      const [identity] = (await admin`
+        INSERT INTO awcms_identities
+          (tenant_id, profile_id, login_identifier, password_hash)
+        VALUES (${TENANT}, ${profile!.id}, 'subject@example.test', 'hash')
+        RETURNING id
+      `) as { id: string }[];
+      const [account] = (await admin`
+        INSERT INTO awcms_tenant_users (tenant_id, identity_id)
+        VALUES (${TENANT}, ${identity!.id}) RETURNING id
+      `) as { id: string }[];
       const subjectRequest = (
         status: string,
         created: number,
@@ -716,7 +732,7 @@ suite("the age purge spares rows that still count (#2434)", () => {
         seed(
           "awcms_subject_requests",
           {
-            subject_tenant_user_id: "gen_random_uuid()",
+            subject_tenant_user_id: text(account!.id),
             requested_by: "gen_random_uuid()",
             request_type: text("erasure"),
             status: text(status),
@@ -740,15 +756,14 @@ suite("the age purge spares rows that still count (#2434)", () => {
           .map((row) => row.id);
       await run();
 
-      expect(ids()).toEqual([rows.first]);
+      expect(ids()).toEqual([rows.first, rows.later]);
       expect(await left("awcms_subject_requests", rows)).toEqual([
         "open",
-        "later",
         "decidedLately"
       ]);
 
-      // Decided long ago after all: it is archived first and then purged, and so
-      // is the row that waited behind it.
+      // Decided long ago after all: though older than what is already purged,
+      // it is archived first and then purged.
       await getAdminSql().begin(async (tx) => {
         await tx`SET LOCAL session_replication_role = replica`;
         await tx`
@@ -760,7 +775,7 @@ suite("the age purge spares rows that still count (#2434)", () => {
       });
       await run();
 
-      expect(ids()).toEqual([rows.first, rows.open, rows.later]);
+      expect(ids()).toEqual([rows.first, rows.later, rows.open]);
       expect(await left("awcms_subject_requests", rows)).toEqual([
         "decidedLately"
       ]);

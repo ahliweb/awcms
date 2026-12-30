@@ -95,6 +95,11 @@ export type PurgeCandidates = {
    * milliseconds are above the 1 ms margin of `applyCursorBoundarySafetyMargin`.
    */
   archiveBarrier: string;
+  /**
+   * The column that marks an archived row (`archive.archivedColumn`), or `null`.
+   * With it there is no barrier: each row is archived and purged by its mark.
+   */
+  archivedColumn: string | null;
   /** Bound values, starting with the tenant and the cutoff. */
   params: unknown[];
 };
@@ -112,11 +117,15 @@ export function purgeCandidates(
   const cursorColumn = assertSafeIdentifier(descriptor.cursorColumn, "column");
   const params: unknown[] = [tenantId, cutoff];
   const aged = `r.${tenantColumn} = $1 AND r.${cursorColumn} < ${cursorBoundSql(descriptor.cursorColumnType, 2)}`;
+  const archivedColumn = descriptor.archive.archivedColumn
+    ? assertSafeIdentifier(descriptor.archive.archivedColumn, "column")
+    : null;
   const everyRow = {
     table,
     cursorColumn,
     where: aged,
     archiveBarrier: "",
+    archivedColumn,
     params
   };
   const statement = descriptor.purgeableRows;
@@ -243,6 +252,8 @@ export function purgeCandidates(
   return {
     ...everyRow,
     where: `${aged} AND ${allowed}`,
-    archiveBarrier: ` AND r.${cursorColumn} < COALESCE((SELECT min(r.${cursorColumn}) - interval '2 milliseconds' FROM ${table} AS r WHERE ${aged} AND ${allowed} IS NOT TRUE), 'infinity'::timestamptz)`
+    archiveBarrier: archivedColumn
+      ? ""
+      : ` AND r.${cursorColumn} < COALESCE((SELECT min(r.${cursorColumn}) - interval '2 milliseconds' FROM ${table} AS r WHERE ${aged} AND ${allowed} IS NOT TRUE), 'infinity'::timestamptz)`
   };
 }

@@ -308,6 +308,97 @@ suite("crm_follow_up retention against PostgreSQL (sql/466)", () => {
     expect(await exists("awcms_crm_follow_up_tasks", held.taskId)).toBe(false);
   });
 
+  test("a live merge record holds both sides without a pointer; a reverted one holds nothing (#2463)", async () => {
+    const worker = await requireWorker();
+    const admin = getAdminSql();
+    const linkedAbsorbed = await seedTask({
+      status: "completed",
+      ageDays: 500
+    });
+    const survivor = await seedTask({ status: "completed", ageDays: 500 });
+    const linkedSurvivor = await seedTask({
+      status: "completed",
+      ageDays: 500
+    });
+    const absorbed = await seedTask({ status: "completed", ageDays: 500 });
+    const reverted = await seedTask({ status: "completed", ageDays: 500 });
+    const leadOf = async (taskId: string) =>
+      (
+        (await admin`
+          SELECT lead_id FROM awcms_crm_follow_up_tasks WHERE id = ${taskId}
+        `) as { lead_id: string }[]
+      )[0]!.lead_id;
+    const [profile] = (await admin`
+      INSERT INTO awcms_profiles (tenant_id, profile_type, display_name)
+      VALUES (${TENANT_A}, 'person', 'Held') RETURNING id
+    `) as { id: string }[];
+
+    for (const task of [linkedAbsorbed, linkedSurvivor]) {
+      await admin`
+        INSERT INTO awcms_profile_entity_links
+          (tenant_id, profile_id, module_key, entity_type, entity_id,
+           method, provenance_ref, linked_by)
+        VALUES (${TENANT_A}, ${profile!.id}, 'crm_leads', 'lead',
+                ${await leadOf(task.taskId)}, 'first_party_form', 'prov-1',
+                ${crypto.randomUUID()}::uuid)
+      `;
+    }
+
+    const merge = async (
+      survivorTask: string,
+      absorbedTask: string,
+      isReverted = false
+    ) => {
+      const survivorLead = await leadOf(survivorTask);
+      const absorbedLead = await leadOf(absorbedTask);
+
+      await admin.begin(async (tx) => {
+        // Only the columns the hold reads matter: the foreign keys are off.
+        await tx.unsafe("SET LOCAL session_replication_role = replica");
+        await tx`
+          INSERT INTO awcms_crm_lead_merges
+            (tenant_id, survivor_lead_id, absorbed_lead_id, snapshot,
+             merged_by, undo_until, reverted_at, reverted_by)
+          VALUES (${TENANT_A}, ${survivorLead}, ${absorbedLead}, '{}'::jsonb,
+                  ${crypto.randomUUID()}, now() + interval '7 days',
+                  ${isReverted ? new Date() : null},
+                  ${isReverted ? crypto.randomUUID() : null})
+        `;
+      });
+    };
+
+    await merge(survivor.taskId, linkedAbsorbed.taskId);
+    await merge(linkedSurvivor.taskId, absorbed.taskId);
+    await merge(reverted.taskId, linkedAbsorbed.taskId, true);
+    await admin.begin(async (tx) => {
+      // The recorder is not seeded: replica mode suspends the foreign key.
+      await tx.unsafe("SET LOCAL session_replication_role = replica");
+      await tx`
+        INSERT INTO awcms_processing_restrictions
+          (tenant_id, profile_id, received_at, request_note, recorded_by)
+        VALUES (${TENANT_A}, ${profile!.id}, now(), 'Asked by letter.',
+                ${crypto.randomUUID()})
+      `;
+    });
+
+    const result = await purgeCrmFollowUp(
+      worker,
+      TENANT_A,
+      noHold,
+      crmLeadRestrictionHoldPortAdapter,
+      { correlationId: "corr-merge-records" }
+    );
+
+    expect(result.purgedTasks).toBe(1);
+    expect(await exists("awcms_crm_follow_up_tasks", reverted.taskId)).toBe(
+      false
+    );
+
+    for (const kept of [linkedAbsorbed, survivor, linkedSurvivor, absorbed]) {
+      expect(await exists("awcms_crm_follow_up_tasks", kept.taskId)).toBe(true);
+    }
+  });
+
   test("whole closed tasks past the window go with their actions and notifications and are audited; everything else stays", async () => {
     const worker = await requireWorker();
     const done = await seedTask({

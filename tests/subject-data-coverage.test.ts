@@ -464,6 +464,7 @@ describe("the contract version records the addition", () => {
     // 4.36.0 (Issue #2407) adds `releasableColumns`: a redacted column a reviewer releases row by row.
     // 4.37.0 (Issue #2463) lets `personVia` name `awcms_tenant_users`; nothing here.
     // 4.38.0 (Issue #2463) adds the condition `personByAddress` to `purgeableRows`; nothing here.
-    expect(MODULE_CONTRACT_VERSION).toBe("4.38.0");
+    // 4.39.0 (Issue #2463) adds `archive.archivedColumn`; nothing here.
+    expect(MODULE_CONTRACT_VERSION).toBe("4.39.0");
   });
 });

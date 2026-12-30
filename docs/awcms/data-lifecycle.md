@@ -392,13 +392,24 @@ A person may ask that their data is only stored and no longer used. The rules ar
   comment job stops.
 - **Subscriptions, records, commission requests and leads stay too** (#2463), from the moment
   of the request. `data-lifecycle:archive-purge` keeps newsletter subscriptions at the person's
-  address, and their erasure notices. Records of their data-subject requests are still archived
-  and purged by age; place a legal hold if you need them.
+  address, their erasure notices, and the records of the data-subject requests about their
+  account. Those records are archived only once they may go, and are not held after the
+  account's erasure has completed (ADR-0203 section 7 point 8).
   `hr-commission:intents:post` keeps their settled intake requests.
   `crm-leads:retention:sweep` and the notice before it leave out a lead linked to their
   profile, and `crm-follow-up:retention:purge` keeps its tasks. Link a lead to the profile if
   it has to be held, or place a legal hold. When the question fails, that job deletes nothing
   and reports the failure.
+- **Out of scope** (ADR-0203 section 7 point 9): rows that are not tied to a person without a
+  new identity rule are still deleted by age. These are rows with only a phone number or a
+  hashed or encrypted number or address, email provider events and test-send recipients,
+  anonymous visits and comments, chat contacts and conversations without a profile, leads
+  without a link, and technical logs and queues. Place a legal hold when you need them; it
+  covers a whole table.
+- **Also out of scope, for another reason** (point 10): delegated access grants, workflow
+  instances and history. They name accounts, but they are records of authority and of who
+  acted, not data about that person. A legal hold on the table's lifecycle descriptor keeps
+  them; a table without a descriptor needs a tenant-wide legal hold.
 - **When the restriction question fails** in one of the three message, visit and comment jobs (for example a missing
   grant), the whole pass of that tenant is rolled back: nothing is deleted, and for Telegram
   and WhatsApp the expiry of waiting messages, the clearing of their content and the ending

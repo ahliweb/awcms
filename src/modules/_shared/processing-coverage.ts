@@ -139,9 +139,10 @@ export const PROCESSING_COVERAGE = [
     mayContinue: false
   },
   // #2463, step 5: newsletter subscribers, by their address; the erasure
-  // notices, by the profile or account they name; settled commission requests,
-  // by the employment; and leads and their follow-up tasks, when the lead is
-  // linked to a profile.
+  // notices, by the profile or account they name; data-subject request records,
+  // by the account they are about; settled commission requests, by the
+  // employment; and leads and their follow-up tasks, when the lead is linked to
+  // a profile.
   {
     processing: "lead_and_record_purge",
     modules: [
@@ -154,15 +155,20 @@ export const PROCESSING_COVERAGE = [
     asks: true,
     mayContinue: false
   },
-  // #2463. Deletions by age that do not ask: rows that hold only a number or a
-  // hash of a number or an address (WhatsApp messages without a profile, service
-  // windows, webhook receipts, media requests, email provider events and test
-  // recipients, reply subscriptions, abuse reports and telemetry, website form
-  // submissions), anonymous visits and comments and the daily visit totals,
+  // #2463. Deletions by age that do not ask, and are out of scope (owner
+  // decision of 30 December 2026): a row is not tied to a person without a new
+  // identity rule. Rows that hold only a phone number, or a hash or encrypted
+  // copy of a number or an address (WhatsApp messages without a profile, service
+  // windows, webhook receipts, media requests, reply subscriptions, abuse
+  // reports and telemetry, website form submissions), email provider events and
+  // test recipients, anonymous visits and comments and the daily visit totals,
   // contacts and conversations of a chat channel, leads and tasks without a
-  // link, mail and addresses a person no longer has, data-subject request
-  // records, delegated access grants and workflow history: these are not
-  // matched to a restriction here.
+  // link, mail and addresses a person no longer has, and technical logs and
+  // queues. Out of scope for another reason: delegated access grants, workflow
+  // instances and their history name accounts, but are records of authority and
+  // of who acted, not data about that person. Who needs any of these rows kept
+  // places a legal hold, which covers a whole table; a table without a
+  // lifecycle descriptor needs a tenant-wide hold.
   {
     processing: "other_purges",
     modules: [],

@@ -1412,6 +1412,16 @@ export type LifecycleArchivePolicy = {
   format?: LifecycleArchiveFormat;
   port?: LifecycleArchivePortKind;
   rationale: string;
+  /**
+   * A nullable `timestamptz` column of the table that records that a row has
+   * been archived (Issue #2463). The archive pass then picks every row that may
+   * go and has no mark, instead of resuming after a point in time, and the purge
+   * deletes marked rows only. So a row that may not go yet is skipped by itself:
+   * it holds nothing else back and is archived once it may go. Required when an
+   * archivable table asks about a person, and the job role needs `UPDATE` on the
+   * column. Without it the archive stops at the oldest row that may not go.
+   */
+  archivedColumn?: string;
 };
 
 export type LifecycleDeletionPolicy = {
@@ -2234,6 +2244,10 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  *
+ * `4.39.0` (Issue #2463, ADR-0203): added the optional
+ * `LifecycleArchivePolicy.archivedColumn`, a mark per archived row. MINOR:
+ * additive, and without it a table is archived as before.
+ *
  * `4.38.0` (Issue #2463, ADR-0203): `purgeableRows` accepts the condition
  * `personByAddress`. MINOR: every existing condition means what it meant.
  *
@@ -2245,7 +2259,7 @@ export type SubjectDataDescriptor = {
  * `SubjectDataDescriptor.releasableColumns`. MINOR: additive, and omitting it
  * keeps a redacted column withheld from every export.
  */
-export const MODULE_CONTRACT_VERSION = "4.38.0";
+export const MODULE_CONTRACT_VERSION = "4.39.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 495   |
+| Migrations                          | 497   |
 | `awcms_*` tables                    | 318   |
 | Tables with `FORCE` RLS             | 296   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1539  |
+| Test files                          | 1540  |
 | Route files                         | 779   |
 | ADR                                 | 416   |
 
@@ -561,6 +561,8 @@
 | 493 | `sql/1300_awcms_invitation_purge_reads_the_invited_address.sql`           |
 | 494 | `sql/1310_awcms_record_purges_read_who_a_row_is_about.sql`                |
 | 495 | `sql/1311_awcms_lead_retention_waits_for_a_processing_restriction.sql`    |
+| 496 | `sql/1320_awcms_subject_requests_archive_mark.sql`                        |
+| 497 | `sql/1321_awcms_lead_retention_holds_the_surviving_lead.sql`              |
 
 ### Tables & Row-Level Security
 
@@ -891,7 +893,7 @@
 | ------------- | ---------- |
 | `(root)`      | 1014       |
 | `e2e`         | 65         |
-| `integration` | 458        |
+| `integration` | 459        |
 | `unit`        | 2          |
 
 ### Routes

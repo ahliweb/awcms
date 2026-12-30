@@ -731,6 +731,75 @@ suite("leads nearing erasure (Issue #2378)", () => {
 
       expect(await told()).toEqual([held, absorbed, other].sort());
     });
+
+    test("nobody is told about the survivor of a live merge whose absorbed lead a restriction holds", async () => {
+      if (!workerReady()) return;
+
+      const admin = getAdminSql();
+      const survivor = await lead({ entered: endsIn("1 day") });
+      const absorbed = await lead({
+        status: "merged",
+        entered: endsIn("1 day"),
+        updated: "now() - interval '60 days'"
+      });
+      const other = await lead({ entered: endsIn("1 day") });
+      const [profile] = (await admin`
+        INSERT INTO awcms_profiles (tenant_id, profile_type, display_name)
+        VALUES (${T1}, 'person', 'Held') RETURNING id
+      `) as { id: string }[];
+
+      await admin.begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`
+          UPDATE awcms_crm_leads SET merged_into_lead_id = ${survivor}
+          WHERE id = ${absorbed}
+        `;
+        await tx`
+          INSERT INTO awcms_crm_lead_merges
+            (tenant_id, survivor_lead_id, absorbed_lead_id, snapshot, note,
+             merged_by, undo_until)
+          VALUES (${T1}, ${survivor}, ${absorbed}, '{}'::jsonb, 'same person',
+                  ${users[T1]!}, now() + interval '7 days')
+        `;
+      });
+      await admin`
+        INSERT INTO awcms_profile_entity_links
+          (tenant_id, profile_id, module_key, entity_type, entity_id,
+           method, provenance_ref, linked_by)
+        VALUES (${T1}, ${profile!.id}, 'crm_leads', 'lead', ${absorbed},
+                'first_party_form', 'prov-1', ${users[T1]!})
+      `;
+      await admin`
+        INSERT INTO awcms_processing_restrictions
+          (tenant_id, profile_id, received_at, request_note, recorded_by)
+        VALUES (${T1}, ${profile!.id}, now(), 'Asked by letter.', ${users[T1]!})
+      `;
+
+      const told = async () => {
+        const answer = await list();
+
+        if (!answer.ok) throw new Error(answer.reason);
+
+        return answer.leads.map((row) => row.leadId).sort();
+      };
+
+      expect(await told()).toEqual([other]);
+
+      await admin.begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`
+          UPDATE awcms_crm_lead_merges
+          SET reverted_at = now(), reverted_by = ${users[T1]!}
+          WHERE tenant_id = ${T1} AND absorbed_lead_id = ${absorbed}
+        `;
+      });
+
+      expect(await told()).toEqual([survivor, other].sort());
+
+      await admin`DELETE FROM awcms_processing_restrictions WHERE tenant_id = ${T1}`;
+
+      expect(await told()).toEqual([survivor, absorbed, other].sort());
+    });
   });
 
   describe("the sweep and the notice agree", () => {

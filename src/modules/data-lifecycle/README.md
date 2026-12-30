@@ -221,6 +221,12 @@ SIGTERM/SIGINT-aware cancellation, JSON telemetry.
   (`purgeableRows`, above; single-transaction bounded
   `DELETE ... RETURNING`, purging only rows already covered by an archive manifest
   when `archive.archivable`). Only `deletion.mode === "hard_delete"` is executed.
+- **A mark per row** (`archive.archivedColumn`, Issue #2463): such a table is not resumed by a
+  point in time. The archive pass takes the rows that may go and have no mark and marks them by
+  primary key with the manifest; the purge deletes marked rows only. A row that may not go yet
+  is skipped by itself, holds nothing back, and is archived once it may go. Without the mark,
+  the archive stops at the oldest such row, so the registry gate requires the column for an
+  archivable table that asks about a person. The job role needs `UPDATE` on the column.
 - `"delegated"` descriptors: a dry-run snapshot only, recorded to
   `awcms_data_lifecycle_runs` — never mutated.
 
@@ -369,7 +375,12 @@ per person. The steps for an operator are in
   like the email queue.
 - **The remaining ties (#2463, step 5):** newsletter subscribers by address, erasure notices by `profile_id` or `tenant_user_id` (this
   module), commission intake requests by employment, leads and follow-up tasks by the link to
-  a profile (`sql/1310`, `sql/1311`).
+  a profile (`sql/1310`, `sql/1311`, `sql/1321`).
+- **Data-subject request records ask by the account they are about** (`subject_tenant_user_id`,
+  `sql/1320`). Because the table is archived before it is purged, it uses a mark per row, below.
+  Rows that are not tied to a person without a new identity rule are out of scope (ADR-0203
+  section 7 point 9); a legal hold keeps them. So are delegated access grants, workflow
+  instances and history, as records of authority and of who acted (point 10).
 - **A module that starts to ask** changes its line in `_shared/processing-coverage.ts` in the
   same pull request. `tests/processing-coverage.test.ts` fails otherwise.
 - **Permissions** (`sql/1234`): `data_lifecycle.processing_restriction.read`, `.create`,

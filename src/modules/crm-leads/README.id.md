@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:023efc5b50784a523a93f7103e41dac06f5a1b0c73386c5fc7a1521f4014a411 -->
+<!-- i18n-source-hash: sha256:f193f6ffe63f2d6fb26303b5544c453873230340a6c786297f21421e243ab109 -->
 
 # `crm_leads`
 
@@ -264,8 +264,9 @@ Keputusan pemilik 6 dan 8 Desember 2026. `bun run crm-leads:retention:sweep` (ha
 **Pembatasan pemrosesan (#2463, ADR-0203, `sql/1311`).** Sapuan, dry run-nya, dan
 pemberitahuan sebelum penghapusan melewati lead yang tertaut (ADR-0188) ke profil yang
 pembatasannya `requested` atau `applied`, serta lead yang digabungkan ke lead seperti itu
-(satu langkah). **Lead tujuan tidak ditahan bila hanya lead yang diserap yang tertaut**:
-tautkan juga lead tujuannya. Lead yang ditahan tidak diberi pemberitahuan, jadi setelah
+dan lead tujuan sebuah penggabungan bila lead yang diserap tertaut seperti itu (`sql/1321`,
+satu langkah tiap arah, dibaca dari catatan penggabungan; penggabungan yang dibatalkan tidak
+menahan apa pun). Lead yang ditahan tidak diberi pemberitahuan, jadi setelah
 pembatasannya ditolak, ditutup, atau dicabut, lead yang sudah lewat masa bisa dihapus sapuan
 berikutnya sebelum ada pemberitahuan. Melepas tautannya juga melepas penahanan. Syaratnya ada di dalam kedua fungsi, sebelum tiap `LIMIT`, sehingga lead yang
 ditahan tidak mengisi tempat dalam batch, dan tidak ada yang dihapus bila syarat itu tidak bisa
