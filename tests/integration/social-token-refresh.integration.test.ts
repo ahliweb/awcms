@@ -37,6 +37,7 @@ import {
 
 import {
   getAdminSql,
+  getOwnerSql,
   getRuntimeSql,
   integrationEnabled,
   resetDatabase,
@@ -167,12 +168,13 @@ async function putSecret(
   return stored.secretId;
 }
 
+// The table owner: `awcms_app` selects no ciphertext since sql/1340.
 async function plaintextOf(
   tenantId: string,
   secretId: string,
   purpose: string
 ): Promise<string> {
-  return asApp(tenantId, (tx) =>
+  return withTenantOrThrow(getOwnerSql(), tenantId, (tx) =>
     store.resolve(tx, { tenantId, secretId, purpose: purpose as never })
   );
 }

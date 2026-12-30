@@ -8,10 +8,10 @@
  *     row and another tenant's row;
  *   * the purpose filter of the body, the RESTRICTIVE policy of the owner role
  *     and the tenant guard each hold when the others are taken away;
- *   * every webhook the web process receives verifies through it, BOTH with the
- *     table grants of today and with the narrower ones of the next release, which
- *     are applied by hand here (`NARROW`): the table SELECT of `awcms_app` is
- *     replaced by a column SELECT without `ciphertext`.
+ *   * since sql/1340 `awcms_app` selects no `ciphertext` from the table, and
+ *     every webhook the web process receives still verifies; storing, replacing
+ *     and erasing a credential still work;
+ *   * `security:readiness` reports a wider read right of the web role.
  *
  * Gated on `DATABASE_URL` (harness section Gating).
  */
@@ -34,6 +34,11 @@ import {
   setupIntegrationDatabase,
   teardownIntegrationDatabase
 } from "./harness";
+import {
+  findChannelSecretAppReadFindings,
+  probeChannelSecretAccess
+} from "../../scripts/lib/channel-secret-access-readiness";
+import { checkWorkerJobsReachableWithoutWorkerUrl } from "../../scripts/security-readiness";
 import { resetDatabaseCircuitBreakerForTests } from "../../src/lib/database/circuit-breaker";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { parseChannelCallbackToken } from "../../src/modules/_shared/channel-webhook-token";
@@ -74,26 +79,6 @@ const OTHER_PURPOSES: readonly ChannelSecretPurpose[] = [
   "oauth_pkce_verifier",
   "oauth_authorization_code"
 ];
-
-/** The grants of the next release (ADR-0148 section 5, amendment of Issue #2352). */
-const NARROW = `
-  REVOKE SELECT ON awcms_channel_secrets FROM awcms_app;
-  GRANT SELECT (id, tenant_id, purpose, key_id, version, rotated_at,
-                created_by, created_at, updated_at)
-    ON awcms_channel_secrets TO awcms_app`;
-const WIDE = `
-  REVOKE SELECT (id, tenant_id, purpose, key_id, version, rotated_at,
-                 created_by, created_at, updated_at)
-    ON awcms_channel_secrets FROM awcms_app;
-  GRANT SELECT ON awcms_channel_secrets TO awcms_app`;
-
-/** The code of this release on a database that has not had `sql/1085` yet. */
-const WITHOUT_FUNCTION = `
-  ALTER FUNCTION awcms_channel_webhook_secret_ciphertext(uuid, uuid)
-    RENAME TO it2352_absent`;
-const WITH_FUNCTION = `
-  ALTER FUNCTION it2352_absent(uuid, uuid)
-    RENAME TO awcms_channel_webhook_secret_ciphertext`;
 
 const ENV = {
   CHANNEL_ACCOUNTS_ENABLED: "true",
@@ -385,185 +370,237 @@ suite("#2352: the web role's read of a webhook secret", () => {
     });
   });
 
-  const schemas: [label: string, apply: string, undo: string][] = [
-    ["today's grants", "", ""],
-    ["the next release's grants", NARROW, WIDE],
-    ["no sql/1085 yet", WITHOUT_FUNCTION, WITH_FUNCTION]
-  ];
-
-  for (const [schema, apply, undo] of schemas) {
-    describe(`with ${schema}`, () => {
-      const narrowed = apply === NARROW;
-
-      beforeAll(async () => {
-        if (apply !== "") await getAdminSql().unsafe(apply);
-      });
-
-      afterAll(async () => {
-        if (undo !== "") await getAdminSql().unsafe(undo);
-      });
-
-      if (narrowed) {
-        test("the web role cannot read a ciphertext directly", async () => {
-          const id = await put(TENANT_A, "provider_access_token");
-          const statements: ((tx: Tx) => Promise<unknown>)[] = [
-            (tx) =>
-              tx`SELECT ciphertext FROM awcms_channel_secrets WHERE id = ${id}`,
-            (tx) => tx`SELECT * FROM awcms_channel_secrets WHERE id = ${id}`,
-            (tx) =>
-              tx`UPDATE awcms_channel_secrets SET updated_at = now()
-                 WHERE id = ${id} RETURNING ciphertext`,
-            (tx) =>
-              tx`SELECT id FROM awcms_channel_secrets WHERE ciphertext LIKE 'v2:%'`
-          ];
-
-          for (const statement of statements) {
-            expect(await sqlState(() => asApp(TENANT_A, statement))).toBe(
-              "42501"
-            );
-          }
-        });
-      }
-
-      test("an app-level webhook verifies, a wrong signature is refused, and revoking erases the secret", async () => {
-        const accountId = await seedAccount(
-          "facebook",
-          "page",
-          "235201",
-          "oauth2"
-        );
-        const created = await asApp(TENANT_A, (tx) =>
-          createAppWebhookSubscription(tx, defaultSecretStore, {
+  describe("with the grants of sql/1340", () => {
+    test("the web role cannot read a ciphertext directly", async () => {
+      const id = await put(TENANT_A, "provider_access_token");
+      const statements: ((tx: Tx) => Promise<unknown>)[] = [
+        (tx) =>
+          tx`SELECT ciphertext FROM awcms_channel_secrets WHERE id = ${id}`,
+        (tx) => tx`SELECT * FROM awcms_channel_secrets WHERE id = ${id}`,
+        (tx) =>
+          tx`UPDATE awcms_channel_secrets SET updated_at = now()
+               WHERE id = ${id} RETURNING ciphertext`,
+        (tx) =>
+          tx`SELECT id FROM awcms_channel_secrets WHERE ciphertext LIKE 'v2:%'`,
+        (tx) =>
+          defaultSecretStore.resolve(tx, {
             tenantId: TENANT_A,
-            actorTenantUserId: actor,
+            secretId: id,
+            purpose: "provider_access_token"
+          })
+      ];
+
+      for (const statement of statements) {
+        expect(await sqlState(() => asApp(TENANT_A, statement))).toBe("42501");
+      }
+    });
+
+    test("security:readiness accepts these grants and reports a wider one", async () => {
+      const admin = getAdminSql();
+
+      expect(await findChannelSecretAppReadFindings(admin)).toEqual([]);
+
+      await rolledBack(TENANT_A, async (tx) => {
+        await tx`GRANT SELECT (ciphertext) ON awcms_channel_secrets TO awcms_app`;
+        expect(await findChannelSecretAppReadFindings(tx)).toEqual([
+          "awcms_app can select awcms_channel_secrets.ciphertext, which is not a reviewed column (sql/1340)"
+        ]);
+      });
+      await rolledBack(TENANT_A, async (tx) => {
+        await tx`GRANT SELECT ON awcms_channel_secrets TO awcms_app`;
+        expect(await findChannelSecretAppReadFindings(tx)).toContain(
+          "awcms_app holds SELECT on awcms_channel_secrets at table level (sql/1340)"
+        );
+      });
+    });
+
+    test("the probe reports a web role that can select a ciphertext", async () => {
+      const admin = getAdminSql();
+      const finding =
+        "awcms_app can select a ciphertext from the table (sql/1340)";
+      const clean = await probeChannelSecretAccess(admin);
+
+      expect(clean.ran).toBe(true);
+      expect(clean.findings).not.toContain(finding);
+
+      // Committed: the probe runs on its own connection and transaction.
+      await admin`GRANT SELECT (ciphertext) ON awcms_channel_secrets TO awcms_app`;
+
+      try {
+        expect((await probeChannelSecretAccess(admin)).findings).toContain(
+          finding
+        );
+      } finally {
+        await admin`REVOKE SELECT (ciphertext) ON awcms_channel_secrets FROM awcms_app`;
+      }
+    });
+
+    test("jobs on the web login are reported only while channel accounts are on", async () => {
+      const missing = "awcms_channel_secrets (SELECT of ciphertext)";
+      const check = (workerDatabaseUrl: string) =>
+        checkWorkerJobsReachableWithoutWorkerUrl({
+          client: getRuntimeSql(),
+          workerDatabaseUrl
+        });
+      const enabled = process.env.CHANNEL_ACCOUNTS_ENABLED;
+
+      try {
+        process.env.CHANNEL_ACCOUNTS_ENABLED = "true";
+
+        const on = await check("");
+
+        expect(on.status).toBe("fail");
+        expect(on.evidence).toContain(missing);
+        expect(
+          (await check("postgres://worker@localhost/db")).evidence
+        ).not.toContain(missing);
+
+        process.env.CHANNEL_ACCOUNTS_ENABLED = "false";
+        expect((await check("")).evidence).not.toContain(missing);
+      } finally {
+        process.env.CHANNEL_ACCOUNTS_ENABLED = enabled;
+      }
+    });
+
+    test("an app-level webhook verifies, a wrong signature is refused, and revoking erases the secret", async () => {
+      const accountId = await seedAccount(
+        "facebook",
+        "page",
+        "235201",
+        "oauth2"
+      );
+      const created = await asApp(TENANT_A, (tx) =>
+        createAppWebhookSubscription(tx, defaultSecretStore, {
+          tenantId: TENANT_A,
+          actorTenantUserId: actor,
+          provider: "facebook",
+          accountIds: [accountId],
+          appSecret: APP_SECRET,
+          authorizeAccount: async () => true
+        })
+      );
+
+      if (created.outcome !== "created") throw new Error(created.outcome);
+
+      const rawBody = encode({
+        object: "page",
+        entry: [{ id: "235201", time: 1, messaging: [] }]
+      });
+      const deliver = (secret: string) =>
+        asApp(TENANT_A, (tx) =>
+          channelAppWebhookAdapter.verifyAppWebhook(tx, {
+            tenantId: TENANT_A,
+            subscriptionId: created.subscriptionId,
+            token: created.callbackToken,
             provider: "facebook",
-            accountIds: [accountId],
-            appSecret: APP_SECRET,
-            authorizeAccount: async () => true
+            rawBody,
+            signatureHeader: sign(rawBody, secret)
           })
         );
 
-        if (created.outcome !== "created") throw new Error(created.outcome);
-
-        const rawBody = encode({
-          object: "page",
-          entry: [{ id: "235201", time: 1, messaging: [] }]
-        });
-        const deliver = (secret: string) =>
-          asApp(TENANT_A, (tx) =>
-            channelAppWebhookAdapter.verifyAppWebhook(tx, {
-              tenantId: TENANT_A,
-              subscriptionId: created.subscriptionId,
-              token: created.callbackToken,
-              provider: "facebook",
-              rawBody,
-              signatureHeader: sign(rawBody, secret)
-            })
-          );
-
-        expect(await deliver(APP_SECRET)).toMatchObject({
-          ok: true,
-          items: [{ accountId }]
-        });
-        expect(await deliver(WRONG_SECRET)).toEqual({
-          ok: false,
-          reason: "SIGNATURE_INVALID"
-        });
-
-        expect(
-          await asApp(TENANT_A, (tx) =>
-            revokeAppWebhookSubscription(tx, defaultSecretStore, {
-              tenantId: TENANT_A,
-              provider: "facebook",
-              id: created.subscriptionId,
-              authorizeAccount: async () => true
-            })
-          )
-        ).toEqual({ outcome: "revoked", accountIds: [accountId] });
-        expect(
-          await getAdminSql()`SELECT id FROM awcms_channel_secrets`
-        ).toHaveLength(0);
+      expect(await deliver(APP_SECRET)).toMatchObject({
+        ok: true,
+        items: [{ accountId }]
+      });
+      expect(await deliver(WRONG_SECRET)).toEqual({
+        ok: false,
+        reason: "SIGNATURE_INVALID"
       });
 
-      test("a WhatsApp webhook verifies, a wrong signature is refused, and an erased secret is unavailable", async () => {
-        const waba = await seedAccount(
-          "whatsapp_cloud",
-          "waba",
-          "235271",
-          "api_token"
+      expect(
+        await asApp(TENANT_A, (tx) =>
+          revokeAppWebhookSubscription(tx, defaultSecretStore, {
+            tenantId: TENANT_A,
+            provider: "facebook",
+            id: created.subscriptionId,
+            authorizeAccount: async () => true
+          })
+        )
+      ).toEqual({ outcome: "revoked", accountIds: [accountId] });
+      expect(
+        await getAdminSql()`SELECT id FROM awcms_channel_secrets`
+      ).toHaveLength(0);
+    });
+
+    test("a WhatsApp webhook verifies, a wrong signature is refused, and an erased secret is unavailable", async () => {
+      const waba = await seedAccount(
+        "whatsapp_cloud",
+        "waba",
+        "235271",
+        "api_token"
+      );
+      const number = await seedAccount(
+        "whatsapp_cloud",
+        "waba_phone_number",
+        "235272",
+        "api_token",
+        waba
+      );
+      const created = await asApp(TENANT_A, (tx) =>
+        createMetaWebhookSubscription(
+          tx,
+          defaultSecretStore,
+          TENANT_A,
+          actor,
+          number,
+          APP_SECRET
+        )
+      );
+
+      if (created.outcome !== "created") throw new Error(created.outcome);
+
+      const parsed = parseChannelCallbackToken(created.callbackToken)!;
+      const rawBody = encode({ entry: [] });
+      const deliver = (secret: string) =>
+        asApp(TENANT_A, (tx) =>
+          channelWebhookVerifierAdapter.verifyMetaWebhook(tx, {
+            tenantId: parsed.tenantId,
+            subscriptionId: parsed.subscriptionId,
+            token: created.callbackToken,
+            rawBody,
+            signatureHeader: sign(rawBody, secret)
+          })
         );
-        const number = await seedAccount(
-          "whatsapp_cloud",
-          "waba_phone_number",
-          "235272",
-          "api_token",
-          waba
-        );
-        const created = await asApp(TENANT_A, (tx) =>
-          createMetaWebhookSubscription(
-            tx,
-            defaultSecretStore,
-            TENANT_A,
-            actor,
-            number,
-            APP_SECRET
-          )
-        );
 
-        if (created.outcome !== "created") throw new Error(created.outcome);
+      expect(await deliver(APP_SECRET)).toMatchObject({ ok: true });
+      expect(await deliver(WRONG_SECRET)).toEqual({
+        ok: false,
+        reason: "SIGNATURE_INVALID"
+      });
 
-        const parsed = parseChannelCallbackToken(created.callbackToken)!;
-        const rawBody = encode({ entry: [] });
-        const deliver = (secret: string) =>
-          asApp(TENANT_A, (tx) =>
-            channelWebhookVerifierAdapter.verifyMetaWebhook(tx, {
-              tenantId: parsed.tenantId,
-              subscriptionId: parsed.subscriptionId,
-              token: created.callbackToken,
-              rawBody,
-              signatureHeader: sign(rawBody, secret)
-            })
-          );
-
-        expect(await deliver(APP_SECRET)).toMatchObject({ ok: true });
-        expect(await deliver(WRONG_SECRET)).toEqual({
-          ok: false,
-          reason: "SIGNATURE_INVALID"
-        });
-
-        // The row is gone while the subscription still names it: the answer of a
-        // secret that cannot be read, and the transaction stays usable.
-        await getAdminSql().begin(async (tx) => {
-          await tx`SET LOCAL session_replication_role = replica`;
-          await tx`
+      // The row is gone while the subscription still names it: the answer of a
+      // secret that cannot be read, and the transaction stays usable.
+      await getAdminSql().begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`
             DELETE FROM awcms_channel_secrets
             WHERE purpose = 'webhook_signing_secret'
           `;
-        });
-        expect(await deliver(APP_SECRET)).toEqual({
-          ok: false,
-          reason: "SECRET_UNAVAILABLE"
-        });
       });
+      expect(await deliver(APP_SECRET)).toEqual({
+        ok: false,
+        reason: "SECRET_UNAVAILABLE"
+      });
+    });
 
-      test("a Telegram webhook verifies, and a wrong header is refused", async () => {
-        const accountId = await seedAccount(
-          "telegram",
-          "bot",
-          "7000023521",
-          "bot_token"
-        );
-        const seed = generateWebhookSeed();
-        const pathSecret = derivePathSecret(seed);
-        const secretId = await asApp(TENANT_A, (tx) =>
-          storeWebhookSeed(tx, {
-            tenantId: TENANT_A,
-            plaintext: seed,
-            createdBy: actor
-          })
-        );
-        const endpointId = (
-          (await getAdminSql()`
+    test("a Telegram webhook verifies, and a wrong header is refused", async () => {
+      const accountId = await seedAccount(
+        "telegram",
+        "bot",
+        "7000023521",
+        "bot_token"
+      );
+      const seed = generateWebhookSeed();
+      const pathSecret = derivePathSecret(seed);
+      const secretId = await asApp(TENANT_A, (tx) =>
+        storeWebhookSeed(tx, {
+          tenantId: TENANT_A,
+          plaintext: seed,
+          createdBy: actor
+        })
+      );
+      const endpointId = (
+        (await getAdminSql()`
             INSERT INTO awcms_telegram_engagement_endpoints
               (tenant_id, account_id, secret_id, callback_hash, state,
                provider_action, daily_send_ceiling, created_by)
@@ -571,69 +608,62 @@ suite("#2352: the web role's read of a webhook secret", () => {
                     ${hashPathSecret(pathSecret)}, 'pending', 'set', 100, ${actor})
             RETURNING id
           `) as { id: string }[]
-        )[0]!.id;
+      )[0]!.id;
 
-        // An endpoint is created pending; the dispatcher activates it.
-        await getAdminSql()`
+      // An endpoint is created pending; the dispatcher activates it.
+      await getAdminSql()`
           UPDATE awcms_telegram_engagement_endpoints
           SET state = 'active', provider_action = NULL WHERE id = ${endpointId}
         `;
 
-        const token = { tenantId: TENANT_A, endpointId, pathSecret };
+      const token = { tenantId: TENANT_A, endpointId, pathSecret };
 
-        expect(
-          await verifyWebhookRequest(
-            getRuntimeSql(),
-            token,
-            deriveHeaderSecret(seed)
-          )
-        ).toMatchObject({ ok: true, endpoint: { endpointId } });
-        expect(
-          await verifyWebhookRequest(getRuntimeSql(), token, "x".repeat(43))
-        ).toEqual({ ok: false, reason: "header_mismatch" });
-      });
+      expect(
+        await verifyWebhookRequest(
+          getRuntimeSql(),
+          token,
+          deriveHeaderSecret(seed)
+        )
+      ).toMatchObject({ ok: true, endpoint: { endpointId } });
+      expect(
+        await verifyWebhookRequest(getRuntimeSql(), token, "x".repeat(43))
+      ).toEqual({ ok: false, reason: "header_mismatch" });
+    });
 
-      test("storing, replacing and erasing a credential still work", async () => {
-        const secretId = await put(TENANT_A, "bot_token", "first");
-        const before = await stored(secretId);
-        const replaced = await asApp(TENANT_A, (tx) =>
-          defaultSecretStore.replace(tx, {
-            tenantId: TENANT_A,
-            secretId,
-            purpose: "bot_token",
-            plaintext: "second"
-          })
-        );
+    test("storing, replacing and erasing a credential still work", async () => {
+      const secretId = await put(TENANT_A, "bot_token", "first");
+      const before = await stored(secretId);
+      const replaced = await asApp(TENANT_A, (tx) =>
+        defaultSecretStore.replace(tx, {
+          tenantId: TENANT_A,
+          secretId,
+          purpose: "bot_token",
+          plaintext: "second"
+        })
+      );
 
-        expect(replaced).toMatchObject({ secretId, version: 2 });
-        expect(await stored(secretId)).not.toBe(before);
+      expect(replaced).toMatchObject({ secretId, version: 2 });
+      expect(await stored(secretId)).not.toBe(before);
 
-        const accountId = await seedAccount(
-          "telegram",
-          "bot",
-          "7000023522",
-          "bot_token"
-        );
+      const accountId = await seedAccount(
+        "telegram",
+        "bot",
+        "7000023522",
+        "bot_token"
+      );
 
-        await getAdminSql()`
+      await getAdminSql()`
           UPDATE awcms_channel_accounts SET secret_id = ${secretId}
           WHERE id = ${accountId}
         `;
-        expect(
-          await asApp(TENANT_A, (tx) =>
-            disconnectAccount(
-              tx,
-              defaultSecretStore,
-              TENANT_A,
-              actor,
-              accountId
-            )
-          )
-        ).toMatchObject({ outcome: "disconnected", credentialErased: true });
-        expect(
-          await getAdminSql()`SELECT id FROM awcms_channel_secrets`
-        ).toHaveLength(0);
-      });
+      expect(
+        await asApp(TENANT_A, (tx) =>
+          disconnectAccount(tx, defaultSecretStore, TENANT_A, actor, accountId)
+        )
+      ).toMatchObject({ outcome: "disconnected", credentialErased: true });
+      expect(
+        await getAdminSql()`SELECT id FROM awcms_channel_secrets`
+      ).toHaveLength(0);
     });
-  }
+  });
 });

@@ -102,7 +102,7 @@ Refresh is guarded by a **lease** (`acquireRefreshLease`, a compare-and-set on t
 - **Everyone else gets a reason, never a value.** `NOT_THE_REPLY_ROLE` means the job logged in as another role (a login that only assumed this one counts too). `CONNECTION_EXPIRED` and `SECRET_STORE_UNAVAILABLE` can pass: hold the job and ask again.
 - **To activate it,** the module that sends replies adds its own job and connection string, checks at start that it is connected as the role (`assertConnectedAsDedicatedRole`), and gets the key ring in `scripts/jobs-env-allowlist.ts`. An operator then gives the role LOGIN and a password.
 - **Readiness.** `security:readiness` pins the grants, the four policies, the role attributes, the timeouts and the absence of memberships, and probes the role. The probe needs a superuser, or outside production the login described in [`deploy-coolify.md`](../../../docs/awcms/deploy-coolify.md).
-- **Limits.** Until the next release, `awcms_app` can still read channel ciphertext (Issue #2352, see "Secrets" below).
+- **Limits.** `awcms_app` reads no channel ciphertext from the table (Issue #2352, `sql/1340`, see "Secrets" below).
 
 ## The token role `awcms_social_token` (ADR-0174 slice S1, Issue #1473)
 
@@ -166,7 +166,9 @@ ADR-0174 (owner decision Q1 (a)): the jobs that will exchange an authorisation c
 
 **The job has its own login** (`sql/1086`, Issue #2352). It connects as `awcms_channel_secret_rekey` through `CHANNEL_SECRETS_REKEY_DATABASE_URL`, with no fallback. The role ships `NOLOGIN`: give it `LOGIN` and a password for the rotation, put the URL in the job's own file (see [`deploy-coolify.md`](../../../docs/awcms/deploy-coolify.md)), and take both away afterwards. It may move a row to another key and nothing else.
 
-**What the web process reads.** Webhook signing secrets only, through `webhookSecretStore` and the function of `sql/1085`. `awcms_app` still holds `SELECT` on the table in this release; the next one takes `ciphertext` out of it, so new code on a web path must not call `defaultSecretStore.resolve`.
+**What the web process reads.** Webhook signing secrets only, through `webhookSecretStore` and the function of `sql/1085`. Since `sql/1340`, `awcms_app` has no table `SELECT` on `awcms_channel_secrets`: it selects every column but `ciphertext`, so `defaultSecretStore.resolve` fails with `42501` on the web login. It still stores, replaces and erases credentials. A column added to the table later needs its own grant and an entry in `CHANNEL_SECRET_APP_SELECT_COLUMNS`.
+
+**Jobs that open a credential** log in as their own role. `email:dispatch`, `whatsapp:dispatch` and `whatsapp:media:fetch` use the worker client, so they need `WORKER_DATABASE_URL` (`awcms_worker`): on the `DATABASE_URL` fallback with `awcms_app` they cannot open a tenant credential, and `security:readiness` fails for that while `CHANNEL_ACCOUNTS_ENABLED=true`.
 
 ## Provider risk acknowledgements and device attestation (Issue #1142)
 
