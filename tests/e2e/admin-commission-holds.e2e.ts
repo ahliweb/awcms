@@ -113,11 +113,15 @@ test.describe("waiting commission steps", () => {
     await page.keyboard.press("Enter");
     await page.keyboard.press("Tab");
     await expect(form.locator("select[name=decision]")).toBeFocused();
-    // Typing the first letters of an option chooses it in a closed select.
-    await page.keyboard.type("Let");
+    // An arrow key chooses the next option of a closed select.
+    await page.keyboard.press("ArrowDown");
+    await expect(form.locator("select[name=decision]")).toHaveValue("proceed");
     await page.keyboard.press("Tab");
     await expect(form.locator("select[name=legalGround]")).toBeFocused();
-    await page.keyboard.type("A law");
+    await page.keyboard.press("ArrowDown");
+    await expect(form.locator("select[name=legalGround]")).toHaveValue(
+      "law_forbids"
+    );
     await page.keyboard.press("Tab");
     await page.keyboard.type("Invented reason of a test.");
     await page.keyboard.press("Tab");
