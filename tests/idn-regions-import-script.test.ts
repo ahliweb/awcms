@@ -65,5 +65,8 @@ describe("idn-regions:import", () => {
     expect(exitCode).toBe(1);
     expect(output).toContain("idn-regions:import FAILED");
     expect(output).toContain("11.01.01.2001.9");
+    // The dump holds all four tiers, so nothing may be said against them.
+    expect(output).toContain("1 problem(s)");
+    expect(output).not.toContain("rows found");
   });
 });

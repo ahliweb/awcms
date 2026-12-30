@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:d4e4542e1cd6eb1a786bb24a88b1712fbcd82a4e1d756a01a7ba0429b256933a -->
+<!-- i18n-source-hash: sha256:af13c2a34b9569104108387b69bc3aee651bf04dd982e957c7a8ae1c01517b50 -->
 
 # `idn_admin_regions` — wilayah administrasi Indonesia
 
@@ -121,11 +121,11 @@ hanya melaporkannya:
 - Penulisannya adalah **pernyataan yang di-commit sendiri**, terpisah dari
   transaksi impor yang mungkin dibuka atau tidak — inilah persis masalah yang
   ingin ditutup: baris penolakan yang lenyap bersama rollback.
-- **Menjalankan ulang dump buruk yang sama adalah no-op pada barisnya**: kode
-  dataset bersifat deterministik (commit + checksum), sehingga percobaan
-  kedua memperbarui reason/timestamp baris `rejected` yang sudah ada di
-  tempat (`ON CONFLICT … DO UPDATE … WHERE status = 'rejected'`), bukannya
-  gagal pada constraint unik atau menumpuk duplikat.
+- **Percobaan yang ditolak punya kode dataset sendiri**: kode dataset (commit +
+  checksum) dengan akhiran `-rejected`. Karena itu ia tidak pernah menghalangi
+  impor dump yang sama di kemudian hari, misalnya setelah manifest dibetulkan,
+  dan tidak pernah menyentuh dataset yang sudah diimpor. Dump buruk yang sama
+  memperbarui alasan dan waktu pada satu baris itu.
 - Dry run (tanpa `--commit`) tetap tidak menulis apa pun, termasuk baris
   rejected — kontrak "parse, validasi, laporkan" tidak berubah.
 - Dataset `rejected` tidak pernah bisa diaktifkan — `activateDataset` hanya

@@ -202,6 +202,7 @@ export async function planDatasetImport(options: {
   }
 
   let regions: NormalizedRegion[] = [];
+  let tiersKnown = true;
 
   if (parsed.rows.length > 0) {
     try {
@@ -218,6 +219,7 @@ export async function planDatasetImport(options: {
       if (!(error instanceof RegionNormalizationError)) throw error;
 
       errors.push(`${dumpPath}: ${error.message}`);
+      tiersKnown = false;
     }
   } else {
     errors.push(`${dumpPath} produced no region rows at all.`);
@@ -230,9 +232,10 @@ export async function planDatasetImport(options: {
   }
 
   // A dump without all four tiers is structurally wrong even if every line
-  // parsed — most plausibly a truncated or partially-vendored file.
+  // parsed — most plausibly a truncated or partially-vendored file. A dump that
+  // could not be normalized has no counts, so nothing is said about its tiers.
   for (const type of ["province", "regency", "district", "village"]) {
-    if ((countsByType[type] ?? 0) === 0) {
+    if (tiersKnown && (countsByType[type] ?? 0) === 0) {
       errors.push(
         `No ${type} rows found — the dataset is not a full hierarchy.`
       );
