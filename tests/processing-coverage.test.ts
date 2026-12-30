@@ -78,7 +78,7 @@ function asking(): string[] {
       for (const kind of portCalls(source)) found.add(`${key} ${kind}`);
 
       if (
-        file.endsWith("-queue-purge.ts") &&
+        /(-queue-purge|retention-purge|comment-retention)\.ts$/.test(file) &&
         source.includes("awcms_processing_restrictions")
       ) {
         found.add(`${key} a purge`);
@@ -149,6 +149,7 @@ describe("processing coverage", () => {
     expect(CONTINUABLE_PROCESSING).not.toContain("location_verdict_purge");
     expect(CONTINUABLE_PROCESSING).not.toContain("automatic_erasure");
     expect(CONTINUABLE_PROCESSING).not.toContain("message_purge");
+    expect(CONTINUABLE_PROCESSING).not.toContain("visit_and_comment_purge");
     expect(CONTINUABLE_PROCESSING).not.toContain("other_purges");
     expect(CONTINUABLE_PROCESSING).not.toContain("security");
     expect(CONTINUABLE_PROCESSING).toContain("payroll_run");

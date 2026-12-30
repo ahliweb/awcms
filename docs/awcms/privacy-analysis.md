@@ -174,12 +174,15 @@ separate data controller, and FORCE RLS models the correct thing.
   and neither are their account or profile, nor their finished Telegram, push, WhatsApp
   and email rows (#2463). Email is matched by address, so mail to an address the person no
   longer has is missed, and mail to a shared address is kept longer for everybody who uses
-  it. The privacy notice has to say so, for
+  it. Visit records and comment author
+  details that name their account stay too (#2463); anonymous visits and comments do not.
+  The privacy notice has to say so, for
   example: "If you ask us to restrict the processing of your data, we keep your attendance
   location results, your account, your profile and records of messages sent to you (not WhatsApp
   records that hold only your number, and not email sent to an address you no longer use
-  with us) until the restriction ends, also after
-  their normal period."
+  with us), and the visit and comment records that name your account, until the restriction ends, also after
+  their normal period. Visits collected today are not linked to your account, so they are
+  still deleted after their normal period."
 - **Newsletter addresses that left.** Kept for one year after the day the person left,
   because that record answers a later complaint. Decided by the owner on 27 December 2026.
   The permanent privacy notice names the period

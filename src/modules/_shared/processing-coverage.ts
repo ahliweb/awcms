@@ -119,10 +119,21 @@ export const PROCESSING_COVERAGE = [
     asks: true,
     mayContinue: false
   },
+  // #2463, step 3: visit events and sessions that name an account, and comments
+  // of a registered author. The public visit beacon records no account today, so
+  // its rows are tied to nobody. Those not covered are under `other_purges`.
+  {
+    processing: "visit_and_comment_purge",
+    modules: ["visitor_analytics", "comments"],
+    asks: true,
+    mayContinue: false
+  },
   // #2463. Includes the email rows that are not messages or attempts (provider
   // events, test recipients), mail to an address the person no longer has, and
   // the WhatsApp rows that hold only a number or a hash of one (messages
-  // without a profile, service windows, webhook receipts, media requests):
+  // without a profile, service windows, webhook receipts, media requests),
+  // anonymous visits and comments, the daily visit totals, reply subscriptions,
+  // abuse reports and abuse telemetry:
   // these are not matched to a restriction here.
   {
     processing: "other_purges",

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:cebc7324b7718e0b5fdc5f701af6b1b2b7e37496a7526c64719d4929cafc4925 -->
+<!-- i18n-source-hash: sha256:0c0f34a19d2f55dc61c01dff347343dc73f63bb346e2f8f0346366921e8e16f4 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -389,6 +389,16 @@ Seseorang boleh meminta agar datanya hanya disimpan dan tidak dipakai lagi. Atur
   penerima uji kirim tetap dihapus menurut umur. Baris WhatsApp yang hanya memuat nomor atau hash
   nomor (pesan tanpa profil, jendela layanan, tanda terima webhook, permintaan media) tidak
   dicocokkan di sini dan tetap dihapus. Kedaluwarsa pesan yang menunggu tetap berjalan. Bila Anda memerlukan bukti yang tidak dicakup di sini, pasang legal hold.
+- **Kunjungan dan komentar milik sebuah akun juga tetap ada** (#2463), sejak permintaannya
+  dicatat: `analytics:purge` (dan purge atas permintaan) tidak menghapus, mengosongkan, atau
+  menganonimkan event kunjungan dan sesi yang menyebut akunnya, dan `comments:retention`
+  menahan isian penulis pada komentar penulis terdaftar itu. Kunjungan dan komentar anonim,
+  langganan balasan, laporan penyalahgunaan, dan total harian tidak menyebut akun dan tidak
+  dicakup. Beacon kunjungan publik saat ini tidak mencatat akun, jadi kunjungan yang
+  dikumpulkannya dihapus menurut umur. Baris yang sudah ditandai `[erased]` oleh penghapusan
+  atas permintaan orangnya tidak ditahan. Tidak ada lantai basis data untuk tabel-tabel ini.
+  Bila pertanyaannya gagal, purge kunjungan membatalkan
+  putaran tenant itu dan lanjut ke tenant lain; job komentar berhenti.
 - **Bila pertanyaan pembatasan gagal** di salah satu dari ketiga job ini (misalnya grant
   hilang), seluruh putaran tenant itu dibatalkan: tidak ada yang dihapus, dan untuk Telegram
   serta WhatsApp kedaluwarsa pesan yang menunggu, pengosongan isinya, dan pengakhiran ikatan

@@ -15271,6 +15271,9 @@ msgstr "Laporan, komentar, dan media"
 msgid "Automatic erasure of accounts and profiles"
 msgstr "Penghapusan otomatis akun dan profil"
 
+msgid "Deletion of old visits and comments of a signed-in account"
+msgstr "Penghapusan kunjungan dan komentar lama milik akun yang masuk"
+
 msgid "Other deletion by age"
 msgstr "Penghapusan lain berdasarkan umur data"
 

@@ -357,6 +357,9 @@ per person. The steps for an operator are in
 - **The email queue purge matches by address** (#2463): a message and its attempts stay when
   `to_address` equals a login or email identifier of a restricted person. `sql/1280` lets
   `awcms_worker` read the email rows of the profile identifiers, and no other type.
+- **The visit purge and the comment sweep ask by the account on the row** (#2463, step 3):
+  `identity_id` of a visit event or session, `author_user_id` of a comment. No migration was
+  needed.
 - **A module that starts to ask** changes its line in `_shared/processing-coverage.ts` in the
   same pull request. `tests/processing-coverage.test.ts` fails otherwise.
 - **Permissions** (`sql/1234`): `data_lifecycle.processing_restriction.read`, `.create`,
