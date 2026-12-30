@@ -14,6 +14,7 @@ import {
 } from "bun:test";
 
 import { resetProviderCircuitBreakersForTests } from "../../src/lib/database/circuit-breaker";
+import { resetTemplateIdentityTableSeenForTests } from "../../src/modules/whatsapp-delivery/application/whatsapp-meta-directory";
 import { setMetaTemplateIdentity } from "../../src/modules/whatsapp-delivery/application/whatsapp-meta-template-identities";
 import { registerWhatsappTemplate } from "../../src/modules/whatsapp-delivery/domain/whatsapp-templates";
 import {
@@ -77,6 +78,8 @@ suite("template names on a database without sql/1060 (#2254)", () => {
     await showTable();
     await resetDatabase();
     resetProviderCircuitBreakersForTests();
+    // Release runs every file in one process: an earlier file has seen the table.
+    resetTemplateIdentityTableSeenForTests();
     world = await seedMetaWorld();
     await approve("declared_code");
     await hideTable();

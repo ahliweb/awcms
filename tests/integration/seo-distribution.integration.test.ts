@@ -60,7 +60,9 @@ import { EMPTY_SEO_TENANT_SETTINGS } from "../../src/modules/seo-distribution/do
  * process never runs the env validator. Declaring it here is the test stating
  * the deployment it is asserting about, which is what it always meant.
  */
-process.env.APP_URL ??= "https://example.com";
+// Set for this suite only and put back afterwards: Release runs every file in
+// one process, so a module-level value leaks into the files that follow.
+const savedAppUrl = process.env.APP_URL;
 
 const TENANT_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const TENANT_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -115,10 +117,13 @@ const suite = integrationEnabled ? describe : describe.skip;
 
 suite("seo_distribution module (integration)", () => {
   beforeAll(async () => {
+    process.env.APP_URL ??= "https://example.com";
     await setupIntegrationDatabase();
   });
   afterAll(async () => {
     await teardownIntegrationDatabase();
+    if (savedAppUrl === undefined) delete process.env.APP_URL;
+    else process.env.APP_URL = savedAppUrl;
   });
   beforeEach(async () => {
     await resetDatabase();

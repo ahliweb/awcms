@@ -83,7 +83,9 @@ import {
  * process never runs the env validator. Declaring it here is the test stating
  * the deployment it is asserting about, which is what it always meant.
  */
-process.env.APP_URL ??= "https://example.com";
+// Set for this suite only and put back afterwards: Release runs every file in
+// one process, so a module-level value leaks into the files that follow.
+const savedAppUrl = process.env.APP_URL;
 
 const TENANT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const ACTOR = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
@@ -110,11 +112,14 @@ describeIntegration(
   "query budgets — heaviest admin screens + sitemap builder",
   () => {
     beforeAll(async () => {
+      process.env.APP_URL ??= "https://example.com";
       await setupIntegrationDatabase();
     });
 
     afterAll(async () => {
       await teardownIntegrationDatabase();
+      if (savedAppUrl === undefined) delete process.env.APP_URL;
+      else process.env.APP_URL = savedAppUrl;
     });
 
     beforeEach(async () => {
