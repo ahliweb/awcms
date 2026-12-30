@@ -1072,6 +1072,10 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // unchanged: actively written, DELETE removed (a lead is soft-deleted or
   // anonymised, never hard-deleted by the runtime).
   awcms_crm_leads: ["SELECT", "INSERT", "UPDATE"],
+  // Moved here from `crm_leads.expectedPrivileges` for the same reason by
+  // `sql/1321` (Issue #2463): awcms_worker reads four columns of the merge
+  // records. The runtime privilege is unchanged.
+  awcms_crm_lead_merges: ["SELECT", "INSERT", "UPDATE"],
   // ADR-0152 / `sql/350` (Issue #1156). NOT retired -- the customer Telegram
   // endpoints, contacts, consent evidence, inbound receipts and outbound queue,
   // all actively written. Narrowed by removing DELETE everywhere (an endpoint is
