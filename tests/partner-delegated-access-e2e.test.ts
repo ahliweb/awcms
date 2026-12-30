@@ -256,6 +256,8 @@ describeOrSkip("partnership and delegated access (real PostgreSQL)", () => {
       await sql`DELETE FROM awcms_identities WHERE tenant_id = ${tenantId}`;
       await sql`DELETE FROM awcms_profiles WHERE tenant_id = ${tenantId}`;
       await sql`DELETE FROM awcms_roles WHERE tenant_id = ${tenantId}`;
+      // Revocations are listed in the ledger (ADR-0208).
+      await sql`DELETE FROM awcms_executed_erasures WHERE tenant_id = ${tenantId}`;
       await sql`DELETE FROM awcms_tenants WHERE id = ${tenantId}`;
     }
 

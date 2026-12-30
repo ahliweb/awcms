@@ -19155,25 +19155,25 @@ export const ERASURE_RECORDER_TRIGGERS: readonly {
     table: "awcms_access_policies",
     trigger: "awcms_access_policies_record_revocation",
     definition:
-      "CREATE TRIGGER awcms_access_policies_record_revocation AFTER UPDATE OF status ON public.awcms_access_policies FOR EACH ROW WHEN ((((new.status = 'revoked'::text) AND (old.status IS DISTINCT FROM new.status)))) EXECUTE FUNCTION awcms_record_executed_erasure('access_policy_revoked')"
+      "CREATE TRIGGER awcms_access_policies_record_revocation AFTER UPDATE OF status ON public.awcms_access_policies FOR EACH ROW WHEN (((new.status = 'revoked'::text) AND (old.status IS DISTINCT FROM new.status))) EXECUTE FUNCTION awcms_record_executed_erasure('access_policy_revoked')"
   },
   {
     table: "awcms_business_scope_assignments",
     trigger: "awcms_business_scope_assignments_record_revocation",
     definition:
-      "CREATE TRIGGER awcms_business_scope_assignments_record_revocation AFTER UPDATE OF status ON public.awcms_business_scope_assignments FOR EACH ROW WHEN ((((new.status = 'revoked'::text) AND (old.status IS DISTINCT FROM new.status)))) EXECUTE FUNCTION awcms_record_executed_erasure('scope_assignment_revoked')"
+      "CREATE TRIGGER awcms_business_scope_assignments_record_revocation AFTER UPDATE OF status ON public.awcms_business_scope_assignments FOR EACH ROW WHEN (((new.status = 'revoked'::text) AND (old.status IS DISTINCT FROM new.status))) EXECUTE FUNCTION awcms_record_executed_erasure('scope_assignment_revoked')"
   },
   {
     table: "awcms_machine_credentials",
     trigger: "awcms_machine_credentials_record_revocation",
     definition:
-      "CREATE TRIGGER awcms_machine_credentials_record_revocation AFTER UPDATE OF revoked_at ON public.awcms_machine_credentials FOR EACH ROW WHEN ((((new.revoked_at IS NOT NULL) AND (old.revoked_at IS NULL)))) EXECUTE FUNCTION awcms_record_executed_erasure('machine_credential_revoked')"
+      "CREATE TRIGGER awcms_machine_credentials_record_revocation AFTER UPDATE OF revoked_at ON public.awcms_machine_credentials FOR EACH ROW WHEN (((new.revoked_at IS NOT NULL) AND (old.revoked_at IS NULL))) EXECUTE FUNCTION awcms_record_executed_erasure('machine_credential_revoked')"
   },
   {
     table: "awcms_delegated_access_grants",
     trigger: "awcms_delegated_access_grants_record_revocation",
     definition:
-      "CREATE TRIGGER awcms_delegated_access_grants_record_revocation AFTER UPDATE OF revoked_at ON public.awcms_delegated_access_grants FOR EACH ROW WHEN ((((new.revoked_at IS NOT NULL) AND (old.revoked_at IS NULL)))) EXECUTE FUNCTION awcms_record_executed_erasure('delegated_grant_revoked')"
+      "CREATE TRIGGER awcms_delegated_access_grants_record_revocation AFTER UPDATE OF revoked_at ON public.awcms_delegated_access_grants FOR EACH ROW WHEN (((new.revoked_at IS NOT NULL) AND (old.revoked_at IS NULL))) EXECUTE FUNCTION awcms_record_executed_erasure('delegated_grant_revoked')"
   },
   {
     table: "awcms_crm_lead_notes",
