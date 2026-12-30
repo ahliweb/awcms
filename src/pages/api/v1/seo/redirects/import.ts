@@ -1,21 +1,13 @@
-import type { APIRoute } from "astro";
-
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   fail,
   jsonResponse,
   ok
 } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
 import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../../lib/security/request-body-limit";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
 import { bodyFieldProblem } from "../../../../../modules/_shared/body-fields";
 import {
@@ -54,6 +46,13 @@ const CREATE_GUARD = {
 };
 const IDEMPOTENCY_SCOPE = "seo_distribution_redirect_import";
 
+type ImportPrepared = {
+  items: unknown;
+  dryRun: boolean;
+  fieldProblem: ReturnType<typeof bodyFieldProblem>;
+  requestHash: string;
+};
+
 type ItemReport = {
   index: number;
   ok: boolean;
@@ -62,39 +61,31 @@ type ItemReport = {
   errors?: unknown;
 };
 
-export const POST: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+export const POST = defineTenantRoute<ImportPrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  authorize: CREATE_GUARD,
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
+    if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
 
-  const idempotencyKey = request.headers.get("idempotency-key");
+    const { redirects: items, ...flags } = (bodyRead.value ?? {}) as Record<
+      string,
+      unknown
+    >;
+    const dryRun = flags.dryRun === true;
 
-  const bodyRead = await readJsonBody(request);
-  if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
-
-  const { redirects: items, ...flags } = (bodyRead.value ?? {}) as Record<
-    string,
-    unknown
-  >;
-  const dryRun = flags.dryRun === true;
-  const fieldProblem = bodyFieldProblem(flags, { dryRun: "boolean" });
-
-  const requestHash = computeRequestHash({ dryRun, items });
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CREATE_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
+    return {
+      items,
+      dryRun,
+      fieldProblem: bodyFieldProblem(flags, { dryRun: "boolean" }),
+      requestHash: computeRequestHash({ dryRun, items })
+    };
+  },
+  handler: async ({ tx, tenantId, auth, prepared, request, locals, now }) => {
+    const { items, dryRun, fieldProblem, requestHash } = prepared;
+    const idempotencyKey = request.headers.get("idempotency-key");
+    const correlationId = locals.correlationId;
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and
     // the decision log now carries the row saying they were here.
@@ -271,5 +262,5 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
       responseBody
     );
     return jsonResponse(responseBody, { status: 200 });
-  });
-};
+  }
+});

@@ -1,23 +1,13 @@
-import type { APIRoute } from "astro";
-
+import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import {
   fail,
   jsonResponse
 } from "../../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../../lib/database/client";
-import {
-  assertUuid,
-  withTenant
-} from "../../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../../lib/auth/session-token";
+import { assertUuid } from "../../../../../../lib/database/tenant-context";
 import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../../../lib/security/request-body-limit";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../../modules/identity-access/application/access-guard";
 import { recordAuditEvent } from "../../../../../../modules/logging/application/audit-log";
 import {
   computeRequestHash,
@@ -53,68 +43,81 @@ type LifecycleAction = (typeof LIFECYCLE_ACTIONS)[number];
 
 const IDEMPOTENCY_SCOPE = "seo_distribution_redirect_lifecycle";
 
-export const POST: APIRoute = async ({ request, cookies, params, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+type LifecyclePrepared = {
+  id: string;
+  idempotencyKey: string;
+  lifecycleAction: LifecycleAction;
+  requestHash: string;
+};
 
-  const id = params.id;
-  if (!id) return fail(400, "VALIDATION_ERROR", "Redirect id is invalid.");
-  try {
-    assertUuid(id);
-  } catch {
-    return fail(400, "VALIDATION_ERROR", "Redirect id is invalid.");
-  }
+export const POST = defineTenantRoute<LifecyclePrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  // The guard is a function of the body, so a refusal here is answered before
+  // authorization, as before (the recorded debt in
+  // `tests/e2e/support/authorization-first-ledger.ts`): authorizing a guessed
+  // action would answer 403 for a permission the request never needed.
+  prepare: async ({ request, params }) => {
+    const id = params.id;
+    if (!id) return fail(400, "VALIDATION_ERROR", "Redirect id is invalid.");
+    try {
+      assertUuid(id);
+    } catch {
+      return fail(400, "VALIDATION_ERROR", "Redirect id is invalid.");
+    }
 
-  const idempotencyKey = request.headers.get("idempotency-key");
-  if (!idempotencyKey) {
-    return fail(
-      400,
-      "IDEMPOTENCY_REQUIRED",
-      "Idempotency-Key header is required."
-    );
-  }
+    const idempotencyKey = request.headers.get("idempotency-key");
+    if (!idempotencyKey) {
+      return fail(
+        400,
+        "IDEMPOTENCY_REQUIRED",
+        "Idempotency-Key header is required."
+      );
+    }
 
-  const bodyRead = await readJsonBody(request);
-  if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
+    const bodyRead = await readJsonBody(request);
+    if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
 
-  const body = (bodyRead.value ?? {}) as Record<string, unknown>;
-  const action = body.action;
-  if (
-    typeof action !== "string" ||
-    !LIFECYCLE_ACTIONS.includes(action as LifecycleAction)
-  ) {
-    return fail(
-      400,
-      "VALIDATION_ERROR",
-      `action must be one of ${LIFECYCLE_ACTIONS.join(", ")}.`
-    );
-  }
-  const lifecycleAction = action as LifecycleAction;
+    const body = (bodyRead.value ?? {}) as Record<string, unknown>;
+    const action = body.action;
+    if (
+      typeof action !== "string" ||
+      !LIFECYCLE_ACTIONS.includes(action as LifecycleAction)
+    ) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        `action must be one of ${LIFECYCLE_ACTIONS.join(", ")}.`
+      );
+    }
+    const lifecycleAction = action as LifecycleAction;
 
-  const guard = {
+    return {
+      id,
+      idempotencyKey,
+      lifecycleAction,
+      requestHash: computeRequestHash({ id, action: lifecycleAction })
+    };
+  },
+  // Decides a machine credential whose body was refused above.
+  authorizeUnprepared: {
     moduleKey: SEO_MODULE_KEY,
     activityCode: SEO_REDIRECT_ACTIVITY_CODE,
-    action: (lifecycleAction === "purge" ? "delete" : "update") as
-      "delete" | "update"
-  };
-  const requestHash = computeRequestHash({ id, action: lifecycleAction });
+    action: "update"
+  },
+  authorize: ({ prepared }) => {
+    const { lifecycleAction } = prepared;
 
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      guard
-    );
-    if (!auth.allowed) return auth.denied;
+    return {
+      moduleKey: SEO_MODULE_KEY,
+      activityCode: SEO_REDIRECT_ACTIVITY_CODE,
+      action: (lifecycleAction === "purge" ? "delete" : "update") as
+        "delete" | "update"
+    };
+  },
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const { id, idempotencyKey, lifecycleAction, requestHash } = prepared;
+    const correlationId = locals.correlationId;
 
     const existing = await findIdempotencyRecord(
       tx,
@@ -211,5 +214,5 @@ export const POST: APIRoute = async ({ request, cookies, params, locals }) => {
       responseBody
     );
     return jsonResponse(responseBody, { status: responseStatus });
-  });
-};
+  }
+});
