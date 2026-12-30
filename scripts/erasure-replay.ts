@@ -296,6 +296,23 @@ async function openOutboundHold(ownerSql: Bun.SQL): Promise<Date | null> {
   return hold.since;
 }
 
+/**
+ * Whether the backup was taken before sql/1370 ran. The restored database then
+ * got that migration after the restore, so its own ledger tells.
+ */
+async function changesUnrecordedAfter(
+  sql: Bun.SQL,
+  backupTakenAt: Date
+): Promise<boolean> {
+  const [row] = (await sql`
+    SELECT executed_at <= ${backupTakenAt} AS recorded
+    FROM awcms_schema_migrations
+    WHERE migration_name = '1370_awcms_executed_erasures_credential_changes.sql'
+  `) as { recorded: boolean }[];
+
+  return !row?.recorded;
+}
+
 /** Holds of the restored database: one placed after the backup is missing. */
 async function countHolds(
   sql: Bun.SQL,
@@ -374,6 +391,15 @@ async function main(): Promise<number> {
     );
   }
 
+  // Changes made between the backup and sql/1370 are in no list.
+  const unrecorded = await changesUnrecordedAfter(sql, backupTakenAt);
+
+  if (unrecorded) {
+    console.log(
+      "WARNING: the backup is older than sql/1370, so the list cannot name every changed password or second factor. Review them by hand (restore drill, section 5, step 8). Counted as open on every run."
+    );
+  }
+
   const holdSince = ownerSql && (await openOutboundHold(ownerSql));
   const report = await replayErasures({
     sql,
@@ -417,7 +443,9 @@ async function main(): Promise<number> {
   }
   if (total.failed || report.unlisted > 0) return 1;
 
-  const open = OPEN_OUTCOMES.reduce((sum, o) => sum + (total[o] ?? 0), 0);
+  const open =
+    OPEN_OUTCOMES.reduce((sum, o) => sum + (total[o] ?? 0), 0) +
+    (unrecorded ? 1 : 0);
 
   console.log(`open: ${open}`);
 

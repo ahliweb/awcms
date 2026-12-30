@@ -19332,6 +19332,20 @@ export async function checkErasureRecorders(): Promise<SecurityCheckResult> {
       );
     }
 
+    // The trigger functions are run by their triggers only.
+    const direct = (await sql`
+      SELECT DISTINCT p.proname AS name
+      FROM pg_proc p
+      CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
+      WHERE p.oid IN (to_regproc('awcms_record_executed_erasure'),
+                      to_regproc('awcms_record_credential_change'))
+        AND a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner
+    `) as { name: string }[];
+
+    for (const { name: fn } of direct) {
+      findings.push(`${fn} must be executable by no other role`);
+    }
+
     const grants = (await sql`
       SELECT c.relname || ':' || a.privilege_type AS grant
       FROM pg_class c

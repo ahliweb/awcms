@@ -519,10 +519,9 @@ suite("erasures:replay repeats revocations (Issue #2437)", () => {
 
   test("the migration links an account that has no principal, with a repeatable id", async () => {
     if (!world) return;
-    const text = await Bun.file(
-      path.join(ROOT, "sql/1370_awcms_executed_erasures_credential_changes.sql")
+    const links = await Bun.file(
+      path.join(ROOT, "sql/1372_awcms_identities_link_remaining_principals.sql")
     ).text();
-    const links = text.split("-- Link what is left.")[1]!;
     const undo = new Error("undo");
     let rows: { id: string; principal_id: string }[] = [];
 
@@ -530,7 +529,7 @@ suite("erasures:replay repeats revocations (Issue #2437)", () => {
     await seedUser("unlinked", ids.partner);
     await admin()
       .begin(async (tx) => {
-        await tx.unsafe(`-- ${links}`);
+        await tx.unsafe(links);
         rows = await tx`
           SELECT id, principal_id FROM awcms_identities
           WHERE login_identifier = 'unlinked@example.test'
@@ -547,6 +546,43 @@ suite("erasures:replay repeats revocations (Issue #2437)", () => {
       rows[0]!.id,
       rows[0]!.id
     ]);
+
+    // Two accounts of one tenant with one address: a person decides.
+    await seedUser("UNLINKED");
+
+    const refused = admin().begin((tx) => tx.unsafe(links));
+
+    expect(
+      await refused.then(
+        () => "linked",
+        (error) => String(error.message)
+      )
+    ).toContain("more than one account of one tenant");
+  });
+
+  test("a backup from before the triggers is reported as open", async () => {
+    if (!world) return;
+    const openOf = (output: string) =>
+      Number(/^open: (\d+)$/m.exec(output)?.[1]);
+    const recorded = replay();
+    const migration = "1370_awcms_executed_erasures_credential_changes.sql";
+    const applied = (at: string) => live`
+      UPDATE awcms_schema_migrations SET executed_at = ${at}::timestamptz
+      WHERE migration_name = ${migration}
+    `;
+    const [row] = (await live`
+      SELECT executed_at::text AS at FROM awcms_schema_migrations
+      WHERE migration_name = ${migration}
+    `) as { at: string }[];
+
+    await applied("infinity");
+    const older = replay();
+    await applied(row!.at);
+
+    expect(recorded.output).not.toContain("older than sql/1370");
+    expect(older.output).toContain("older than sql/1370");
+    expect(openOf(older.output)).toBe(openOf(recorded.output) + 1);
+    expect(older.exitCode).toBe(2);
   });
 
   test("a dry run names what it would revoke and changes nothing", async () => {

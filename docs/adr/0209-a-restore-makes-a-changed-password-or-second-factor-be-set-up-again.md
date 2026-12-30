@@ -57,12 +57,16 @@ can sign in again. The owner decided:
 - A change recorded under a tenant that the backup does not hold stays open as
   `unknown_tenant`. The same person may exist in another tenant with the old
   password, so the runbook checks it.
-- `sql/1370` links every account that had no principal yet, because a change of its
+- `sql/1372` links every account that had no principal yet, because a change of its
   password would not be recorded. An entry whose person the restored database does
   not have is counted as `manual`, and the runbook says how to check it.
 - There is no backfill: the time of earlier changes was not kept. A list written
-  before `sql/1370` holds none. The replay says so, and the runbook keeps the manual
-  way.
+  before `sql/1370` holds none. With a backup older than `sql/1370` the replay warns and
+  counts one open entry on every run, and the runbook keeps the manual way.
+- The replay removes the second factor, but nothing forces a new one. A tenant
+  that does not require MFA lets the person in with the new password alone, and
+  sign-in through single sign-on asks for a factor only when there is one. **Open
+  for the owner:** accept this, or require enrolment before the next sign-in.
 - Used MFA recovery codes are not recorded and work again. The runbook reviews them.
 - No code in this repository stores a passkey today. The change that adds it must
   add its own trigger.

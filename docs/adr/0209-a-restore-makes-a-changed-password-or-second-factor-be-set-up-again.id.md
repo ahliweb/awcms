@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0209-a-restore-makes-a-changed-password-or-second-factor-be-set-up-again.md)
 
-<!-- i18n-source-hash: sha256:d7d7c04f941eed17d6cd4241166f3c1853a9df6bad95c5b12c4c19c008238aae -->
+<!-- i18n-source-hash: sha256:331a2f36cc801d9a1212420f9e2c2c20674b7798079bed074c97999613a1bfb7 -->
 
 # ADR-0209 — Pemulihan membuat kata sandi atau faktor kedua yang berubah diatur ulang
 
@@ -61,12 +61,17 @@ masuk lagi. Pemilik memutuskan:
 - Perubahan yang tercatat di tenant yang tidak ada di cadangan tetap terbuka sebagai
   `unknown_tenant`. Orang yang sama bisa ada di tenant lain dengan kata sandi lama,
   jadi runbook memeriksanya.
-- `sql/1370` menautkan setiap akun yang belum punya principal, karena perubahan kata
+- `sql/1372` menautkan setiap akun yang belum punya principal, karena perubahan kata
   sandinya tidak akan tercatat. Entri yang orangnya tidak ada di basis data hasil
   pemulihan dihitung `manual`, dan runbook menjelaskan cara memeriksanya.
 - Tidak ada pengisian ulang: waktu perubahan terdahulu tidak disimpan. Daftar yang
-  ditulis sebelum `sql/1370` tidak memuatnya. Replay menyatakannya, dan runbook tetap
-  memuat cara manual.
+  ditulis sebelum `sql/1370` tidak memuatnya. Bila cadangannya lebih tua daripada
+  `sql/1370`, replay memperingatkan dan menghitung satu entri terbuka pada setiap
+  run, dan runbook tetap memuat cara manual.
+- Replay menghapus faktor kedua, tetapi tidak ada yang memaksa memasang yang baru.
+  Tenant yang tidak mewajibkan MFA menerima orangnya dengan kata sandi baru saja, dan
+  masuk lewat single sign-on hanya meminta faktor bila ada. **Terbuka untuk
+  pemilik:** menerima ini, atau mewajibkan pendaftaran sebelum masuk berikutnya.
 - Kode pemulihan MFA yang sudah dipakai tidak dicatat dan berlaku lagi. Runbook
   meninjaunya.
 - Tidak ada kode di repositori ini yang menyimpan passkey hari ini. Perubahan yang

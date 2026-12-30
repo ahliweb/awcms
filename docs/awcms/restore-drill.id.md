@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:0d8d639f96bdc5bb42fce2d855fc91940537f5a229088e56adf4aa38305e8f1e -->
+<!-- i18n-source-hash: sha256:441c364ecab4cc6aa2f075bd1563f6dc33c06eb953633135c4132284178bc035 -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -336,12 +336,17 @@ WHERE relrowsecurity` untuk FORCE.
    - ulangi manual yang dihitung `manual`: penghapusan WhatsApp tanpa hash, atau entri
      `password_changed` atau `mfa_changed` yang orangnya tidak ada di basis data hasil
      pemulihan dengan id itu. Orang itu ditambahkan sesudah backup, atau backup-nya lebih
-     tua daripada `sql/1370`. Pada kasus kedua akunnya mungkin masih memakai kata sandi
-     lama. Daftar akun yang ditautkan sesudah backup:
+     tua daripada `sql/1372`. Pada kasus kedua akunnya mungkin masih memakai kata sandi
+     lama. Daftar akun yang ditautkan sesudah
+     backup, dengan koneksi langkah 8:
 
      ```sql
-     SELECT id, email_normalized FROM awcms_principals
-     WHERE created_at > '<waktu backup>' AND password_hash IS NULL;
+     SELECT i.tenant_id, u.id AS tenant_user_id
+     FROM awcms_principals p
+     JOIN awcms_identities i ON i.principal_id = p.id
+     JOIN awcms_tenant_users u
+       ON u.tenant_id = i.tenant_id AND u.identity_id = i.id
+     WHERE p.created_at > '<waktu backup>' AND p.password_hash IS NULL;
      ```
 
      Tidak ada baris: tidak ada yang perlu dilakukan. Untuk setiap baris, pakai cara manual
@@ -420,8 +425,7 @@ WHERE relrowsecurity` untuk FORCE.
    SELECT tenant_id, id FROM awcms_access_policies WHERE revoked_at > :since;
    SELECT tenant_id, id FROM awcms_business_scope_assignments
     WHERE revoked_at > :since;
-   -- Hanya untuk daftar yang ditulis sebelum sql/1370 (replay menyatakannya bila daftar
-   -- tidak memuat kata sandi atau faktor kedua yang berubah).
+   -- Untuk backup atau daftar dari sebelum sql/1370 (replay memperingatkannya).
    SELECT id FROM awcms_principals WHERE updated_at > :since;
    SELECT tenant_id, identity_id FROM awcms_identity_mfa_factors
     WHERE disabled_at > :since;
@@ -443,7 +447,8 @@ WHERE relrowsecurity` untuk FORCE.
    komentar, pemutusan akun channel, atau apa pun yang dihapus alih-alih ditandai.
 
    Langkah 7 mengambil kata sandi dan faktor kedua yang berubah. Cara manual, untuk daftar
-   yang ditulis sebelum `sql/1370` atau akun yang tidak terjangkau replay:
+   atau backup dari sebelum `sql/1370` (replay memperingatkan dan menghitungnya terbuka)
+   atau akun yang tidak terjangkau replay:
 
    - **Kata sandi.** Ubah pengguna tenant
      menjadi `inactive` (`PATCH /api/v1/users/{id}`) dan akhiri sesinya

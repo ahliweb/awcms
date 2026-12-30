@@ -17,16 +17,9 @@
 -- tenant the change is refused, as an erasure is when its entry cannot be
 -- written: an unrecorded change would come back with nothing to say so.
 --
--- An account whose identity has no principal keeps its password on the identity,
--- where no trigger sees a change. The writers of today all make the link, so the
--- last part links what is left, as sql/112 did. The id of a new principal is the
--- lowest id of the identities it joins, not a random one: a backup from before
--- this file, restored and then migrated, gets the same id as the database the
--- list was written from.
---
--- One CHECK widened, one unique index split in two, one function, three triggers
--- and the links. No change from before this file is listed: its time was not
--- kept.
+-- One CHECK widened, one unique index split in two, one function and three
+-- triggers. No change from before this file is listed, so the replay says when a
+-- backup is older than this file.
 
 ALTER TABLE awcms_executed_erasures
   DROP CONSTRAINT awcms_executed_erasures_kind_check;
@@ -105,22 +98,3 @@ CREATE TRIGGER awcms_principal_mfa_recovery_codes_record_change
   AFTER INSERT ON awcms_principal_mfa_recovery_codes
   FOR EACH ROW
   EXECUTE FUNCTION awcms_record_credential_change('mfa_changed');
-
--- Link what is left. Cross-tenant, so FORCE is off for these two statements; a
--- failure rolls the whole file back.
-ALTER TABLE awcms_identities NO FORCE ROW LEVEL SECURITY;
-
-INSERT INTO awcms_principals (id, email_normalized)
-SELECT min(i.id::text)::uuid, lower(btrim(i.login_identifier))
-FROM awcms_identities i
-WHERE i.principal_id IS NULL AND btrim(i.login_identifier) <> ''
-GROUP BY lower(btrim(i.login_identifier))
-ON CONFLICT (email_normalized) DO NOTHING;
-
-UPDATE awcms_identities i
-SET principal_id = p.id
-FROM awcms_principals p
-WHERE p.email_normalized = lower(btrim(i.login_identifier))
-  AND i.principal_id IS NULL;
-
-ALTER TABLE awcms_identities FORCE ROW LEVEL SECURITY;

@@ -327,12 +327,16 @@ pg_class WHERE relrowsecurity` for FORCE.
    - repeat by hand what is counted as `manual`: a WhatsApp erasure with no hash, or a
      `password_changed` or `mfa_changed` entry whose person the restored database does not
      have under that id. That person was added after the backup, or the backup is older than
-     `sql/1370`. In the second case the account may still have the old password. List the
-     accounts linked after the backup:
+     `sql/1372`. In the second case the account may still have the old password. List the
+     accounts linked after the backup, with the connection of step 8:
 
      ```sql
-     SELECT id, email_normalized FROM awcms_principals
-     WHERE created_at > '<time of the backup>' AND password_hash IS NULL;
+     SELECT i.tenant_id, u.id AS tenant_user_id
+     FROM awcms_principals p
+     JOIN awcms_identities i ON i.principal_id = p.id
+     JOIN awcms_tenant_users u
+       ON u.tenant_id = i.tenant_id AND u.identity_id = i.id
+     WHERE p.created_at > '<time of the backup>' AND p.password_hash IS NULL;
      ```
 
      No row: nothing to do. For each row, use the manual way of step 8. For WhatsApp, keep the
@@ -408,8 +412,7 @@ pg_class WHERE relrowsecurity` for FORCE.
    SELECT tenant_id, id FROM awcms_access_policies WHERE revoked_at > :since;
    SELECT tenant_id, id FROM awcms_business_scope_assignments
     WHERE revoked_at > :since;
-   -- For a list written before sql/1370 only (the replay says so when a list holds no
-   -- changed password or second factor).
+   -- For a backup or a list from before sql/1370 (the replay warns).
    SELECT id FROM awcms_principals WHERE updated_at > :since;
    SELECT tenant_id, identity_id FROM awcms_identity_mfa_factors
     WHERE disabled_at > :since;
@@ -431,7 +434,8 @@ pg_class WHERE relrowsecurity` for FORCE.
    channel account disconnections, or anything that was deleted rather than marked.
 
    Step 7 takes away the passwords and second factors that were changed. The manual way,
-   for a list written before `sql/1370` or an account that the replay could not reach:
+   for a backup or a list from before `sql/1370` (the replay warns and counts it as open)
+   or an account that the replay could not reach:
 
    - **Password.** Set the tenant user to `inactive`
      (`PATCH /api/v1/users/{id}`) and end the sessions
