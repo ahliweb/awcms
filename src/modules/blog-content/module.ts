@@ -1253,5 +1253,40 @@ export const blogContentModule = defineModule({
         "No configuration and no external call — a pure database read. Answers only 'is there a legacy row whose fate nobody has decided'; whether the successor rows are editorially correct is human judgement it does not pretend to check.",
       safeInOfflineLan: true
     }
-  ]
+  ],
+  // Issue #1397: legacy tables whose row count does not follow time or traffic.
+  exemptions: {
+    boundedByDesign: [
+      {
+        table: "awcms_blog_ad_placements",
+        reason:
+          "sql/037: each row belongs to an ad (foreign key ad_id), and application/ads-directory.ts deletes and rewrites the set of one ad on every change by an administrator. No visitor writes here. The set has no count cap, ads are soft-deleted only, so the table grows with the ads and placements administrators author."
+      },
+      {
+        table: "awcms_blog_menu_items",
+        reason:
+          "sql/037: each row belongs to a menu (foreign key menu_id), and application/menu-directory.ts deletes and rewrites the items of one menu on save, at most 200 (MAX_MENU_ITEMS). Menus are soft-deleted only, so the table grows with the menus administrators author."
+      },
+      {
+        table: "awcms_blog_post_terms",
+        reason:
+          "sql/035: unique on (post_id, term_id). Rows are replaced when an author edits the terms of a post and deleted when the post is purged (application/blog-post-directory.ts). Grows only with authored posts times their terms."
+      },
+      {
+        table: "awcms_blog_internal_tag_link_settings",
+        reason:
+          "sql/039: the primary key is tenant_id, so at most one row per tenant, updated in place. Written only by the administrator settings save. Grows only with the number of tenants."
+      },
+      {
+        table: "awcms_blog_settings",
+        reason:
+          "sql/035: the primary key is tenant_id, so at most one row per tenant, updated in place. Written only by the administrator settings save. Grows only with the number of tenants."
+      },
+      {
+        table: "awcms_blog_theme_settings",
+        reason:
+          "sql/037: the primary key is tenant_id, so at most one row per tenant, updated in place. Written only by the administrator settings save. Grows only with the number of tenants."
+      }
+    ]
+  }
 });

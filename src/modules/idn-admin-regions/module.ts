@@ -257,5 +257,20 @@ export const idnAdminRegionsModule = defineModule({
       description:
         "PLATFORM: return every tenant to the previously active dataset version (rollback)"
     }
-  ]
+  ],
+  // Issue #1397: legacy tables whose row count does not follow time or traffic.
+  exemptions: {
+    boundedByDesign: [
+      {
+        table: "awcms_idn_region_datasets",
+        reason:
+          "sql/080: dataset_code is unique and derived from the upstream commit and file checksum (application/dataset-import.ts), so re-running the same bytes adds no row. Written only by the operator import job. Grows by one row for each new vendored dataset file that is imported or rejected; no version is deleted."
+      },
+      {
+        table: "awcms_idn_admin_regions",
+        reason:
+          "sql/080: unique on (dataset_id, code), written only by the operator import job, once per dataset version. No request or visitor adds a row. It is not fixed in size: each new vendored dataset version adds a full copy (about 91,600 rows) and older versions are kept for rollback, with no job that removes them."
+      }
+    ]
+  }
 });
