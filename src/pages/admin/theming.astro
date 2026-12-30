@@ -201,6 +201,48 @@ const showLifecycleActions = canPublish || canRetire || canPreview;
     "Choose one of the reviewed, built-in themes and configure it by data \u2014 design tokens, layout slots, media asset ids, section order and nav placement. There is no uploaded code and no raw CSS: every value is validated against the theme's own declared grammar before it can reach the published stylesheet. The lifecycle is draft \u2192 validate \u2192 preview \u2192 publish, with rollback and retire moving the live pointer only; published versions are immutable."
   )}
 >
+  <span
+    id="theming-script-text"
+    data-msg-validating={t("Validating…")}
+    data-msg-values-refused={t(
+      "Some values are not accepted by this theme. Use Validate to see which."
+    )}
+    data-msg-draft-failed={t("Could not save the draft. Please try again.")}
+    data-msg-saving={t("Saving…")}
+    data-msg-creating={t("Creating…")}
+    data-msg-expires={t("(expires {time} UTC)")}
+    data-msg-no-draft={t(
+      "There is no saved draft to preview. Save the draft first."
+    )}
+    data-msg-preview-failed={t(
+      "Could not create a preview link. Please try again."
+    )}
+    data-msg-publish-question={t(
+      "Publish the saved draft? It becomes the live look immediately, and the published version is immutable."
+    )}
+    data-msg-publishing={t("Publishing…")}
+    data-msg-publish-failed={t(
+      "Could not publish the draft. Please try again."
+    )}
+    data-msg-retire-question={t(
+      "Retire the live theme? The site falls back to the default theme until you publish or roll back."
+    )}
+    data-msg-retiring={t("Retiring…")}
+    data-msg-retire-failed={t(
+      "Could not retire the live theme. Please try again."
+    )}
+    data-msg-rollback-question={t(
+      "Roll the live theme back to version {number}? It becomes the live look immediately."
+    )}
+    data-msg-rollback-question-unnumbered={t(
+      "Roll the live theme back to this version? It becomes the live look immediately."
+    )}
+    data-msg-rolling-back={t("Rolling back…")}
+    data-msg-rollback-failed={t(
+      "Could not roll back to that version. Please try again."
+    )}
+    hidden
+  ></span>
   {!canRead && (
     <p class="state-notice fade-in-up" id="theming-denied">
       {t("You do not have permission to view the theming console.")}
@@ -700,6 +742,9 @@ const showLifecycleActions = canPublish || canRetire || canPreview;
   import { confirmAction } from "../../lib/ui/confirm-dialog-client";
   import { initSettingsSaveBars } from "../../lib/ui/settings-save-bar-client";
 
+  const text: DOMStringMap =
+    document.getElementById("theming-script-text")?.dataset ?? {};
+
   const actionError = messageBox("theming-action-error");
   const draftError = messageBox("theming-draft-error");
 
@@ -811,7 +856,7 @@ const showLifecycleActions = canPublish || canRetire || canPreview;
     const config = collectConfig();
     if (!config) return;
     actionError.clear();
-    const unlock = lockElement(button, "Validating…");
+    const unlock = lockElement(button, text.msgValidating ?? "");
 
     // No `Idempotency-Key` here on purpose: `POST /api/v1/theming/validate`
     // writes nothing and requires no key, and sending one would imply a stored
@@ -875,9 +920,9 @@ const showLifecycleActions = canPublish || canRetire || canPreview;
       // Validate button explains exactly which field.
       (errorCode) =>
         errorCode === "VALIDATION_ERROR"
-          ? "Some values are not accepted by this theme. Use Validate to see which."
-          : "Could not save the draft. Please try again.",
-      "Saving…"
+          ? (text.msgValuesRefused ?? "")
+          : (text.msgDraftFailed ?? ""),
+      text.msgSaving ?? ""
     );
   });
 
@@ -890,7 +935,7 @@ const showLifecycleActions = canPublish || canRetire || canPreview;
 
   onAction("#theming-preview", async (button) => {
     actionError.clear();
-    const unlock = lockElement(button, "Creating…");
+    const unlock = lockElement(button, text.msgCreating ?? "");
 
     // Preview is not idempotency-keyed server-side: each session is a distinct,
     // disposable token, and the raw token comes back exactly ONCE — so this is
@@ -917,9 +962,10 @@ const showLifecycleActions = canPublish || canRetire || canPreview;
           typeof result.data?.expiresAt === "string"
             ? result.data.expiresAt
             : "";
-        previewExpiry.textContent = expiresAt
-          ? ` (expires ${expiresAt.replace("T", " ").slice(0, 16)} UTC)`
-          : "";
+        const expiry = (text.msgExpires ?? "").replace("{time}", () =>
+          expiresAt.replace("T", " ").slice(0, 16)
+        );
+        previewExpiry.textContent = expiresAt ? ` ${expiry}` : "";
       }
       if (previewResult) previewResult.hidden = false;
       unlock();
@@ -928,8 +974,8 @@ const showLifecycleActions = canPublish || canRetire || canPreview;
 
     actionError.show(
       result.errorCode === "NO_DRAFT"
-        ? "There is no saved draft to preview. Save the draft first."
-        : "Could not create a preview link. Please try again."
+        ? (text.msgNoDraft ?? "")
+        : (text.msgPreviewFailed ?? "")
     );
     unlock();
   });
@@ -961,58 +1007,46 @@ const showLifecycleActions = canPublish || canRetire || canPreview;
   onAction("#theming-publish", async (button) => {
     // Destructive in the sense that matters: it changes what every visitor sees,
     // and the version it creates can never be edited afterwards.
-    if (
-      !(await confirmAction(
-        "Publish the saved draft? It becomes the live look immediately, and the published version is immutable."
-      ))
-    ) {
-      return;
-    }
+    const question = text.msgPublishQuestion ?? "";
+    if (!question || !(await confirmAction(question))) return;
     await runLifecycleAction(
       button,
       "/api/v1/theming/publish",
       undefined,
-      "Publishing…",
-      "Could not publish the draft. Please try again."
+      text.msgPublishing ?? "",
+      text.msgPublishFailed ?? ""
     );
   });
 
   onAction("#theming-retire", async (button) => {
-    if (
-      !(await confirmAction(
-        "Retire the live theme? The site falls back to the default theme until you publish or roll back."
-      ))
-    ) {
-      return;
-    }
+    const question = text.msgRetireQuestion ?? "";
+    if (!question || !(await confirmAction(question))) return;
     await runLifecycleAction(
       button,
       "/api/v1/theming/retire",
       undefined,
-      "Retiring…",
-      "Could not retire the live theme. Please try again."
+      text.msgRetiring ?? "",
+      text.msgRetireFailed ?? ""
     );
   });
 
   onAction(".theming-rollback-btn", async (button) => {
     const versionId = button.dataset.versionId;
     if (!versionId) return;
-    const label = button.dataset.versionNumber
-      ? `version ${button.dataset.versionNumber}`
-      : "this version";
-    if (
-      !(await confirmAction(
-        `Roll the live theme back to ${label}? It becomes the live look immediately.`
-      ))
-    ) {
-      return;
-    }
+    const versionNumber = button.dataset.versionNumber;
+    const question = versionNumber
+      ? (text.msgRollbackQuestion ?? "").replace(
+          "{number}",
+          () => versionNumber
+        )
+      : (text.msgRollbackQuestionUnnumbered ?? "");
+    if (!question || !(await confirmAction(question))) return;
     await runLifecycleAction(
       button,
       "/api/v1/theming/rollback",
       { versionId },
-      "Rolling back…",
-      "Could not roll back to that version. Please try again."
+      text.msgRollingBack ?? "",
+      text.msgRollbackFailed ?? ""
     );
   });
 </script>

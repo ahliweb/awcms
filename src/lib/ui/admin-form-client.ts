@@ -932,7 +932,9 @@ export async function mutateAndReload(
   box: MessageBox,
   send: () => Promise<MutationOutcome>,
   failure: string | ((errorCode: string | null) => string),
-  busyLabel = "Please wait…"
+  // The admin layout renders the reader's words for this on <body>, because a
+  // script cannot translate. Without that attribute the English one is shown.
+  busyLabel = globalThis.document?.body?.dataset.msgBusy ?? "Please wait…"
 ): Promise<void> {
   box.clear();
   const unlock = button ? lockElement(button, busyLabel) : () => {};

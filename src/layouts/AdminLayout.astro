@@ -435,7 +435,7 @@ const accountInitials =
         guarantees the rendered bytes are exactly the hashed constant. */}
     <script is:inline set:html={THEME_INIT_SCRIPT_BODY} />
   </head>
-  <body class="admin-body">
+  <body class="admin-body" data-msg-busy={t("Please wait…")}>
     <a class="skip-link" href="#admin-main">
       {t("Skip to main content")}
     </a>

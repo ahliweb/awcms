@@ -277,6 +277,39 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
 ---
 
 <AdminLayout title={t("Subject requests")}>
+  <span
+    id="subject-requests-script-text"
+    data-msg-table-rows={t("{table} ({count} row(s))")}
+    data-msg-withheld-line={t("{key} (withheld) — {reason}")}
+    data-msg-row-cap-line={t("{key} (row cap) — incomplete")}
+    data-msg-exporting={t("Exporting…")}
+    data-msg-disclosure-recorded={t("Disclosure recorded and audited.")}
+    data-msg-no-such-user={t("No such tenant user in this tenant.")}
+    data-msg-export-failed={t(
+      "Could not export that subject's data. Please try again."
+    )}
+    data-msg-recording={t("Recording…")}
+    data-msg-erase-record-failed={t(
+      "Could not record that erasure request. Please try again."
+    )}
+    data-msg-approve-prompt={t(
+      "State the ground for approving this erasure (at least 8 characters). This cannot be undone."
+    )}
+    data-msg-reject-prompt={t(
+      "State the ground for rejecting this erasure (at least 8 characters)."
+    )}
+    data-msg-erasing={t("Erasing…")}
+    data-msg-rejecting={t("Rejecting…")}
+    data-msg-maker-checker={t(
+      "An erasure must be decided by somebody other than the person who requested it."
+    )}
+    data-msg-already-decided={t("That request has already been decided.")}
+    data-msg-reason-short={t("The reason must be at least 8 characters.")}
+    data-msg-decide-failed={t(
+      "Could not record that decision. Please try again."
+    )}
+    hidden
+  ></span>
   <Fragment slot="page-description">
     {t(
       "Exports and erasures answered for a named person. A subject is answered"
@@ -628,6 +661,9 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
     sendJsonForData
   } from "../../lib/ui/admin-form-client";
 
+  const text: DOMStringMap =
+    document.getElementById("subject-requests-script-text")?.dataset ?? {};
+
   const actionError = messageBox("subject-requests-action-error");
   const noticeBox = messageBox("subject-requests-notice");
 
@@ -696,7 +732,14 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
         const section = document.createElement("section");
         const heading = document.createElement("h5");
         const actorRows = table.actorStampedRows ?? [];
-        heading.textContent = `${table.tableName} (${table.rows.length + actorRows.length} row(s))`;
+        const rowValues: Record<string, string> = {
+          table: table.tableName,
+          count: String(table.rows.length + actorRows.length)
+        };
+        heading.textContent = (text.msgTableRows ?? "").replace(
+          /\{(table|count)\}/g,
+          (_match, name: string) => rowValues[name] ?? ""
+        );
         const detail = document.createElement("pre");
         detail.textContent = JSON.stringify(table.rows, null, 2);
         section.append(heading);
@@ -704,7 +747,7 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
         if (table.redactedColumns.length > 0) {
           const note = document.createElement("p");
           note.className = "admin-card-hint";
-          note.textContent = `${result.dataset.columnsWithheld ?? "Withheld columns:"} ${table.redactedColumns.join(", ")}`;
+          note.textContent = `${result.dataset.columnsWithheld ?? ""} ${table.redactedColumns.join(", ")}`;
           section.append(note);
         }
 
@@ -743,8 +786,16 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
         ...payload.unanswered.map(
           (entry) => `${entry.tableName} (${entry.reason}) — ${entry.rationale}`
         ),
-        ...withheld.map((entry) => `${entry.key} (withheld) — ${entry.reason}`),
-        ...truncated.map((key) => `${key} (row cap) — incomplete`)
+        ...withheld.map((entry) =>
+          (text.msgWithheldLine ?? "").replace(
+            /\{(key|reason)\}/g,
+            (_match, name: string) =>
+              name === "key" ? entry.key : entry.reason
+          )
+        ),
+        ...truncated.map((key) =>
+          (text.msgRowCapLine ?? "").replace("{key}", () => key)
+        )
       ])
     );
 
@@ -755,7 +806,7 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
     if (!submit) return;
     actionError.clear();
     noticeBox.clear();
-    const unlock = lockElement(submit, "Exporting…");
+    const unlock = lockElement(submit, text.msgExporting ?? "");
     const result = await sendJsonForData(
       "POST",
       "/api/v1/data-lifecycle/subject-requests/export",
@@ -775,15 +826,15 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
           truncatedTables?: string[];
         }
       );
-      noticeBox.show("Disclosure recorded and audited.");
+      noticeBox.show(text.msgDisclosureRecorded ?? "");
       unlock();
       return;
     }
 
     actionError.show(
       result.errorCode === "RESOURCE_NOT_FOUND"
-        ? "No such tenant user in this tenant."
-        : "Could not export that subject's data. Please try again."
+        ? (text.msgNoSuchUser ?? "")
+        : (text.msgExportFailed ?? "")
     );
     unlock();
   });
@@ -792,7 +843,7 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
     if (!submit) return;
     actionError.clear();
     noticeBox.clear();
-    const unlock = lockElement(submit, "Recording…");
+    const unlock = lockElement(submit, text.msgRecording ?? "");
     const result = await sendJson(
       "POST",
       "/api/v1/data-lifecycle/subject-requests/erase",
@@ -812,8 +863,8 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
 
     actionError.show(
       result.errorCode === "RESOURCE_NOT_FOUND"
-        ? "No such tenant user in this tenant."
-        : "Could not record that erasure request. Please try again."
+        ? (text.msgNoSuchUser ?? "")
+        : (text.msgEraseRecordFailed ?? "")
     );
     unlock();
   });
@@ -823,18 +874,19 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
     const decision = button.dataset.decision;
     if (!requestId || !decision) return;
 
-    const reason = window.prompt(
-      decision === "approve"
-        ? "State the ground for approving this erasure (at least 8 characters). This cannot be undone."
-        : "State the ground for rejecting this erasure (at least 8 characters)."
-    );
+    const question =
+      decision === "approve" ? text.msgApprovePrompt : text.msgRejectPrompt;
+    if (!question) return;
+    const reason = window.prompt(question);
     if (reason === null) return;
 
     actionError.clear();
     noticeBox.clear();
     const unlock = lockElement(
       button,
-      decision === "approve" ? "Erasing…" : "Rejecting…"
+      decision === "approve"
+        ? (text.msgErasing ?? "")
+        : (text.msgRejecting ?? "")
     );
     const result = await sendJson(
       "POST",
@@ -850,11 +902,11 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
 
     actionError.show(
       result.errorCode === "SOD_MAKER_IS_CHECKER"
-        ? "An erasure must be decided by somebody other than the person who requested it."
+        ? (text.msgMakerChecker ?? "")
         : result.errorCode === "REQUEST_NOT_PENDING"
-          ? "That request has already been decided."
+          ? (text.msgAlreadyDecided ?? "")
           : result.errorCode === "VALIDATION_ERROR"
-            ? "The reason must be at least 8 characters."
+            ? (text.msgReasonShort ?? "")
             : result.errorCode === "ERASURE_BLOCKED"
               ? (button.dataset.msgErasureBlocked ?? "")
               : result.errorCode === "ERASURE_NOTICE_PENDING"
@@ -863,7 +915,7 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
                   ? (button.dataset.msgOutboundHold ?? "")
                   : result.errorCode === "SUBJECT_NOT_DUE"
                     ? (button.dataset.msgSubjectNotDue ?? "")
-                    : "Could not record that decision. Please try again."
+                    : (text.msgDecideFailed ?? "")
     );
     unlock();
   });
