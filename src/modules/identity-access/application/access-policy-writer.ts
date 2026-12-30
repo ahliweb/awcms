@@ -318,6 +318,47 @@ export async function revokeRoleGrants(
   return revoked.length > 0;
 }
 
+/**
+ * Revokes one live grant by its id, of a person or a group. For the replay after
+ * a restore (ADR-0208), which repeats a revocation that already happened.
+ */
+export async function revokeAccessPolicy(
+  tx: Bun.SQL,
+  tenantId: string,
+  policyId: string,
+  actorTenantUserId: string,
+  now: Date,
+  reason: string
+): Promise<"revoked" | "not_found" | "not_active"> {
+  const revoked = (await tx`
+    UPDATE awcms_access_policies
+    SET status = 'revoked',
+        revoked_at = ${now},
+        revoked_by_tenant_user_id = ${actorTenantUserId},
+        revoke_reason = ${reason},
+        updated_at = ${now}
+    WHERE tenant_id = ${tenantId} AND id = ${policyId} AND status = 'active'
+    RETURNING id
+  `) as { id: string }[];
+
+  if (revoked.length === 0) {
+    const [found] = (await tx`
+      SELECT 1 AS ok FROM awcms_access_policies
+      WHERE tenant_id = ${tenantId} AND id = ${policyId}
+    `) as { ok: number }[];
+
+    return found ? "not_active" : "not_found";
+  }
+
+  await tx`
+    INSERT INTO awcms_access_policy_events
+      (tenant_id, policy_id, event_type, actor_tenant_user_id, reason)
+    VALUES (${tenantId}, ${policyId}, 'revoked', ${actorTenantUserId}, ${reason})
+  `;
+
+  return "revoked";
+}
+
 type LapseSubject =
   | { kind: "tenant_user"; tenantUserId: string }
   | { kind: "user_group"; userGroupId: string };

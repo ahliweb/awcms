@@ -2,7 +2,8 @@
  * erasure-replay.ts — `bun run erasures:replay` (ADR-0202, Issue #2404).
  *
  * After a restore, and before the database serves anybody, repeats the erasures
- * of the list that `deploy/backup/export-erasures.sh` wrote beside the backups.
+ * and the final revocations of access (ADR-0208) of the list that
+ * `deploy/backup/export-erasures.sh` wrote beside the backups.
  * A dry run unless `--apply` is given. The output holds counts and line numbers
  * of the list, never an id, a number or a hash.
  *
@@ -32,6 +33,7 @@ import { safeErrorDetail } from "../src/lib/logging/error-sanitizer";
 import {
   ERASURE_KINDS,
   ErasureListError,
+  isRevocationKind,
   parseErasureList
 } from "../src/lib/retention/erasure-list";
 import {
@@ -377,8 +379,15 @@ async function main(): Promise<number> {
 
       if (!count) return [];
       total[outcome] = (total[outcome] ?? 0) + count;
+      const done = isRevocationKind(kind) ? "revoked" : "erased";
       const label =
-        !args.apply && outcome === "erased" ? "would_erase" : outcome;
+        outcome !== "erased"
+          ? outcome
+          : args.apply
+            ? done
+            : isRevocationKind(kind)
+              ? "would_revoke"
+              : "would_erase";
 
       return [`${label}=${count}`];
     });
@@ -388,7 +397,7 @@ async function main(): Promise<number> {
 
   if (report.unlisted > 0) {
     console.log(
-      `${report.unlisted} erased entries could NOT be written back to the ledger. Keep this list and run again.`
+      `${report.unlisted} repeated entries could NOT be written back to the ledger. Keep this list and run again.`
     );
   }
   if (total.failed || report.unlisted > 0) return 1;

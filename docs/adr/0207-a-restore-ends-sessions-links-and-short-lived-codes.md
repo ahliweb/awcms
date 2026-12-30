@@ -58,8 +58,9 @@ are usable again, and nothing in the restored database says which they are.
 - Not ended, with no expiry: MFA recovery codes. A code used after the backup
   works again. The restore drill runbook reviews the used ones and resets the
   MFA of those accounts.
-- Not repeated: changes to machine credentials, BFF client secrets, engagement
-  source tokens, delegated access grants, roles, business scopes, deactivations
-  and channel connections, and stop requests. The restore drill runbook reviews
+- Not repeated by this step: changes to BFF client secrets, engagement source
+  tokens, deactivations and channel connections, and stop requests. Revoked
+  machine credentials, delegated access grants, role grants and business scopes
+  are repeated by the replay ([ADR-0208](0208-a-restore-repeats-the-final-revocations-of-access.md)). The restore drill runbook reviews
   these by hand. A deleted row, such as a group membership, shows only in the
   audit events.
