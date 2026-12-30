@@ -187,6 +187,7 @@ describe("M1 - a payroll table renamed out of the family", () => {
       "awcms_hr_commission_transitions",
       "awcms_hr_payroll_settings",
       "awcms_hr_compensation",
+      "awcms_hr_payout_accounts",
       "awcms_hr_payroll_periods",
       "awcms_hr_payroll_deduction_types",
       "awcms_hr_payroll_runs",
