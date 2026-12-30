@@ -11,6 +11,9 @@
  * - Move the clause after the LIMIT -> "takes no place in a batch" goes RED.
  * - Drop the `isNull` group -> the row without an account no longer goes.
  * - Drop the question about a completed erasure -> "already erased" goes RED.
+ * - Drop the type, the status or the account from that question -> "no other
+ *   entry of the request ledger" goes RED.
+ * - Count without the clause in the dry run -> "the dry-run plan" goes RED.
  * - Ask in a separate step that reads a failure as "nobody" -> "nothing is
  *   deleted when the question cannot be answered" goes RED.
  *
@@ -36,7 +39,9 @@ import {
   workerRoleActivated
 } from "./harness";
 import { listModules } from "../../src/modules";
+import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { runGenericPurgePass } from "../../src/modules/data-lifecycle/application/archive-purge-job";
+import { planLifecycleDryRun } from "../../src/modules/data-lifecycle/application/dry-run-planner";
 import { legalHoldGuardPortAdapter } from "../../src/modules/data-lifecycle/application/legal-hold-guard-port-adapter";
 import {
   countPurgeableFormDrafts,
@@ -243,6 +248,39 @@ async function erasureCompleted(tenant: string, who: Person): Promise<void> {
   `;
 }
 
+/** A ledger entry that is not a completed erasure. */
+async function otherRequest(
+  tenant: string,
+  who: Person,
+  requestType: "erasure" | "export",
+  status: "rejected" | "pending_approval" | "disclosed"
+): Promise<void> {
+  const [maker, checker] = staff.get(tenant)!;
+  const decided = status === "rejected";
+
+  await getAdminSql()`
+    INSERT INTO awcms_subject_requests
+      (tenant_id, subject_tenant_user_id, request_type, status, reason,
+       requested_by, decided_by, decided_at)
+    VALUES (${tenant}, ${who.userId}, ${requestType}, ${status},
+            'Asked by letter.', ${maker}, ${decided ? checker : null},
+            ${decided ? new Date() : null})
+  `;
+}
+
+async function planned(
+  key: "identity_access.invitations" | "identity_access.registration_requests",
+  tenant: string
+): Promise<{ eligibleCount: number; purgeableCount: number }> {
+  const { eligibleCount, purgeableCount } = await withTenantOrThrow(
+    getWorkerRoleSql(),
+    tenant,
+    (tx) => planLifecycleDryRun(tx, descriptor(key), tenant, [], new Date())
+  );
+
+  return { eligibleCount, purgeableCount };
+}
+
 async function purgeDrafts(
   tenant: string,
   batchLimit?: number
@@ -358,6 +396,54 @@ suite("drafts, invitations, registrations and a restriction", () => {
 
     expect(await exists("invitation", rows.invitation)).toBe(false);
     expect(await exists("registration", rows.registration)).toBe(false);
+  });
+
+  test("no other entry of the request ledger lets the rows go", async () => {
+    if (!workerReady()) return;
+
+    const rejected = await person(T1);
+    const pending = await person(T1);
+    const exported = await person(T1);
+    const bystander = await person(T1);
+    const kept: Rows[] = [];
+
+    for (const who of [rejected, pending, exported, bystander]) {
+      kept.push(await rowsOf(T1, who));
+      await restrict(T1, who.profileId);
+    }
+
+    await otherRequest(T1, rejected, "erasure", "rejected");
+    await otherRequest(T1, pending, "erasure", "pending_approval");
+    await otherRequest(T1, exported, "export", "disclosed");
+    // A completed erasure, of somebody else than the bystander.
+    await erasureCompleted(T1, await person(T1));
+    // Proof that the purges ran.
+    const others = await rowsOf(T1, await person(T1));
+
+    await purgeAll(T1);
+
+    for (const rows of kept) expect(await state(rows)).toEqual(KEPT);
+    expect(await state(others)).toEqual(GONE);
+  });
+
+  test("the dry-run plan leaves a restricted person out", async () => {
+    if (!workerReady()) return;
+
+    const restricted = await person(T1);
+    await rowsOf(T1, restricted);
+    await rowsOf(T1, await person(T1));
+    await restrict(T1, restricted.profileId);
+
+    for (const key of [
+      "identity_access.invitations",
+      "identity_access.registration_requests"
+    ] as const) {
+      expect({ key, ...(await planned(key, T1)) }).toEqual({
+        key,
+        eligibleCount: 1,
+        purgeableCount: 1
+      });
+    }
   });
 
   test("a restricted person takes no place in a batch", async () => {
