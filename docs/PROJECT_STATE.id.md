@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](PROJECT_STATE.md)
 
-<!-- i18n-source-hash: sha256:d9d573bde74f6293bc918649094995ff804f199bb72150d2c15d86cf46e9196a -->
+<!-- i18n-source-hash: sha256:42fc7d39a8ee4d14b4dcab73ad626d48bc427d5d0de1c4654e267824ab41aa91 -->
 
 # AWCMS — Project State & Continuation
 
@@ -136,8 +136,8 @@ Model tata kelola dipakai-langsung/tanpa-repo-turunan (ADR-0034 §2/§3) **tidak
 | Changeset menunggu (per tipe bump) | _jalankan perintah di kolom kanan_                                                                                           | `grep -h '^"awcms":' .changeset/*.md \| sort \| uniq -c`                                |
 | Commit sejak rilis terakhir        | _jalankan perintah di kolom kanan_                                                                                           | `git rev-list --count v12.1.0..HEAD`                                                    |
 | Modul base                         | **41** (lihat daftar di ARCHITECTURE.md)                                                                                     | `src/modules/index.ts`                                                                  |
-| Migrasi                            | **503** (`sql/001`–`1360`)                                                                                                   | `ls sql/`                                                                               |
-| ADR                                | **0000**–**0208** (`0000` = template; status ADR tertinggi: **Proposed**)                                                    | `ls docs/adr/`                                                                          |
+| Migrasi                            | **504** (`sql/001`–`1370`)                                                                                                   | `ls sql/`                                                                               |
+| ADR                                | **0000**–**0209** (`0000` = template; status ADR tertinggi: **Proposed**)                                                    | `ls docs/adr/`                                                                          |
 | Layar admin                        | **111** berkas `.astro` di `src/pages/admin/`; **2 dari 41** modul tanpa `navigation:` (`hr-payroll`, `telegram-engagement`) | `find src/pages/admin -name '*.astro'`, `grep -L 'navigation:' src/modules/*/module.ts` |
 | Berkas `.astro`                    | **144** (86.834 baris) — soal typecheck lihat §6                                                                             | `find src -name '*.astro'`                                                              |
 | Gerbang                            | **86** di rantai `bun run check`                                                                                             | `scripts.check` di `package.json`, dipisah pada `&&`                                    |

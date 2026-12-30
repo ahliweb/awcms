@@ -2,7 +2,8 @@
  * erasure-replay.ts — `bun run erasures:replay` (ADR-0202, Issue #2404).
  *
  * After a restore, and before the database serves anybody, repeats the erasures
- * and the final revocations of access (ADR-0208) of the list that
+ * and the final revocations of access (ADR-0208) of the list, and takes away the
+ * passwords and second factors that were changed since (ADR-0209). The list is what
  * `deploy/backup/export-erasures.sh` wrote beside the backups.
  * A dry run unless `--apply` is given. The output holds counts and line numbers
  * of the list, never an id, a number or a hash.
@@ -33,6 +34,7 @@ import { safeErrorDetail } from "../src/lib/logging/error-sanitizer";
 import {
   ERASURE_KINDS,
   ErasureListError,
+  isCredentialChangeKind,
   isRevocationKind,
   parseErasureList
 } from "../src/lib/retention/erasure-list";
@@ -366,6 +368,12 @@ async function main(): Promise<number> {
     );
   }
 
+  if (!list.entries.some((entry) => isCredentialChangeKind(entry.kind))) {
+    console.log(
+      "NOTE: the list holds no change of a password or second factor. A list written before sql/1370 never does: then review them by hand (restore drill, section 5, step 8)."
+    );
+  }
+
   const holdSince = ownerSql && (await openOutboundHold(ownerSql));
   const report = await replayErasures({
     sql,
@@ -385,13 +393,14 @@ async function main(): Promise<number> {
 
       if (!count) return [];
       total[outcome] = (total[outcome] ?? 0) + count;
-      const done = isRevocationKind(kind) ? "revoked" : "erased";
+      const revokes = isRevocationKind(kind) || isCredentialChangeKind(kind);
+      const done = revokes ? "revoked" : "erased";
       const label =
         outcome !== "erased"
           ? outcome
           : args.apply
             ? done
-            : isRevocationKind(kind)
+            : revokes
               ? "would_revoke"
               : "would_erase";
 

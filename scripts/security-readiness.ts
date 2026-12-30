@@ -19208,6 +19208,24 @@ export const ERASURE_RECORDER_TRIGGERS: readonly {
       "CREATE TRIGGER awcms_delegated_access_grants_record_revocation AFTER UPDATE OF revoked_at ON public.awcms_delegated_access_grants FOR EACH ROW WHEN (((new.revoked_at IS NOT NULL) AND (old.revoked_at IS NULL) AND ((new.revoke_reason IS DISTINCT FROM 'expired'::text) OR (new.revoked_by_tenant_user_id IS NOT NULL)))) EXECUTE FUNCTION awcms_record_executed_erasure('delegated_grant_revoked')"
   },
   {
+    table: "awcms_principals",
+    trigger: "awcms_principals_record_password_change",
+    definition:
+      "CREATE TRIGGER awcms_principals_record_password_change AFTER UPDATE OF password_hash ON public.awcms_principals FOR EACH ROW WHEN (((new.password_hash IS DISTINCT FROM old.password_hash) AND ((old.password_hash IS NOT NULL) OR (new.credential_epoch IS DISTINCT FROM old.credential_epoch)))) EXECUTE FUNCTION awcms_record_credential_change('password_changed')"
+  },
+  {
+    table: "awcms_principal_mfa_factors",
+    trigger: "awcms_principal_mfa_factors_record_change",
+    definition:
+      "CREATE TRIGGER awcms_principal_mfa_factors_record_change AFTER UPDATE OF status ON public.awcms_principal_mfa_factors FOR EACH ROW WHEN (((old.status IS DISTINCT FROM new.status) AND ((old.status = 'active'::text) OR (new.status = 'active'::text)))) EXECUTE FUNCTION awcms_record_credential_change('mfa_changed')"
+  },
+  {
+    table: "awcms_principal_mfa_recovery_codes",
+    trigger: "awcms_principal_mfa_recovery_codes_record_change",
+    definition:
+      "CREATE TRIGGER awcms_principal_mfa_recovery_codes_record_change AFTER INSERT ON public.awcms_principal_mfa_recovery_codes FOR EACH ROW EXECUTE FUNCTION awcms_record_credential_change('mfa_changed')"
+  },
+  {
     table: "awcms_crm_lead_notes",
     trigger: "awcms_crm_lead_notes_record_erasure",
     definition:
@@ -19240,6 +19258,8 @@ export const ERASURE_RECORDER_TRIGGERS: readonly {
 ];
 
 const ERASURE_RECORDER_FUNCTIONS: Record<string, string> = {
+  awcms_record_credential_change:
+    "DECLARE v_tenant uuid := nullif(current_setting('app.current_tenant_id', true), '')::uuid; v_principal uuid; BEGIN IF v_tenant IS NULL THEN RAISE EXCEPTION 'a password or second factor is changed only in a transaction with app.current_tenant_id set, so that the change is recorded' USING ERRCODE = '42501'; END IF; IF TG_ARGV[0] = 'password_changed' THEN v_principal := NEW.id; ELSE v_principal := NEW.principal_id; END IF; INSERT INTO awcms_executed_erasures (tenant_id, kind, target_id) VALUES (v_tenant, TG_ARGV[0], v_principal) ON CONFLICT DO NOTHING; RETURN NULL; END;",
   awcms_record_erased_whatsapp_recipient:
     "BEGIN IF p_tenant_id IS DISTINCT FROM nullif(current_setting('app.current_tenant_id', true), '')::uuid OR p_recipient_hashes IS NULL THEN RAISE EXCEPTION 'an erased recipient is recorded only for the transaction tenant, with its hashes' USING ERRCODE = '42501'; END IF; INSERT INTO awcms_executed_erasures (tenant_id, kind, recipient_hashes) VALUES (p_tenant_id, 'whatsapp_recipient', p_recipient_hashes); END;",
   awcms_record_executed_erasure:
