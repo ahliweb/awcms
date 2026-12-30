@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:8fac9814633e8f0b2bfebb0cf96746591ec62a7e599edff415d0e3cbc33472fb -->
+<!-- i18n-source-hash: sha256:6f96ca720124dd4281d5af5081d993ed2c779c66d3ec3522ea5b0c638749cc0a -->
 
 # `channel_accounts`
 
@@ -104,7 +104,7 @@ Refresh dijaga **lease** (`acquireRefreshLease`, compare-and-set pada baris kone
 - **Selain itu mendapat alasan, tidak pernah nilai.** `NOT_THE_REPLY_ROLE` berarti job login sebagai role lain (login yang hanya mengambil role ini juga dihitung demikian). `CONNECTION_EXPIRED` dan `SECRET_STORE_UNAVAILABLE` bisa berlalu: tahan job-nya lalu tanyakan lagi.
 - **Untuk mengaktifkannya,** modul yang mengirim balasan menambah job dan connection string sendiri, memeriksa saat mulai bahwa ia terhubung sebagai role itu (`assertConnectedAsDedicatedRole`), dan mendapat key ring di `scripts/jobs-env-allowlist.ts`. Operator lalu memberi role itu LOGIN dan kata sandi.
 - **Kesiapan.** `security:readiness` menyematkan hak akses, keempat kebijakan, atribut role, batas waktu, dan ketiadaan keanggotaan, lalu menguji role itu. Pengujiannya butuh superuser, atau di luar produksi login yang dijelaskan di [`deploy-coolify.id.md`](../../../docs/awcms/deploy-coolify.id.md).
-- **Batas.** Sampai rilis berikutnya, `awcms_app` masih bisa membaca ciphertext kanal (Issue #2352, lihat "Secret" di bawah).
+- **Batas.** `awcms_app` tidak membaca ciphertext kanal dari tabel (Issue #2352, `sql/1340`, lihat "Secret" di bawah).
 
 ## Role token `awcms_social_token` (ADR-0174 slice S1, Issue #1473)
 
@@ -168,7 +168,9 @@ ADR-0174 (keputusan pemilik Q1 (a)): job yang kelak menukar kode otorisasi menja
 
 **Job ini punya login sendiri** (`sql/1086`, Issue #2352). Ia terhubung sebagai `awcms_channel_secret_rekey` lewat `CHANNEL_SECRETS_REKEY_DATABASE_URL`, tanpa fallback. Role itu dikirim `NOLOGIN`: beri `LOGIN` dan kata sandi untuk rotasi, taruh URL-nya di berkas milik job itu (lihat [`deploy-coolify.id.md`](../../../docs/awcms/deploy-coolify.id.md)), lalu cabut keduanya sesudahnya. Role itu hanya boleh memindahkan baris ke kunci lain.
 
-**Yang dibaca proses web.** Hanya rahasia tanda tangan webhook, lewat `webhookSecretStore` dan fungsi di `sql/1085`. Pada rilis ini `awcms_app` masih memegang `SELECT` pada tabelnya; rilis berikutnya mengeluarkan `ciphertext` dari sana, jadi kode baru di jalur web tidak boleh memanggil `defaultSecretStore.resolve`.
+**Yang dibaca proses web.** Hanya rahasia tanda tangan webhook, lewat `webhookSecretStore` dan fungsi di `sql/1085`. Sejak `sql/1340`, `awcms_app` tidak memegang `SELECT` tingkat tabel atas `awcms_channel_secrets`: ia membaca semua kolom kecuali `ciphertext`, jadi `defaultSecretStore.resolve` gagal dengan `42501` pada login web. Ia tetap menyimpan, mengganti, dan menghapus kredensial. Kolom yang kelak ditambahkan ke tabel itu butuh hak sendiri dan entri di `CHANNEL_SECRET_APP_SELECT_COLUMNS`.
+
+**Job yang membuka kredensial** login sebagai role-nya sendiri. `email:dispatch`, `whatsapp:dispatch`, dan `whatsapp:media:fetch` memakai klien worker, sehingga membutuhkan `WORKER_DATABASE_URL` (`awcms_worker`): pada fallback `DATABASE_URL` dengan `awcms_app` mereka tidak bisa membuka kredensial tenant, dan `security:readiness` gagal untuk itu selama `CHANNEL_ACCOUNTS_ENABLED=true`.
 
 ## Pernyataan risiko penyedia dan atestasi perangkat (Issue #1142)
 

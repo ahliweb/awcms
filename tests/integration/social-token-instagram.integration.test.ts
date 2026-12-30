@@ -29,6 +29,7 @@ import {
 
 import {
   getAdminSql,
+  getOwnerSql,
   getRuntimeSql,
   integrationEnabled,
   resetDatabase,
@@ -122,7 +123,7 @@ async function secretExists(id: string): Promise<boolean> {
 
 /** Every stored secret of the tenant, decrypted. */
 async function allPlaintexts(): Promise<string[]> {
-  return asApp(TENANT_A, async (tx) => {
+  return withTenantOrThrow(getOwnerSql(), TENANT_A, async (tx) => {
     const rows = (await tx`
       SELECT id, purpose FROM awcms_channel_secrets WHERE tenant_id = ${TENANT_A}
     `) as { id: string; purpose: string }[];

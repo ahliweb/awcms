@@ -34,6 +34,7 @@ import {
   assertRejectedInSavepoint,
   createRuntimePool,
   getAdminSql,
+  getOwnerSql,
   getRuntimeSql,
   integrationEnabled,
   resetDatabase,
@@ -129,6 +130,12 @@ const ENV = {
 
 const inTenant = <T>(tenantId: string, work: (tx: Bun.SQL) => Promise<T>) =>
   withTenantOrThrow(getRuntimeSql(), tenantId, (tx) => work(tx));
+/**
+ * For what reads a ciphertext: the table owner, which row level security still
+ * binds (FORCE). `awcms_app` selects no ciphertext since sql/1340.
+ */
+const inOwner = <T>(tenantId: string, work: (tx: Bun.SQL) => Promise<T>) =>
+  withTenantOrThrow(getOwnerSql(), tenantId, (tx) => work(tx));
 
 async function seedTenant(
   tenantId: string,
@@ -759,7 +766,7 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
       const secretB = refs.find((r) => r.account_id === b)!.secret_id;
 
       expect(
-        await inTenant(T1, (tx) =>
+        await inOwner(T1, (tx) =>
           store.resolve(tx, {
             tenantId: T1,
             secretId: secretA,
@@ -773,7 +780,7 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
 
       // Another tenant cannot see the row at all.
       await expect(
-        inTenant(T2, (tx) =>
+        inOwner(T2, (tx) =>
           store.resolve(tx, {
             tenantId: T2,
             secretId: secretA,
@@ -783,7 +790,7 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
       ).rejects.toMatchObject({ code: "SECRET_NOT_FOUND" });
       // The purpose is part of the lookup.
       await expect(
-        inTenant(T1, (tx) =>
+        inOwner(T1, (tx) =>
           store.resolve(tx, {
             tenantId: T1,
             secretId: secretA,
@@ -799,7 +806,7 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
         WHERE id = ${secretB}
       `;
       await expect(
-        inTenant(T1, (tx) =>
+        inOwner(T1, (tx) =>
           store.resolve(tx, {
             tenantId: T1,
             secretId: secretB,
@@ -911,7 +918,8 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
         );
       }
 
-      const sql = getRuntimeSql();
+      // The rotation reads ciphertext: not the web role (sql/1340).
+      const sql = getOwnerSql();
 
       expect(await countChannelSecretsByKeyId(sql, T1)).toEqual({ k1: 3 });
       expect(
@@ -2060,7 +2068,7 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
       ))!.secretId!;
 
       expect(
-        await inTenant(T1, (tx) =>
+        await inOwner(T1, (tx) =>
           store.resolve(tx, {
             tenantId: T1,
             secretId,
@@ -2069,7 +2077,7 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
         )
       ).toBe(CANARY);
       expect(
-        await rekeyChannelSecretsForTenant(getRuntimeSql(), T1, ROTATED)
+        await rekeyChannelSecretsForTenant(getOwnerSql(), T1, ROTATED)
       ).toMatchObject({ rekeyed: 1, undecryptable: 0, remaining: 0 });
     });
 

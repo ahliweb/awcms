@@ -32,6 +32,7 @@ import {
 import {
   assertRejected,
   getAdminSql,
+  getOwnerSql,
   getRuntimeSql,
   getWorkerRoleSql,
   integrationEnabled,
@@ -993,18 +994,15 @@ suite("email sender routing against PostgreSQL (Issue #1160)", () => {
             : { ok: false, failure: "auth" }
       };
     };
-    const summary = await verifyEmailSendersForTenant(
-      getRuntimeSql(),
-      TENANT_A,
-      {
-        directory: emailAccountDirectoryAdapter,
-        credentials,
-        recordHealth: (tx, tenantId, accountId, input) =>
-          recordAccountHealth(tx, tenantId, accountId, input),
-        buildProbe: probe,
-        env: { ...ENV, ...CA_ENV } as NodeJS.ProcessEnv
-      }
-    );
+    // The verification opens account tokens: not the web role (sql/1340).
+    const summary = await verifyEmailSendersForTenant(getOwnerSql(), TENANT_A, {
+      directory: emailAccountDirectoryAdapter,
+      credentials,
+      recordHealth: (tx, tenantId, accountId, input) =>
+        recordAccountHealth(tx, tenantId, accountId, input),
+      buildProbe: probe,
+      env: { ...ENV, ...CA_ENV } as NodeJS.ProcessEnv
+    });
 
     expect(summary).toMatchObject({
       accounts: 2,
@@ -1095,7 +1093,7 @@ suite("email sender routing against PostgreSQL (Issue #1160)", () => {
     const idA = await sender(TENANT_A);
     const idB = await sender(TENANT_B);
     const verifyTenant = (tenantId: string) =>
-      verifyEmailSendersForTenant(getRuntimeSql(), tenantId, {
+      verifyEmailSendersForTenant(getOwnerSql(), tenantId, {
         directory: emailAccountDirectoryAdapter,
         credentials,
         recordHealth: (tx, tenant, accountId, input) =>

@@ -45,6 +45,7 @@ import {
 import {
   assertRejected,
   getAdminSql,
+  getOwnerSql,
   getRuntimeSql,
   getWorkerRoleSql,
   integrationEnabled,
@@ -320,11 +321,10 @@ function dispatch(
   tenantId: string,
   over: Partial<Parameters<typeof dispatchSocialPublishQueue>[2]> = {}
 ) {
-  // As the runtime role, NOT `awcms_worker` (the #1145 audit, H1): the worker
-  // role cannot read a social token (see the "hardening" tests), so the dispatch
-  // that decrypts one is exercised as the role that can, standing in for the
-  // dedicated DB role the first connector brings (ADR-0157 section 6).
-  return dispatchSocialPublishQueue(runtime(), tenantId, {
+  // NOT `awcms_worker` (the #1145 audit, H1), which cannot read a social token,
+  // and not `awcms_app`, which selects no ciphertext since sql/1340: the table
+  // owner, bound by row level security, stands in for the dispatcher's own role.
+  return dispatchSocialPublishQueue(getOwnerSql(), tenantId, {
     publishers,
     credentials,
     sources: sourcesAlwaysPublishableForTests,
