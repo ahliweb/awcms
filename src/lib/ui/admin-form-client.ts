@@ -85,9 +85,14 @@ import { confirmAction } from "./confirm-dialog-client";
  * `page` marks a lock some page took itself — and, if it is still held when
  * the handler settles, the page meant it to outlive the handler (it is
  * navigating).
+ *
+ * `focused` marks a control that had focus when it was locked. A disabled
+ * control cannot hold focus, so neither the browser nor a closing `<dialog>`
+ * can give it back; {@link release} does, unless the page moved focus on.
  */
 type ControlLock = {
   disabled: boolean;
+  focused: boolean;
   label?: string | null;
   page: boolean;
 };
@@ -98,7 +103,11 @@ function acquire(element: HTMLButtonElement): ControlLock {
   let lock = controlLocks.get(element);
 
   if (!lock) {
-    lock = { disabled: element.disabled, page: false };
+    lock = {
+      disabled: element.disabled,
+      focused: element.ownerDocument?.activeElement === element,
+      page: false
+    };
     controlLocks.set(element, lock);
     element.disabled = true;
     armPageShow();
@@ -119,6 +128,17 @@ function release(element: HTMLButtonElement, lock?: ControlLock): void {
   // (dirty tracking, a save bar), its value stands.
   if (element.disabled) element.disabled = held.disabled;
   if (held.label !== undefined) element.textContent = held.label;
+  if (!held.focused) return;
+
+  // Lost: nothing has focus, or a button of a dialog that is closed by now.
+  const { activeElement, body } = element.ownerDocument;
+  if (
+    !activeElement ||
+    activeElement === body ||
+    !activeElement.checkVisibility()
+  ) {
+    element.focus({ preventScroll: true });
+  }
 }
 
 /**
