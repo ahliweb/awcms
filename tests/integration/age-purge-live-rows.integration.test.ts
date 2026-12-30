@@ -242,6 +242,37 @@ function result(key: string, days: number) {
   });
 }
 
+/** Without its triggers and parents: only the purge is under test. */
+function taxSnapshot(createdDays: number, taxDays: number): Promise<string> {
+  return seed(
+    "awcms_tax_snapshots",
+    {
+      kind: text("sale"),
+      document_type: text("order"),
+      document_id: text(unique("doc")),
+      rule_version_id: "gen_random_uuid()",
+      profile_code: text("retail"),
+      version_no: "1",
+      tax_date: `((now() AT TIME ZONE INTERVAL '0')::date - ${taxDays})`,
+      currency_code: text("USD"),
+      pricing_mode: text("exclusive"),
+      rounding_mode: text("half_up"),
+      rounding_scale: "2",
+      rounding_level: text("line"),
+      rule_definition: "'{}'::jsonb",
+      lines: "'[]'::jsonb",
+      component_totals: "'[]'::jsonb",
+      treatment_totals: "'[]'::jsonb",
+      net_total: "10",
+      tax_total: "1",
+      gross_total: "11",
+      input_hash: text("hash"),
+      created_at: ago(createdDays)
+    },
+    false
+  );
+}
+
 const suite = integrationEnabled ? describe : describe.skip;
 
 suite("the age purge spares rows that still count (#2434)", () => {
@@ -272,6 +303,45 @@ suite("the age purge spares rows that still count (#2434)", () => {
       await body();
     });
   }
+
+  workerTest(
+    "tax: a snapshot dated ahead stays, and does not stop the older ones (#1447)",
+    async () => {
+      const rows = {
+        old: await taxSnapshot(5000, 5000),
+        // The database keeps this one until its tax date is old enough.
+        datedAhead: await taxSnapshot(4900, 100),
+        // Younger than a row that has to stay: the archive waits for that row.
+        behindIt: await taxSnapshot(4800, 4800),
+        recent: await taxSnapshot(4000, 4000)
+      };
+      const { descriptorFailures } = await run();
+
+      expect(descriptorFailures).toEqual([]);
+      expect(await left("awcms_tax_snapshots", rows)).toEqual([
+        "datedAhead",
+        "behindIt",
+        "recent"
+      ]);
+      expect(archived.filter((row) => row.key === "tax.snapshots")).toEqual([
+        { key: "tax.snapshots", id: rows.old }
+      ]);
+    }
+  );
+
+  workerTest(
+    "tax: around the end of the period, no selected row is refused (#1447)",
+    async () => {
+      const rows = {
+        gone: await taxSnapshot(5000, 4021),
+        onTheLastDay: await taxSnapshot(4900, 4018)
+      };
+      const { descriptorFailures } = await run();
+
+      expect(descriptorFailures).toEqual([]);
+      expect(await left("awcms_tax_snapshots", rows)).toEqual(["onTheLastDay"]);
+    }
+  );
 
   workerTest(
     "newsletter: only an unconfirmed request goes, 30 days after its last confirmation mail",
