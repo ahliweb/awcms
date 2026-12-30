@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0161-capacity-targets-are-measured-nfrs-and-the-scale-path-is-staged.md)
 
-<!-- i18n-source-hash: sha256:53c460cac7a169ba8d0eb45573e9f359c7c34f449c6e2ab793a3df794a6f95bb -->
+<!-- i18n-source-hash: sha256:40bb9e382552bedd81309122992c64dac74a5f8238f803fe0c54ac31b8c8dac7 -->
 
 # ADR-0161 — Target kapasitas adalah NFR yang terukur, dan jalur skala bertahap
 
@@ -101,7 +101,7 @@ Ini catatan bertanggal. Teks Keputusan di atas tidak ditulis ulang. Catatan ini 
 ### Yang dilakukan kode hari ini
 
 - **Baca oleh pengguna yang masuk juga menulis.** Dalam transaksi yang sama dengan bacaannya, pencarian sesi bisa mencap atau mencabut sesi (`UPDATE … FOR UPDATE SKIP LOCKED`, `src/modules/identity-access/application/session-lookup.ts`), dan penjaga akses menulis satu baris ke `awcms_abac_decision_logs` (`access-guard.ts`, `decision-log.ts`). Hot standby menolak keduanya: ia tidak mengizinkan `INSERT`, `UPDATE`, atau `SELECT … FOR UPDATE` ([PostgreSQL 18, Hot Standby](https://www.postgresql.org/docs/18/hot-standby.html)). Jadi rute tenant tidak bisa dipindah ke replika begitu saja.
-- **Halaman publik mengisi cache tepi.** Purge sesudah perubahan mengosongkan cache. Bila halaman untuk pembaca berikutnya dibangun dari standby yang tertinggal, teks lama masuk cache lagi dan bertahan selama seluruh TTL. Tidak ada purge berikutnya yang memperbaikinya.
+- **Halaman publik mengisi cache tepi.** Purge sesudah perubahan membuang halaman yang disebutnya dari cache. Bila halaman untuk pembaca berikutnya dibangun dari standby yang tertinggal, teks lama masuk cache lagi dan bertahan selama seluruh TTL. Tidak ada purge berikutnya yang memperbaikinya.
 
 ### Aturannya
 
@@ -119,24 +119,34 @@ Ini catatan bertanggal. Teks Keputusan di atas tidak ditulis ulang. Catatan ini 
    | Halaman publik, feed, dan sitemap                                                                                                                                              | Primary, sampai purge baru dikirim sesudah replika memutar ulang perubahannya                                                                                |
    | Aliran progres (`realtime_stream`)                                                                                                                                             | Primary: setiap detak memeriksa akses lagi (ADR-0075)                                                                                                        |
 
+   Bila dua baris cocok, yang lebih ketat menang, dengan satu pengecualian yang disebut: laporan yang terdaftar boleh belum memuat tulisan pembacanya sesaat sebelumnya, karena jawabannya menyebut setua apa datanya bisa jadi. Daftar itu menyebut rute, bukan kelas `reporting`: kelas itu juga memuat pembangunan ulang, rekonsiliasi, dan sebuah ekspor, dan semua itu tetap di primary.
+
 4. **Isolasi tenant tidak berubah.** Koneksi replika memakai peran non-pemilik yang sama, menetapkan konteks tenant dengan cara yang sama, dan tercakup kebijakan RLS yang sama. Replika bukan jalan memutar atas ADR-0003.
 5. **Jaminan dibuktikan, tidak diandaikan.** `synchronous_commit = remote_apply` hanya mencakup standby yang sinkron pada saat itu; dengan kuorum `ANY n`, `n` mana pun dari yang terdaftar sudah cukup, jadi satu standby tertentu masih bisa tertinggal. Menunggu posisi log (`pg_last_wal_replay_lsn()` dibandingkan dengan posisi tulisnya) adalah cara lain yang mungkin nanti. Ia memerlukan amandemennya sendiri.
 
 ### Mengukur ketertinggalan
 
-- Di primary: `pg_stat_replication.replay_lag`, dan jarak byte antara `pg_current_wal_lsn()` dan `replay_lsn`.
-- Di standby: `now() - pg_last_xact_replay_timestamp()`. Nilainya juga naik saat primary menganggur, jadi ia dibaca bersama jarak byte.
-- **Batas:** diusulkan 5 detik, nilai awal seperti yang lain di §2. Di atasnya, atau bila ketertinggalan tidak bisa dibaca, baca replika kembali ke primary. Bila primary tidak sanggup, laporannya ditolak dengan 503 dan `Retry-After`. Jawaban lama tidak pernah diberikan tanpa disebutkan.
+Satu nilai yang menentukan, dihitung aplikasi sendiri:
+
+1. Baca `pg_current_wal_lsn()` di primary, lalu `pg_last_wal_replay_lsn()` di standby.
+2. Bila standby sudah memutar ulang setidaknya posisi itu, ketertinggalannya 0. Inilah yang diberikan sistem yang menganggur.
+3. Bila belum, ketertinggalannya `now() - pg_last_xact_replay_timestamp()` di standby. Nilai itu saja tidak cukup, karena ia juga naik saat primary menganggur.
+
+`pg_stat_replication` hanya untuk operator: ia menyembunyikan sebagian besar kolom dari peran tanpa `pg_read_all_stats`, dan `replay_lag` kosong begitu standby yang menganggur sudah menyusul. Peran aplikasi tidak mendapat hak baru.
+
+**Batas:** diusulkan 5 detik, nilai awal seperti yang lain di §2. Di atasnya, atau bila salah satu bacaan di atas gagal, baca replika kembali ke primary. Bila primary tidak sanggup, laporannya ditolak dengan 503 dan `Retry-After`. Jawaban lama tidak pernah diberikan tanpa disebutkan.
 
 ### Ujinya
 
-Ia berjalan di CI terhadap primary dan standby sungguhan, sebelum baca pertama dipindah:
+Ia berjalan di CI terhadap primary dan standby sungguhan, sebelum baca pertama dipindah. Standby memakai `recovery_min_apply_delay = '30s'`, dan `synchronous_commit` berada di bawah `remote_apply` (dengan `remote_apply` setiap commit akan menunggu jeda itu).
 
-1. Setel `recovery_min_apply_delay = '30s'` di standby, dengan `synchronous_commit` di bawah `remote_apply` (dengan `remote_apply` setiap commit akan menunggu jeda itu).
-2. Simpan sebuah catatan, cabut sebuah izin, dan pasang sebuah penahanan hukum di primary. Kueri langsung di standby harus masih menunjukkan keadaan lama; kalau tidak, ujinya tidak membuktikan apa pun.
-3. Lewat aplikasi: catatan yang disimpan kembali dalam keadaan baru, izin yang dicabut ditolak, dan purge melewati baris yang ditahan.
-4. Laporan yang terdaftar pergi ke primary, karena ketertinggalannya di atas batas.
-5. Masukkan salah satu baca dari langkah 3 ke daftar replika. Ujinya harus gagal.
+**Bagian A, rute.** Pengalihan karena batas dan pengulangan di primary akan menyembunyikan daftar yang salah, jadi keduanya dimatikan di sini: pemeriksa ketertinggalan diganti dengan yang selalu menjawab "di dalam batas", dan baca replika yang gagal adalah galat.
+
+1. Simpan sebuah catatan, cabut sebuah izin, dan pasang sebuah penahanan hukum di primary. Kueri langsung di standby harus masih menunjukkan keadaan lama; kalau tidak, ujinya tidak membuktikan apa pun.
+2. Lewat aplikasi: catatan yang disimpan kembali dalam keadaan baru, izin yang dicabut ditolak, dan purge melewati baris yang ditahan.
+3. **Ujinya harus bisa gagal.** Sebuah pemeriksa yang membaca catatan itu dan tidak menulis apa pun berada di primary secara bawaan dan mengembalikan nilai baru. Ditaruh di daftar replika, pemeriksa yang sama harus mengembalikan nilai lama.
+
+**Bagian B, pengalihan.** Dengan pemeriksa ketertinggalan yang asli, laporan yang terdaftar pergi ke primary, karena standby tertinggal lebih dari 5 detik. Setelah standby menyusul, laporan yang sama memakai replika, juga bila sejak itu tidak ada yang ditulis.
 
 ### Terbuka untuk pemilik
 

@@ -99,7 +99,7 @@ This is a dated note. The Decision text above is not rewritten. It restates how 
 ### What the code does today
 
 - **A signed-in read also writes.** In the same transaction as the read, a session lookup can stamp or revoke the session (`UPDATE … FOR UPDATE SKIP LOCKED`, `src/modules/identity-access/application/session-lookup.ts`), and the access guard writes a row to `awcms_abac_decision_logs` (`access-guard.ts`, `decision-log.ts`). A hot standby refuses both: it allows no `INSERT`, `UPDATE` or `SELECT … FOR UPDATE` ([PostgreSQL 18, Hot Standby](https://www.postgresql.org/docs/18/hot-standby.html)). A tenant route can therefore not be moved to a replica as it is.
-- **A public page fills the edge cache.** A purge after a change empties the cache. If the next reader's page is then built from a standby that lags, the old text is cached again, and it stays for the whole TTL. No later purge comes to correct it.
+- **A public page fills the edge cache.** A purge after a change removes the pages it names from the cache. If the next reader's page is then built from a standby that lags, the old text is cached again, and it stays for the whole TTL. No later purge comes to correct it.
 
 ### The rule
 
@@ -117,24 +117,34 @@ This is a dated note. The Decision text above is not rewritten. It restates how 
    | Public pages, feeds and sitemaps                                                                                                                                | Primary, until a purge is sent only after the replica has replayed the change                                                                                  |
    | Progress streams (`realtime_stream`)                                                                                                                            | Primary: each tick checks access again (ADR-0075)                                                                                                              |
 
+   Where two rows fit, the stricter one wins, with one named exception: a listed report may miss a write its reader made a moment ago, because its answer states how old the data may be. The list names routes, not the `reporting` class: that class also holds rebuilds, reconciliations and an export, and those stay on the primary.
+
 4. **Tenant isolation does not change.** The replica connection uses the same non-owner role, sets the tenant context in the same way, and is covered by the same RLS policies. A replica is not a way around ADR-0003.
 5. **A guarantee is proven, not assumed.** `synchronous_commit = remote_apply` covers only the standbys that are synchronous at that moment; with an `ANY n` quorum any `n` of the listed ones are enough, so a given standby may still lag. Waiting for a log position (`pg_last_wal_replay_lsn()` compared with the position of the write) is a possible later way. It would need its own amendment.
 
 ### Measuring the lag
 
-- On the primary: `pg_stat_replication.replay_lag`, and the byte distance between `pg_current_wal_lsn()` and `replay_lsn`.
-- On the standby: `now() - pg_last_xact_replay_timestamp()`. It also grows while the primary is idle, so it is read together with the byte distance.
-- **Limit:** proposed 5 seconds, an initial value like the others in §2. Above it, or when the lag cannot be read, replica reads go back to the primary. If the primary cannot carry them, the report is refused with 503 and `Retry-After`. An old answer is never given without saying so.
+One value decides, computed by the application itself:
+
+1. Read `pg_current_wal_lsn()` on the primary, then `pg_last_wal_replay_lsn()` on the standby.
+2. If the standby has replayed at least that position, the lag is 0. This is what an idle system gives.
+3. Otherwise the lag is `now() - pg_last_xact_replay_timestamp()` on the standby. That value alone is not enough, because it also grows while the primary is idle.
+
+`pg_stat_replication` is for the operator only: it hides most columns from a role without `pg_read_all_stats`, and `replay_lag` is empty once an idle standby has caught up. The application role gets no new right.
+
+**Limit:** proposed 5 seconds, an initial value like the others in §2. Above it, or when one of the reads above fails, replica reads go back to the primary. If the primary cannot carry them, the report is refused with 503 and `Retry-After`. An old answer is never given without saying so.
 
 ### The test
 
-It runs in CI against a real primary and standby, before the first read is moved:
+It runs in CI against a real primary and standby, before the first read is moved. The standby has `recovery_min_apply_delay = '30s'`, and `synchronous_commit` is below `remote_apply` (with `remote_apply` every commit would wait for the delay).
 
-1. Set `recovery_min_apply_delay = '30s'` on the standby, with `synchronous_commit` below `remote_apply` (with `remote_apply` every commit would wait for the delay).
-2. Save a record, revoke a permission, and place a legal hold on the primary. A direct query on the standby must still show the old state; otherwise the test proves nothing.
-3. Through the application: the saved record is returned as new, the revoked permission is refused, and the purge skips the held row.
-4. A listed report goes to the primary, because the lag is above the limit.
-5. Put one of the reads of step 3 on the replica list. The test must fail.
+**Part A, routing.** The fallback of the limit and the retry on the primary would hide a wrong list, so both are off here: the lag check is replaced by one that always answers "within the limit", and a failed replica read is an error.
+
+1. Save a record, revoke a permission, and place a legal hold on the primary. A direct query on the standby must still show the old state; otherwise the test proves nothing.
+2. Through the application: the saved record is returned as new, the revoked permission is refused, and the purge skips the held row.
+3. **The test must be able to fail.** A probe that reads the saved record and writes nothing is on the primary by default and returns the new value. Put on the replica list, the same probe must return the old one.
+
+**Part B, fallback.** With the real lag check, a listed report goes to the primary, because the standby is more than 5 seconds behind. After the standby has caught up, the same report uses the replica, also when nothing has been written since.
 
 ### Open for the owner
 
