@@ -225,8 +225,11 @@ variables as the backup (`deploy/cron/awcms.crontab`):
   output or the newest one written before the restore, and repeat the erasures
   with `bun run erasures:replay` before serving anybody: a dry run first, then
   `--apply` (`docs/awcms/restore-drill.md`, section 5, step 7).
-- Opt-outs and revoked access also return with a restore and are not in the list:
-  review them by hand (same section, step 8).
+- The list also holds revoked role grants, business-scope assignments, machine
+  credentials and delegated access grants, and the same command revokes them
+  again (ADR-0208).
+- Opt-outs, deactivations and other revoked access also return with a restore and
+  are not in the list: review them by hand (same section, step 8).
 
 ## Sessions, links and codes after a restore
 
@@ -250,8 +253,9 @@ Give the password in `PGPASSWORD` or `~/.pgpass`, not in a URL on the command
 line, where `ps` shows it.
 
 It does not end MFA recovery codes: a used one works again. Nor does it repeat
-machine credentials, delegated access, roles or deactivations that changed after
-the backup. Review those by hand (restore drill, section 5, step 8; ADR-0207).
+revocations or deactivations made after the backup. `erasures:replay` repeats the
+final revocations (ADR-0208); review the rest by hand (restore drill, section 5,
+steps 7 and 8).
 
 ## The hold on outbound messages
 

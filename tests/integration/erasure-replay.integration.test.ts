@@ -494,6 +494,7 @@ suite("erasures:replay after a restore (Issue #2404)", () => {
     );
     expect(run.output).toContain("active legal holds in the listed tenants: 0");
     expect(run.output).toContain("WARNING: the list is not encrypted");
+    expect(run.output).toContain("WARNING: the list holds no revocation");
     expect(run.exitCode).toBe(0);
     expect(await snapshot()).toEqual(before);
     for (const id of [ids.lead, ids.subjectLater, ids.hash, world.tenantId]) {

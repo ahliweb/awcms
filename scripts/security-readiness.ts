@@ -19164,8 +19164,8 @@ export async function checkProfileLinkEvidenceCleanupGuards(): Promise<SecurityC
 }
 
 /**
- * sql/1180 (Issue #2404). The ledger of executed erasures is only as whole as
- * its recorders: each trigger is pinned with its events and WHEN clause, and
+ * sql/1180 (Issue #2404) and sql/1330 (Issue #2437). The ledger of executed
+ * erasures and revocations is only as whole as its recorders: each trigger is pinned with its events and WHEN clause, and
  * both functions with their body, owner and `search_path`.
  */
 export const ERASURE_RECORDER_TRIGGERS: readonly {
@@ -19173,6 +19173,30 @@ export const ERASURE_RECORDER_TRIGGERS: readonly {
   trigger: string;
   definition: string;
 }[] = [
+  {
+    table: "awcms_access_policies",
+    trigger: "awcms_access_policies_record_revocation",
+    definition:
+      "CREATE TRIGGER awcms_access_policies_record_revocation AFTER UPDATE OF status ON public.awcms_access_policies FOR EACH ROW WHEN (((new.status = 'revoked'::text) AND (old.status IS DISTINCT FROM new.status))) EXECUTE FUNCTION awcms_record_executed_erasure('access_policy_revoked')"
+  },
+  {
+    table: "awcms_business_scope_assignments",
+    trigger: "awcms_business_scope_assignments_record_revocation",
+    definition:
+      "CREATE TRIGGER awcms_business_scope_assignments_record_revocation AFTER UPDATE OF status ON public.awcms_business_scope_assignments FOR EACH ROW WHEN (((new.status = 'revoked'::text) AND (old.status IS DISTINCT FROM new.status))) EXECUTE FUNCTION awcms_record_executed_erasure('scope_assignment_revoked')"
+  },
+  {
+    table: "awcms_machine_credentials",
+    trigger: "awcms_machine_credentials_record_revocation",
+    definition:
+      "CREATE TRIGGER awcms_machine_credentials_record_revocation AFTER UPDATE OF revoked_at ON public.awcms_machine_credentials FOR EACH ROW WHEN (((new.revoked_at IS NOT NULL) AND (old.revoked_at IS NULL))) EXECUTE FUNCTION awcms_record_executed_erasure('machine_credential_revoked')"
+  },
+  {
+    table: "awcms_delegated_access_grants",
+    trigger: "awcms_delegated_access_grants_record_revocation",
+    definition:
+      "CREATE TRIGGER awcms_delegated_access_grants_record_revocation AFTER UPDATE OF revoked_at ON public.awcms_delegated_access_grants FOR EACH ROW WHEN (((new.revoked_at IS NOT NULL) AND (old.revoked_at IS NULL) AND ((new.revoke_reason IS DISTINCT FROM 'expired'::text) OR (new.revoked_by_tenant_user_id IS NOT NULL)))) EXECUTE FUNCTION awcms_record_executed_erasure('delegated_grant_revoked')"
+  },
   {
     table: "awcms_crm_lead_notes",
     trigger: "awcms_crm_lead_notes_record_erasure",

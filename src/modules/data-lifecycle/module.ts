@@ -341,7 +341,7 @@ export const dataLifecycleModule = defineModule({
       exportable: true,
       erasure: "retain_under_obligation",
       rationale:
-        "What was erased and when: a record id and kind, the tenant user a data subject request was about, and for a WhatsApp recipient the keyed hashes of the number (not reachable through this column). It is what an operator repeats after restoring a backup, so erasing it would let erased data come back."
+        "What was erased or finally revoked and when: a record id and kind, the tenant user a data subject request was about, and for a WhatsApp recipient the keyed hashes of the number (not reachable through this column). It is what an operator repeats after restoring a backup, so erasing it would let erased data or revoked access come back."
     },
     {
       key: "data_lifecycle.processing_restrictions",
@@ -420,7 +420,7 @@ export const dataLifecycleModule = defineModule({
       defaultRetentionDays: 400,
       partition: {
         eligible: false,
-        rationale: "One short row per executed erasure."
+        rationale: "One short row per executed erasure or final revocation."
       },
       archive: {
         archivable: false,
@@ -447,7 +447,7 @@ export const dataLifecycleModule = defineModule({
       purgeableRows: {
         rows: "all",
         reason:
-          "The cursor is the time of the erasure, so an old entry is over. It is needed only while a backup from before that time exists."
+          "The cursor is the time of the erasure or revocation, so an old entry is over. It is needed only while a backup from before that time exists."
       }
     },
     // Issue #2405: the proof that people were told.

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:d9c1ae967655c751fb2e8d2424505ad4f71f0eeacf6f6ca4598c19d3631d451a -->
+<!-- i18n-source-hash: sha256:a786ee1473abdd868822c96b2eeeae3b1fb039f6f170e0c192b05667fa51ee5c -->
 
 # Architecture Decision Records (ADR)
 
@@ -363,5 +363,6 @@ _Kolom:_ ADR — Judul — Status
 | [0205](0205-a-provider-connection-is-authorized-for-one-purpose-and-the-purpose-decides-who-may-read-its-token.id.md) | **`Usulan` — koneksi penyedia diotorisasi untuk satu tujuan.** Penerbitan atau percakapan, dipilih di awal dan tetap; tujuan itu menentukan job mana yang membaca token (`sql/1110`). Scope yang diberikan ikut dihitung, callback terikat pada sesinya, dan akun bisa mendapat otorisasi baru (#2358). |
 | [0206](0206-a-module-of-the-app-feeds-the-staff-inbox-through-four-body-free-events-and-a-declared-source.id.md) | **`Usulan` — modul aplikasi mengisi inbox staf lewat empat event tanpa isi dan sumber yang dideklarasikan.** Issue #2322, irisan 1 dari 2: kontrak dan skema (`sql/1232`), belum ada proyeksi. |
 | [0207](0207-a-restore-ends-sessions-links-and-short-lived-codes.id.md) | **`Usulan` — pemulihan mengakhiri sesi, tautan, dan kode berumur pendek.** Issue #2437: `restore-postgres.sh --target` menjalankan `end-restored-access.sql`; tanpa migrasi. |
+| [0208](0208-a-restore-repeats-the-final-revocations-of-access.id.md) | **`Usulan` — pemulihan mengulang pencabutan akses yang bersifat final.** Issue #2437: hibah peran, cakupan bisnis, kredensial mesin, dan hak akses titipan yang dicabut setelah cadangan dicantumkan dan diulang (`sql/1330`); batas cakupan terakhir diserahkan ke manusia. |
 
 ADR spesifik skop fondasi ERP & integrasi bisnis ditambahkan mulai nomor berikutnya seiring keputusan diambil.

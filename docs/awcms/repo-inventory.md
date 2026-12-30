@@ -8,13 +8,13 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 500   |
+| Migrations                          | 502   |
 | `awcms_*` tables                    | 318   |
 | Tables with `FORCE` RLS             | 296   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1540  |
+| Test files                          | 1541  |
 | Route files                         | 779   |
-| ADR                                 | 416   |
+| ADR                                 | 418   |
 
 ### Modules
 
@@ -563,9 +563,11 @@
 | 495 | `sql/1311_awcms_lead_retention_waits_for_a_processing_restriction.sql`    |
 | 496 | `sql/1320_awcms_subject_requests_archive_mark.sql`                        |
 | 497 | `sql/1321_awcms_lead_retention_holds_the_surviving_lead.sql`              |
-| 498 | `sql/1340_awcms_channel_secrets_web_reads_no_ciphertext.sql`              |
-| 499 | `sql/1350_awcms_hr_payroll_line_rule_version.sql`                         |
-| 500 | `sql/1351_awcms_hr_payroll_run_figures_rule_version.sql`                  |
+| 498 | `sql/1330_awcms_executed_erasures_revocations.sql`                        |
+| 499 | `sql/1331_awcms_executed_erasures_revocations_backfill.sql`               |
+| 500 | `sql/1340_awcms_channel_secrets_web_reads_no_ciphertext.sql`              |
+| 501 | `sql/1350_awcms_hr_payroll_line_rule_version.sql`                         |
+| 502 | `sql/1351_awcms_hr_payroll_run_figures_rule_version.sql`                  |
 
 ### Tables & Row-Level Security
 
@@ -896,7 +898,7 @@
 | ------------- | ---------- |
 | `(root)`      | 1014       |
 | `e2e`         | 65         |
-| `integration` | 459        |
+| `integration` | 460        |
 | `unit`        | 2          |
 
 ### Routes
