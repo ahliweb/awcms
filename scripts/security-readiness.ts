@@ -3179,9 +3179,10 @@ export const WORKER_COLUMN_GRANTS: Record<
   },
   // sql/382 (Issue #1164): the generic purge's key, tenant and cursor, plus
   // what the projector reads and writes when the domain-event dispatcher runs it
-  // as this role (#1275 audit, H-1). Never `assignee_tenant_user_id`,
-  // `assigned_at` or `last_responded_at`: the dispatcher cannot assign work or
-  // fake a response.
+  // as this role (#1275 audit, H-1). Never `assignee_tenant_user_id` or
+  // `assigned_at`: the dispatcher cannot assign work. sql/1360 (Issue #2322)
+  // adds `contact_ref` and the response stamps; the worker guard trigger moves
+  // the stamps only with a real reply event, so it cannot fake a response.
   awcms_inbox_conversations: {
     SELECT: [
       "id",
@@ -3205,7 +3206,10 @@ export const WORKER_COLUMN_GRANTS: Record<
       "sla_breached_at",
       "version",
       "created_at",
-      "updated_at"
+      "updated_at",
+      "contact_ref",
+      "last_responded_at",
+      "reply_event_sequence"
     ],
     INSERT: [
       "tenant_id",
@@ -3215,7 +3219,8 @@ export const WORKER_COLUMN_GRANTS: Record<
       "business_scope_type",
       "business_scope_id",
       "first_inbound_at",
-      "last_inbound_at"
+      "last_inbound_at",
+      "contact_ref"
     ],
     UPDATE: [
       "business_scope_type",
@@ -3232,7 +3237,10 @@ export const WORKER_COLUMN_GRANTS: Record<
       "response_due_at",
       "sla_breached_at",
       "version",
-      "updated_at"
+      "updated_at",
+      "first_responded_at",
+      "last_responded_at",
+      "reply_event_sequence"
     ]
   },
   // sql/382: the delegated descriptors' dry-run snapshot (tenant, cursor); the

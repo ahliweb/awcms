@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0187-crm-follow-up-stops-automatically-when-a-linked-contact-replies-through-a-port-crm-follow-up-provides-fed-by-an-event-the-inbox-projection-emits.md)
 
-<!-- i18n-source-hash: sha256:f543f105ed6ff379466df459c230e151bb7b197c9f8ebefcab31e6a2986e7bdf -->
+<!-- i18n-source-hash: sha256:b019939eaefa4da2a867a2e65bdc50f4ca94debdad503fed1be0e2f931a287d6 -->
 
 # ADR-0187 — Follow-up CRM berhenti otomatis ketika kontak yang tertaut membalas, lewat port yang disediakan `crm_follow_up`, diumpan oleh event yang dipancarkan proyeksi inbox
 
@@ -214,4 +214,4 @@ Aturan urutan tidak ditanyakan untuk tugas staf: setiap penghentian yang menjang
 
 ## Catatan (29 Desember 2026, usulan amandemen, Issue #2322)
 
-Hanya catatan bertanggal. [ADR-0206](0206-a-module-of-the-app-feeds-the-staff-inbox-through-four-body-free-events-and-a-declared-source.id.md), berstatus `Usulan`, memberi sumber inbox netral sebuah `contactRef` terpisah dari percakapannya. Untuk sumber seperti itu `contact_replied` akan menyebut kontak, bukan percakapan. Tidak ada yang berubah untuk Telegram, dan belum ada yang diterbitkan untuk sumber netral.
+Hanya catatan bertanggal. [ADR-0206](0206-a-module-of-the-app-feeds-the-staff-inbox-through-four-body-free-events-and-a-declared-source.id.md), berstatus `Usulan`, memberi sumber inbox netral sebuah `contactRef` terpisah dari percakapannya. Untuk sumber seperti itu `contact_replied` menyebut kontak, bukan percakapan, dan `crm_follow_up` menerima interaksi netral sebagai event sumbernya. Tidak ada yang berubah untuk Telegram.

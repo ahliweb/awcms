@@ -50,6 +50,7 @@ import { assigneeEligibility } from "./assignee-eligibility";
 import { runSlaDailySummaryForTenant } from "./sla-daily-summary";
 import { projectEvent } from "./conversation-projector";
 import { applicableCustomerStateEvent } from "./customer-state-events";
+import { applyRecentSourceCustomerStates } from "./source-event-projector";
 
 export type SlaTenantResult = {
   customerStateApplied: number;
@@ -142,7 +143,8 @@ export async function applyRecentCustomerStateChanges(
     if (outcome === "state_applied") applied += 1;
   }
 
-  return applied;
+  // Consent and erasure of the sources other modules own (ADR-0206).
+  return applied + (await applyRecentSourceCustomerStates(tx, tenantId, since));
 }
 
 /**

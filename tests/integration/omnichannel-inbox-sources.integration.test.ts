@@ -1,7 +1,8 @@
 /**
- * Inbox conversation sources of other modules, slice 1 (Issue #2322,
- * ADR-0206): the outbox enforces the closed payload, and `sql/1232` holds the
- * shape of a neutral conversation. Nothing projects these events yet.
+ * Inbox conversation sources of other modules (Issue #2322, ADR-0206): the
+ * outbox enforces the closed payload, and `sql/1232` holds the shape of a
+ * neutral conversation. The projection is in
+ * `omnichannel-inbox-source-projection.integration.test.ts`.
  */
 import {
   afterAll,
@@ -16,12 +17,10 @@ import {
 import {
   getAdminSql,
   getRuntimeSql,
-  getWorkerRoleSql,
   integrationEnabled,
   resetDatabase,
   setupIntegrationDatabase,
-  teardownIntegrationDatabase,
-  workerRoleActivated
+  teardownIntegrationDatabase
 } from "./harness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { appendDomainEvent } from "../../src/modules/domain-event-runtime/application/append-domain-event";
@@ -88,7 +87,7 @@ suite("inbox conversation sources, contract and schema (#2322)", () => {
     `;
   });
 
-  test("a neutral event is recorded, and projects and delivers nothing yet", async () => {
+  test("an event of a source no module declares is recorded and projects nothing", async () => {
     await withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
       appendDomainEvent(tx, TENANT, event())
     );
@@ -105,7 +104,7 @@ suite("inbox conversation sources, contract and schema (#2322)", () => {
 
     expect(counts[0]).toEqual({
       events: 1,
-      deliveries: 0,
+      deliveries: 1,
       conversations: 0
     });
   });
@@ -177,9 +176,10 @@ suite("inbox conversation sources, contract and schema (#2322)", () => {
     ).toContain("identity is immutable");
   });
 
-  test("the customer state of a neutral conversation cannot change yet", async () => {
+  test("a neutral customer state cannot name the event of another contact", async () => {
     const contact = crypto.randomUUID();
     const ref = crypto.randomUUID();
+    const stranger = crypto.randomUUID();
 
     await insert("sample_chat", contact, ref);
     await withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
@@ -189,7 +189,7 @@ suite("inbox conversation sources, contract and schema (#2322)", () => {
         buildInboxSourceEvent("sample_chat_app", {
           kind: "consent",
           sourceKey: "sample_chat",
-          contactRef: contact,
+          contactRef: stranger,
           action: "opt_out",
           occurredAt: new Date()
         })
@@ -197,7 +197,7 @@ suite("inbox conversation sources, contract and schema (#2322)", () => {
     );
     const [{ seq }] = (await getAdminSql()`
       SELECT event_sequence::text AS seq FROM awcms_domain_events
-      WHERE tenant_id = ${TENANT} AND aggregate_id = ${contact}
+      WHERE tenant_id = ${TENANT} AND aggregate_id = ${stranger}
     `) as [{ seq: string }];
 
     expect(
@@ -242,21 +242,5 @@ suite("inbox conversation sources, contract and schema (#2322)", () => {
         })
       )
     ).toContain("account_fk");
-  });
-
-  test("the projector's role has no access to contact_ref yet", async () => {
-    expect(workerRoleActivated).toBe(true);
-
-    expect(
-      await refusal(
-        getWorkerRoleSql().begin(async (tx) => {
-          await tx`SELECT set_config('app.current_tenant_id', ${TENANT}, true)`;
-          await tx`
-            SELECT contact_ref FROM awcms_inbox_conversations
-            WHERE tenant_id = ${TENANT}
-          `;
-        })
-      )
-    ).toContain("permission denied");
   });
 });

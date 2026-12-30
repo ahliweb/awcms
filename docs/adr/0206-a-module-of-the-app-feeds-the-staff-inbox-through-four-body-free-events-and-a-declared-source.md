@@ -52,36 +52,44 @@ of the contact.
 7. **One order per contact.** A producer serialises per contact across all
    four events before it appends, although they use two aggregates.
    `event_sequence` is assigned at INSERT and visible at COMMIT.
-8. **Two slices.** Slice 1 is the above: the contract and the schema. Nothing
-   consumes the events, so publishing one records it and projects nothing.
-   Slice 2 is the projection and the rebuild.
+8. **Two slices.** Slice 1 is the above: the contract and the schema. Slice 2
+   is the projection and the rebuild, below.
 
-## What slice 2 must settle
+## Slice 2 — the projection
 
-- **Grants and guards.** `awcms_worker` gets `contact_ref`, and, for a staff
-  reply, the response stamps it may not write today (`sql/382`, `sql/384`: "a
-  compromised dispatcher cannot fake a response"). That may only be allowed
-  when the row names a real reply event of that conversation, the way a
-  customer state names its event. The state provenance trigger needs the same
-  rule for neutral consent and erasure.
-- **The contact's history on insert.** When slice 2 creates a conversation it
-  reads the contact's consent changes and erasure from the log, not only those
-  of the conversation, so a new conversation of an erased or opted-out contact
-  does not start as `active`.
-- **Which channel accounts a source may name.** Today any account of the tenant
-  is accepted. An account decides the brand scope of the row and whether
-  `contact_replied` is emitted for it, so slice 2 must say which providers or
-  owners a source may name.
-- **A disabled source module.** Whether events of a module that is switched off
-  for the tenant are projected, and what happens to its existing rows.
-- **Meaning.** `opt_out` sets the conversations of the contact to `opted_out`,
-  erasure to `withdrawn` (terminal), a reply ends the wait and is the response
-  the SLA measures. An event that arrives before its conversation is read back
-  from the log, as for Telegram.
-- **The derived `contact_replied` event** (ADR-0187) names `contactRef`, which
-  for a neutral source is `contact_ref`, not the conversation reference, and is
-  still emitted only for a conversation with a channel account.
-- **Screens.** The source filter and label list the declared sources.
+Implemented as below. Where slice 1 left a point open, the narrower rule was
+taken; each is part of what the owner accepts or changes with this ADR.
+
+- **Same rules as the built-in channels.** Idempotent by value, so a
+  redelivery, the SLA job's sweep and a rebuild converge on the same row, and a
+  rebuild appends no event. The inbox reads each neutral event back from the log
+  and believes it only through `readInboxSourceEvent`.
+- **A reply** moves the response stamps, ends a wait that began at or before it,
+  and starts the next wait from the first message received after it. A reply
+  dated before the conversation's first message, or more than 5 minutes past
+  its own recording, is ignored. It writes no history entry.
+- **Meaning.** `opt_out` sets the contact's conversations to `opted_out`,
+  `opt_in` back to `active`, erasure to `withdrawn` (terminal).
+- **History on insert.** A new conversation reads the contact's consent changes
+  and erasure (the erasure first) and its own replies from the log.
+- **Grants and guards (`sql/1360`).** `awcms_worker` gets `contact_ref` and the
+  response stamps. The guard trigger moves the stamps only to what a real reply
+  event of that conversation says, and the state provenance trigger accepts the
+  consent and erasure events of the contact.
+- **Channel accounts.** A source declares `channelProviders` (module contract
+  4.40.0). An interaction that names an account of another provider, or none of
+  the tenant, is not projected. With nothing declared, a source names no
+  account.
+- **One contact per conversation.** An interaction naming another contact than
+  the conversation's is not projected. The conversation keeps its first account.
+- **A disabled source module.** Its interactions and replies are not projected
+  while it is off for the tenant; a later rebuild picks them up. Consent and
+  erasure are always applied. Existing rows stay.
+- **The derived `contact_replied` event** (ADR-0187) names `contact_ref` and the
+  source key, only for a conversation with a channel account.
+  `crm_follow_up` binds it to the neutral interaction through
+  `readInboxSourceEvent`.
+- **Screens and API.** The source filter and label list the declared sources.
 - **Switching a source off.** Removing the declaration stops new projection;
   rows already there stay readable until retention removes them.
 
@@ -101,12 +109,15 @@ of the contact.
 
 ## Consequences
 
-- A derived module can publish today and will be projected once slice 2 lands.
-  Events older than the rebuild window are not replayed.
+- A derived module shows its work queue in the inbox without editing it.
+  Events older than the rebuild window, or removed by event retention, are not
+  replayed: an erasure removed from the log no longer closes a conversation
+  created after it, so a producer publishes nothing about an erased contact.
 - Any code in the process can append an event with any `producerModule`; the
   owner check of point 6 guards against mistakes, not against hostile code
   in the same build.
 - A conversation without a channel account is tenant-wide, so a caller confined
   to a brand does not see it, as for website submissions.
-- **Rollback.** Before slice 2 nothing writes a neutral row; a forward
-  migration can restore the two CHECKs of `sql/382`.
+- **Rollback.** Removing a declaration stops its source. The columns and grants
+  of `sql/1232` and `sql/1360` can be withdrawn by a forward migration once no
+  neutral row is left.

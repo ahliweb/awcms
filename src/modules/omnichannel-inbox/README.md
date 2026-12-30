@@ -266,9 +266,9 @@ The projector consumer emits ONE body-free event, `awcms.omnichannel_inbox.conve
 
 ## Sources other modules own (Issue #2322, ADR-0206 `Proposed`)
 
-Slice 1 of 2: the contract and the schema. **The projector does not consume these events yet**, so a published event is recorded and projects nothing.
+A module of the app can show its own work queue in the inbox. `application/source-event-projector.ts` projects its events into body-free conversation rows; the rules are in ADR-0206, "Slice 2".
 
-A module of the app declares a source in its own `module.ts` (`inboxConversationSources`: `sourceKey`, `label`, `description`), lists `domain_event_runtime` in `dependencies` and the events it sends in `events.publishes`, and appends them with `buildInboxSourceEvent` (`_shared/inbox-source-contract.ts`) in the transaction of its own change, serialised per contact across all four types; they are read only with `readInboxSourceEvent`:
+A module of the app declares a source in its own `module.ts` (`inboxConversationSources`: `sourceKey`, `label`, `description`, optional `channelProviders`), lists `domain_event_runtime` in `dependencies` and the events it sends in `events.publishes`, and appends them with `buildInboxSourceEvent` (`_shared/inbox-source-contract.ts`) in the transaction of its own change, serialised per contact across all four types; they are read only with `readInboxSourceEvent`:
 
 | Event (version 1.0)                       | Payload besides `contractVersion`, `privacyClass`, `sourceKey`             |
 | ----------------------------------------- | -------------------------------------------------------------------------- |
@@ -277,7 +277,12 @@ A module of the app declares a source in its own `module.ts` (`inboxConversation
 | `awcms.inbox_source.consent.changed`      | `contactRef`, `action` (`opt_in`, `opt_out`), `occurredAt`                 |
 | `awcms.inbox_source.contact.erased`       | `contactRef`, `erasedAt`                                                   |
 
-The payloads are closed: the outbox refuses any other field. The references are version 4 or 7 UUIDs the source module mints at random, never made from a number, a name or a provider id. `sql/1232` accepts such a source in `source_kind` and keeps its contact in `contact_ref`; it adds no grant.
+The payloads are closed: the outbox refuses any other field. The references are version 4 or 7 UUIDs the source module mints at random, never made from a number, a name or a provider id. `sql/1232` accepts such a source in `source_kind` and keeps its contact in `contact_ref`; `sql/1360` grants the projector `contact_ref` and the response stamps, which its guard trigger moves only with a real reply event.
+
+- **Channel account.** An interaction may name one only of a provider listed in the source's `channelProviders`; otherwise it is not projected. Without one the conversation is tenant-wide.
+- **Reply.** It moves the response stamps and ends a wait that began at or before it. It writes no history entry.
+- **Consent and erasure** reach every conversation of the contact and are applied even while the source module is off; interactions and replies are not.
+- **`contact_replied`** is emitted for a neutral conversation with an account, naming `contact_ref`.
 
 ## Follow-ups
 

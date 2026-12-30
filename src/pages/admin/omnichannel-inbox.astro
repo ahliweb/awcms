@@ -70,9 +70,10 @@ import type { ConversationView } from "../../modules/omnichannel-inbox/applicati
 import { loadInboxList } from "../../modules/omnichannel-inbox/application/screen-loaders";
 import type { TagView } from "../../modules/omnichannel-inbox/application/tag-directory";
 import {
-  CONVERSATION_STATUSES,
-  SOURCE_KINDS
-} from "../../modules/omnichannel-inbox/domain/inbox-constants";
+  declaredInboxSources,
+  knownSourceKinds
+} from "../../modules/omnichannel-inbox/application/inbox-sources";
+import { CONVERSATION_STATUSES } from "../../modules/omnichannel-inbox/domain/inbox-constants";
 
 const ssr = Astro.locals.ssrContext!;
 const { t, tn, tx } = getTranslatorFor(Astro.locals.locale);
@@ -158,7 +159,11 @@ const tags: TagView[] = data?.tags ?? [];
 const tagLabel = (id: string) =>
   tags.find((tag) => tag.id === id)?.label ?? t("Removed tag");
 const statusLabel = (status: string) => conversationStatusLabel(t, status);
-const sourceLabel = (kind: string) => sourceKindLabel(t, kind);
+// A source another module owns is named by its declaration (ADR-0206).
+const declaredSources = declaredInboxSources();
+const sourceLabel = (kind: string) =>
+  declaredSources.find((source) => source.sourceKey === kind)?.label ??
+  sourceKindLabel(t, kind);
 
 function assigneeText(conversation: ConversationView): string {
   if (conversation.assigneeTenantUserId === null) return t("Unassigned");
@@ -389,7 +394,7 @@ const summary = filtered
             label: t("Source"),
             value: query.filters.source ?? "",
             allLabel: t("All sources"),
-            options: SOURCE_KINDS.map((kind) => ({
+            options: knownSourceKinds().map((kind) => ({
               value: kind,
               label: sourceLabel(kind)
             }))

@@ -17,8 +17,8 @@
  * never derived from a phone number, a user name or a provider's id (a hash or
  * a name-based UUID of one is that identifier in another form).
  *
- * Slice 1 is the contract and the schema. The inbox does not consume these
- * events yet; publishing one today records it and projects nothing.
+ * The inbox projects them into body-free conversation rows
+ * (`omnichannel-inbox/application/source-event-projector.ts`).
  *
  * Reading: `readInboxSourceEvent` is the ONE way to read these events. It
  * checks the shape and the ownership of the source together, so a consumer
@@ -29,8 +29,9 @@
  * appends (`event_sequence` is assigned at INSERT and visible at COMMIT).
  * Otherwise an interaction can commit after an erasure that carries a higher
  * sequence. Publish in the same transaction as the change the event describes.
- * The reader of the second slice reads the contact's history when it inserts a
- * conversation, because a consent change or an erasure can come first.
+ * The projector reads the contact's history when it inserts a conversation,
+ * because a consent change or an erasure can come first. Nothing about a
+ * contact is published after its erasure.
  */
 
 export const INBOX_SOURCE_CONTRACT_VERSION = "1";
@@ -80,6 +81,11 @@ export type ModuleInboxConversationSource = {
   /** English name of the channel, for the staff screens. */
   label: string;
   description: string;
+  /**
+   * The channel-account providers an interaction of this source may name. Absent
+   * or empty: it names no account, and its conversations are tenant-wide.
+   */
+  channelProviders?: readonly string[];
 };
 
 /** The facts of one neutral event, after validation. References are lower-case UUIDs. */

@@ -160,7 +160,7 @@ export const omnichannelInboxModule = defineModule({
     {
       name: PROJECTOR_CONSUMER_NAME,
       description:
-        "omnichannel_inbox consumer -- projects the verified Telegram interactions and website submissions/withdrawals into body-free conversation rows (ADR-0160). Telegram consent changes are NOT subscribed (their dispatcher role may not write delivery rows, sql/374); the SLA job sweeps them from the log. A no-op while OMNICHANNEL_INBOX_ENABLED is off or the tenant's module is off; the projection can be rebuilt from the log later.",
+        "omnichannel_inbox consumer -- projects the verified Telegram interactions, website submissions/withdrawals and the four neutral events of the sources other modules declare (ADR-0206) into body-free conversation rows (ADR-0160). Telegram consent changes are NOT subscribed (their dispatcher role may not write delivery rows, sql/374); the SLA job sweeps them from the log. A no-op while OMNICHANNEL_INBOX_ENABLED is off or the tenant's module is off; the projection can be rebuilt from the log later.",
       eventTypes: CONSUMED_EVENT_TYPES,
       eventVersions: PROJECTED_EVENT_VERSIONS,
       handle: async (tx, event, ctx) => {
@@ -184,11 +184,14 @@ export const omnichannelInboxModule = defineModule({
 
         const { projectEvent } =
           await import("./application/conversation-projector");
-        await projectEvent(tx, ctx.tenantId, {
+        const outcome = await projectEvent(tx, ctx.tenantId, {
           id: event.id,
           eventType: event.eventType,
           payload: event.payload
         });
+
+        // Only an inbound that was applied is reported.
+        if (outcome !== "created" && outcome !== "updated") return;
 
         // ADR-0187 S2: the ONE place the derived event is emitted. A rebuild
         // and the SLA sweep call `projectEvent` directly, so they emit nothing.

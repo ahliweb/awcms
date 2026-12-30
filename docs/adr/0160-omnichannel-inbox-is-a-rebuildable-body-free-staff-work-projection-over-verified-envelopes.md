@@ -102,4 +102,4 @@ Dated note only: the Decision above is unchanged, and the answer below is the ow
 
 ## Note (29 December 2026, proposed amendment, Issue #2322)
 
-Dated note only; the Decision above is unchanged. [ADR-0206](0206-a-module-of-the-app-feeds-the-staff-inbox-through-four-body-free-events-and-a-declared-source.md), `Proposed`, adds sources another module declares and separates the contact from the conversation. Until it is accepted and its second slice lands, section 2 above describes what is projected.
+Dated note only; the Decision above is unchanged. [ADR-0206](0206-a-module-of-the-app-feeds-the-staff-inbox-through-four-body-free-events-and-a-declared-source.md), `Proposed`, adds sources another module declares and separates the contact from the conversation. Its projection is implemented: besides the channels of section 2 above, the projector reads the four neutral events of a declared source.

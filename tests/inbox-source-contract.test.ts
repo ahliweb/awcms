@@ -212,6 +212,21 @@ describe("inbox source declarations", () => {
     ).toContain("also declared");
   });
 
+  test("a malformed channel provider is refused", () => {
+    const module = sourceModule({
+      inboxConversationSources: [
+        {
+          sourceKey: "sample_chat",
+          label: "Chat",
+          description: "A test.",
+          channelProviders: ["Not A Provider"]
+        }
+      ]
+    });
+
+    expect(refused([module]).join()).toContain("channel provider");
+  });
+
   test("a module that cannot publish for its source is refused", () => {
     expect(refused([sourceModule({ dependencies: [] })]).join()).toContain(
       "domain_event_runtime"

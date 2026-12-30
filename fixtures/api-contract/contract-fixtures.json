@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "8dd8561c98c7cbd5fcdf6b50285b5da5f4f4c0f92c0b7755252877edd3180627",
-  "contentSha256": "8dadd5731c6e98f81e16c0381774bbecc3be2b19b79830d85ac1e8a40f60a461",
+  "contractSha256": "6b91c2dc4322e1422b3986095705fa13dffbcaf44ecf71aa6b1a972d4d0cbd1d",
+  "contentSha256": "1e738b2430914c1603201c9db261cb8048b68e78a5222a512009de0ef2341764",
   "summary": {
     "operations": 824,
     "fixtures": 2103,
@@ -35607,7 +35607,7 @@
               "items": [
                 {
                   "id": "00000000-0000-4000-8000-000000000000",
-                  "sourceKind": "telegram",
+                  "sourceKind": "example",
                   "sourceRef": "00000000-0000-4000-8000-000000000000",
                   "channelAccountId": "00000000-0000-4000-8000-000000000000",
                   "businessScope": {
@@ -35665,7 +35665,7 @@
             "success": true,
             "data": {
               "id": "00000000-0000-4000-8000-000000000000",
-              "sourceKind": "telegram",
+              "sourceKind": "example",
               "sourceRef": "00000000-0000-4000-8000-000000000000",
               "channelAccountId": "00000000-0000-4000-8000-000000000000",
               "businessScope": {
@@ -35732,7 +35732,7 @@
               "outcome": "assigned",
               "conversation": {
                 "id": "00000000-0000-4000-8000-000000000000",
-                "sourceKind": "telegram",
+                "sourceKind": "example",
                 "sourceRef": "00000000-0000-4000-8000-000000000000",
                 "channelAccountId": "00000000-0000-4000-8000-000000000000",
                 "businessScope": {
@@ -35958,7 +35958,7 @@
               "outcome": "assigned",
               "conversation": {
                 "id": "00000000-0000-4000-8000-000000000000",
-                "sourceKind": "telegram",
+                "sourceKind": "example",
                 "sourceRef": "00000000-0000-4000-8000-000000000000",
                 "channelAccountId": "00000000-0000-4000-8000-000000000000",
                 "businessScope": {
@@ -36041,7 +36041,7 @@
               "outcome": "assigned",
               "conversation": {
                 "id": "00000000-0000-4000-8000-000000000000",
-                "sourceKind": "telegram",
+                "sourceKind": "example",
                 "sourceRef": "00000000-0000-4000-8000-000000000000",
                 "channelAccountId": "00000000-0000-4000-8000-000000000000",
                 "businessScope": {
@@ -36125,7 +36125,7 @@
               "outcome": "assigned",
               "conversation": {
                 "id": "00000000-0000-4000-8000-000000000000",
-                "sourceKind": "telegram",
+                "sourceKind": "example",
                 "sourceRef": "00000000-0000-4000-8000-000000000000",
                 "channelAccountId": "00000000-0000-4000-8000-000000000000",
                 "businessScope": {

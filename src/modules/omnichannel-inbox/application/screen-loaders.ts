@@ -26,11 +26,12 @@ import {
   type InboxStatusSnapshot
 } from "./inbox-status-progress";
 import { listNotes, type NoteView } from "./note-directory";
+import { knownSourceKinds } from "./inbox-sources";
 import { visibilityFor } from "./route-support";
 import { listSlaPolicies, type SlaPolicyView } from "./sla-policy-directory";
 import { listTags, type TagView } from "./tag-directory";
 import { isOmnichannelInboxEnabled } from "../domain/inbox-config";
-import { CONVERSATION_STATUSES, SOURCE_KINDS } from "../domain/inbox-constants";
+import { CONVERSATION_STATUSES } from "../domain/inbox-constants";
 import { validateListConversationsQuery } from "../domain/inbox-validation";
 import {
   loadInboxScopeAccess,
@@ -72,7 +73,7 @@ export function inboxListParams(
 
   if (sla === "breached") params.set("slaState", "breached");
 
-  if (source && (SOURCE_KINDS as readonly string[]).includes(source)) {
+  if (source && knownSourceKinds().includes(source)) {
     params.set("sourceKind", source);
   }
 
@@ -156,7 +157,8 @@ export async function loadInboxList(input: {
 
   for (let page = 0; page < LOAD_PAGE_LIMIT; page += 1) {
     const validated = validateListConversationsQuery(
-      inboxListParams(filters, cursor)
+      inboxListParams(filters, cursor),
+      knownSourceKinds()
     );
 
     if (!validated.valid) break;

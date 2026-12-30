@@ -2,6 +2,8 @@
  * Closed vocabularies and fixed names for `omnichannel_inbox` (Issue #1164,
  * ADR-0160 `Accepted`).
  */
+import { INBOX_SOURCE_EVENT_TYPES } from "../../_shared/inbox-source-contract";
+
 export const OMNICHANNEL_INBOX_MODULE_KEY = "omnichannel_inbox";
 
 export const CONVERSATIONS_ACTIVITY_CODE = "conversations";
@@ -72,7 +74,7 @@ export const OMNICHANNEL_INBOX_GUARDS = {
  */
 export const ASSIGNEE_PERMISSION_KEY = `${OMNICHANNEL_INBOX_MODULE_KEY}.${CONVERSATIONS_ACTIVITY_CODE}.update`;
 
-/** The four envelopes the projector reads. Strings, not imports: the inbox depends on the CONTRACT (AsyncAPI), never on the producing module's code. */
+/** The four envelopes of the built-in channels the projector reads. Strings, not imports: the inbox depends on the CONTRACT (AsyncAPI), never on the producing module's code. */
 export const TELEGRAM_INTERACTION_RECEIVED_EVENT_TYPE =
   "awcms.telegram_engagement.interaction.received";
 export const TELEGRAM_CONSENT_CHANGED_EVENT_TYPE =
@@ -99,7 +101,9 @@ export const PROJECTED_EVENT_TYPES = [
   TELEGRAM_INTERACTION_RECEIVED_EVENT_TYPE,
   TELEGRAM_CONSENT_CHANGED_EVENT_TYPE,
   WEBSITE_SUBMISSION_RECEIVED_EVENT_TYPE,
-  WEBSITE_SUBMISSION_WITHDRAWN_EVENT_TYPE
+  WEBSITE_SUBMISSION_WITHDRAWN_EVENT_TYPE,
+  // The neutral events of the sources other modules own (ADR-0206).
+  ...INBOX_SOURCE_EVENT_TYPES
 ] as const;
 
 export const PROJECTED_EVENT_VERSIONS = ["1.0"] as const;
@@ -121,7 +125,8 @@ export const PROJECTED_EVENT_VERSIONS = ["1.0"] as const;
 export const CONSUMED_EVENT_TYPES = [
   TELEGRAM_INTERACTION_RECEIVED_EVENT_TYPE,
   WEBSITE_SUBMISSION_RECEIVED_EVENT_TYPE,
-  WEBSITE_SUBMISSION_WITHDRAWN_EVENT_TYPE
+  WEBSITE_SUBMISSION_WITHDRAWN_EVENT_TYPE,
+  ...INBOX_SOURCE_EVENT_TYPES
 ] as const;
 
 /** The SLA job re-applies pending customer-state events recorded within this window (idempotent). */
@@ -142,6 +147,7 @@ export const WEBSITE_SUBMISSION_AGGREGATE_TYPE =
 export const PROJECTOR_CONSUMER_NAME =
   "omnichannel_inbox.conversation_projector";
 
+/** The two channels of the inbox itself; other modules declare more (ADR-0206). */
 export const SOURCE_KINDS = ["telegram", "website"] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 

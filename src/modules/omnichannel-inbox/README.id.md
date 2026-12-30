@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:e99495771527e19234bb3c0e3566305d7001c0cab70be8199320f7c8a8576fd2 -->
+<!-- i18n-source-hash: sha256:31e5c22cbc9ee0b38be4cf2e065ae20521b9e2300c61fb959c9fdbb0cf670278 -->
 
 # `omnichannel_inbox`
 
@@ -279,9 +279,9 @@ Consumer proyektor memancarkan SATU event tanpa isi pesan, `awcms.omnichannel_in
 
 ## Sumber milik modul lain (Issue #2322, ADR-0206 `Usulan`)
 
-Irisan 1 dari 2: kontrak dan skema. **Proyektor belum mengonsumsi event ini**, jadi event yang diterbitkan dicatat dan tidak memproyeksikan apa pun.
+Modul aplikasi dapat menampilkan antrean kerjanya sendiri di inbox. `application/source-event-projector.ts` memproyeksikan event-nya menjadi baris percakapan tanpa isi; aturannya ada di ADR-0206, "Irisan 2".
 
-Modul aplikasi mendeklarasikan sumber di `module.ts` miliknya (`inboxConversationSources`: `sourceKey`, `label`, `description`), mencantumkan `domain_event_runtime` di `dependencies` dan event yang dikirimnya di `events.publishes`, lalu menambahkannya dengan `buildInboxSourceEvent` (`_shared/inbox-source-contract.ts`) dalam transaksi perubahannya sendiri, diserialkan per kontak untuk keempat tipe; pembacaannya hanya lewat `readInboxSourceEvent`:
+Modul aplikasi mendeklarasikan sumber di `module.ts` miliknya (`inboxConversationSources`: `sourceKey`, `label`, `description`, opsional `channelProviders`), mencantumkan `domain_event_runtime` di `dependencies` dan event yang dikirimnya di `events.publishes`, lalu menambahkannya dengan `buildInboxSourceEvent` (`_shared/inbox-source-contract.ts`) dalam transaksi perubahannya sendiri, diserialkan per kontak untuk keempat tipe; pembacaannya hanya lewat `readInboxSourceEvent`:
 
 | Event (versi 1.0)                         | Payload selain `contractVersion`, `privacyClass`, `sourceKey`              |
 | ----------------------------------------- | -------------------------------------------------------------------------- |
@@ -290,7 +290,12 @@ Modul aplikasi mendeklarasikan sumber di `module.ts` miliknya (`inboxConversatio
 | `awcms.inbox_source.consent.changed`      | `contactRef`, `action` (`opt_in`, `opt_out`), `occurredAt`                 |
 | `awcms.inbox_source.contact.erased`       | `contactRef`, `erasedAt`                                                   |
 
-Payload-nya tertutup: outbox menolak field lain. Referensinya UUID versi 4 atau 7 yang dibuat acak oleh modul sumber, tidak pernah dibentuk dari nomor, nama, atau id penyedia. `sql/1232` menerima sumber seperti itu di `source_kind` dan menyimpan kontaknya di `contact_ref`; ia tidak menambah grant.
+Payload-nya tertutup: outbox menolak field lain. Referensinya UUID versi 4 atau 7 yang dibuat acak oleh modul sumber, tidak pernah dibentuk dari nomor, nama, atau id penyedia. `sql/1232` menerima sumber seperti itu di `source_kind` dan menyimpan kontaknya di `contact_ref`; `sql/1360` memberi proyektor `contact_ref` dan cap respons, yang dipindahkan trigger penjaganya hanya dengan event balasan nyata.
+
+- **Akun kanal.** Interaksi boleh menyebutnya hanya dari penyedia yang tercantum di `channelProviders` sumber; selain itu ia tidak diproyeksikan. Tanpa akun, percakapan bersifat seluruh tenant.
+- **Balasan.** Ia memindahkan cap respons dan mengakhiri masa tunggu yang dimulai pada atau sebelum balasan itu. Ia tidak menulis entri riwayat.
+- **Consent dan penghapusan** menjangkau semua percakapan kontak itu dan diterapkan walaupun modul sumber mati; interaksi dan balasan tidak.
+- **`contact_replied`** diterbitkan untuk percakapan netral yang punya akun, menyebut `contact_ref`.
 
 ## Tindak lanjut
 
