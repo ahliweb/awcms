@@ -88,7 +88,8 @@ describe("the two properties this screen exists to keep", () => {
     // answer the operator's question by discarding it — and the list is masked
     // and capped at 100, so there is no second way to ask.
     expect(addBlock).toContain("alreadySuppressed");
-    expect(addBlock).toContain("already suppressed");
+    expect(addBlock).toContain("noticeBox.show(text.msgAlreadySuppressed");
+    expect(page).toContain("That address is already suppressed");
     expect(addBlock.indexOf("alreadySuppressed")).toBeLessThan(
       addBlock.indexOf("window.location.reload()")
     );

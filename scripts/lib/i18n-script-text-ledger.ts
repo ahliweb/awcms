@@ -16,7 +16,6 @@
 export const SCRIPT_TEXT_AWAITING_TRANSLATION: Readonly<
   Record<string, number>
 > = {
-  "src/layouts/AdminLayout.astro": 1,
   "src/pages/admin/blog-ads.astro": 11,
   "src/pages/admin/blog-homepage.astro": 10,
   "src/pages/admin/blog-institutions.astro": 19,
@@ -24,18 +23,5 @@ export const SCRIPT_TEXT_AWAITING_TRANSLATION: Readonly<
   "src/pages/admin/blog-presentation.astro": 13,
   "src/pages/admin/blog-settings.astro": 3,
   "src/pages/admin/blog-taxonomy.astro": 10,
-  "src/pages/admin/blog.astro": 41,
-  "src/pages/admin/comments.astro": 10,
-  "src/pages/admin/crm-follow-up/[id].astro": 7,
-  "src/pages/admin/crm-follow-up/rules.astro": 7,
-  "src/pages/admin/email-suppression.astro": 6,
-  "src/pages/admin/email-templates.astro": 1,
-  "src/pages/admin/idn-regions.astro": 10,
-  "src/pages/admin/omnichannel-inbox/[id].astro": 7,
-  "src/pages/admin/omnichannel-inbox/settings.astro": 12,
-  "src/pages/admin/site-profile.astro": 13,
-  "src/pages/admin/site-search.astro": 8,
-  "src/pages/admin/social-publishing/new.astro": 1,
-  "src/pages/admin/telegram.astro": 18,
-  "src/pages/admin/whatsapp.astro": 13
+  "src/pages/admin/blog.astro": 41
 };

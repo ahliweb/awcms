@@ -16132,6 +16132,7 @@ msgstr ""
 msgid "Reconciling…"
 msgstr ""
 
+msgctxt "export-schedule"
 msgid "this schedule"
 msgstr ""
 
@@ -16153,6 +16154,7 @@ msgstr ""
 msgid "Could not generate the export. Please try again."
 msgstr ""
 
+msgctxt "report-export"
 msgid "Generating…"
 msgstr ""
 
@@ -16265,4 +16267,232 @@ msgid "Could not release the hold. Please try again."
 msgstr ""
 
 msgid "Releasing…"
+msgstr ""
+
+msgid "Telegram is switched off, so no chat can be linked."
+msgstr ""
+
+msgid "Telegram is not fully configured on this deployment."
+msgstr ""
+
+msgid "Too many link requests. Try again later."
+msgstr ""
+
+msgid "Could not create a link. Please try again."
+msgstr ""
+
+msgid "Enter the 6-digit PIN the bot sent to that chat."
+msgstr ""
+
+msgid "That request expired. Request a new link."
+msgstr ""
+
+msgid "A newer chat is waiting. Reload the page and check it again."
+msgstr ""
+
+msgid "That PIN is not right. Check the PIN the bot sent to your chat."
+msgstr ""
+
+msgid "Too many wrong PINs. The chat was unlinked; request a new link."
+msgstr ""
+
+msgid "Could not confirm. Please try again."
+msgstr ""
+
+msgid "Could not reject that chat. Please try again."
+msgstr ""
+
+msgid "Could not unlink. Please try again."
+msgstr ""
+
+msgid "That chat was already unlinked."
+msgstr ""
+
+msgid "Could not revoke that chat. Please try again."
+msgstr ""
+
+msgid "Turn Telegram off? Every staff member's chat will be unlinked."
+msgstr ""
+
+msgid "Could not change the setting. Please try again."
+msgstr ""
+
+msgid "Someone else changed this conversation. Reload the page and try again."
+msgstr ""
+
+msgid "This customer opted out or withdrew, so nothing can be changed."
+msgstr ""
+
+msgid "You cannot be assigned this conversation."
+msgstr ""
+
+msgid "One of the tags no longer exists. Reload the page and try again."
+msgstr ""
+
+msgid "This conversation has reached its limit of internal notes."
+msgstr ""
+
+msgid "That conversation is no longer available."
+msgstr ""
+
+msgid "You may not do that for the whole tenant. Ask a tenant-wide administrator."
+msgstr ""
+
+msgid "A tag with that code already exists."
+msgstr ""
+
+msgid "Check the fields: the timezone must be an IANA name and the hours must make sense."
+msgstr ""
+
+msgid "That item no longer exists. Reload the page."
+msgstr ""
+
+msgid "That request conflicts with an earlier one. Reload the page and try again."
+msgstr ""
+
+msgid "Pick at least one open day, and make the closing time later than the opening time."
+msgstr ""
+
+msgid "Retire this policy? Conversations will use the next policy that applies, or have no deadline."
+msgstr ""
+
+msgid "Delete this tag? It is removed from every conversation that carries it."
+msgstr ""
+
+msgid "Rebuilding…"
+msgstr ""
+
+msgid "Rebuild finished: {events} events replayed, {conversations} conversations created."
+msgstr ""
+
+msgid "Rebuild paused after {events} events ({conversations} conversations created). Run it again to continue."
+msgstr ""
+
+msgid "Could not reconcile the index. Please try again."
+msgstr ""
+
+msgid "Rebuild the whole search index? Public search results will be incomplete until it finishes."
+msgstr ""
+
+msgid "Could not rebuild the index. Please try again."
+msgstr ""
+
+msgid "Some values are out of range. Check the limits and try again."
+msgstr ""
+
+msgid "Could not save the configuration. Please try again."
+msgstr ""
+
+msgid "That address is already suppressed — nothing was changed. It is in the list below, masked."
+msgstr ""
+
+msgid "Check the address and the reason."
+msgstr ""
+
+msgid "Could not suppress that address. Please try again."
+msgstr ""
+
+msgid "That entry was already removed."
+msgstr ""
+
+msgid "Could not remove that entry. Please try again."
+msgstr ""
+
+msgid "Nothing attached."
+msgstr ""
+
+msgid "Logo"
+msgstr ""
+
+msgid "Favicon"
+msgstr ""
+
+msgid "This save was already submitted with different values. Reload and try again."
+msgstr ""
+
+msgid "Could not save the site profile. Please try again."
+msgstr ""
+
+msgid "Decision applied."
+msgstr ""
+
+msgid "The action failed ({code})."
+msgstr ""
+
+msgid "The action failed."
+msgstr ""
+
+msgid "Someone else changed this task. Reload the page and try again."
+msgstr ""
+
+msgid "This task is already closed."
+msgstr ""
+
+msgid "Follow-up is switched off for this organisation."
+msgstr ""
+
+msgid "That task or lead is no longer available."
+msgstr ""
+
+msgid "Cancel this task? It is closed for good and its waiting notices are cancelled."
+msgstr ""
+
+msgid "You may not change the follow-up switch."
+msgstr ""
+
+msgid "Switch follow-up on? Rules will start creating tasks and staff will receive notices."
+msgstr ""
+
+msgid "Switch follow-up off? No task will be created and no notice sent until it is switched on again."
+msgstr ""
+
+msgid "Could not create the template. Check the key is not already in use and try again."
+msgstr ""
+
+msgid "This action is only permitted from the platform tenant. Reload the page — the platform tenant may have changed."
+msgstr ""
+
+msgid "There is no superseded version to roll back to."
+msgstr ""
+
+msgid "That version cannot be served — only a validated version can be activated."
+msgstr ""
+
+msgid "That version no longer exists. Reload the page."
+msgstr ""
+
+msgid "The change could not be applied. Please try again."
+msgstr ""
+
+msgid "Serve {code} to every tenant? The current version is superseded immediately."
+msgstr ""
+
+msgid "Serve this version to every tenant? The current version is superseded immediately."
+msgstr ""
+
+msgid "Roll back to the previously served version? This affects every tenant."
+msgstr ""
+
+msgid "That message is no longer waiting — it was sent, failed, or is being sent right now."
+msgstr ""
+
+msgid "Could not record the opt-out. Please try again."
+msgstr ""
+
+msgid "Check the phone number (+country code) and the source."
+msgstr ""
+
+msgid "That person opted out. Use the reinstate option with an evidence reference."
+msgstr ""
+
+msgid "Could not record the opt-in. Please try again."
+msgstr ""
+
+msgid "That number is already suppressed — nothing was changed. It is in the list below, masked."
+msgstr ""
+
+msgid "Check the phone number (+country code) and the reason."
+msgstr ""
+
+msgid "Could not suppress that number. Please try again."
 msgstr ""

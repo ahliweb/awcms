@@ -252,6 +252,19 @@ function durationText(totalMinutes: number): string {
     "The rules that turn lead events into follow-up tasks, their immutable revisions, and the organisation's follow-up switch."
   )}
 >
+  <span
+    id="crm-follow-up-rules-script-text"
+    data-msg-signed-in-needed={t("This needs a signed-in person.")}
+    data-msg-switch-denied={t("You may not change the follow-up switch.")}
+    data-msg-save-failed={t("Could not save the change. Please try again.")}
+    data-msg-switch-on-question={t(
+      "Switch follow-up on? Rules will start creating tasks and staff will receive notices."
+    )}
+    data-msg-switch-off-question={t(
+      "Switch follow-up off? No task will be created and no notice sent until it is switched on again."
+    )}
+    hidden
+  ></span>
   <p class="admin-card-hint">
     <a href={LIST_PATH}>{t("Back to the worklist")}</a>
   </p>
@@ -1081,6 +1094,10 @@ function durationText(totalMinutes: number): string {
 
   const switchError = messageBox("crm-follow-up-switch-error-box");
   const ruleError = messageBox("crm-rule-error-box");
+
+  // The server translated these: a client script cannot.
+  const text: DOMStringMap =
+    document.getElementById("crm-follow-up-rules-script-text")?.dataset ?? {};
   const BASE = "/api/v1/crm-follow-up";
   const PATH = "/admin/crm-follow-up/rules";
 
@@ -1092,11 +1109,11 @@ function durationText(totalMinutes: number): string {
   function failure(errorCode: string | null): string {
     switch (errorCode) {
       case "INTERACTIVE_SESSION_REQUIRED":
-        return "This needs a signed-in person.";
+        return text.msgSignedInNeeded ?? "";
       case "ACCESS_DENIED":
-        return "You may not change the follow-up switch.";
+        return text.msgSwitchDenied ?? "";
       default:
-        return "Could not save the change. Please try again.";
+        return text.msgSaveFailed ?? "";
     }
   }
 
@@ -1104,13 +1121,11 @@ function durationText(totalMinutes: number): string {
     const url = `${BASE}/settings`;
     const body = switchBody(button.dataset.currentlyOn === "true");
 
-    if (
-      !(await confirmAction(
-        body.enabled
-          ? "Switch follow-up on? Rules will start creating tasks and staff will receive notices."
-          : "Switch follow-up off? No task will be created and no notice sent until it is switched on again."
-      ))
-    ) {
+    const question = body.enabled
+      ? text.msgSwitchOnQuestion
+      : text.msgSwitchOffQuestion;
+
+    if (!question || !(await confirmAction(question))) {
       return;
     }
 
@@ -1337,7 +1352,7 @@ function durationText(totalMinutes: number): string {
 
     ruleError.clear();
     const unlock = submit
-      ? lockElement(submit, messages.busy ?? "Please wait…")
+      ? lockElement(submit, messages.busy ?? "…")
       : () => {};
     const result = await sendJsonRequest("POST", url, body, {
       "Idempotency-Key": keyFor({ url, body })
@@ -1522,7 +1537,7 @@ function durationText(totalMinutes: number): string {
     });
 
     ruleError.clear();
-    const unlock = lockElement(button, messages.busy ?? "Please wait…");
+    const unlock = lockElement(button, messages.busy ?? "…");
     const result = await sendJsonRequest(
       "POST",
       `${BASE}/rules/simulate`,

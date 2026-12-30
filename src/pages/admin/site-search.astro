@@ -181,6 +181,28 @@ const showIndexActions = canReconcile || canRebuild;
     "The tenant's full-text search index over published content: how fresh it is, what it contains, the last runs, and the items that failed to index. The index is a projection of public content only \u2014 it is never an authorization source."
   )}
 >
+  <span
+    id="site-search-script-text"
+    data-msg-reconciling={t("Reconciling…")}
+    data-msg-reconcile-failed={t(
+      "Could not reconcile the index. Please try again."
+    )}
+    data-msg-rebuild-question={t(
+      "Rebuild the whole search index? Public search results will be incomplete until it finishes."
+    )}
+    data-msg-rebuilding={t("Rebuilding…")}
+    data-msg-rebuild-failed={t(
+      "Could not rebuild the index. Please try again."
+    )}
+    data-msg-out-of-range={t(
+      "Some values are out of range. Check the limits and try again."
+    )}
+    data-msg-save-failed={t(
+      "Could not save the configuration. Please try again."
+    )}
+    data-msg-saving={t("Saving…")}
+    hidden
+  ></span>
   {!canReadIndex && !canReadSettings && !canReadDiagnostics && (
     <p class="state-notice fade-in-up" id="site-search-denied">
       {t("You do not have permission to view the search console.")}
@@ -601,6 +623,10 @@ const showIndexActions = canReconcile || canRebuild;
   const actionError = messageBox("site-search-action-error");
   const settingsError = messageBox("site-search-settings-error");
 
+  // The server translated these: a client script cannot.
+  const text: DOMStringMap =
+    document.getElementById("site-search-script-text")?.dataset ?? {};
+
   /**
    * Reconcile and rebuild are both idempotency-keyed server-side, so each click
    * mints a FRESH key — reusing one would make a deliberate second run replay
@@ -628,8 +654,8 @@ const showIndexActions = canReconcile || canRebuild;
     await runIndexOperation(
       button,
       "/api/v1/site-search/index/reconcile",
-      "Reconciling…",
-      "Could not reconcile the index. Please try again."
+      text.msgReconciling ?? "",
+      text.msgReconcileFailed ?? ""
     );
   });
 
@@ -637,17 +663,16 @@ const showIndexActions = canReconcile || canRebuild;
     // Destructive: a rebuild empties the index before refilling it, so the
     // public search surface is degraded until it finishes.
     if (
-      !(await confirmAction(
-        "Rebuild the whole search index? Public search results will be incomplete until it finishes."
-      ))
+      !text.msgRebuildQuestion ||
+      !(await confirmAction(text.msgRebuildQuestion))
     ) {
       return;
     }
     await runIndexOperation(
       button,
       "/api/v1/site-search/index/rebuild",
-      "Rebuilding…",
-      "Could not rebuild the index. Please try again."
+      text.msgRebuilding ?? "",
+      text.msgRebuildFailed ?? ""
     );
   });
 
@@ -685,9 +710,9 @@ const showIndexActions = canReconcile || canRebuild;
       // the one code worth distinguishing, because it is the user's own input.
       (errorCode) =>
         errorCode === "VALIDATION_ERROR"
-          ? "Some values are out of range. Check the limits and try again."
-          : "Could not save the configuration. Please try again.",
-      "Saving…"
+          ? (text.msgOutOfRange ?? "")
+          : (text.msgSaveFailed ?? ""),
+      text.msgSaving ?? ""
     );
   });
 </script>
