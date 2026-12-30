@@ -85,7 +85,10 @@ import {
   maskExternalId,
   providerAvailability
 } from "../../lib/ui/channel-accounts-screen";
-import { connectOffer } from "../../lib/ui/channel-accounts-connect";
+import {
+  connectOffer,
+  connectionRowAction
+} from "../../lib/ui/channel-accounts-connect";
 import {
   connectionFieldKey,
   parentFieldKey,
@@ -122,12 +125,15 @@ import {
 } from "../../modules/channel-accounts/application/channel-accounts-route-support";
 import {
   listConnections,
+  UNCLAIMED_CONNECTION_SECONDS,
   type ConnectionView
 } from "../../modules/channel-accounts/application/connection-directory";
 import { getChannelOAuthAdapter } from "../../modules/channel-accounts/application/oauth-adapter-registry";
 import {
   listParentCandidates,
+  loadConnectionSubjects,
   loadRegistrationScopeOptions,
+  type ConnectionSubject,
   type ParentCandidate,
   type RegistrationScopeOptions
 } from "../../modules/channel-accounts/application/registration-screen";
@@ -218,6 +224,7 @@ const screen = await loadAdminScreen({
         refreshFailures: {} as Record<string, number>,
         summaries: {} as Record<string, AccountSummary>,
         parents: [] as ParentCandidate[],
+        subjects: {} as Record<string, ConnectionSubject>,
         scopes: { confined: true, options: [] } as RegistrationScopeOptions
       };
     }
@@ -347,6 +354,14 @@ const screen = await loadAdminScreen({
       ? await loadRegistrationScopeOptions(context, CONNECT_GUARD)
       : { confined: true, options: [] };
 
+    // Which authorizations name their own account, and what may be done with
+    // an account that already has that identity.
+    const subjects = await loadConnectionSubjects(
+      context,
+      connections,
+      canRegister
+    );
+
     return {
       enabled: true as const,
       canRegister,
@@ -358,7 +373,8 @@ const screen = await loadAdminScreen({
       refreshFailures,
       summaries,
       parents,
-      scopes
+      scopes,
+      subjects
     };
   },
   onError: (error) => {
@@ -435,31 +451,6 @@ const summary = filtered
 const summaries = data?.summaries ?? {};
 const refreshFailures = data?.refreshFailures ?? {};
 const pageNow = new Date();
-// The token status of each connection (ADR-0174 section 4, slice S4): days
-// left, the 7-day warning, "Expired", and the failed refresh attempts.
-const tokenViews = new Map(
-  connections.map((connection) => [
-    connection.id,
-    {
-      status: channelTokenStatusLabel(
-        t,
-        tn,
-        tokenExpiryStatus({
-          grantState: connection.grantState,
-          expiresAt:
-            connection.expiresAt === null
-              ? null
-              : new Date(connection.expiresAt),
-          now: pageNow
-        })
-      ),
-      failures: channelRefreshFailuresLabel(
-        tn,
-        refreshFailures[connection.id] ?? 0
-      )
-    }
-  ])
-);
 const canRegister = data?.canRegister ?? false;
 const parentCandidates = data?.parents ?? [];
 const registrationScopes = data?.scopes ?? { confined: true, options: [] };
@@ -538,12 +529,56 @@ const connectOffers = new Map(
     return offer ? [[provider, offer] as const] : [];
   })
 );
+// The token status of each connection (ADR-0174 section 4, slice S4): days
+// left, the 7-day warning, "Expired", and the failed refresh attempts.
+const tokenViews = new Map(
+  connections.map((connection) => [
+    connection.id,
+    {
+      status: channelTokenStatusLabel(
+        t,
+        tn,
+        tokenExpiryStatus({
+          grantState: connection.grantState,
+          expiresAt:
+            connection.expiresAt === null
+              ? null
+              : new Date(connection.expiresAt),
+          now: pageNow
+        }),
+        connectOffers.has(connection.provider)
+      ),
+      failures: channelRefreshFailuresLabel(
+        tn,
+        refreshFailures[connection.id] ?? 0
+      )
+    }
+  ])
+);
 // The registration form can be pointed at these authorizations.
 const registrableConnectionProviders = new Set(
   canRegister && !cannotRegisterForScope
     ? connectionGroups.map((group) => group.provider)
     : []
 );
+const subjects = data?.subjects ?? {};
+const rowActions = new Map(
+  connections.map((connection) => [
+    connection.id,
+    connectionRowAction({
+      grantState: connection.grantState,
+      purpose: connection.purpose,
+      authMode: connection.authMode,
+      mayRegister: registrableConnectionProviders.has(connection.provider),
+      boundAccounts: data?.accountsPerConnection[connection.id] ?? 0,
+      subject: subjects[connection.id]
+    })
+  ])
+);
+const hasUseFor = [...rowActions.values()].some(
+  (action) => action?.kind === "use_for"
+);
+const unclaimedHours = UNCLAIMED_CONNECTION_SECONDS / 3600;
 const registrableProviders = Object.entries(PROVIDER_MATRIX).filter(
   ([, row]) => row.registrable
 );
@@ -581,9 +616,13 @@ function scopeText(scope: { type: string; id: string } | null): string {
 >
   {connectNotice && (
     <p
-      class="state-notice fade-in-up"
+      class:list={[
+        "state-notice",
+        { "state-notice--error": connectNotice.failed }
+      ]}
       id="channel-connect-result"
       role={connectNotice.failed ? "alert" : "status"}
+      tabindex="-1"
     >
       {connectNotice.text}
     </p>
@@ -939,7 +978,14 @@ function scopeText(scope: { type: string; id: string } | null): string {
                         {t("Choose a provider authorisation")}
                       </option>
                       {group.options.map((connection) => (
-                        <option value={connection.id}>
+                        <option
+                          value={connection.id}
+                          data-subject={
+                            subjects[connection.id]?.hasSubject
+                              ? "true"
+                              : undefined
+                          }
+                        >
                           {connection.label ??
                             t("Authorisation {id}", {
                               id: connection.id.slice(0, 8)
@@ -950,7 +996,7 @@ function scopeText(scope: { type: string; id: string } | null): string {
                     </select>
                   </div>
                 ))}
-                <div class="admin-field">
+                <div class="admin-field" id="channel-register-external-field">
                   <label for="channel-register-external">{t("Identity")}</label>
                   <input
                     id="channel-register-external"
@@ -1155,13 +1201,17 @@ function scopeText(scope: { type: string; id: string } | null): string {
                       {connection.grantState === "pending" && (
                         <span class="cell-muted">
                           {" "}
-                          {t("Reload the page to see the result.")}
+                          {t(
+                            'This normally takes a minute or two. Reload the page; if it stays "Not ready yet", ask an administrator.'
+                          )}
                         </span>
                       )}
                       {connection.grantState === "failed" && (
                         <span class="cell-muted">
                           {" "}
-                          {t("It cannot be used. Authorize again.")}
+                          {connectOffers.has(connection.provider)
+                            ? t("It cannot be used. Authorize again.")
+                            : t("It cannot be used. Ask an administrator.")}
                         </span>
                       )}
                     </td>
@@ -1221,18 +1271,70 @@ function scopeText(scope: { type: string; id: string } | null): string {
                     </td>
                     <td data-label={t("Accounts")}>
                       {data.accountsPerConnection[connection.id] ?? 0}
-                      {connection.grantState === "active" &&
-                        connection.purpose === "publishing" &&
-                        registrableConnectionProviders.has(
-                          connection.provider
-                        ) &&
-                        !data.accountsPerConnection[connection.id] && (
-                          <>
+                      {rowActions.get(connection.id)?.kind === "register" && (
+                        <>
+                          {" "}
+                          <a href="#channel-register">
+                            {t("Register the account")}
+                          </a>
+                        </>
+                      )}
+                      {(() => {
+                        const action = rowActions.get(connection.id);
+
+                        if (action?.kind === "use_for") {
+                          return (
+                            <>
+                              {" "}
+                              <button
+                                type="button"
+                                class="btn js-channel-use-connection"
+                                data-account-id={action.accountId}
+                                data-connection-id={connection.id}
+                                data-confirm={t(
+                                  "Move {name} to this authorization? Its previous authorization is ended unless another account uses it. A revoked account comes back without its capabilities.",
+                                  { name: action.name }
+                                )}
+                              >
+                                {t("Use for {name}", { name: action.name })}
+                              </button>
+                            </>
+                          );
+                        }
+
+                        if (action?.kind === "not_yours") {
+                          return (
+                            <span class="cell-muted">
+                              {" "}
+                              {t(
+                                "Registered already as {name}. An owner of that account, with the right to disconnect it, has to move it to this authorization.",
+                                { name: action.name }
+                              )}
+                            </span>
+                          );
+                        }
+
+                        return action?.kind === "enable_first" ? (
+                          <span class="cell-muted">
                             {" "}
-                            <a href="#channel-register">
-                              {t("Register the account")}
-                            </a>
-                          </>
+                            {t(
+                              "{name} has this identity and is disabled. Enable it before it can use this authorization.",
+                              { name: action.name }
+                            )}
+                          </span>
+                        ) : null;
+                      })()}
+                      {subjects[connection.id]?.hasSubject &&
+                        (rowActions.get(connection.id)?.kind === "register" ||
+                          rowActions.get(connection.id)?.kind ===
+                            "use_for") && (
+                          <span class="cell-muted">
+                            {" "}
+                            {t(
+                              "An authorization that no account uses is revoked after {hours} hours.",
+                              { hours: unclaimedHours }
+                            )}
+                          </span>
                         )}
                     </td>
                   </tr>
@@ -1241,6 +1343,65 @@ function scopeText(scope: { type: string; id: string } | null): string {
             </tbody>
           </table>
         </div>
+        {hasUseFor && (
+          <>
+            <p
+              id="channel-use-error"
+              class="admin-create-error"
+              role="alert"
+              tabindex="-1"
+              hidden
+            />
+            <div class="admin-field" id="channel-use-stepup" hidden>
+              <label for="channel-use-stepup-code">
+                {t("Authenticator code")}
+              </label>
+              <input
+                id="channel-use-stepup-code"
+                type="text"
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                maxlength="12"
+                spellcheck="false"
+              />
+            </div>
+            <div
+              id="channel-use-i18n"
+              hidden
+              data-busy={t("Please wait…")}
+              data-not-found={t(
+                "That account or authorisation no longer exists, or you cannot act on it."
+              )}
+              data-forbidden={t("You do not have permission to do that.")}
+              data-conflict={t(
+                "That was already done, or the request conflicts with an earlier one. Reload the page."
+              )}
+              data-invalid={t("Check the values you entered and try again.")}
+              data-cannot-use={t(
+                "The account cannot use this authorization. Reload the page."
+              )}
+              data-account-state={t(
+                "Enable the account before you connect it."
+              )}
+              data-changed={t(
+                "The account changed meanwhile. Reload the page and try again."
+              )}
+              data-already-registered={t(
+                "This external account is already registered."
+              )}
+              data-step-up-prompt={t(
+                "Enter the current six-digit code, then press the button again."
+              )}
+              data-code-invalid={t("That code is not valid. Try again.")}
+              data-code-locked={t(
+                "Too many wrong codes. Wait before trying again."
+              )}
+              data-failed={t(
+                "Could not move the account to this authorization. Please try again."
+              )}
+            />
+          </>
+        )}
       </section>
 
       <section
@@ -1313,7 +1474,9 @@ function scopeText(scope: { type: string; id: string } | null): string {
                           <>
                             {" "}
                             <label for={`channel-connect-scope-${provider}`}>
-                              {t("Business scope")}
+                              {t("Business scope for {provider}", {
+                                provider: providerLabel(provider)
+                              })}
                             </label>{" "}
                             <select id={`channel-connect-scope-${provider}`}>
                               <option value="">
@@ -1389,12 +1552,16 @@ function scopeText(scope: { type: string; id: string } | null): string {
   // `default-src 'self'` CSP allows it: an import-free script would inline and
   // be blocked.
   import {
+    announceConnectResult,
     mountConnect,
-    mountRegistration
+    mountRegistration,
+    mountUseConnection
   } from "../../lib/ui/channel-accounts-write-client";
 
   // Issue #1154: the registration form and the Connect buttons (each rendered
   // only for a caller who may).
+  announceConnectResult();
   mountRegistration();
   mountConnect();
+  mountUseConnection();
 </script>

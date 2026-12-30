@@ -466,6 +466,18 @@ export function keepsRouteHeader(name: string, value: string | null): boolean {
   return name === "Referrer-Policy" && value === "no-referrer";
 }
 
+/** Puts the deployment's headers on a response, keeping what a route may keep. */
+export function applySecurityHeaders(
+  headers: Headers,
+  options: SecurityHeaderOptions
+): void {
+  for (const [name, value] of buildSecurityHeaders(options)) {
+    if (keepsRouteHeader(name, headers.get(name))) continue;
+
+    headers.set(name, value);
+  }
+}
+
 export function buildSecurityHeaders(
   options: SecurityHeaderOptions
 ): Array<[string, string]> {

@@ -1,8 +1,11 @@
 /**
- * Pure rules of the Connect action on `/admin/channel-accounts` (Issue #1154):
- * whether a provider gets a button, and which address the browser may follow.
- * The start endpoint is the authority; this only decides what to offer.
+ * Pure rules of the connect flow on `/admin/channel-accounts` (Issue #1154):
+ * whether a provider gets a button, which address the browser may follow, and
+ * what a connection's row offers. The endpoints are the authority; this only
+ * decides what to offer.
  */
+import type { ConnectionSubject } from "../../modules/channel-accounts/application/registration-screen";
+
 export type ConnectOfferInput = {
   /** The module is switched on for this deployment. */
   enabled: boolean;
@@ -46,4 +49,56 @@ export function authorizationTarget(value: unknown): string | null {
   } catch {
     return null;
   }
+}
+
+export type ConnectionRowAction =
+  | { kind: "register" }
+  | { kind: "use_for"; accountId: string; name: string }
+  | { kind: "not_yours"; name: string }
+  | { kind: "enable_first"; name: string }
+  | null;
+
+export function connectionRowAction(input: {
+  grantState: string;
+  purpose: string;
+  authMode: string;
+  /** The registration form can be pointed at this provider's authorizations. */
+  mayRegister: boolean;
+  /** Accounts on this connection the person can see. */
+  boundAccounts: number;
+  subject: ConnectionSubject | undefined;
+}): ConnectionRowAction {
+  if (
+    input.grantState !== "active" ||
+    input.purpose !== "publishing" ||
+    input.authMode !== "oauth2"
+  ) {
+    return null;
+  }
+
+  const account = input.subject?.account ?? null;
+
+  if (account === null) {
+    return input.mayRegister && input.boundAccounts === 0
+      ? { kind: "register" }
+      : null;
+  }
+
+  if (account.access === "hidden") return null;
+  // Already on this connection: only one that never became connected, or was
+  // revoked, has something left to do.
+  if (
+    account.current &&
+    account.status !== "pending" &&
+    account.status !== "revoked"
+  ) {
+    return null;
+  }
+  if (account.status === "disabled") {
+    return { kind: "enable_first", name: account.name };
+  }
+
+  return account.access === "eligible"
+    ? { kind: "use_for", accountId: account.id, name: account.name }
+    : { kind: "not_yours", name: account.name };
 }

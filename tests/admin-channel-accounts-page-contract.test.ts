@@ -265,6 +265,11 @@ describe("capability evidence and the Connect button", () => {
     );
     expect(code).toContain("{connectOffers.has(provider) && (");
     expect(code).toContain("mountConnect();");
+    expect(code).toContain("mountUseConnection();");
+    expect(code).toContain("announceConnectResult();");
+    // The row actions come from the pure function, over the server's answer.
+    expect(code).toContain("connectionRowAction({");
+    expect(code).toContain("loadConnectionSubjects( context, connections,");
     // One button, never a disabled one.
     expect(list.match(/js-channel-connect/g)).toHaveLength(1);
     expect(list).not.toMatch(/<button[^>]*\sdisabled/);

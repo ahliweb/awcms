@@ -1893,6 +1893,118 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
       expect(fetched.body.error?.code).toBe("STATE_INVALID");
     });
 
+    /** An active publishing authorization naming `subject`, started by the owner. */
+    const activeConnection = async (subject: string | null) => {
+      const state = stateOf((await start()).body.data!.authorizationUrl);
+      const done = await finish(
+        `state=${encodeURIComponent(state)}&code=${IG_CODE}`
+      );
+      const id = done.body.data!.connectionId;
+
+      await admin()`
+        UPDATE awcms_channel_provider_connections
+        SET grant_state = 'active', external_subject_id = ${subject}
+        WHERE id = ${id}
+      `;
+
+      return id;
+    };
+    const register = (connectionId: string, externalId?: string) =>
+      call<Account>(createAccount, {
+        method: "POST",
+        path: `${BASE}/accounts`,
+        body: {
+          provider: "instagram",
+          accountKind: "profile",
+          authMode: "oauth2",
+          displayName: "Shop",
+          connectionId,
+          ...(externalId ? { externalId } : {})
+        }
+      });
+
+    test("registration without externalId takes the connection's subject; a different one is refused", async () => {
+      if (!handlerReady) return;
+
+      const connectionId = await activeConnection("17840000000000001");
+      const mismatch = await register(connectionId, "17840000000000002");
+
+      expect(mismatch.status).toBe(422);
+      expect(mismatch.body.error?.code).toBe("CONNECTION_NOT_FOUND");
+
+      const created = await register(connectionId);
+
+      expect(created.status).toBe(201);
+      expect(created.body.data).toMatchObject({
+        externalId: "17840000000000001",
+        status: "connected"
+      });
+    });
+
+    test("without a subject externalId stays required", async () => {
+      if (!handlerReady) return;
+
+      const connectionId = await activeConnection(null);
+      const refused = await register(connectionId);
+
+      expect(refused.status).toBe(400);
+      expect(refused.body.error?.code).toBe("VALIDATION_ERROR");
+      expect((await register(connectionId, "17840000000000003")).status).toBe(
+        201
+      );
+    });
+
+    test("another tenant's connection supplies no identity", async () => {
+      if (!handlerReady) return;
+
+      const connectionId = await activeConnection("17840000000000004");
+      const other = (await admin()`
+        INSERT INTO awcms_tenants (tenant_code, tenant_name)
+        VALUES ('ca-other', 'Other')
+        RETURNING id
+      `) as { id: string }[];
+
+      await admin()`
+        UPDATE awcms_channel_provider_connections
+        SET tenant_id = ${other[0]!.id}, oauth_state_id = NULL,
+            connected_by = NULL
+        WHERE id = ${connectionId}
+      `;
+
+      const refused = await register(connectionId);
+
+      expect(refused.status).toBe(422);
+      expect(refused.body.error?.code).toBe("CONNECTION_NOT_FOUND");
+      expect(JSON.stringify(refused.body)).not.toContain("17840000000000004");
+    });
+
+    test("an ended account is moved to a new authorization of the same identity", async () => {
+      if (!handlerReady) return;
+
+      const first = await activeConnection("17840000000000005");
+      const account = (await register(first)).body.data!;
+
+      await admin()`
+        UPDATE awcms_channel_provider_connections
+        SET grant_state = 'expired' WHERE id = ${first}
+      `;
+
+      const second = await activeConnection("17840000000000005");
+      // What the screen's "Use for" button calls.
+      const moved = await call<Account>(putAccountConnection, {
+        method: "PUT",
+        path: `${BASE}/accounts/${account.id}/connection`,
+        params: { id: account.id },
+        body: { connectionId: second }
+      });
+
+      expect(moved.status).toBe(200);
+      expect(moved.body.data).toMatchObject({
+        connectionId: second,
+        status: "connected"
+      });
+    });
+
     test("a denial by the person is AUTHORIZATION_DENIED, consumes the state, creates nothing and does not echo Instagram's text", async () => {
       if (!handlerReady) return;
 

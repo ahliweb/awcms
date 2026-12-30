@@ -2556,7 +2556,6 @@ components:
         - provider
         - accountKind
         - authMode
-        - externalId
         - displayName
       additionalProperties: false
       properties:
@@ -2567,6 +2566,11 @@ components:
         authMode:
           $ref: "#/components/schemas/ChannelAuthMode"
         externalId:
+          description: >-
+            Required, except for an `oauth2` registration whose `connectionId`
+            holds a grant that names a subject: left out, the subject is used.
+            Sent, it must match. Left out on a connection without a subject:
+            `400 VALIDATION_ERROR`.
           type: string
           minLength: 1
           maxLength: 256

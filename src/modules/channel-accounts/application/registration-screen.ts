@@ -37,13 +37,18 @@
 import { keysetCursorCreatedAtSql } from "../../_shared/keyset-pagination";
 import { listOffices } from "../../tenant-admin/application/office-directory";
 import { OFFICE_SCOPE_TYPE } from "../../tenant-admin/application/office-scope-hierarchy-port-adapter";
+import { CHANNEL_ACCOUNTS_GUARDS } from "../domain/channel-accounts-constants";
 import { PROVIDER_MATRIX } from "../domain/provider-matrix";
 import type { AccountView } from "./account-directory";
 import {
+  authorizeConnectionBinding,
+  callerAlsoHolds,
   callerIsScopeConfined,
   coveredScopesFor,
+  loadAuthorizedAccount,
   scopeCoveredFor
 } from "./channel-accounts-route-support";
+import { fetchConnection, type ConnectionView } from "./connection-directory";
 
 type RouteContext = Parameters<typeof coveredScopesFor>[0];
 
@@ -269,4 +274,139 @@ export async function loadRegistrationScopeOptions(
   }
 
   return { confined, options };
+}
+
+/** What the caller may be told about the account that already holds a connection's subject. */
+export type SubjectAccount =
+  /** The caller may point it at this connection (`PUT accounts/{id}/connection`). */
+  | {
+      access: "eligible";
+      id: string;
+      name: string;
+      status: string;
+      current: boolean;
+    }
+  /** The caller sees it but may not move it. */
+  | { access: "visible"; name: string; status: string; current: boolean }
+  /** Nothing is said or offered: invisible to the caller, or the route would refuse anyone. */
+  | { access: "hidden" };
+
+export type ConnectionSubject = {
+  /** Whether the grant names a subject. The subject itself never leaves the database. */
+  hasSubject: boolean;
+  /** The live account of this tenant with that identity, or `null`. */
+  account: SubjectAccount | null;
+};
+
+/**
+ * For each listed connection: whether it names a subject, and what may be done
+ * with the account that already has that identity. The decisions are the
+ * connection route's own (`loadAuthorizedAccount` as `owner`,
+ * `authorizeConnectionBinding`, and `accounts.revoke` to end another
+ * authorization); the route decides again when it is called.
+ */
+export async function loadConnectionSubjects(
+  context: RouteContext,
+  connections: readonly ConnectionView[],
+  mayConnect: boolean
+): Promise<Record<string, ConnectionSubject>> {
+  const result: Record<string, ConnectionSubject> = {};
+
+  if (connections.length === 0) return result;
+
+  const G = CHANNEL_ACCOUNTS_GUARDS;
+  const rows = (await context.tx`
+    SELECT c.id AS connection_id,
+           c.external_subject_id IS NOT NULL AS has_subject,
+           acc.id AS account_id
+    FROM awcms_channel_provider_connections AS c
+    LEFT JOIN awcms_channel_accounts AS acc
+      ON acc.tenant_id = c.tenant_id AND acc.provider = c.provider
+     AND acc.external_id = c.external_subject_id AND acc.deleted_at IS NULL
+    WHERE c.tenant_id = ${context.tenantId}
+      AND c.id = ANY(${context.tx.array(
+        connections.map((connection) => connection.id),
+        "uuid"
+      )})
+    ORDER BY c.id, acc.created_at
+  `) as {
+    connection_id: string;
+    has_subject: boolean;
+    account_id: string | null;
+  }[];
+
+  for (const row of rows) {
+    const connection = connections.find(
+      (item) => item.id === row.connection_id
+    )!;
+    const entry = (result[row.connection_id] ??= {
+      hasSubject: row.has_subject,
+      account: null
+    });
+
+    // Only an active publishing authorization is acted on.
+    if (
+      row.account_id === null ||
+      entry.account?.access === "eligible" ||
+      connection.grantState !== "active" ||
+      connection.purpose !== "publishing"
+    ) {
+      continue;
+    }
+
+    const seen = await loadAuthorizedAccount(context, row.account_id, G.read);
+
+    if ("denied" in seen) {
+      entry.account ??= { access: "hidden" };
+      continue;
+    }
+
+    const account = seen.account;
+    const previous =
+      account.connectionId === null
+        ? null
+        : await fetchConnection(
+            context.tx,
+            context.tenantId,
+            account.connectionId
+          );
+
+    // Refused for everybody: not an authorization account, or one registered
+    // for another purpose.
+    if (
+      account.authMode !== "oauth2" ||
+      (previous !== null && previous.purpose !== connection.purpose)
+    ) {
+      entry.account ??= { access: "hidden" };
+      continue;
+    }
+
+    const facts = {
+      name: account.displayName,
+      status: account.status,
+      current: account.connectionId === connection.id
+    };
+    const eligible =
+      mayConnect &&
+      !(
+        "denied" in
+        (await loadAuthorizedAccount(context, account.id, G.connect, "owner"))
+      ) &&
+      (await authorizeConnectionBinding(
+        context,
+        G.connect,
+        connection,
+        account.businessScope
+      )) === null &&
+      (previous === null ||
+        previous.id === connection.id ||
+        previous.grantState === "revoked" ||
+        (await callerAlsoHolds(context, G.disconnect, "channel_account")));
+
+    entry.account = eligible
+      ? { access: "eligible", id: account.id, ...facts }
+      : { access: "visible", ...facts };
+  }
+
+  return result;
 }

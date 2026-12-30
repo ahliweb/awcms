@@ -85,6 +85,13 @@ function refusalResponse(
   >["code"],
   input: CreateAccountInput
 ): Response {
+  // The connection names no subject, so the id is a field the caller owes.
+  if (refusedCode === "EXTERNAL_ID_REQUIRED") {
+    return fail(400, "VALIDATION_ERROR", "Request is invalid.", {}, [
+      { field: "externalId", message: "Is required for this connection." }
+    ]);
+  }
+
   const code =
     refusedCode === "CONNECTION_MISMATCH" && input.authMode === "oauth2"
       ? "CONNECTION_NOT_FOUND"

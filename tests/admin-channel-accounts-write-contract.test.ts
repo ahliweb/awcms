@@ -171,12 +171,13 @@ describe("no credential is entered, kept or sent by the write forms", () => {
   });
 
   test("the registration request body carries no credential field", () => {
-    // The body starts with exactly the five identifying fields; the only keys
+    // The body starts with exactly the five identifying fields (the identity is
+    // left out under an authorization that names it); the only keys
     // added afterwards come from the related lists' `data-k` (a parent, an
     // authorisation, a business scope), each a reference to something that
     // already exists, never a secret.
     expect(client).toMatch(
-      /const body: Record<string, unknown> = \{\s*provider,\s*accountKind,\s*authMode,\s*externalId,\s*displayName\s*\};/
+      /const body: Record<string, unknown> = \{\s*provider,\s*accountKind,\s*authMode,\s*\.\.\.\(fromConnection \? \{\} : \{ externalId \}\),\s*displayName\s*\};/
     );
 
     const keys = [...registerForm.matchAll(/data-k="([A-Za-z]+)"/g)].map(
@@ -295,11 +296,17 @@ describe("mutations are idempotent and their errors are real codes", () => {
     expect(client).toContain(
       '"/api/v1/channel-accounts/connections/oauth/start"'
     );
+    expect(client).toContain("${ACCOUNTS_URL}/${accountId}/connection");
   });
 
   const emitters = [
     "src/pages/api/v1/channel-accounts/accounts/index.ts",
     "src/pages/api/v1/channel-accounts/connections/oauth/start.ts",
+    "src/pages/api/v1/channel-accounts/accounts/[id]/connection.ts",
+    "src/modules/channel-accounts/application/account-connection-directory.ts",
+    "src/pages/api/v1/auth/mfa/step-up.ts",
+    "src/modules/identity-access/application/mfa-session-assurance.ts",
+    "src/modules/identity-access/application/mfa.ts",
     "src/modules/channel-accounts/application/connection-directory.ts",
     "src/pages/api/v1/channel-accounts/accounts/[id]/assignments/index.ts",
     "src/pages/api/v1/channel-accounts/accounts/[id]/assignments/[assignmentId].ts",

@@ -365,7 +365,9 @@ export function providerAvailabilityLabel(
 export function channelTokenStatusLabel(
   t: T,
   tn: TN,
-  status: TokenExpiryStatus
+  status: TokenExpiryStatus,
+  /** `false`: this person has no way to authorize the provider on this screen. */
+  authorizable = true
 ): { text: string; tone: StatusTone | null; hint: string | null } | null {
   switch (status.kind) {
     case "none":
@@ -391,17 +393,25 @@ export function channelTokenStatusLabel(
           }
         ),
         tone: "warning",
-        hint: t(
-          "The automatic refresh has not renewed this authorisation. Authorise the provider again before it ends."
-        )
+        hint: authorizable
+          ? t(
+              "The automatic refresh has not renewed this authorisation. Authorise the provider again before it ends."
+            )
+          : t(
+              "The automatic refresh has not renewed this authorisation. You cannot authorize this provider from here; ask an administrator."
+            )
       };
     case "expired":
       return {
         text: t("Expired"),
         tone: "danger",
-        hint: t(
-          "This authorisation has ended, so nothing can be sent or published with it. Authorise the provider again."
-        )
+        hint: authorizable
+          ? t(
+              "This authorisation has ended, so nothing can be sent or published with it. Authorise the provider again."
+            )
+          : t(
+              "This authorisation has ended, so nothing can be sent or published with it. You cannot authorize this provider from here; ask an administrator."
+            )
       };
   }
 }
@@ -434,7 +444,7 @@ export function channelConnectResultNotice(
       return {
         failed: false,
         text: t(
-          "The provider accepted the authorization. The connection is not ready at once: it is completed about once a minute. Reload this page until the list of provider connections shows it as Active."
+          'The provider accepted the authorization. Completing it normally takes a minute or two: reload this page to see the result. If the connection stays "Not ready yet", ask an administrator.'
         )
       };
     case "denied":
@@ -448,14 +458,14 @@ export function channelConnectResultNotice(
       return {
         failed: true,
         text: t(
-          "The answer from the provider was not valid or had expired. Nothing was connected. Start again."
+          "The answer from the provider was not valid or had expired. Loading the answer a second time does this too, so check the list of provider connections before you start again."
         )
       };
     case "unavailable":
       return {
         failed: true,
         text: t(
-          "The connection could not be completed. Nothing was connected. Check that you are signed in and try again, or ask an administrator."
+          "The connection could not be completed. Nothing was connected. Try again, or ask an administrator."
         )
       };
     default:

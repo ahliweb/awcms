@@ -5,6 +5,9 @@
  *
  * Pure: no database, no network.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -15,7 +18,8 @@ import {
 } from "../src/modules/channel-accounts/domain/oauth-return";
 import {
   authorizationTarget,
-  connectOffer
+  connectOffer,
+  connectionRowAction
 } from "../src/lib/ui/channel-accounts-connect";
 import { channelConnectResultNotice } from "../src/lib/i18n/labels/channel-accounts";
 import { keepsRouteHeader } from "../src/lib/security/security-headers";
@@ -150,4 +154,90 @@ describe("keepsRouteHeader", () => {
     expect(keepsRouteHeader("Referrer-Policy", null)).toBe(false);
     expect(keepsRouteHeader("X-Frame-Options", "no-referrer")).toBe(false);
   });
+});
+
+describe("connectionRowAction", () => {
+  const base = {
+    grantState: "active",
+    purpose: "publishing",
+    authMode: "oauth2",
+    mayRegister: true,
+    boundAccounts: 0,
+    subject: { hasSubject: true, account: null }
+  };
+  const holder = (
+    access: "eligible" | "visible",
+    status = "degraded",
+    current = false
+  ) => ({
+    ...base,
+    subject: {
+      hasSubject: true,
+      account: { access, id: "acc", name: "Shop", status, current }
+    }
+  });
+
+  test("offers registration when no account has the identity", () => {
+    expect(connectionRowAction(base)).toEqual({ kind: "register" });
+    expect(connectionRowAction({ ...base, subject: undefined })).toEqual({
+      kind: "register"
+    });
+    expect(connectionRowAction({ ...base, mayRegister: false })).toBeNull();
+    expect(connectionRowAction({ ...base, boundAccounts: 1 })).toBeNull();
+  });
+
+  test("offers the move for a registered account the person may move", () => {
+    expect(connectionRowAction(holder("eligible"))).toEqual({
+      kind: "use_for",
+      accountId: "acc",
+      name: "Shop"
+    });
+    expect(connectionRowAction(holder("eligible", "revoked", true))?.kind).toBe(
+      "use_for"
+    );
+    expect(connectionRowAction(holder("visible"))).toEqual({
+      kind: "not_yours",
+      name: "Shop"
+    });
+    expect(connectionRowAction(holder("eligible", "disabled"))?.kind).toBe(
+      "enable_first"
+    );
+  });
+
+  test("offers nothing otherwise", () => {
+    for (const input of [
+      holder("eligible", "connected", true),
+      {
+        ...base,
+        subject: { hasSubject: true, account: { access: "hidden" as const } }
+      },
+      { ...base, grantState: "pending" },
+      { ...base, purpose: "conversation" },
+      { ...base, authMode: "api_token" }
+    ]) {
+      expect(connectionRowAction(input)).toBeNull();
+    }
+  });
+});
+
+describe("the middleware", () => {
+  test("keeps a route's no-referrer and sets the deployment value otherwise", async () => {
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        join(import.meta.dir, "support", "referrer-policy-middleware-probe.ts")
+      ],
+      { stdout: "pipe", stderr: "inherit" }
+    );
+    const output = await new Response(child.stdout).text();
+
+    expect(await child.exited).toBe(0);
+    expect(JSON.parse(output.trim().split("\n").pop() ?? "")).toEqual([
+      "no-referrer",
+      "strict-origin-when-cross-origin"
+    ]);
+    expect(readFileSync("src/middleware.ts", "utf8")).toContain(
+      "applySecurityHeaders(response.headers, {"
+    );
+  }, 30_000);
 });

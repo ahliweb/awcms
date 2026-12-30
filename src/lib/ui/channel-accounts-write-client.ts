@@ -118,12 +118,30 @@ export function mountConnect(): void {
     }
   }
 
+  // The list the last refusal was about is marked and focused; the mark goes
+  // with the next attempt.
+  function markScope(id: string, invalid: boolean): void {
+    const select = document.getElementById(id);
+
+    if (!select) return;
+
+    if (invalid) {
+      select.setAttribute("aria-invalid", "true");
+      select.setAttribute("aria-describedby", "channel-connect-error");
+      select.focus();
+    } else {
+      select.removeAttribute("aria-invalid");
+      select.removeAttribute("aria-describedby");
+    }
+  }
+
   onAction(".js-channel-connect", async (button) => {
     error.clear();
 
     const { provider, scopes, scopeSelectId } = button.dataset;
 
     if (!provider) return;
+    if (scopeSelectId) markScope(scopeSelectId, false);
 
     const body: Record<string, unknown> = {
       provider,
@@ -138,6 +156,7 @@ export function mountConnect(): void {
 
       if (at < 0) {
         error.show(say("chooseScope"));
+        markScope(scopeSelectId, true);
         return;
       }
 
@@ -166,6 +185,139 @@ export function mountConnect(): void {
 
     error.show(message(result.errorCode));
     unlock();
+    if (scopeSelectId && result.errorCode === "SCOPE_UNRESOLVED") {
+      markScope(scopeSelectId, true);
+    }
+  });
+}
+
+/**
+ * The notice the callback's redirect produced: focused, so it is announced,
+ * and `?connect=` taken off the address so a reload does not repeat it.
+ */
+export function announceConnectResult(): void {
+  const notice = document.getElementById("channel-connect-result");
+
+  if (!notice) return;
+
+  notice.focus();
+
+  const url = new URL(window.location.href);
+
+  url.searchParams.delete("connect");
+  window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+}
+
+// ---- Move an account to a new authorization (list page) --------------------
+/**
+ * "Use for <account>": `PUT accounts/{id}/connection`, confirmed first. When
+ * the endpoint asks for a step-up, the code is asked for under the table and
+ * the same button is pressed again.
+ */
+export function mountUseConnection(): void {
+  const say = sayFrom("channel-use-i18n");
+  const error = errorBox("channel-use-error");
+
+  function message(code: string | null): string {
+    switch (code) {
+      case "CONNECTION_NOT_FOUND":
+      case "CONNECTION_NOT_ACTIVE":
+      case "CONNECTION_MISMATCH":
+      case "CONNECTION_PURPOSE_MISMATCH":
+      case "AUTH_MODE_INVALID":
+        return say("cannotUse");
+      case "ACCOUNT_STATE_INVALID":
+        return say("accountState");
+      case "ACCOUNT_CONNECTION_CHANGED":
+        return say("changed");
+      case "ACCOUNT_ALREADY_REGISTERED":
+        return say("alreadyRegistered");
+      case "STEP_UP_REQUIRED":
+        return say("stepUpPrompt");
+      case "MFA_INVALID_CODE":
+        return say("codeInvalid");
+      case "MFA_LOCKED":
+        return say("codeLocked");
+      default:
+        return commonMessage(say, code) ?? say("failed");
+    }
+  }
+
+  onAction(".js-channel-use-connection", async (button) => {
+    error.clear();
+
+    const { accountId, connectionId } = button.dataset;
+
+    if (
+      !accountId ||
+      !connectionId ||
+      !UUID.test(accountId) ||
+      !UUID.test(connectionId)
+    ) {
+      return;
+    }
+
+    const stepUpBox = document.getElementById("channel-use-stepup");
+    const asking = stepUpBox !== null && !stepUpBox.hidden;
+    const code = asking ? value("channel-use-stepup-code").trim() : "";
+
+    if (asking && code === "") {
+      error.show(say("stepUpPrompt"));
+      document.getElementById("channel-use-stepup-code")?.focus();
+      return;
+    }
+
+    // Asked once: the second press is the code for the same decision.
+    if (!asking && !(await confirmButtonAction(button))) return;
+
+    const url = `${ACCOUNTS_URL}/${accountId}/connection`;
+    const body = { connectionId };
+    const unlock = lockElement(button, say("busy"));
+    let result: { ok: boolean; errorCode: string | null } = {
+      ok: true,
+      errorCode: null
+    };
+
+    if (code !== "") {
+      result = await sendJson(
+        "POST",
+        "/api/v1/auth/mfa/step-up",
+        { code },
+        {
+          "Idempotency-Key": keyFor({ method: "POST", url, body: { code } })
+        }
+      );
+    }
+
+    if (result.ok) {
+      result = await sendJson("PUT", url, body, {
+        "Idempotency-Key": keyFor({ method: "PUT", url, body })
+      });
+    }
+
+    if (result.ok) {
+      holdForNavigation();
+      window.location.assign(
+        `/admin/channel-accounts/${accountId}?notice=connection-set`
+      );
+      return;
+    }
+
+    error.show(message(result.errorCode));
+    unlock();
+
+    if (
+      stepUpBox &&
+      (result.errorCode === "STEP_UP_REQUIRED" ||
+        result.errorCode === "MFA_INVALID_CODE" ||
+        result.errorCode === "MFA_LOCKED")
+    ) {
+      stepUpBox.hidden = false;
+      const input = document.getElementById("channel-use-stepup-code");
+
+      if (input instanceof HTMLInputElement) input.value = "";
+      input?.focus();
+    }
   });
 }
 
@@ -231,8 +383,29 @@ export function mountRegistration(): void {
     });
   }
 
-  combo?.addEventListener("change", showRelated);
+  // An authorization that names its own subject supplies the identity: the
+  // field is hidden, and nothing is sent.
+  const identity = document.getElementById("channel-register-external-field");
+
+  function syncIdentity(): void {
+    if (!identity) return;
+
+    const chosen = form?.querySelector<HTMLSelectElement>(
+      'select[data-k="connectionId"]:not(:disabled)'
+    );
+
+    identity.hidden = chosen?.selectedOptions[0]?.dataset.subject === "true";
+  }
+
+  combo?.addEventListener("change", () => {
+    showRelated();
+    syncIdentity();
+  });
+  form
+    ?.querySelectorAll('select[data-k="connectionId"]')
+    .forEach((select) => select.addEventListener("change", syncIdentity));
   showRelated();
+  syncIdentity();
 
   onSubmit("channel-register-form", async ({ submit }) => {
     error.clear();
@@ -240,7 +413,10 @@ export function mountRegistration(): void {
     const [provider, accountKind, authMode] = value(
       "channel-register-combo"
     ).split("|");
-    const externalId = value("channel-register-external").trim();
+    const fromConnection = identity?.hidden === true;
+    const externalId = fromConnection
+      ? ""
+      : value("channel-register-external").trim();
     const displayName = value("channel-register-name").trim();
 
     if (!provider || !accountKind || !authMode) {
@@ -248,7 +424,7 @@ export function mountRegistration(): void {
       return;
     }
 
-    if (externalId === "" || displayName === "") {
+    if ((!fromConnection && externalId === "") || displayName === "") {
       error.show(say("fieldsRequired"));
       return;
     }
@@ -257,7 +433,7 @@ export function mountRegistration(): void {
       provider,
       accountKind,
       authMode,
-      externalId,
+      ...(fromConnection ? {} : { externalId }),
       displayName
     };
     let missing = false;
