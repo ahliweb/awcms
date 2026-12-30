@@ -116,57 +116,30 @@ for (const locale of LOCALES) {
       );
     });
 
-    test("/admin/data-lifecycle: busy label and a refused plan", async ({
+    test("/admin/data-lifecycle: busy label and a refused hold", async ({
       page
     }) => {
-      const pageErrors: string[] = [];
-      page.on("pageerror", (error) => pageErrors.push(error.message));
       await page.goto("/admin/data-lifecycle");
 
       const first = heldAnswer();
       await page.route(
-        (url) => url.pathname === "/api/v1/data-lifecycle/dry-run",
+        (url) => url.pathname === "/api/v1/data-lifecycle/legal-holds",
         async (route) => {
           await first.held;
-          await route.fulfill({
-            status: 404,
-            json: { success: false, error: { code: "NOT_FOUND" } }
-          });
+          await route.fulfill({ status: 500, json: { success: false } });
         }
       );
 
-      // The table is a picker, or free text without `registry.read`. Either
-      // way it must hold a value, or the browser refuses the submit.
-      const table = page.locator("#plan-descriptor-key");
-      if (await table.evaluate((element) => element.tagName === "INPUT")) {
-        await table.fill("not_a_module.not_a_table");
-      }
-      const invalid = await page
-        .locator("#data-lifecycle-plan-form")
-        .evaluate((form) =>
-          Array.from((form as HTMLFormElement).elements)
-            .filter((element) => {
-              const control = element as HTMLInputElement;
-              return control.willValidate && !control.validity.valid;
-            })
-            .map((element) => element.id)
-        );
-      expect(invalid).toEqual([]);
-      expect(pageErrors).toEqual([]);
+      await page.locator("#hold-scope-description").fill("Not sent");
+      await page.locator("#hold-reason").fill("This request is never sent on");
+      await page.locator("#hold-authority-reference").fill("NOT-SENT");
 
-      const submit = page.locator("#data-lifecycle-plan-submit");
-      const sent: string[] = [];
-      page.on("request", (request) => {
-        if (request.method() === "POST") {
-          sent.push(new URL(request.url()).pathname);
-        }
-      });
+      const submit = page.locator("#data-lifecycle-hold-submit");
       await submit.click();
-      await expect.poll(() => sent).toEqual(["/api/v1/data-lifecycle/dry-run"]);
-      await expect(submit).toHaveText(say(locale, "Planning…"));
+      await expect(submit).toHaveText(say(locale, "Placing…"));
       first.answer();
-      await expect(page.locator("#data-lifecycle-plan-error")).toHaveText(
-        say(locale, "That table is not a registered lifecycle descriptor.")
+      await expect(page.locator("#data-lifecycle-hold-error")).toHaveText(
+        say(locale, "Could not place the hold. Please try again.")
       );
     });
   });
