@@ -128,13 +128,13 @@ One value decides, computed by the application itself:
 
 1. Every second it notes `pg_current_wal_lsn()` of the primary together with its own clock.
 2. It reads `pg_last_wal_replay_lsn()` on the standby. The lag is the age of the oldest noted position that the standby has not replayed yet, or 0 when it has replayed them all.
-3. Until the standby has replayed at least one noted position, the lag is unknown.
+3. Until the standby has replayed at least one noted position, or when the newest noted position is more than 3 seconds old because the noting has stopped, the lag is unknown.
 
 Only one clock is used, so the clocks of the hosts do not matter. The writes of the request itself, such as its decision-log row, add about a second at most. `now() - pg_last_xact_replay_timestamp()` is not used: it grows while the primary is idle, and right after a write on a quiet system it gives the age of the write before.
 
 `pg_stat_replication` is for the operator only: it hides most columns from a role without `pg_read_all_stats`, and `replay_lag` is empty once an idle standby has caught up. The application role gets no new right.
 
-**Limit:** proposed 5 seconds, an initial value like the others in §2. Above it, or when the lag is unknown or one of the reads above fails, replica reads go back to the primary. If the primary cannot carry them, the report is refused with 503 and `Retry-After`. An old answer is never given without saying so.
+**Limit:** proposed 5 seconds, an initial value like the others in §2. Above it, or when the lag is unknown or one of the reads above fails, replica reads go back to the primary. If the primary cannot carry them, the report is refused with 503 and `Retry-After`. An old answer is never given without saying so; the age it states is the lag plus the second between two notes.
 
 ### The test
 
@@ -148,7 +148,7 @@ It runs in CI against a real primary and standby, before the first read is moved
 
 Part A must end within the 30 seconds of the delay. Past that, step 3 fails; it does not pass by mistake.
 
-**Part B, fallback.** Write once more, so that the standby is behind again, and wait more than 5 seconds. With the real lag check, a listed report goes to the primary, because the standby is more than 5 seconds behind. After the standby has caught up, the same report uses the replica, also when nothing has been written since.
+**Part B, fallback.** With the real lag check, first wait until a listed report uses the replica: the lag is then known. Write once more, wait 10 seconds (more than the limit and one note, less than the delay), and the report goes to the primary. After the standby has caught up, the same report uses the replica, also when nothing has been written since.
 
 ### Open for the owner
 

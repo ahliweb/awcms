@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0161-capacity-targets-are-measured-nfrs-and-the-scale-path-is-staged.md)
 
-<!-- i18n-source-hash: sha256:da411e96d90799afee10fd703cdd60d26e0a3bb12f6407277160682de39a6137 -->
+<!-- i18n-source-hash: sha256:f904dd7fb667b4e1e64cb25434b20ad33b2780f596d7202d54859f0b4cb81fcb -->
 
 # ADR-0161 — Target kapasitas adalah NFR yang terukur, dan jalur skala bertahap
 
@@ -130,13 +130,13 @@ Satu nilai yang menentukan, dihitung aplikasi sendiri:
 
 1. Setiap detik ia mencatat `pg_current_wal_lsn()` primary bersama jamnya sendiri.
 2. Ia membaca `pg_last_wal_replay_lsn()` di standby. Ketertinggalannya adalah umur posisi tercatat tertua yang belum diputar ulang standby, atau 0 bila semuanya sudah.
-3. Sampai standby memutar ulang setidaknya satu posisi tercatat, ketertinggalannya tidak diketahui.
+3. Sampai standby memutar ulang setidaknya satu posisi tercatat, atau bila posisi tercatat terbaru berumur lebih dari 3 detik karena pencatatannya berhenti, ketertinggalannya tidak diketahui.
 
 Hanya satu jam yang dipakai, jadi jam tiap host tidak berpengaruh. Tulisan permintaan itu sendiri, misalnya baris log keputusannya, menambah paling banyak sekitar satu detik. `now() - pg_last_xact_replay_timestamp()` tidak dipakai: ia naik saat primary menganggur, dan tepat setelah sebuah tulisan pada sistem yang sepi ia memberi umur tulisan sebelumnya.
 
 `pg_stat_replication` hanya untuk operator: ia menyembunyikan sebagian besar kolom dari peran tanpa `pg_read_all_stats`, dan `replay_lag` kosong begitu standby yang menganggur sudah menyusul. Peran aplikasi tidak mendapat hak baru.
 
-**Batas:** diusulkan 5 detik, nilai awal seperti yang lain di §2. Di atasnya, atau bila ketertinggalan tidak diketahui atau salah satu bacaan di atas gagal, baca replika kembali ke primary. Bila primary tidak sanggup, laporannya ditolak dengan 503 dan `Retry-After`. Jawaban lama tidak pernah diberikan tanpa disebutkan.
+**Batas:** diusulkan 5 detik, nilai awal seperti yang lain di §2. Di atasnya, atau bila ketertinggalan tidak diketahui atau salah satu bacaan di atas gagal, baca replika kembali ke primary. Bila primary tidak sanggup, laporannya ditolak dengan 503 dan `Retry-After`. Jawaban lama tidak pernah diberikan tanpa disebutkan; umur yang disebutnya adalah ketertinggalan ditambah satu detik jarak antara dua catatan.
 
 ### Ujinya
 
@@ -150,7 +150,7 @@ Ia berjalan di CI terhadap primary dan standby sungguhan, sebelum baca pertama d
 
 Bagian A harus selesai dalam 30 detik jeda itu. Lewat dari itu, langkah 3 gagal; ia tidak lulus secara keliru.
 
-**Bagian B, pengalihan.** Tulis sekali lagi, supaya standby tertinggal lagi, dan tunggu lebih dari 5 detik. Dengan pemeriksa ketertinggalan yang asli, laporan yang terdaftar pergi ke primary, karena standby tertinggal lebih dari 5 detik. Setelah standby menyusul, laporan yang sama memakai replika, juga bila sejak itu tidak ada yang ditulis.
+**Bagian B, pengalihan.** Dengan pemeriksa ketertinggalan yang asli, tunggu dulu sampai laporan yang terdaftar memakai replika: saat itu ketertinggalannya diketahui. Tulis sekali lagi, tunggu 10 detik (lebih dari batas dan satu catatan, kurang dari jeda), dan laporannya pergi ke primary. Setelah standby menyusul, laporan yang sama memakai replika, juga bila sejak itu tidak ada yang ditulis.
 
 ### Terbuka untuk pemilik
 
