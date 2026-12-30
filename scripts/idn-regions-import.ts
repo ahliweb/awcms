@@ -17,6 +17,10 @@
  * `--commit` runs the same plan the dry run printed, then writes it. There is no
  * faster, looser validation path that could disagree with the real one.
  *
+ * A dump that fails validation writes no region. With `--commit` it leaves a
+ * `rejected` dataset row with the reasons, so the console can show the attempt
+ * (Issue #768).
+ *
  * ## The import never activates what it imports
  *
  * A new dataset lands `validated`. Deciding which version the platform SERVES is
@@ -34,7 +38,9 @@ import { getWorkerDatabaseClient } from "../src/lib/database/client";
 import { logScriptFailure } from "../src/lib/logging/error-log";
 import {
   commitDatasetImport,
-  planDatasetImport
+  planDatasetImport,
+  recordRejectedImport,
+  type DatasetImportPlan
 } from "../src/modules/idn-admin-regions/application/dataset-import";
 
 function formatCounts(counts: Record<string, number>): string {
@@ -43,11 +49,24 @@ function formatCounts(counts: Record<string, number>): string {
     .join(" ");
 }
 
-async function main(): Promise<void> {
-  const argv = process.argv.slice(2);
+const DATABASE_STEPS = {
+  plan: () => planDatasetImport({}),
+  commit: (plan: DatasetImportPlan) =>
+    getWorkerDatabaseClient().begin((tx) =>
+      commitDatasetImport(tx as Bun.TransactionSQL, plan)
+    ),
+  // Its own statement, outside any transaction (see `recordRejectedImport`).
+  reject: (plan: DatasetImportPlan) =>
+    recordRejectedImport(getWorkerDatabaseClient(), plan)
+};
+
+export async function main(
+  argv: readonly string[],
+  steps: typeof DATABASE_STEPS = DATABASE_STEPS
+): Promise<void> {
   const commit = argv.includes("--commit");
 
-  const plan = await planDatasetImport({});
+  const plan = await steps.plan();
 
   console.log(`source        : ${plan.sourceFile}`);
   console.log(`upstream commit: ${plan.sourceCommitSha}`);
@@ -64,6 +83,19 @@ async function main(): Promise<void> {
     );
     for (const problem of plan.errors) console.error(`  - ${problem}`);
     process.exitCode = 1;
+
+    if (commit) {
+      try {
+        const rejected = await steps.reject(plan);
+
+        console.error(
+          `recorded as rejected dataset ${rejected.datasetCode} (${rejected.datasetId}); no region was written.`
+        );
+      } catch (error) {
+        logScriptFailure("idn-regions:import", error);
+      }
+    }
+
     return;
   }
 
@@ -74,12 +106,8 @@ async function main(): Promise<void> {
     return;
   }
 
-  const sql = getWorkerDatabaseClient();
-
   try {
-    const result = await sql.begin(async (tx) => {
-      return commitDatasetImport(tx as Bun.TransactionSQL, plan);
-    });
+    const result = await steps.commit(plan);
 
     console.log(
       `imported dataset ${result.datasetCode} (${result.datasetId}) with ${result.rowCount} regions — status ${result.status}.`
@@ -106,5 +134,5 @@ async function main(): Promise<void> {
 }
 
 if (import.meta.main) {
-  await main();
+  await main(process.argv.slice(2));
 }
