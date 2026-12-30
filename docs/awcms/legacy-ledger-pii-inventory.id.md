@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legacy-ledger-pii-inventory.md)
 
-<!-- i18n-source-hash: sha256:8f08f4ac6163104cf6d446f19124e753a3cff60397b356a3bddb27264444c78b -->
+<!-- i18n-source-hash: sha256:faa50a7a3d8aacc5b9177ba2d412b9251d39cbbc5396566eaa12b61927f87d81 -->
 
 # Inventaris PII dan usulan retensi untuk tabel ledger warisan
 
@@ -16,8 +16,8 @@ Jumlah tabel dibaca dari ledger di kode, tidak pernah dihitung manual.
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
 | Tanggal hitung ulang                       | 2026-12-31                                                                                                             |
 | Commit dasar (origin/main)                 | `04312715` + Isu #1397                                                                                                 |
-| Tabel ledger (`TABLES_PREDATING_THE_RULE`) | **40**                                                                                                                 |
-| Keluaran gerbang                           | `bun run data-lifecycle:table-coverage:check` mencetak `40 utang warisan (hanya boleh menyusut)` pada commit yang sama |
+| Tabel ledger (`TABLES_PREDATING_THE_RULE`) | **41**                                                                                                                 |
+| Keluaran gerbang                           | `bun run data-lifecycle:table-coverage:check` mencetak `41 utang warisan (hanya boleh menyusut)` pada commit yang sama |
 
 ```sh
 bun scripts/data-lifecycle-ledger-inventory.ts --count    # mencetak jumlah tabel ledger
@@ -42,12 +42,12 @@ Skrip (`scripts/data-lifecycle-ledger-inventory.ts`) melipat `sql/` berurutan na
 
 | Ukuran                                            | Tabel |
 | ------------------------------------------------- | ----: |
-| Tabel ledger                                      |    40 |
+| Tabel ledger                                      |    41 |
 | PII `yes` (T1: 0, T2: 2)                          |     2 |
 | PII `unknown`                                     |     1 |
-| PII `no` (T3 stempel aktor: 27, T4 tidak ada: 10) |    37 |
+| PII `no` (T3 stempel aktor: 28, T4 tidak ada: 10) |    38 |
 | Disposisi `descriptor`                            |    21 |
-| Disposisi `bounded`                               |     9 |
+| Disposisi `bounded`                               |    10 |
 | Disposisi `owner`                                 |    10 |
 
 ## 4. Dasar retensi
@@ -95,31 +95,32 @@ Notasi sumber `[NNN:baris]` berarti `sql/NNN_*.sql` pada baris itu, pernyataan y
 |   13 | `awcms_site_search_index_runs`           | site_search          | no      | T3   | M   | stamps: triggered_by [064:166]                                                                                              | severed            | 90 d                                                | OPS   | descriptor  |
 |   14 | `awcms_theming_config_versions`          | theming              | no      | T3   | M   | stamps: created_by [033:48]                                                                                                 | severed            | no age purge; version cap needs owner decision      | CNT   | owner       |
 |   15 | `awcms_theming_preview_sessions`         | theming              | no      | T3   | M   | stamps: created_by [033:182]                                                                                                | hard_delete        | 7 d after expiry                                    | SEC   | descriptor  |
-|   16 | `awcms_blog_menus`                       | blog_content         | no      | T3   | L   | stamps: deleted_by [037:52]                                                                                                 | severed            | live: no age purge; soft-deleted: 180 d             | CNT   | descriptor  |
-|   17 | `awcms_blog_templates`                   | blog_content         | no      | T3   | L   | stamps: deleted_by [037:26]                                                                                                 | severed            | live: no age purge; soft-deleted: 180 d             | CNT   | descriptor  |
-|   18 | `awcms_blog_widgets`                     | blog_content         | no      | T3   | L   | stamps: deleted_by [037:110]                                                                                                | severed            | live: no age purge; soft-deleted: 180 d             | CNT   | descriptor  |
-|   19 | `awcms_data_lifecycle_archive_manifests` | data_lifecycle       | no      | T3   | L   | stamps: created_by [055:119]                                                                                                | severed            | kept while the archive artifact it describes exists | HLD   | owner       |
-|   20 | `awcms_domain_event_replays`             | domain_event_runtime | no      | T3   | L   | stamps: requested_by [009:269]                                                                                              | severed            | 180 d                                               | OPS   | descriptor  |
-|   21 | `awcms_email_templates`                  | email                | no      | T3   | L   | stamps: created_by, updated_by, deleted_by, restored_by [014:43]                                                            | severed            | live: no age purge; soft-deleted: 180 d             | CNT   | descriptor  |
-|   22 | `awcms_news_portal_ad_placements`        | blog_content         | no      | T3   | L   | stamps: deleted_by [045:19]                                                                                                 | severed            | live: no age purge; soft-deleted: 180 d             | CNT   | descriptor  |
-|   23 | `awcms_news_portal_homepage_sections`    | blog_content         | no      | T3   | L   | stamps: deleted_by [044:14]                                                                                                 | severed            | live: no age purge; soft-deleted: 180 d             | CNT   | descriptor  |
-|   24 | `awcms_offices`                          | tenant_admin         | no      | T3   | L   | stamps: created_by, updated_by, deleted_by, restored_by [002:20]                                                            | severed            | live: no age purge; soft-deleted: 180 d             | CFG   | bounded     |
-|   25 | `awcms_reporting_rebuild_runs`           | reporting            | no      | T3   | L   | stamps: requested_by [015:104]                                                                                              | severed            | 180 d                                               | OPS   | descriptor  |
-|   26 | `awcms_reporting_scheduled_exports`      | reporting            | no      | T3   | L   | stamps: created_by, deleted_by [015:169]                                                                                    | severed            | live: no age purge; soft-deleted: 180 d             | CFG   | bounded     |
-|   27 | `awcms_roles`                            | identity_access      | no      | T3   | L   | stamps: deleted_by, restored_by [005:30]                                                                                    | severed            | live: no age purge; soft-deleted: 180 d             | CFG   | bounded     |
-|   28 | `awcms_tenant_domains`                   | tenant_domain        | no      | T3   | L   | stamps: created_by, updated_by, deleted_by [046:85]                                                                         | severed            | live: no age purge; soft-deleted: 180 d             | CFG   | bounded     |
-|   29 | `awcms_tenant_status_transitions`        | tenant_admin         | no      | T3   | L   | stamps: actor_tenant_user_id [092:32]                                                                                       | severed            | retained while the tenant row exists                | ENT   | bounded     |
-|   30 | `awcms_workflow_definitions`             | workflow             | no      | T3   | L   | stamps: created_by_tenant_user_id, published_by_tenant_user_id, retired_by_tenant_user_id, deleted_by, restored_by [013:39] | severed            | kept while any instance references the version      | WF    | owner       |
-|   31 | `awcms_domain_event_consumer_effects`    | domain_event_runtime | no      | T4   | H   | none [009:228]                                                                                                              | retain             | 180 d after applied_at                              | OPS   | descriptor  |
-|   32 | `awcms_sync_push_batches`                | sync_storage         | no      | T4   | H   | none [010:85]                                                                                                               | retain             | 90 d                                                | SYN   | descriptor  |
-|   33 | `awcms_comments_threads`                 | comments             | no      | T4   | M   | none [066:38]                                                                                                               | retain             | follows the commentable resource                    | CMT   | bounded     |
-|   34 | `awcms_module_health_checks`             | module_management    | no      | T4   | M   | none [008:149]                                                                                                              | retain             | 90 d                                                | OPS   | descriptor  |
-|   35 | `awcms_sync_aggregate_versions`          | sync_storage         | no      | T4   | M   | none [011:5]                                                                                                                | retain             | no age purge; one row per synced aggregate          | SYN   | bounded     |
-|   36 | `awcms_visitor_daily_rollups`            | visitor_analytics    | no      | T4   | M   | none [050:164]                                                                                                              | retain             | 730 d (existing job default)                        | VIS   | descriptor  |
-|   37 | `awcms_workflow_join_arrivals`           | workflow             | no      | T4   | M   | none [013:241]                                                                                                              | retain             | follows the parent instance                         | WF    | owner       |
-|   38 | `awcms_workflow_tasks`                   | workflow             | no      | T4   | M   | none [013:148]                                                                                                              | retain             | follows the parent instance                         | WF    | owner       |
-|   39 | `awcms_domain_event_activity_daily`      | domain_event_runtime | no      | T4   | L   | none [009:300]                                                                                                              | retain             | 730 d                                               | OPS   | descriptor  |
-|   40 | `awcms_sync_nodes`                       | sync_storage         | no      | T4   | L   | none [010:6]                                                                                                                | retain             | no age purge; one row per registered node           | CFG   | bounded     |
+|   16 | `awcms_auth_providers`                   | identity_access      | no      | T3   | L   | stamps: created_by, updated_by, deleted_by [025:52]                                                                         | severed            | no age purge; follows the tenant                    | CFG   | bounded     |
+|   17 | `awcms_blog_menus`                       | blog_content         | no      | T3   | L   | stamps: deleted_by [037:52]                                                                                                 | severed            | live: no age purge; soft-deleted: 180 d             | CNT   | descriptor  |
+|   18 | `awcms_blog_templates`                   | blog_content         | no      | T3   | L   | stamps: deleted_by [037:26]                                                                                                 | severed            | live: no age purge; soft-deleted: 180 d             | CNT   | descriptor  |
+|   19 | `awcms_blog_widgets`                     | blog_content         | no      | T3   | L   | stamps: deleted_by [037:110]                                                                                                | severed            | live: no age purge; soft-deleted: 180 d             | CNT   | descriptor  |
+|   20 | `awcms_data_lifecycle_archive_manifests` | data_lifecycle       | no      | T3   | L   | stamps: created_by [055:119]                                                                                                | severed            | kept while the archive artifact it describes exists | HLD   | owner       |
+|   21 | `awcms_domain_event_replays`             | domain_event_runtime | no      | T3   | L   | stamps: requested_by [009:269]                                                                                              | severed            | 180 d                                               | OPS   | descriptor  |
+|   22 | `awcms_email_templates`                  | email                | no      | T3   | L   | stamps: created_by, updated_by, deleted_by, restored_by [014:43]                                                            | severed            | live: no age purge; soft-deleted: 180 d             | CNT   | descriptor  |
+|   23 | `awcms_news_portal_ad_placements`        | blog_content         | no      | T3   | L   | stamps: deleted_by [045:19]                                                                                                 | severed            | live: no age purge; soft-deleted: 180 d             | CNT   | descriptor  |
+|   24 | `awcms_news_portal_homepage_sections`    | blog_content         | no      | T3   | L   | stamps: deleted_by [044:14]                                                                                                 | severed            | live: no age purge; soft-deleted: 180 d             | CNT   | descriptor  |
+|   25 | `awcms_offices`                          | tenant_admin         | no      | T3   | L   | stamps: created_by, updated_by, deleted_by, restored_by [002:20]                                                            | severed            | live: no age purge; soft-deleted: 180 d             | CFG   | bounded     |
+|   26 | `awcms_reporting_rebuild_runs`           | reporting            | no      | T3   | L   | stamps: requested_by [015:104]                                                                                              | severed            | 180 d                                               | OPS   | descriptor  |
+|   27 | `awcms_reporting_scheduled_exports`      | reporting            | no      | T3   | L   | stamps: created_by, deleted_by [015:169]                                                                                    | severed            | live: no age purge; soft-deleted: 180 d             | CFG   | bounded     |
+|   28 | `awcms_roles`                            | identity_access      | no      | T3   | L   | stamps: deleted_by, restored_by [005:30]                                                                                    | severed            | live: no age purge; soft-deleted: 180 d             | CFG   | bounded     |
+|   29 | `awcms_tenant_domains`                   | tenant_domain        | no      | T3   | L   | stamps: created_by, updated_by, deleted_by [046:85]                                                                         | severed            | live: no age purge; soft-deleted: 180 d             | CFG   | bounded     |
+|   30 | `awcms_tenant_status_transitions`        | tenant_admin         | no      | T3   | L   | stamps: actor_tenant_user_id [092:32]                                                                                       | severed            | retained while the tenant row exists                | ENT   | bounded     |
+|   31 | `awcms_workflow_definitions`             | workflow             | no      | T3   | L   | stamps: created_by_tenant_user_id, published_by_tenant_user_id, retired_by_tenant_user_id, deleted_by, restored_by [013:39] | severed            | kept while any instance references the version      | WF    | owner       |
+|   32 | `awcms_domain_event_consumer_effects`    | domain_event_runtime | no      | T4   | H   | none [009:228]                                                                                                              | retain             | 180 d after applied_at                              | OPS   | descriptor  |
+|   33 | `awcms_sync_push_batches`                | sync_storage         | no      | T4   | H   | none [010:85]                                                                                                               | retain             | 90 d                                                | SYN   | descriptor  |
+|   34 | `awcms_comments_threads`                 | comments             | no      | T4   | M   | none [066:38]                                                                                                               | retain             | follows the commentable resource                    | CMT   | bounded     |
+|   35 | `awcms_module_health_checks`             | module_management    | no      | T4   | M   | none [008:149]                                                                                                              | retain             | 90 d                                                | OPS   | descriptor  |
+|   36 | `awcms_sync_aggregate_versions`          | sync_storage         | no      | T4   | M   | none [011:5]                                                                                                                | retain             | no age purge; one row per synced aggregate          | SYN   | bounded     |
+|   37 | `awcms_visitor_daily_rollups`            | visitor_analytics    | no      | T4   | M   | none [050:164]                                                                                                              | retain             | 730 d (existing job default)                        | VIS   | descriptor  |
+|   38 | `awcms_workflow_join_arrivals`           | workflow             | no      | T4   | M   | none [013:241]                                                                                                              | retain             | follows the parent instance                         | WF    | owner       |
+|   39 | `awcms_workflow_tasks`                   | workflow             | no      | T4   | M   | none [013:148]                                                                                                              | retain             | follows the parent instance                         | WF    | owner       |
+|   40 | `awcms_domain_event_activity_daily`      | domain_event_runtime | no      | T4   | L   | none [009:300]                                                                                                              | retain             | 730 d                                               | OPS   | descriptor  |
+|   41 | `awcms_sync_nodes`                       | sync_storage         | no      | T4   | L   | none [010:6]                                                                                                                | retain             | no age purge; one row per registered node           | CFG   | bounded     |
 
 ### Tabel yang ditandai unknown
 
@@ -133,11 +134,11 @@ Notasi sumber `[NNN:baris]` berarti `sql/NNN_*.sql` pada baris itu, pernyataan y
 
 ### Dijawab 2026-12-31 (sudah keluar dari ledger)
 
-Isu #1397: ke-34 tabel ini diusulkan `bounded` tanpa purge berbasis umur, dan skema serta kode penulisnya mendukung itu. Masing-masing punya alasan di `exemptions.boundedByDesign` modulnya (`awcms_bff_clients`, yang tidak ditulis kode modul mana pun, dan `awcms_role_permissions`, yang tidak boleh disebut descriptor modul karena `access:grant-readers:check`, ada di daftar sentral `BOUNDED_BY_DESIGN`). Alasannya menyebut apa yang membatasi tabel dan apa yang masih dapat membuatnya tumbuh. Ini bukan klaim kepatuhan.
+Isu #1397: ke-33 tabel ini diusulkan `bounded` tanpa purge berbasis umur, dan skema serta kode penulisnya, atau tidak adanya kode itu, mendukung itu (`awcms_bff_clients` dan `awcms_blog_ad_placements` tidak punya penulis yang hidup). Masing-masing punya alasan di `exemptions.boundedByDesign` modulnya (`awcms_bff_clients`, yang tidak ditulis kode modul mana pun, dan `awcms_role_permissions`, yang tidak boleh disebut descriptor modul karena `access:grant-readers:check`, ada di daftar sentral `BOUNDED_BY_DESIGN`). Alasannya menyebut apa yang membatasi tabel dan apa yang masih dapat membuatnya tumbuh. Ini bukan klaim kepatuhan.
 
 | Modul                | Tabel                                                                                                                                                                                                 |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| identity_access      | `awcms_abac_policies`, `awcms_auth_providers`, `awcms_bff_clients`, `awcms_role_permissions`, `awcms_tenant_mfa_policies`                                                                             |
+| identity_access      | `awcms_abac_policies`, `awcms_bff_clients`, `awcms_role_permissions`, `awcms_tenant_mfa_policies`                                                                                                     |
 | comments             | `awcms_comments_settings`                                                                                                                                                                             |
 | domain_event_runtime | `awcms_domain_event_consumer_state`                                                                                                                                                                   |
 | idn_admin_regions    | `awcms_idn_region_datasets`, `awcms_idn_admin_regions`                                                                                                                                                |
@@ -155,6 +156,7 @@ Isu #1397: ke-34 tabel ini diusulkan `bounded` tanpa purge berbasis umur, dan sk
 
 | Tabel                                                                                       | Mengapa belum dijawab                                                                                                                                                                                                          |
 | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `awcms_auth_providers`                                                                      | Penyedia yang hidup dibatasi per tenant (`AUTH_SSO_MAX_PROVIDERS_PER_TENANT`, bawaan 20), tetapi penghapusan adalah soft delete: baris yang dihapus tidak dibatasi dan menyimpan `client_secret_ciphertext` tanpa batas waktu. |
 | `awcms_comments_moderation_events`                                                          | Riwayat: satu baris per tindakan moderasi, penghapusan sendiri oleh penulis, atau anonimisasi retensi, sehingga pengunjung dan sebuah job menambah baris. Tidak ada yang menghapus baris.                                      |
 | `awcms_comments_threads`                                                                    | Komentar pertama pengunjung membuat thread. Thread unik per sumber daya dan locale, tetapi tidak punya foreign key ke sumber dayanya dan tidak ada kode yang menghapusnya, sehingga tetap ada setelah sumber daya itu dipurge. |
 | `awcms_sync_aggregate_versions`                                                             | Satu baris per id agregat yang didorong node sync (`sql/011`): mesin yang menentukan jumlah id, dan tidak ada yang menghapus baris.                                                                                            |
@@ -170,22 +172,22 @@ Pemilik menyetujui retensi per grup modul. Peringkat merujuk ke tabel di bagian 
 
 | Grup modul           | Tabel | PII yes atau unknown | Peringkat                       | Sub-isu | Ukuran | Persetujuan                  |
 | -------------------- | ----: | -------------------: | ------------------------------- | ------- | ------ | ---------------------------- |
-| visitor_analytics    |     1 |                    0 | 36                              | (2)     | S      | menunggu persetujuan pemilik |
-| identity_access      |     2 |                    0 | 5, 27                           | (2)     | M      | menunggu persetujuan pemilik |
-| email                |     1 |                    0 | 21                              | (2)     | S      | menunggu persetujuan pemilik |
-| comments             |     2 |                    0 | 6, 33                           | (2)     | S      | menunggu persetujuan pemilik |
-| workflow             |     7 |                    3 | 1, 2, 3, 7, 30, 37, 38          | (2)     | M      | menunggu persetujuan pemilik |
-| domain_event_runtime |     3 |                    0 | 20, 31, 39                      | (2)     | M      | menunggu persetujuan pemilik |
-| sync_storage         |     3 |                    0 | 32, 35, 40                      | (2)     | M      | menunggu persetujuan pemilik |
-| data_lifecycle       |     1 |                    0 | 19                              | (2)     | S      | menunggu persetujuan pemilik |
+| visitor_analytics    |     1 |                    0 | 37                              | (2)     | S      | menunggu persetujuan pemilik |
+| identity_access      |     3 |                    0 | 5, 16, 28                       | (2)     | M      | menunggu persetujuan pemilik |
+| email                |     1 |                    0 | 22                              | (2)     | S      | menunggu persetujuan pemilik |
+| comments             |     2 |                    0 | 6, 34                           | (2)     | S      | menunggu persetujuan pemilik |
+| workflow             |     7 |                    3 | 1, 2, 3, 7, 31, 38, 39          | (2)     | M      | menunggu persetujuan pemilik |
+| domain_event_runtime |     3 |                    0 | 21, 32, 40                      | (2)     | M      | menunggu persetujuan pemilik |
+| sync_storage         |     3 |                    0 | 33, 36, 41                      | (2)     | M      | menunggu persetujuan pemilik |
+| data_lifecycle       |     1 |                    0 | 20                              | (2)     | S      | menunggu persetujuan pemilik |
 | site_search          |     1 |                    0 | 13                              | (2)     | S      | menunggu persetujuan pemilik |
-| tenant_admin         |     2 |                    0 | 24, 29                          | (2)     | S      | menunggu persetujuan pemilik |
-| blog_content         |     9 |                    0 | 4, 8, 9, 10, 16, 17, 18, 22, 23 | (3)     | M      | menunggu persetujuan pemilik |
-| reporting            |     3 |                    0 | 11, 25, 26                      | (3)     | S      | menunggu persetujuan pemilik |
+| tenant_admin         |     2 |                    0 | 25, 30                          | (2)     | S      | menunggu persetujuan pemilik |
+| blog_content         |     9 |                    0 | 4, 8, 9, 10, 17, 18, 19, 23, 24 | (3)     | M      | menunggu persetujuan pemilik |
+| reporting            |     3 |                    0 | 11, 26, 27                      | (3)     | S      | menunggu persetujuan pemilik |
 | seo_distribution     |     1 |                    0 | 12                              | (3)     | S      | menunggu persetujuan pemilik |
 | theming              |     2 |                    0 | 14, 15                          | (3)     | S      | menunggu persetujuan pemilik |
-| module_management    |     1 |                    0 | 34                              | (3)     | S      | menunggu persetujuan pemilik |
-| tenant_domain        |     1 |                    0 | 28                              | (3)     | S      | menunggu persetujuan pemilik |
+| module_management    |     1 |                    0 | 35                              | (3)     | S      | menunggu persetujuan pemilik |
+| tenant_domain        |     1 |                    0 | 29                              | (3)     | S      | menunggu persetujuan pemilik |
 
 Sub-isu (2) adalah satu isu per grup modul yang memiliki tabel PII yes atau unknown; sub-isu (3) adalah satu isu per modul sisanya. S adalah perubahan kecil (beberapa descriptor dan teks README-nya); M menambah beberapa keputusan yang harus diambil pemilik lebih dulu atau jalur purge yang belum ada (sesi, challenge, dan payload event belum punya penghapusan berbasis umur; grep hitung ulang tidak menemukannya).
 

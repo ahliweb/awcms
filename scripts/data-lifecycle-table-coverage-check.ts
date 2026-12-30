@@ -378,7 +378,7 @@ export const BOUNDED_BY_DESIGN: readonly {
   {
     table: "awcms_role_permissions",
     reason:
-      "Issue #1397 / sql/005: unique on (tenant_id, role_id, permission_id), with foreign keys to roles and the permission catalog. Written by role administration, tenant bootstrap and the owner backfill job. Grows only as administrators add roles (roles are soft-deleted, so their grants stay) or releases add permissions. It is listed here and not on identity_access because access:grant-readers:check treats a module descriptor that names this table as a grant reader."
+      "Issue #1397 / sql/005: unique on (tenant_id, role_id, permission_id), with foreign keys to roles and the permission catalog. Written by role administration (which can also revoke), tenant bootstrap, the owner backfill job and permission migrations. Grows with new tenants, with the roles administrators add (roles are soft-deleted, so their grants stay) and with the permissions releases add. It is listed here and not on identity_access because access:grant-readers:check treats a module descriptor that names this table as a grant reader."
   }
 ];
 
@@ -390,6 +390,7 @@ export const BOUNDED_BY_DESIGN: readonly {
  * What it does is make the next table unable to skip the question.
  */
 export const TABLES_PREDATING_THE_RULE: readonly string[] = [
+  "awcms_auth_providers",
   "awcms_blog_ads",
   "awcms_blog_menus",
   "awcms_blog_redirects",

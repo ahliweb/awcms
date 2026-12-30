@@ -1576,12 +1576,7 @@ export const identityAccessModule = defineModule({
       {
         table: "awcms_abac_policies",
         reason:
-          "sql/005: unique on (tenant_id, policy_code). Rows are policies an administrator writes; no visitor or job inserts one, and application/abac-admin.ts can delete them. There is no cap on the number of codes, so it grows only if administrators keep authoring new policies."
-      },
-      {
-        table: "awcms_auth_providers",
-        reason:
-          "sql/025: unique on (tenant_id, provider_key) among live rows. An administrator registers each provider; no sign-in writes a row. There is no cap, and removal is a soft delete, so repeated remove and re-register by an administrator adds rows."
+          "sql/005: unique on (tenant_id, policy_code). Only administrators insert policies, through two paths (application/abac-admin.ts and application/abac-policy-directory.ts); no visitor or job does. No application code deletes a policy, it can only be edited or disabled. There is no cap on the number of codes, so it grows with the policies administrators author."
       },
       {
         table: "awcms_tenant_mfa_policies",

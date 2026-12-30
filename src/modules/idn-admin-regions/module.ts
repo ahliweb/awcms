@@ -264,7 +264,7 @@ export const idnAdminRegionsModule = defineModule({
       {
         table: "awcms_idn_region_datasets",
         reason:
-          "sql/080: dataset_code is unique and derived from the upstream commit and file checksum (application/dataset-import.ts), so re-running the same bytes adds no row. Written only by the operator import job. Grows by one row for each new vendored dataset file that is imported or rejected; no version is deleted."
+          "sql/080: dataset_code is unique and derived from the upstream commit and file checksum (application/dataset-import.ts), so re-running the same bytes adds no row. Rows are inserted only by the operator import job; activate and rollback update them. Grows by one row for each new vendored dataset file that is imported, and no version is deleted."
       },
       {
         table: "awcms_idn_admin_regions",

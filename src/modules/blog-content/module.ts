@@ -1260,7 +1260,7 @@ export const blogContentModule = defineModule({
       {
         table: "awcms_blog_ad_placements",
         reason:
-          "sql/037: each row belongs to an ad (foreign key ad_id), and application/ads-directory.ts deletes and rewrites the set of one ad on every change by an administrator. No visitor writes here. The set has no count cap, ads are soft-deleted only, so the table grows with the ads and placements administrators author."
+          "sql/037: a legacy table with no live writer. Creating and updating these ads answers 410 (ADR-0044), and syncAdPlacements in application/ads-directory.ts, the only code that inserts or deletes here, has no caller. It holds only rows written earlier and gets no new ones from the application; nothing removes the old ones."
       },
       {
         table: "awcms_blog_menu_items",
@@ -1270,7 +1270,7 @@ export const blogContentModule = defineModule({
       {
         table: "awcms_blog_post_terms",
         reason:
-          "sql/035: unique on (post_id, term_id). Rows are replaced when an author edits the terms of a post and deleted when the post is purged (application/blog-post-directory.ts). Grows only with authored posts times their terms."
+          "sql/035: unique on (post_id, term_id). The set of a post is replaced when its terms are set (the post routes and the operator legacy import script) and deleted when the post is purged (application/blog-post-directory.ts). Grows only with authored or imported posts times their terms."
       },
       {
         table: "awcms_blog_internal_tag_link_settings",
