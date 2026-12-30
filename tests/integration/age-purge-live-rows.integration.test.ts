@@ -333,13 +333,15 @@ suite("the age purge spares rows that still count (#2434)", () => {
     "tax: around the end of the period, no selected row is refused (#1447)",
     async () => {
       const rows = {
-        gone: await taxSnapshot(5000, 4021),
-        onTheLastDay: await taxSnapshot(4900, 4018)
+        gone: await taxSnapshot(5000, 4020),
+        insideTheMargin: await taxSnapshot(4900, 4019)
       };
       const { descriptorFailures } = await run();
 
       expect(descriptorFailures).toEqual([]);
-      expect(await left("awcms_tax_snapshots", rows)).toEqual(["onTheLastDay"]);
+      expect(await left("awcms_tax_snapshots", rows)).toEqual([
+        "insideTheMargin"
+      ]);
     }
   );
 
