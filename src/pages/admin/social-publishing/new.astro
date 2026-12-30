@@ -400,9 +400,7 @@ const messages = {
       accountIds,
       notBefore: localDateTimeToInstant("social-publishing-notbefore-input")
     });
-    const unlock = submit
-      ? lockElement(submit, text("busy") || "Please wait…")
-      : () => {};
+    const unlock = submit ? lockElement(submit, text("busy") || "…") : () => {};
     const result = await sendJsonRequest("POST", url, body, {
       "Idempotency-Key": keyFor({ url, body })
     });

@@ -15959,7 +15959,7 @@ msgid "Could not publish the draft. Please try again."
 msgstr "Draf tidak dapat diterbitkan. Silakan coba lagi."
 
 msgid "Retire the live theme? The site falls back to the default theme until you publish or roll back."
-msgstr "Nonaktifkan tema yang berlaku? Situs kembali ke tema bawaan sampai Anda menerbitkan atau mengembalikan versi."
+msgstr "Pensiunkan tema aktif? Situs kembali ke tema bawaan sampai Anda menerbitkan atau melakukan rollback."
 
 msgid "Retiring…"
 msgstr "Menonaktifkan…"
@@ -15968,10 +15968,10 @@ msgid "Could not retire the live theme. Please try again."
 msgstr "Tema yang berlaku tidak dapat dinonaktifkan. Silakan coba lagi."
 
 msgid "Roll the live theme back to version {number}? It becomes the live look immediately."
-msgstr "Kembalikan tema ke versi {number}? Tampilannya langsung berlaku."
+msgstr "Rollback tema aktif ke versi {number}? Tampilannya langsung berlaku."
 
 msgid "Roll the live theme back to this version? It becomes the live look immediately."
-msgstr "Kembalikan tema ke versi ini? Tampilannya langsung berlaku."
+msgstr "Rollback tema aktif ke versi ini? Tampilannya langsung berlaku."
 
 msgid "Rolling back…"
 msgstr "Mengembalikan…"
@@ -16048,6 +16048,7 @@ msgstr "Proyeksi tidak dapat direkonsiliasi. Silakan coba lagi."
 msgid "Reconciling…"
 msgstr "Merekonsiliasi…"
 
+msgctxt "export-schedule"
 msgid "this schedule"
 msgstr "ini"
 
@@ -16069,6 +16070,7 @@ msgstr "Jadwal tidak dapat dibuat. Silakan coba lagi."
 msgid "Could not generate the export. Please try again."
 msgstr "Ekspor tidak dapat dibuat. Silakan coba lagi."
 
+msgctxt "report-export"
 msgid "Generating…"
 msgstr "Membuat ekspor…"
 
@@ -16182,3 +16184,231 @@ msgstr "Penahanan tidak dapat dilepaskan. Silakan coba lagi."
 
 msgid "Releasing…"
 msgstr "Melepaskan…"
+
+msgid "Telegram is switched off, so no chat can be linked."
+msgstr "Telegram dimatikan, sehingga tidak ada chat yang dapat ditautkan."
+
+msgid "Telegram is not fully configured on this deployment."
+msgstr "Telegram belum dikonfigurasi lengkap pada instalasi ini."
+
+msgid "Too many link requests. Try again later."
+msgstr "Terlalu banyak permintaan tautan. Coba lagi nanti."
+
+msgid "Could not create a link. Please try again."
+msgstr "Tautan tidak dapat dibuat. Silakan coba lagi."
+
+msgid "Enter the 6-digit PIN the bot sent to that chat."
+msgstr "Masukkan PIN 6 digit yang dikirim bot ke chat tersebut."
+
+msgid "That request expired. Request a new link."
+msgstr "Permintaan itu sudah kedaluwarsa. Minta tautan baru."
+
+msgid "A newer chat is waiting. Reload the page and check it again."
+msgstr "Ada chat yang lebih baru menunggu. Muat ulang halaman lalu periksa lagi."
+
+msgid "That PIN is not right. Check the PIN the bot sent to your chat."
+msgstr "PIN itu tidak tepat. Periksa PIN yang dikirim bot ke chat Anda."
+
+msgid "Too many wrong PINs. The chat was unlinked; request a new link."
+msgstr "Terlalu banyak PIN salah. Tautan chat dilepas; minta tautan baru."
+
+msgid "Could not confirm. Please try again."
+msgstr "Konfirmasi gagal. Silakan coba lagi."
+
+msgid "Could not reject that chat. Please try again."
+msgstr "Chat itu tidak dapat ditolak. Silakan coba lagi."
+
+msgid "Could not unlink. Please try again."
+msgstr "Tautan tidak dapat diputus. Silakan coba lagi."
+
+msgid "That chat was already unlinked."
+msgstr "Tautan chat itu sudah diputus."
+
+msgid "Could not revoke that chat. Please try again."
+msgstr "Tautan chat itu tidak dapat dicabut. Silakan coba lagi."
+
+msgid "Turn Telegram off? Every staff member's chat will be unlinked."
+msgstr "Matikan Telegram? Tautan chat setiap staf akan diputus."
+
+msgid "Could not change the setting. Please try again."
+msgstr "Pengaturan tidak dapat diubah. Silakan coba lagi."
+
+msgid "Someone else changed this conversation. Reload the page and try again."
+msgstr "Orang lain telah mengubah percakapan ini. Muat ulang halaman lalu coba lagi."
+
+msgid "This customer opted out or withdrew, so nothing can be changed."
+msgstr "Pelanggan ini menolak atau menarik persetujuan, sehingga tidak ada yang dapat diubah."
+
+msgid "You cannot be assigned this conversation."
+msgstr "Anda tidak dapat ditugasi percakapan ini."
+
+msgid "One of the tags no longer exists. Reload the page and try again."
+msgstr "Salah satu tag sudah tidak ada. Muat ulang halaman lalu coba lagi."
+
+msgid "This conversation has reached its limit of internal notes."
+msgstr "Percakapan ini sudah mencapai batas catatan internal."
+
+msgid "That conversation is no longer available."
+msgstr "Percakapan itu sudah tidak tersedia."
+
+msgid "You may not do that for the whole tenant. Ask a tenant-wide administrator."
+msgstr "Anda tidak boleh melakukan itu untuk seluruh tenant. Minta administrator tingkat tenant."
+
+msgid "A tag with that code already exists."
+msgstr "Tag dengan kode itu sudah ada."
+
+msgid "Check the fields: the timezone must be an IANA name and the hours must make sense."
+msgstr "Periksa isian: zona waktu harus berupa nama IANA dan jamnya harus masuk akal."
+
+msgid "That item no longer exists. Reload the page."
+msgstr "Butir itu sudah tidak ada. Muat ulang halaman."
+
+msgid "That request conflicts with an earlier one. Reload the page and try again."
+msgstr "Permintaan itu bertentangan dengan permintaan sebelumnya. Muat ulang halaman lalu coba lagi."
+
+msgid "Pick at least one open day, and make the closing time later than the opening time."
+msgstr "Pilih paling sedikit satu hari buka, dan buat jam tutup lebih lambat daripada jam buka."
+
+msgid "Retire this policy? Conversations will use the next policy that applies, or have no deadline."
+msgstr "Pensiunkan kebijakan ini? Percakapan akan memakai kebijakan berikutnya yang berlaku, atau tanpa tenggat."
+
+msgid "Delete this tag? It is removed from every conversation that carries it."
+msgstr "Hapus tag ini? Tag dilepas dari setiap percakapan yang memakainya."
+
+msgid "Rebuilding…"
+msgstr "Membangun ulang…"
+
+msgid "Rebuild finished: {events} events replayed, {conversations} conversations created."
+msgstr "Pembangunan ulang selesai: {events} peristiwa diputar ulang, {conversations} percakapan dibuat."
+
+msgid "Rebuild paused after {events} events ({conversations} conversations created). Run it again to continue."
+msgstr "Pembangunan ulang dijeda setelah {events} peristiwa ({conversations} percakapan dibuat). Jalankan lagi untuk melanjutkan."
+
+msgid "Could not reconcile the index. Please try again."
+msgstr "Indeks tidak dapat direkonsiliasi. Silakan coba lagi."
+
+msgid "Rebuild the whole search index? Public search results will be incomplete until it finishes."
+msgstr "Bangun ulang seluruh indeks pencarian? Hasil pencarian publik tidak lengkap sampai proses selesai."
+
+msgid "Could not rebuild the index. Please try again."
+msgstr "Indeks tidak dapat dibangun ulang. Silakan coba lagi."
+
+msgid "Some values are out of range. Check the limits and try again."
+msgstr "Ada nilai di luar rentang. Periksa batasnya lalu coba lagi."
+
+msgid "Could not save the configuration. Please try again."
+msgstr "Konfigurasi tidak dapat disimpan. Silakan coba lagi."
+
+msgid "That address is already suppressed — nothing was changed. It is in the list below, masked."
+msgstr "Alamat itu sudah ditahan — tidak ada yang diubah. Alamatnya ada di daftar di bawah dalam bentuk tersamar."
+
+msgid "Check the address and the reason."
+msgstr "Periksa alamat dan alasannya."
+
+msgid "Could not suppress that address. Please try again."
+msgstr "Alamat itu tidak dapat ditahan. Silakan coba lagi."
+
+msgid "That entry was already removed."
+msgstr "Entri itu sudah dihapus."
+
+msgid "Could not remove that entry. Please try again."
+msgstr "Entri itu tidak dapat dihapus. Silakan coba lagi."
+
+msgid "Nothing attached."
+msgstr "Belum ada yang terpasang."
+
+msgid "Logo"
+msgstr "Logo"
+
+msgid "Favicon"
+msgstr "Favicon"
+
+msgid "This save was already submitted with different values. Reload and try again."
+msgstr "Penyimpanan ini sudah pernah dikirim dengan nilai yang berbeda. Muat ulang lalu coba lagi."
+
+msgid "Could not save the site profile. Please try again."
+msgstr "Profil situs tidak dapat disimpan. Silakan coba lagi."
+
+msgid "Decision applied."
+msgstr "Keputusan diterapkan."
+
+msgid "The action failed ({code})."
+msgstr "Tindakan gagal ({code})."
+
+msgid "The action failed."
+msgstr "Tindakan gagal."
+
+msgid "Someone else changed this task. Reload the page and try again."
+msgstr "Orang lain telah mengubah tugas ini. Muat ulang halaman lalu coba lagi."
+
+msgid "This task is already closed."
+msgstr "Tugas ini sudah ditutup."
+
+msgid "Follow-up is switched off for this organisation."
+msgstr "Tindak lanjut dimatikan untuk organisasi ini."
+
+msgid "That task or lead is no longer available."
+msgstr "Tugas atau prospek itu sudah tidak tersedia."
+
+msgid "Cancel this task? It is closed for good and its waiting notices are cancelled."
+msgstr "Batalkan tugas ini? Tugas ditutup permanen dan pemberitahuan yang menunggu dibatalkan."
+
+msgid "You may not change the follow-up switch."
+msgstr "Anda tidak boleh mengubah sakelar tindak lanjut."
+
+msgid "Switch follow-up on? Rules will start creating tasks and staff will receive notices."
+msgstr "Nyalakan tindak lanjut? Aturan akan mulai membuat tugas dan staf akan menerima pemberitahuan."
+
+msgid "Switch follow-up off? No task will be created and no notice sent until it is switched on again."
+msgstr "Matikan tindak lanjut? Tidak ada tugas dibuat dan tidak ada pemberitahuan dikirim sampai dinyalakan lagi."
+
+msgid "Could not create the template. Check the key is not already in use and try again."
+msgstr "Templat tidak dapat dibuat. Pastikan kuncinya belum dipakai lalu coba lagi."
+
+msgid "This action is only permitted from the platform tenant. Reload the page — the platform tenant may have changed."
+msgstr "Tindakan ini hanya diizinkan dari tenant platform. Muat ulang halaman — tenant platform mungkin sudah berganti."
+
+msgid "There is no superseded version to roll back to."
+msgstr "Tidak ada versi yang digantikan untuk dipulihkan."
+
+msgid "That version cannot be served — only a validated version can be activated."
+msgstr "Versi itu tidak dapat disajikan — hanya versi tervalidasi yang dapat diaktifkan."
+
+msgid "That version no longer exists. Reload the page."
+msgstr "Versi itu sudah tidak ada. Muat ulang halaman."
+
+msgid "The change could not be applied. Please try again."
+msgstr "Perubahan tidak dapat diterapkan. Silakan coba lagi."
+
+msgid "Serve {code} to every tenant? The current version is superseded immediately."
+msgstr "Sajikan {code} ke setiap tenant? Versi saat ini langsung digantikan."
+
+msgid "Serve this version to every tenant? The current version is superseded immediately."
+msgstr "Sajikan versi ini ke setiap tenant? Versi saat ini langsung digantikan."
+
+msgid "Roll back to the previously served version? This affects every tenant."
+msgstr "Kembali ke versi yang disajikan sebelumnya? Ini berdampak pada setiap tenant."
+
+msgid "That message is no longer waiting — it was sent, failed, or is being sent right now."
+msgstr "Pesan itu sudah tidak menunggu — sudah terkirim, gagal, atau sedang dikirim."
+
+msgid "Could not record the opt-out. Please try again."
+msgstr "Penolakan tidak dapat dicatat. Silakan coba lagi."
+
+msgid "Check the phone number (+country code) and the source."
+msgstr "Periksa nomor telepon (+kode negara) dan sumbernya."
+
+msgid "That person opted out. Use the reinstate option with an evidence reference."
+msgstr "Orang itu sudah menolak. Gunakan opsi pemulihan dengan rujukan bukti."
+
+msgid "Could not record the opt-in. Please try again."
+msgstr "Persetujuan tidak dapat dicatat. Silakan coba lagi."
+
+msgid "That number is already suppressed — nothing was changed. It is in the list below, masked."
+msgstr "Nomor itu sudah ditahan — tidak ada yang diubah. Nomornya ada di daftar di bawah dalam bentuk tersamar."
+
+msgid "Check the phone number (+country code) and the reason."
+msgstr "Periksa nomor telepon (+kode negara) dan alasannya."
+
+msgid "Could not suppress that number. Please try again."
+msgstr "Nomor itu tidak dapat ditahan. Silakan coba lagi."

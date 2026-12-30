@@ -474,6 +474,32 @@ const numberFormatter = new Intl.NumberFormat("en-US");
     "The Indonesia administrative-region hierarchy (province, regency/city, district, village) that address forms and regional reports read from. Versions are imported on deploy; exactly one is served at a time, to every tenant."
   )}
 >
+  <span
+    id="idn-regions-script-text"
+    data-msg-platform-only={t(
+      "This action is only permitted from the platform tenant. Reload the page — the platform tenant may have changed."
+    )}
+    data-msg-no-previous={t("There is no superseded version to roll back to.")}
+    data-msg-not-activatable={t(
+      "That version cannot be served — only a validated version can be activated."
+    )}
+    data-msg-version-gone={t("That version no longer exists. Reload the page.")}
+    data-msg-change-failed={t(
+      "The change could not be applied. Please try again."
+    )}
+    data-msg-activate-question={t(
+      "Serve {code} to every tenant? The current version is superseded immediately."
+    )}
+    data-msg-activate-question-unnamed={t(
+      "Serve this version to every tenant? The current version is superseded immediately."
+    )}
+    data-msg-activating={t("Activating…")}
+    data-msg-rollback-question={t(
+      "Roll back to the previously served version? This affects every tenant."
+    )}
+    data-msg-rolling-back={t("Rolling back…")}
+    hidden
+  ></span>
   {!canEnterPage && (
     <p class="state-notice fade-in-up" id="idn-regions-denied">
       {t(
@@ -1317,23 +1343,27 @@ const numberFormatter = new Intl.NumberFormat("en-US");
 
   const actionError = messageBox("idn-regions-action-error");
 
+  // The server translated these: a client script cannot.
+  const text: DOMStringMap =
+    document.getElementById("idn-regions-script-text")?.dataset ?? {};
+
   function describeFailure(errorCode: string | null): string {
     if (errorCode === "ACCESS_DENIED") {
       // The most likely 403 here is not a missing permission but the platform
       // gate — the screen already hides the buttons for that case, so reaching
       // this branch usually means the platform tenant moved under the session.
-      return "This action is only permitted from the platform tenant. Reload the page — the platform tenant may have changed.";
+      return text.msgPlatformOnly ?? "";
     }
     if (errorCode === "NO_PREVIOUS_DATASET") {
-      return "There is no superseded version to roll back to.";
+      return text.msgNoPrevious ?? "";
     }
     if (errorCode === "DATASET_NOT_ACTIVATABLE") {
-      return "That version cannot be served — only a validated version can be activated.";
+      return text.msgNotActivatable ?? "";
     }
     if (errorCode === "DATASET_NOT_FOUND") {
-      return "That version no longer exists. Reload the page.";
+      return text.msgVersionGone ?? "";
     }
-    return "The change could not be applied. Please try again.";
+    return text.msgChangeFailed ?? "";
   }
 
   /**
@@ -1360,31 +1390,30 @@ const numberFormatter = new Intl.NumberFormat("en-US");
 
   onAction("[data-activate-dataset]", async (button) => {
     const datasetId = button.dataset.activateDataset;
-    const datasetCode = button.dataset.datasetCode ?? "this version";
+    const datasetCode = button.dataset.datasetCode;
     if (!datasetId) return;
 
     // Platform-wide and immediate: every tenant's address forms change the
     // moment this commits.
-    if (
-      !(await confirmAction(
-        `Serve ${datasetCode} to every tenant? The current version is superseded immediately.`
-      ))
-    ) {
+    const question = datasetCode
+      ? text.msgActivateQuestion?.replace("{code}", () => datasetCode)
+      : text.msgActivateQuestionUnnamed;
+
+    if (!question || !(await confirmAction(question))) {
       return;
     }
 
     await runLifecycleAction(
       button,
       `/api/v1/idn-regions/datasets/${encodeURIComponent(datasetId)}/activate`,
-      "Activating…"
+      text.msgActivating ?? ""
     );
   });
 
   onAction("#idn-regions-rollback", async (button) => {
     if (
-      !(await confirmAction(
-        "Roll back to the previously served version? This affects every tenant."
-      ))
+      !text.msgRollbackQuestion ||
+      !(await confirmAction(text.msgRollbackQuestion))
     ) {
       return;
     }
@@ -1392,7 +1421,7 @@ const numberFormatter = new Intl.NumberFormat("en-US");
     await runLifecycleAction(
       button,
       "/api/v1/idn-regions/datasets/rollback",
-      "Rolling back…"
+      text.msgRollingBack ?? ""
     );
   });
 </script>
