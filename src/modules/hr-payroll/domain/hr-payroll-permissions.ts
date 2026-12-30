@@ -72,6 +72,23 @@ export const HR_PAYROLL_GUARDS = {
       action: "publish" as const
     }
   },
+  rules: {
+    read: {
+      moduleKey: "hr_payroll",
+      activityCode: "rules",
+      action: "read" as const
+    },
+    create: {
+      moduleKey: "hr_payroll",
+      activityCode: "rules",
+      action: "create" as const
+    },
+    publish: {
+      moduleKey: "hr_payroll",
+      activityCode: "rules",
+      action: "publish" as const
+    }
+  },
   sodPolicy: {
     read: {
       moduleKey: "hr_payroll",

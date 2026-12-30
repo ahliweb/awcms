@@ -175,7 +175,9 @@ export const PAYROLL_REQUIRED_TABLES: readonly string[] = [
   "awcms_hr_payroll_runs",
   "awcms_hr_payroll_run_lines",
   "awcms_hr_payroll_run_events",
-  "awcms_hr_payroll_recovery_approvals"
+  "awcms_hr_payroll_recovery_approvals",
+  "awcms_hr_payroll_rule_publications",
+  "awcms_hr_payroll_rule_run_decisions"
 ];
 
 /**
@@ -1234,6 +1236,137 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
       {
         to: "awcms_tenant_users",
         columns: ["tenant_id", "approved_by"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      }
+    ],
+    nameFreeTolerance: null
+  },
+  awcms_hr_payroll_rule_publications: {
+    columns: [
+      "id:uuid",
+      "tenant_id:uuid",
+      "rule_version_id:uuid",
+      "revision:integer",
+      "decisions:jsonb",
+      `published_at:${TS}`,
+      "published_by:uuid"
+    ],
+    triggers: [
+      {
+        name: "awcms_hr_payroll_rule_publications_guard",
+        function: "awcms_hr_payroll_rule_publications_guard",
+        type: 31,
+        functionSha256:
+          "7f2c58bdae9eb6d6d4ed0235e92853e668f40166e9a293e89da9fcce81ff6683"
+      },
+      {
+        name: "awcms_hr_payroll_rule_publications_no_truncate",
+        function: "awcms_hr_payroll_no_truncate_guard",
+        type: 34,
+        functionSha256:
+          "1fa59fc2343e46e1ccdb044d920e997887050a78dd61469232c47e7d85913f55"
+      }
+    ],
+    // The guard of the versions refuses a publication from anywhere else, and the
+    // author as the publisher.
+    calledFunctions: [
+      {
+        signature:
+          "public.awcms_hr_payroll_rule_affected_runs(p_tenant uuid, p_from date, p_to date)",
+        functionSha256:
+          "15f014eb5e2f0a6fe1779bb1e54abbe003b60557d851476b1c143fe9931f4e5f"
+      },
+      {
+        signature: "public.awcms_hr_pay_rule_versions_guard()",
+        functionSha256:
+          "18fee1a89292934972a743b8f87ad7892b3cc648757bd5f1bb11522a07672424"
+      },
+      {
+        signature:
+          "public.awcms_hr_pay_rule_same_person(p_tenant uuid, p_one uuid, p_other uuid)",
+        functionSha256:
+          "4c89f648ebdf84ca5cf9b30087f4a3d8f56b1315a2d96456dd448df449bad8e1"
+      }
+    ],
+    foreignKeys: [
+      {
+        to: "awcms_tenants",
+        columns: ["tenant_id"],
+        refColumns: ["id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_hr_pay_rule_versions",
+        columns: ["tenant_id", "rule_version_id"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "published_by"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      }
+    ],
+    nameFreeTolerance: null
+  },
+  awcms_hr_payroll_rule_run_decisions: {
+    columns: [
+      "id:uuid",
+      "tenant_id:uuid",
+      "rule_version_id:uuid",
+      "run_id:uuid",
+      "decision:text",
+      "reason:text",
+      `decided_at:${TS}`,
+      "decided_by:uuid"
+    ],
+    triggers: [
+      {
+        name: "awcms_hr_payroll_rule_run_decisions_guard",
+        function: "awcms_hr_payroll_rule_run_decisions_guard",
+        type: 31,
+        functionSha256:
+          "7aef7490fd7651635faf36b9e67569fb64ecea550509168bcd349320fa742a60"
+      },
+      {
+        name: "awcms_hr_payroll_rule_run_decisions_no_truncate",
+        function: "awcms_hr_payroll_no_truncate_guard",
+        type: 34,
+        functionSha256:
+          "1fa59fc2343e46e1ccdb044d920e997887050a78dd61469232c47e7d85913f55"
+      }
+    ],
+    foreignKeys: [
+      {
+        to: "awcms_tenants",
+        columns: ["tenant_id"],
+        refColumns: ["id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_hr_pay_rule_versions",
+        columns: ["tenant_id", "rule_version_id"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_hr_payroll_runs",
+        columns: ["tenant_id", "run_id"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_tenant_users",
+        columns: ["tenant_id", "decided_by"],
         refColumns: ["tenant_id", "id"],
         onUpdate: "a",
         onDelete: "a"

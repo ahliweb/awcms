@@ -192,7 +192,9 @@ describe("M1 - a payroll table renamed out of the family", () => {
       "awcms_hr_payroll_runs",
       "awcms_hr_payroll_run_lines",
       "awcms_hr_payroll_run_events",
-      "awcms_hr_payroll_recovery_approvals"
+      "awcms_hr_payroll_recovery_approvals",
+      "awcms_hr_payroll_rule_publications",
+      "awcms_hr_payroll_rule_run_decisions"
     ]);
   });
 

@@ -668,7 +668,7 @@ consumer's decision, not an upstream one; the regulations named above describe
 what a consumer's profile would transcribe and are not a commitment of this
 pack.
 
-**Added on 27 December 2026 (ADR-0201), decided, not built (#958).** Each rule kind
+**Added on 27 December 2026 (ADR-0201); built in parts below (#958).** Each rule kind
 stores a `selection_basis`: the due date for tax, the work period for wage and overtime,
 the contribution month for BPJS. A version has a nullable `effective_to` and a
 `transition_note`; a period without a version makes the run fail closed. Rounding can
@@ -678,8 +678,7 @@ each. The screen says: "The platform ships no rates. The employer checks and pub
 every rule and stays responsible to employees, the tax office and BPJS."
 
 **Built (#958, first part, `sql/1240` and `domain/hr-payroll-pay-rules.ts`).** The two
-tables and a pure engine. **No route writes a rule yet**, so the application may only
-read them.
+tables and a pure engine.
 
 - A set holds a code and its `selection_basis` (`due_date`, `work_period`,
   `contribution_month`). A version is a draft that only its author edits, is published
@@ -707,15 +706,55 @@ read them.
   a SHA-256 over the terms, and a new line is refused when the terms no longer match it.
   The digest shows an edit by a privileged role that left it behind, not one that also
   rewrote it.
-- **Not built:** routes, permissions and audit; which lines must name a version; the
-  selection date recorded on the run; the
-  list of affected finalized runs and the decision on each; the mapping of a rule to a
-  run component and a line element; the screen with its statement of responsibility. The
-  change that grants writing has to bring the decision on finalized runs with it.
-- **Also not built:** a cap on the
-  number of versions of a set; a named reviewer of a version, apart from its publisher;
-  and the refusal of the operator as publisher (the database asks only for an active user
-  of the tenant).
+
+**Built (#958, third part, `sql/1380`, `sql/1381`): writing rules, and the decision on
+finalized runs.** The routes are under `/api/v1/hr-payroll/pay-rule-sets`, with
+`rules.read`, `rules.create` and `rules.publish`. The terms are read by the engine on the
+draft and again on the publication.
+
+- **One statement publishes a version:** a row in `awcms_hr_payroll_rule_publications`,
+  which names the revision that was read. Any other way to publish is refused, also for the
+  owner of the tables. A row is never changed or deleted.
+- **Exactly one decision per affected run.** Affected are the finalized or paid runs, not
+  reversed, of a period whose last day is on or after the start of the version and, when
+  the version has an end, whose first day is before that end. Each gets `no_correction` or
+  `correct_by_reversal` with a reason of 3 to 500 characters, in
+  `awcms_hr_payroll_rule_run_decisions`. If one is missing or too many, the answer is
+  409 with the runs: id, period and state, no person and no amount. The database makes the
+  same check under the lock of a finalization, so a run finalized at the same moment
+  cannot slip through.
+- **The test is on the period, not on the lines.** A rule that is new, or that a run failed
+  to use, leaves no trace in the lines, and exactly those runs may be wrong. So the list is
+  wider than the runs whose amounts change; `no_correction` is the answer for the rest.
+- **A decision is a record. It starts no reversal**; whoever holds `runs.reverse` does that
+  (#960). **Do not name a person in a reason or a citation:** both are kept as long as the
+  version, and no erasure reaches into them.
+- **Limits in the database:** 200 sets per tenant and 500 versions per set. The API
+  accepts at most 200 decisions per publication; a version that affects more runs needs a later start.
+- **Only a user of the tenant publishes.** A support session is refused at the access check
+  and by the trigger. **An operator who holds an ordinary login of the tenant cannot be told
+  apart**: nothing in the schema marks one. Not giving an operator `rules.publish` is a duty
+  of the tenant.
+- A draft cannot be discarded: the database never deletes a version. It stays unused.
+
+**Open, to be decided:**
+
+- A version with an `effective_to` also leaves the periods after that day without a rule,
+  because no earlier version comes back. Those runs are not listed.
+- With `selection_basis = due_date`, a run of an earlier period can be paid after the start
+  of the version. It is not listed either, because the test is on the period.
+- **For #960:** a run that was calculated or approved before a publication and is finalized
+  after it is not in the list. The finalization has to check that the versions of its lines
+  are still in force.
+- The limits of 200, 500 and 200, and who may read the affected runs (now: whoever may
+  publish), are choices of this change.
+- How long a set, a draft, a version no run used, a publication and a decision are kept:
+  ADR-0201 lists none of them. Nothing removes them (§10).
+
+**Not built:** which lines must name a version; the selection date recorded on the run; the
+mapping of a rule to a run component and a line element; withdrawing a published version
+(`rules.retire`); a named reviewer of a version, apart from its publisher; and the screen
+with its statement of responsibility.
 
 ### 7.4 Finalization, immutability and correction
 
@@ -1013,6 +1052,8 @@ awcms_tenant_users <--(0..1)-- awcms_hr_employments 1--n awcms_hr_employment_ter
 awcms_hr_payroll_periods 1--n awcms_hr_payroll_runs 1--n _run_lines, _payslips, _run_events
 awcms_hr_payroll_deduction_types 1--n _run_lines
 awcms_hr_pay_rule_sets 1--n awcms_hr_pay_rule_versions   (runs snapshot the version ids)
+awcms_hr_pay_rule_versions 1--0..1 awcms_hr_payroll_rule_publications
+                           1--n awcms_hr_payroll_rule_run_decisions n--1 awcms_hr_payroll_runs
 ```
 
 ### Phase 1 (`hr_workforce`)
@@ -1051,8 +1092,10 @@ awcms_hr_pay_rule_sets 1--n awcms_hr_pay_rule_versions   (runs snapshot the vers
 | `awcms_hr_payslips`                   | derived immutable payslip                            | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)                                        | **sensitive**  |
 | `awcms_hr_payroll_run_events`         | append-only run event log                            | SELECT; #960 adds INSERT                                                                         | confidential   |
 | `awcms_hr_payroll_recovery_approvals` | who allowed a claim to be netted, under which clause | SELECT; #960 adds INSERT                                                                         | **sensitive**  |
-| `awcms_hr_pay_rule_sets`              | rule set identity                                    | SELECT, INSERT, UPDATE                                                                           | internal       |
+| `awcms_hr_pay_rule_sets`              | rule set identity                                    | SELECT, INSERT                                                                                   | internal       |
 | `awcms_hr_pay_rule_versions`          | immutable effective-dated rules + citation           | SELECT, INSERT, UPDATE (draft only)                                                              | internal       |
+| `awcms_hr_payroll_rule_publications`  | which revision of a version was published, by whom   | SELECT, INSERT                                                                                   | internal       |
+| `awcms_hr_payroll_rule_run_decisions` | the decision on each finalized run a version affects | SELECT, INSERT (only the trigger of a publication)                                               | internal       |
 
 Money and quantity are `numeric`, decimal **strings** on the wire, never floats.
 Every cross-table reference, including to `awcms_profiles`, `awcms_offices`,
@@ -1134,7 +1177,7 @@ migration, granted to **no** role, and delivered to existing tenants by
 | · run_lines                  | read (tenant-wide holders only)                                                                                                                                     | the pay of each employee; its own permission (PS-06) |
 | · deduction_types            | read, create, **publish** (high, also withdraws)                                                                                                                    | legal ground; two persons                            |
 | · payslips                   | read (**own**), **release** (high)                                                                                                                                  | employee sees own after release only                 |
-| · rules                      | read, create, **publish** (high), **retire** (high)                                                                                                                 |                                                      |
+| · rules                      | read, create (also edits a draft), **publish** (high, needs a decision per affected run); **retire** (high) is not built                                            | two persons                                          |
 | · sod_policy                 | read, **configure** (high, new resource; never held with C, A, F or P)                                                                                              | §7.5, ADR-0136                                       |
 
 Tables: every one has `tenant_id`, RLS `ENABLE` + `FORCE`, a policy with `USING`
@@ -1184,7 +1227,8 @@ absent.
 | run **finalize**                          | yes                      | warning                                                                          | state check; second finalize returns the first                   |
 | run **pay**                               | yes                      | warning                                                                          | state check; unique payment per run                              |
 | run **reverse**                           | yes                      | critical                                                                         | once per run (partial unique index)                              |
-| rule publish / retire                     | yes                      | warning                                                                          | state check                                                      |
+| rule version publish                      | yes                      | warning                                                                          | state check                                                      |
+| rule set create, version draft / edit     | yes                      | info                                                                             | state check on the revision                                      |
 | deduction type draft / publish / withdraw | yes                      | info / warning / warning                                                         | state check                                                      |
 
 No audit row carries an amount, a name, an identifier, a note or a reason text; the
@@ -1402,7 +1446,7 @@ that permission; (2) `hr_payroll` declares a `read`, `list`, `export` or `downlo
 permission with neither a policy nor an entry (with a reason) in
 `NOT_SENSITIVE_READS`: default-deny, so a NEW read permission cannot be unaudited by
 omission; (3) a policy or exemption names a permission the module does not declare.
-The module arrives in slices, so `PENDING_PAYROLL_READS` names the four reads that a later
+The module arrives in slices, so `PENDING_PAYROLL_READS` names the three reads that a later
 issue declares. It delays finding (3) only, for those keys only. An entry is refused when
 it is not an `hr_payroll` permission, names no issue, or is no longer needed.
 Today the exemptions are `periods.read`, `rules.read`, `deduction_types.read`, `sod_policy.read`, the
@@ -2009,12 +2053,12 @@ _Columns:_ Id — Severity — Finding — Required control — Implemented by
   - Severity: Required
   - Finding: **Rule versions: overlap, selection date, tamper evidence, retire.** "Draft-only editing" and "maker/checker" are stated, but not: non-overlapping effective ranges per rule set (two published versions in force on one date is ambiguous); which date selects a version for a period (start, end, pay date); a per-instance `published_by <> authored_by`; a content hash proving the published parameters were not altered by a privileged database role; and that `retire` is a stamp-only transition, not an edit. A version published with an effective date inside a finalized period is silent.
   - Required control: Exclusion/uniqueness so at most one published version per rule set is in force per date (the `btree_gist` question, §15, is resolved here); the selection date fixed in the design and recorded on the run; CHECK `published_by <> authored_by`; `content_digest` over canonical parameters computed at publish and verified at calculate; `retire` limited to its stamp columns by trigger; the citation, effective date and named reviewer NOT NULL and non-blank at publish.
-  - Implemented by: #958
+  - Implemented by: #958, in parts; §7.3 says what is built and what is not
 - **PS-08**
   - Severity: Required
   - Finding: **Rule evaluation is closed but not bounded.** No `eval` (good) but no limits: bracket count, lookup size, parameter size, component dependency order or cycles, numeric range, `NaN`/`Infinity` (PostgreSQL `numeric` accepts `NaN`).
   - Required control: Strict schema validation at draft and again at publish (unknown keys rejected); caps on tiers, lookup rows, parameter bytes and rules per set; components evaluated in a topological order validated acyclic at publish; percent and amount ranges bounded; finite values only (CHECK `amount = amount` style guard); the rounding mode and rounding point recorded on the version.
-  - Implemented by: #958
+  - Implemented by: #958, in parts; §7.3 says what is built and what is not
 - **PS-09**
   - Severity: Required
   - Finding: **Decimal discipline is stated for the wire and totals, not for line computation.** A percent of a base computed with a JavaScript `Number` loses cents silently; currency mismatch between compensation and run is unaddressed.
