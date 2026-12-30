@@ -26,6 +26,12 @@
 #
 #   GET /api/v1/modules/{moduleKey}/jobs
 #
+# THIS FILE DOES NOT SCHEDULE EVERY DECLARED JOB. Installing it alone leaves
+# jobs of several modules unscheduled. `ops/awcms-jobs.crontab` is generated
+# from the descriptors and is the complete list. The jobs missing here are named
+# in `tests/deploy-cron-manifest-coverage.test.ts`, which fails when a new job
+# is added to the registry and not to this file.
+#
 # ===========================================================================
 # The invocation pattern: one-shot container, NOT `docker exec`
 # ===========================================================================
@@ -71,9 +77,10 @@
 #                               (ADR-0179). Read by `$AWCMS_RUN_EMAIL_RING`
 #                               below and by nothing else: keep it OUT of
 #                               worker.env, so the ring reaches the jobs that
-#                               enqueue e-mail (`domain-events:dispatch-email`
-#                               and the three erasure notice jobs) and not every
-#                               job (Issue #1869). Needed only when
+#                               enqueue e-mail (`domain-events:dispatch-email`,
+#                               `channel-accounts:authorization-notice` and the
+#                               three erasure notice jobs) and not every job
+#                               (Issue #1869). Needed only when
 #                               EMAIL_ENABLED=true.
 #    Host must be `127.0.0.1` in the database ones, because of the shared network namespace.
 #
@@ -173,6 +180,12 @@ AWCMS_LOG=/var/log/awcms
 # blog_content — descriptor: "Every 1-5 minutes". This is what makes a
 # scheduled post actually appear; without it "publish at" is decoration.
 */2 * * * * $AWCMS_RUN blog:publish:scheduled >> $AWCMS_LOG/blog-publish-scheduled.log 2>&1
+
+# channel_accounts - descriptor: "Every 5 minutes". E-mails the owners of a
+# channel account about a conversation authorization that the provider ended
+# (Issue #2358, ADR-0205). No-op unless CHANNEL_ACCOUNTS_ENABLED is on. Queues
+# e-mail, so it needs the ring when EMAIL_ENABLED=true.
+3-59/5 * * * * $AWCMS_RUN_EMAIL_RING channel-accounts:authorization-notice >> $AWCMS_LOG/channel-accounts-authorization-notice.log 2>&1
 
 # ===========================================================================
 # Every quarter hour
