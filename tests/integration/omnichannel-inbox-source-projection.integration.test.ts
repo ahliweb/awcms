@@ -461,6 +461,121 @@ suite("inbox conversation sources, projection (#2322)", () => {
     expect((await conversation(ref))!.customer_state).toBe("opted_out");
   });
 
+  test("the SLA sweep applies an erasure recorded before a consent change that was applied", async () => {
+    const contact = crypto.randomUUID();
+    const ref = crypto.randomUUID();
+
+    await interaction(ref, contact, ago(10));
+    await dispatch();
+    await erasure(contact);
+    // Its delivery failed for good; the later change is delivered.
+    await getAdminSql()`
+      UPDATE awcms_domain_event_deliveries d SET status = 'dead_letter'
+      FROM awcms_domain_events e
+      WHERE e.id = d.event_id AND e.event_type = 'awcms.inbox_source.contact.erased'
+    `;
+    await optOut(contact);
+    await dispatch();
+    expect((await conversation(ref))!.customer_state).toBe("opted_out");
+
+    const sweep = () =>
+      withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+        applyRecentSourceCustomerStates(tx, TENANT, ago(60))
+      );
+
+    expect(await sweep()).toBe(1);
+    expect(await conversation(ref)).toMatchObject({
+      customer_state: "withdrawn",
+      status: "closed"
+    });
+    expect(await sweep()).toBe(0);
+  });
+
+  test("the SLA sweep knows the source module without the interaction in the log", async () => {
+    const contact = crypto.randomUUID();
+    const ref = crypto.randomUUID();
+
+    await interaction(ref, contact, ago(10));
+    await dispatch();
+    await getAdminSql().begin(async (tx) => {
+      await tx.unsafe("SET LOCAL session_replication_role = replica");
+      await tx`
+        DELETE FROM awcms_domain_events
+        WHERE tenant_id = ${TENANT} AND aggregate_id = ${ref}
+      `;
+    });
+    await optOut(contact);
+
+    expect(
+      await withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+        applyRecentSourceCustomerStates(tx, TENANT, ago(60))
+      )
+    ).toBe(1);
+  });
+
+  test("only a withdrawal may name an older event", async () => {
+    const contact = crypto.randomUUID();
+    const ref = crypto.randomUUID();
+
+    await interaction(ref, contact, ago(10));
+    await dispatch();
+    await optOut(contact);
+    await dispatch();
+    await publish({
+      kind: "consent",
+      sourceKey: SOURCE,
+      contactRef: contact,
+      action: "opt_in",
+      occurredAt: new Date()
+    });
+    await dispatch();
+
+    const [older] = (await getAdminSql()`
+      SELECT event_sequence::text AS seq FROM awcms_domain_events
+      WHERE tenant_id = ${TENANT} AND aggregate_id = ${contact}
+        AND payload->>'action' = 'opt_out'
+    `) as { seq: string }[];
+    const attempt = withTenantOrThrow(
+      getRuntimeSql(),
+      TENANT,
+      (tx) => tx`
+        UPDATE awcms_inbox_conversations
+        SET customer_state = 'opted_out',
+            customer_state_sequence = ${older!.seq}::bigint
+        WHERE tenant_id = ${TENANT} AND source_ref = ${ref}
+      `
+    );
+
+    expect(
+      await attempt.then(
+        () => "written",
+        (error) => error.errno
+      )
+    ).toBe("23514");
+  });
+
+  test("the projector's role cannot move a conversation to another module", async () => {
+    const ref = crypto.randomUUID();
+
+    await interaction(ref, crypto.randomUUID(), ago(10));
+    await dispatch();
+
+    const attempt = getWorkerRoleSql().begin(async (tx) => {
+      await tx`SELECT set_config('app.current_tenant_id', ${TENANT}, true)`;
+      await tx`
+        UPDATE awcms_inbox_conversations SET source_module = 'other'
+        WHERE tenant_id = ${TENANT} AND source_ref = ${ref}
+      `;
+    });
+
+    expect(
+      await attempt.then(
+        () => "written",
+        (error) => error.errno
+      )
+    ).toBe("42501");
+  });
+
   test("a rebuild gives the same rows and appends no event", async () => {
     const bot = await seedBot();
     const contact = crypto.randomUUID();
