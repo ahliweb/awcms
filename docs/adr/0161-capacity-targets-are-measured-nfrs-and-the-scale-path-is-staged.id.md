@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0161-capacity-targets-are-measured-nfrs-and-the-scale-path-is-staged.md)
 
-<!-- i18n-source-hash: sha256:42c84732d1922a2b095bd0582f4650b1f2296a91aa164548873e27c4b7de90c4 -->
+<!-- i18n-source-hash: sha256:6ab8d88e6ae1a8045fcf5ff16ec72888d0dfdee3b586abbb926563748f29c79e -->
 
 # ADR-0161 — Target kapasitas adalah NFR yang terukur, dan jalur skala bertahap
 
@@ -132,7 +132,9 @@ Satu nilai yang menentukan, dihitung aplikasi sendiri:
 2. Ia membaca `pg_last_wal_replay_lsn()` di standby. Ketertinggalannya adalah umur posisi tercatat terbaru yang sudah diputar ulang standby.
 3. Bila standby belum memutar ulang satu pun, ketertinggalannya tidak diketahui.
 
-Datanya tidak pernah lebih tua dari nilai ini. Sistem yang menganggur atau sehat memberi sekitar satu detik. Bila pencatatannya berhenti, nilainya naik, jadi baca kembali ke primary dengan sendirinya. Tulisan permintaan itu sendiri tidak mengubahnya, dan hanya satu jam yang dipakai. `now() - pg_last_xact_replay_timestamp()` tidak dipakai: ia naik saat primary menganggur, dan tepat setelah sebuah tulisan pada sistem yang sepi ia memberi umur tulisan sebelumnya.
+Datanya tidak lebih tua dari nilai ini. Pengecualiannya commit dengan `synchronous_commit = off`, yang bisa belum tampak sampai tiga kali `wal_writer_delay` lebih lama (bawaan 0,6 detik). Sistem yang menganggur atau sehat memberi sekitar satu detik. Bila pencatatannya berhenti, nilainya naik, jadi baca kembali ke primary dengan sendirinya. Tulisan permintaan itu sendiri tidak mengubahnya, dan hanya satu jam yang dipakai. `now() - pg_last_xact_replay_timestamp()` tidak dipakai: ia naik saat primary menganggur, dan tepat setelah sebuah tulisan pada sistem yang sepi ia memberi umur tulisan sebelumnya.
+
+Aturan ini mengandaikan standby mengikuti primary yang posisinya dicatat. Sesudah failover semua catatan dibuang, jadi ketertinggalannya mula-mula tidak diketahui; selebihnya tentang failover termasuk keputusan topologi yang masih terbuka.
 
 `pg_stat_replication` hanya untuk operator: ia menyembunyikan sebagian besar kolom dari peran tanpa `pg_read_all_stats`, dan `replay_lag` kosong begitu standby yang menganggur sudah menyusul. Peran aplikasi tidak mendapat hak baru.
 

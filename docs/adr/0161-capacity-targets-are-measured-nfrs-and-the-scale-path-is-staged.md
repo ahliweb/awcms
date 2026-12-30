@@ -130,7 +130,9 @@ One value decides, computed by the application itself:
 2. It reads `pg_last_wal_replay_lsn()` on the standby. The lag is the age of the newest noted position that the standby has replayed.
 3. If the standby has replayed none of them, the lag is unknown.
 
-The data is never older than this value. An idle or healthy system gives about one second. If the noting stops, the value grows, so reads go back to the primary by themselves. The writes of the request itself do not change it, and only one clock is used. `now() - pg_last_xact_replay_timestamp()` is not used: it grows while the primary is idle, and right after a write on a quiet system it gives the age of the write before.
+The data is not older than this value. The exception is a commit made with `synchronous_commit = off`, which may be missing for up to three times `wal_writer_delay` longer (0.6 seconds by default). An idle or healthy system gives about one second. If the noting stops, the value grows, so reads go back to the primary by themselves. The writes of the request itself do not change it, and only one clock is used. `now() - pg_last_xact_replay_timestamp()` is not used: it grows while the primary is idle, and right after a write on a quiet system it gives the age of the write before.
+
+The rule assumes that the standby follows the primary whose positions were noted. After a failover all notes are dropped, so the lag is unknown at first; the rest of failover belongs to the open topology decision.
 
 `pg_stat_replication` is for the operator only: it hides most columns from a role without `pg_read_all_stats`, and `replay_lag` is empty once an idle standby has caught up. The application role gets no new right.
 
