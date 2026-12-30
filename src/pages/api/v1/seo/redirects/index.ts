@@ -1,21 +1,13 @@
-import type { APIRoute } from "astro";
-
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   fail,
   jsonResponse,
   ok
 } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
 import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../../lib/security/request-body-limit";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
 import {
   computeRequestHash,
@@ -60,6 +52,13 @@ const CREATE_GUARD = {
 
 const IDEMPOTENCY_SCOPE = "seo_distribution_redirect_create";
 
+type ListPrepared = {
+  filters: RedirectListFilters;
+  cursor: NonNullable<ReturnType<typeof decodeKeysetCursor>> | undefined;
+};
+
+type CreatePrepared = { bodyValue: unknown; requestHash: string };
+
 /**
  * Issue #784 raised, and deliberately did NOT resolve, whether this should
  * pre-collapse redirect CHAINS for a consumer instead of returning raw
@@ -70,90 +69,68 @@ const IDEMPOTENCY_SCOPE = "seo_distribution_redirect_create";
  * Collapsing here would be a second place that same bounded walk has to stay
  * correct, for no consumer that has asked for it.
  */
-export const GET: APIRoute = async ({ request, cookies, url }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+export const GET = defineTenantRoute<ListPrepared>({
+  workClass: "interactive",
+  authorize: READ_GUARD,
+  prepare: ({ url }) => {
+    const cursorParam = url.searchParams.get("cursor");
+    const cursor = cursorParam ? decodeKeysetCursor(cursorParam) : undefined;
+    if (cursorParam && !cursor) {
+      return fail(400, "VALIDATION_ERROR", "cursor is malformed.");
+    }
 
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+    const filters: RedirectListFilters = {};
+    const stateParam = url.searchParams.get("state");
+    if (
+      stateParam === "active" ||
+      stateParam === "inactive" ||
+      stateParam === "archived"
+    ) {
+      filters.state = stateParam;
+    }
+    const targetTypeParam = url.searchParams.get("targetType");
+    if (
+      targetTypeParam === "relative_same_tenant" ||
+      targetTypeParam === "verified_external"
+    ) {
+      filters.targetType = targetTypeParam;
+    }
+    const q = url.searchParams.get("q");
+    if (q) filters.q = q;
 
-  const cursorParam = url.searchParams.get("cursor");
-  const cursor = cursorParam ? decodeKeysetCursor(cursorParam) : undefined;
-  if (cursorParam && !cursor) {
-    return fail(400, "VALIDATION_ERROR", "cursor is malformed.");
-  }
-
-  const filters: RedirectListFilters = {};
-  const stateParam = url.searchParams.get("state");
-  if (
-    stateParam === "active" ||
-    stateParam === "inactive" ||
-    stateParam === "archived"
-  ) {
-    filters.state = stateParam;
-  }
-  const targetTypeParam = url.searchParams.get("targetType");
-  if (
-    targetTypeParam === "relative_same_tenant" ||
-    targetTypeParam === "verified_external"
-  ) {
-    filters.targetType = targetTypeParam;
-  }
-  const q = url.searchParams.get("q");
-  if (q) filters.q = q;
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
+    return { filters, cursor: cursor ?? undefined };
+  },
+  handler: async ({ tx, tenantId, prepared }) => {
+    const { filters, cursor } = prepared;
 
     const { redirects, nextCursor } = await listRedirects(
       tx,
       tenantId,
       filters,
-      cursor ?? undefined
+      cursor
     );
 
     return ok({ redirects, nextCursor });
-  });
-};
+  }
+});
 
-export const POST: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+export const POST = defineTenantRoute<CreatePrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  authorize: CREATE_GUARD,
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
+    if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
 
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
-
-  const idempotencyKey = request.headers.get("idempotency-key");
-
-  const bodyRead = await readJsonBody(request);
-  if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
-
-  const requestHash = computeRequestHash(bodyRead.value ?? null);
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CREATE_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
+    return {
+      bodyValue: bodyRead.value,
+      requestHash: computeRequestHash(bodyRead.value ?? null)
+    };
+  },
+  handler: async ({ tx, tenantId, auth, prepared, request, locals, now }) => {
+    const { bodyValue, requestHash } = prepared;
+    const idempotencyKey = request.headers.get("idempotency-key");
+    const correlationId = locals.correlationId;
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and
     // the decision log now carries the row saying they were here.
@@ -186,7 +163,7 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
     }
 
     const allowedHosts = await resolveTenantAllowedHosts(tx, tenantId);
-    const validation = validateRedirectInput(bodyRead.value, { allowedHosts });
+    const validation = validateRedirectInput(bodyValue, { allowedHosts });
     if (!validation.ok) {
       return fail(
         400,
@@ -270,5 +247,5 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
     );
 
     return successResponse;
-  });
-};
+  }
+});

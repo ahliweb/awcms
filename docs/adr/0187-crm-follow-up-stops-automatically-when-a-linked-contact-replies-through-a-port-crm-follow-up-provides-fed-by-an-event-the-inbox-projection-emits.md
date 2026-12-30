@@ -212,4 +212,4 @@ The order rule is not asked for a staff task: any stop that reaches it applies, 
 
 ## Note (29 December 2026, proposed amendment, Issue #2322)
 
-Dated note only. [ADR-0206](0206-a-module-of-the-app-feeds-the-staff-inbox-through-four-body-free-events-and-a-declared-source.md), `Proposed`, gives a neutral inbox source a `contactRef` apart from its conversation. For such a source `contact_replied` would name the contact, not the conversation. Nothing changes for Telegram, and nothing is emitted for a neutral source yet.
+Dated note only. [ADR-0206](0206-a-module-of-the-app-feeds-the-staff-inbox-through-four-body-free-events-and-a-declared-source.md), `Proposed`, gives a neutral inbox source a `contactRef` apart from its conversation. For such a source `contact_replied` names the contact, not the conversation, and `crm_follow_up` accepts the neutral interaction as its source event. Nothing changes for Telegram.

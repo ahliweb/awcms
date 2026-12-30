@@ -1,13 +1,5 @@
-import type { APIRoute } from "astro";
-
-import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
+import { ok } from "../../../../../modules/_shared/api-response";
 import { listNotFoundObservations } from "../../../../../modules/seo-distribution/application/not-found-directory";
 import {
   SEO_MODULE_KEY,
@@ -27,31 +19,17 @@ const READ_GUARD = {
   action: "read" as const
 };
 
-export const GET: APIRoute = async ({ request, cookies, url }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
-
-  const unresolvedOnly = url.searchParams.get("unresolvedOnly") === "true";
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
-
+export const GET = defineTenantRoute<{ unresolvedOnly: boolean }>({
+  workClass: "interactive",
+  authorize: READ_GUARD,
+  prepare: ({ url }) => ({
+    unresolvedOnly: url.searchParams.get("unresolvedOnly") === "true"
+  }),
+  handler: async ({ tx, tenantId, prepared }) => {
+    const { unresolvedOnly } = prepared;
     const observations = await listNotFoundObservations(tx, tenantId, {
       unresolvedOnly
     });
     return ok({ observations });
-  });
-};
+  }
+});

@@ -48,8 +48,10 @@ import {
 } from "../domain/inbox-constants";
 import { assigneeEligibility } from "./assignee-eligibility";
 import { runSlaDailySummaryForTenant } from "./sla-daily-summary";
-import { projectEvent } from "./conversation-projector";
+import { readEnvelope } from "../domain/envelope-reader";
+import { applyCustomerState } from "./conversation-writes";
 import { applicableCustomerStateEvent } from "./customer-state-events";
+import { applyRecentSourceCustomerStates } from "./source-state-sweep";
 
 export type SlaTenantResult = {
   customerStateApplied: number;
@@ -132,17 +134,25 @@ export async function applyRecentCustomerStateChanges(
   let applied = 0;
 
   for (const event of events) {
-    const outcome = await projectEvent(tx, tenantId, {
-      id: event.id,
-      eventType: event.event_type,
-      payload: event.payload,
-      eventSequence: event.seq
-    });
+    const fact = readEnvelope(event.event_type, event.payload);
 
-    if (outcome === "state_applied") applied += 1;
+    if (
+      fact?.kind === "customer_state" &&
+      (await applyCustomerState(
+        tx,
+        tenantId,
+        fact.sourceKind,
+        fact.sourceRef,
+        fact.state,
+        event.seq
+      ))
+    ) {
+      applied += 1;
+    }
   }
 
-  return applied;
+  // Consent and erasure of the sources other modules own (ADR-0206).
+  return applied + (await applyRecentSourceCustomerStates(tx, tenantId, since));
 }
 
 /**

@@ -1,20 +1,10 @@
-import type { APIRoute } from "astro";
-
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import {
-  assertUuid,
-  withTenant
-} from "../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
+import { assertUuid } from "../../../../../lib/database/tenant-context";
 import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../../lib/security/request-body-limit";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
 import {
   dismissNotFoundObservation,
@@ -38,6 +28,11 @@ const UPDATE_GUARD = {
   action: "update" as const
 };
 
+type ResolvePrepared = {
+  id: string;
+  suggestedRedirectId: string | null;
+};
+
 function resolveId(params: Record<string, string | undefined>): string | null {
   const id = params.id;
   if (!id) return null;
@@ -49,57 +44,47 @@ function resolveId(params: Record<string, string | undefined>): string | null {
   }
 }
 
-export const POST: APIRoute = async ({ request, cookies, params, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+export const POST = defineTenantRoute<ResolvePrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  authorize: UPDATE_GUARD,
+  prepare: async ({ request, params }) => {
+    const id = resolveId(params);
+    if (!id) return fail(400, "VALIDATION_ERROR", "Observation id is invalid.");
 
-  const id = resolveId(params);
-  if (!id) return fail(400, "VALIDATION_ERROR", "Observation id is invalid.");
+    const bodyRead = await readJsonBody(request);
+    if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
+    const body = (bodyRead.value ?? {}) as Record<string, unknown>;
 
-  const bodyRead = await readJsonBody(request);
-  if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
-  const body = (bodyRead.value ?? {}) as Record<string, unknown>;
-
-  let suggestedRedirectId: string | null = null;
-  if (
-    body.suggestedRedirectId !== undefined &&
-    body.suggestedRedirectId !== null
-  ) {
-    if (typeof body.suggestedRedirectId !== "string") {
-      return fail(
-        400,
-        "VALIDATION_ERROR",
-        "suggestedRedirectId must be a UUID or null."
-      );
+    let suggestedRedirectId: string | null = null;
+    if (
+      body.suggestedRedirectId !== undefined &&
+      body.suggestedRedirectId !== null
+    ) {
+      if (typeof body.suggestedRedirectId !== "string") {
+        return fail(
+          400,
+          "VALIDATION_ERROR",
+          "suggestedRedirectId must be a UUID or null."
+        );
+      }
+      try {
+        assertUuid(body.suggestedRedirectId);
+      } catch {
+        return fail(
+          400,
+          "VALIDATION_ERROR",
+          "suggestedRedirectId must be a UUID or null."
+        );
+      }
+      suggestedRedirectId = body.suggestedRedirectId;
     }
-    try {
-      assertUuid(body.suggestedRedirectId);
-    } catch {
-      return fail(
-        400,
-        "VALIDATION_ERROR",
-        "suggestedRedirectId must be a UUID or null."
-      );
-    }
-    suggestedRedirectId = body.suggestedRedirectId;
-  }
 
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      UPDATE_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
+    return { id, suggestedRedirectId };
+  },
+  handler: async ({ tx, tenantId, auth, prepared, locals, now }) => {
+    const { id, suggestedRedirectId } = prepared;
+    const correlationId = locals.correlationId;
 
     // A suggested redirect must be one of THIS tenant's own rules (RLS-scoped read).
     if (suggestedRedirectId) {
@@ -138,37 +123,22 @@ export const POST: APIRoute = async ({ request, cookies, params, locals }) => {
     });
 
     return ok(observation);
-  });
-};
+  }
+});
 
-export const DELETE: APIRoute = async ({
-  request,
-  cookies,
-  params,
-  locals
-}) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+export const DELETE = defineTenantRoute<{ id: string }>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  authorize: UPDATE_GUARD,
+  prepare: ({ params }) => {
+    const id = resolveId(params);
+    if (!id) return fail(400, "VALIDATION_ERROR", "Observation id is invalid.");
 
-  const id = resolveId(params);
-  if (!id) return fail(400, "VALIDATION_ERROR", "Observation id is invalid.");
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      UPDATE_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
+    return { id };
+  },
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const { id } = prepared;
+    const correlationId = locals.correlationId;
 
     const dismissed = await dismissNotFoundObservation(tx, tenantId, id);
     if (!dismissed)
@@ -187,5 +157,5 @@ export const DELETE: APIRoute = async ({
     });
 
     return ok({ id, dismissed: true });
-  });
-};
+  }
+});

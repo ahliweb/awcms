@@ -230,8 +230,9 @@ pg_class WHERE relrowsecurity` for FORCE.
    back from the same point in time, `drift` 0. After any restore also run
    `bun run security:readiness` with the production environment (not a local
    `.env`).
-7. **Replay the erasures.** A backup still holds people who were erased after it was made.
-   Before the restored database serves anybody, erase them again (ADR-0202):
+7. **Replay the erasures and revocations.** A backup still holds people who were erased
+   after it was made, and access that was revoked. Before the restored database serves
+   anybody, erase and revoke again (ADR-0202, ADR-0208):
    - stop the scheduled `export-erasures.sh` until this step has ended with exit code `0`,
      or with exit code `2` and the copies described below: the restored ledger holds only
      what the backup held;
@@ -278,6 +279,35 @@ pg_class WHERE relrowsecurity` for FORCE.
      `data-lifecycle:account-erasure-notices:queue` after the release and before the
      approval; it finds no address any more and sends nothing to that person;
 
+   - role grants, business-scope assignments, machine credentials and delegated access
+     grants revoked after the backup are on the same list and are revoked again (kinds
+     ending in `_revoked`, ADR-0208). A scope assignment counted as `would_widen` is the
+     person's last scope limit in the restored database and is left in place. Check what
+     limit they have now: grant it first, then revoke the old one, or deactivate the
+     person. The dry run
+     undoes each entry on its own, so where both of a person's two scope limits were
+     revoked it says `would_revoke=2`, while `--apply` gives `revoked=1 would_widen=1`.
+     When the replay says that a tenant has no active user with the owner role,
+     because its successor was granted after the backup, grant it again as the database
+     owner and write it in the drill log:
+
+     ```sql
+     BEGIN;
+     SELECT set_config('app.current_tenant_id', '<tenant id>', true);
+     WITH granted AS (
+       INSERT INTO awcms_access_policies
+         (tenant_id, tenant_user_id, role_id, scope_id, reason)
+       SELECT tenant_id, '<tenant user id>', id, tenant_id, 'owner granted after a restore'
+       FROM awcms_roles
+       WHERE tenant_id = '<tenant id>' AND role_code = 'owner'
+         AND is_system AND deleted_at IS NULL
+       RETURNING id, tenant_id
+     )
+     INSERT INTO awcms_access_policy_events (tenant_id, policy_id, event_type, reason)
+     SELECT tenant_id, id, 'granted', 'owner granted after a restore' FROM granted;
+     COMMIT;
+     ```
+
    - repeat by hand what is counted as `manual` (a WhatsApp erasure with no hash). Keep the
      old keys in `WHATSAPP_RECIPIENT_HASH_KEYS` (ADR-0202 explains a rotated key);
    - check every `unknown_tenant` and `unconfirmed` line. They stay open on every run by
@@ -308,7 +338,8 @@ pg_class WHERE relrowsecurity` for FORCE.
    ```
 
    The restore also brings back consents that were withdrawn, suppressions, newsletter
-   unsubscribes, revoked access and changed passwords and second factors. No list holds
+   unsubscribes, deactivations, removed group memberships and role permissions, other
+   revoked access and changed passwords and second factors. The list of step 7 does not hold
    them. Where the database that is about to be overwritten can still be read, run these
    read-only queries on it BEFORE the restore, with the role the backup uses, and apply the
    same changes afterwards:
@@ -342,11 +373,13 @@ pg_class WHERE relrowsecurity` for FORCE.
    SELECT tenant_id, id FROM awcms_telegram_engagement_endpoints
     WHERE revoked_at > :since;
    SELECT tenant_id, id FROM awcms_telegram_bindings WHERE revoked_at > :since;
+   SELECT tenant_id, id FROM awcms_bff_clients WHERE updated_at > :since;
+   SELECT tenant_id, id FROM awcms_engagement_sources WHERE updated_at > :since;
+   -- For a list written before sql/1330 only (the replay warns when a list holds no
+   -- revocation). A newer list repeats these in step 7.
    SELECT tenant_id, id FROM awcms_machine_credentials WHERE revoked_at > :since;
    SELECT tenant_id, id FROM awcms_delegated_access_grants
     WHERE revoked_at > :since;
-   SELECT tenant_id, id FROM awcms_bff_clients WHERE updated_at > :since;
-   SELECT tenant_id, id FROM awcms_engagement_sources WHERE updated_at > :since;
    SELECT tenant_id, id FROM awcms_access_policies WHERE revoked_at > :since;
    SELECT tenant_id, id FROM awcms_business_scope_assignments
     WHERE revoked_at > :since;

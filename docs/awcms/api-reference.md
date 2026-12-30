@@ -9206,13 +9206,14 @@ Gated by seo_distribution.config.update. High-risk mutation — rewrites the pub
 
 **Responses**
 
-| Status | Description                                                                     | Schema                                 |
-| ------ | ------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The saved SEO defaults, or a replay of a prior identical request.               | object                                 |
-| 400    | Validation error.                                                               | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                     | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                     | [`ApiError`](#standard-error-envelope) |
-| 409    | The Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The saved SEO defaults, or a replay of a prior identical request.                                              | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | The Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).                                | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/seo/not-found` — List the privacy-minimized 404 governance dashboard
 
@@ -9255,13 +9256,14 @@ Mark an observation resolved, optionally attaching a same-tenant suggested redir
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | The resolved observation.   | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The resolved observation.                                                                                      | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/seo/not-found/{id}` — Dismiss a 404 observation
 
@@ -9279,13 +9281,14 @@ Hard-delete an observation the operator does not want to track. Audited. Gated b
 
 **Responses**
 
-| Status | Description                    | Schema                                 |
-| ------ | ------------------------------ | -------------------------------------- |
-| 200    | The observation was dismissed. | object                                 |
-| 400    | Validation error.              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.    | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.            | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The observation was dismissed.                                                                                 | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/seo/redirects` — List/search/filter redirect rules
 
@@ -9331,13 +9334,14 @@ High-risk: requires an Idempotency-Key, audited. A field of the wrong type is re
 
 **Responses**
 
-| Status | Description                                                                                               | Schema                                 |
-| ------ | --------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Redirect rule created (or an idempotent replay).                                                          | object                                 |
-| 400    | Validation error.                                                                                         | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                               | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                               | [`ApiError`](#standard-error-envelope) |
-| 409    | Source/scope conflict, redirect loop, over-long chain, or idempotency-key reuse with a different payload. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Redirect rule created (or an idempotent replay).                                                               | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | Source/scope conflict, redirect loop, over-long chain, or idempotency-key reuse with a different payload.      | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/seo/redirects/{id}` — Read one redirect rule
 
@@ -9379,14 +9383,15 @@ Replace the mutable fields (source path is immutable). Re-validates the target t
 
 **Responses**
 
-| Status | Description                                         | Schema                                 |
-| ------ | --------------------------------------------------- | -------------------------------------- |
-| 200    | Redirect rule updated.                              | object                                 |
-| 400    | Validation error.                                   | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                         | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                         | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                 | [`ApiError`](#standard-error-envelope) |
-| 409    | Source conflict, redirect loop, or over-long chain. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Redirect rule updated.                                                                                         | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | Source conflict, redirect loop, or over-long chain.                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/seo/redirects/{id}` — Soft-delete a redirect rule
 
@@ -9406,13 +9411,14 @@ Soft delete (a non-empty reason is required). Restore/purge via the lifecycle en
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Redirect rule soft-deleted. | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Redirect rule soft-deleted.                                                                                    | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/seo/redirects/{id}/lifecycle` — Transition a redirect rule's state / delete lifecycle
 
@@ -9433,14 +9439,15 @@ activate | deactivate | archive | restore | purge. Idempotency-keyed, audited. p
 
 **Responses**
 
-| Status | Description                                     | Schema                                 |
-| ------ | ----------------------------------------------- | -------------------------------------- |
-| 200    | The lifecycle transition result.                | object                                 |
-| 400    | Validation error.                               | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                     | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                     | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                             | [`ApiError`](#standard-error-envelope) |
-| 409    | Idempotency-key reuse with a different payload. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The lifecycle transition result.                                                                               | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | Idempotency-key reuse with a different payload.                                                                | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/seo/redirects/capture-url-change` — Capture a URL change into a redirect proposal/rule
 
@@ -9460,13 +9467,14 @@ Turn an old→new public path change into an audited redirect PROPOSAL (inactive
 
 **Responses**
 
-| Status | Description                                                                       | Schema                                 |
-| ------ | --------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The capture outcome (skipped/proposed/created).                                   | object                                 |
-| 400    | Validation error.                                                                 | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                       | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                       | [`ApiError`](#standard-error-envelope) |
-| 409    | Conflict/loop/chain rejection, or idempotency-key reuse with a different payload. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The capture outcome (skipped/proposed/created).                                                                | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict/loop/chain rejection, or idempotency-key reuse with a different payload.                              | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/seo/redirects/import` — Bulk-import redirect rules (with dry run)
 
@@ -9486,13 +9494,14 @@ Validate + safety-check up to 200 rules. dryRun: true returns a per-item report 
 
 **Responses**
 
-| Status | Description                                     | Schema                                 |
-| ------ | ----------------------------------------------- | -------------------------------------- |
-| 200    | The import report.                              | object                                 |
-| 400    | Validation error.                               | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                     | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                     | [`ApiError`](#standard-error-envelope) |
-| 409    | Idempotency-key reuse with a different payload. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The import report.                                                                                             | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | Idempotency-key reuse with a different payload.                                                                | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/seo/redirects/settings` — Read this tenant's redirect governance policy
 
@@ -9534,13 +9543,14 @@ High-risk (the legacy-blog toggle changes public routing intent): requires an Id
 
 **Responses**
 
-| Status | Description                                        | Schema                                 |
-| ------ | -------------------------------------------------- | -------------------------------------- |
-| 200    | Redirect policy updated (or an idempotent replay). | object                                 |
-| 400    | Validation error.                                  | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                        | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                        | [`ApiError`](#standard-error-envelope) |
-| 409    | Idempotency-key reuse with a different payload.    | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Redirect policy updated (or an idempotent replay).                                                             | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | Idempotency-key reuse with a different payload.                                                                | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/seo/redirects/validate` — Validate a redirect rule (dry run) + preview its chain
 
@@ -9559,12 +9569,13 @@ Read-only: normalize + validate a proposed rule (frozen open-redirect guard), pr
 
 **Responses**
 
-| Status | Description                            | Schema                                 |
-| ------ | -------------------------------------- | -------------------------------------- |
-| 200    | The validation + chain-preview result. | object                                 |
-| 400    | Validation error.                      | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.            | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.            | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The validation + chain-preview result.                                                                         | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ## Form Drafts
 
@@ -18204,16 +18215,16 @@ Requires `omnichannel_inbox.conversations.read`. A scope-confined caller (any ac
 
 **Parameters**
 
-| Name               | In     | Required | Type                                          | Description                              |
-| ------------------ | ------ | -------- | --------------------------------------------- | ---------------------------------------- |
-| `X-Correlation-ID` | header | no       | string                                        |                                          |
-| `status`           | query  | no       | enum(`open`, `pending`, `resolved`, `closed`) |                                          |
-| `assignee`         | query  | no       | string                                        | `me`, `unassigned`, or a tenant user id. |
-| `slaState`         | query  | no       | enum(`breached`)                              |                                          |
-| `tagId`            | query  | no       | string (uuid)                                 |                                          |
-| `sourceKind`       | query  | no       | enum(`telegram`, `website`)                   |                                          |
-| `limit`            | query  | no       | integer                                       |                                          |
-| `cursor`           | query  | no       | string                                        |                                          |
+| Name               | In     | Required | Type                                          | Description                                                                              |
+| ------------------ | ------ | -------- | --------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string                                        |                                                                                          |
+| `status`           | query  | no       | enum(`open`, `pending`, `resolved`, `closed`) |                                                                                          |
+| `assignee`         | query  | no       | string                                        | `me`, `unassigned`, or a tenant user id.                                                 |
+| `slaState`         | query  | no       | enum(`breached`)                              |                                                                                          |
+| `tagId`            | query  | no       | string (uuid)                                 |                                                                                          |
+| `sourceKind`       | query  | no       | string                                        | `telegram`, `website` or the key of a source a module of this build declares (ADR-0206). |
+| `limit`            | query  | no       | integer                                       |                                                                                          |
+| `cursor`           | query  | no       | string                                        |                                                                                          |
 
 **Responses**
 
@@ -25269,7 +25280,7 @@ A conversation: opaque references (the account-scoped Telegram contact id or the
 | Field                  | Type                                          | Required | Nullable | Description |
 | ---------------------- | --------------------------------------------- | -------- | -------- | ----------- |
 | `id`                   | string (uuid)                                 | no       | no       |             |
-| `sourceKind`           | enum(`telegram`, `website`)                   | no       | no       |             |
+| `sourceKind`           | string                                        | no       | no       |             |
 | `sourceRef`            | string (uuid)                                 | no       | no       |             |
 | `channelAccountId`     | string (uuid)                                 | no       | yes      |             |
 | `businessScope`        | object                                        | no       | yes      |             |
@@ -25291,7 +25302,7 @@ A conversation: opaque references (the account-scoped Telegram contact id or the
 ```json
 {
   "id": "00000000-0000-0000-0000-000000000000",
-  "sourceKind": "telegram",
+  "sourceKind": "string",
   "sourceRef": "00000000-0000-0000-0000-000000000000",
   "channelAccountId": "00000000-0000-0000-0000-000000000000",
   "businessScope": {
@@ -25334,7 +25345,7 @@ A conversation: opaque references (the account-scoped Telegram contact id or the
   "success": true,
   "data": {
     "id": "00000000-0000-0000-0000-000000000000",
-    "sourceKind": "telegram",
+    "sourceKind": "string",
     "sourceRef": "00000000-0000-0000-0000-000000000000",
     "channelAccountId": "00000000-0000-0000-0000-000000000000",
     "businessScope": {
@@ -25391,7 +25402,7 @@ A conversation: opaque references (the account-scoped Telegram contact id or the
     "items": [
       {
         "id": "00000000-0000-0000-0000-000000000000",
-        "sourceKind": "telegram",
+        "sourceKind": "string",
         "sourceRef": "00000000-0000-0000-0000-000000000000",
         "channelAccountId": "00000000-0000-0000-0000-000000000000",
         "businessScope": {
@@ -25441,7 +25452,7 @@ A conversation: opaque references (the account-scoped Telegram contact id or the
     "outcome": "assigned",
     "conversation": {
       "id": "00000000-0000-0000-0000-000000000000",
-      "sourceKind": "telegram",
+      "sourceKind": "string",
       "sourceRef": "00000000-0000-0000-0000-000000000000",
       "channelAccountId": "00000000-0000-0000-0000-000000000000",
       "businessScope": {
@@ -28225,10 +28236,10 @@ consumer/subscriber contract in this file).
 - `awcms.email.message.sent` — The email dispatcher (`bun run email:dispatch`) delivered a message through the configured provider. Documented contract only; producer is the structured JSON logger (`email/application/email-dispatch.ts`'s `email.dispatch.sent` log line). Issue #1160 (additive): a row of a tenant sender's lane carries `senderAccountId`; "sent" means accepted (queued) by the provider, never delivered.
 - `awcms.email.message.suppressed` — The email dispatcher found a claimed message's recipient newly present on `awcms_email_suppression_list` (added after enqueue, before dispatch) and skipped the provider call entirely. Documented contract only; producer is the structured JSON logger (`email/application/email-dispatch.ts`'s `email.dispatch.suppressed` log line).
 - `awcms.hr.commission.voided` — A commission accrual was voided (ADR-0132, Issue #1109), in the transaction that voided it: a pending or approved accrual, by the HTTP void route or by `CommissionAccrualPort.void` when the sale it came from was voided, refunded or cancelled. Producer: `hr-commission/application/hr-commission- accrual-ledger.ts`'s `transitionAccrual`. Payload: `accrualId`, `employmentId`, `sourceType`, `ruleKey`, `ruleVersion`, `fromStatus` (`pending` or `approved`), `reasonCode` (a code or null). Never an amount, a source reference, a payment reference or a name. A replayed void publishes nothing.
-- `awcms.inbox_source.consent.changed` — Whether the contact may be answered changed. Payload `InboxSourceConsentChanged`. The aggregate is the contact. Contract of the inbox conversation sources (ADR-0206, Issue #2322): body-free, a closed payload that the outbox enforces, is believed only from the module that declares the source. No consumer in this repository yet.
-- `awcms.inbox_source.contact.erased` — The source module erased the contact. Payload `InboxSourceContactErased`. The aggregate is the contact. Contract of the inbox conversation sources (ADR-0206, Issue #2322): body-free, a closed payload that the outbox enforces, is believed only from the module that declares the source. No consumer in this repository yet.
-- `awcms.inbox_source.interaction.received` — A person wrote on a channel that a module of the app owns. Payload `InboxSourceInteractionReceived`. The aggregate is the conversation. Contract of the inbox conversation sources (ADR-0206, Issue #2322): body-free, a closed payload that the outbox enforces, is believed only from the module that declares the source. No consumer in this repository yet.
-- `awcms.inbox_source.reply.recorded` — A staff member answered that conversation through the source module's own route. Payload `InboxSourceReplyRecorded`. The aggregate is the conversation. Contract of the inbox conversation sources (ADR-0206, Issue #2322): body-free, a closed payload that the outbox enforces, is believed only from the module that declares the source. No consumer in this repository yet.
+- `awcms.inbox_source.consent.changed` — Whether the contact may be answered changed. Payload `InboxSourceConsentChanged`. The aggregate is the contact. Contract of the inbox conversation sources (ADR-0206, Issue #2322): body-free, a closed payload that the outbox enforces, is believed only from the module that declares the source. Consumed by the inbox projector (`omnichannel_inbox.conversation_projector`).
+- `awcms.inbox_source.contact.erased` — The source module erased the contact. Payload `InboxSourceContactErased`. The aggregate is the contact. Contract of the inbox conversation sources (ADR-0206, Issue #2322): body-free, a closed payload that the outbox enforces, is believed only from the module that declares the source. Consumed by the inbox projector (`omnichannel_inbox.conversation_projector`).
+- `awcms.inbox_source.interaction.received` — A person wrote on a channel that a module of the app owns. Payload `InboxSourceInteractionReceived`. The aggregate is the conversation. Contract of the inbox conversation sources (ADR-0206, Issue #2322): body-free, a closed payload that the outbox enforces, is believed only from the module that declares the source. Consumed by the inbox projector (`omnichannel_inbox.conversation_projector`).
+- `awcms.inbox_source.reply.recorded` — A staff member answered that conversation through the source module's own route. Payload `InboxSourceReplyRecorded`. The aggregate is the conversation. Contract of the inbox conversation sources (ADR-0206, Issue #2322): body-free, a closed payload that the outbox enforces, is believed only from the module that declares the source. Consumed by the inbox projector (`omnichannel_inbox.conversation_projector`).
 - `awcms.inventory.movement.posted` — A stock movement was posted to the append-only inventory ledger and its balance updated, in ONE transaction (ADR-0126, Issue #887). Producer: `inventory/application/inventory-ledger.ts`'s posting core, shared by `postMovement`, `postAdjustment`, `reverseAdjustment` and `postTransfer` (a transfer publishes one event per leg). Published in the same commit as the movement, so a rolled-back posting publishes nothing; a REPLAY of an already-posted source identity publishes nothing either. Ordered per balance (`order_key` = location + item). The payload carries opaque item and source references and decimal-string quantities only — `movementId`, `locationId`, `itemType`, `itemRef`, `unitCode`, `movementType`, `operation`, `quantityDelta`, `balanceAfter`, `sourceType`, `sourceId`, `sourceLine`, `transferId`, `reversesMovementId`. Never the free-text note and never anything identifying a person.
 - `awcms.inventory.stock.low` — A stock balance crossed to or below its low-stock threshold (ADR-0126, Issue #887) — by a movement or by a threshold change. Producer: `inventory/application/inventory-ledger.ts`'s `recordLowStockTransition`. Published ONCE per downward crossing, not on every movement while the balance stays low, and never for the recovery (that is recorded in the signals table the reporting projection reads). Payload: `locationId`, `itemType`, `itemRef`, `onHand`, `threshold`, `movementId` (null when a threshold change caused it).
 - `awcms.omnichannel_inbox.conversation.contact_replied` — A verified INBOUND from a contact was applied to a conversation of the omnichannel inbox projection (ADR-0187 section 2, Issue #1485 O2). Producer (since slice S2): the inbox projector CONSUMER (`omnichannel_inbox.conversation_projector`), right after it applies a verified Telegram inbound; never on a rebuild, a sweep or a replayed delivery, never for a membership update, a consent change, a website submission (it names no channel account) or withdrawal, a staff response, an outbound echo or a notice. Payload `OmnichannelInboxContactReplied`: ids only, never a body, a name, a Telegram id or a contact value. The aggregate is the conversation, so one conversation's events keep their order. Consumer: `crm_follow_up` (`crm_follow_up.contact_signals`), which resolves the contact to the leads actively linked to it and stops their staff cadence; the inbox itself learns no lead (it is a System module, ADR-0013). Where no consumer is active the event costs one outbox row.
