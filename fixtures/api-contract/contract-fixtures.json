@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "6b91c2dc4322e1422b3986095705fa13dffbcaf44ecf71aa6b1a972d4d0cbd1d",
-  "contentSha256": "1e738b2430914c1603201c9db261cb8048b68e78a5222a512009de0ef2341764",
+  "contractSha256": "f6cfc8f6425d94d96d7ddee9da207ff61775e769916178a28dea3a9eb74351d8",
+  "contentSha256": "b04371cb45becfeb54075aca83fbecc1c8ece157634e55f850ebee8701c38e6d",
   "summary": {
     "operations": 824,
     "fixtures": 2103,
@@ -40509,6 +40509,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "seoConfigUpdate",
@@ -40604,6 +40607,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "seoNotFoundResolve",
@@ -40636,6 +40642,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "seoNotFoundDismiss"
@@ -40740,6 +40749,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "seoRedirectsCreate",
@@ -40794,6 +40806,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "seoRedirectsCaptureUrlChange",
@@ -40844,6 +40859,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "seoRedirectsImport",
@@ -40931,6 +40949,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "seoRedirectSettingsUpdate",
@@ -40961,6 +40982,9 @@
         },
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "seoRedirectsValidate",
@@ -41083,6 +41107,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "seoRedirectsUpdate",
@@ -41143,6 +41170,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "seoRedirectsDelete",
@@ -41190,6 +41220,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "seoRedirectsLifecycle",

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0193-authenticated-write-and-heavy-routes-get-a-default-per-principal-rate-limit-in-the-route-factories-with-a-reasoned-opt-out.md)
 
-<!-- i18n-source-hash: sha256:400fa7c23be1256c8b1059b3e070b470e7b9840f94a91cd456f26af8f89f9436 -->
+<!-- i18n-source-hash: sha256:977a81e96d4bb35b11120d678a0136a0f79b99c6c4e6d59003eccdddcd715e81 -->
 
 # ADR-0193 — Route tulis dan route berat yang terautentikasi mendapat rate limit bawaan per principal di factory route, dengan opt-out beralasan
 
@@ -351,6 +351,18 @@ Kredensial mesin. Lima tulis dengan guard berstatus (`update`, `publish`, `archi
 Perbedaan dari main, semuanya milik factory. Jawaban ukuran body dan pemeriksaan `Idempotency-Key` kini datang sesudah jawaban izin, dan jawaban ukuran body pindah dari sebelum ke sesudahnya (ditahan oleh `prepare`), seperti gelombang sebelumnya. Pencarian idempotensi, penulisan audit dan purge, dan respons tersimpan tidak berubah, dan permintaan yang ditolak limiter tidak menyimpan baris idempotensi.
 
 Kontrak: enam operasi yang baru dibatasi merujuk `RateLimited` bersama (hanya 429 tambahan). Bukti: `tests/route-rate-limit-step4-wave3c.test.ts` (tingkat sumber, tanpa DB) mengunci jangkauan limiter, kelas, postur, ketiadaan `withTenant`, dan penghapusan dari ledger; `tests/integration/route-rate-limit-step4-wave3c.integration.test.ts` menjalankan handler sungguhan (penolakan mesin dengan baris deny dan tanpa tulisan, izin sebelum penolakan, kontrak idempotensi wajib/replay/konflik, anggaran bawaan, mode lapor).
+
+### 2026-12-30: langkah 4 gelombang 4 memindahkan rute admin SEO (11 handler tulis buatan-tangan) ke factory
+
+Langkah 4, gelombang keempat, satu modul: sepuluh berkas rute di `src/pages/api/v1/seo` (bawaan, aturan redirect dan siklus hidupnya, validate, impor, penangkapan perubahan URL, pengaturan redirect, dan pengamatan 404) yang membuka transaksi tenant sendiri. Semuanya pindah ke `defineTenantRoute` dengan pemeriksaan izin (`seo_distribution` / `config`, `redirect`, `not_found`), scope dan replay idempotensi, baris audit, antrean purge edge-cache, kode galat, dan bentuk respons yang sama. Lima handler baca di berkas itu ikut pindah dan tidak dihitung ke limiter. Ratchet turun dari 142 ke 132 berkas; 92 handler tulis buatan-tangan tersisa (blog 31, workflows 13, auth 12, sync 6, tenant 5, comments 5, dan 20 di 8 modul kecil).
+
+Kelas. Kesebelas tulis tetap di bawaan metode `write`: pengaturan redirect dan penemuan mengatur cara halaman publik ditemukan, tidak memberi akses, tidak mengirim apa pun ke penyedia, dan tidak memulai build. Impor dibatasi 200 aturan dan hanya menulis baris lokal. Aksi `purge` pada rute siklus hidup tidak dapat dibatalkan untuk satu aturan yang sudah dihapus lunak; ia berbagi rute dengan empat aksi yang dapat dibalik dan kelas dideklarasikan per rute, sehingga tetap `write`. Tidak ada rute `costly_write` atau `sensitive_write` baru, sehingga jumlahnya tetap 12 dan 21.
+
+Kredensial mesin. Sepuluh tulis berstatus mendeklarasikan `machineWrite: "refuse"`. Pembukaan buatan-tangan tidak meneruskan alamat klien, sehingga kredensial kelas tulis sudah ditolak di semuanya; deklarasi ini mempertahankan jawaban itu setelah pemindahan dan mencatatnya di guard. Ini mencakup impor dan penangkapan perubahan URL, yang bentuknya untuk integrasi tetapi tidak pernah menerima kredensial mesin; menerimanya adalah keputusan baru. `validate` (guard `read`) dan handler baca tidak mendeklarasikan apa pun.
+
+Perbedaan dari main, semuanya milik factory. Jawaban ukuran body, validasi input, id tidak valid, dan kursor rusak kini datang sesudah jawaban izin (ditahan oleh `prepare`): pemanggil tanpa izin mendapat `403` dan baris decision log, bukan `400` atau `413` yang dulu mendahului pemeriksaan. Satu rute mempertahankan urutan lamanya. Guard siklus hidup adalah fungsi dari body (`purge` memerlukan `redirect.delete`, sisanya `redirect.update`), sehingga memakai bentuk fungsi dari `authorize`: input yang ditolak dijawab sebelum otorisasi, seperti di main, dan rute itu tetap di ledger utang otorisasi-dahulu, karena mengotorisasi aksi tebakan atau gabungan keduanya adalah keputusan produk. Ia menyebut `authorizeUnprepared` (`redirect.update`), sehingga kredensial mesin dengan body yang ditolak kini mendapat `403` dan baris deny, bukan `400`.
+
+Kontrak: sebelas operasi yang baru dibatasi merujuk `RateLimited` bersama (hanya 429 tambahan). Bukti: `tests/route-rate-limit-step4-wave4.test.ts` (tingkat sumber, tanpa DB) dan `tests/integration/route-rate-limit-step4-wave4.integration.test.ts` (handler sungguhan).
 
 ## Lampiran A — route tulis dan berat terautentikasi tanpa limiter saat ini
 

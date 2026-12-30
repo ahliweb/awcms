@@ -1,17 +1,9 @@
-import type { APIRoute } from "astro";
-
-import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
+import { ok } from "../../../../../modules/_shared/api-response";
 import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../../lib/security/request-body-limit";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
 import { checkRedirectSafety } from "../../../../../modules/seo-distribution/application/redirect-safety";
 import { resolveTenantAllowedHosts } from "../../../../../modules/seo-distribution/application/tenant-allowed-hosts";
 import type { RedirectChainOutcome } from "../../../../../modules/seo-distribution/domain/redirect-chain";
@@ -59,31 +51,20 @@ function describeChain(outcome: RedirectChainOutcome) {
   };
 }
 
-export const POST: APIRoute = async ({ request, cookies }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+export const POST = defineTenantRoute<{ bodyValue: unknown }>({
+  workClass: "interactive",
+  authorize: READ_GUARD,
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
+    if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
 
-  const bodyRead = await readJsonBody(request);
-  if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
+    return { bodyValue: bodyRead.value };
+  },
+  handler: async ({ tx, tenantId, prepared, now }) => {
+    const { bodyValue } = prepared;
 
     const allowedHosts = await resolveTenantAllowedHosts(tx, tenantId);
-    const validation = validateRedirectInput(bodyRead.value, { allowedHosts });
+    const validation = validateRedirectInput(bodyValue, { allowedHosts });
 
     if (!validation.ok) {
       return ok({ valid: false, errors: validation.errors });
@@ -106,5 +87,5 @@ export const POST: APIRoute = async ({ request, cookies }) => {
       conflict: safety.ok ? null : (safety.conflict ?? null),
       issue: safety.ok ? null : { code: safety.code, message: safety.message }
     });
-  });
-};
+  }
+});
