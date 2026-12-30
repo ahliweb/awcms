@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:d0a02077de35877fa2a47473c144a638b07fc6554e5f544b8c7641aa9a41f212 -->
+<!-- i18n-source-hash: sha256:6109723797eb00a88062bcad9498a9c0d55f423813b0f5c0345ef7fd2ad8ffea -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -231,8 +231,16 @@ lama tidak ada yang berubah dan pemanggilnya mencoba lagi.
     milik siapa pun.
   - Permintaan intake komisi yang sudah selesai: lewat profil pada hubungan kerjanya.
   - Retensi prospek (`sql/1311`: sapuan dan pemberitahuan sebelumnya) dan tugas tindak lanjut
-    yang tertutup: lewat profil yang ditautkan ke prospeknya (ADR-0188). Prospek yang
-    digabungkan juga ditahan oleh tautan prospek tujuan gabungnya, satu langkah saja.
+    yang tertutup: lewat profil yang ditautkan ke prospeknya (ADR-0188). Penggabungan
+    membiarkan tautan pada prospek tempat ia dibuat, jadi:
+    - tugas tindak lanjut ditahan ke dua arah, satu langkah tiap arah;
+    - sapuan dan pemberitahuan menahan prospek yang digabungkan ke prospek tertaut, **tetapi
+      tidak menahan prospek tujuan bila hanya prospek yang diserap yang tertaut**. Prospek itu
+      jatuh tempo dan dihapus seperti biasa; tautkan juga prospek tujuannya. Menutup celah ini
+      memerlukan fungsi pemberitahuan membaca catatan penggabungan.
+  - Prospek yang ditahan tidak diberi pemberitahuan. Setelah pembatasannya ditolak, ditutup,
+    atau dicabut, prospek yang sudah lewat masa bisa dihapus sapuan berikutnya sebelum ada
+    pemberitahuan. Melepas tautan sebuah prospek juga melepas penahanannya.
   - Tiap pertanyaan bagian dari pernyataan yang memilih barisnya, sebelum `LIMIT`-nya. Bila
     tidak bisa dijawab, tidak ada yang dihapus. Tidak ada lantai basis data untuk semua ini.
   - Tidak dicakup: prospek tanpa tautan; baris yang hanya memuat nomor atau hash (WhatsApp,

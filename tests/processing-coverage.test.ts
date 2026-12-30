@@ -77,6 +77,9 @@ function asking(): string[] {
 
       for (const kind of portCalls(source)) found.add(`${key} ${kind}`);
 
+      // The follow-up purge asks `crm_leads`, which owns the link.
+      if (source.includes(".listHeldLeadIds(")) found.add(`${key} a purge`);
+
       if (
         /(-queue-purge|retention-purge|comment-retention|form-draft-purge|intake-poster)\.ts$/.test(
           file

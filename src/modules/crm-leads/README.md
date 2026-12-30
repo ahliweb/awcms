@@ -266,7 +266,10 @@ Owner decisions of 6 and 8 December 2026. `bun run crm-leads:retention:sweep` (d
 
 **A restriction of processing (#2463, ADR-0203, `sql/1311`).** The sweep, its dry run and the
 notice before the erasure leave out a lead linked (ADR-0188) to a profile whose restriction is
-`requested` or `applied`, and a lead merged into such a lead (one step). The condition is inside
+`requested` or `applied`, and a lead merged into such a lead (one step). **It does not hold the
+surviving lead when only the absorbed one is linked**: link the survivor too. A held lead gets
+no notice, so once the restriction is refused, closed or lifted an overdue lead can be erased by
+the next sweep before any notice goes out. Removing the link releases the hold too. The condition is inside
 both functions, before each `LIMIT`, so a held lead takes no place in a batch, and nothing is
 erased when it cannot be read. A lead without a link is not held. No database floor enforces
 this condition.

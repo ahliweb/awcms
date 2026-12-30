@@ -3155,8 +3155,10 @@ export const WORKER_COLUMN_GRANTS: Record<
   // sql/970 (Issue #1485 O2, ADR-0187): the same lookup joins the lead to say
   // whether it is still open. The id, the tenant, the status and the soft-delete
   // stamp only: never a name, a contact point, an owner, a stage or a pipeline.
+  // sql/1310 (Issue #2463): merged_into_lead_id, so that a restriction holds
+  // both sides of a merge.
   awcms_crm_leads: {
-    SELECT: ["tenant_id", "id", "status", "deleted_at"]
+    SELECT: ["tenant_id", "id", "status", "deleted_at", "merged_into_lead_id"]
   },
   // sql/382 (Issue #1164): the generic purge's key, tenant and cursor, plus
   // what the projector reads and writes when the domain-event dispatcher runs it

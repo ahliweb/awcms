@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:7ee810f2ff9d66665ce21f3e2be56699e9e95c5f5aaf4d2791147c9e03b84687 -->
+<!-- i18n-source-hash: sha256:3206656de57483a7c45b178041b74ef3f88506478119f5bcd35d8b19b46f2cb1 -->
 
 # `crm_follow_up`
 
@@ -118,8 +118,10 @@ Setelah ada balasan, tidak ada aturan yang membuat tugas lagi untuk lead itu. "T
 
 **Pembatasan pemrosesan (#2463, ADR-0203).** Tugas milik lead yang tertaut ke profil yang
 pembatasannya `requested` atau `applied` tetap ada, beserta aksi dan notifikasinya, sampai
-pembatasannya berakhir. Syaratnya bagian dari pernyataan yang memilih tugas. Lead tanpa tautan
-tidak ditahan. `sql/1310` mengizinkan `awcms_worker` membaca tautannya.
+pembatasannya berakhir, juga bila lead itu dan lead yang tertaut pernah digabungkan, ke arah
+mana pun (satu langkah). `crm_leads` menjawab lead mana saja, dalam transaksi yang sama. Lead
+tanpa tautan tidak ditahan, dan melepas tautan melepas penahanan. `sql/1310` mengizinkan
+`awcms_worker` membaca tautan dan `merged_into_lead_id`.
 
 ## Berhenti otomatis ketika kontak yang tertaut mencabut consent atau memblokir pengirim (Issue #1485 O2, ADR-0187, irisan S3)
 

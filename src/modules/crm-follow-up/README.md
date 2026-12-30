@@ -110,8 +110,10 @@ After a reply no rule creates a task for the lead again. "Call back on Tuesday",
 
 **A restriction of processing (#2463, ADR-0203).** The tasks of a lead linked to a profile
 whose restriction is `requested` or `applied` stay, with their actions and notifications, until
-it ends. The condition is part of the statement that picks the tasks. A lead without a link is
-not held. `sql/1310` lets `awcms_worker` read the link.
+it ends, also when that lead and the linked one were merged, in either direction (one step).
+`crm_leads` answers which leads those are, in the same transaction. A lead without a link is not
+held, and removing the link releases the hold. `sql/1310` lets `awcms_worker` read the link and
+`merged_into_lead_id`.
 
 ## Automatic stop when a linked contact withdraws consent or blocks the sender (Issue #1485 O2, ADR-0187, slice S3)
 

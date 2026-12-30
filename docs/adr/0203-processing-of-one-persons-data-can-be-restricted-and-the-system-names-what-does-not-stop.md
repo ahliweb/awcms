@@ -218,8 +218,16 @@ changes and the caller retries.
     order of age, so one held record would hold back every younger one, of everybody.
   - Settled commission intake requests: by the profile of the employment.
   - Lead retention (`sql/1311`: the sweep and the notice before it) and closed follow-up tasks:
-    by the profile the lead is linked to (ADR-0188). A merged lead is also held by the link of
-    the lead it was merged into, one step only.
+    by the profile the lead is linked to (ADR-0188). A merge keeps the link on the lead it was
+    made for, so:
+    - follow-up tasks are held in both directions, one step each way;
+    - the sweep and the notice hold a lead that was merged into a linked one, **but not the
+      surviving lead when only the absorbed one is linked**. That lead is due and erased as
+      usual; link the survivor too. Closing this needs the notice function to read the merge
+      records.
+  - A held lead gets no notice. Once the restriction is refused, closed or lifted, an overdue
+    lead can be erased by the next sweep before any notice goes out. Removing the link of a
+    lead releases the hold too.
   - Each question is part of the statement that picks the rows, before its `LIMIT`. When it
     cannot be answered, nothing is deleted. There is no database floor for these.
   - Not covered: a lead without a link; rows that hold only a number or a hash (WhatsApp,

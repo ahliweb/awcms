@@ -37,6 +37,7 @@ import {
 import { resetDatabaseCircuitBreakerForTests } from "../../src/lib/database/circuit-breaker";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import type { LegalHoldGuardPort } from "../../src/modules/_shared/ports/legal-hold-guard-port";
+import { crmLeadRestrictionHoldPortAdapter } from "../../src/modules/crm-leads/application/lead-restriction-hold-port-adapter";
 import { purgeCrmFollowUp } from "../../src/modules/crm-follow-up/application/crm-follow-up-retention-purge";
 import {
   CRM_FOLLOW_UP_LIFECYCLE_KEYS,
@@ -246,23 +247,64 @@ suite("crm_follow_up retention against PostgreSQL (sql/466)", () => {
 
       return rows[0]!.id;
     });
-    const run = () =>
-      purgeCrmFollowUp(worker, TENANT_A, noHold, {
-        correlationId: "corr-restriction"
+    // Merged both ways with the linked lead: into it, and away from it.
+    const absorbed = await seedTask({ status: "completed", ageDays: 600 });
+    const survivor = await seedTask({ status: "completed", ageDays: 600 });
+    const leadOf = async (taskId: string) =>
+      (
+        (await admin`
+          SELECT lead_id FROM awcms_crm_follow_up_tasks WHERE id = ${taskId}
+        `) as { lead_id: string }[]
+      )[0]!.lead_id;
+    const lead = async (id: string, mergedInto: string | null) =>
+      admin.begin(async (tx) => {
+        // Only the columns the hold reads matter: the foreign keys are off.
+        await tx.unsafe("SET LOCAL session_replication_role = replica");
+        await tx`
+          INSERT INTO awcms_crm_leads
+            (id, tenant_id, pipeline_id, revision_id, stage_key, stage_category,
+             stage_entered_at, display_name, status, merged_into_lead_id)
+          VALUES (${id}, ${TENANT_A}, ${crypto.randomUUID()},
+                  ${crypto.randomUUID()}, 'new', 'new', now(), 'Prospect',
+                  ${mergedInto ? "merged" : "open"}, ${mergedInto})
+        `;
       });
+    const heldLead = await leadOf(held.taskId);
+    const survivorLead = await leadOf(survivor.taskId);
+
+    await lead(heldLead, survivorLead);
+    await lead(survivorLead, null);
+    await lead(await leadOf(absorbed.taskId), heldLead);
+
+    const run = () =>
+      purgeCrmFollowUp(
+        worker,
+        TENANT_A,
+        noHold,
+        crmLeadRestrictionHoldPortAdapter,
+        {
+          correlationId: "corr-restriction"
+        }
+      );
 
     expect((await run()).purgedTasks).toBe(1);
     expect(await exists("awcms_crm_follow_up_tasks", unlinked.taskId)).toBe(
       false
     );
     expect(await exists("awcms_crm_follow_up_tasks", held.taskId)).toBe(true);
+    expect(await exists("awcms_crm_follow_up_tasks", absorbed.taskId)).toBe(
+      true
+    );
+    expect(await exists("awcms_crm_follow_up_tasks", survivor.taskId)).toBe(
+      true
+    );
 
     await admin.begin(async (tx) => {
       await tx.unsafe("SET LOCAL session_replication_role = replica");
       await tx`DELETE FROM awcms_processing_restrictions WHERE id = ${restriction}`;
     });
 
-    expect((await run()).purgedTasks).toBe(1);
+    expect((await run()).purgedTasks).toBe(3);
     expect(await exists("awcms_crm_follow_up_tasks", held.taskId)).toBe(false);
   });
 
@@ -307,9 +349,15 @@ suite("crm_follow_up retention against PostgreSQL (sql/466)", () => {
       RETURNING id
     `) as { id: string }[];
 
-    const result = await purgeCrmFollowUp(worker, TENANT_A, noHold, {
-      correlationId: "corr-retention"
-    });
+    const result = await purgeCrmFollowUp(
+      worker,
+      TENANT_A,
+      noHold,
+      crmLeadRestrictionHoldPortAdapter,
+      {
+        correlationId: "corr-retention"
+      }
+    );
 
     expect(result).toEqual({
       purgedTasks: 2,
@@ -365,7 +413,14 @@ suite("crm_follow_up retention against PostgreSQL (sql/466)", () => {
     expect(JSON.stringify(audit[0]!.attributes)).not.toContain("Call back");
 
     // A second pass finds nothing more.
-    expect(await purgeCrmFollowUp(worker, TENANT_A, noHold)).toMatchObject({
+    expect(
+      await purgeCrmFollowUp(
+        worker,
+        TENANT_A,
+        noHold,
+        crmLeadRestrictionHoldPortAdapter
+      )
+    ).toMatchObject({
       purgedTasks: 0,
       purgedActions: 0,
       purgedNotifications: 0
@@ -385,9 +440,15 @@ suite("crm_follow_up retention against PostgreSQL (sql/466)", () => {
     let removed = 0;
 
     for (let pass = 0; pass < 5; pass += 1) {
-      const result = await purgeCrmFollowUp(worker, TENANT_A, noHold, {
-        batchLimit: 2
-      });
+      const result = await purgeCrmFollowUp(
+        worker,
+        TENANT_A,
+        noHold,
+        crmLeadRestrictionHoldPortAdapter,
+        {
+          batchLimit: 2
+        }
+      );
 
       expect(result.purgedTasks).toBeLessThanOrEqual(2);
       removed += result.purgedTasks;
@@ -410,7 +471,12 @@ suite("crm_follow_up retention against PostgreSQL (sql/466)", () => {
       ageDays: 800
     });
 
-    await purgeCrmFollowUp(worker, TENANT_A, noHold);
+    await purgeCrmFollowUp(
+      worker,
+      TENANT_A,
+      noHold,
+      crmLeadRestrictionHoldPortAdapter
+    );
 
     expect(await exists("awcms_crm_follow_up_tasks", b.taskId)).toBe(true);
   });
@@ -430,7 +496,14 @@ suite("crm_follow_up retention against PostgreSQL (sql/466)", () => {
         key === CRM_FOLLOW_UP_NOTIFICATIONS_LIFECYCLE_KEY
     };
 
-    expect(await purgeCrmFollowUp(worker, TENANT_A, hold)).toEqual({
+    expect(
+      await purgeCrmFollowUp(
+        worker,
+        TENANT_A,
+        hold,
+        crmLeadRestrictionHoldPortAdapter
+      )
+    ).toEqual({
       purgedTasks: 0,
       purgedActions: 0,
       purgedNotifications: 0,
@@ -443,7 +516,13 @@ suite("crm_follow_up retention against PostgreSQL (sql/466)", () => {
     const worker = await requireWorker();
     const young = await seedTask({ status: "completed", ageDays: 100 });
 
-    await purgeCrmFollowUp(worker, TENANT_A, noHold, { retentionDays: 30 });
+    await purgeCrmFollowUp(
+      worker,
+      TENANT_A,
+      noHold,
+      crmLeadRestrictionHoldPortAdapter,
+      { retentionDays: 30 }
+    );
 
     expect(await exists("awcms_crm_follow_up_tasks", young.taskId)).toBe(true);
   });
@@ -587,7 +666,13 @@ suite("crm_follow_up retention against PostgreSQL (sql/466)", () => {
     }
 
     expect(
-      await purgeCrmFollowUp(worker, TENANT_A, noHold, { retentionDays: 365 })
+      await purgeCrmFollowUp(
+        worker,
+        TENANT_A,
+        noHold,
+        crmLeadRestrictionHoldPortAdapter,
+        { retentionDays: 365 }
+      )
     ).toMatchObject({
       purgedTasks: 0,
       purgedActions: 0,
