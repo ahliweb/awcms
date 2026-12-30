@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0160-omnichannel-inbox-is-a-rebuildable-body-free-staff-work-projection-over-verified-envelopes.md)
 
-<!-- i18n-source-hash: sha256:ae799234ee490a9093aedffe8489373ed5051d6e479ba32fc428bc8688dd8daf -->
+<!-- i18n-source-hash: sha256:ab2878ac105812e6149df77841b2ee602acb7edaf2bf56328424b6291379dc12 -->
 
 # ADR-0160 — Inbox omnichannel adalah proyeksi kerja staf yang dapat dibangun ulang, tanpa isi pesan, di atas envelope terverifikasi
 
@@ -104,4 +104,4 @@ Hanya catatan bertanggal: Keputusan di atas tidak berubah, dan jawaban di bawah 
 
 ## Catatan (29 Desember 2026, usulan amandemen, Issue #2322)
 
-Hanya catatan bertanggal; Keputusan di atas tidak berubah. [ADR-0206](0206-a-module-of-the-app-feeds-the-staff-inbox-through-four-body-free-events-and-a-declared-source.id.md), berstatus `Usulan`, menambah sumber yang dideklarasikan modul lain dan memisahkan kontak dari percakapan. Sampai ia diterima dan irisan keduanya mendarat, bagian 2 di atas menggambarkan yang diproyeksikan.
+Hanya catatan bertanggal; Keputusan di atas tidak berubah. [ADR-0206](0206-a-module-of-the-app-feeds-the-staff-inbox-through-four-body-free-events-and-a-declared-source.id.md), berstatus `Usulan`, menambah sumber yang dideklarasikan modul lain dan memisahkan kontak dari percakapan. Proyeksinya sudah diimplementasikan: selain kanal di bagian 2 di atas, proyektor membaca empat event netral dari sumber yang dideklarasikan.

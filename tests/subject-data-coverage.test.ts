@@ -465,6 +465,7 @@ describe("the contract version records the addition", () => {
     // 4.37.0 (Issue #2463) lets `personVia` name `awcms_tenant_users`; nothing here.
     // 4.38.0 (Issue #2463) adds the condition `personByAddress` to `purgeableRows`; nothing here.
     // 4.39.0 (Issue #2463) adds `archive.archivedColumn`; nothing here.
-    expect(MODULE_CONTRACT_VERSION).toBe("4.39.0");
+    // 4.40.0 (Issue #2322) adds `channelProviders` of an inbox source; nothing here.
+    expect(MODULE_CONTRACT_VERSION).toBe("4.40.0");
   });
 });

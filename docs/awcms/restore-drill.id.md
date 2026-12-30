@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:7a16cd968dd1a790f7184dd36c87027affc4447df27297492802926d1f8b1699 -->
+<!-- i18n-source-hash: sha256:f686d5a46c05320c21f2ec5a0896c3ceb52cb15f6e7e1d8dbb4dc46842f42b56 -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -234,8 +234,9 @@ WHERE relrowsecurity` untuk FORCE.
    kembali dari titik waktu yang sama, `drift` 0. Setelah restore apa pun jalankan
    juga `bun run security:readiness` dengan environment produksi (bukan `.env`
    lokal).
-7. **Putar ulang penghapusan.** Backup masih memuat orang yang dihapus setelah backup itu
-   dibuat. Sebelum basis data hasil pemulihan melayani siapa pun, hapus mereka lagi (ADR-0202):
+7. **Putar ulang penghapusan dan pencabutan.** Backup masih memuat orang yang dihapus
+   setelah backup itu dibuat, dan akses yang sudah dicabut. Sebelum basis data hasil
+   pemulihan melayani siapa pun, hapus dan cabut lagi (ADR-0202, ADR-0208):
    - hentikan `export-erasures.sh` terjadwal sampai langkah ini berakhir dengan kode keluar
      `0`, atau dengan kode `2` dan salinan yang dijelaskan di bawah: buku catatan hasil
      pemulihan hanya memuat isi cadangan;
@@ -286,6 +287,36 @@ WHERE relrowsecurity` untuk FORCE.
      persetujuan; job itu tidak menemukan alamat lagi dan tidak mengirim apa pun ke orang
      itu;
 
+   - hibah peran, penugasan cakupan bisnis, kredensial mesin, dan hak akses titipan yang
+     dicabut setelah backup ada di daftar yang sama dan dicabut lagi (jenis yang berakhiran
+     `_revoked`, ADR-0208). Penugasan cakupan yang dihitung `would_widen` adalah batas
+     cakupan terakhir orang itu di basis data hasil pemulihan dan dibiarkan. Periksa batas
+     yang ia miliki sekarang: berikan dulu lalu cabut yang lama, atau nonaktifkan orangnya.
+     Dry run
+     membatalkan tiap entri sendiri-sendiri, jadi bila kedua batas cakupan seseorang
+     dicabut ia menyebut `would_revoke=2`, sedangkan `--apply` menghasilkan
+     `revoked=1 would_widen=1`.
+     Bila replay menyatakan sebuah tenant tidak punya pengguna aktif dengan peran owner,
+     karena penggantinya diberi peran sesudah backup, berikan lagi sebagai pemilik basis
+     data dan catat di log gladi:
+
+     ```sql
+     BEGIN;
+     SELECT set_config('app.current_tenant_id', '<tenant id>', true);
+     WITH granted AS (
+       INSERT INTO awcms_access_policies
+         (tenant_id, tenant_user_id, role_id, scope_id, reason)
+       SELECT tenant_id, '<tenant user id>', id, tenant_id, 'owner granted after a restore'
+       FROM awcms_roles
+       WHERE tenant_id = '<tenant id>' AND role_code = 'owner'
+         AND is_system AND deleted_at IS NULL
+       RETURNING id, tenant_id
+     )
+     INSERT INTO awcms_access_policy_events (tenant_id, policy_id, event_type, reason)
+     SELECT tenant_id, id, 'granted', 'owner granted after a restore' FROM granted;
+     COMMIT;
+     ```
+
    - ulangi manual yang dihitung `manual` (penghapusan WhatsApp tanpa hash). Pertahankan
      kunci lama di `WHATSAPP_RECIPIENT_HASH_KEYS` (ADR-0202 menjelaskan kunci yang dirotasi);
    - periksa setiap baris `unknown_tenant` dan `unconfirmed`. Menurut sifatnya keduanya
@@ -317,8 +348,9 @@ WHERE relrowsecurity` untuk FORCE.
    ```
 
    Pemulihan juga mengembalikan persetujuan yang sudah ditarik, supresi, berhenti
-   berlangganan newsletter, akses yang dicabut, serta kata sandi dan faktor kedua yang
-   diganti. Tidak ada daftar yang memuatnya. Bila basis data yang akan ditimpa masih bisa
+   berlangganan newsletter, penonaktifan, keanggotaan grup dan permission peran yang
+   dihapus, akses lain yang dicabut, serta kata sandi dan faktor kedua yang diganti. Daftar
+   di langkah 7 tidak memuatnya. Bila basis data yang akan ditimpa masih bisa
    dibaca, jalankan kueri baca-saja ini padanya SEBELUM pemulihan, dengan role yang dipakai
    cadangan, lalu terapkan perubahan yang sama sesudahnya:
 
@@ -351,11 +383,13 @@ WHERE relrowsecurity` untuk FORCE.
    SELECT tenant_id, id FROM awcms_telegram_engagement_endpoints
     WHERE revoked_at > :since;
    SELECT tenant_id, id FROM awcms_telegram_bindings WHERE revoked_at > :since;
+   SELECT tenant_id, id FROM awcms_bff_clients WHERE updated_at > :since;
+   SELECT tenant_id, id FROM awcms_engagement_sources WHERE updated_at > :since;
+   -- Hanya untuk daftar yang ditulis sebelum sql/1330 (replay memberi peringatan bila
+   -- daftar tidak memuat pencabutan). Daftar yang lebih baru mengulangnya di langkah 7.
    SELECT tenant_id, id FROM awcms_machine_credentials WHERE revoked_at > :since;
    SELECT tenant_id, id FROM awcms_delegated_access_grants
     WHERE revoked_at > :since;
-   SELECT tenant_id, id FROM awcms_bff_clients WHERE updated_at > :since;
-   SELECT tenant_id, id FROM awcms_engagement_sources WHERE updated_at > :since;
    SELECT tenant_id, id FROM awcms_access_policies WHERE revoked_at > :since;
    SELECT tenant_id, id FROM awcms_business_scope_assignments
     WHERE revoked_at > :since;

@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "8dd8561c98c7cbd5fcdf6b50285b5da5f4f4c0f92c0b7755252877edd3180627",
-  "contentSha256": "8dadd5731c6e98f81e16c0381774bbecc3be2b19b79830d85ac1e8a40f60a461",
+  "contractSha256": "f6cfc8f6425d94d96d7ddee9da207ff61775e769916178a28dea3a9eb74351d8",
+  "contentSha256": "b04371cb45becfeb54075aca83fbecc1c8ece157634e55f850ebee8701c38e6d",
   "summary": {
     "operations": 824,
     "fixtures": 2103,
@@ -35607,7 +35607,7 @@
               "items": [
                 {
                   "id": "00000000-0000-4000-8000-000000000000",
-                  "sourceKind": "telegram",
+                  "sourceKind": "example",
                   "sourceRef": "00000000-0000-4000-8000-000000000000",
                   "channelAccountId": "00000000-0000-4000-8000-000000000000",
                   "businessScope": {
@@ -35665,7 +35665,7 @@
             "success": true,
             "data": {
               "id": "00000000-0000-4000-8000-000000000000",
-              "sourceKind": "telegram",
+              "sourceKind": "example",
               "sourceRef": "00000000-0000-4000-8000-000000000000",
               "channelAccountId": "00000000-0000-4000-8000-000000000000",
               "businessScope": {
@@ -35732,7 +35732,7 @@
               "outcome": "assigned",
               "conversation": {
                 "id": "00000000-0000-4000-8000-000000000000",
-                "sourceKind": "telegram",
+                "sourceKind": "example",
                 "sourceRef": "00000000-0000-4000-8000-000000000000",
                 "channelAccountId": "00000000-0000-4000-8000-000000000000",
                 "businessScope": {
@@ -35958,7 +35958,7 @@
               "outcome": "assigned",
               "conversation": {
                 "id": "00000000-0000-4000-8000-000000000000",
-                "sourceKind": "telegram",
+                "sourceKind": "example",
                 "sourceRef": "00000000-0000-4000-8000-000000000000",
                 "channelAccountId": "00000000-0000-4000-8000-000000000000",
                 "businessScope": {
@@ -36041,7 +36041,7 @@
               "outcome": "assigned",
               "conversation": {
                 "id": "00000000-0000-4000-8000-000000000000",
-                "sourceKind": "telegram",
+                "sourceKind": "example",
                 "sourceRef": "00000000-0000-4000-8000-000000000000",
                 "channelAccountId": "00000000-0000-4000-8000-000000000000",
                 "businessScope": {
@@ -36125,7 +36125,7 @@
               "outcome": "assigned",
               "conversation": {
                 "id": "00000000-0000-4000-8000-000000000000",
-                "sourceKind": "telegram",
+                "sourceKind": "example",
                 "sourceRef": "00000000-0000-4000-8000-000000000000",
                 "channelAccountId": "00000000-0000-4000-8000-000000000000",
                 "businessScope": {
@@ -40509,6 +40509,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "seoConfigUpdate",
@@ -40604,6 +40607,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "seoNotFoundResolve",
@@ -40636,6 +40642,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "seoNotFoundDismiss"
@@ -40740,6 +40749,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "seoRedirectsCreate",
@@ -40794,6 +40806,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "seoRedirectsCaptureUrlChange",
@@ -40844,6 +40859,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "seoRedirectsImport",
@@ -40931,6 +40949,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "seoRedirectSettingsUpdate",
@@ -40961,6 +40982,9 @@
         },
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "seoRedirectsValidate",
@@ -41083,6 +41107,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "seoRedirectsUpdate",
@@ -41143,6 +41170,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "seoRedirectsDelete",
@@ -41190,6 +41220,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "seoRedirectsLifecycle",

@@ -678,6 +678,13 @@ export function validateInboxConversationSourceDeclarations(
 
       if (!source.label?.trim()) report(`${label} needs a label.`);
       if (!source.description?.trim()) report(`${label} needs a description.`);
+
+      for (const provider of source.channelProviders ?? []) {
+        // The shape of `awcms_channel_accounts.provider` (sql/318).
+        if (!/^[a-z][a-z0-9_]{1,31}$/.test(provider)) {
+          report(`${label} names a malformed channel provider.`);
+        }
+      }
     }
   }
 

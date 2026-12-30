@@ -1,20 +1,10 @@
-import type { APIRoute } from "astro";
-
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import {
-  assertUuid,
-  withTenant
-} from "../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
+import { assertUuid } from "../../../../../lib/database/tenant-context";
 import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../../lib/security/request-body-limit";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
 import {
   getRedirectById,
@@ -53,6 +43,9 @@ const DELETE_GUARD = {
   action: "delete" as const
 };
 
+type UpdatePrepared = { id: string; bodyValue: unknown };
+type DeletePrepared = { id: string; reason: string };
+
 function resolveId(params: Record<string, string | undefined>): string | null {
   const id = params.id;
   if (!id) return null;
@@ -64,63 +57,41 @@ function resolveId(params: Record<string, string | undefined>): string | null {
   }
 }
 
-export const GET: APIRoute = async ({ request, cookies, params }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+export const GET = defineTenantRoute<{ id: string }>({
+  workClass: "interactive",
+  authorize: READ_GUARD,
+  prepare: ({ params }) => {
+    const id = resolveId(params);
+    if (!id) return fail(400, "VALIDATION_ERROR", "Redirect id is invalid.");
 
-  const id = resolveId(params);
-  if (!id) return fail(400, "VALIDATION_ERROR", "Redirect id is invalid.");
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
-
+    return { id };
+  },
+  handler: async ({ tx, tenantId, prepared }) => {
+    const { id } = prepared;
     const redirect = await getRedirectById(tx, tenantId, id);
     if (!redirect)
       return fail(404, "RESOURCE_NOT_FOUND", "Redirect rule not found.");
 
     return ok(redirect);
-  });
-};
+  }
+});
 
-export const PUT: APIRoute = async ({ request, cookies, params, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+export const PUT = defineTenantRoute<UpdatePrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  authorize: UPDATE_GUARD,
+  prepare: async ({ request, params }) => {
+    const id = resolveId(params);
+    if (!id) return fail(400, "VALIDATION_ERROR", "Redirect id is invalid.");
 
-  const id = resolveId(params);
-  if (!id) return fail(400, "VALIDATION_ERROR", "Redirect id is invalid.");
+    const bodyRead = await readJsonBody(request);
+    if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
 
-  const bodyRead = await readJsonBody(request);
-  if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      UPDATE_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
+    return { id, bodyValue: bodyRead.value };
+  },
+  handler: async ({ tx, tenantId, auth, prepared, locals, now }) => {
+    const { id, bodyValue } = prepared;
+    const correlationId = locals.correlationId;
 
     const existing = await getRedirectById(tx, tenantId, id);
     if (!existing)
@@ -128,7 +99,7 @@ export const PUT: APIRoute = async ({ request, cookies, params, locals }) => {
 
     const allowedHosts = await resolveTenantAllowedHosts(tx, tenantId);
     const validation = validateRedirectUpdate(
-      bodyRead.value,
+      bodyValue,
       existing.normalizedSourcePath,
       { allowedHosts }
     );
@@ -192,48 +163,43 @@ export const PUT: APIRoute = async ({ request, cookies, params, locals }) => {
     });
 
     return ok(updated);
-  });
-};
+  }
+});
 
-export const DELETE: APIRoute = async ({
-  request,
-  cookies,
-  params,
-  locals
-}) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+export const DELETE = defineTenantRoute<DeletePrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  authorize: DELETE_GUARD,
+  prepare: async ({ request, params }) => {
+    const id = resolveId(params);
+    if (!id) return fail(400, "VALIDATION_ERROR", "Redirect id is invalid.");
 
-  const id = resolveId(params);
-  if (!id) return fail(400, "VALIDATION_ERROR", "Redirect id is invalid.");
+    const bodyRead = await readJsonBody(request);
+    if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
 
-  const bodyRead = await readJsonBody(request);
-  if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
+    const body = (bodyRead.value ?? {}) as Record<string, unknown>;
+    const reason = typeof body.reason === "string" ? body.reason.trim() : "";
 
-  const body = (bodyRead.value ?? {}) as Record<string, unknown>;
-  const reason = typeof body.reason === "string" ? body.reason.trim() : "";
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      DELETE_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
+    return { id, reason };
+  },
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const { id, reason } = prepared;
+    const correlationId = locals.correlationId;
 
     if (reason.length === 0) {
       return fail(
         400,
         "VALIDATION_ERROR",
         "A non-empty delete reason is required."
+      );
+    }
+
+    // Before the write: a returned 400 does not roll the transaction back.
+    if (reason.length > 500) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "Delete reason must be at most 500 characters."
       );
     }
 
@@ -260,14 +226,6 @@ export const DELETE: APIRoute = async ({
       correlationId
     });
 
-    if (reason.length > 500) {
-      return fail(
-        400,
-        "VALIDATION_ERROR",
-        "Delete reason must be at most 500 characters."
-      );
-    }
-
     return ok(deleted);
-  });
-};
+  }
+});

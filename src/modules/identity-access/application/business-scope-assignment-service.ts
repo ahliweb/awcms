@@ -58,6 +58,7 @@ import {
   RoleNotWithinHoldingsError,
   ScopeNotWithinHoldingsError
 } from "./granter-bounds";
+import { endingLiftsConfinement } from "./business-scope-confinement";
 import { recordSoDConflictEvaluation } from "./sod-conflict-evaluation-log";
 import { findValidSoDConflictExceptionsByRuleKeys } from "./sod-exception-service";
 
@@ -551,6 +552,58 @@ export async function revokeBusinessScopeAssignment(
   });
 
   return { ok: true, assignment };
+}
+
+/**
+ * Repeats a revocation after a restore (ADR-0208). Ending a person's last live
+ * confinement widens their access, and the restored database may lack one that
+ * was added after the backup, so that one is never ended here, whoever acts and
+ * whatever the granter-bounds mode is. {@link assertLastConfinementKept} judges
+ * the actor, which is why it is not asked instead.
+ */
+export async function replayBusinessScopeRevocation(
+  tx: Bun.SQL,
+  tenantId: string,
+  assignmentId: string,
+  actorTenantUserId: string,
+  reason: string
+): Promise<"revoked" | "not_found" | "not_active" | "last_confinement"> {
+  const [existing] = (await tx`
+    SELECT status, tenant_user_id::text AS tenant_user_id
+    FROM awcms_business_scope_assignments
+    WHERE tenant_id = ${tenantId} AND id = ${assignmentId}
+  `) as { status: string; tenant_user_id: string }[];
+
+  if (!existing) return "not_found";
+  if (existing.status !== "active") return "not_active";
+  if (
+    await endingLiftsConfinement(
+      tx,
+      tenantId,
+      existing.tenant_user_id,
+      assignmentId
+    )
+  ) {
+    return "last_confinement";
+  }
+
+  const revoked = (await tx`
+    UPDATE awcms_business_scope_assignments
+    SET status = 'revoked', revoked_at = now(), revoked_by_tenant_user_id = ${actorTenantUserId},
+        revoke_reason = ${reason}, updated_at = now()
+    WHERE tenant_id = ${tenantId} AND id = ${assignmentId} AND status = 'active'
+    RETURNING id
+  `) as { id: string }[];
+
+  if (revoked.length === 0) return "not_active";
+
+  await tx`
+    INSERT INTO awcms_business_scope_assignment_events
+      (tenant_id, assignment_id, event_type, actor_tenant_user_id, reason)
+    VALUES (${tenantId}, ${assignmentId}, 'revoked', ${actorTenantUserId}, ${reason})
+  `;
+
+  return "revoked";
 }
 
 export type ListBusinessScopeAssignmentsFilter = {

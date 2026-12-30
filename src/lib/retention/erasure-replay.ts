@@ -8,8 +8,13 @@
  * run takes the same path and rolls each entry back to a savepoint; the erasers
  * write only to the database. After an erasure committed, the caller's `relist`
  * puts its entry back in the ledger.
+ *
+ * A final revocation of access (ADR-0208) takes the same path. In the outcomes,
+ * `erased` then means revoked.
  */
 import { listModules } from "../../modules";
+import { replayRevocation } from "../../modules/identity-access/application/access-revocation-replay";
+import { tenantWideOwners } from "../../modules/identity-access/application/granter-bounds";
 import { recordAuditEvent } from "../../modules/logging/application/audit-log";
 import { anonymizeLead } from "../../modules/crm-leads/application/lead-directory";
 import { eraseLeadNote } from "../../modules/crm-leads/application/lead-notes";
@@ -39,7 +44,13 @@ import { withdrawSubmission } from "../../modules/website-engagement/application
 import { replayWhatsappRecipientErasure } from "../../modules/whatsapp-delivery/application/whatsapp-recipient-erasure";
 import { parseRecipientHashKeys } from "../../modules/whatsapp-delivery/domain/whatsapp-recipient";
 import { withTenantOrThrow } from "../database/tenant-context";
-import type { ErasureEntry, ErasureKind } from "./erasure-list";
+import {
+  ERASURE_KINDS,
+  isRevocationKind,
+  type ErasureEntry,
+  type ErasureKind,
+  type RevocationKind
+} from "./erasure-list";
 
 export const REPLAY_OUTCOMES = [
   "erased",
@@ -53,6 +64,7 @@ export const REPLAY_OUTCOMES = [
   "no_actor",
   "actor_not_allowed",
   "manual",
+  "would_widen",
   "failed"
 ] as const;
 
@@ -65,6 +77,7 @@ export const OPEN_OUTCOMES: readonly ReplayOutcome[] = [
   "no_actor",
   "actor_not_allowed",
   "manual",
+  "would_widen",
   "unconfirmed",
   "unknown_tenant"
 ];
@@ -324,6 +337,38 @@ async function replayRecord(replay: Replay): Promise<ReplayOutcome> {
   }
 }
 
+async function replayAccess(
+  { tx, entry, actor, correlationId }: Replay,
+  kind: RevocationKind
+): Promise<ReplayOutcome> {
+  const outcome = await replayRevocation(
+    tx,
+    entry.tenantId,
+    kind,
+    entry.id!,
+    actor,
+    new Date()
+  );
+
+  if (outcome !== "revoked") return outcome;
+
+  await recordAuditEvent(tx, {
+    tenantId: entry.tenantId,
+    actorTenantUserId: actor,
+    moduleKey: "data_lifecycle",
+    action: "access.revocation_replayed",
+    resourceType: kind,
+    resourceId: entry.id!,
+    severity: "critical",
+    message:
+      "A revocation of access was repeated by the replay after a restore.",
+    attributes: { replay: true, firstExecutedAt: entry.executedAt },
+    correlationId
+  });
+
+  return "erased";
+}
+
 /** One entry inside its transaction. */
 async function replayEntry(replay: Replay): Promise<ReplayOutcome> {
   const { tx, entry, actor } = replay;
@@ -336,6 +381,7 @@ async function replayEntry(replay: Replay): Promise<ReplayOutcome> {
   if (!active) return "actor_not_allowed";
 
   if (entry.kind === "subject_request") return replaySubject(replay);
+  if (isRevocationKind(entry.kind)) return replayAccess(replay, entry.kind);
 
   if (entry.kind === "whatsapp_recipient") {
     const outcome = await replayWhatsappRecipientErasure(
@@ -377,6 +423,24 @@ async function isListed(tx: Bun.SQL, entry: ErasureEntry): Promise<boolean> {
   return found !== undefined;
 }
 
+/** Whether some active user of the tenant holds the owner role tenant-wide. */
+async function hasActiveOwner(
+  sql: Bun.SQL,
+  tenantId: string
+): Promise<boolean> {
+  return withTenantOrThrow(sql, tenantId, async (tx) => {
+    const rows = (await tx`
+      SELECT 1 FROM (${tenantWideOwners(tx, tenantId)}) owners
+      JOIN awcms_tenant_users tu
+        ON tu.tenant_id = ${tenantId} AND tu.id = owners.tenant_user_id
+      WHERE tu.status = 'active'
+      LIMIT 1
+    `) as unknown[];
+
+    return rows.length > 0;
+  });
+}
+
 /**
  * Carries the outcome out of the savepoint of an entry and rolls it back:
  * nothing of a dry run, or of an entry that stays open, is kept.
@@ -405,14 +469,9 @@ export async function replayErasures(
   const ring = parseRecipientHashKeys(options.env ?? process.env);
   const keyIds = new Set(ring.ok ? ring.keys.map((key) => key.id) : []);
   const report: ReplayReport = {
-    counts: {
-      subject_request: {},
-      crm_lead: {},
-      form_submission: {},
-      telegram_contact: {},
-      crm_lead_note: {},
-      whatsapp_recipient: {}
-    },
+    counts: Object.fromEntries(
+      ERASURE_KINDS.map((kind) => [kind, {}])
+    ) as ReplayReport["counts"],
     notes: [],
     unlisted: 0
   };
@@ -426,6 +485,9 @@ export async function replayErasures(
 
     of[outcome] = (of[outcome] ?? 0) + 1;
   };
+
+  // Tenant id to the first line that revoked a role grant there.
+  const roleRevocations = new Map<string, number>();
 
   for (const entry of options.entries) {
     const byNumber = entry.kind === "whatsapp_recipient";
@@ -508,11 +570,34 @@ export async function replayErasures(
     }
 
     count(entry, outcome);
+    if (
+      entry.kind === "access_policy_revoked" &&
+      (outcome === "erased" || outcome === "already") &&
+      !roleRevocations.has(entry.tenantId)
+    ) {
+      roleRevocations.set(entry.tenantId, entry.line);
+    }
+    if (outcome === "would_widen") {
+      report.notes.push(
+        `line ${entry.line}: not revoked, it is the last scope limit of the person in the restored database, check by hand`
+      );
+    }
 
     // Also an erasure found done by the record but absent from the ledger: a
     // later list has to name it.
     if (relist !== null && (outcome === "erased" || outcome === "already")) {
       if (!(await relist(entry))) report.unlisted += 1;
+    }
+  }
+
+  // Only after an apply: a dry run rolls each revocation back on its own.
+  if (relist !== null) {
+    for (const [tenantId, line] of roleRevocations) {
+      if (!(await hasActiveOwner(sql, tenantId))) {
+        report.notes.push(
+          `line ${line}: the tenant of this entry has no active user with the owner role, grant it again (restore drill, section 5, step 7)`
+        );
+      }
     }
   }
 

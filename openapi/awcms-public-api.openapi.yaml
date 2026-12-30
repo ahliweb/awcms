@@ -32183,11 +32183,10 @@ paths:
             format: uuid
         - name: sourceKind
           in: query
+          description: "`telegram`, `website` or the key of a source a module of this build declares (ADR-0206)."
           schema:
             type: string
-            enum:
-              - telegram
-              - website
+            pattern: ^[a-z][a-z0-9_]{2,39}$
         - name: limit
           in: query
           schema:
@@ -36568,6 +36567,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/seo/not-found:
     get:
       tags:
@@ -36657,6 +36658,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       tags:
         - SEO & Distribution
@@ -36693,6 +36696,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/seo/redirects:
     get:
       tags:
@@ -36803,6 +36808,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/seo/redirects/{id}:
     get:
       tags:
@@ -36887,6 +36894,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       tags:
         - SEO & Distribution
@@ -36935,6 +36944,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/seo/redirects/{id}/lifecycle:
     post:
       tags:
@@ -36996,6 +37007,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/seo/redirects/capture-url-change:
     post:
       tags:
@@ -37068,6 +37081,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/seo/redirects/import:
     post:
       tags:
@@ -37123,6 +37138,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/seo/redirects/settings:
     get:
       tags:
@@ -37193,6 +37210,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/seo/redirects/validate:
     post:
       tags:
@@ -37228,6 +37247,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/settings:
     get:
       operationId: getSettings
@@ -58590,9 +58611,7 @@ components:
           format: uuid
         sourceKind:
           type: string
-          enum:
-            - telegram
-            - website
+          pattern: ^[a-z][a-z0-9_]{2,39}$
         sourceRef:
           type: string
           format: uuid
