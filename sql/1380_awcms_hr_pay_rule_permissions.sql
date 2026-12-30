@@ -20,5 +20,5 @@ VALUES
   ('hr_payroll', 'rules', 'create',
    'Create a pay rule set, and draft or edit a version of one'),
   ('hr_payroll', 'rules', 'publish',
-   'Publish a pay rule version somebody else drafted, with a decision on every finalized run it affects — audited, high-risk')
+   'Publish a pay rule version somebody else drafted, with a decision on every affected run finalized by then — audited, high-risk')
 ON CONFLICT (module_key, activity_code, action) DO NOTHING;

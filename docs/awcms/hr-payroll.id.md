@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:b5a76db43d616f6382853bc5662cf9ada8f94326bdc5971955d171c08bb65c6b -->
+<!-- i18n-source-hash: sha256:0fa2e42adf9038c107ef271922a131bffdf12fcd991f23efba18698be95fda1a -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -748,14 +748,27 @@ keputusan atas run final.** Route-nya di `/api/v1/hr-payroll/pay-rule-sets`, den
 sekali lagi saat penerbitan.
 
 - **Satu pernyataan menerbitkan versi:** sebuah baris di
-  `awcms_hr_payroll_rule_publications`, yang menyebut revisi yang sudah dibaca. Cara lain
-  untuk menerbitkan ditolak, juga bagi pemilik tabel. Baris itu tidak pernah diubah atau
-  dihapus.
-- **Tepat satu keputusan per run terdampak.** Yang terdampak adalah run final atau sudah
-  dibayar, yang belum dibalik, dari periode yang hari terakhirnya pada atau sesudah awal
-  versi dan, bila versi punya akhir, yang hari pertamanya sebelum akhir itu. Tiap run
-  mendapat `no_correction` atau `correct_by_reversal` dengan alasan 3 sampai 500 karakter,
-  di `awcms_hr_payroll_rule_run_decisions`. Bila ada yang kurang atau berlebih, jawabannya
+  `awcms_hr_payroll_rule_publications`, yang menyebut revisi yang sudah dibaca. Siapa yang
+  menerbitkan dan kapan tercatat di versinya. Baris itu tidak pernah diubah atau dihapus.
+- **Apa yang menghentikan cara lain untuk menerbitkan, dan apa yang tidak.** Versi menjadi
+  terbit, dan keputusan ditulis, hanya dari dalam sebuah trigger. Jadi pernyataan yang dikirim
+  pemanggil ke tabel itu ditolak, juga dari pemiliknya. SQL yang dikirim seseorang
+  dengan login aplikasi itu sendiri tidak terhenti olehnya: trigger pada tabel sementara
+  juga sebuah trigger, dan ia menerbitkan versi tanpa keputusan. Tidak ada route yang mengirim
+  SQL seperti itu. Di setiap jalur, database tetap menolak penulis, penyunting terakhir, dan
+  sesi dukungan.
+- **Tepat satu keputusan per run terdampak yang sudah final saat itu.** Yang terdampak adalah
+  run final atau sudah dibayar, yang belum dibalik, yang hari terakhir periodenya yang
+  dihitung jatuh pada atau sesudah awal versi. Hari itu mengikuti `selection_basis` set-nya:
+  - `work_period`: hari terakhir periode;
+  - `due_date`: yang lebih akhir antara hari itu dan tanggal bayar, karena run dari periode
+    sebelumnya dapat dibayar setelah versi mulai berlaku;
+  - `contribution_month`: hari terakhir bulan dari tanggal yang lebih akhir itu, karena versi
+    harus berlaku sebulan penuh dan bulan iuran sebuah run belum dicatat.
+- **Akhir sebuah versi tidak memperpendek daftar.** Versi lama tidak hidup kembali saat sebuah
+  versi berakhir, jadi setiap periode sesudahnya tanpa aturan.
+- **Yang dicatat:** `no_correction` atau `correct_by_reversal` dengan alasan 3 sampai 250
+  karakter, di `awcms_hr_payroll_rule_run_decisions`. Bila ada yang kurang atau berlebih, jawabannya
   409 beserta daftar run-nya: id, periode, dan status, tanpa orang dan tanpa jumlah.
   Database melakukan pemeriksaan yang sama di bawah kunci finalisasi, jadi run yang
   difinalkan pada saat yang sama tidak dapat lolos.
@@ -778,14 +791,17 @@ sekali lagi saat penerbitan.
 
 **Terbuka, perlu diputuskan:**
 
-- Versi dengan `effective_to` juga membuat periode setelah hari itu tanpa aturan, karena
-  versi lama tidak hidup kembali. Run periode itu tidak ada di daftar.
-- Dengan `selection_basis = due_date`, run dari periode sebelumnya dapat dibayar setelah
-  versi mulai berlaku. Run itu juga tidak ada di daftar, karena yang diuji periodenya.
 - **Untuk #960:** run yang dihitung atau disetujui sebelum penerbitan dan difinalkan
   sesudahnya tidak ada di daftar. Finalisasi harus memeriksa bahwa versi pada barisnya masih
   berlaku.
-- Batas 200, 500, dan 200, serta siapa yang boleh membaca run terdampak (kini: siapa yang
+- **Untuk #960:** bulan iuran sebuah run. Sampai itu dicatat, yang dihitung adalah bulan
+  paling akhir yang mungkin, jadi daftarnya dapat memuat run yang tidak terdampak.
+- **Pilihan yang belum dibangun:** fungsi dengan hak pemiliknya (`SECURITY DEFINER`) yang
+  menerbitkan, dan UPDATE status dicabut dari login aplikasi. Itu menutup jalan lewat tabel
+  sementara di atas. Fungsi itu juga butuh entri di daftar fungsi serupa yang ditinjau pada
+  batas payroll, jadi ia keputusan tersendiri.
+- Batas 200, 500, dan 200, panjang alasan 250 karakter (200 keputusan sepanjang itu muat dalam
+  batas badan 128 KiB pada aksara dua byte per karakter), serta siapa yang boleh membaca run terdampak (kini: siapa yang
   boleh menerbitkan), adalah pilihan perubahan ini.
 - Berapa lama set, draf, versi yang tidak dipakai run mana pun, penerbitan, dan keputusan
   disimpan: ADR-0201 tidak mencantumkannya. Tidak ada yang menghapusnya (§10).
@@ -1138,8 +1154,8 @@ awcms_hr_pay_rule_versions 1--0..1 awcms_hr_payroll_rule_publications
 | `awcms_hr_payroll_recovery_approvals` | siapa yang membolehkan klaim dinetto, dengan klausul mana | SELECT; #960 menambah INSERT                                                                                    | **sensitif** |
 | `awcms_hr_pay_rule_sets`              | identitas set aturan                                      | SELECT, INSERT                                                                                                  | internal     |
 | `awcms_hr_pay_rule_versions`          | aturan immutable berlaku-efektif + kutipan                | SELECT, INSERT, UPDATE (hanya draft)                                                                            | internal     |
-| `awcms_hr_payroll_rule_publications`  | revisi versi mana yang diterbitkan, oleh siapa            | SELECT, INSERT                                                                                                  | internal     |
-| `awcms_hr_payroll_rule_run_decisions` | keputusan atas tiap run final yang terdampak sebuah versi | SELECT, INSERT (hanya trigger penerbitan)                                                                       | internal     |
+| `awcms_hr_payroll_rule_publications`  | revisi versi mana yang diterbitkan                        | SELECT, INSERT                                                                                                  | internal     |
+| `awcms_hr_payroll_rule_run_decisions` | keputusan atas tiap run terdampak yang sudah final        | SELECT, INSERT (hanya trigger penerbitan)                                                                       | internal     |
 
 Uang dan kuantitas adalah `numeric`, **string** desimal di wire, tidak pernah
 float. Setiap referensi lintas tabel, termasuk ke `awcms_profiles`,
@@ -2229,7 +2245,7 @@ membawa tarif dan batas (O4).
 | L-A1  | Tanggal mana yang memilih versi aturan?                | Bukan satu tanggal untuk semua jenis: tanggal terutang untuk pajak, periode kerja untuk upah dan lembur, bulan iuran untuk BPJS. Disimpan sebagai `selection_basis` per jenis aturan                            | Dibangun sebagian                                                                           | #958                                                 |
 | L-A2  | Apakah `effective_from` cukup?                         | Tidak. `effective_to` yang boleh kosong dan `transition_note` ditambahkan; celah membuat run gagal tertutup                                                                                                     | Dibangun sebagian                                                                           | #958                                                 |
 | L-A3  | Koreksi aturan berlaku surut lewat pembalikan?         | Ya. Pembetulan SPT dikerjakan pemberi kerja sendiri                                                                                                                                                             | Dijawab                                                                                     | §7.4                                                 |
-| L-A4  | Menerbitkan versi bertanggal di dalam periode final?   | Ya, tetapi penerbitannya mendaftar run final yang terdampak dan mewajibkan keputusan tercatat untuk tiap run: koreksi, atau tidak terdampak                                                                     | Diputuskan, belum dibangun                                                                  | #958                                                 |
+| L-A4  | Menerbitkan versi bertanggal di dalam periode final?   | Ya, tetapi penerbitannya mendaftar run final yang terdampak dan mewajibkan keputusan tercatat untuk tiap run: koreksi, atau tidak terdampak                                                                     | Dibangun, untuk run yang final sebelum penerbitan                                           | #958                                                 |
 | L-A5  | Apakah pembulatan pada versi cukup?                    | Ya, bila titiknya juga boleh dasar antara: penghasilan kena pajak dibulatkan ke bawah hingga ribuan penuh. Titik "base" dan satuan 1.000 ditambahkan                                                            | Dibangun sebagian                                                                           | #958, PS-08                                          |
 | L-B1  | Kutipan, atau salinan sumbernya?                       | Kutipan dengan tanggal berlaku sudah cukup. Digest sumbernya tambahan opsional                                                                                                                                  | Dijawab                                                                                     | §7.3                                                 |
 | L-B2  | Haruskah peninjaunya punya kualifikasi?                | Tidak ada teks yang dibaca memintanya; pengguna tenant yang bernama sudah cukup. Orang luar yang dibayar untuk urusan pajak mungkin tunduk pada aturan konsultan pajak, yang tidak kami baca                    | Dijawab                                                                                     | §7.3                                                 |

@@ -713,12 +713,26 @@ finalized runs.** The routes are under `/api/v1/hr-payroll/pay-rule-sets`, with
 draft and again on the publication.
 
 - **One statement publishes a version:** a row in `awcms_hr_payroll_rule_publications`,
-  which names the revision that was read. Any other way to publish is refused, also for the
-  owner of the tables. A row is never changed or deleted.
-- **Exactly one decision per affected run.** Affected are the finalized or paid runs, not
-  reversed, of a period whose last day is on or after the start of the version and, when
-  the version has an end, whose first day is before that end. Each gets `no_correction` or
-  `correct_by_reversal` with a reason of 3 to 500 characters, in
+  which names the revision that was read. Who published and when is on the version. A row
+  is never changed or deleted.
+- **What stops another way to publish, and what does not.** A version changes to published,
+  and a decision is written, only from inside a trigger. So a statement that a caller sends to
+  those tables is refused, also one of their owner. SQL that somebody sends with the login
+  of the application itself is not stopped by that: a trigger on a temporary table is a
+  trigger too, and it publishes a version without decisions. No route sends such SQL. On
+  every path the database still refuses the author, the last editor and a support session.
+- **Exactly one decision per affected run that is finalized by then.** Affected are the
+  finalized or paid runs, not reversed, whose period has its last day that counts on or
+  after the start of the version. That day follows the `selection_basis` of the set:
+  - `work_period`: the last day of the period;
+  - `due_date`: the later of that day and the pay date, because a run of an earlier period
+    can be paid after the start;
+  - `contribution_month`: the last day of the month of that later date, because a version
+    has to hold for the whole month and which month a run belongs to is not recorded yet.
+- **The end of a version does not shorten the list.** No earlier version comes back when one
+  ends, so it leaves every later period without a rule.
+- **What is recorded:** `no_correction` or `correct_by_reversal` with a reason of 3 to 250
+  characters, in
   `awcms_hr_payroll_rule_run_decisions`. If one is missing or too many, the answer is
   409 with the runs: id, period and state, no person and no amount. The database makes the
   same check under the lock of a finalization, so a run finalized at the same moment
@@ -739,14 +753,17 @@ draft and again on the publication.
 
 **Open, to be decided:**
 
-- A version with an `effective_to` also leaves the periods after that day without a rule,
-  because no earlier version comes back. Those runs are not listed.
-- With `selection_basis = due_date`, a run of an earlier period can be paid after the start
-  of the version. It is not listed either, because the test is on the period.
 - **For #960:** a run that was calculated or approved before a publication and is finalized
   after it is not in the list. The finalization has to check that the versions of its lines
   are still in force.
-- The limits of 200, 500 and 200, and who may read the affected runs (now: whoever may
+- **For #960:** which contribution month a run belongs to. Until it is recorded, the latest
+  month it can be counts, so the list can hold a run that is not affected.
+- **An option, not built:** a function with the rights of its owner (`SECURITY DEFINER`) that
+  publishes, with the UPDATE of the state taken from the login of the application. It closes
+  the way through a temporary table named above. It also needs an entry in the reviewed list of
+  such functions of the payroll boundary, so it is a decision of its own.
+- The limits of 200, 500 and 200, the 250 characters of a reason (200 decisions of that length
+  fit the body limit of 128 KiB in a script of two bytes per character), and who may read the affected runs (now: whoever may
   publish), are choices of this change.
 - How long a set, a draft, a version no run used, a publication and a decision are kept:
   ADR-0201 lists none of them. Nothing removes them (§10).
@@ -1094,8 +1111,8 @@ awcms_hr_pay_rule_versions 1--0..1 awcms_hr_payroll_rule_publications
 | `awcms_hr_payroll_recovery_approvals` | who allowed a claim to be netted, under which clause | SELECT; #960 adds INSERT                                                                         | **sensitive**  |
 | `awcms_hr_pay_rule_sets`              | rule set identity                                    | SELECT, INSERT                                                                                   | internal       |
 | `awcms_hr_pay_rule_versions`          | immutable effective-dated rules + citation           | SELECT, INSERT, UPDATE (draft only)                                                              | internal       |
-| `awcms_hr_payroll_rule_publications`  | which revision of a version was published, by whom   | SELECT, INSERT                                                                                   | internal       |
-| `awcms_hr_payroll_rule_run_decisions` | the decision on each finalized run a version affects | SELECT, INSERT (only the trigger of a publication)                                               | internal       |
+| `awcms_hr_payroll_rule_publications`  | which revision of a version was published            | SELECT, INSERT                                                                                   | internal       |
+| `awcms_hr_payroll_rule_run_decisions` | the decision on each affected run finalized by then  | SELECT, INSERT (only the trigger of a publication)                                               | internal       |
 
 Money and quantity are `numeric`, decimal **strings** on the wire, never floats.
 Every cross-table reference, including to `awcms_profiles`, `awcms_offices`,
@@ -2151,7 +2168,7 @@ rate and no ceiling (O4).
 | L-A1  | Which date selects the rule version?               | Not one date for every kind: the due date for tax, the work period for wage and overtime, the contribution month for BPJS. Stored as `selection_basis` per rule kind                                                  | Partly built                                                      | #958                                              |
 | L-A2  | Is `effective_from` enough?                        | No. A nullable `effective_to` and a `transition_note` are added; a gap makes the run fail closed                                                                                                                      | Partly built                                                      | #958                                              |
 | L-A3  | Correct a retroactive rule by reversal?            | Yes. The employer corrects the tax return itself                                                                                                                                                                      | Answered                                                          | §7.4                                              |
-| L-A4  | Publish a version dated inside a finalized period? | Yes, but publishing lists the affected finalized runs and requires a recorded decision for each: correct, or not affected                                                                                             | Decided, not built                                                | #958                                              |
+| L-A4  | Publish a version dated inside a finalized period? | Yes, but publishing lists the affected finalized runs and requires a recorded decision for each: correct, or not affected                                                                                             | Built, for runs finalized before the publication                  | #958                                              |
 | L-A5  | Is rounding on the version enough?                 | Yes, when the point can also be an intermediate base: tax income is rounded down to full thousands. Point "base" and unit 1,000 are added                                                                             | Partly built                                                      | #958, PS-08                                       |
 | L-B1  | Citation, or a copy of the source?                 | The citation with the effective date is enough. A digest of the source is an optional extra                                                                                                                           | Answered                                                          | §7.3                                              |
 | L-B2  | Must the reviewer have a qualification?            | No text read demands one; a named user of the tenant is enough. An outside person paid for tax work may fall under tax-consultant rules, which we did not read                                                        | Answered                                                          | §7.3                                              |

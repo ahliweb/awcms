@@ -18,6 +18,7 @@ import {
 import {
   getAdminSql,
   getOwnerSql,
+  getRuntimeSql,
   getWorkerRoleSql,
   integrationEnabled,
   resetDatabase,
@@ -25,6 +26,7 @@ import {
   teardownIntegrationDatabase
 } from "./harness";
 import {
+  ACTOR_SETTING,
   addLine,
   allowRunWrites,
   approve,
@@ -97,11 +99,14 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
     publisher = await seedLogin(TENANT_A);
   });
 
-  async function createSet(code = "sample-levy"): Promise<string> {
+  async function createSet(
+    code = "sample-levy",
+    basis = "due_date"
+  ): Promise<string> {
     return asActor(TENANT_A, author.userId, async (tx) => {
       const rows = (await tx`
         INSERT INTO awcms_hr_pay_rule_sets (tenant_id, code, selection_basis)
-        VALUES (${TENANT_A}, ${code}, 'due_date') RETURNING id
+        VALUES (${TENANT_A}, ${code}, ${basis}) RETURNING id
       `) as { id: string }[];
 
       return rows[0]!.id;
@@ -150,7 +155,7 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
       async (tx) =>
         await tx`
           INSERT INTO awcms_hr_payroll_rule_publications
-            (tenant_id, rule_version_id, revision, decisions)
+            (tenant_id, rule_version_id, draft_revision, run_decisions)
           VALUES (${tenant}, ${id}, ${revision}, ${decisions}::jsonb)
         `
     );
@@ -169,6 +174,24 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
   const asOwner = (statement: string) =>
     withTenantOrThrow(getOwnerSql(), TENANT_A, async (tx) => {
       await tx.unsafe(statement);
+    });
+
+  /**
+   * SQL of its own that a session of the runtime role sends: a statement that runs
+   * inside a trigger of a temporary table, so at the depth of a publication.
+   */
+  const fromAnotherTrigger = (actor: string, statement: string) =>
+    asActor(TENANT_A, actor, async (tx) => {
+      for (const step of [
+        "CREATE TEMP TABLE lever (pulled boolean) ON COMMIT DROP",
+        `CREATE OR REPLACE FUNCTION pg_temp.pull() RETURNS trigger
+           LANGUAGE plpgsql AS $pull$ BEGIN ${statement}; RETURN NEW; END $pull$`,
+        `CREATE TRIGGER lever_pull AFTER INSERT ON lever
+           FOR EACH ROW EXECUTE FUNCTION pg_temp.pull()`,
+        "INSERT INTO lever VALUES (true)"
+      ]) {
+        await tx.unsafe(step);
+      }
     });
 
   test("as shipped the runtime role inserts, edits a version and deletes nothing; the worker has nothing", async () => {
@@ -581,9 +604,15 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
     /** A run of one line for an invented month, prepared and approved by two people. */
     async function runOf(
       month: string,
-      to: "draft" | "approved" | "finalized" = "finalized"
+      to: "draft" | "approved" | "finalized" = "finalized",
+      payDate?: string
     ): Promise<string> {
-      const period = await createPeriod(TENANT_A, author.userId, month);
+      const period = await createPeriod(
+        TENANT_A,
+        author.userId,
+        month,
+        payDate
+      );
       const run = await createRun(TENANT_A, author.userId, period);
       await addLine(
         TENANT_A,
@@ -637,7 +666,7 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
 
     const recorded = async (id: string) =>
       (await getAdminSql()`
-        SELECT run_id, decision, reason, decided_by,
+        SELECT run_id, correction_decision, correction_reason, decided_by,
                decided_at IS NOT NULL AS dated
         FROM awcms_hr_payroll_rule_run_decisions
         WHERE rule_version_id = ${id} ORDER BY run_id
@@ -686,7 +715,12 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
       const rows = await recorded(id);
 
       expect(
-        rows.map((row) => [row.run_id, row.decision, row.decided_by, row.dated])
+        rows.map((row) => [
+          row.run_id,
+          row.correction_decision,
+          row.decided_by,
+          row.dated
+        ])
       ).toEqual(
         [
           [january, "no_correction", publisher.userId, true],
@@ -695,13 +729,12 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
       );
 
       const [publication] = (await getAdminSql()`
-        SELECT revision, decisions, published_by
+        SELECT draft_revision, run_decisions
         FROM awcms_hr_payroll_rule_publications WHERE rule_version_id = ${id}
       `) as Record<string, unknown>[];
       expect(publication).toEqual({
-        revision: 1,
-        decisions: null,
-        published_by: publisher.userId
+        draft_revision: 1,
+        run_decisions: null
       });
       // It records a decision and starts no reversal.
       const [{ status }] = (await getAdminSql()`
@@ -710,12 +743,12 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
       expect(status).toBe("finalized");
     });
 
-    test("the period decides: its last day is on or after the start, its first day before the end", async () => {
-      const january = await runOf("2099-01");
+    test("the last day that counts depends on the selection basis, and an end of the version does not", async () => {
+      // Periods of the fixtures end on day 28. January is paid in February.
+      const january = await runOf("2099-01", "finalized", "2099-02-15");
       const february = await runOf("2099-02");
       const march = await runOf("2099-03");
-      const set = await createSet();
-      const affected = async (from: string, to: string | null) =>
+      const affected = async (basis: string, from: string) =>
         (
           (await asActor(
             TENANT_A,
@@ -723,28 +756,58 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
             async (tx) =>
               await tx`
                 SELECT run_id FROM awcms_hr_payroll_rule_affected_runs(
-                  ${TENANT_A}::uuid, ${from}::date, ${to}::date)
+                  ${TENANT_A}::uuid, ${basis}::text, ${from}::date)
               `
           )) as { run_id: string }[]
         )
           .map((row) => row.run_id)
           .sort();
+      const all = [january, february, march].sort();
+      const later = [february, march].sort();
 
-      // A period of the fixtures ends on day 28.
-      expect(await affected("2099-02-28", null)).toEqual(
-        [february, march].sort()
-      );
-      expect(await affected("2099-03-01", null)).toEqual([march]);
-      expect(await affected("2099-01-28", "2099-02-01")).toEqual([january]);
-      expect(await affected("2099-01-29", "2099-02-02")).toEqual([february]);
-      expect(await affected("2099-04-01", null)).toEqual([]);
+      for (const [basis, from, expected] of [
+        ["work_period", "2099-01-28", all],
+        ["work_period", "2099-01-29", later],
+        ["work_period", "2099-03-28", [march]],
+        ["work_period", "2099-03-29", []],
+        ["due_date", "2099-02-15", all],
+        ["due_date", "2099-02-16", later],
+        ["due_date", "2099-03-29", []],
+        ["contribution_month", "2099-02-28", all],
+        ["contribution_month", "2099-03-01", [march]],
+        ["contribution_month", "2099-03-31", [march]],
+        ["contribution_month", "2099-04-01", []]
+      ] as const) {
+        expect({ basis, from, runs: await affected(basis, from) }).toEqual({
+          basis,
+          from,
+          runs: [...expected]
+        });
+      }
 
-      const id = await draft(set, author, "2099-02-28", "2099-03-01");
-      await assertRejected(
-        publish(publisher.userId, id, [leave(february), leave(march)]),
-        NOT_EXACT
-      );
-      await publish(publisher.userId, id, [leave(february)]);
+      // The version ends in February; March is left without a rule and counts.
+      for (const [basis, runs] of [
+        ["due_date", all],
+        ["work_period", later]
+      ] as const) {
+        const id = await draft(
+          await createSet(`levy-${basis}`, basis),
+          author,
+          "2099-02-01",
+          "2099-02-16"
+        );
+
+        for (const other of [
+          runs.filter((run) => run !== march),
+          basis === "due_date" ? later : all
+        ]) {
+          await assertRejected(
+            publish(publisher.userId, id, other.map(leave)),
+            NOT_EXACT
+          );
+        }
+        await publish(publisher.userId, id, runs.map(leave));
+      }
     });
 
     test("a reversed run and its reversal are not affected, a paid run is", async () => {
@@ -835,12 +898,13 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
       );
     });
 
-    test("there is no other way to publish or to record a decision", async () => {
+    test("no statement of a caller publishes a version or records a decision itself", async () => {
       const run = await runOf("2099-01");
       const id = await draft(await createSet());
       const set = `UPDATE ${VERSIONS} SET status = 'published'`;
       const insert = `INSERT INTO ${DECISIONS}
-          (tenant_id, rule_version_id, run_id, decision, reason)
+          (tenant_id, rule_version_id, run_id, correction_decision,
+           correction_reason)
         VALUES ('${TENANT_A}', '${id}', '${run}', 'no_correction', 'Invented')`;
 
       await assertRejected(
@@ -867,7 +931,7 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
         { reason: "ab" },
         { reason: " spaced" },
         { reason: "two\nlines" },
-        { reason: "x".repeat(501) }
+        { reason: "x".repeat(251) }
       ]) {
         await assertRejected(
           publish(publisher.userId, id, [{ ...leave(run), ...wrong }]),
@@ -879,7 +943,9 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
 
       for (const table of [PUBLICATIONS, DECISIONS]) {
         const column =
-          table === DECISIONS ? "reason = 'Changed'" : "revision = 9";
+          table === DECISIONS
+            ? "correction_reason = 'Changed'"
+            : "draft_revision = 9";
 
         for (const statement of [
           `UPDATE ${table} SET ${column}`,
@@ -891,7 +957,170 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
           );
           await assertRejected(asOwner(statement), /never changed or deleted/);
         }
+
+        // A superuser may, so the owner of the tables is the one to ask.
+        const truncate = `TRUNCATE ${table}`;
+        await assertRejected(
+          asActor(TENANT_A, publisher.userId, (tx) => tx.unsafe(truncate)),
+          /permission denied/
+        );
+        await assertRejected(asOwner(truncate), /never deleted/);
       }
+    });
+
+    test("one id twice with ON CONFLICT DO NOTHING leaves no version without its record", async () => {
+      const set = await createSet();
+      const drafts = [await draft(set), await draft(set)];
+      const id = crypto.randomUUID();
+      const both = () =>
+        asActor(
+          TENANT_A,
+          publisher.userId,
+          async (tx) =>
+            await tx`
+              INSERT INTO awcms_hr_payroll_rule_publications
+                (id, tenant_id, rule_version_id, draft_revision, run_decisions)
+              VALUES (${id}, ${TENANT_A}, ${drafts[0]!}, 1, '[]'::jsonb),
+                     (${id}, ${TENANT_A}, ${drafts[1]!}, 1, '[]'::jsonb)
+              ON CONFLICT DO NOTHING
+            `
+        );
+
+      await both();
+      const rows = (await getAdminSql()`
+        SELECT id, rule_version_id FROM awcms_hr_payroll_rule_publications
+      `) as { id: string; rule_version_id: string }[];
+
+      expect(rows.map((row) => row.rule_version_id).sort()).toEqual(
+        [...drafts].sort()
+      );
+      expect(rows.map((row) => row.id)).not.toContain(id);
+      for (const version of drafts) {
+        expect((await read(version)).status).toBe("published");
+      }
+
+      // The other key of the row: a second record of one version is an error.
+      await assertRejected(both(), /already published/);
+
+      const third = await draft(set);
+      await assertRejected(
+        asActor(
+          TENANT_A,
+          publisher.userId,
+          async (tx) =>
+            await tx`
+              INSERT INTO awcms_hr_payroll_rule_publications
+                (tenant_id, rule_version_id, draft_revision, run_decisions)
+              VALUES (${TENANT_A}, ${third}, 1, '[]'::jsonb),
+                     (${TENANT_A}, ${third}, 1, '[]'::jsonb)
+              ON CONFLICT DO NOTHING
+            `
+        ),
+        /already published/
+      );
+      expect((await read(third)).status).toBe("draft");
+    });
+
+    test("ids and stamps of a caller are not stored", async () => {
+      const january = await runOf("2099-01");
+      const february = await runOf("2099-02");
+      const version = await draft(await createSet());
+      const id = crypto.randomUUID();
+      const row = (run: string) =>
+        `('${id}', '${TENANT_A}', '${version}', '${run}', 'no_correction',
+          'Invented', '2000-01-01'`;
+      const insert = (columns: string, rows: string) =>
+        `INSERT INTO ${DECISIONS} (id, tenant_id, rule_version_id, run_id,
+           correction_decision, correction_reason, decided_at${columns})
+         VALUES ${rows} ON CONFLICT DO NOTHING`;
+
+      await assertRejected(
+        fromAnotherTrigger(
+          publisher.userId,
+          insert(", decided_by", `${row(january)}, '${author.userId}')`)
+        ),
+        /stamp is written by the database only/
+      );
+      await fromAnotherTrigger(
+        publisher.userId,
+        insert("", `${row(january)}), ${row(february)})`)
+      );
+      const rows = (await getAdminSql()`
+        SELECT id, decided_by, decided_at > '2001-01-01' AS dated_now
+        FROM awcms_hr_payroll_rule_run_decisions
+      `) as { id: string; decided_by: string; dated_now: boolean }[];
+
+      expect(rows).toHaveLength(2);
+      for (const stored of rows) {
+        expect(stored.id).not.toBe(id);
+        expect(stored.decided_by).toBe(publisher.userId);
+        expect(stored.dated_now).toBe(true);
+      }
+
+      for (const column of ["created_by", "updated_by", "published_by"]) {
+        await assertRejected(
+          asActor(TENANT_A, author.userId, (tx) =>
+            tx.unsafe(
+              `INSERT INTO ${VERSIONS} (tenant_id, rule_set_id, calculation_kind,
+                 parameters, result_rounding_mode, result_rounding_unit,
+                 effective_from, citation, ${column})
+               SELECT tenant_id, rule_set_id, calculation_kind, parameters,
+                 result_rounding_mode, result_rounding_unit, effective_from,
+                 citation, '${publisher.userId}'
+               FROM ${VERSIONS} WHERE id = '${version}'`
+            )
+          ),
+          /stamps are written by the database only/
+        );
+      }
+      await assertRejected(
+        asActor(TENANT_A, author.userId, (tx) =>
+          tx.unsafe(
+            `INSERT INTO ${SETS} (tenant_id, code, selection_basis, created_by)
+             VALUES ('${TENANT_A}', 'stamped', 'due_date', '${publisher.userId}')`
+          )
+        ),
+        /stamp is written by the database only/
+      );
+    });
+
+    test("the runs are locked before the payroll lock of the tenant, as a reversal does", async () => {
+      const run = await runOf("2099-01");
+      const id = await draft(await createSet());
+      let publication: Promise<unknown> = Promise.resolve();
+
+      await getAdminSql().begin(async (tx) => {
+        // What a step of a reversal holds when it asks for the payroll lock.
+        await tx`SELECT 1 FROM awcms_hr_payroll_runs WHERE id = ${run} FOR UPDATE`;
+        publication = publish(publisher.userId, id, [leave(run)]);
+        // Handled below; without this a refusal would count as unhandled.
+        publication.catch(() => {});
+
+        for (let attempt = 0; attempt < 200; attempt += 1) {
+          const [{ waiting }] = (await tx`
+            SELECT count(*)::int AS waiting FROM pg_locks
+            WHERE locktype IN ('transactionid', 'tuple') AND NOT granted
+          `) as [{ waiting: number }];
+
+          if (waiting > 0) {
+            // Free: the publication waits for the run and holds nothing else that
+            // a reversal needs. False when the payroll lock is taken first.
+            const [{ free }] = (await tx`
+              SELECT pg_try_advisory_xact_lock(
+                hashtextextended(${`hr_payroll:${TENANT_A}`}, 0)) AS free
+            `) as [{ free: boolean }];
+            expect(free).toBe(true);
+
+            return;
+          }
+          await Bun.sleep(25);
+        }
+
+        throw new Error("the publication did not wait for the run");
+      });
+
+      await publication;
+      expect((await read(id)).status).toBe("published");
     });
 
     test("a support session does not publish", async () => {
@@ -902,7 +1131,56 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
       `;
 
       await assertRejected(publish(publisher.userId, id), /support session/);
+      // The depth alone does not stop this one; the guard of the version does.
+      await assertRejected(
+        fromAnotherTrigger(
+          publisher.userId,
+          `UPDATE ${VERSIONS} SET status = 'published' WHERE id = '${id}'`
+        ),
+        /support session/
+      );
+      expect((await read(id)).status).toBe("draft");
     });
+
+    test("SQL from another trigger does not let the author publish either", async () => {
+      const id = await draft(await createSet());
+
+      await assertRejected(
+        fromAnotherTrigger(
+          author.userId,
+          `UPDATE ${VERSIONS} SET status = 'published' WHERE id = '${id}'`
+        ),
+        /cannot publish it/
+      );
+    });
+  });
+
+  test("an older snapshot is refused for a set and for a version", async () => {
+    const set = await createSet();
+    const attempt = (statement: string) =>
+      getRuntimeSql().begin("isolation level repeatable read", async (tx) => {
+        await tx`SELECT set_config('app.current_tenant_id', ${TENANT_A}, true)`;
+        await tx`SELECT set_config(${ACTOR_SETTING}, ${author.userId}, true)`;
+        await tx.unsafe(statement);
+      });
+
+    await assertRejected(
+      attempt(
+        `INSERT INTO ${SETS} (tenant_id, code, selection_basis)
+         VALUES ('${TENANT_A}', 'older-snapshot', 'due_date')`
+      ),
+      /pay_rule_sets: writes require READ COMMITTED/
+    );
+    await assertRejected(
+      attempt(
+        `INSERT INTO ${VERSIONS} (tenant_id, rule_set_id, calculation_kind,
+           parameters, result_rounding_mode, result_rounding_unit,
+           effective_from, citation)
+         VALUES ('${TENANT_A}', '${set}', 'fixed', '{"amount": "5"}', 'down', 1,
+                 '2099-01-01', 'Invented clause 1')`
+      ),
+      /pay_rule_versions: writes require READ COMMITTED/
+    );
   });
 
   test("a tenant has at most 200 sets, and a set at most 500 versions", async () => {

@@ -4,9 +4,10 @@
  * none. One person drafts and edits a version, another publishes it, and it never
  * changes afterwards.
  *
- * A publication names a decision for every finalized run it affects. The trigger of
- * `sql/1381` compares the two under the lock of a finalization; what is checked here
- * first only gives the answer that says what is wrong.
+ * A publication names a decision for every affected run that is finalized by then. The
+ * trigger of `sql/1381` compares the two under the lock of a finalization; what is
+ * checked here first only gives the answer that says what is wrong. A run finalized
+ * after the publication is not covered: that check belongs to the finalization (#960).
  *
  * No person who is paid and no amount of pay. An audit row carries a code and
  * numbers, never the terms, the citation or a reason.
@@ -112,9 +113,10 @@ type VersionRow = {
 
 const SET_COLUMNS = "id, code, selection_basis, created_at, created_by";
 
+// A unit is stored with four decimals and answered without the trailing zeros.
 const SUMMARY_COLUMNS = `id, rule_set_id, version, revision, calculation_kind,
-  base_rounding_mode, base_rounding_unit::text AS base_rounding_unit,
-  result_rounding_mode, result_rounding_unit::text AS result_rounding_unit,
+  base_rounding_mode, trim_scale(base_rounding_unit)::text AS base_rounding_unit,
+  result_rounding_mode, trim_scale(result_rounding_unit)::text AS result_rounding_unit,
   effective_from::text AS effective_from, effective_to::text AS effective_to,
   transition_note, citation, status, content_digest, created_at, created_by,
   updated_at, updated_by, published_at, published_by`;
@@ -477,16 +479,17 @@ export type PayRuleAffectedRuns = {
 async function readAffectedRuns(
   tx: Bun.SQL,
   tenantId: string,
-  version: { effectiveFrom: string; effectiveTo: string | null }
+  version: { ruleSetId: string; effectiveFrom: string }
 ): Promise<PayRuleAffectedRuns> {
   const rows = (await tx`
     SELECT a.run_id, a.period_id, p.period_key, a.run_status,
            count(*) OVER ()::integer AS total
-    FROM awcms_hr_payroll_rule_affected_runs(
-           ${tenantId}::uuid, ${version.effectiveFrom}::date,
-           ${version.effectiveTo}::date) a
+    FROM awcms_hr_pay_rule_sets s
+    CROSS JOIN LATERAL awcms_hr_payroll_rule_affected_runs(
+      s.tenant_id, s.selection_basis, ${version.effectiveFrom}::date) a
     JOIN awcms_hr_payroll_periods p
-      ON p.tenant_id = ${tenantId} AND p.id = a.period_id
+      ON p.tenant_id = s.tenant_id AND p.id = a.period_id
+    WHERE s.tenant_id = ${tenantId} AND s.id = ${version.ruleSetId}
     ORDER BY p.starts_on, a.run_id
     LIMIT ${MAX_PAY_RULE_RUN_DECISIONS}
   `) as {
@@ -555,8 +558,8 @@ export async function getPayRuleRunImpact(
   }
 
   const rows = (await tx`
-    SELECT d.run_id, r.period_id, p.period_key, r.status, d.decision, d.reason,
-           d.decided_at, d.decided_by
+    SELECT d.run_id, r.period_id, p.period_key, r.status,
+           d.correction_decision, d.correction_reason, d.decided_at, d.decided_by
     FROM awcms_hr_payroll_rule_run_decisions d
     JOIN awcms_hr_payroll_runs r
       ON r.tenant_id = d.tenant_id AND r.id = d.run_id
@@ -569,8 +572,8 @@ export async function getPayRuleRunImpact(
     period_id: string;
     period_key: string;
     status: string;
-    decision: PayRuleRunDecisionKind;
-    reason: string;
+    correction_decision: PayRuleRunDecisionKind;
+    correction_reason: string;
     decided_at: Date;
     decided_by: string;
   }[];
@@ -584,8 +587,8 @@ export async function getPayRuleRunImpact(
       periodId: row.period_id,
       periodKey: row.period_key,
       status: row.status,
-      decision: row.decision,
-      reason: row.reason,
+      decision: row.correction_decision,
+      reason: row.correction_reason,
       decidedAt: row.decided_at.toISOString(),
       decidedBy: row.decided_by
     }))
@@ -685,7 +688,7 @@ export async function publishPayRuleVersion(
     await tx.savepoint(
       (sp) => sp`
         INSERT INTO awcms_hr_payroll_rule_publications
-          (tenant_id, rule_version_id, revision, decisions)
+          (tenant_id, rule_version_id, draft_revision, run_decisions)
         VALUES (${tenantId}, ${id}, ${input.revision}, ${decisions}::jsonb)
       `
     );

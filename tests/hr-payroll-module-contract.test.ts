@@ -293,7 +293,6 @@ describe("retention", () => {
       "awcms_hr_payroll_deduction_types",
       "awcms_hr_payroll_periods",
       "awcms_hr_payroll_recovery_approvals",
-      "awcms_hr_payroll_rule_publications",
       "awcms_hr_payroll_rule_run_decisions",
       "awcms_hr_payroll_run_events",
       "awcms_hr_payroll_run_lines",
@@ -314,12 +313,15 @@ describe("retention", () => {
 
     expect(entries.map((entry) => entry.table)).toEqual([
       "awcms_hr_pay_rule_sets",
-      "awcms_hr_pay_rule_versions"
+      "awcms_hr_pay_rule_versions",
+      "awcms_hr_payroll_rule_publications"
     ]);
     expect(entries[0]!.reason).toContain("at most 200 per tenant");
     expect(sql).toContain("s.tenant_id = NEW.tenant_id) >= 200 THEN");
     expect(entries[1]!.reason).toContain("at most 500 per set");
     expect(sql).toContain("NEW.version > 500 THEN");
+    expect(entries[2]!.reason).toContain("At most one row per version");
+    expect(sql).toContain("UNIQUE (tenant_id, rule_version_id)");
 
     for (const entry of entries) {
       expect(entry.reason).toContain("NOT DECIDED");

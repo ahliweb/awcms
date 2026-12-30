@@ -1715,7 +1715,7 @@ paths:
       tags:
         - HR Payroll
       summary: List the finalized runs a pay rule version affects
-      description: "Gated by `hr_payroll.rules.publish` (high-risk, needs an enrolled factor): it shows payroll runs. Of a draft: the finalized or paid runs, not reversed, of every period that shares a day with the version. Its publication has to decide on each. A run is listed because of its period, also when its amounts would not change. Of a published version: what was decided. No person who is paid and no amount. `affectedRuns` holds at most 200; `affectedRunCount` counts all, and a draft that affects more cannot be published. Sent with `Cache-Control: private, no-store`. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      description: "Gated by `hr_payroll.rules.publish` (high-risk, needs an enrolled factor): it shows payroll runs. Of a draft: the runs that are finalized or paid now, not reversed, and whose period reaches the start of the version or lies after it. Its publication has to decide on each. A run is listed because of its period, also when its amounts would not change. `effectiveTo` does not shorten the list: when a version ends no earlier one comes back, so the periods after it are left without a rule. The last day of a period that counts depends on the `selectionBasis` of the set: `work_period`, the end of the period; `due_date`, the later of that end and the pay date; `contribution_month`, the last day of the month of that later date. Of a published version: what was decided. No person who is paid and no amount. `affectedRuns` holds at most 200; `affectedRunCount` counts all, and a draft that affects more cannot be published. Sent with `Cache-Control: private, no-store`. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
       parameters:
         - name: id
           in: path
@@ -1786,7 +1786,7 @@ paths:
       tags:
         - HR Payroll
       summary: Publish a pay rule version
-      description: "Gated by `hr_payroll.rules.publish` (high-risk, needs an enrolled factor). Puts a draft into force. The body names the `revision` that was read and exactly one decision, with a reason, for each run that `affected-runs` lists. A decision is a record: it starts no reversal. Refused for the person who drafted or last edited the version, also under another login. The database compares the decisions with the runs under the lock of a finalization. Requires an Idempotency-Key. Audited without the terms and the reasons. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
+      description: "Gated by `hr_payroll.rules.publish` (high-risk, needs an enrolled factor). Puts a draft into force. The body names the `revision` that was read and exactly one decision, with a reason, for each run that `affected-runs` lists. A run that is finalized after the publication is not covered by it. A decision is a record: it starts no reversal. Refused for the person who drafted or last edited the version, also under another login. The database compares the decisions with the runs under the lock of a finalization. Requires an Idempotency-Key. Audited without the terms and the reasons. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused."
       parameters:
         - name: id
           in: path
@@ -2800,7 +2800,7 @@ components:
               reason:
                 type: string
                 minLength: 3
-                maxLength: 500
+                maxLength: 250
                 description: Why, on one line. It must not name a person.
     HrPayrollPayRuleAffectedRun:
       type: object
@@ -2889,7 +2889,7 @@ components:
         reason:
           type: string
           minLength: 3
-          maxLength: 500
+          maxLength: 250
           description: Why, on one line. It must not name a person.
         decidedAt:
           type: string

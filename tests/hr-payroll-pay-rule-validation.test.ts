@@ -5,7 +5,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
+import { BODY_SIZE_TIER_BYTES } from "../src/lib/security/request-body-limit";
+import { readValidatedBody } from "../src/modules/hr-payroll/application/hr-payroll-route-support";
 import {
+  MAX_PAY_RULE_DECISION_REASON,
   MAX_PAY_RULE_RUN_DECISIONS,
   PAY_RULE_RUN_DECISIONS,
   validatePayRuleDraft,
@@ -252,14 +255,51 @@ describe("a publication", () => {
     }
   });
 
-  test("the decisions are those of the database", () => {
+  test("a reason is shorter than a citation", () => {
+    const withReason = (length: number) =>
+      validatePayRulePublication({
+        revision: 1,
+        decisions: [{ ...DECISION, reason: "x".repeat(length) }]
+      });
+
+    expect(refused(withReason(250))).toEqual([]);
+    expect(refused(withReason(251))).toEqual(["reason"]);
+  });
+
+  test("the largest body in a two-byte script fits the body limit", async () => {
+    const decisions = Array.from(
+      { length: MAX_PAY_RULE_RUN_DECISIONS },
+      () => ({
+        runId: crypto.randomUUID(),
+        decision: "correct_by_reversal",
+        reason: "\u0436".repeat(MAX_PAY_RULE_DECISION_REASON)
+      })
+    );
+    const body = { revision: 2_147_483_647, decisions };
+    // Indented, as a client may send it.
+    const text = JSON.stringify(body, null, 1);
+    const read = await readValidatedBody(
+      new Request("https://example.test/", { method: "POST", body: text }),
+      validatePayRulePublication
+    );
+
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(
+      BODY_SIZE_TIER_BYTES.default
+    );
+    expect(read).toEqual(body as never);
+  });
+
+  test("the decisions and the length of a reason are those of the database", () => {
     const sql = readFileSync(
       `${import.meta.dir}/../sql/1381_awcms_hr_payroll_rule_publication.sql`,
       "utf8"
     );
 
     expect(sql).toContain(
-      `CHECK (decision IN (${PAY_RULE_RUN_DECISIONS.map((name) => `'${name}'`).join(", ")}))`
+      `CHECK (correction_decision IN (${PAY_RULE_RUN_DECISIONS.map((name) => `'${name}'`).join(", ")}))`
+    );
+    expect(sql).toContain(
+      `char_length(correction_reason) BETWEEN 3 AND ${MAX_PAY_RULE_DECISION_REASON}`
     );
   });
 });

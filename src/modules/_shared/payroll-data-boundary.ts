@@ -1248,10 +1248,8 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
       "id:uuid",
       "tenant_id:uuid",
       "rule_version_id:uuid",
-      "revision:integer",
-      "decisions:jsonb",
-      `published_at:${TS}`,
-      "published_by:uuid"
+      "draft_revision:integer",
+      "run_decisions:jsonb"
     ],
     triggers: [
       {
@@ -1259,7 +1257,7 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
         function: "awcms_hr_payroll_rule_publications_guard",
         type: 31,
         functionSha256:
-          "7f2c58bdae9eb6d6d4ed0235e92853e668f40166e9a293e89da9fcce81ff6683"
+          "17d50e3da1a64e55926556759e667d81c4a79fc930426ee42285b5ef52fe5894"
       },
       {
         name: "awcms_hr_payroll_rule_publications_no_truncate",
@@ -1269,19 +1267,19 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
           "1fa59fc2343e46e1ccdb044d920e997887050a78dd61469232c47e7d85913f55"
       }
     ],
-    // The guard of the versions refuses a publication from anywhere else, and the
-    // author as the publisher.
+    // The guard of the versions refuses a publication by a statement of a caller, by
+    // the author and by a support session.
     calledFunctions: [
       {
         signature:
-          "public.awcms_hr_payroll_rule_affected_runs(p_tenant uuid, p_from date, p_to date)",
+          "public.awcms_hr_payroll_rule_affected_runs(p_tenant uuid, p_basis text, p_from date)",
         functionSha256:
-          "15f014eb5e2f0a6fe1779bb1e54abbe003b60557d851476b1c143fe9931f4e5f"
+          "915e6288a0946c99305ba3f5312e5f36cf076a3328bde8c3279e31e68bc0f2bd"
       },
       {
         signature: "public.awcms_hr_pay_rule_versions_guard()",
         functionSha256:
-          "18fee1a89292934972a743b8f87ad7892b3cc648757bd5f1bb11522a07672424"
+          "32f939e4834e033d26436ccdf2b072cabc4f27362bcdc57e2d17479187d8efda"
       },
       {
         signature:
@@ -1304,13 +1302,6 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
         refColumns: ["tenant_id", "id"],
         onUpdate: "a",
         onDelete: "a"
-      },
-      {
-        to: "awcms_tenant_users",
-        columns: ["tenant_id", "published_by"],
-        refColumns: ["tenant_id", "id"],
-        onUpdate: "a",
-        onDelete: "a"
       }
     ],
     nameFreeTolerance: null
@@ -1321,8 +1312,8 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
       "tenant_id:uuid",
       "rule_version_id:uuid",
       "run_id:uuid",
-      "decision:text",
-      "reason:text",
+      "correction_decision:text",
+      "correction_reason:text",
       `decided_at:${TS}`,
       "decided_by:uuid"
     ],
@@ -1332,7 +1323,7 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
         function: "awcms_hr_payroll_rule_run_decisions_guard",
         type: 31,
         functionSha256:
-          "7aef7490fd7651635faf36b9e67569fb64ecea550509168bcd349320fa742a60"
+          "570e955905034b8124cd47d5b1c452cd6072cf056f6a6a963202135f1b6d9f3c"
       },
       {
         name: "awcms_hr_payroll_rule_run_decisions_no_truncate",

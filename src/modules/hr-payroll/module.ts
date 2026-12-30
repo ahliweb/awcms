@@ -156,7 +156,7 @@ export const hrPayrollModule = defineModule({
   registerAfter: "hr_commission",
   handlesPayrollData: true,
   description:
-    "Payroll foundation (Issue #957, ADR-0132 phase 3): the segregation-of-duties mode of a tenant (strict unless the tenant relaxed it, ADR-0136), compensation versions (who proposes never approves, and nobody proposes or decides their own pay, also under another login) and the payroll calendar (monthly keys, no overlap, a locked period is closed, a mistyped open one can be voided). A support session and a machine credential are refused on every route. The database holds these rules in triggers and constraints; the handlers only answer with the right status. Amounts are decimal strings, appear in one route only and never in an audit row, and every read of compensation is audited. Deduction types carry the legal ground the tenant wrote; one person drafts and another publishes. Runs and their lines can be read, not written: the database already holds the segregation of duties, the binding of an approval to one calculation, the freeze after it, and the reversal of a run with the recovery of what was overpaid, for the issues that write runs. A caller confined to a business scope reads no pay. Refused for every caller until the deployment records an approved DPIA addendum (Issue #1449). Pay rule sets and versions are in the database, effective-dated, published by a second person and immutable from then on, with an engine that selects a version and computes one amount. A publication names the revision that was read and one decision, with a reason, for every finalized run it affects; the database compares the two under the lock of a finalization. A decision is a record and starts no reversal. A run line can record the published version it used, and publishing writes a digest of the terms that is checked then. Calculation of a run, the run lifecycle, payslips and payments are later. The platform ships no rates: the employer checks and publishes every rule and stays responsible for it.",
+    "Payroll foundation (Issue #957, ADR-0132 phase 3): the segregation-of-duties mode of a tenant (strict unless the tenant relaxed it, ADR-0136), compensation versions (who proposes never approves, and nobody proposes or decides their own pay, also under another login) and the payroll calendar (monthly keys, no overlap, a locked period is closed, a mistyped open one can be voided). A support session and a machine credential are refused on every route. The database holds these rules in triggers and constraints; the handlers only answer with the right status. Amounts are decimal strings, appear in one route only and never in an audit row, and every read of compensation is audited. Deduction types carry the legal ground the tenant wrote; one person drafts and another publishes. Runs and their lines can be read, not written: the database already holds the segregation of duties, the binding of an approval to one calculation, the freeze after it, and the reversal of a run with the recovery of what was overpaid, for the issues that write runs. A caller confined to a business scope reads no pay. Refused for every caller until the deployment records an approved DPIA addendum (Issue #1449). Pay rule sets and versions are in the database, effective-dated, published by a second person and immutable from then on, with an engine that selects a version and computes one amount. A publication names the revision that was read and one decision, with a reason, for every affected run that is finalized by then; the database compares the two under the lock of a finalization. A decision is a record and starts no reversal, and a run finalized later is not covered yet (Issue #960). A run line can record the published version it used, and publishing writes a digest of the terms that is checked then. Calculation of a run, the run lifecycle, payslips and payments are later. The platform ships no rates: the employer checks and publishes every rule and stays responsible for it.",
   dependencies: ["tenant_admin", "identity_access", "hr_workforce"],
   type: "domain",
   api: {
@@ -239,7 +239,7 @@ export const hrPayrollModule = defineModule({
       action: "publish",
       requiresMfaEnrolment: true,
       description:
-        "Publish a pay rule version somebody else drafted, with a decision on every finalized run it affects — audited, high-risk"
+        "Publish a pay rule version somebody else drafted, with a decision on every affected run finalized by then — audited, high-risk"
     },
     {
       activityCode: "sod_policy",
@@ -447,20 +447,8 @@ export const hrPayrollModule = defineModule({
         "The legal ground of every deduction that used it, so it stays as long as the longest-kept run that names it.",
       indexColumns: ["tenant_id", "created_at", "id"]
     }),
-    // ADR-0201 lists no period for the record of a publication and its decisions. The
-    // rule tables themselves are in `exemptions` below.
-    retained({
-      key: "hr_payroll.rule_publications",
-      tableName: RULE_PUBLICATIONS,
-      retentionClass: "financial_tax",
-      personal: false,
-      noCeiling: true,
-      why: "One row per published version.",
-      deletionWhy:
-        "Who put which revision into force. Its own period is NOT DECIDED (ADR-0201 lists none); it stays with the version it explains.",
-      indexColumns: ["tenant_id", "published_at", "id"],
-      cursorColumn: "published_at"
-    }),
+    // ADR-0201 lists no period for a decision. The rule tables and the publications,
+    // which hold no date of their own, are in `exemptions` below.
     retained({
       key: "hr_payroll.rule_run_decisions",
       tableName: RULE_RUN_DECISIONS,
@@ -495,6 +483,18 @@ export const hrPayrollModule = defineModule({
         table: RULE_VERSIONS,
         reason:
           "Issue #958. Every row is authored by a person, never by traffic, and the database allows at most 500 per set (sql/1381). ADR-0201 keeps a version as long as the longest-kept run that used it; that is decided, not built (Issue #1447). The period of a draft, and of a published version no run used, is NOT DECIDED, so nothing removes them. A purge by age would delete the version in force for a rule that has not changed in years. A version is undeletable by trigger (sql/1240)."
+      },
+      {
+        table: RULE_PUBLICATIONS,
+        reason:
+          "Issue #958. At most one row per version, by a unique key, so the limit of the versions bounds it (sql/1381). Which revision was put into force; the version holds who did it and when. Its own period is NOT DECIDED (ADR-0201 lists none), so nothing removes it and it stays with the version it explains. A publication is undeletable by trigger."
+      }
+    ],
+    noSubjectData: [
+      {
+        table: RULE_PUBLICATIONS,
+        reason:
+          "Issue #958. An id of a pay rule version and a revision number, nothing about a person and no free text. Who published it is on the version, which has its own subject-data entry; the decisions a publication carries are stored in their own table and the column that brings them is always empty (sql/1381)."
       }
     ]
   },
@@ -524,16 +524,6 @@ export const hrPayrollModule = defineModule({
         "The terms a tenant applies to everybody, with the citation it relies on. It names no employee who is paid. A person appears only as the stamp of whoever drafted, edited or published a version, which resolves to nobody once the identity is anonymised. A published version is immutable and a run records it, so it is retained with the runs."
     },
     {
-      key: "hr_payroll.rule_publications",
-      tableName: RULE_PUBLICATIONS,
-      ownerModuleKey: HR_PAYROLL_MODULE_KEY,
-      subjectColumns: [{ column: "published_by", references: "tenant_user" }],
-      exportable: false,
-      erasure: "retain_under_obligation",
-      rationale:
-        "Which revision of a pay rule version was put into force. A person appears only as the stamp of whoever published it, which resolves to nobody once the identity is anonymised."
-    },
-    {
       key: "hr_payroll.rule_run_decisions",
       tableName: RULE_RUN_DECISIONS,
       ownerModuleKey: HR_PAYROLL_MODULE_KEY,
@@ -541,7 +531,7 @@ export const hrPayrollModule = defineModule({
       exportable: false,
       erasure: "retain_under_obligation",
       rationale:
-        "What was decided about a finalized run when a rule was published for its period. It names a run, not an employee, and no amount. `reason` is free text that the API and the docs say must not name a person. A person appears only as the stamp of whoever decided, which resolves to nobody once the identity is anonymised. Append-only, and kept with the run it explains."
+        "What was decided about a finalized run when a rule was published for its period. It names a run, not an employee, and no amount. `correction_reason` is free text that the API and the docs say must not name a person. A person appears only as the stamp of whoever decided, which resolves to nobody once the identity is anonymised. Append-only, and kept with the run it explains."
     },
     {
       key: "hr_payroll.compensation",

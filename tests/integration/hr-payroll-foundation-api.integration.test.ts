@@ -26,7 +26,8 @@
  *     refusal. Routes that calculate, approve or pay a run, payout accounts and
  *     payslips are not built (#958 to #961), so nothing here covers them;
  *   * a pay rule version is drafted by one person and published by another, who
- *     names the revision and decides on every finalized run it affects (Issue #958).
+ *     names the revision and decides on every affected run that is finalized by then
+ *     (Issue #958).
  *
  * Every person, amount and addendum is invented. Gated on `DATABASE_URL`.
  */

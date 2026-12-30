@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:a318d69a2e5bc5500fd3b58b0db1298205d064ebfd25c33e3c47c32392b7d344 -->
+<!-- i18n-source-hash: sha256:9e4dcac3862a83c053e0894ca353ebdd882fbe808e5a49c9eedf6559da55d55f -->
 
 # `hr_payroll`
 
@@ -31,8 +31,8 @@ yang berjalan di belakang saklar; sebuah uji menjaganya tetap begitu.
 | `awcms_hr_payroll_recovery_approvals` | siapa yang membolehkan kelebihan bayar dinetto, dengan klausul mana        |
 | `awcms_hr_pay_rule_sets`              | aturan gaji tenant: kode dan tanggal yang memilih versinya                 |
 | `awcms_hr_pay_rule_versions`          | ketentuan sebuah aturan, tiap versi bertanggal mulai sendiri               |
-| `awcms_hr_payroll_rule_publications`  | siapa menerbitkan revisi mana dari sebuah versi                            |
-| `awcms_hr_payroll_rule_run_decisions` | keputusan atas tiap run final yang terdampak sebuah versi                  |
+| `awcms_hr_payroll_rule_publications`  | revisi mana dari sebuah versi yang diterbitkan                             |
+| `awcms_hr_payroll_rule_run_decisions` | keputusan atas tiap run terdampak yang sudah final saat itu                |
 
 | Route (di bawah `/api/v1/hr-payroll`)                            | Izin                                                |
 | ---------------------------------------------------------------- | --------------------------------------------------- |
@@ -59,8 +59,8 @@ run dapat menyebut versi terbit yang dipakainya (`sql/1350`); penerbitan menulis
 ketentuannya, yang diperiksa saat sebuah baris menyebut versi itu.
 
 Penerbit menyebut revisi yang sudah dibaca dan memutuskan, dengan alasan, atas setiap run
-final dari periode yang dicakup versi itu: `no_correction` atau `correct_by_reversal`.
-Database membandingkan keputusannya dengan run-nya (`sql/1381`). Keputusan adalah catatan;
+terdampak yang sudah final saat itu: `no_correction` atau `correct_by_reversal`. Run mana
+saja, ada di bagian 7.3 desain; akhir sebuah versi tidak memperpendek daftarnya. Database membandingkan keputusannya dengan run-nya (`sql/1381`). Keputusan adalah catatan;
 ia tidak memulai pembalikan. **Jangan menyebut orang di alasan atau kutipan.**
 
 Platform tidak membawa tarif: pemberi kerja memeriksa dan
@@ -101,7 +101,7 @@ mengubah penolakan menjadi status yang tepat.
 - **Potongan butuh dasar hukum.** Ia menyebut jenis yang disusun satu orang dan diterbitkan
   orang lain. Produk tidak membawa jenis apa pun.
 - **Aturan gaji diterbitkan orang kedua**, bukan penulis dan bukan penyunting terakhirnya.
-  Run final yang terdampak tidak ada yang dilewati diam-diam.
+  Setiap run terdampak yang sudah final saat itu mendapat keputusan tercatat.
 - **Hanya pemegang izin seluruh tenant.** Pemanggil yang dibatasi ke satu kantor atau lingkup
   bisnis lain ditolak pada setiap route, termasuk yang menulis, dan ekspor data subjek menahan
   gaji darinya.
@@ -119,7 +119,13 @@ mengubah penolakan menjadi status yang tepat.
 ## Batas yang perlu diketahui sebelum memakainya
 
 - **Aturan gaji punya batas.** 200 set per tenant, 500 versi per set, 200 run terdampak per
-  penerbitan. Draf tidak dapat dibuang dan versi terbit tidak dapat ditarik.
+  penerbitan, 250 karakter per alasan. Draf tidak dapat dibuang dan versi terbit tidak dapat
+  ditarik.
+- **Run yang difinalkan setelah penerbitan tidak punya keputusan.** Memeriksa ulang aturannya
+  adalah bagian dari finalisasi run (#960).
+- **Keputusan ditegakkan untuk apa yang dikirim aplikasi.** Siapa pun yang mengirim SQL sendiri
+  dengan login databasenya dapat menerbitkan versi tanpa keputusan (bagian 7.3), tetapi tidak
+  sebagai penulisnya, penyunting terakhirnya, atau sesi dukungan.
 - **Operator dengan login biasa milik tenant tidak dapat dibedakan.** Hanya sesi dukungan
   yang ditolak. Jangan memberi operator `rules.publish`.
 - **Satu kalender per tenant.** Tenant yang punya staf mingguan sekaligus bulanan belum

@@ -53,10 +53,6 @@ export const PAYROLL_NOT_COUNTED_DELEGATED_TABLES: Readonly<
     issue: "#957",
     reason: "payroll family: a row says that a person was overpaid"
   },
-  awcms_hr_payroll_rule_publications: {
-    issue: "#958",
-    reason: "payroll family: the worker holds no privilege on it"
-  },
   awcms_hr_payroll_rule_run_decisions: {
     issue: "#958",
     reason: "payroll family: the worker holds no privilege on it"

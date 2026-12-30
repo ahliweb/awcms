@@ -29,8 +29,8 @@ consumer, so nothing runs behind the switch; a test keeps it that way.
 | `awcms_hr_payroll_recovery_approvals` | who allowed an overpayment to be netted, under which clause          |
 | `awcms_hr_pay_rule_sets`              | a pay rule of the tenant: a code and the date that picks a version   |
 | `awcms_hr_pay_rule_versions`          | the terms of a rule, each version with its own start date            |
-| `awcms_hr_payroll_rule_publications`  | who published which revision of a version                            |
-| `awcms_hr_payroll_rule_run_decisions` | what was decided about each finalized run a version affects          |
+| `awcms_hr_payroll_rule_publications`  | which revision of a version was published                            |
+| `awcms_hr_payroll_rule_run_decisions` | what was decided about each affected run finalized by then           |
 
 | Route (under `/api/v1/hr-payroll`)                               | Permission                                       |
 | ---------------------------------------------------------------- | ------------------------------------------------ |
@@ -57,8 +57,9 @@ published version it used (`sql/1350`); publishing writes a digest of the terms,
 when a line names the version.
 
 Whoever publishes names the revision that was read and decides, with a reason, on every
-finalized run of a period the version covers: `no_correction` or `correct_by_reversal`.
-The database compares the decisions with the runs (`sql/1381`). A decision is a record; it
+affected run that is finalized by then: `no_correction` or `correct_by_reversal`. Which
+runs those are is in section 7.3 of the design; an end of the version does not shorten the
+list. The database compares the decisions with the runs (`sql/1381`). A decision is a record; it
 starts no reversal. **Do not name a person in a reason or a citation.**
 
 The platform ships no rates: the employer checks and publishes every rule and stays
@@ -95,8 +96,8 @@ refusal into the right status.
 - **At most half of a payment is taken back**, all deductions together. The rest waits.
 - **A deduction needs a legal ground.** It names a type that one person drafted and another
   published. No type is shipped.
-- **A pay rule is published by a second person**, never by its author or last editor. No
-  finalized run it affects is passed over in silence.
+- **A pay rule is published by a second person**, never by its author or last editor. Every
+  affected run that is finalized by then gets a recorded decision.
 - **Tenant-wide holders only.** A caller confined to an office or another business scope is
   refused on every route, writes included, and the subject export withholds pay from them.
 - **No support session, no machine.** A support session of a partner or of the platform is
@@ -113,7 +114,13 @@ refusal into the right status.
 ## Limits to know before you use it
 
 - **Pay rules have limits.** 200 sets per tenant, 500 versions per set, 200 affected runs
-  per publication. A draft cannot be discarded and a published version not withdrawn.
+  per publication, 250 characters per reason. A draft cannot be discarded and a published
+  version not withdrawn.
+- **A run finalized after a publication has no decision.** Checking its rules again is part of
+  finalizing a run (#960).
+- **The decisions are enforced for what the application sends.** Whoever sends SQL of their own
+  with its database login can publish a version without them (section 7.3), but not as its
+  author, its last editor or a support session.
 - **An operator with an ordinary login of the tenant cannot be told apart.** Only a support
   session is refused. Do not give an operator `rules.publish`.
 - **One calendar per tenant.** A tenant with both weekly and monthly staff is not

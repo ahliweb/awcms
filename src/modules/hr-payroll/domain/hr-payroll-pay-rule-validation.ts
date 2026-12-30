@@ -32,6 +32,16 @@ import {
  */
 export const MAX_PAY_RULE_RUN_DECISIONS = 200;
 
+/**
+ * Longest reason of a decision, in characters. Shorter than a citation, so that the
+ * most decisions with the longest reasons in a two-byte script fit the body limit of
+ * the API (128 KiB).
+ */
+export const MAX_PAY_RULE_DECISION_REASON = 250;
+
+/** Longest citation and transition note, in characters. */
+const MAX_NOTE = 500;
+
 export const PAY_RULE_RUN_DECISIONS = [
   "no_correction",
   "correct_by_reversal"
@@ -79,19 +89,20 @@ const DRAFT_KEYS = [
 ] as const;
 
 /** Mirrors the CHECKs of `sql/1240` and `sql/1381`. */
-function isNote(value: string): boolean {
+function isNote(value: string, longest = MAX_NOTE): boolean {
   const length = [...value].length;
 
   return (
     length >= 3 &&
-    length <= 500 &&
+    length <= longest &&
     value === value.trim() &&
     !NOT_ONE_LINE.test(value)
   );
 }
 
-const NOTE =
-  "must be 3 to 500 characters on one line, without spaces at the ends.";
+const noteOf = (longest: number) =>
+  `must be 3 to ${longest} characters on one line, without spaces at the ends.`;
+const NOTE = noteOf(MAX_NOTE);
 
 function isAbsent(value: unknown): boolean {
   return value === undefined || value === null;
@@ -189,11 +200,11 @@ function draftOf(body: Body, errors: ValidationError[]): PayRuleDraftInput {
     effectiveTo,
     transitionNote: isAbsent(body.transitionNote)
       ? null
-      : text(body, "transitionNote", isNote, NOTE, errors),
+      : text(body, "transitionNote", (value) => isNote(value), NOTE, errors),
     citation: text(
       body,
       "citation",
-      isNote,
+      (value) => isNote(value),
       `${NOTE} Name the provision or the agreement, never a person.`,
       errors
     )
@@ -258,8 +269,8 @@ export function validatePayRulePublication(
       reason: text(
         item,
         "reason",
-        isNote,
-        `${NOTE} Never name a person.`,
+        (value) => isNote(value, MAX_PAY_RULE_DECISION_REASON),
+        `${noteOf(MAX_PAY_RULE_DECISION_REASON)} Never name a person.`,
         errors
       )
     };

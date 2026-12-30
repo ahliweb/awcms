@@ -7,19 +7,28 @@
 --
 --   * A version is published by ONE statement: an INSERT into
 --     `awcms_hr_payroll_rule_publications`, which names the revision that was read
---     and carries one decision per affected run. An UPDATE that publishes a version
---     directly is refused, for the owner of the tables too.
---   * The decisions are EXACTLY the affected runs: none missing, none too many, none
---     twice. They are compared under the lock that a finalization takes, so a
---     run finalized at the same time is either in the comparison or finalized after
---     the publication.
+--     and carries one decision per affected run.
+--   * The decisions are EXACTLY the affected runs that are finalized by then: none
+--     missing, none too many, none twice. They are compared under the lock that a
+--     finalization takes, so a run finalized at the same time is either in the
+--     comparison or finalized after the publication.
 --   * A decision is `no_correction` or `correct_by_reversal`, with a reason. It is
 --     a record: it does not start a reversal. It is never changed or deleted.
---   * Only a user of the tenant publishes. A membership that support redeemed
---     (`principal_kind = 'delegated'`, `sql/117`) is refused here as well as at the
---     access check. An operator who holds an ordinary login of the tenant cannot be
---     told apart: nothing in the schema marks one.
+--   * On every path: the author and the last editor do not publish, and neither does
+--     a membership that support redeemed (`principal_kind = 'delegated'`,
+--     `sql/117`). The guard of the version holds both, below. An operator who holds an
+--     ordinary login of the tenant cannot be told apart: nothing in the schema marks
+--     one.
 --   * At most 200 rule sets per tenant and 500 versions per set.
+--
+-- ## What the check of the trigger depth stops, and what it does not
+--
+-- A version is published, and a decision written, only from inside a trigger. That
+-- stops every statement a caller sends to those two tables, also one of their owner. It
+-- does not stop a session that sends SQL of its own as the runtime role: a trigger on a
+-- temporary table reaches the same depth, and publishes a version without decisions.
+-- No route sends such SQL. Closing it needs a function with the rights of its
+-- owner, and the rights on the version taken from the runtime role: see section 7.3.
 --
 -- ## Why the publication is a table of its own
 --
@@ -27,6 +36,7 @@
 -- relation outside the family may not read a run or call a family function
 -- (`payroll:sql-boundary:check`). So the trigger of the versions cannot look at
 -- runs. This table is inside the family, reads the runs, and publishes the version.
+-- Who published, and when, is on the version only.
 --
 -- ## Locks, in this order
 --
@@ -50,30 +60,22 @@ CREATE TABLE IF NOT EXISTS awcms_hr_payroll_rule_publications (
   tenant_id uuid NOT NULL REFERENCES awcms_tenants (id),
   rule_version_id uuid NOT NULL,
   -- The revision of the draft that the publisher read.
-  revision integer NOT NULL,
+  draft_revision integer NOT NULL,
   -- INPUT ONLY: a list of {"run_id", "decision", "reason"}. The trigger writes each
   -- entry to `awcms_hr_payroll_rule_run_decisions` and empties this column, so
-  -- one statement carries everything and no decision is left without a publication.
-  decisions jsonb,
-  published_at timestamptz NOT NULL DEFAULT now(),
-  published_by uuid NOT NULL,
+  -- one statement carries everything.
+  run_decisions jsonb,
   CONSTRAINT awcms_hr_payroll_rule_publications_tenant_id_key UNIQUE (tenant_id, id),
   CONSTRAINT awcms_hr_payroll_rule_publications_version_key
     UNIQUE (tenant_id, rule_version_id),
-  CONSTRAINT awcms_hr_payroll_rule_publications_revision_check CHECK (revision >= 1),
-  CONSTRAINT awcms_hr_payroll_rule_publications_input_check CHECK (decisions IS NULL),
+  CONSTRAINT awcms_hr_payroll_rule_publications_draft_revision_check
+    CHECK (draft_revision >= 1),
+  CONSTRAINT awcms_hr_payroll_rule_publications_input_check
+    CHECK (run_decisions IS NULL),
   CONSTRAINT awcms_hr_payroll_rule_publications_version_fkey
     FOREIGN KEY (tenant_id, rule_version_id)
-    REFERENCES awcms_hr_pay_rule_versions (tenant_id, id),
-  CONSTRAINT awcms_hr_payroll_rule_publications_published_by_fkey
-    FOREIGN KEY (tenant_id, published_by)
-    REFERENCES awcms_tenant_users (tenant_id, id)
+    REFERENCES awcms_hr_pay_rule_versions (tenant_id, id)
 );
-
-CREATE INDEX IF NOT EXISTS awcms_hr_payroll_rule_publications_list_idx
-  ON awcms_hr_payroll_rule_publications (tenant_id, published_at DESC, id DESC);
-CREATE INDEX IF NOT EXISTS awcms_hr_payroll_rule_publications_published_by_idx
-  ON awcms_hr_payroll_rule_publications (tenant_id, published_by);
 
 -- 2. The decision on each affected run -----------------------------------------
 CREATE TABLE IF NOT EXISTS awcms_hr_payroll_rule_run_decisions (
@@ -81,20 +83,20 @@ CREATE TABLE IF NOT EXISTS awcms_hr_payroll_rule_run_decisions (
   tenant_id uuid NOT NULL REFERENCES awcms_tenants (id),
   rule_version_id uuid NOT NULL,
   run_id uuid NOT NULL,
-  decision text NOT NULL,
+  correction_decision text NOT NULL,
   -- Why, in the tenant's own words. It must not name a person.
-  reason text NOT NULL,
+  correction_reason text NOT NULL,
   decided_at timestamptz NOT NULL DEFAULT now(),
   decided_by uuid NOT NULL,
   CONSTRAINT awcms_hr_payroll_rule_run_decisions_tenant_id_key UNIQUE (tenant_id, id),
   CONSTRAINT awcms_hr_payroll_rule_run_decisions_run_key
     UNIQUE (tenant_id, rule_version_id, run_id),
   CONSTRAINT awcms_hr_payroll_rule_run_decisions_decision_check
-    CHECK (decision IN ('no_correction', 'correct_by_reversal')),
+    CHECK (correction_decision IN ('no_correction', 'correct_by_reversal')),
   CONSTRAINT awcms_hr_payroll_rule_run_decisions_reason_check
-    CHECK (char_length(reason) BETWEEN 3 AND 500
-           AND reason = btrim(reason)
-           AND reason !~ '[[:cntrl:]]'),
+    CHECK (char_length(correction_reason) BETWEEN 3 AND 250
+           AND correction_reason = btrim(correction_reason)
+           AND correction_reason !~ '[[:cntrl:]]'),
   CONSTRAINT awcms_hr_payroll_rule_run_decisions_version_fkey
     FOREIGN KEY (tenant_id, rule_version_id)
     REFERENCES awcms_hr_pay_rule_versions (tenant_id, id),
@@ -139,8 +141,20 @@ GRANT INSERT ON awcms_hr_pay_rule_sets TO awcms_app;
 GRANT INSERT, UPDATE ON awcms_hr_pay_rule_versions TO awcms_app;
 
 -- 4. Functions of the publication ----------------------------------------------
--- The runs a version from `p_from` to `p_to` (exclusive, empty: no end) affects:
--- finalized or paid, not reversed, of a period that shares a day with it.
+-- The runs that a version of a set with this selection basis affects from `p_from`
+-- on: finalized or paid, not reversed, whose period has its last day that counts on or
+-- after that date.
+--
+-- The end of the version is NOT asked. No earlier version comes back when one ends, so
+-- a version with an end also leaves every later period without a rule.
+--
+-- Which day counts last depends on what selects a version:
+--   * `work_period`: the last day of the period.
+--   * `due_date`: the later of that day and the pay date, because a run of an earlier
+--     period can be paid after the start of the version.
+--   * `contribution_month`, and anything unknown: the last day of the month of that
+--     later day. The version has to hold for the whole month, and which month a run
+--     belongs to is not recorded yet (Issue #960), so the latest one it can be counts.
 --
 -- The test is on the PERIOD and not on whether a line used the rule set. A set that
 -- is new, or that a run failed to use, leaves no trace in the lines, and exactly
@@ -150,7 +164,7 @@ GRANT INSERT, UPDATE ON awcms_hr_pay_rule_versions TO awcms_app;
 -- A reversal is left out: its original is already `reversed`, and a reversal is
 -- never reversed itself.
 CREATE OR REPLACE FUNCTION awcms_hr_payroll_rule_affected_runs(
-  p_tenant uuid, p_from date, p_to date
+  p_tenant uuid, p_basis text, p_from date
 )
 RETURNS TABLE (run_id uuid, period_id uuid, run_status text)
 LANGUAGE plpgsql
@@ -165,8 +179,12 @@ BEGIN
      WHERE r.tenant_id = p_tenant
        AND r.status IN ('finalized', 'paid')
        AND r.kind <> 'reversal'
-       AND p.ends_on >= p_from
-       AND (p_to IS NULL OR p.starts_on < p_to);
+       AND p_from <= CASE p_basis
+             WHEN 'work_period' THEN p.ends_on
+             WHEN 'due_date' THEN GREATEST(p.ends_on, p.pay_date)
+             ELSE (date_trunc('month', GREATEST(p.ends_on, p.pay_date)::timestamp)
+                   + interval '1 month')::date - 1
+           END;
 END;
 $awcms_hr_payroll$;
 
@@ -195,6 +213,9 @@ BEGIN
       USING ERRCODE = '55000';
   END IF;
 
+  -- An id of the caller could already exist. The publication inserts without ON
+  -- CONFLICT, so a run that is named twice is an error and not a row left out.
+  NEW.id := gen_random_uuid();
   NEW.decided_by := awcms_hr_payroll_actor(NEW.tenant_id);
   NEW.decided_at := clock_timestamp();
 
@@ -208,8 +229,8 @@ LANGUAGE plpgsql
 SET search_path = public, pg_temp
 AS $awcms_hr_payroll$
 DECLARE
-  v_actor uuid;
   v_version awcms_hr_pay_rule_versions%ROWTYPE;
+  v_basis text;
 BEGIN
   IF TG_OP <> 'INSERT' THEN
     RAISE EXCEPTION
@@ -217,35 +238,25 @@ BEGIN
       USING ERRCODE = '55000';
   END IF;
 
-  IF NEW.published_by IS NOT NULL THEN
-    RAISE EXCEPTION
-      'awcms_hr_payroll_rule_publications: a stamp is written by the database only (Issue #958)'
-      USING ERRCODE = '55000';
-  END IF;
-
-  IF NEW.decisions IS NULL OR jsonb_typeof(NEW.decisions) <> 'array' THEN
+  IF NEW.run_decisions IS NULL OR jsonb_typeof(NEW.run_decisions) <> 'array' THEN
     RAISE EXCEPTION
       'awcms_hr_payroll_rule_publications: a publication carries a list of decisions, empty when no run is affected (Issue #958)'
       USING ERRCODE = '23514';
   END IF;
 
-  v_actor := awcms_hr_payroll_actor(NEW.tenant_id);
+  PERFORM awcms_hr_payroll_actor(NEW.tenant_id);
 
-  IF EXISTS (
-    SELECT 1 FROM awcms_tenant_users u
-     WHERE u.tenant_id = NEW.tenant_id AND u.id = v_actor
-       AND u.principal_kind <> 'user'
-  ) THEN
-    RAISE EXCEPTION
-      'awcms_hr_payroll_rule_publications: a support session cannot publish a pay rule (Issue #958)'
-      USING ERRCODE = '55000';
-  END IF;
+  -- This trigger publishes the version BEFORE its own row is stored, so the row must
+  -- not be left out by ON CONFLICT DO NOTHING. An id of the caller could already exist;
+  -- a version that has a publication is refused below, because it is no draft. Every
+  -- other key of the row holds this id.
+  NEW.id := gen_random_uuid();
 
   -- First the runs, in one order, by the foreign key: see "Locks" above.
   INSERT INTO awcms_hr_payroll_rule_run_decisions
-    (tenant_id, rule_version_id, run_id, decision, reason)
+    (tenant_id, rule_version_id, run_id, correction_decision, correction_reason)
   SELECT NEW.tenant_id, NEW.rule_version_id, d.run_id, d.decision, d.reason
-    FROM jsonb_to_recordset(NEW.decisions)
+    FROM jsonb_to_recordset(NEW.run_decisions)
       AS d(run_id uuid, decision text, reason text)
    ORDER BY d.run_id;
 
@@ -270,16 +281,20 @@ BEGIN
       USING ERRCODE = '55000';
   END IF;
 
-  IF v_version.revision <> NEW.revision THEN
+  IF v_version.revision <> NEW.draft_revision THEN
     RAISE EXCEPTION
       'awcms_hr_payroll_rule_publications: pay rule version % was edited after it was read (Issue #958)', v_version.id
       USING ERRCODE = '55000';
   END IF;
 
+  SELECT s.selection_basis INTO STRICT v_basis
+    FROM awcms_hr_pay_rule_sets s
+   WHERE s.tenant_id = NEW.tenant_id AND s.id = v_version.rule_set_id;
+
   IF EXISTS (
     SELECT 1
       FROM awcms_hr_payroll_rule_affected_runs(
-             NEW.tenant_id, v_version.effective_from, v_version.effective_to) a
+             NEW.tenant_id, v_basis, v_version.effective_from) a
       FULL JOIN (
         SELECT d.run_id
           FROM awcms_hr_payroll_rule_run_decisions d
@@ -293,14 +308,13 @@ BEGIN
       USING ERRCODE = '23514';
   END IF;
 
-  -- The guard of the version refuses its author and its last editor.
+  -- The guard of the version refuses its author, its last editor and a support
+  -- session, and writes who published it and when.
   UPDATE awcms_hr_pay_rule_versions
      SET status = 'published'
    WHERE tenant_id = NEW.tenant_id AND id = NEW.rule_version_id;
 
-  NEW.decisions := NULL;
-  NEW.published_by := v_actor;
-  NEW.published_at := clock_timestamp();
+  NEW.run_decisions := NULL;
 
   RETURN NEW;
 END;
@@ -321,7 +335,8 @@ CREATE TRIGGER awcms_hr_payroll_rule_publications_no_truncate
   FOR EACH STATEMENT EXECUTE FUNCTION awcms_hr_payroll_no_truncate_guard();
 
 -- 5. The guards of the rule tables ---------------------------------------------
--- `sql/1240` unchanged apart from the limit of sets and its lock.
+-- `sql/1240` unchanged apart from the limit of sets, the lock it is counted under and
+-- the refusal of an older snapshot, which would not see the last set of somebody else.
 CREATE OR REPLACE FUNCTION awcms_hr_pay_rule_sets_guard()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -364,8 +379,8 @@ BEGIN
 END;
 $awcms_hr_pay_rule$;
 
--- `sql/1240` unchanged apart from the limit of versions and the refusal of a
--- publication that does not come from a publication record.
+-- `sql/1240` unchanged apart from the limit of versions and two refusals: a
+-- publication by a statement of a caller, and one by a support session.
 CREATE OR REPLACE FUNCTION awcms_hr_pay_rule_versions_guard()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -396,8 +411,9 @@ BEGIN
     END IF;
 
     IF NEW.status = 'published' THEN
-      -- Depth 1 is a statement of a caller. The publication of `sql/1381` writes
-      -- from its trigger, after it checked the decisions on the affected runs.
+      -- Depth 1 is a statement of a caller. The publication record writes from its
+      -- trigger, after it checked the decisions on the affected runs. Another trigger
+      -- passes here too: see the header of `sql/1381`.
       IF pg_trigger_depth() < 2 THEN
         RAISE EXCEPTION
           'awcms_hr_pay_rule_versions row %: a version is published by its publication record only (Issue #958)', OLD.id
@@ -456,6 +472,17 @@ BEGIN
     NEW.updated_by := v_actor;
     NEW.updated_at := NEW.created_at;
   ELSIF NEW.status = 'published' THEN
+    -- Here and not at the publication record, so that it holds on every path.
+    IF EXISTS (
+      SELECT 1 FROM awcms_tenant_users u
+       WHERE u.tenant_id = NEW.tenant_id AND u.id = v_actor
+         AND u.principal_kind <> 'user'
+    ) THEN
+      RAISE EXCEPTION
+        'awcms_hr_pay_rule_versions row %: a support session cannot publish a pay rule (Issue #958)', OLD.id
+        USING ERRCODE = '55000';
+    END IF;
+
     -- The last editor too: the logins of one person may have been joined when
     -- the draft was edited and be told apart by now.
     IF awcms_hr_pay_rule_same_person(NEW.tenant_id, v_actor, OLD.created_by)
@@ -484,6 +511,6 @@ END;
 $awcms_hr_pay_rule$;
 
 COMMENT ON TABLE awcms_hr_payroll_rule_publications IS
-  'payroll-boundary: Issue #958 / ADR-0201 — internal. The act that puts a pay rule version into force: which revision was read, by whom and when. Inserting a row publishes the version. No person who is paid and no amount. Append-only.';
+  'payroll-boundary: Issue #958 / ADR-0201 — internal. The act that puts a pay rule version into force: which revision was read. Inserting a row publishes the version, which holds who published it and when. No person and no amount. Append-only.';
 COMMENT ON TABLE awcms_hr_payroll_rule_run_decisions IS
-  'payroll-boundary: Issue #958 / ADR-0201 — internal. What the publisher of a pay rule version decided about each finalized run it affects, with a reason that must not name a person. It records a decision and starts no reversal. No amount. Append-only.';
+  'payroll-boundary: Issue #958 / ADR-0201 — internal. What the publisher of a pay rule version decided about each affected run that was finalized by then, with a reason that must not name a person. It records a decision and starts no reversal. No amount. Append-only.';
