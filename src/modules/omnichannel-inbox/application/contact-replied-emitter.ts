@@ -97,7 +97,8 @@ export async function emitContactReplied(
     return { emitted: false, reason: "no_account" };
   }
 
-  const contactRef = "contactRef" in fact ? fact.contactRef : fact.sourceRef;
+  const repliedContact =
+    "contactRef" in fact ? fact.contactRef : fact.sourceRef;
   const conversation = (await tx`
     SELECT id, channel_account_id, contact_ref
     FROM awcms_inbox_conversations
@@ -115,7 +116,7 @@ export async function emitContactReplied(
     conversation.length === 0 ||
     (neutral &&
       (conversation[0]!.channel_account_id !== fact.channelAccountId ||
-        conversation[0]!.contact_ref !== contactRef))
+        conversation[0]!.contact_ref !== repliedContact))
   ) {
     return { emitted: false, reason: "no_conversation" };
   }
@@ -133,7 +134,7 @@ export async function emitContactReplied(
       privacyClass: "pseudonymous",
       sourceKind: fact.sourceKind,
       channelAccountId: fact.channelAccountId,
-      contactRef,
+      contactRef: repliedContact,
       sourceEventId: event.id,
       inboundAt: fact.receivedAt.toISOString()
     },
