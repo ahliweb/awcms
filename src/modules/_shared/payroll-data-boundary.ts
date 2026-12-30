@@ -1022,7 +1022,8 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
       "removed_by:uuid",
       "reverses_line_id:uuid",
       "recovers_line_id:uuid",
-      "recovery_remaining:numeric"
+      "recovery_remaining:numeric",
+      "rule_version_id:uuid"
     ],
     triggers: [
       {
@@ -1033,11 +1034,25 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
           "ab72f43bafcedd757cf79df55e2dba3d7bc32ca04e92889f9f4ca5ac05250417"
       },
       {
+        name: "awcms_hr_payroll_run_lines_rule_guard",
+        function: "awcms_hr_payroll_run_lines_rule_guard",
+        type: 7,
+        functionSha256:
+          "50502a1fd2599f94b27a695dd1f61e14791973a625088adbcb45c164b45b16e0"
+      },
+      {
         name: "awcms_hr_payroll_run_lines_no_truncate",
         function: "awcms_hr_payroll_no_truncate_guard",
         type: 34,
         functionSha256:
           "1fa59fc2343e46e1ccdb044d920e997887050a78dd61469232c47e7d85913f55"
+      }
+    ],
+    calledFunctions: [
+      {
+        signature: "public.awcms_hr_pay_rule_content_digest(p_version jsonb)",
+        functionSha256:
+          "3bf90b4509198fe3c9bd10b4f71b78a06a1f1ba3343404b2d2ca4e27a79c937a"
       }
     ],
     foreignKeys: [
@@ -1107,6 +1122,13 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
       {
         to: "awcms_hr_payroll_run_lines",
         columns: ["tenant_id", "recovers_line_id"],
+        refColumns: ["tenant_id", "id"],
+        onUpdate: "a",
+        onDelete: "a"
+      },
+      {
+        to: "awcms_hr_pay_rule_versions",
+        columns: ["tenant_id", "rule_version_id"],
         refColumns: ["tenant_id", "id"],
         onUpdate: "a",
         onDelete: "a"

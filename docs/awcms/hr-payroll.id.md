@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:ba76d4cc9ab6448b7b14666eadfdb11dbd45a0b2d5192f783e60d70b98655d0c -->
+<!-- i18n-source-hash: sha256:e5833c7f8aa2b0f96daabcb951884db2aaaff8302374a125e59e1307078447f9 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -641,8 +641,8 @@ pegawai dibayar sekali per periode per run reguler.
 
 **Sudah dibangun (#957, irisan kedua, `sql/1153`): run, baris, jenis potongan, dan log
 event.** Tabelnya memegang aturan §7.4, §7.5, dan §8 sebagai trigger dan constraint.
-**Belum ada route yang menulis run**; perhitungannya #958 dan siklus hidupnya #960. Id versi
-aturan datang bersama #958. Pembalikannya (`sql/1154`) ada di §7.4.
+**Belum ada route yang menulis run**; perhitungannya #958 dan siklus hidupnya #960. Sebuah baris dapat
+menyebut versi aturan yang dipakainya (§7.3). Pembalikannya (`sql/1154`) ada di §7.4.
 
 - Run lahir sebagai draft kosong pada periode terbuka. Baris ditambah atau dihapus selama
   run berstatus draft atau calculated dan tidak pernah disunting. Pembaruan yang
@@ -734,11 +734,19 @@ boleh membacanya.
 - Aturan persentase punya batas untuk dasar dan untuk hasil; pembulatan (`half_up`,
   `half_even`, `down`, `up` ke kelipatan satuan) berlaku pada dasar dan pada hasil. Tarif
   berupa pecahan. Lookup memakai tarif barisnya atas seluruh dasar.
-- **Belum dibangun:** route, izin, dan audit; pencatatan id versi pada run; daftar run
+- **Sudah dibangun (#958, bagian kedua, `sql/1350`).** Baris run punya `rule_version_id`
+  yang opsional. Database hanya menerima versi terbit milik tenant, baris pembalikan
+  mengulang versi baris yang dinegasikannya, dan baris tidak pernah disunting, jadi versi
+  yang terbit kemudian tidak dapat mengubah run final. Penerbitan menulis
+  `content_digest`, SHA-256 atas ketentuannya, dan baris baru ditolak bila ketentuannya
+  tidak lagi cocok. Digest menunjukkan suntingan oleh peran berhak istimewa yang
+  meninggalkannya, bukan suntingan yang juga menulis ulang digest.
+- **Belum dibangun:** route, izin, dan audit; baris mana yang wajib menyebut versi;
+  tanggal pemilihan yang dicatat pada run; daftar run
   final yang terdampak beserta keputusan untuk tiap run; pemetaan aturan ke komponen run
   dan elemen baris; layar dengan pernyataan tanggung jawabnya. Perubahan yang memberi hak
   tulis harus sekaligus membawa keputusan atas run final.
-- **Juga belum dibangun:** `content_digest`, digest isi ketentuan sebuah versi; batas
+- **Juga belum dibangun:** batas
   jumlah versi per set; peninjau bernama untuk sebuah versi, terpisah dari penerbitnya;
   dan penolakan operator sebagai penerbit (database hanya meminta pengguna aktif tenant).
 

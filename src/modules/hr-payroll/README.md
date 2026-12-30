@@ -44,7 +44,9 @@ consumer, so nothing runs behind the switch; a test keeps it that way.
 **Pay rules (#958, first part).** `awcms_hr_pay_rule_sets` and `awcms_hr_pay_rule_versions`
 hold effective-dated terms a tenant wrote: drafted by one person, published by another,
 never changed. `domain/hr-payroll-pay-rules.ts` selects a version and computes one amount,
-and stops when it cannot be certain (section 7.3 of the design). No route writes them yet.
+and stops when it cannot be certain (section 7.3 of the design). A run line can name the
+published version it used (`sql/1350`); publishing writes a digest of the terms, checked
+when a line names the version. No route writes them yet.
 The platform ships no rates: the employer checks and publishes every rule and stays
 responsible for it.
 

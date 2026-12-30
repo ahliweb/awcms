@@ -608,8 +608,8 @@ once per period per regular run.
 
 **Built (#957, second slice, `sql/1153`): runs, lines, deduction types and the event log.**
 The tables hold the rules of §7.4, §7.5 and §8 as triggers and constraints. **No route
-writes a run yet**; the calculation is #958 and the lifecycle #960. The ids of rule versions
-arrive with #958. The reversal (`sql/1154`) is in §7.4.
+writes a run yet**; the calculation is #958 and the lifecycle #960. A line can name the rule
+version it used (§7.3). The reversal (`sql/1154`) is in §7.4.
 
 - A run is born an empty draft of an open period. A line is added or removed while the run
   is draft or calculated and is never edited. An update that leaves a calculated run
@@ -699,11 +699,19 @@ read them.
 - A percentage rule has bounds for the base and for the result; rounding (`half_up`,
   `half_even`, `down`, `up` to a multiple of a unit) applies to the base and to the
   result. Rates are fractions. A lookup applies the rate of its row to the whole base.
-- **Not built:** routes, permissions and audit; recording the version ids on a run; the
+- **Built (#958, second part, `sql/1350`).** A run line has an optional
+  `rule_version_id`. The database accepts a published version of the tenant only, a line
+  of a reversal repeats the version of the line it negates, and the line is never edited,
+  so a later version cannot change a finalized run. Publishing writes `content_digest`,
+  a SHA-256 over the terms, and a new line is refused when the terms no longer match it.
+  The digest shows an edit by a privileged role that left it behind, not one that also
+  rewrote it.
+- **Not built:** routes, permissions and audit; which lines must name a version; the
+  selection date recorded on the run; the
   list of affected finalized runs and the decision on each; the mapping of a rule to a
   run component and a line element; the screen with its statement of responsibility. The
   change that grants writing has to bring the decision on finalized runs with it.
-- **Also not built:** `content_digest`, a digest of the terms of a version; a cap on the
+- **Also not built:** a cap on the
   number of versions of a set; a named reviewer of a version, apart from its publisher;
   and the refusal of the operator as publisher (the database asks only for an active user
   of the tenant).
