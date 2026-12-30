@@ -4,6 +4,7 @@
  * not know that message.
  */
 import { describe, expect, test } from "bun:test";
+import net from "node:net";
 
 import {
   FIRST_EPHEMERAL_PORT,
@@ -25,6 +26,23 @@ describe("ports of the two-process fixtures", () => {
       expect(shared).toBeLessThan(FIRST_EPHEMERAL_PORT);
     }
   );
+
+  test("skips a shared port that is taken on another address", async () => {
+    const { base, shared } = await pickPorts();
+    const holder = net.createServer();
+    await new Promise<void>((resolve) =>
+      holder.listen(shared, "127.0.0.2", resolve)
+    );
+
+    try {
+      const choices = [(base - 20_000 + 0.5) / 8_000, 0.9];
+      const next = await pickPorts(() => choices.shift() ?? Math.random());
+
+      expect(next.base).not.toBe(base);
+    } finally {
+      await new Promise((resolve) => holder.close(resolve));
+    }
+  });
 
   test.each([
     ["error: listen EADDRINUSE: address already in use :::43158", true],
