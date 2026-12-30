@@ -19,7 +19,8 @@ file holds what an operator needs to know about retention.
 **Known limit.** The archive stops at the oldest row that may not go yet, so a
 snapshot dated far ahead also keeps every snapshot of that tenant that was
 written after it, until its own tax date is old enough. Nothing is lost and the
-run does not fail, so no run reports it: a snapshot whose `tax_date` is years
-after its `created_at` has to be looked for. Those rows are only kept longer. With the default date window
+run does not fail, but the blocked count of `tax.snapshots` in the run
+records does not go back to 0. Those rows are only kept longer.
+With the default date window
 (one day ahead) the wait is one day. A longer one needs a date set with
 `tax.snapshots.backdate` or a wider `TAX_TAXDATE_FORWARD_DAYS`.

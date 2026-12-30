@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:0a4da38a2d199974e4737f65db530e9e0ee5c0fef36f5cd5acb4d93522e5e572 -->
+<!-- i18n-source-hash: sha256:0862d69e3fe1108cae548fc0496379feba38b51e815726d77f04dcf03ddb8c4a -->
 
 # Pajak
 
@@ -21,9 +21,8 @@ Berkas ini memuat hal tentang retensi yang perlu diketahui operator.
 **Batas yang diketahui.** Arsip berhenti pada baris tertua yang belum boleh
 pergi, jadi snapshot yang bertanggal jauh ke depan juga menahan setiap snapshot
 tenant itu yang ditulis sesudahnya, sampai tanggal pajaknya sendiri cukup tua.
-Tidak ada yang hilang dan run tidak gagal, jadi tidak ada run yang
-melaporkannya: snapshot yang `tax_date`-nya bertahun-tahun sesudah
-`created_at` harus dicari. Baris itu hanya disimpan lebih lama.
+Tidak ada yang hilang dan run tidak gagal, tetapi jumlah tertahan (blocked)
+untuk `tax.snapshots` di catatan run tidak kembali ke 0. Baris itu hanya disimpan lebih lama.
 Dengan jendela tanggal bawaan (satu hari ke depan) penantiannya satu hari. Yang
 lebih lama membutuhkan tanggal yang diset dengan `tax.snapshots.backdate` atau
 `TAX_TAXDATE_FORWARD_DAYS` yang lebih lebar.

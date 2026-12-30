@@ -333,6 +333,7 @@ suite("the age purge spares rows that still count (#2434)", () => {
     "tax: around the end of the period, no selected row is refused (#1447)",
     async () => {
       const rows = {
+        // The first day that goes, in a database whose time zone is UTC.
         gone: await taxSnapshot(5000, 4020),
         insideTheMargin: await taxSnapshot(4900, 4019)
       };
