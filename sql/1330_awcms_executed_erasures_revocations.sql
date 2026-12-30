@@ -10,7 +10,9 @@
 --
 -- No row of the four tables returns from revoked to live: a new grant is a new
 -- row. So repeating one can only take access away. An expiry is not recorded:
--- the end date is in the restored row and ends it by itself.
+-- the end date is in the restored row and ends it by itself. That includes a
+-- delegated grant the sweep of sql/142 ends, which it writes as revoked with
+-- reason 'expired' and no actor.
 --
 -- Additive: one CHECK widened and four AFTER UPDATE triggers. No existing row is
 -- changed. The backfill is sql/1331, apart, so that this file holds the locks of
@@ -51,5 +53,7 @@ CREATE TRIGGER awcms_machine_credentials_record_revocation
 CREATE TRIGGER awcms_delegated_access_grants_record_revocation
   AFTER UPDATE OF revoked_at ON awcms_delegated_access_grants
   FOR EACH ROW
-  WHEN (NEW.revoked_at IS NOT NULL AND OLD.revoked_at IS NULL)
+  WHEN (NEW.revoked_at IS NOT NULL AND OLD.revoked_at IS NULL
+        AND (NEW.revoke_reason IS DISTINCT FROM 'expired'
+             OR NEW.revoked_by_tenant_user_id IS NOT NULL))
   EXECUTE FUNCTION awcms_record_executed_erasure('delegated_grant_revoked');

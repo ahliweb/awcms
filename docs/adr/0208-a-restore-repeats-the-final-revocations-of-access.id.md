@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0208-a-restore-repeats-the-final-revocations-of-access.md)
 
-<!-- i18n-source-hash: sha256:2485c10d95a67e1e85be85a4343409de94d5054582333783db64001494e05a35 -->
+<!-- i18n-source-hash: sha256:61e370d52026f439d4506fc5ad5ea2416c2e84c747ff022a9077cb4824ac7b43 -->
 
 # ADR-0208 — Pemulihan mengulang pencabutan akses yang bersifat final
 
@@ -23,7 +23,8 @@ sudah dicabut.
    fungsi trigger yang dipakai penghapusan, di dalam transaksi pencabutan: hibah
    peran kepada orang atau grup, penugasan cakupan bisnis, kredensial mesin, dan
    hak akses titipan. Kedaluwarsa tidak dicatat: tanggal akhirnya ada di baris
-   yang dipulihkan.
+   yang dipulihkan. Itu termasuk hak akses titipan yang diakhiri sapuan
+   kedaluwarsa (alasan `expired`, tanpa pelaku).
 2. Semuanya ikut dalam daftar yang sama di samping cadangan, dan
    `erasures:replay` mengulangnya dengan `--actor`, dry run, dan `--apply` yang
    sama. Ia hanya mengambil akses. Baris yang tidak ada di cadangan dihitung
@@ -51,9 +52,11 @@ sudah dicabut.
 - Basis data hasil pemulihan harus dimigrasikan sebelum replay (langkah 4
   runbook).
 - Daftar memuat pencabutan sampai ekspor terakhirnya (per jam menurut bawaan).
-- Pencabutan yang diulang bisa mengambil satu-satunya peran administrator sebuah
-  tenant, bila penggantinya diberi peran sesudah cadangan. Berikan lagi secara
-  manual.
+- Pencabutan yang diulang bisa mengambil satu-satunya peran owner sebuah tenant,
+  bila penggantinya diberi peran sesudah cadangan. Apply menyatakannya, dan
+  runbook menjelaskan cara memberikannya lagi.
+- Daftar yang ditulis sebelum `sql/1330` tidak memuat pencabutan. Replay memberi
+  peringatan, dan runbook tetap memuat kueri untuk meninjaunya secara manual.
 - Pencabutan yang akan memperluas akses menahan pelepasan pesan keluar sampai
   `--accept-open` diberikan.
 - Tidak diulang, masih ditinjau manual: penonaktifan (bisa dibalik), keanggotaan

@@ -360,6 +360,12 @@ async function main(): Promise<number> {
     );
   }
 
+  if (!list.entries.some((entry) => isRevocationKind(entry.kind))) {
+    console.log(
+      "WARNING: the list holds no revocation of access. A list written before sql/1330 never does: review them by hand (restore drill, section 5, step 8)."
+    );
+  }
+
   const holdSince = ownerSql && (await openOutboundHold(ownerSql));
   const report = await replayErasures({
     sql,

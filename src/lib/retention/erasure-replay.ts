@@ -14,6 +14,7 @@
  */
 import { listModules } from "../../modules";
 import { replayRevocation } from "../../modules/identity-access/application/access-revocation-replay";
+import { tenantWideOwners } from "../../modules/identity-access/application/granter-bounds";
 import { recordAuditEvent } from "../../modules/logging/application/audit-log";
 import { anonymizeLead } from "../../modules/crm-leads/application/lead-directory";
 import { eraseLeadNote } from "../../modules/crm-leads/application/lead-notes";
@@ -422,6 +423,24 @@ async function isListed(tx: Bun.SQL, entry: ErasureEntry): Promise<boolean> {
   return found !== undefined;
 }
 
+/** Whether some active user of the tenant holds the owner role tenant-wide. */
+async function hasActiveOwner(
+  sql: Bun.SQL,
+  tenantId: string
+): Promise<boolean> {
+  return withTenantOrThrow(sql, tenantId, async (tx) => {
+    const rows = (await tx`
+      SELECT 1 FROM (${tenantWideOwners(tx, tenantId)}) owners
+      JOIN awcms_tenant_users tu
+        ON tu.tenant_id = ${tenantId} AND tu.id = owners.tenant_user_id
+      WHERE tu.status = 'active'
+      LIMIT 1
+    `) as unknown[];
+
+    return rows.length > 0;
+  });
+}
+
 /**
  * Carries the outcome out of the savepoint of an entry and rolls it back:
  * nothing of a dry run, or of an entry that stays open, is kept.
@@ -466,6 +485,9 @@ export async function replayErasures(
 
     of[outcome] = (of[outcome] ?? 0) + 1;
   };
+
+  // Tenant id to the first line that revoked a role grant there.
+  const roleRevocations = new Map<string, number>();
 
   for (const entry of options.entries) {
     const byNumber = entry.kind === "whatsapp_recipient";
@@ -548,6 +570,13 @@ export async function replayErasures(
     }
 
     count(entry, outcome);
+    if (
+      entry.kind === "access_policy_revoked" &&
+      (outcome === "erased" || outcome === "already") &&
+      !roleRevocations.has(entry.tenantId)
+    ) {
+      roleRevocations.set(entry.tenantId, entry.line);
+    }
     if (outcome === "would_widen") {
       report.notes.push(
         `line ${entry.line}: not revoked, it is the last scope limit of the person in the restored database, check by hand`
@@ -558,6 +587,17 @@ export async function replayErasures(
     // later list has to name it.
     if (relist !== null && (outcome === "erased" || outcome === "already")) {
       if (!(await relist(entry))) report.unlisted += 1;
+    }
+  }
+
+  // Only after an apply: a dry run rolls each revocation back on its own.
+  if (relist !== null) {
+    for (const [tenantId, line] of roleRevocations) {
+      if (!(await hasActiveOwner(sql, tenantId))) {
+        report.notes.push(
+          `line ${line}: the tenant of this entry has no active user with the owner role, grant it again (restore drill, section 5, step 7)`
+        );
+      }
     }
   }
 

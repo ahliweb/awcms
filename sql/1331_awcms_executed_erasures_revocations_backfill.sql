@@ -29,6 +29,8 @@ BEGIN
     SELECT tenant_id, 'delegated_grant_revoked', id, revoked_at
     FROM awcms_delegated_access_grants
     WHERE tenant_id = v_tenant AND revoked_at IS NOT NULL
+      AND (revoke_reason IS DISTINCT FROM 'expired'
+           OR revoked_by_tenant_user_id IS NOT NULL)
     ON CONFLICT DO NOTHING;
   END LOOP;
 

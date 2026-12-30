@@ -19173,7 +19173,7 @@ export const ERASURE_RECORDER_TRIGGERS: readonly {
     table: "awcms_delegated_access_grants",
     trigger: "awcms_delegated_access_grants_record_revocation",
     definition:
-      "CREATE TRIGGER awcms_delegated_access_grants_record_revocation AFTER UPDATE OF revoked_at ON public.awcms_delegated_access_grants FOR EACH ROW WHEN (((new.revoked_at IS NOT NULL) AND (old.revoked_at IS NULL))) EXECUTE FUNCTION awcms_record_executed_erasure('delegated_grant_revoked')"
+      "CREATE TRIGGER awcms_delegated_access_grants_record_revocation AFTER UPDATE OF revoked_at ON public.awcms_delegated_access_grants FOR EACH ROW WHEN (((new.revoked_at IS NOT NULL) AND (old.revoked_at IS NULL) AND ((new.revoke_reason IS DISTINCT FROM 'expired'::text) OR (new.revoked_by_tenant_user_id IS NOT NULL)))) EXECUTE FUNCTION awcms_record_executed_erasure('delegated_grant_revoked')"
   },
   {
     table: "awcms_crm_lead_notes",

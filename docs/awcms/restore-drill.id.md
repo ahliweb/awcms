@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:a4e3021a2b35099791bccd114d769f6a318fc3f1e5887aef896c1c58e5802a80 -->
+<!-- i18n-source-hash: sha256:f686d5a46c05320c21f2ec5a0896c3ceb52cb15f6e7e1d8dbb4dc46842f42b56 -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -292,8 +292,31 @@ WHERE relrowsecurity` untuk FORCE.
      `_revoked`, ADR-0208). Penugasan cakupan yang dihitung `would_widen` adalah batas
      cakupan terakhir orang itu di basis data hasil pemulihan dan dibiarkan. Periksa batas
      yang ia miliki sekarang: berikan dulu lalu cabut yang lama, atau nonaktifkan orangnya.
-     Bila satu-satunya peran administrator sebuah tenant dicabut dan penggantinya diberi
-     peran sesudah backup, berikan lagi;
+     Dry run
+     membatalkan tiap entri sendiri-sendiri, jadi bila kedua batas cakupan seseorang
+     dicabut ia menyebut `would_revoke=2`, sedangkan `--apply` menghasilkan
+     `revoked=1 would_widen=1`.
+     Bila replay menyatakan sebuah tenant tidak punya pengguna aktif dengan peran owner,
+     karena penggantinya diberi peran sesudah backup, berikan lagi sebagai pemilik basis
+     data dan catat di log gladi:
+
+     ```sql
+     BEGIN;
+     SELECT set_config('app.current_tenant_id', '<tenant id>', true);
+     WITH granted AS (
+       INSERT INTO awcms_access_policies
+         (tenant_id, tenant_user_id, role_id, scope_id, reason)
+       SELECT tenant_id, '<tenant user id>', id, tenant_id, 'owner granted after a restore'
+       FROM awcms_roles
+       WHERE tenant_id = '<tenant id>' AND role_code = 'owner'
+         AND is_system AND deleted_at IS NULL
+       RETURNING id, tenant_id
+     )
+     INSERT INTO awcms_access_policy_events (tenant_id, policy_id, event_type, reason)
+     SELECT tenant_id, id, 'granted', 'owner granted after a restore' FROM granted;
+     COMMIT;
+     ```
+
    - ulangi manual yang dihitung `manual` (penghapusan WhatsApp tanpa hash). Pertahankan
      kunci lama di `WHATSAPP_RECIPIENT_HASH_KEYS` (ADR-0202 menjelaskan kunci yang dirotasi);
    - periksa setiap baris `unknown_tenant` dan `unconfirmed`. Menurut sifatnya keduanya
@@ -362,6 +385,14 @@ WHERE relrowsecurity` untuk FORCE.
    SELECT tenant_id, id FROM awcms_telegram_bindings WHERE revoked_at > :since;
    SELECT tenant_id, id FROM awcms_bff_clients WHERE updated_at > :since;
    SELECT tenant_id, id FROM awcms_engagement_sources WHERE updated_at > :since;
+   -- Hanya untuk daftar yang ditulis sebelum sql/1330 (replay memberi peringatan bila
+   -- daftar tidak memuat pencabutan). Daftar yang lebih baru mengulangnya di langkah 7.
+   SELECT tenant_id, id FROM awcms_machine_credentials WHERE revoked_at > :since;
+   SELECT tenant_id, id FROM awcms_delegated_access_grants
+    WHERE revoked_at > :since;
+   SELECT tenant_id, id FROM awcms_access_policies WHERE revoked_at > :since;
+   SELECT tenant_id, id FROM awcms_business_scope_assignments
+    WHERE revoked_at > :since;
    SELECT tenant_id, id FROM awcms_channel_provider_connections
     WHERE updated_at > :since;
    SELECT tenant_id, id FROM awcms_channel_accounts WHERE updated_at > :since;
