@@ -730,6 +730,13 @@ describe("a locked control gets its focus back", () => {
     expect(focus.active).toBe(field);
   });
 
+  test("a browser without checkVisibility() still gets its button released", async () => {
+    const elsewhere = new FakeElement();
+    await clickEndingWith(elsewhere);
+
+    expect(focus.active).toBe(elsewhere);
+  });
+
   test("and not when the control did not have focus to begin with", async () => {
     await clickEndingWith(fakeBody, false);
 

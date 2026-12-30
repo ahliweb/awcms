@@ -135,7 +135,8 @@ function release(element: HTMLButtonElement, lock?: ControlLock): void {
   if (
     !activeElement ||
     activeElement === body ||
-    !activeElement.checkVisibility()
+    // Optional call: older browsers lack it, and a release must never throw.
+    activeElement.checkVisibility?.() === false
   ) {
     element.focus({ preventScroll: true });
   }
