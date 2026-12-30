@@ -2258,8 +2258,12 @@ export type SubjectDataDescriptor = {
  * `4.36.0` (Issue #2407, ADR-0142 amendment): added the optional
  * `SubjectDataDescriptor.releasableColumns`. MINOR: additive, and omitting it
  * keeps a redacted column withheld from every export.
+ *
+ * `4.40.0` (Issue #2322, ADR-0206): added the optional
+ * `ModuleInboxConversationSource.channelProviders`. MINOR: additive, and
+ * omitting it lets the source name no channel account.
  */
-export const MODULE_CONTRACT_VERSION = "4.39.0";
+export const MODULE_CONTRACT_VERSION = "4.40.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

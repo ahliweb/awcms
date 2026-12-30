@@ -32183,11 +32183,10 @@ paths:
             format: uuid
         - name: sourceKind
           in: query
+          description: "`telegram`, `website` or the key of a source a module of this build declares (ADR-0206)."
           schema:
             type: string
-            enum:
-              - telegram
-              - website
+            pattern: ^[a-z][a-z0-9_]{2,39}$
         - name: limit
           in: query
           schema:
@@ -58612,9 +58611,7 @@ components:
           format: uuid
         sourceKind:
           type: string
-          enum:
-            - telegram
-            - website
+          pattern: ^[a-z][a-z0-9_]{2,39}$
         sourceRef:
           type: string
           format: uuid

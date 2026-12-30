@@ -43,6 +43,7 @@
  */
 import AdminLayout from "../../../layouts/AdminLayout.astro";
 import "../../../styles/admin-screens.css";
+import { declaredInboxSources } from "../../../modules/omnichannel-inbox/application/inbox-sources";
 import { loadAdminScreen } from "../../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../../lib/logging/error-log";
 import { getTranslatorFor } from "../../../lib/i18n";
@@ -230,7 +231,9 @@ const assigneeText =
         data-version={conversation.version}
       >
         <h2 class="admin-section-title" id="omnichannel-conversation-title">
-          {sourceKindLabel(t, conversation.sourceKind)}
+          {declaredInboxSources().find(
+            (source) => source.sourceKey === conversation.sourceKind
+          )?.label ?? sourceKindLabel(t, conversation.sourceKind)}
           <span class="cell-muted"> {conversation.sourceRef.slice(0, 8)}</span>
         </h2>
 

@@ -12,8 +12,7 @@ import {
   NOTE_CODES,
   SOURCE_KINDS,
   type ConversationStatus,
-  type NoteCode,
-  type SourceKind
+  type NoteCode
 } from "./inbox-constants";
 import { validateCalendar, type SlaCalendar } from "./sla-calendar";
 
@@ -67,7 +66,7 @@ export type ListConversationsQuery = {
   assignee: string | null;
   slaState: "breached" | null;
   tagId: string | null;
-  sourceKind: SourceKind | null;
+  sourceKind: string | null;
   limit: number;
   cursor: { lastInboundAt: Date; id: string } | null;
 };
@@ -103,7 +102,9 @@ function decodeCursor(raw: string): ListConversationsQuery["cursor"] {
 }
 
 export function validateListConversationsQuery(
-  params: URLSearchParams
+  params: URLSearchParams,
+  /** The built-in channels plus the declared sources (`knownSourceKinds`). */
+  sourceKinds: readonly string[] = SOURCE_KINDS
 ): Validated<ListConversationsQuery> {
   const errors: FieldError[] = [];
 
@@ -147,10 +148,10 @@ export function validateListConversationsQuery(
 
   const sourceKind = params.get("sourceKind");
 
-  if (sourceKind !== null && !SOURCE_KINDS.includes(sourceKind as never)) {
+  if (sourceKind !== null && !sourceKinds.includes(sourceKind)) {
     errors.push({
       field: "sourceKind",
-      message: "sourceKind must be telegram or website."
+      message: "sourceKind must name a known conversation source."
     });
   }
 
@@ -181,7 +182,7 @@ export function validateListConversationsQuery(
         assignee && isUuid(assignee) ? assignee.toLowerCase() : assignee,
       slaState: slaState === "breached" ? "breached" : null,
       tagId: tagId ? tagId.toLowerCase() : null,
-      sourceKind: (sourceKind as SourceKind | null) ?? null,
+      sourceKind: sourceKind ?? null,
       limit,
       cursor
     }

@@ -43,7 +43,10 @@ paths:
           schema: { type: string, format: uuid }
         - name: sourceKind
           in: query
-          schema: { type: string, enum: [telegram, website] }
+          description: >-
+            `telegram`, `website` or the key of a source a module of this build
+            declares (ADR-0206).
+          schema: { type: string, pattern: "^[a-z][a-z0-9_]{2,39}$" }
         - name: limit
           in: query
           schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
@@ -1016,7 +1019,7 @@ components:
         message body, a sender address or an external identifier.
       properties:
         id: { type: string, format: uuid }
-        sourceKind: { type: string, enum: [telegram, website] }
+        sourceKind: { type: string, pattern: "^[a-z][a-z0-9_]{2,39}$" }
         sourceRef: { type: string, format: uuid }
         channelAccountId: { type: string, format: uuid, nullable: true }
         businessScope:
