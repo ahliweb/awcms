@@ -1171,7 +1171,14 @@ suite("the age purge spares rows that still count (#2434)", () => {
           readable: true
         });
         if ("before" in condition) {
-          expect(row!.type).toBe("timestamp with time zone");
+          // A date is compared as midnight in the time zone of the session, so
+          // it may be off by less than a day. The default period of the tax
+          // snapshots is two days longer than the database asks for.
+          expect(row!.type).toBe(
+            `${table}.${condition.column}` === "awcms_tax_snapshots.tax_date"
+              ? "date"
+              : "timestamp with time zone"
+          );
         }
         if ("in" in condition) {
           for (const value of condition.in) {
