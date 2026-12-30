@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:72025899fc987a0f4cde938f67705ac8c504ce022b97240aa854c223dbbfb12c -->
+<!-- i18n-source-hash: sha256:883ffc7622d2a1fba549780c3a5050e05028bce07f3b6e7f9711e5b6d15b1bc0 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -14,8 +14,8 @@
 > dan koreksi dengan persetujuan; Issue #947), serta _fondasi aturan_ fase 2 (modul
 > `hr_commission`, `experimental`, `sql/182`–`sql/183`: aturan komisi berversi dan
 > evaluasinya yang murni; Issue #950) sudah ada. Buku besar akrual komisi juga
-> sudah ada (`sql/188`, Issue #951). Payroll masih hanya desain: belum ada tabel, route,
-> atau migrasi untuknya.
+> sudah ada (`sql/188`, Issue #951). Fase 3 (`hr_payroll`) sudah dibangun sebagian dan
+> **dimatikan** (#1449); §7 menyebut per bagian apa yang sudah ada.
 >
 > **Hukum:** pernyataan tentang hukum di paket ini adalah pembacaan proyek, bukan nasihat
 > hukum. Pasal dan kutipannya ada di
@@ -50,7 +50,7 @@ _Kolom:_ Fase — Kunci modul — Cakupan — Bergantung pada — Dapat dibangun
   - Kunci modul: `hr_payroll`
   - Cakupan: kompensasi, rekening pembayaran, periode, run, baris, slip gaji, versi aturan payroll
   - Bergantung pada: `hr_workforce`, `hr_commission` (lunak)
-  - Dapat dibangun ketika: **O4 dan O7 terjawab (2026-10-10); mode SoD yang dapat dikonfigurasi diputuskan ADR-0136, mengamandemen ADR-0132 (§7.5); enkripsi-saat-diam rekening pembayaran diputuskan (**selesai: [ADR-0137](../adr/0137-payout-account-encryption-at-rest-and-keyed-hashing.id.md), hanya desain, [x]**); tinjauan keamanan (**tercatat: [§17.2](#172-hasil-per-area), [x]; temuan pemblokirnya sudah ditulis ke desain, [§17.5](#175-status-temuan-yang-memblokir-pernyataan-desain-ditulis-28-oktober-2026)**); pertanyaan hukum (**dijawab proyek dari teks undang-undang, [§17.3](#173-pertanyaan-hukum-dijawab-dari-teks-undang-undang), [x]**)**. Pembangunan boleh dimulai dengan modul mati dan tanpa data nyata (pemilik, 27 Desember 2026, ADR-0201)
+  - Dapat dibangun ketika: **O4 dan O7 terjawab (2026-10-10); mode SoD yang dapat dikonfigurasi diputuskan ADR-0136, mengamandemen ADR-0132 (§7.5); enkripsi-saat-diam rekening pembayaran diputuskan (**selesai: [ADR-0137](../adr/0137-payout-account-encryption-at-rest-and-keyed-hashing.id.md), dibangun oleh #959, [x]**); tinjauan keamanan (**tercatat: [§17.2](#172-hasil-per-area), [x]; temuan pemblokirnya sudah ditulis ke desain, [§17.5](#175-status-temuan-yang-memblokir-pernyataan-desain-ditulis-28-oktober-2026)**); pertanyaan hukum (**dijawab proyek dari teks undang-undang, [§17.3](#173-pertanyaan-hukum-dijawab-dari-teks-undang-undang), [x]**)**. Pembangunan boleh dimulai dengan modul mati dan tanpa data nyata (pemilik, 27 Desember 2026, ADR-0201)
   - Diaktifkan untuk tenant ketika: pengendali sudah mengadopsi DPIA (#976) dan adendumnya (#1449), ketentuannya ditandatangani, dan gladi restore selesai
 
 **Di luar cakupan untuk seluruh keluarga:** buku besar dan entri akuntansi apa
@@ -600,13 +600,52 @@ ditolak atau ditarik kapan saja, tetapi tidak pernah oleh orang yang dibayarnya.
 menampilkan jumlahnya. Orang yang hanya memegang izin pertama memutuskan tanpa melihat apa
 yang diputuskan, jadi berikan keduanya kepada penyetuju gaji.
 `awcms_hr_payout_accounts`: referensi bank atau dompet per kepegawaian,
-klasifikasi `sensitive`; **diputuskan oleh [ADR-0137](../adr/0137-payout-account-encryption-at-rest-and-keyed-hashing.id.md)
-(hanya desain; belum ada yang diimplementasikan)**: nomor rekening hanya disimpan
+klasifikasi `sensitive`; diputuskan oleh [ADR-0137](../adr/0137-payout-account-encryption-at-rest-and-keyed-hashing.id.md): nomor rekening hanya disimpan
 sebagai ciphertext AES-256-GCM dengan id kunci di dalam nilai dan baris terikat
 sebagai associated data, HMAC berkunci terikat tenant (`account_hash`, ring kunci
 terpisah) untuk pencarian kesamaan, dan mask; **tidak ada kolom
 `normalized_value` plaintext** (berbeda dari pola identifier pemasok ADR-0128,
 yang hash tanpa kuncinya tidak dipakai di sini).
+
+**Sudah dibangun (#959, `sql/1390`, `sql/1391`): tabel, route, dan kunci, dimatikan.** Belum
+ada layar, dan belum ada run, slip gaji, atau pembayaran yang membaca rekening.
+
+- **Dua orang memberlakukan sebuah rekening (PS-12).** `payout_accounts.update` menambah
+  usulan; orang lain dengan `payout_accounts.approve`, faktor yang terdaftar, dan step-up
+  baru menyetujuinya, dan rekening yang digantikan dipensiunkan di transaksi yang sama. Orang yang dibayar tidak melakukan
+  keduanya dan tidak memensiunkannya, juga dengan login lain. Mode §7.5 tidak
+  melonggarkannya. Satu orang dapat memensiunkan rekening sendirian: tidak ada uang yang
+  berpindah, tetapi kepegawaian itu menjadi tanpa rekening.
+- **Penghapusan adalah `retired_at` dengan kode alasan.** Tidak ada baris yang dihapus.
+  Berapa lama baris yang dipensiunkan disimpan **belum diputuskan** (ADR-0201 §3):
+  pengendali menetapkannya di adendum, dan sampai saat itu tidak ada yang menghapusnya.
+- **Penambahan selalu menjawab `202` yang sama**, tanpa id, juga bila rekeningnya sudah
+  dikenal. Baris audit menyebut apakah kepegawaian ini atau yang lain memilikinya. Satu
+  rekening pada dua kepegawaian dicatat dan tidak ditolak; apakah harus ditolak adalah
+  pertanyaan terbuka untuk pemilik. Pemegang `read` tetap dapat melihat di daftar apakah
+  muncul baris baru.
+- **Reveal** membuka satu nomor per panggilan. Ia butuh `payout_accounts.reveal`, faktor
+  yang terdaftar, step-up baru, dan kode alasan. Satu login mendapat
+  `PAYOUT_REVEAL_LIMIT = 10` per jam bergulir, dihitung dari baris auditnya sendiri; yang
+  berikutnya `429`. Tiap reveal menulis baris `warning` berisi siapa, rekening mana, dan
+  mengapa. Nomornya hanya ada di jawaban itu (`no-store`).
+- **Kunci.** `HR_PAYOUT_ENCRYPTION_KEYS` dan `HR_PAYOUT_HASH_KEYS` adalah dua ring yang tidak
+  berbagi kunci. Tanpa pasangan yang dapat dipakai, menambah, reveal, dan rekey menjawab
+  `503 PAYOUT_ENCRYPTION_UNAVAILABLE` dan tidak menyimpan apa pun; daftar ber-mask tetap
+  berfungsi.
+- **Rotasi.** Taruh kunci baru di urutan pertama ring, deploy, lalu panggil
+  `POST /payout-accounts/rekey` di **setiap tenant** sampai `next` bernilai `null` dan
+  `remaining` 0. `bun run security:readiness` menghitung baris per id kunci di semua tenant.
+  Hapus kunci lama hanya bila tidak ada baris dan tidak ada backup tersimpan yang
+  membutuhkannya. Baris yang tidak dapat dibuka dibiarkan apa adanya dan tetap ikut
+  terhitung.
+
+**Yang tidak dicegah.** Siapa pun yang dapat menjalankan SQL sebagai `awcms_app` memilih
+aktor yang dibaca trigger, jadi sesi itu dapat menambah rekening sebagai satu orang dan
+menyetujuinya sebagai orang lain. Ia tidak punya kunci: reveal menolak nilai yang ditulisnya
+sendiri. Siapa pun yang dapat membaca environment proses web memiliki kuncinya. Dan #960
+masih harus menolak atau menandai run yang kepegawaiannya mengganti rekening setelah
+persetujuan.
 
 ### 7.2 Periode, run, baris, slip gaji
 
@@ -1078,20 +1117,20 @@ awcms_hr_pay_rule_sets 1--n awcms_hr_pay_rule_versions   (run mem-snapshot id ve
 
 ### Fase 3 (`hr_payroll`)
 
-| Tabel                                 | Memuat                                                    | Hak `awcms_app`                                                                                                 | Klasifikasi  |
-| ------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------ |
-| `awcms_hr_compensation`               | versi gaji berlaku-efektif                                | SELECT, INSERT, UPDATE (hanya status)                                                                           | **sensitif** |
-| `awcms_hr_payout_accounts`            | referensi bank atau dompet, mask, hash                    | SELECT, INSERT, DELETE (diaudit)                                                                                | **sensitif** |
-| `awcms_hr_payroll_settings`           | mode pemisahan tugas tenant                               | SELECT, INSERT, UPDATE                                                                                          | internal     |
-| `awcms_hr_payroll_periods`            | periode dan kunci                                         | SELECT, INSERT, UPDATE (kunci atau batal)                                                                       | rahasia      |
-| `awcms_hr_payroll_runs`               | header run, id snapshot, total, cap aktor                 | SELECT; #960 menambah INSERT, UPDATE (dibatasi trigger)                                                         | **sensitif** |
-| `awcms_hr_payroll_run_lines`          | jumlah per pegawai per elemen                             | SELECT; #960 menambah INSERT dan UPDATE (hanya `removed_at`, selama draft atau calculated); tidak pernah DELETE | **sensitif** |
-| `awcms_hr_payroll_deduction_types`    | jenis potongan beserta dasar hukumnya                     | SELECT, INSERT, UPDATE (terbitkan atau tarik)                                                                   | internal     |
-| `awcms_hr_payslips`                   | slip gaji turunan immutable                               | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)                                                       | **sensitif** |
-| `awcms_hr_payroll_run_events`         | log event run append-only                                 | SELECT; #960 menambah INSERT                                                                                    | rahasia      |
-| `awcms_hr_payroll_recovery_approvals` | siapa yang membolehkan klaim dinetto, dengan klausul mana | SELECT; #960 menambah INSERT                                                                                    | **sensitif** |
-| `awcms_hr_pay_rule_sets`              | identitas set aturan                                      | SELECT, INSERT, UPDATE                                                                                          | internal     |
-| `awcms_hr_pay_rule_versions`          | aturan immutable berlaku-efektif + kutipan                | SELECT, INSERT, UPDATE (hanya draft)                                                                            | internal     |
+| Tabel                                 | Memuat                                                            | Hak `awcms_app`                                                                                                 | Klasifikasi  |
+| ------------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------ |
+| `awcms_hr_compensation`               | versi gaji berlaku-efektif                                        | SELECT, INSERT, UPDATE (hanya status)                                                                           | **sensitif** |
+| `awcms_hr_payout_accounts`            | ciphertext, hash berkunci, dan mask rekening, kode bank, pemegang | SELECT, INSERT, UPDATE (status, atau rotasi kunci); tidak pernah DELETE                                         | **sensitif** |
+| `awcms_hr_payroll_settings`           | mode pemisahan tugas tenant                                       | SELECT, INSERT, UPDATE                                                                                          | internal     |
+| `awcms_hr_payroll_periods`            | periode dan kunci                                                 | SELECT, INSERT, UPDATE (kunci atau batal)                                                                       | rahasia      |
+| `awcms_hr_payroll_runs`               | header run, id snapshot, total, cap aktor                         | SELECT; #960 menambah INSERT, UPDATE (dibatasi trigger)                                                         | **sensitif** |
+| `awcms_hr_payroll_run_lines`          | jumlah per pegawai per elemen                                     | SELECT; #960 menambah INSERT dan UPDATE (hanya `removed_at`, selama draft atau calculated); tidak pernah DELETE | **sensitif** |
+| `awcms_hr_payroll_deduction_types`    | jenis potongan beserta dasar hukumnya                             | SELECT, INSERT, UPDATE (terbitkan atau tarik)                                                                   | internal     |
+| `awcms_hr_payslips`                   | slip gaji turunan immutable                                       | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)                                                       | **sensitif** |
+| `awcms_hr_payroll_run_events`         | log event run append-only                                         | SELECT; #960 menambah INSERT                                                                                    | rahasia      |
+| `awcms_hr_payroll_recovery_approvals` | siapa yang membolehkan klaim dinetto, dengan klausul mana         | SELECT; #960 menambah INSERT                                                                                    | **sensitif** |
+| `awcms_hr_pay_rule_sets`              | identitas set aturan                                              | SELECT, INSERT, UPDATE                                                                                          | internal     |
+| `awcms_hr_pay_rule_versions`          | aturan immutable berlaku-efektif + kutipan                        | SELECT, INSERT, UPDATE (hanya draft)                                                                            | internal     |
 
 Uang dan kuantitas adalah `numeric`, **string** desimal di wire, tidak pernah
 float. Setiap referensi lintas tabel, termasuk ke `awcms_profiles`,
@@ -1170,7 +1209,7 @@ fasenya, diberikan ke **tidak ada** peran, dan sampai ke tenant yang sudah ada l
 | `hr_commission` · rules      | read, create, update, **publish** (tinggi), **retire** (tinggi)                                                                                                                        |                                                                        |
 | · accruals                   | read (**own**, scope), create (port/adapter), **approve** (tinggi), **cancel**=void (tinggi), **release** (tinggi), **pay** (tinggi, aksi baru), **reverse** (tinggi)                  | penerima manfaat tak dapat menyetujui sendiri (guard persetujuan-diri) |
 | `hr_payroll` · compensation  | read, create, **approve** (tinggi)                                                                                                                                                     | gaji; tak ada daftar yang menampilkan jumlah tanpa `read`              |
-| · payout_accounts            | read (ter-mask), update, **reveal** (tinggi)                                                                                                                                           | `no-store`, diaudit, step-up sesuai keputusan fase 3                   |
+| · payout_accounts            | read (ter-mask), update (tambah, pensiunkan, rekey), **approve** (tinggi), **reveal** (tinggi)                                                                                         | dua orang; reveal `no-store`, step-up, batas                           |
 | · periods                    | read, create (juga membatalkan), **lock** (tinggi)                                                                                                                                     | tanpa unlock                                                           |
 | · runs                       | read (hanya pemegang seluruh tenant), create, **calculate** (tinggi, baru), **approve** (tinggi), **finalise** (tinggi), **pay** (tinggi, baru), **reverse** (tinggi), cancel (tinggi) | §7.5; header dan total, tanpa orang                                    |
 | · run_lines                  | read (hanya pemegang seluruh tenant)                                                                                                                                                   | gaji tiap pegawai; izin tersendiri (PS-06)                             |
@@ -1183,7 +1222,7 @@ Tabel: setiap tabel memiliki `tenant_id`, RLS `ENABLE` + `FORCE`, policy dengan
 `USING` dan `WITH CHECK`, diuji sebagai role runtime (`awcms_app`) termasuk bahwa ia
 tidak dapat membaca atau menulis baris tenant lain. `awcms_worker` diberi `SELECT`
 hanya pada sumber proyeksi yang dibacanya. `awcms_app` **tidak memegang DELETE**
-pada tabel mana pun kecuali dua yang disebut matriks. **RLS memisahkan tenant,
+pada tabel mana pun kecuali antrean intake `awcms_hr_commission_intents`. **RLS memisahkan tenant,
 bukan tugas**: pemisahan antara penjadwal dan gaji adalah izin dan tabel terpisah,
 itulah sebabnya SQL adapter ketersediaan diuji agar tidak menyebut tabel payroll.
 
@@ -1204,29 +1243,30 @@ tidak pernah ikut ekspor. Uang dalam respons adalah string desimal; di log tidak
 
 ### 11.3 Audit dan idempotensi
 
-| Aksi                                     | `Idempotency-Key`       | Level audit                                                                             | Replay                                                                  |
-| ---------------------------------------- | ----------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| buat kepegawaian / ubah terms            | ya                      | info                                                                                    | `employee_no` unik                                                      |
-| tautkan atau ubah `tenant_user_id`       | ya                      | warning                                                                                 | pemeriksaan status                                                      |
-| event kehadiran                          | ya + `client_event_key` | tidak ada (volume tinggi; event ITU catatannya)                                         | mengembalikan yang asli                                                 |
-| permintaan / keputusan koreksi           | ya                      | info                                                                                    | pemeriksaan status; keputusan workflow diaudit oleh `workflow_approval` |
-| terbitkan / batalkan shift               | ya                      | info                                                                                    | pemeriksaan status                                                      |
-| akru komisi (adapter)                    | ya                      | info                                                                                    | identitas sumber mengembalikan yang asli                                |
-| setujui / rilis / bayar / reverse akrual | ya                      | warning (reverse: critical)                                                             | pemeriksaan status + reversal unik                                      |
-| usul / setujui kompensasi                | ya                      | warning                                                                                 | pemeriksaan status                                                      |
-| tambah / hapus rekening pembayaran       | ya                      | warning                                                                                 | acknowledgement seragam (tanpa oracle)                                  |
-| **reveal** rekening pembayaran           | tidak (pembacaan)       | warning, mencatat BAHWA pengungkapan terjadi, tidak pernah apa                          | —                                                                       |
-| **pembacaan** sensitif (§13.3)           | tidak (pembacaan)       | info sekali per aktor, jenis, dan jendela; warning di tiap dekade pembacaan atau record | —                                                                       |
-| **ekspor** dan unduhan ekspor (§13.3)    | tidak (pembacaan)       | warning, setiap kali, tidak pernah digabung                                             | —                                                                       |
-| tambah / batalkan periode                | ya                      | info / warning                                                                          | pemeriksaan status                                                      |
-| kunci periode                            | ya                      | critical                                                                                | pemeriksaan status                                                      |
-| buat / **hitung** run                    | ya                      | info / warning                                                                          | `(period, run_no)` unik; pemeriksaan status                             |
-| **setujui** run                          | ya                      | warning                                                                                 | pemeriksaan status                                                      |
-| **finalisasi** run                       | ya                      | warning                                                                                 | pemeriksaan status; finalisasi kedua mengembalikan yang pertama         |
-| **bayar** run                            | ya                      | warning                                                                                 | pemeriksaan status; pembayaran unik per run                             |
-| **reverse** run                          | ya                      | critical                                                                                | sekali per run (unique index parsial)                                   |
-| terbitkan / pensiunkan aturan            | ya                      | warning                                                                                 | pemeriksaan status                                                      |
-| draf / terbitkan / tarik jenis potongan  | ya                      | info / warning / warning                                                                | pemeriksaan status                                                      |
+| Aksi                                              | `Idempotency-Key`                    | Level audit                                                                             | Replay                                                                  |
+| ------------------------------------------------- | ------------------------------------ | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| buat kepegawaian / ubah terms                     | ya                                   | info                                                                                    | `employee_no` unik                                                      |
+| tautkan atau ubah `tenant_user_id`                | ya                                   | warning                                                                                 | pemeriksaan status                                                      |
+| event kehadiran                                   | ya + `client_event_key`              | tidak ada (volume tinggi; event ITU catatannya)                                         | mengembalikan yang asli                                                 |
+| permintaan / keputusan koreksi                    | ya                                   | info                                                                                    | pemeriksaan status; keputusan workflow diaudit oleh `workflow_approval` |
+| terbitkan / batalkan shift                        | ya                                   | info                                                                                    | pemeriksaan status                                                      |
+| akru komisi (adapter)                             | ya                                   | info                                                                                    | identitas sumber mengembalikan yang asli                                |
+| setujui / rilis / bayar / reverse akrual          | ya                                   | warning (reverse: critical)                                                             | pemeriksaan status + reversal unik                                      |
+| usul / setujui kompensasi                         | ya                                   | warning                                                                                 | pemeriksaan status                                                      |
+| tambah / setujui / pensiunkan rekening pembayaran | ya                                   | warning                                                                                 | acknowledgement seragam (tanpa oracle)                                  |
+| **reveal** rekening pembayaran                    | tidak (pembacaan)                    | warning, mencatat BAHWA pengungkapan terjadi, tidak pernah apa                          | —                                                                       |
+| rotasi kunci rekening pembayaran (`rekey`)        | tidak (mengulangnya tidak berbahaya) | warning, hanya hitungan                                                                 | baris yang sudah dipindah tidak ditemukan lagi                          |
+| **pembacaan** sensitif (§13.3)                    | tidak (pembacaan)                    | info sekali per aktor, jenis, dan jendela; warning di tiap dekade pembacaan atau record | —                                                                       |
+| **ekspor** dan unduhan ekspor (§13.3)             | tidak (pembacaan)                    | warning, setiap kali, tidak pernah digabung                                             | —                                                                       |
+| tambah / batalkan periode                         | ya                                   | info / warning                                                                          | pemeriksaan status                                                      |
+| kunci periode                                     | ya                                   | critical                                                                                | pemeriksaan status                                                      |
+| buat / **hitung** run                             | ya                                   | info / warning                                                                          | `(period, run_no)` unik; pemeriksaan status                             |
+| **setujui** run                                   | ya                                   | warning                                                                                 | pemeriksaan status                                                      |
+| **finalisasi** run                                | ya                                   | warning                                                                                 | pemeriksaan status; finalisasi kedua mengembalikan yang pertama         |
+| **bayar** run                                     | ya                                   | warning                                                                                 | pemeriksaan status; pembayaran unik per run                             |
+| **reverse** run                                   | ya                                   | critical                                                                                | sekali per run (unique index parsial)                                   |
+| terbitkan / pensiunkan aturan                     | ya                                   | warning                                                                                 | pemeriksaan status                                                      |
+| draf / terbitkan / tarik jenis potongan           | ya                                   | info / warning / warning                                                                | pemeriksaan status                                                      |
 
 Tidak ada baris audit yang membawa jumlah, nama, identifier, catatan, atau teks
 alasan; correlation id menggabungkan baris audit, event outbox, dan baris ledger
@@ -1322,7 +1362,7 @@ skenario di atas dapat dipenuhi tanpa itu.
 | Inflasi ledger oleh sumber komisi palsu                                                                                                       | identitas sumber unik; kewajiban adapter memverifikasi (terdokumentasi); `approve` oleh pihak ketiga                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Sabotase: pemegang izin `hr_commission.accruals.cancel` menggugurkan akrual `pending` atau `approved` milik rekan (risiko residual, diterima) | `void` sengaja dibuat tidak menggerakkan uang: hanya dari `pending` atau `approved` (mesin status dan trigger basis data; `payable` dan `paid` tidak punya edge `void`; koreksinya lewat reversal, fase berikutnya yang belum dibangun), tidak dapat dibatalkan (`voided` tanpa edge keluar), dan tidak membebaskan identitas sumber untuk akrual kedua. Kontrol kompensasi: `void` berisiko tinggi dan izinnya `hr_commission.accruals.cancel` dapat diberikan terpisah dari `approve`, `Idempotency-Key` wajib, setiap `void` diaudit dan ditulis ke log transisi append-only beserta pelaku, dan memancarkan `awcms.hr.commission.voided`. `reasonCode` tetap opsional; tidak ada notifikasi ke penerima manfaat pada jalur ini. Tinjau log transisi dan event itu untuk `void` yang tak terduga |
 | Kebocoran lewat event, log, ekspor, notifikasi                                                                                                | hanya id/hitungan; uang tidak ada di log; `redactedColumns`; pemberitahuan slip tanpa jumlah                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| Rekening pembayaran polos saat diam                                                                                                           | hanya ciphertext, HMAC berkunci untuk pencarian, ring kunci dengan rotasi, gagal-tertutup bila kunci hilang: [ADR-0137](../adr/0137-payout-account-encryption-at-rest-and-keyed-hashing.id.md) (**diputuskan, belum diimplementasikan**)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Rekening pembayaran polos saat diam                                                                                                           | hanya ciphertext, HMAC berkunci untuk pencarian, ring kunci dengan rotasi, gagal-tertutup bila kunci hilang: [ADR-0137](../adr/0137-payout-account-encryption-at-rest-and-keyed-hashing.id.md) (**sudah dibangun, #959**)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Brute-force rekening dari kolom hash atau dump                                                                                                | HMAC dengan kunci terpisah terikat tenant (bukan hash tanpa kunci); kunci di luar database dan backup-nya; restore tanpa kunci tak dapat reveal (ADR-0137 §3, §6)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Pemanenan massal rekening lewat `reveal`                                                                                                      | `reveal` berisiko tinggi, `no-store`, diaudit `warning`, step-up bersyarat, rate limit per aktor, `403` tanpa izin (ADR-0137 §4)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Oracle keberadaan (apakah X pegawai? apakah X dijadwalkan?)                                                                                   | `unknown` tak dapat dibedakan; acknowledgement seragam untuk penambahan identifier                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -1379,7 +1419,7 @@ deployment mencatat apa yang berbeda di sana.
   run nyata pertama; pemusnahannya boleh menyusul, karena belum ada baris yang jatuh tempo
   selama sekitar sepuluh tahun.
 - **Pengamanan.** Enkripsi in-transit; kontrol akses di atas; rekening pembayaran
-  dienkripsi saat diam (desain di ADR-0137, diimplementasikan sebelum fase 3 dirilis); audit atas reveal; penanganan backup
+  dienkripsi saat diam (ADR-0137, §7.1); audit atas reveal; penanganan backup
   mengikuti runbook yang ada, dan restore membutuhkan rekonsiliasi di §14.
 - **Kesiapan pelanggaran.** Pengendali memberitahukan dalam 72 jam dan operator memberi
   tahunya seketika, paling lambat 24 jam setelah T0
@@ -1446,7 +1486,7 @@ dengan izin itu; (2) `hr_payroll` mendeklarasikan izin `read`, `list`, `export`,
 atau `download` tanpa kebijakan maupun entri (beralasan) di `NOT_SENSITIVE_READS`:
 default-deny, sehingga izin baca BARU tidak bisa tak-teraudit karena terlupa;
 (3) kebijakan atau pengecualian menyebut izin yang tidak dideklarasikan modul.
-Modulnya datang bertahap, jadi `PENDING_PAYROLL_READS` menyebut empat pembacaan yang akan
+Modulnya datang bertahap, jadi `PENDING_PAYROLL_READS` menyebut dua pembacaan yang akan
 dideklarasikan issue berikutnya. Daftar itu hanya menunda temuan (3), hanya untuk kunci
 tersebut. Sebuah entri ditolak bila bukan izin `hr_payroll`, tidak menyebut issue, atau
 tidak diperlukan lagi.
@@ -1908,7 +1948,7 @@ tangan saat itu juga, yang diterima database karena pembalikannya sudah final.
   garis-atasan.
 - Reveal rekening pembayaran: step-up bersyarat pada faktor yang terdaftar dan rate
   limit per aktor, diputuskan di ADR-0137 §4 (tidak tanpa syarat, ADR-0141 §4);
-  implementasinya issue berikutnya.
+  dibangun oleh #959 (§7.1).
 - Pengaman merge antara dua profil berpegawai-aktif (mendarat, #945), pertanyaan
   `btree_gist` (diputuskan: trigger advisory-lock, #946), dan tambahan `AccessAction` (`calculate`, `pay`) adalah keputusan saat implementasi.
 - Arsip-lalu-purge untuk baris keuangan, layar admin, dan keluaran berkas bank
@@ -2101,16 +2141,16 @@ _Kolom:_ Id — Keparahan — Temuan — Kontrol yang diwajibkan — Diimplement
   - Keparahan: Wajib
   - Temuan: **Kriteria penerimaan #959 bertentangan dengan ADR-0137.** #959 meminta audit reveal **critical** dan "reveal tanpa step-up ditolak"; ADR-0137 §4 dan §11.3 memutuskan **warning** dan step-up **bersyarat** pada faktor yang terdaftar (ADR-0141 §4: tanpa syarat adalah jebakan).
   - Kontrol yang diwajibkan: Selaraskan #959 dengan ADR (atau amandemen ADR); step-up yang hilang bila dituntut adalah `403 STEP_UP_REQUIRED`, dan kasus belum-terdaftar dicatat di baris audit. Jendela dan jumlah rate limit per aktor dipilih dan diuji di #959.
-  - Diimplementasikan oleh: #959
+  - Diimplementasikan oleh: #959, **sudah dibangun**: `warning`; `MFA_ENROLMENT_REQUIRED` tanpa faktor, `STEP_UP_REQUIRED` dengan sesi usang; 10 reveal per login dalam satu jam bergulir
 - **PS-12**
   - Keparahan: Wajib
   - Temuan: **Penghapusan dan penukaran rekening.** Tabel hak istimewa memberi `awcms_app` DELETE pada rekening pembayaran: orang dalam menambah rekening, dibayar, menghapusnya, dan hanya baris audit yang tersisa. Mengganti rekening sesaat sebelum pembayaran adalah penipuan payroll standar dan tidak punya kontrol selain baris `warning`.
   - Kontrol yang diwajibkan: Penghapusan adalah stempel `retired_at` (retire lunak), penghapusan fisik hanya lewat `data_lifecycle`; slip/baris menyimpan `payout_account_id` yang dipakai saat dihitung; `pay` dan finalize menolak (atau menandai untuk tinjauan) run yang kepegawaiannya mengganti rekening setelah penghitungan yang disetujui; mengubah rekening orang lain diusulkan/dikonfirmasi dua aktor atau memberi tahu karyawan di luar jalur (tanpa detail rekening di pemberitahuan).
-  - Diimplementasikan oleh: #959, #960
+  - Diimplementasikan oleh: #959, **sudah dibangun**: tanpa DELETE, `retired_at`, dua aktor. **#960 dan #961, terbuka**: `payout_account_id` pada baris atau slip, dan run yang kepegawaiannya mengganti rekening
 - **PS-13**
   - Keparahan: Wajib
   - Temuan: **Step-up bersyarat tidak bergigi tanpa pendaftaran.** Pemegang tanpa faktor MFA melakukan reveal, relax-SoD, approve, finalize, pay, reverse tanpa faktor kedua; "dapat ditegakkan lewat kebijakan MFA tenant" belum dibangun.
-  - Kontrol yang diwajibkan: **Dibangun secara generik oleh #977 / [ADR-0141](../adr/0141-permissions-may-require-an-enrolled-mfa-factor.id.md)**, ditegakkan saat izin dijalankan (bukan saat grant): izin yang mendeklarasikan `requiresMfaEnrolment: true` di descriptor modulnya ditolak `403 MFA_ENROLMENT_REQUIRED` (beserta jalan untuk mendaftar) bagi pemegang tanpa faktor aktif, di chokepoint `authorizeInTransaction`; jalur bootstrap (pendaftaran tidak butuh izin) dan laporan `security:readiness`; tidak pernah step-up tanpa syarat. **`hr_payroll` wajib menyetel tanda tepat pada:** `payout_accounts.reveal`, `runs.approve`, `runs.finalise`, `runs.pay`, `runs.reverse`, `compensation.approve`, `sod_policy.configure`, `rules.publish`, tetap memanggil step-up bersyarat, dan membawa per izin satu test bahwa pemegang belum terdaftar menerima `403 MFA_ENROLMENT_REQUIRED` dan pemegang terdaftar dengan sesi basi menerima `403 STEP_UP_REQUIRED`. **Redaksi kriteria penerimaan #959 dan #960:** tambahkan "setiap izin bertanda menolak pemegang belum terdaftar dengan `MFA_ENROLMENT_REQUIRED` dan pemegang terdaftar dengan sesi basi dengan `STEP_UP_REQUIRED`"; #959 mengganti "reveal tanpa step-up ditolak" dengan "reveal tanpa faktor terdaftar ditolak; reveal oleh pemegang terdaftar tanpa step-up segar ditolak".
+  - Kontrol yang diwajibkan: **Dibangun secara generik oleh #977 / [ADR-0141](../adr/0141-permissions-may-require-an-enrolled-mfa-factor.id.md)**, ditegakkan saat izin dijalankan (bukan saat grant): izin yang mendeklarasikan `requiresMfaEnrolment: true` di descriptor modulnya ditolak `403 MFA_ENROLMENT_REQUIRED` (beserta jalan untuk mendaftar) bagi pemegang tanpa faktor aktif, di chokepoint `authorizeInTransaction`; jalur bootstrap (pendaftaran tidak butuh izin) dan laporan `security:readiness`; tidak pernah step-up tanpa syarat. **`hr_payroll` wajib menyetel tanda tepat pada:** `payout_accounts.reveal`, `runs.approve`, `runs.finalise`, `runs.pay`, `runs.reverse`, `compensation.approve`, `sod_policy.configure`, `rules.publish` (dan, ditambahkan #959, `payout_accounts.approve`), tetap memanggil step-up bersyarat, dan membawa per izin satu test bahwa pemegang belum terdaftar menerima `403 MFA_ENROLMENT_REQUIRED` dan pemegang terdaftar dengan sesi basi menerima `403 STEP_UP_REQUIRED`. **Redaksi kriteria penerimaan #959 dan #960:** tambahkan "setiap izin bertanda menolak pemegang belum terdaftar dengan `MFA_ENROLMENT_REQUIRED` dan pemegang terdaftar dengan sesi basi dengan `STEP_UP_REQUIRED`"; #959 mengganti "reveal tanpa step-up ditolak" dengan "reveal tanpa faktor terdaftar ditolak; reveal oleh pemegang terdaftar tanpa step-up segar ditolak".
   - Diimplementasikan oleh: **#977** (ADR-0141; mekanisme generik dibangun) → #957, #959, #960 menyetel dan menguji tanda
 - **PS-14**
   - Keparahan: Wajib
@@ -2196,7 +2236,7 @@ membawa tarif dan batas (O4).
 | L-D4  | Siapa bertanggung jawab atas perhitungan yang salah?   | Pemberi kerja. Operator bertanggung jawab kepada tenant menurut kontrak mereka                                                                                                                                  | Dijawab                                                                                     | ketentuan §11                                        |
 | L-P1  | Peran operator (O5)?                                   | Prosesor secara bawaan; tiap adendum mencatatnya                                                                                                                                                                | Diputuskan pemilik                                                                          | #1449                                                |
 | L-P2  | Dasar hukum?                                           | Kewajiban hukum untuk upah, slip, pajak, dan BPJS; perjanjian untuk rekening pembayaran. Tanpa persetujuan. Mulai 16 Januari 2027 perjanjiannya butuh sembilan butir                                            | Dijawab                                                                                     | §13.2                                                |
-| L-P3  | Apakah rekening pembayaran data spesifik?              | Dibaca sebagai ya (inferensi). Rancangan ADR-0137, yang belum dibangun, ditujukan untuk memenuhi UU PDP Pasal 35; teksnya tidak menetapkan standar teknis                                                       | Dijawab                                                                                     | §11.2                                                |
+| L-P3  | Apakah rekening pembayaran data spesifik?              | Dibaca sebagai ya (inferensi). Rancangan ADR-0137 (dibangun oleh #959) ditujukan untuk memenuhi UU PDP Pasal 35; teksnya tidak menetapkan standar teknis                                                        | Dijawab                                                                                     | §11.2                                                |
 | L-P4  | Apakah DPIA wajib?                                     | Ya, oleh pengendali, sebelum data pribadi diproses. Membangun dengan modul mati boleh dimulai                                                                                                                   | Diputuskan pemilik                                                                          | #976                                                 |
 | L-P5  | Masa retensi?                                          | Penggajian: 10 tahun setelah akhir tahun buku saat hubungan kerja berakhir. Baris kehadiran mentah: 10 tahun setelah tahun bukunya sendiri. Audit pembukaan atau ekspor: 5 tahun. Daftar lengkapnya di ADR-0201 | Diputuskan, belum dibangun                                                                  | #1447                                                |
 | L-P6  | "Selama usia tenant"?                                  | Bukan masa, jadi tidak boleh menjadi aturan. Masa tertulis harus ada sebelum run pertama; pemusnahannya boleh menyusul                                                                                          | Diputuskan, belum dibangun                                                                  | #1447                                                |

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0137-payout-account-encryption-at-rest-and-keyed-hashing.md)
 
-<!-- i18n-source-hash: sha256:73e5f0df76119301e4dc95697f1aea19b05a2f107dc9226152d3a8e846488fc8 -->
+<!-- i18n-source-hash: sha256:293ad48c6e47c2b4cb4b2c595edda83a11ee7f1f2e9f5f384fb130cc23793817 -->
 
 # ADR-0137 — Enkripsi at-rest rekening pembayaran, hashing berkunci, dan reveal teraudit (diputuskan sebelum tabelnya ada)
 
@@ -94,6 +94,19 @@ Helper bersama `src/lib/security/field-encryption.ts` sudah mendarat dan memperj
 - **Aturan kunci.** Ring enkripsi dan hash yang di-resolve lewat `resolveKeyRing` mewajibkan tepat 32 byte base64 kanonik; parser lama (minimal 32 byte) hanya tersisa untuk ring hash penerima WhatsApp.
 - **Kunci enkripsi dan kunci hash harus berbeda.** Helper tak bisa tahu kedua variabel konsumen, sehingga entri `scripts/validate-env.ts` tiap konsumen wajib memastikan ring enkripsi dan ring hash-nya tak berbagi kunci.
 - **Batas rotasi.** AES-GCM dengan IV acak 96-bit aman untuk sekitar 2^32 enkripsi per kunci; rotasi kunci jauh sebelum sebanyak itu (bukan masalah pada volume payroll atau chat-id, tetapi batas itulah alasan rotasi ada).
+
+### Catatan implementasi (2026-12-31, Issue #959)
+
+Tabel, route, dan kedua ring kunci sudah dibangun (`sql/1390`, `sql/1391`, `docs/awcms/hr-payroll.id.md` §7.1) dan dimatikan bersama bagian `hr_payroll` lainnya (#1449). Di tempat teks di atas menyisakan pilihan atau tidak dapat diikuti persis:
+
+- **Dua orang (temuan PS-12).** `payout_accounts.update` menambah usulan dan izin baru `payout_accounts.approve` memberlakukannya: berisiko tinggi, dengan `requiresMfaEnrolment` dan step-up yang sama seperti reveal. Alternatifnya adalah pemberitahuan kepada pegawai di luar sistem. Itu butuh saluran kedua yang mungkin tidak dimiliki pegawai tanpa login, dan baru memberi tahu setelah perubahan terjadi.
+- **Keunikan.** `(tenant_id, employment_id, account_hash)` unik di antara baris yang tidak dipensiunkan, karena penghapusan adalah cap waktu dan rekening yang dipensiunkan boleh kembali.
+- **Rotasi adalah route tiap tenant, bukan job latar.** Saklar yang mematikan payroll ada di chokepoint otorisasi, dan job tidak melewatinya; hanya `awcms_app` yang boleh memegang hak pada tabel payroll. `POST /payout-accounts/rekey` memindahkan kedua bagian per 200 baris dan diaudit dengan hitungan. Akibatnya, seseorang di tiap tenant harus memanggilnya; `security:readiness` menghitung sisanya di semua tenant.
+- **Rekening yang sama pada kepegawaian lain** dicatat di baris audit dan tidak menolak penambahan. Apakah harus menolak masih terbuka untuk pemilik.
+- **Batas laju:** 10 reveal per login dalam satu jam bergulir, dihitung dari baris audit bagian 4.
+- **Kunci yang tidak ada** dilaporkan `config:validate` dan `security:readiness`. Kontrak modul tidak punya keadaan "degraded", jadi pemeriksaan kesehatan modul tidak menyebutnya.
+- **Setelah dipensiunkan** tidak ada yang menghapus baris. Jangka waktunya belum diputuskan (ADR-0201 bagian 3).
+- **Ekspor data subjek:** ekspor menyebut tabel ini sebagai ditahan dan tidak menyerahkan rekening; siapa pun yang menjawab orang itu memakai route ini.
 
 ## Konsekuensi
 

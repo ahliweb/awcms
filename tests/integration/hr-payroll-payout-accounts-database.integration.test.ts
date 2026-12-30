@@ -1,0 +1,560 @@
+/**
+ * Payout accounts against a real PostgreSQL, as the least-privilege runtime role
+ * with FORCE RLS in force (Issue #959, ADR-0137, `sql/1391`).
+ *
+ * This file attacks what must hold even if the application code were bypassed: no
+ * readable account number is accepted, two people put an account in force and never
+ * the person it pays, the facts of a row never change, nothing is deleted, and a
+ * key rotation rewrites the stored form and nothing else. The routes, the reveal and
+ * the canary search are in `hr-payroll-foundation-api.integration.test.ts`.
+ *
+ * Every person and account is invented. Gated on `DATABASE_URL`.
+ */
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test
+} from "bun:test";
+
+import {
+  getAdminSql,
+  getOwnerSql,
+  getRuntimeSql,
+  getWorkerRoleSql,
+  integrationEnabled,
+  resetDatabase,
+  setupIntegrationDatabase,
+  teardownIntegrationDatabase
+} from "./harness";
+import {
+  asActor,
+  assertRejected,
+  seedEmployment,
+  seedLogin,
+  shareAPrincipal,
+  type Login
+} from "./hr-payroll-run-fixtures";
+import { randomRing } from "./identifier-rings";
+import { resolvePayoutAccountRings } from "../../src/lib/security/payout-account-rings";
+import {
+  protectAccountNumber,
+  type StoredAccount
+} from "../../src/modules/hr-payroll/domain/hr-payroll-payout-account";
+
+const TENANT = "a9590000-0000-4000-8000-00000000000a";
+const OTHER_TENANT = "a9590000-0000-4000-8000-00000000000b";
+const TABLE = "awcms_hr_payout_accounts";
+const NUMBER = "573918264037";
+
+/** `next` has the new keys first and the old ones behind them. */
+const OLD = { encryption: randomRing(["e1"]), hash: randomRing(["h1"]) };
+const NEXT = {
+  encryption: `${randomRing(["e2"])},${OLD.encryption}`,
+  hash: `${randomRing(["h2"])},${OLD.hash}`
+};
+
+function ringsOf(source: { encryption: string; hash: string }) {
+  const resolved = resolvePayoutAccountRings({
+    HR_PAYOUT_ENCRYPTION_KEYS: source.encryption,
+    HR_PAYOUT_HASH_KEYS: source.hash
+  } as unknown as NodeJS.ProcessEnv);
+
+  if (!resolved.ok) throw new Error(resolved.reason);
+
+  return resolved.rings;
+}
+
+function protect(
+  id: string,
+  number = NUMBER,
+  source = OLD,
+  tenantId = TENANT
+): StoredAccount & { account_mask: string } {
+  return protectAccountNumber(
+    number,
+    { tenantId, rowId: id, scheme: "bank" },
+    ringsOf(source)
+  );
+}
+
+type Values = Partial<StoredAccount> & {
+  number?: string;
+  bank?: string;
+  holder?: string;
+  mask?: string;
+  scheme?: string;
+  tenantId?: string;
+};
+
+function add(
+  actor: string | null,
+  employmentId: string,
+  values: Values = {}
+): Promise<string> {
+  const id = crypto.randomUUID();
+  const tenantId = values.tenantId ?? TENANT;
+  const stored = protect(id, values.number, OLD, tenantId);
+
+  return asActor(tenantId, actor, async (tx) => {
+    await tx`
+      INSERT INTO awcms_hr_payout_accounts
+        (id, tenant_id, employment_id, payout_scheme, bank_code, holder_name,
+         account_ciphertext, account_hash, hash_key_id, account_mask)
+      VALUES (${id}, ${tenantId}, ${employmentId}, ${values.scheme ?? "bank"},
+              ${values.bank ?? "014"}, ${values.holder ?? "Invented Holder"},
+              ${values.account_ciphertext ?? stored.account_ciphertext},
+              ${values.account_hash ?? stored.account_hash},
+              ${values.hash_key_id ?? stored.hash_key_id},
+              ${values.mask ?? stored.account_mask})`;
+
+    return id;
+  });
+}
+
+/** One UPDATE of one row; `set` is SQL written in this file only. */
+function update(actor: string | null, id: string, set: string) {
+  return asActor(
+    TENANT,
+    actor,
+    async (tx) =>
+      (await tx.unsafe(
+        `UPDATE ${TABLE} SET ${set} WHERE id = '${id}' RETURNING id`
+      )) as unknown[]
+  );
+}
+
+const approve = (actor: string | null, id: string) =>
+  update(actor, id, "status = 'approved'");
+const retire = (actor: string | null, id: string) =>
+  update(
+    actor,
+    id,
+    "status = 'retired', retired_reason_code = 'account_closed'"
+  );
+
+async function rowOf(id: string): Promise<Record<string, unknown>> {
+  return (
+    (await getAdminSql()`
+      SELECT * FROM awcms_hr_payout_accounts WHERE id = ${id}`) as Record<
+      string,
+      unknown
+    >[]
+  )[0]!;
+}
+
+const suite = integrationEnabled ? describe : describe.skip;
+
+suite("payout account database invariants (Issue #959)", () => {
+  let maker: Login;
+  let checker: Login;
+  let employment: string;
+
+  beforeAll(async () => {
+    await setupIntegrationDatabase();
+  });
+
+  afterAll(async () => {
+    await teardownIntegrationDatabase();
+  });
+
+  beforeEach(async () => {
+    await resetDatabase();
+    await getAdminSql()`
+      INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
+      VALUES (${TENANT}, 'payout-a', 'Payout A'),
+             (${OTHER_TENANT}, 'payout-b', 'Payout B')`;
+    maker = await seedLogin(TENANT);
+    checker = await seedLogin(TENANT);
+    employment = await seedEmployment(TENANT);
+  });
+
+  test("RLS is forced, the runtime role cannot remove a row, and the worker has nothing", async () => {
+    const [flags] = (await getAdminSql()`
+      SELECT relrowsecurity AS enabled, relforcerowsecurity AS forced
+      FROM pg_class WHERE relname = ${TABLE}`) as unknown[];
+    const grants = (await getAdminSql()`
+      SELECT grantee, string_agg(privilege_type, ',' ORDER BY privilege_type) AS may
+      FROM information_schema.role_table_grants
+      WHERE table_name = ${TABLE}
+        AND grantee IN ('awcms_app', 'awcms_worker', 'PUBLIC')
+      GROUP BY grantee`) as unknown[];
+
+    expect(flags).toEqual({ enabled: true, forced: true });
+    expect(grants).toEqual([
+      { grantee: "awcms_app", may: "INSERT,SELECT,UPDATE" }
+    ]);
+    await assertRejected(
+      getWorkerRoleSql()`SELECT 1 FROM awcms_hr_payout_accounts`,
+      /permission denied/
+    );
+  });
+
+  test("a tenant neither reads nor changes nor names another tenant's rows", async () => {
+    const id = await add(maker.userId, employment);
+    const stranger = await seedLogin(OTHER_TENANT);
+    const theirs = await seedEmployment(OTHER_TENANT);
+
+    await asActor(OTHER_TENANT, stranger.userId, async (tx) => {
+      expect(await tx`SELECT id FROM awcms_hr_payout_accounts`).toHaveLength(0);
+      expect(
+        await tx`UPDATE awcms_hr_payout_accounts SET status = 'approved'
+                 WHERE id = ${id} RETURNING id`
+      ).toHaveLength(0);
+    });
+    await assertRejected(
+      add(maker.userId, theirs),
+      /the employment was not found|foreign key/
+    );
+    await assertRejected(
+      add(stranger.userId, employment),
+      /not an active user of this tenant/
+    );
+  });
+
+  test("a readable number is refused in every column that could take it", async () => {
+    const [ciphertext, hash, mask, bank, holder] = [
+      "ciphertext",
+      "hash",
+      "mask",
+      "bank_code",
+      "holder_name"
+    ].map((name) => new RegExp(`awcms_hr_payout_accounts_${name}_check`));
+
+    for (const [values, expected] of [
+      [{ account_ciphertext: NUMBER }, ciphertext],
+      // Encrypted without the tenant and the row (version 1).
+      [
+        {
+          account_ciphertext: `v1:e1:${"A".repeat(16)}:${"A".repeat(22)}:AAAAAAA`
+        },
+        ciphertext
+      ],
+      [{ account_hash: NUMBER }, hash],
+      [{ hash_key_id: "h9" }, hash],
+      [{ mask: NUMBER }, mask],
+      [{ mask: "****64037" }, mask],
+      [{ bank: NUMBER }, bank],
+      [{ bank: "bank x" }, bank],
+      [{ holder: `Holder ${NUMBER}` }, holder],
+      [{ holder: "" }, holder],
+      [{ holder: "Two\nLines" }, holder],
+      [{ scheme: "cheque" }, /awcms_hr_payout_accounts_scheme_check/]
+    ] as [Values, RegExp][]) {
+      await assertRejected(add(maker.userId, employment, values), expected);
+    }
+  });
+
+  test("the database writes who and when; without an actor nothing is written", async () => {
+    await assertRejected(add(null, employment), /no actor is set/);
+
+    const id = await add(maker.userId, employment);
+
+    for (const run of [approve, retire]) {
+      await assertRejected(run(null, id), /no actor is set/);
+    }
+
+    for (const stamp of [
+      `approved_by = '${checker.userId}'`,
+      "approved_at = now()",
+      `retired_by = '${checker.userId}'`,
+      "retired_at = now()"
+    ]) {
+      await assertRejected(
+        update(checker.userId, id, `status = 'approved', ${stamp}`),
+        /a stamp is written by the database only/
+      );
+    }
+
+    await assertRejected(
+      asActor(
+        TENANT,
+        maker.userId,
+        async (tx) =>
+          await tx`
+          INSERT INTO awcms_hr_payout_accounts
+            (id, tenant_id, employment_id, payout_scheme, bank_code, holder_name,
+             account_ciphertext, account_hash, hash_key_id, account_mask, proposed_by)
+          SELECT gen_random_uuid(), tenant_id, employment_id, payout_scheme, bank_code,
+                 holder_name, account_ciphertext, account_hash, hash_key_id,
+                 account_mask, ${checker.userId}
+          FROM awcms_hr_payout_accounts WHERE id = ${id}`
+      ),
+      /a stamp is written by the database only/
+    );
+
+    await approve(checker.userId, id);
+    expect(await rowOf(id)).toMatchObject({
+      status: "approved",
+      proposed_by: maker.userId,
+      approved_by: checker.userId,
+      retired_by: null
+    });
+
+    await retire(maker.userId, id);
+    expect(await rowOf(id)).toMatchObject({
+      status: "retired",
+      retired_by: maker.userId,
+      retired_reason_code: "account_closed",
+      approved_by: checker.userId
+    });
+  });
+
+  test("the person who added an account cannot approve it, also with another login", async () => {
+    const id = await add(maker.userId, employment);
+    const sameProfile = await seedLogin(TENANT, maker.profileId);
+    const samePrincipal = await seedLogin(TENANT);
+    await shareAPrincipal(maker, samePrincipal);
+
+    for (const login of [maker, sameProfile, samePrincipal]) {
+      await assertRejected(
+        approve(login.userId, id),
+        /the person who added it cannot approve it/
+      );
+    }
+    expect(await approve(checker.userId, id)).toHaveLength(1);
+  });
+
+  test("the person who is paid adds, approves and retires nothing", async () => {
+    const payee = await seedLogin(TENANT);
+    const second = await seedLogin(TENANT, payee.profileId);
+    const own = await seedEmployment(TENANT, { profileId: payee.profileId });
+    const id = await add(maker.userId, own);
+
+    for (const login of [payee, second]) {
+      for (const run of [
+        () => add(login.userId, own, { number: "20000000002" }),
+        () => approve(login.userId, id),
+        () => retire(login.userId, id)
+      ]) {
+        await assertRejected(run(), /their own account/);
+      }
+    }
+  });
+
+  test("a row is born proposed, moves forward only, and a retired one is final", async () => {
+    const id = await add(maker.userId, employment);
+
+    await assertRejected(
+      asActor(
+        TENANT,
+        maker.userId,
+        async (tx) =>
+          await tx`
+          INSERT INTO awcms_hr_payout_accounts
+            (id, tenant_id, employment_id, payout_scheme, bank_code, holder_name,
+             account_ciphertext, account_hash, hash_key_id, account_mask, status)
+          SELECT gen_random_uuid(), tenant_id, employment_id, payout_scheme, bank_code,
+                 holder_name, account_ciphertext, account_hash, hash_key_id,
+                 account_mask, 'approved'
+          FROM awcms_hr_payout_accounts WHERE id = ${id}`
+      ),
+      /born proposed/
+    );
+    await assertRejected(
+      update(checker.userId, id, "status = 'retired'"),
+      /awcms_hr_payout_accounts_lifecycle_check/
+    );
+    await assertRejected(
+      update(
+        checker.userId,
+        id,
+        "status = 'retired', retired_reason_code = 'Free text'"
+      ),
+      /awcms_hr_payout_accounts_reason_check/
+    );
+    await approve(checker.userId, id);
+    await assertRejected(
+      update(checker.userId, id, "status = 'proposed'"),
+      /is not a permitted transition/
+    );
+    await retire(checker.userId, id);
+
+    for (const status of ["proposed", "approved"]) {
+      await assertRejected(
+        update(checker.userId, id, `status = '${status}'`),
+        /is not a permitted transition/
+      );
+    }
+  });
+
+  test("no fact changes, before or together with a decision, not even for the owner role", async () => {
+    const id = await add(maker.userId, employment);
+    const other = await seedEmployment(TENANT);
+
+    for (const fact of [
+      "id = gen_random_uuid()",
+      `employment_id = '${other}'`,
+      "payout_scheme = 'wallet'",
+      "bank_code = '008'",
+      "holder_name = 'Somebody Else'",
+      "account_mask = '****'",
+      `proposed_by = '${checker.userId}'`,
+      "proposed_at = now()"
+    ]) {
+      for (const set of [fact, `status = 'approved', ${fact}`]) {
+        await assertRejected(
+          update(checker.userId, id, set),
+          /the facts of an account are immutable/
+        );
+      }
+    }
+
+    // A decision cannot carry another account in with it.
+    const fresh = protect(id, "20000000002", NEXT);
+    await assertRejected(
+      update(
+        checker.userId,
+        id,
+        `status = 'approved', account_ciphertext = '${fresh.account_ciphertext}'`
+      ),
+      /the facts of an account are immutable/
+    );
+    await assertRejected(
+      getOwnerSql().begin(async (tx) => {
+        await tx`SELECT set_config('app.current_tenant_id', ${TENANT}, true)`;
+        await tx`UPDATE awcms_hr_payout_accounts SET bank_code = '008' WHERE id = ${id}`;
+      }),
+      /the facts of an account are immutable/
+    );
+  });
+
+  test("a DELETE and a TRUNCATE are refused for the runtime role and for the owner", async () => {
+    const id = await add(maker.userId, employment);
+
+    await assertRejected(
+      asActor(
+        TENANT,
+        maker.userId,
+        async (tx) =>
+          await tx`DELETE FROM awcms_hr_payout_accounts WHERE id = ${id}`
+      ),
+      /permission denied/
+    );
+    await assertRejected(
+      getOwnerSql().begin(async (tx) => {
+        await tx`SELECT set_config('app.current_tenant_id', ${TENANT}, true)`;
+        await tx`DELETE FROM awcms_hr_payout_accounts WHERE id = ${id}`;
+      }),
+      /never deleted/
+    );
+    await assertRejected(
+      getOwnerSql()`TRUNCATE awcms_hr_payout_accounts`,
+      /never deleted/
+    );
+    expect(await rowOf(id)).toMatchObject({ id });
+  });
+
+  test("one account in force and one open proposal per employment, and the same account once", async () => {
+    const first = await add(maker.userId, employment);
+
+    await assertRejected(
+      add(maker.userId, employment, { number: "20000000002" }),
+      /awcms_hr_payout_accounts_state_key/
+    );
+    await approve(checker.userId, first);
+    await assertRejected(
+      add(maker.userId, employment),
+      /awcms_hr_payout_accounts_account_key/
+    );
+
+    const second = await add(maker.userId, employment, {
+      number: "20000000002"
+    });
+    await assertRejected(
+      approve(checker.userId, second),
+      /awcms_hr_payout_accounts_state_key/
+    );
+    await retire(checker.userId, first);
+    expect(await approve(checker.userId, second)).toHaveLength(1);
+    // Retired, so it can come back; and somebody else may have the same account.
+    await add(maker.userId, employment);
+    await add(maker.userId, await seedEmployment(TENANT));
+  });
+
+  test("a deleted employment gets no account, and its account can still be retired", async () => {
+    const id = await add(maker.userId, employment);
+    await getAdminSql()`
+      UPDATE awcms_hr_employments SET deleted_at = now() WHERE id = ${employment}`;
+
+    await assertRejected(
+      approve(checker.userId, id),
+      /the employment is deleted/
+    );
+    await assertRejected(
+      add(maker.userId, employment, { number: "20000000002" }),
+      /the employment is deleted/
+    );
+    expect(await retire(checker.userId, id)).toHaveLength(1);
+  });
+
+  test("two approvals at the same moment put one account in force", async () => {
+    const id = await add(maker.userId, employment);
+    const third = await seedLogin(TENANT);
+    const results = await Promise.allSettled([
+      approve(checker.userId, id),
+      approve(third.userId, id)
+    ]);
+
+    // The second waits for the first and then changes nothing: the row it finds is
+    // approved already, and an UPDATE to the same state is no key rotation.
+    expect(
+      results.filter((result) => result.status === "fulfilled")
+    ).toHaveLength(1);
+    expect((await rowOf(id)).status).toBe("approved");
+  });
+
+  test("a rotation replaces the stored form under another key, in every state, and nothing else", async () => {
+    const id = await add(maker.userId, employment);
+    const next = protect(id, NUMBER, NEXT);
+    const sameKey = protect(id);
+    const set = (values: StoredAccount) =>
+      `account_ciphertext = '${values.account_ciphertext}',
+       account_hash = '${values.account_hash}',
+       hash_key_id = '${values.hash_key_id}'`;
+
+    // A fresh ciphertext of the same key, and no change at all.
+    for (const values of [
+      { ...next, account_ciphertext: sameKey.account_ciphertext },
+      sameKey
+    ]) {
+      await assertRejected(
+        update(checker.userId, id, set(values)),
+        /replaced only under another key/
+      );
+    }
+    await assertRejected(update(null, id, set(next)), /no actor is set/);
+    await assertRejected(
+      update(checker.userId, id, "status = status"),
+      /replaced only under another key/
+    );
+
+    await retire(maker.userId, id);
+    const before = await rowOf(id);
+    // The person who added it may do it: which account it is does not change.
+    expect(await update(maker.userId, id, set(next))).toHaveLength(1);
+    expect(await rowOf(id)).toEqual({
+      ...before,
+      account_ciphertext: next.account_ciphertext,
+      account_hash: next.account_hash,
+      hash_key_id: next.hash_key_id
+    });
+  });
+
+  test("what the comment in sql/1391 says about raw SQL is true: the setting is the caller's", async () => {
+    // One session of the runtime role, two names. No handler lets anybody do this.
+    const id = await add(maker.userId, employment);
+    const rows = await getRuntimeSql().begin(async (tx) => {
+      await tx`SELECT set_config('app.current_tenant_id', ${TENANT}, true),
+                      set_config('awcms.hr_payroll.actor_user_id', ${checker.userId}, true)`;
+
+      return await tx`
+        UPDATE awcms_hr_payout_accounts SET status = 'approved'
+        WHERE id = ${id} RETURNING approved_by`;
+    });
+
+    expect(rows[0].approved_by).toBe(checker.userId);
+  });
+});

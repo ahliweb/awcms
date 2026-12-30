@@ -93,6 +93,19 @@ The shared helper `src/lib/security/field-encryption.ts` landed and refines the 
 - **Encryption and hash keys must differ.** The helper cannot know a consumer's two variables, so each consumer's `scripts/validate-env.ts` entry must enforce that its encryption ring and hash ring share no key.
 - **Rotation limit.** AES-GCM with random 96-bit IVs is safe for roughly 2^32 encryptions under one key; rotate a key well before that many writes (not a concern at payroll or chat-id volumes, but the bound is the reason rotation exists).
 
+### Implementation note (2026-12-31, Issue #959)
+
+The table, the routes and the two key rings are built (`sql/1390`, `sql/1391`, `docs/awcms/hr-payroll.md` §7.1) and switched off with the rest of `hr_payroll` (#1449). Where the text above left a choice or could not be followed as written:
+
+- **Two people (finding PS-12).** `payout_accounts.update` adds a proposal and the new permission `payout_accounts.approve` puts it in force: high-risk, with `requiresMfaEnrolment` and the same step-up as the reveal. The alternative was a notice to the employee outside the system. It needs a second channel that an employee without a login may not have, and it tells about the change after it happened.
+- **Uniqueness.** `(tenant_id, employment_id, account_hash)` is unique among the rows that are not retired, because removal is a stamp and a retired account may come back.
+- **Rotation is a route of each tenant, not a background job.** The switch that keeps payroll off sits in the authorization chokepoint, and a job does not pass it; only `awcms_app` may hold a privilege on a payroll table. `POST /payout-accounts/rekey` moves both halves in batches of 200 and is audited with counts. The price is that somebody in each tenant has to call it; `security:readiness` counts what is left over all tenants.
+- **Duplicate on another employment** is recorded in the audit row and does not refuse the add. Whether it should is open for the owner.
+- **Rate limit:** 10 reveals per login in a rolling hour, counted from the audit rows of section 4.
+- **Missing keys** are reported by `config:validate` and `security:readiness`. The module contract has no "degraded" state, so the module's health check does not say it.
+- **After retirement** nothing deletes a row. The period is not decided (ADR-0201 section 3).
+- **Subject export:** the export names the table as withheld and hands out no account; whoever answers the person uses these routes.
+
 ## Consequences
 
 - **Positive:** an account number is protected by something other than RLS and discipline; a dump alone is useless; a copied ciphertext does not authenticate; rotation is possible without downtime because the key id travels with the value; the hash cannot be brute-forced from the table; the reveal path is audited, conditional-step-up and rate limited; the helper is reusable by the next sensitive field.

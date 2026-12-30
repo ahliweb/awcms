@@ -17,29 +17,34 @@ consumer, so nothing runs behind the switch; a test keeps it that way.
 
 ## What is here
 
-| Table                                 | Holds                                                                |
-| ------------------------------------- | -------------------------------------------------------------------- |
-| `awcms_hr_payroll_settings`           | the segregation-of-duties mode of the tenant (`strict` or `relaxed`) |
-| `awcms_hr_compensation`               | pay versions of an employment, each with its own start date          |
-| `awcms_hr_payroll_periods`            | the payroll calendar of the tenant                                   |
-| `awcms_hr_payroll_deduction_types`    | kinds of deduction, each with the legal ground the tenant wrote      |
-| `awcms_hr_payroll_runs`               | the header of a payroll run: state, totals and who did which step    |
-| `awcms_hr_payroll_run_lines`          | what each employee is paid or charged in a run                       |
-| `awcms_hr_payroll_run_events`         | every step of a run, written by a trigger, without an amount         |
-| `awcms_hr_payroll_recovery_approvals` | who allowed an overpayment to be netted, under which clause          |
+| Table                                 | Holds                                                                           |
+| ------------------------------------- | ------------------------------------------------------------------------------- |
+| `awcms_hr_payroll_settings`           | the segregation-of-duties mode of the tenant (`strict` or `relaxed`)            |
+| `awcms_hr_compensation`               | pay versions of an employment, each with its own start date                     |
+| `awcms_hr_payout_accounts`            | the bank or wallet account a person is paid to: ciphertext, keyed hash and mask |
+| `awcms_hr_payroll_periods`            | the payroll calendar of the tenant                                              |
+| `awcms_hr_payroll_deduction_types`    | kinds of deduction, each with the legal ground the tenant wrote                 |
+| `awcms_hr_payroll_runs`               | the header of a payroll run: state, totals and who did which step               |
+| `awcms_hr_payroll_run_lines`          | what each employee is paid or charged in a run                                  |
+| `awcms_hr_payroll_run_events`         | every step of a run, written by a trigger, without an amount                    |
+| `awcms_hr_payroll_recovery_approvals` | who allowed an overpayment to be netted, under which clause                     |
 
-| Route (under `/api/v1/hr-payroll`)              | Permission                                       |
-| ----------------------------------------------- | ------------------------------------------------ |
-| `GET`, `POST /compensation`                     | `compensation.read`, `compensation.create`       |
-| `GET /compensation/{id}`                        | `compensation.read` (with the agreed amount)     |
-| `POST /compensation/{id}/approve`, `/reject`    | `compensation.approve`                           |
-| `GET`, `POST /periods`                          | `periods.read`, `periods.create`                 |
-| `POST /periods/{id}/void`                       | `periods.create`                                 |
-| `GET`, `PUT /sod-policy`                        | `sod_policy.read`, `sod_policy.configure`        |
-| `GET`, `POST /deduction-types`                  | `deduction_types.read`, `deduction_types.create` |
-| `POST /deduction-types/{id}/publish`, `/retire` | `deduction_types.publish`                        |
-| `GET /runs`, `/runs/{id}`                       | `runs.read` (totals, no person)                  |
-| `GET /runs/{id}/lines`                          | `run_lines.read` (the pay of each employee)      |
+| Route (under `/api/v1/hr-payroll`)                            | Permission                                                |
+| ------------------------------------------------------------- | --------------------------------------------------------- |
+| `GET`, `POST /compensation`                                   | `compensation.read`, `compensation.create`                |
+| `GET /compensation/{id}`                                      | `compensation.read` (with the agreed amount)              |
+| `POST /compensation/{id}/approve`, `/reject`                  | `compensation.approve`                                    |
+| `GET`, `POST /payout-accounts`                                | `payout_accounts.read` (masked), `payout_accounts.update` |
+| `POST /payout-accounts/{id}/approve`                          | `payout_accounts.approve`                                 |
+| `POST /payout-accounts/{id}/retire`, `/payout-accounts/rekey` | `payout_accounts.update`                                  |
+| `POST /payout-accounts/{id}/reveal`                           | `payout_accounts.reveal` (one number in clear)            |
+| `GET`, `POST /periods`                                        | `periods.read`, `periods.create`                          |
+| `POST /periods/{id}/void`                                     | `periods.create`                                          |
+| `GET`, `PUT /sod-policy`                                      | `sod_policy.read`, `sod_policy.configure`                 |
+| `GET`, `POST /deduction-types`                                | `deduction_types.read`, `deduction_types.create`          |
+| `POST /deduction-types/{id}/publish`, `/retire`               | `deduction_types.publish`                                 |
+| `GET /runs`, `/runs/{id}`                                     | `runs.read` (totals, no person)                           |
+| `GET /runs/{id}/lines`                                        | `run_lines.read` (the pay of each employee)               |
 
 **Pay rules (#958, first part).** `awcms_hr_pay_rule_sets` and `awcms_hr_pay_rule_versions`
 hold effective-dated terms a tenant wrote: drafted by one person, published by another,
@@ -51,11 +56,11 @@ The platform ships no rates: the employer checks and publishes every rule and st
 responsible for it.
 
 **Not here yet:** any route that writes a run or a rule. Calculating, approving and paying a
-run is #960, payout accounts #959, payslips #961. There is no admin screen. The module contains no tax rate and no rule of any country.
+run is #960, payslips #961. There is no admin screen. The module contains no tax rate and no rule of any country.
 
 ## The rules that make it safe
 
-The database holds them in triggers and constraints (`sql/1151`, `sql/1153`, `sql/1154`); a handler only turns a
+The database holds them in triggers and constraints (`sql/1151`, `sql/1153`, `sql/1154`, `sql/1391`); a handler only turns a
 refusal into the right status.
 
 - **The database writes who acted.** A stamp sent by a client is refused. The trigger
@@ -65,6 +70,10 @@ refusal into the right status.
   by login, profile or principal.
 - **A decided version never changes.** A correction is a new version. If several approved
   versions share a start date, the one with the highest version number is in force.
+- **An account number is never stored readable.** Two people put an account in force, never
+  the person it pays. One reveal opens one number, with a step-up, a reason, an audit row and
+  a limit of 10 per login and hour. Without the two key rings nothing is stored or opened
+  (`src/lib/security/payout-account-rings.ts`; rotation in section 7.1 of the design).
 - **A locked period is closed.** A version that starts on or before the last day of any
   locked period is refused. Both writers take the same lock per tenant, so they cannot
   pass each other.
@@ -96,6 +105,11 @@ refusal into the right status.
 
 ## Limits to know before you use it
 
+- **SQL as `awcms_app` chooses the actor.** The triggers stop a handler mistake, not a
+  compromised application role.
+- **No run uses a payout account yet.** #960 has to refuse or flag a run whose employment
+  changed its account after the approval.
+- **How long a retired account is kept is not decided.** Nothing deletes one.
 - **One calendar per tenant.** A tenant with both weekly and monthly staff is not
   supported yet: a month key is used once and periods never overlap.
 - **A period cannot be edited or deleted.** Void a mistyped one while it is still open and

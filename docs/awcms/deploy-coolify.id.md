@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deploy-coolify.md)
 
-<!-- i18n-source-hash: sha256:52cb057ce3e9f0b23efc226848b9b629b5d03f9b7e83e8cdee62060cd477b97e -->
+<!-- i18n-source-hash: sha256:67253ad68f58b8b846d56b44126f35b89e0a1870d05c9e27ca1cc476a85ee556 -->
 
 # Deploy Coolify
 
@@ -421,6 +421,8 @@ Kedua berkas hasil generate memuat baris `# awcms-jobs-env-fingerprint:` yang sa
 Generate ulang dengan `bun run jobs:env-allowlist:generate`; `bun run jobs:env-allowlist:check` (bagian dari `bun run check`) gagal bila salah satu berkas basi. `tests/jobs-env-scoped-reach.test.ts` menelusuri import tiap package script dan gagal bila job yang menjangkau pembaca sebuah secret terbatas tidak diberi secret itu (job akan diam-diam memakai default kode), bila job yang diberi tidak dapat menjangkau pembacanya (grant basi), atau bila secret khusus web dapat dijangkau dari sebuah job. Jalankan CLI operator yang butuh secret terbatas (misalnya `push:auth-secret:rekey`) lewat `run-job.sh` seperti biasa; perintah yang butuh variabel khusus web (`config:validate`, `security:readiness`, `telegram:webhook:register`) dijalankan dengan environment lengkap deployment.
 
 **Catatan pembaruan: role `awcms_channel_reply` (`sql/1005`, Issue #2333).** Migrasi membuatnya tanpa LOGIN dan tidak ada job yang memakainya, jadi aplikasi tidak perlu dikonfigurasi. `security:readiness` menguji role ini. Pemeriksaan produksi tetap memakai `DATABASE_URL` aplikasi dan mengisi `SECURITY_READINESS_PROBE_DATABASE_URL` dengan login superuser ke basis data yang sama, hanya untuk perintah itu (lihat [`production-readiness.id.md`](production-readiness.id.md) §Login probe); setelah itu tidak ada lagi yang perlu dilakukan. Di luar produksi, pemeriksaan tanpa variabel itu melewati pengujian ini dengan peringatan. Bila ingin menjalankannya di sana, daftarkan dulu login itu di `SECURITY_READINESS_DEDICATED_ROLE_MEMBERS`, lalu `GRANT awcms_channel_reply TO <login probe>`; login itu juga harus bisa menulis baris uji, yang dibatalkan lagi sesudahnya.
+
+**Ring kunci rekening pembayaran (ADR-0137, Issue #959).** `HR_PAYOUT_ENCRYPTION_KEYS` dan `HR_PAYOUT_HASH_KEYS` hanya dibutuhkan di tempat payroll dinyalakan (adendum DPIA sudah dicatat, #1449). Formatnya `keyId:base64`, 32 byte acak per kunci (lihat `.env.example`), tidak berbagi kunci dengan rahasia lain, dan hanya untuk aplikasi web. Cadangkan terpisah dari database: tanpa kunci enkripsi, setiap rekening harus dimasukkan ulang. Rotasi: [`hr-payroll.id.md`](hr-payroll.id.md) bagian 7.1.
 
 **Catatan upgrade: bukti lokasi (`sql/1160` sampai `sql/1162`, Issue #2402).** Jalankan `bun run db:migrate` sebelum kode baru dimulai. Bila kodenya dimulai lebih dulu, tenant yang saklarnya tersimpan menyala merekam putusan lagi, dan persetujuan permintaan penghapusan atas orang yang punya putusan gagal sampai migrasinya berjalan. `sql/1161` mematikan setiap saklar tersimpan. Segera jalankan kueri di [`hr-payroll.id.md`](hr-payroll.id.md) bagian 4.3 dan simpan hasilnya: kueri itu mendaftar tenant yang dimatikan, dan sebuah tenant hilang dari hasil begitu ada yang mengubah setelannya. `sql/1162` memindai `awcms_idempotency_keys` sekali di bawah kunci, jadi setiap penulisan ber-`Idempotency-Key` menunggu: pada instalasi yang sangat besar, jalankan migrasi di saat sepi (sama seperti `sql/1170`).
 

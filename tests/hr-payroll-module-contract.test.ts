@@ -99,7 +99,8 @@ describe("permissions", () => {
   test("the seed migrations carry the same keys and texts", () => {
     const sql = [
       "1150_awcms_hr_payroll_permissions.sql",
-      "1152_awcms_hr_payroll_run_permissions.sql"
+      "1152_awcms_hr_payroll_run_permissions.sql",
+      "1390_awcms_hr_payout_account_permissions.sql"
     ]
       .map((file) => readFileSync(`${REPO_ROOT}/sql/${file}`, "utf8"))
       .join("\n");
@@ -120,6 +121,8 @@ describe("permissions", () => {
         .map((permission) => `${permission.activityCode}.${permission.action}`)
     ).toEqual([
       "compensation.approve",
+      "payout_accounts.approve",
+      "payout_accounts.reveal",
       "deduction_types.publish",
       "sod_policy.configure"
     ]);
@@ -184,7 +187,7 @@ describe("permissions", () => {
       }
     }
 
-    expect(handlers).toBeGreaterThanOrEqual(17);
+    expect(handlers).toBeGreaterThanOrEqual(23);
   });
 
   test("every guard of the module refuses a support session", () => {
@@ -276,6 +279,7 @@ describe("retention", () => {
   test("a period has no ceiling of its own: it lives as long as its runs", () => {
     for (const key of [
       "hr_payroll.compensation",
+      "hr_payroll.payout_accounts",
       "hr_payroll.periods",
       "hr_payroll.deduction_types"
     ]) {
@@ -288,6 +292,7 @@ describe("retention", () => {
 
     expect(entries.map((entry) => entry.tableName).sort()).toEqual([
       "awcms_hr_compensation",
+      "awcms_hr_payout_accounts",
       "awcms_hr_payroll_deduction_types",
       "awcms_hr_payroll_periods",
       "awcms_hr_payroll_recovery_approvals",
@@ -299,6 +304,12 @@ describe("retention", () => {
     expect(new Set(entries.map((entry) => entry.executionMode))).toEqual(
       new Set(["delegated"])
     );
+  });
+
+  test("the period of a retired payout account is named as not decided", () => {
+    expect(
+      descriptor("hr_payroll.payout_accounts").deletion.rationale
+    ).toContain("NOT DECIDED");
   });
 
   test("the live configuration says that age never purges it", () => {

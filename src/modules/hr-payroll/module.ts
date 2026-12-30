@@ -2,8 +2,8 @@
  * HR Payroll module descriptor (Issue #957, ADR-0132 phase 3).
  *
  * The segregation-of-duties mode of a tenant, compensation versions, the payroll
- * calendar, deduction types, and runs with their lines. A run can be read here;
- * nothing writes one yet: the calculation is #958, payout accounts #959 and the run
+ * calendar, deduction types, payout accounts (Issue #959), and runs with their lines.
+ * A run can be read here; nothing writes one yet: the calculation is #958 and the run
  * lifecycle #960. `README.md` is the map of the code.
  *
  * ## It is switched off
@@ -33,6 +33,7 @@ import { HR_PAYROLL_MODULE_KEY } from "./domain/hr-payroll-permissions";
 const NO_CEILING_FROM_THE_ROW_DAYS = 36500;
 
 const COMPENSATION = "awcms_hr_compensation";
+const PAYOUT_ACCOUNTS = "awcms_hr_payout_accounts";
 const RUNS = "awcms_hr_payroll_runs";
 const RUN_LINES = "awcms_hr_payroll_run_lines";
 const RUN_EVENTS = "awcms_hr_payroll_run_events";
@@ -44,6 +45,9 @@ const PRIVILEGE_REASON =
 
 const DEDUCTION_TYPE_PRIVILEGE_REASON =
   "sql/1153: a deduction type moves forward by its triggers and is never deleted; awcms_app holds no DELETE and awcms_worker holds nothing.";
+
+const PAYOUT_PRIVILEGE_REASON =
+  "sql/1391: an account moves forward by its trigger and is retired, never deleted; awcms_app holds no DELETE and awcms_worker holds nothing.";
 
 const SCREEN_REASON =
   "API only (Issue #957): payroll is switched off until the DPIA addendum is approved, and its screens come with the run lifecycle (Issue #960)";
@@ -97,7 +101,7 @@ function retained(input: {
       {
         columns: input.indexColumns,
         purpose:
-          "Serves the listing of the table (sql/1151, sql/1153); nothing scans it by age."
+          "Serves the listing of the table (sql/1151, sql/1153, sql/1391); nothing scans it by age."
       }
     ],
     batchLimit: 5000,
@@ -139,14 +143,14 @@ const SALARY_CONFLICT =
 export const hrPayrollModule = defineModule({
   key: HR_PAYROLL_MODULE_KEY,
   name: "HR Payroll",
-  version: "0.4.0",
+  version: "0.5.0",
   // `experimental` while it has no admin screen (ADR-0021 criterion 1).
   status: "experimental",
   // Follows the hr_* modules it builds on (Issue #1465).
   registerAfter: "hr_commission",
   handlesPayrollData: true,
   description:
-    "Payroll foundation (Issue #957, ADR-0132 phase 3): the segregation-of-duties mode of a tenant (strict unless the tenant relaxed it, ADR-0136), compensation versions (who proposes never approves, and nobody proposes or decides their own pay, also under another login) and the payroll calendar (monthly keys, no overlap, a locked period is closed, a mistyped open one can be voided). A support session and a machine credential are refused on every route. The database holds these rules in triggers and constraints; the handlers only answer with the right status. Amounts are decimal strings, appear in one route only and never in an audit row, and every read of compensation is audited. Deduction types carry the legal ground the tenant wrote; one person drafts and another publishes. Runs and their lines can be read, not written: the database already holds the segregation of duties, the binding of an approval to one calculation, the freeze after it, and the reversal of a run with the recovery of what was overpaid, for the issues that write runs. A caller confined to a business scope reads no pay. Refused for every caller until the deployment records an approved DPIA addendum (Issue #1449). Pay rule sets and versions are in the database, effective-dated, published by a second person and immutable from then on, with an engine that selects a version and computes one amount; no route writes them yet. A run line can record the published version it used, and publishing writes a digest of the terms that is checked then. Calculation of a run, the run lifecycle, payslips and payments are later. The platform ships no rates: the employer checks and publishes every rule and stays responsible for it.",
+    "Payroll foundation (Issue #957, ADR-0132 phase 3): the segregation-of-duties mode of a tenant (strict unless the tenant relaxed it, ADR-0136), compensation versions (who proposes never approves, and nobody proposes or decides their own pay, also under another login) and the payroll calendar (monthly keys, no overlap, a locked period is closed, a mistyped open one can be voided). A support session and a machine credential are refused on every route. The database holds these rules in triggers and constraints; the handlers only answer with the right status. Amounts are decimal strings, appear in one route only and never in an audit row, and every read of compensation is audited. Deduction types carry the legal ground the tenant wrote; one person drafts and another publishes. Runs and their lines can be read, not written: the database already holds the segregation of duties, the binding of an approval to one calculation, the freeze after it, and the reversal of a run with the recovery of what was overpaid, for the issues that write runs. A caller confined to a business scope reads no pay. Payout accounts hold the bank or wallet account of an employment: the number is stored encrypted, with a keyed hash and a mask, one person adds it and another approves it, never the person who is paid, and one number is shown in clear only through its own permission, with a step-up, a limit and an audit row (Issue #959, ADR-0137). Nothing is paid to them yet. Refused for every caller until the deployment records an approved DPIA addendum (Issue #1449). Pay rule sets and versions are in the database, effective-dated, published by a second person and immutable from then on, with an engine that selects a version and computes one amount; no route writes them yet. A run line can record the published version it used, and publishing writes a digest of the terms that is checked then. Calculation of a run, the run lifecycle, payslips and payments are later. The platform ships no rates: the employer checks and publishes every rule and stays responsible for it.",
   dependencies: ["tenant_admin", "identity_access", "hr_workforce"],
   type: "domain",
   api: {
@@ -172,6 +176,31 @@ export const hrPayrollModule = defineModule({
       requiresMfaEnrolment: true,
       description:
         "Approve or reject a proposed compensation version; the proposer cannot approve and nobody decides their own pay — audited, high-risk"
+    },
+    {
+      activityCode: "payout_accounts",
+      action: "read",
+      description: "Read payout accounts with the account number masked"
+    },
+    {
+      activityCode: "payout_accounts",
+      action: "update",
+      description:
+        "Add or retire the payout account of an employment, never of your own, and move stored accounts to a new key"
+    },
+    {
+      activityCode: "payout_accounts",
+      action: "approve",
+      requiresMfaEnrolment: true,
+      description:
+        "Approve a payout account somebody else added; nobody approves their own account — audited, high-risk"
+    },
+    {
+      activityCode: "payout_accounts",
+      action: "reveal",
+      requiresMfaEnrolment: true,
+      description:
+        "Reveal one payout account number in clear — audited, high-risk"
     },
     {
       activityCode: "periods",
@@ -230,6 +259,10 @@ export const hrPayrollModule = defineModule({
     { permission: "hr_payroll.compensation.read", reason: SCREEN_REASON },
     { permission: "hr_payroll.compensation.create", reason: SCREEN_REASON },
     { permission: "hr_payroll.compensation.approve", reason: SCREEN_REASON },
+    { permission: "hr_payroll.payout_accounts.read", reason: SCREEN_REASON },
+    { permission: "hr_payroll.payout_accounts.update", reason: SCREEN_REASON },
+    { permission: "hr_payroll.payout_accounts.approve", reason: SCREEN_REASON },
+    { permission: "hr_payroll.payout_accounts.reveal", reason: SCREEN_REASON },
     { permission: "hr_payroll.periods.read", reason: SCREEN_REASON },
     { permission: "hr_payroll.periods.create", reason: SCREEN_REASON },
     { permission: "hr_payroll.runs.read", reason: SCREEN_REASON },
@@ -244,7 +277,7 @@ export const hrPayrollModule = defineModule({
     {
       name: "awcms.hr_payroll.actor_user_id",
       reason:
-        "sql/1151, sql/1153, sql/1154, sql/1240: names the person who acts, so that the triggers write the actor stamps and compare persons; set transaction-local by hr-payroll-actor.ts and refused when it is missing."
+        "sql/1151, sql/1153, sql/1154, sql/1240, sql/1391: names the person who acts, so that the triggers write the actor stamps and compare persons; set transaction-local by hr-payroll-actor.ts and refused when it is missing."
     }
   ],
   // The three run tables are in RETIRED_TENANT_TABLE_PRIVILEGES until Issue #960 writes
@@ -269,6 +302,11 @@ export const hrPayrollModule = defineModule({
       table: DEDUCTION_TYPES,
       appMay: ["SELECT", "INSERT", "UPDATE"],
       reason: DEDUCTION_TYPE_PRIVILEGE_REASON
+    },
+    {
+      table: PAYOUT_ACCOUNTS,
+      appMay: ["SELECT", "INSERT", "UPDATE"],
+      reason: PAYOUT_PRIVILEGE_REASON
     }
   ],
   // docs/awcms/hr-payroll.md section 7.5. The permissions named here that write a
@@ -333,6 +371,17 @@ export const hrPayrollModule = defineModule({
       why: "A few versions per employment; low volume.",
       deletionWhy:
         "A version is the ground of every payslip computed from it. It is decided once and never edited or deleted; a purge follows only after the period of the employment and of the runs that used it.",
+      indexColumns: ["tenant_id", "proposed_at", "id"],
+      cursorColumn: "proposed_at"
+    }),
+    retained({
+      key: "hr_payroll.payout_accounts",
+      tableName: PAYOUT_ACCOUNTS,
+      retentionClass: "financial_tax",
+      personal: true,
+      why: "A few accounts per employment; low volume.",
+      deletionWhy:
+        "NOT DECIDED: how long an account is kept after it was retired (ADR-0201 section 3) is set by the controller in the DPIA addendum. Until then nothing deletes a row, and the figures of this descriptor are the class of the module and not a period anybody chose for this table.",
       indexColumns: ["tenant_id", "proposed_at", "id"],
       cursorColumn: "proposed_at"
     }),
@@ -452,6 +501,29 @@ export const hrPayrollModule = defineModule({
       erasure: "retain_under_obligation",
       rationale:
         "A person's agreed pay. The export hands it out only to a caller who also holds `hr_payroll.compensation.read`, withholds it and says so otherwise, and records the read as a sensitive read. The person is reached through the employment (`profile_id` only). The actor stamps name the proposer and the approver and are not subject columns. No name, identifier, contact or free text is stored (`reason_code` is a code). A decided version is immutable and kept under the employer's labour and tax obligations, so an erasure does not rewrite it; anonymising the profile leaves it resolving to no recognisable person."
+    },
+    {
+      key: "hr_payroll.payout_accounts",
+      tableName: PAYOUT_ACCOUNTS,
+      ownerModuleKey: HR_PAYROLL_MODULE_KEY,
+      subjectColumns: [],
+      subjectVia: {
+        column: "employment_id",
+        parentKey: "hr_workforce.employments",
+        parentColumns: ["profile_id"]
+      },
+      exportable: true,
+      erasure: "retain_under_obligation",
+      redactedColumns: [
+        "account_ciphertext",
+        "account_hash",
+        "hash_key_id",
+        "account_mask",
+        "holder_name",
+        "bank_code"
+      ],
+      rationale:
+        "The bank or wallet account a person is paid to. The subject export does not hand it out: it registers no permission for this table, so it names the table as withheld, and whoever answers the person takes the account from the payout account routes. The redacted columns are the ones ADR-0137 keeps out of every export. The person is reached through the employment (`profile_id` only); the actor stamps are not subject columns. `holder_name` is the name on the account and may name somebody else. An erasure does not rewrite a row: while the employment is paid the account is needed, and how long a retired one is kept is not decided (ADR-0201 section 3)."
     },
     {
       key: "hr_payroll.periods",
