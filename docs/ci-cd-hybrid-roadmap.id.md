@@ -1,14 +1,14 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ci-cd-hybrid-roadmap.md)
 
-<!-- i18n-source-hash: sha256:fa4fbd503ab1e01667b453d04c8f8ca29b4e7f26669f2143dc5c6b40e2d3a6ff -->
+<!-- i18n-source-hash: sha256:a0dc69de5732181d7268c64ecd267d56a376bd40af7decf27910f29bfa3bd822 -->
 
 # CI portabel dan keamanan rantai pasok AWCMS
 
 ## Metadata
 
-- Version: `v1.4.0`
-- Last updated: `2026-12-16`
-- Changeset: `Mencatat keputusan pemilik (2026-12-16) bahwa bukti CI per SHA adalah artifact JSON dari run GitHub-hosted, beserta job dan skrip evidence yang menghasilkannya.`
+- Version: `v1.5.0`
+- Last updated: `2026-12-31`
+- Changeset: `Menjelaskan perintah yang mengambil bukti per SHA dan menilainya.`
 - Type: `reference`
 
 Status: usulan implementasi; tidak ada isi dokumen ini yang mengubah workflow, host, atau rahasia. Issue pelacak: https://github.com/ahliweb/awcms/issues/2056.
@@ -43,7 +43,9 @@ Bukti per SHA commit adalah artifact JSON yang diunggah run GitHub-hosted. Tidak
 - Verdict: hanya hasil job `success` yang `verified`; `failure` adalah `failed`; `skipped`, `cancelled`, atau yang tak dikenal adalah `not_run`, tidak pernah `verified`. Run adalah `failed` bila ada job gagal, `incomplete` bila ada job tidak berjalan, selain itu `verified`.
 - Keluarannya deterministik (tanpa jam dinding), skrip tidak memanggil jaringan dan tidak membaca rahasia.
 - Deteksi basi: `verifyEvidenceForSha` mengembalikan `STALE` bila dokumen menyebut commit yang berbeda dari yang dinilai, dan `INVALID` bila tidak sesuai skema.
-- Tersisa, tidak tercakup di sini: SBOM atau digest artefak dalam catatan ini (SBOM dan provenance image terbit tetap di `release.yml`), dan konsumen yang mengambil artifact lalu memanggil `verifyEvidenceForSha`.
+- Membacanya kembali: `bun run ci:evidence:verify [--sha <sha lengkap>]` mencari run CI terbaru untuk commit itu, mengunduh artifact-nya, lalu menilainya. Dokumennya juga harus menyebut run tersebut. Kode keluar: 0 `verified`, 1 `failed` atau `INVALID`, 2 `incomplete`, `NOT_RUN`, atau tidak terbaca (artifact kedaluwarsa setelah 90 hari), 3 `STALE`. Dengan `--file`, yang dinilai adalah berkas yang sudah ada. Perintah ini memerlukan CLI `gh` yang sudah masuk, dan hanya membaca.
+- Ini bukan gerbang merge. Dokumennya ditulis oleh kode dari commit yang dijelaskannya, sehingga pull request yang mengubah skrip bukti dapat menulis apa saja. Yang memutuskan adalah check wajib dan ruleset.
+- Tersisa, tidak tercakup di sini: SBOM atau digest artefak dalam catatan ini (SBOM dan provenance image terbit tetap di `release.yml`).
 
 ## Referensi
 
@@ -66,6 +68,10 @@ Bila sebuah turunan memakai Ansible, operator memakai role dan inventory yang su
 Referensi: [Ansible check mode](https://docs.ansible.com/projects/ansible/latest/playbook_guide/playbooks_checkmode.html), [SSDF](https://csrc.nist.gov/pubs/sp/800/218/final), [SLSA](https://slsa.dev/).
 
 ## Changelog
+
+### 2026-12-31 - v1.5.0
+
+- `bun run ci:evidence:verify` ditambahkan: mengambil bukti sebuah commit lalu menilainya.
 
 ### 2026-12-16 - v1.4.0
 

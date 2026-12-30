@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:4983a1d3152265af797bba87dbfef3a3a4a6b59b1f49492be88ad17596c49741 -->
+<!-- i18n-source-hash: sha256:e24f7d9f09e6643eab3170e57c35484cec11dad284cfbae5c96bce0176599520 -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-211 target menjalankan berkas di `scripts/`; 81 di antaranya
+212 target menjalankan berkas di `scripts/`; 81 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -85,6 +85,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `check:astro-scripts:check`                         | `astro-script-typecheck.ts`                         | ✅   |
 | `check:docs`                                        | `check-docs.mjs`                                    | ✅   |
 | `check:docs:translation`                            | `check-docs-translation.mjs`                        | ✅   |
+| `ci:evidence:verify`                                | `ci-evidence-verify.ts`                             | —    |
 | `ci:local`                                          | `ci-local.ts`                                       | —    |
 | `comments:resources:check`                          | `comments-resources-check.ts`                       | ✅   |
 | `comments:retention`                                | `comments-retention.ts`                             | —    |
