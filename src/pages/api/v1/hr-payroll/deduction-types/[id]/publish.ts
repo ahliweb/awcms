@@ -14,7 +14,7 @@ import { requireStepUp } from "../../../../../../modules/identity-access/applica
  * `POST /api/v1/hr-payroll/deduction-types/{id}/publish` — put a draft into force; a
  * run line may use it from then on. Refused with 403 for the person who drafted it,
  * also when they use another login, and with 409 when it is not a draft or another
- * version of the code is in force. Needs a recent step-up (ADR-0141 section 6).
+ * version of the code is in force. Needs a recent step-up.
  * `Idempotency-Key` required. Audited.
  */
 export const POST = defineTenantRoute<DecisionPrepared>({

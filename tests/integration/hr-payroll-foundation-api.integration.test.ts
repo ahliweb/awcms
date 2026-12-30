@@ -933,7 +933,7 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
     }
   });
 
-  test("approving pay and publishing a deduction type need a fresh step-up; refusing them does not", async () => {
+  test("approving pay and publishing or retiring a deduction type need a fresh step-up; rejecting pay does not", async () => {
     if (!handlerReady) return;
     const hr = await seedPerson(ALL);
     const stale = await seedPerson(ALL, { steppedUp: false });
@@ -945,7 +945,8 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
 
     for (const answer of [
       await approve(stale.token, proposal),
-      await publishType(stale.token, typeId)
+      await publishType(stale.token, typeId),
+      await retireType(stale.token, typeId)
     ]) {
       expect([answer.status, answer.body.error?.code]).toEqual([
         403,
@@ -957,7 +958,7 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
     expect((await approve(fresh.token, proposal)).status).toBe(200);
     expect((await publishType(fresh.token, typeId)).status).toBe(200);
     expect((await reject(stale.token, await newProposal())).status).toBe(200);
-    expect((await retireType(stale.token, typeId)).status).toBe(200);
+    expect((await retireType(fresh.token, typeId)).status).toBe(200);
   });
 
   describe("compensation", () => {
