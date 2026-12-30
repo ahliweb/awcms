@@ -92,10 +92,12 @@ import {
   CHANNEL_WEBHOOK_SECRET_FUNCTION,
   CHANNEL_WEBHOOK_SECRET_READER_COLUMN_GRANTS,
   CHANNEL_WEBHOOK_SECRET_READER_ROLE,
+  findChannelSecretAppReadFindings,
   findChannelSecretRoleFindings,
   findNarrowRoleFindings,
   probeChannelSecretAccess
 } from "./lib/channel-secret-access-readiness";
+import { isChannelAccountsEnabled } from "../src/modules/channel-accounts/domain/channel-accounts-constants";
 import { probeLegalHoldIntegrity } from "./lib/legal-hold-integrity-probe";
 import {
   MEDIA_VISIBILITY_CHECKS,
@@ -969,6 +971,11 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   awcms_hr_payroll_runs: ["SELECT"],
   awcms_hr_payroll_run_lines: ["SELECT"],
   awcms_hr_payroll_run_events: ["SELECT"],
+  // Issue #2352 / `sql/1340`. NOT retired -- channel credentials, still stored,
+  // replaced and erased by the runtime. Its SELECT is COLUMN-level, every column
+  // but `ciphertext`; the exact columns are pinned by
+  // `findChannelSecretAppReadFindings`.
+  awcms_channel_secrets: ["INSERT", "UPDATE", "DELETE"],
   // `sql/1154`: the approval of a netting. The same.
   awcms_hr_payroll_recovery_approvals: ["SELECT"],
   // Issue #958 / `sql/1240`. Pay rules. The routes that write them are a later change
@@ -13390,6 +13397,20 @@ export async function checkWorkerJobsReachableWithoutWorkerUrl(options?: {
       }
     }
 
+    // sql/1340: a column grant, which the table-level matrix above cannot see.
+    // The e-mail and WhatsApp jobs open tenant credentials on the worker client.
+    if (isChannelAccountsEnabled()) {
+      const secrets = (await sql`
+        SELECT has_column_privilege(
+          ${LEAST_PRIVILEGE_APP_ROLE}, 'awcms_channel_secrets', 'ciphertext',
+          'SELECT') AS held
+      `) as { held: boolean }[];
+
+      if (!secrets[0]?.held) {
+        missing.push("awcms_channel_secrets (SELECT of ciphertext)");
+      }
+    }
+
     if (missing.length > 0) {
       return {
         name,
@@ -18612,7 +18633,8 @@ export async function findChannelSecretAccessFindings(
 
   return [
     ...pins.filter((finding) => finding !== null),
-    ...(await findChannelSecretRoleFindings(db))
+    ...(await findChannelSecretRoleFindings(db)),
+    ...(await findChannelSecretAppReadFindings(db))
   ];
 }
 
@@ -18642,7 +18664,7 @@ export async function checkChannelSecretCiphertextAccess(): Promise<SecurityChec
           name,
           severity,
           status: "pass",
-          evidence: `${CHANNEL_WEBHOOK_SECRET_FUNCTION.signature} matches its pin and is executable by the web role alone; ${CHANNEL_WEBHOOK_SECRET_READER_ROLE} and ${CHANNEL_REKEY_ROLE} hold exactly their reviewed columns and policies; both guards on an UPDATE of a stored credential match their pins${probe.ran ? ", and the rolled-back probe behaved as sql/1085 and sql/1086 require" : " (the behavioural probe needs a superuser connection and was skipped)"}.`
+          evidence: `${CHANNEL_WEBHOOK_SECRET_FUNCTION.signature} matches its pin and is executable by the web role alone; the web role selects no channel ciphertext from the table; ${CHANNEL_WEBHOOK_SECRET_READER_ROLE} and ${CHANNEL_REKEY_ROLE} hold exactly their reviewed columns and policies; both guards on an UPDATE of a stored credential match their pins${probe.ran ? ", and the rolled-back probe behaved as sql/1085, sql/1086 and sql/1340 require" : " (the behavioural probe needs a superuser connection and was skipped)"}.`
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deploy-coolify.md)
 
-<!-- i18n-source-hash: sha256:b818c0a7988606545a50900d1e86b05ad1f914324490bd6829fce0f071cc4c33 -->
+<!-- i18n-source-hash: sha256:52cb057ce3e9f0b23efc226848b9b629b5d03f9b7e83e8cdee62060cd477b97e -->
 
 # Deploy Coolify
 
@@ -424,7 +424,15 @@ Generate ulang dengan `bun run jobs:env-allowlist:generate`; `bun run jobs:env-a
 
 **Catatan upgrade: bukti lokasi (`sql/1160` sampai `sql/1162`, Issue #2402).** Jalankan `bun run db:migrate` sebelum kode baru dimulai. Bila kodenya dimulai lebih dulu, tenant yang saklarnya tersimpan menyala merekam putusan lagi, dan persetujuan permintaan penghapusan atas orang yang punya putusan gagal sampai migrasinya berjalan. `sql/1161` mematikan setiap saklar tersimpan. Segera jalankan kueri di [`hr-payroll.id.md`](hr-payroll.id.md) bagian 4.3 dan simpan hasilnya: kueri itu mendaftar tenant yang dimatikan, dan sebuah tenant hilang dari hasil begitu ada yang mengubah setelannya. `sql/1162` memindai `awcms_idempotency_keys` sekali di bawah kunci, jadi setiap penulisan ber-`Idempotency-Key` menunggu: pada instalasi yang sangat besar, jalankan migrasi di saat sepi (sama seperti `sql/1170`).
 
-**Catatan pembaruan: rahasia webhook (`sql/1085`, `sql/1086`, Issue #2352).** Jalankan migrasi sebelum kode baru mulai. Bila kodenya mulai lebih dulu, webhook masuk tetap bekerja: kode itu membaca rahasianya dengan cara lama dan mencatat `channel_accounts.webhook_secret_function_missing` sekali per proses. Fallback itu hanya ada pada rilis ini. Ganti `ops/run-job.sh` di host dari rilis yang sama, karena job rotasi kunci kini membutuhkan login sendiri (lihat di bawah).
+**Catatan pembaruan: rahasia webhook (`sql/1085`, `sql/1086`, Issue #2352).** Jalankan migrasi sebelum kode baru mulai: webhook masuk ditolak sampai `sql/1085` diterapkan. Ganti `ops/run-job.sh` di host dari rilis yang sama, karena job rotasi kunci membutuhkan login sendiri (lihat di bawah).
+
+**Catatan pembaruan: role web berhenti membaca ciphertext kanal (`sql/1340`, Issue #2352).** Jalankan 12.1.0 lebih dulu: versi itu memuat `sql/1085`, `sql/1086`, dan kode yang memakainya, sehingga tetap bekerja selama migrasi ini diterapkan. Versi yang lebih lama dari 12.1.0 yang masih berjalan sesudah migrasi menolak webhook bertanda tangan sampai aplikasi web baru mulai. Dengan `CHANNEL_ACCOUNTS_ENABLED=true`, setel `WORKER_DATABASE_URL` ke login `awcms_worker` sebelum migrasi: `email:dispatch`, `whatsapp:dispatch`, dan `whatsapp:media:fetch` tanpa variabel itu kembali ke `DATABASE_URL`, dan `awcms_app` tidak bisa lagi membuka kredensial kanal tenant. Pada fallback itu:
+
+- `email:dispatch` tidak mengirim apa pun dari pengirim milik tenant: setiap pesan semacam itu ditahan (`SECRET_STORE_UNAVAILABLE`, event log `email.dispatch.sender_credential_refused`), digagalkan permanen begitu umurnya lebih dari satu jam, dan job tetap keluar dengan kode 0. Pesan dari pengirim deployment tidak terpengaruh.
+- `whatsapp:dispatch` dan `whatsapp:media:fetch` menahan pesan dan berkas tenant; tidak ada yang dikirim atau diambil, dan batas biasa lamanya sebuah item ditahan tetap berlaku.
+- Job yang punya role basis data sendiri, misalnya `telegram-engagement:dispatch`, tidak pernah memakai fallback itu dan tidak terpengaruh.
+
+Kembali ke 12.1.0 tidak perlu perubahan basis data, tetapi `security:readiness` versi itu lalu gagal pada pemeriksaan hibah role runtime, dengan laporan bahwa `awcms_app` tidak punya `SELECT` pada `awcms_channel_secrets`. Temuan itu memang diharapkan: aplikasi 12.1.0 bekerja dengan hibah kolom. Kembali lebih jauh memerlukan migrasi maju yang memberi lagi `SELECT` tingkat tabel.
 
 **Catatan pembaruan: akhir layanan tenant (`sql/1171`, `sql/1172`, Issue #1698).** Jalankan migrasi sebelum kode baru mulai. Bila kodenya mulai lebih dulu, suspend dan restore tenant gagal sampai migrasi dijalankan. Siapa yang memegang izin barunya ada di [runbook akhir layanan](tenant-end-of-service-runbook.id.md).
 
