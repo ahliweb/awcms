@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:e46d2bc85b613122cf5e550d50903f182a7f03b32ab79d70af008bae1a755780 -->
+<!-- i18n-source-hash: sha256:bf0dc46a1c17bed21923698c70c88028a123acfd748e0dfef3b5ebccec370da7 -->
 
 # Identity & Access
 
@@ -28,6 +28,14 @@ Keputusan pemilik 6 Desember 2026 (komentar di #1397). Tujuh tabel di bawah **ti
 | Bukti tata kelola  | `awcms_sod_conflict_exceptions`, `awcms_sod_conflict_evaluations`, `awcms_business_scope_assignments`, `awcms_machine_credentials` | Bukti retensi audit, pengecualian beralasan, tanpa purge berbasis umur. Pertumbuhan log evaluasi SoD tanpa batas waktu, sesuai keputusan. |
 
 **Anonimisasi 90 hari setelah penonaktifan (Issue #1834, ADR-0184 Diterima).** Jamnya adalah `awcms_tenant_users.deactivated_at` (`sql/880`): trigger BEFORE menurunkannya dari `status` pada setiap insert dan update (distempel saat akun menjadi nonaktif, dipertahankan selama tetap nonaktif sehingga tidak ada statement yang bisa memundurkan atau mengatur ulangnya, dikosongkan saat diaktifkan kembali); baris yang sudah nonaktif saat rilis itu mulai menghitung dari waktu migrasi. Job terjadwal `data-lifecycle:retention-anonymization:propose` (`sql/881`, modul `data_lifecycle`) **mengusulkan** permintaan penghapusan ADR-0094 `pending_approval` untuk setiap akun yang jatuh tempo (nonaktif 90 hari menurut jam basis data, bukan administrator terakhir, tanpa legal hold yang menjangkau kelas ini, belum dihapus), dan **checker manusia memutuskannya** lewat endpoint decide biasa, yang memeriksa ulang bahwa akun masih jatuh tempo dan hanya mengeksekusi deskriptor `identity_access` dan `profile_identity`; `awcms_tenant_users.id` tidak pernah ditulis ulang. Job itu tidak menghapus apa pun. **Keputusan pemilik 2026-12-07** (ADR-0184): checker TIDAK dihapus (satu manusia menyetujui; usulan tidak punya maker, sehingga aturan SoD maker-bukan-checker tidak terlibat), dan akun nonaktif sebelum rilis mulai dihitung dari waktu migrasi. Penghapusan yang disetujui hanya menulis baris yang MILIK orang itu (kolom `kind: "subject"`, kontrak 4.22.0): baris yang sekadar mereka stempel (`created_by`, `invited_by_tenant_user_id`...) dibiarkan. Keempat tabel kredensial sementara punya bagian sendiri di bawah. `awcms_tenant_auth_policies` dicakup bagian setelahnya.
+
+## Undangan dan permintaan pendaftaran lama milik orang yang dibatasi
+
+Selama permintaan pembatasan pemrosesan data seseorang berstatus `requested` atau `applied`
+(ADR-0203, #2463), purge menurut umur menyimpan undangan yang diterima akun itu dan
+permintaan pendaftaran disetujui yang menjadi asal akunnya. Penghapusan akun yang sudah
+selesai meloloskan keduanya. Undangan yang tidak pernah diterima dan permintaan tanpa akun
+hanya memuat alamat: tidak dicocokkan dengan siapa pun dan dihapus menurut umur.
 
 ## Retensi kebijakan autentikasi tenant (Issue #1687, epik #1397)
 

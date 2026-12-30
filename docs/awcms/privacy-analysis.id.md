@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](privacy-analysis.md)
 
-<!-- i18n-source-hash: sha256:1afecf34c149470367e80af5a3f07f0435d6198b0ca2f1707d163a1bcf48652d -->
+<!-- i18n-source-hash: sha256:903be8360fa70951eaa644fa8e7cf146c948a7c9432ad9d4c77be1e2feb7c104 -->
 
 # Analisis privasi (langkah 3 alur pengembangan)
 
@@ -178,7 +178,10 @@ pengendali data yang terpisah, dan FORCE RLS memodelkan hal yang benar.
   yang tidak lagi dimiliki orangnya terlewat, dan surel ke alamat bersama disimpan lebih
   lama untuk semua pemakainya. Catatan kunjungan dan
   isian penulis komentar yang menyebut akunnya juga tetap ada (#2463); kunjungan dan
-  komentar anonim tidak. Pemberitahuan privasi harus
+  komentar anonim tidak. Draf formulir yang dibuat akunnya, undangan yang diterimanya, dan
+  permintaan pendaftaran yang menjadi asal akunnya juga tetap ada; undangan yang tidak pernah
+  diterima dan permintaan tanpa akun hanya memuat alamat dan dihapus menurut umur.
+  Pemberitahuan privasi harus
   menyebutkannya, misalnya: "Bila Anda meminta kami membatasi pemrosesan data Anda, hasil
   cek lokasi absensi, akun, profil, dan catatan pesan yang dikirim kepada Anda (bukan catatan
   WhatsApp yang hanya memuat nomor Anda, dan bukan surel ke alamat yang tidak lagi Anda pakai

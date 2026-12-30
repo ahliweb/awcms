@@ -78,7 +78,9 @@ function asking(): string[] {
       for (const kind of portCalls(source)) found.add(`${key} ${kind}`);
 
       if (
-        /(-queue-purge|retention-purge|comment-retention)\.ts$/.test(file) &&
+        /(-queue-purge|retention-purge|comment-retention|form-draft-purge)\.ts$/.test(
+          file
+        ) &&
         source.includes("awcms_processing_restrictions")
       ) {
         found.add(`${key} a purge`);
@@ -91,7 +93,19 @@ function asking(): string[] {
       ({ purgeableRows }) =>
         purgeableRows?.rows === "only" &&
         purgeableRows.anyOf.every((group) =>
-          group.some((condition) => "personVia" in condition)
+          group.some(
+            (condition) =>
+              "personVia" in condition ||
+              // A row that names no account at all.
+              ("isNull" in condition &&
+                purgeableRows.anyOf
+                  .flat()
+                  .some(
+                    (other) =>
+                      "personVia" in other &&
+                      Object.values(other.match).includes(condition.column)
+                  ))
+          )
         )
     );
 
@@ -150,6 +164,7 @@ describe("processing coverage", () => {
     expect(CONTINUABLE_PROCESSING).not.toContain("automatic_erasure");
     expect(CONTINUABLE_PROCESSING).not.toContain("message_purge");
     expect(CONTINUABLE_PROCESSING).not.toContain("visit_and_comment_purge");
+    expect(CONTINUABLE_PROCESSING).not.toContain("draft_and_sign_up_purge");
     expect(CONTINUABLE_PROCESSING).not.toContain("other_purges");
     expect(CONTINUABLE_PROCESSING).not.toContain("security");
     expect(CONTINUABLE_PROCESSING).toContain("payroll_run");

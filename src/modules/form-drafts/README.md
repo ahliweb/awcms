@@ -75,6 +75,13 @@ separable:
 
 Both are bounded (5000/batch) and self-auditing.
 
+### A restricted person is skipped
+
+While a request to restrict the processing of a person's data is `requested` or `applied`
+(ADR-0203, #2463), phase 2 keeps the drafts that account created. The question is part of
+the `DELETE`, before its `LIMIT`; when it cannot be answered, nothing of that tenant is
+deleted. Phase 1 deletes nothing and is not gated.
+
 ### Legal hold enforcement lives here, not in `data_lifecycle`
 
 This module registers a `delegated` `dataLifecycle` descriptor

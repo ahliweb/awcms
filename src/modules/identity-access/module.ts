@@ -1830,10 +1830,18 @@ export const identityAccessModule = defineModule({
         "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). A restored backup can revive old rows. A reviewed one never re-enters the queue; one nobody reviewed does, until the next purge.",
       executionMode: "generic",
       purgeableRows: {
-        rows: "all",
-        stateColumns: ["status", "reviewed_at"],
+        rows: "only",
+        anyOf: [
+          [{ column: "created_identity_id", isNull: true }],
+          [
+            {
+              personVia: "awcms_identities",
+              match: { id: "created_identity_id" }
+            }
+          ]
+        ],
         reason:
-          "A request nobody answered in the retention period goes like an answered one: it holds the address of an applicant who was never admitted, and the applicant can ask again."
+          "A request nobody answered in the retention period goes like an answered one: it holds the address of an applicant who was never admitted, and the applicant can ask again. The request an account was created from stays while the processing of that person's data is restricted (ADR-0203)."
       }
     },
     /**
@@ -1904,9 +1912,21 @@ export const identityAccessModule = defineModule({
       executionMode: "generic",
       purgeableRows: {
         rows: "only",
-        anyOf: [[{ column: "expires_at", before: "cutoff" }]],
+        anyOf: [
+          [
+            { column: "expires_at", before: "cutoff" },
+            { column: "accepted_tenant_user_id", isNull: true }
+          ],
+          [
+            { column: "expires_at", before: "cutoff" },
+            {
+              personVia: "awcms_tenant_users",
+              match: { id: "accepted_tenant_user_id" }
+            }
+          ]
+        ],
         reason:
-          "Sending an invitation again gives an old row a new link. The days count from the end of the last link."
+          "Sending an invitation again gives an old row a new link. The days count from the end of the last link. An accepted invitation stays while the processing of that person's data is restricted (ADR-0203)."
       }
     },
     /**

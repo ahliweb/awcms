@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:01e0f86f8608667bb894e56a973637ef8abab9c415234470f59c762e22910bfc -->
+<!-- i18n-source-hash: sha256:563a6f9d4b6ec49fce547eab8f3c83c40a340257ccfe3798cbd250b2cffaf45b -->
 
 # Data Lifecycle
 
@@ -384,6 +384,12 @@ satu baris terbuka per orang. Langkah untuk operator ada di
 - **Purge kunjungan dan sapuan komentar bertanya lewat akun pada barisnya** (#2463,
   langkah 3): `identity_id` pada event atau sesi kunjungan, `author_user_id` pada komentar.
   Tidak perlu migrasi.
+- **Draf formulir, undangan, dan permintaan pendaftaran bertanya lewat akun pada barisnya**
+  (#2463, langkah 4): `created_by` pada draf, `accepted_tenant_user_id` pada undangan,
+  `created_identity_id` pada permintaan pendaftaran. Dua yang terakhir adalah syarat
+  `personVia` pada mesin generik, dan di sana penghapusan akun yang sudah selesai
+  meloloskan barisnya. `sql/1290` membolehkan `awcms_worker` membaca akun yang menerima
+  undangan.
 - **Modul yang mulai bertanya** mengubah barisnya di `_shared/processing-coverage.ts` dalam
   pull request yang sama. Bila tidak, `tests/processing-coverage.test.ts` gagal.
 - **Izin** (`sql/1234`): `data_lifecycle.processing_restriction.read`, `.create`,

@@ -360,6 +360,11 @@ per person. The steps for an operator are in
 - **The visit purge and the comment sweep ask by the account on the row** (#2463, step 3):
   `identity_id` of a visit event or session, `author_user_id` of a comment. No migration was
   needed.
+- **Form drafts, invitations and registration requests ask by the account on the row**
+  (#2463, step 4): `created_by` of a draft, `accepted_tenant_user_id` of an invitation,
+  `created_identity_id` of a registration request. The last two are `personVia` conditions
+  of the generic engine, where a completed erasure of the account lets the row go.
+  `sql/1290` lets `awcms_worker` read the accepting account of an invitation.
 - **A module that starts to ask** changes its line in `_shared/processing-coverage.ts` in the
   same pull request. `tests/processing-coverage.test.ts` fails otherwise.
 - **Permissions** (`sql/1234`): `data_lifecycle.processing_restriction.read`, `.create`,

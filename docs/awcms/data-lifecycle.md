@@ -398,6 +398,17 @@ A person may ask that their data is only stored and no longer used. The rules ar
   In the email job the same failure rolls back the whole pass of that tenant (provider
   events and test-send recipients included), the output counts it in `failedTenants`, and
   the other tenants still run.
+- **Form drafts, invitations and registration requests of an account stay too** (#2463),
+  from the moment of the request: `form-drafts:purge` keeps the drafts the account created
+  (they are still marked `expired` when due), and `data-lifecycle:archive-purge` keeps the
+  invitation the account accepted and the approved request it was created from. An
+  invitation nobody accepted and a request without an account hold only an address. They
+  are not matched and are still purged by age; place a legal hold when you need them.
+  Invitations and requests of an account whose erasure has run are not held. There is no
+  database floor for these three tables. When the question fails, `form-drafts:purge`
+  deletes nothing for that tenant and stops with an error, so later tenants are not
+  processed in that run, and the archive and purge job reports
+  the failed descriptor.
 - **Not in the note or the reasons:** health data and other details that the decision does
   not need. These texts are part of the person's export.
 - **After a restore** a restriction made after the backup is gone, and nothing outside the

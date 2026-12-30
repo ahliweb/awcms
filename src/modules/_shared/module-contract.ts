@@ -1483,7 +1483,10 @@ export type LifecycleRowCondition =
   /**
    * The person the row is about has no request to restrict processing that waits
    * or is in force (ADR-0203). `personVia` is the table that names the person in
-   * its `profile_id`. A row whose person is not found there stays.
+   * its `profile_id`, or `awcms_tenant_users`, which names it through its
+   * identity. A row whose person is not found there stays; a row whose column
+   * may be empty needs an `isNull` group beside it. With `awcms_identities` or
+   * `awcms_tenant_users`, a row of an account whose erasure has run may go.
    */
   | { personVia: string; match: Readonly<Record<string, string>> };
 
@@ -2223,11 +2226,15 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  *
+ * `4.37.0` (Issue #2463, ADR-0203): `personVia` accepts `awcms_tenant_users`,
+ * and with it or `awcms_identities` a completed erasure lets the row go. MINOR:
+ * no existing descriptor names either table.
+ *
  * `4.36.0` (Issue #2407, ADR-0142 amendment): added the optional
  * `SubjectDataDescriptor.releasableColumns`. MINOR: additive, and omitting it
  * keeps a redacted column withheld from every export.
  */
-export const MODULE_CONTRACT_VERSION = "4.36.0";
+export const MODULE_CONTRACT_VERSION = "4.37.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

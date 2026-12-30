@@ -569,12 +569,14 @@ This section gives the reasons. A legal hold always stops a purge.
   that is no longer needed (UU PDP Pasal 43(1)(a)) for it. The owner decided on 27 December
   2026 that such a purge stops for a restricted person, step by step (#2403). Built for
   location verdicts, the automatic erasure of accounts and profiles, and the purge of Telegram, push, WhatsApp and email rows (email matched by address when the
-  purge runs), and for visits and aged comments that name an account; the other purges follow
-  (#2463).
+  purge runs), for visits and aged comments that name an account, and for form drafts,
+  accepted invitations and approved registration requests of an account; the other purges
+  follow (#2463).
 - **Status:** answered; the point above is a decision of the owner. A request can be
   recorded and decided; location verdicts, the automatic erasure of accounts and
-  profiles, the purge of Telegram, push, WhatsApp and email rows, and the purge of visits
-  and aged comments that name an account stop by themselves. Everything else still has
+  profiles, the purge of Telegram, push, WhatsApp and email rows, the purge of visits
+  and aged comments that name an account, and the purge of form drafts, accepted
+  invitations and approved registration requests of an account stop by themselves. Everything else still has
   to be stopped by hand, and the API names it:
   [ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
   (proposed, #2403). A lawful refusal also has to say its consequences: write them in the
