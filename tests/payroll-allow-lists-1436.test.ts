@@ -760,6 +760,7 @@ describe("rule 3: required payroll tables are pinned by a fingerprint", () => {
       );
 
       expect(pinned.sort()).toEqual([
+        "public.awcms_hr_pay_rule_content_digest(p_version jsonb)",
         "public.awcms_hr_payroll_actor(p_tenant uuid)",
         "public.awcms_hr_payroll_claim_rest(p_tenant uuid, p_claim uuid, p_before_at timestamp with time zone, p_before_id uuid)",
         "public.awcms_hr_payroll_is_payee(p_tenant uuid, p_user uuid, p_employment uuid)",

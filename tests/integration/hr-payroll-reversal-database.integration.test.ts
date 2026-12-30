@@ -191,10 +191,11 @@ suite("hr_payroll reversal and recovery (Issue #957, Amendment A1)", () => {
         INSERT INTO awcms_hr_payroll_run_lines
           (tenant_id, run_id, employment_id, element_kind, element_code, amount,
            basis, worked_minutes, units, deduction_type_id, evidence_ref,
-           compensation_id, reverses_line_id)
+           compensation_id, rule_version_id, reverses_line_id)
         SELECT tenant_id, ${reversal}::uuid, employment_id, element_kind,
                element_code, -amount, basis, worked_minutes, units,
-               deduction_type_id, evidence_ref, compensation_id, id
+               deduction_type_id, evidence_ref, compensation_id,
+               rule_version_id, id
         FROM awcms_hr_payroll_run_lines
         WHERE tenant_id = ${TENANT} AND run_id = ${original}
           AND removed_at IS NULL`;
