@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:ef9c2f86fd51d92c03fe30fb60aea21435ca0646c79494c43bf2134e79ace5ca -->
+<!-- i18n-source-hash: sha256:f4c4a4c18ff3b08ab2b42856588f41412956d644649e1c5c15f932a483dd9ec9 -->
 
 # `hr_payroll`
 
@@ -46,7 +46,9 @@ yang berjalan di belakang saklar; sebuah uji menjaganya tetap begitu.
 **Aturan gaji (#958, bagian pertama).** `awcms_hr_pay_rule_sets` dan `awcms_hr_pay_rule_versions`
 menyimpan ketentuan berlaku-efektif yang ditulis tenant: dirancang satu orang, diterbitkan
 orang lain, tidak pernah diubah. `domain/hr-payroll-pay-rules.ts` memilih versi dan
-menghitung satu jumlah, dan berhenti bila tidak dapat memastikan (bagian 7.3 desain). Belum
+menghitung satu jumlah, dan berhenti bila tidak dapat memastikan (bagian 7.3 desain). Baris
+run dapat menyebut versi terbit yang dipakainya (`sql/1350`); penerbitan menulis digest
+ketentuannya, yang diperiksa saat sebuah baris menyebut versi itu. Belum
 ada route yang menulisnya. Platform tidak membawa tarif: pemberi kerja memeriksa dan
 menerbitkan setiap aturan dan tetap bertanggung jawab.
 
