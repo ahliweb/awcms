@@ -26,6 +26,7 @@ import {
   checkSyncHmacSecretNotDefault,
   checkSyncLegacySignaturesRefused,
   printReport,
+  checkNoHardcodedSecret,
   scanLineForHardcodedSecret,
   type SecurityCheckResult
 } from "../scripts/security-readiness";
@@ -272,4 +273,80 @@ describe("checkRouteRateLimitMode (ADR-0193)", () => {
       checkRouteRateLimitMode({ APP_ENV: "production" }, now).severity
     ).toBe("warning");
   });
+});
+
+describe("scanLineForHardcodedSecret exclusions for names and labels", () => {
+  const notSecrets = [
+    '  const tokensPath = "/src/styles/tokens.css";',
+    'export const SOCIAL_TOKEN_ROLE_NAME = "awcms_social_token";',
+    '  job: SocialTokenJob = "social-publishing:token-exchange"',
+    '  secretId: "account-mfa-secret"',
+    '  passwordReset: "password_reset",',
+    '  api_token: "api_token",',
+    '  bot_token: "bot_token",',
+    'export const CHANNEL_SECRET_AAD_PURPOSE_PREFIX = "channel_secret:v1:";',
+    '  legacyTokenField: "turnstileToken",',
+    ' * Composed only when `SOCIAL_TOKEN_FACEBOOK_EXCHANGE_ENABLED="true"` (default',
+    'export const REDACTED_TOKEN = "[redacted-token]";',
+    "/** A source's token: `wes1.<tenantId>.<sourceId>.<secret>`. */",
+    'export const SOURCE_TOKEN_VERSION = "wes1";',
+    '      const enrolTargets = { qrId: "enrol-qr", secretId: "enrol-secret" };'
+  ];
+
+  test.each(notSecrets)("does not flag %s", (line) => {
+    expect(scanLineForHardcodedSecret(line)).toBeNull();
+  });
+
+  // Each line has the look of one exclusion and must still fire.
+  const secrets: [string, string][] = [
+    ['secretId: "00000000-0000-1000-a000-000000000000",', "secretId"],
+    ['secretId: "correct-horse-battery-staple",', "secretId"],
+    ['DB_PASSWORD_VERSION = "abc1";', "DB_PASSWORD_VERSION"],
+    ['SOURCE_TOKEN_VERSION = "hunter2";', "SOURCE_TOKEN_VERSION"],
+    ['adminPassword: "admin_password",', "adminPassword"],
+    ['adminPassword1: "admin_password1",', "adminPassword1"],
+    ['password123: "password123",', "password123"],
+    ['apiKeys: "api_keys",', "apiKeys"],
+    ['const clientSecret = "client_secret";', "clientSecret"],
+    ['const api_token = "api_token";', "api_token"],
+    ['apiTokenField: "xYzAbCdEfGhIjKlMnOp",', "apiTokenField"],
+    [
+      'const tokenPath = "/calendar/ical/private-9f3c2ab1/basic.ics";',
+      "tokenPath"
+    ],
+    ['const SMTP_PASSWORD = "k9<Tz>4!xQw";', "SMTP_PASSWORD"],
+    ['token: "sk_live_51H8x<tenantId>",', "token"],
+    ['const apiKey: ApiKey = "prod:hunter";', "ApiKey"],
+    ['const apiSecret: TokenJob = "prod:hunter";', "TokenJob"],
+    [
+      'DB_PASSWORD_ROLE_NAME = "drill_app_role_password";',
+      "DB_PASSWORD_ROLE_NAME"
+    ],
+    [
+      'CHANNEL_SECRET_PREFIX = "channel_secret:v1:9f3c2ab1";',
+      "CHANNEL_SECRET_PREFIX"
+    ],
+    ['const password = "[redactedhunter]";', "password"],
+    ['password: "true\'Xy9$kq",', "password"]
+  ];
+
+  test.each(secrets)("still flags %s", (line, name) => {
+    expect(scanLineForHardcodedSecret(line)).toBe(name);
+  });
+
+  test("an excluded first entry does not hide a second one", () => {
+    expect(
+      scanLineForHardcodedSecret(
+        '{ secretId: "enrol-secret", apiKey: "aaaa-1111" }'
+      )
+    ).toBe("apiKey");
+  });
+
+  test("the scanned files of this repository have no finding", async () => {
+    const result = await checkNoHardcodedSecret();
+
+    expect(result.evidence).not.toContain("Suspicious literal");
+    expect(result.status).toBe("pass");
+    // It reads every tracked source file, which is slow on a busy server.
+  }, 300_000);
 });
