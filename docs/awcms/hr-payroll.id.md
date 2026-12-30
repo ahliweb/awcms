@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:e5833c7f8aa2b0f96daabcb951884db2aaaff8302374a125e59e1307078447f9 -->
+<!-- i18n-source-hash: sha256:72025899fc987a0f4cde938f67705ac8c504ce022b97240aa854c223dbbfb12c -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -737,7 +737,8 @@ boleh membacanya.
 - **Sudah dibangun (#958, bagian kedua, `sql/1350`).** Baris run punya `rule_version_id`
   yang opsional. Database hanya menerima versi terbit milik tenant, baris pembalikan
   mengulang versi baris yang dinegasikannya, dan baris tidak pernah disunting, jadi versi
-  yang terbit kemudian tidak dapat mengubah run final. Penerbitan menulis
+  yang terbit kemudian tidak dapat mengubah run final. Digest total sebuah run
+  mencakup versi yang dicatat (`sql/1351`). Penerbitan menulis
   `content_digest`, SHA-256 atas ketentuannya, dan baris baru ditolak bila ketentuannya
   tidak lagi cocok. Digest menunjukkan suntingan oleh peran berhak istimewa yang
   meninggalkannya, bukan suntingan yang juga menulis ulang digest.

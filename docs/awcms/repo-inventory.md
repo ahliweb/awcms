@@ -8,7 +8,7 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 498   |
+| Migrations                          | 499   |
 | `awcms_*` tables                    | 318   |
 | Tables with `FORCE` RLS             | 296   |
 | RLS-free tables (global, by design) | 22    |
@@ -564,6 +564,7 @@
 | 496 | `sql/1320_awcms_subject_requests_archive_mark.sql`                        |
 | 497 | `sql/1321_awcms_lead_retention_holds_the_surviving_lead.sql`              |
 | 498 | `sql/1350_awcms_hr_payroll_line_rule_version.sql`                         |
+| 499 | `sql/1351_awcms_hr_payroll_run_figures_rule_version.sql`                  |
 
 ### Tables & Row-Level Security
 

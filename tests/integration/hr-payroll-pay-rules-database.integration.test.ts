@@ -345,22 +345,46 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
     );
   });
 
+  test("a line cannot name a version of another tenant", async () => {
+    const theirs = await seedLogin(TENANT_B);
+    const second = await seedLogin(TENANT_B);
+    const foreign = await asActor(TENANT_B, theirs.userId, async (tx) => {
+      const sets = (await tx`
+        INSERT INTO awcms_hr_pay_rule_sets (tenant_id, code, selection_basis)
+        VALUES (${TENANT_B}, 'sample-levy', 'due_date') RETURNING id
+      `) as { id: string }[];
+      const rows = (await tx`
+        INSERT INTO awcms_hr_pay_rule_versions
+          (tenant_id, rule_set_id, calculation_kind, parameters,
+           result_rounding_mode, result_rounding_unit, effective_from, citation)
+        VALUES (${TENANT_B}, ${sets[0]!.id}, 'fixed',
+                ${{ amount: "5" }}::jsonb, 'down', 1, '2099-01-01',
+                'Invented clause 1')
+        RETURNING id
+      `) as { id: string }[];
+
+      return rows[0]!.id;
+    });
+    await asActor(
+      TENANT_B,
+      second.userId,
+      async (tx) =>
+        await tx`UPDATE awcms_hr_pay_rule_versions SET status = 'published' WHERE id = ${foreign}`
+    );
+    const { run, employee } = await openRun();
+
+    await assertRejected(
+      addLine(TENANT_A, author.userId, run, employee, {
+        ruleVersionId: foreign
+      }),
+      /not a published pay rule version/
+    );
+  });
+
   test("a line cannot name a version whose terms left the digest behind", async () => {
     const id = await published(await createSet());
     const { run, employee } = await openRun();
-    const triggers = (state: "ENABLE" | "DISABLE") =>
-      getAdminSql().unsafe(`ALTER TABLE ${VERSIONS} ${state} TRIGGER USER`);
-
-    // What only a privileged role can do: switch the guard off and rewrite.
-    await triggers("DISABLE");
-    try {
-      await getAdminSql()`
-        UPDATE awcms_hr_pay_rule_versions
-        SET parameters = ${{ amount: "6" }}::jsonb WHERE id = ${id}
-      `;
-    } finally {
-      await triggers("ENABLE");
-    }
+    await rewriteTerms(id);
 
     await assertRejected(
       addLine(TENANT_A, author.userId, run, employee, { ruleVersionId: id }),
@@ -368,8 +392,40 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
     );
   });
 
-  test("a reversal repeats the rule version of the line it negates", async () => {
-    const used = await published(await createSet());
+  test("a line cannot name a published version that has no digest", async () => {
+    const id = await draft(await createSet());
+    const { run, employee } = await openRun();
+    const check = `${VERSIONS}_content_digest_check`;
+    const seal = `TRIGGER ${VERSIONS}_seal`;
+    const [{ definition }] = (await getAdminSql()`
+      SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint
+      WHERE conname = ${check}
+    `) as [{ definition: string }];
+
+    // As if published before `sql/1350`: no seal and no constraint yet.
+    await getAdminSql().unsafe(
+      `ALTER TABLE ${VERSIONS} DROP CONSTRAINT ${check}`
+    );
+    try {
+      await getAdminSql().unsafe(`ALTER TABLE ${VERSIONS} DISABLE ${seal}`);
+      await change(publisher.userId, id, "status = 'published'");
+    } finally {
+      await getAdminSql().unsafe(`ALTER TABLE ${VERSIONS} ENABLE ${seal}`);
+      // The definition ends in NOT VALID, so the row above may stay.
+      await getAdminSql().unsafe(
+        `ALTER TABLE ${VERSIONS} ADD CONSTRAINT ${check} ${definition}`
+      );
+    }
+    expect(await digestOf(id)).toBeNull();
+
+    await assertRejected(
+      addLine(TENANT_A, author.userId, run, employee, { ruleVersionId: id }),
+      /do not match its digest/
+    );
+  });
+
+  /** A paid run of one line that names `used`, and a draft reversal of it. */
+  async function reversalOfPaidLine(used: string) {
     const { period, run, employee } = await openRun();
     const line = await addLine(TENANT_A, author.userId, run, employee, {
       ruleVersionId: used
@@ -404,10 +460,84 @@ suite("hr_payroll pay rules: database invariants (Issue #958)", () => {
                     -1000, 'fixed', ${line}, ${ruleVersionId})
           `
       );
+    const claim = (ruleVersionId: string | null) =>
+      asActor(
+        TENANT_A,
+        author.userId,
+        async (tx) =>
+          await tx`
+            INSERT INTO awcms_hr_payroll_run_lines
+              (tenant_id, run_id, employment_id, element_kind, element_code,
+               amount, basis, rule_version_id)
+            VALUES (${TENANT_A}, ${reversal}, ${employee}, 'recovery',
+                    'overpayment', -1000, 'original_net', ${ruleVersionId})
+          `
+      );
+
+    return { reversal, negate, claim };
+  }
+
+  /** Rewrites a published version the way only a privileged role can. */
+  async function rewriteTerms(id: string): Promise<void> {
+    const triggers = (state: "ENABLE" | "DISABLE") =>
+      getAdminSql().unsafe(`ALTER TABLE ${VERSIONS} ${state} TRIGGER USER`);
+
+    await triggers("DISABLE");
+    try {
+      await getAdminSql()`
+        UPDATE awcms_hr_pay_rule_versions
+        SET parameters = ${{ amount: "6" }}::jsonb WHERE id = ${id}
+      `;
+    } finally {
+      await triggers("ENABLE");
+    }
+  }
+
+  test("a reversal repeats the rule version, and a claim names none", async () => {
+    const used = await published(await createSet());
+    const { reversal, negate, claim } = await reversalOfPaidLine(used);
 
     await assertRejected(negate(null), /repeats the rule version/);
+    await assertRejected(claim(used), /a claim names none/);
+    await negate(used);
+    await claim(null);
+    expect(await lineVersions(reversal)).toEqual([used, null]);
+  });
+
+  test("a reversal is written although the terms left the digest behind", async () => {
+    const used = await published(await createSet());
+    const { reversal, negate } = await reversalOfPaidLine(used);
+    await rewriteTerms(used);
+
     await negate(used);
     expect(await lineVersions(reversal)).toEqual([used]);
+  });
+
+  test("the totals of a calculated run cover the rule version of a line", async () => {
+    const used = await published(await createSet());
+    const { run, employee } = await openRun();
+    await addLine(TENANT_A, author.userId, run, employee, {
+      ruleVersionId: used
+    });
+    await move(TENANT_A, author.userId, run, CALCULATE);
+
+    const lines = "awcms_hr_payroll_run_lines";
+    const triggers = (state: "ENABLE" | "DISABLE") =>
+      getAdminSql().unsafe(`ALTER TABLE ${lines} ${state} TRIGGER USER`);
+    await triggers("DISABLE");
+    try {
+      await getAdminSql()`
+        UPDATE awcms_hr_payroll_run_lines SET rule_version_id = NULL
+        WHERE run_id = ${run}
+      `;
+    } finally {
+      await triggers("ENABLE");
+    }
+
+    await assertRejected(
+      move(TENANT_A, publisher.userId, run, approve(1)),
+      /changed after the calculation/
+    );
   });
 
   test("a set is never changed, and another tenant sees none of it", async () => {

@@ -885,7 +885,7 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
         signature:
           "public.awcms_hr_payroll_run_figures(p_tenant uuid, p_run uuid, OUT line_count integer, OUT employee_count integer, OUT gross_total numeric, OUT deduction_total numeric, OUT withholding_total numeric, OUT employer_total numeric, OUT recovery_total numeric, OUT claim_total numeric, OUT net_total numeric, OUT totals_digest text)",
         functionSha256:
-          "de38932e1b627bed6f7a3f85eed6fba3265f17fabb68b637d121e7dfae43416d"
+          "314088fa82cb98d1f90ac2fb708b635e2abdd821fe24f62e1b2c538d39ab03b4"
       },
       {
         signature:

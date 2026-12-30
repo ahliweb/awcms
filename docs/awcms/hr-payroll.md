@@ -702,7 +702,8 @@ read them.
 - **Built (#958, second part, `sql/1350`).** A run line has an optional
   `rule_version_id`. The database accepts a published version of the tenant only, a line
   of a reversal repeats the version of the line it negates, and the line is never edited,
-  so a later version cannot change a finalized run. Publishing writes `content_digest`,
+  so a later version cannot change a finalized run. The totals digest of a run
+  covers the recorded version (`sql/1351`). Publishing writes `content_digest`,
   a SHA-256 over the terms, and a new line is refused when the terms no longer match it.
   The digest shows an edit by a privileged role that left it behind, not one that also
   rewrote it.
