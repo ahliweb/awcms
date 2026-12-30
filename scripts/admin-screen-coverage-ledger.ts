@@ -191,13 +191,11 @@ export const NOT_YET_SCREENED: readonly string[] = [
   "hr_commission.rules.read",
   "hr_commission.rules.retire",
   "hr_commission.rules.update",
-  // hr_commission intake (2) — ADR-0147 / Issue #1189. The intake queue ships
-  // API-first like the rest of the module: the switch (`PUT /api/v1/hr-commission/
-  // intake/settings`) and the read-only exceptions list with the poster's counts
-  // (`GET .../intake/exceptions`) are the whole surface, and a page over them is
-  // the recorded follow-up (an operator can drive both from the API meanwhile).
+  // hr_commission intake (1) — ADR-0147 / Issue #1189. The switch (`PUT
+  // /api/v1/hr-commission/intake/settings`) has no screen: an operator drives it
+  // from the API. `intake.read` is claimed by `/admin/hr/commission-holds`
+  // (Issue #2494), which shows the waiting count, not the exceptions list.
   "hr_commission.intake.configure",
-  "hr_commission.intake.read",
   // hr_workforce shifts (8) — ADR-0132 / Issue #946. Same posture as above:
   // API-first and `experimental`; the shift roster and template screens are the
   // recorded follow-up that flips the module to `active`.
@@ -210,14 +208,13 @@ export const NOT_YET_SCREENED: readonly string[] = [
   "hr_workforce.templates.read",
   "hr_workforce.templates.update",
 
-  // hr_commission accruals (6) — ADR-0132 / Issue #951. The ledger ships API-first
-  // like the rules: the accrual screens (list, approve/release/void/pay) are the
-  // recorded follow-up that flips the module to `active`.
-  "hr_commission.accruals.approve",
+  // hr_commission accruals (4) — ADR-0132 / Issue #951. The ledger screens (list,
+  // release, void, pay) are the recorded follow-up. `read` and `approve` are
+  // claimed by `/admin/hr/commission-holds` (Issue #2494), which decides waiting
+  // steps and takes none.
   "hr_commission.accruals.cancel",
   "hr_commission.accruals.accrue",
   "hr_commission.accruals.pay",
-  "hr_commission.accruals.read",
   "hr_commission.accruals.release",
   // hr_workforce attendance (7) — ADR-0132 / Issue #947. Same posture: API-first
   // and `experimental`; the attendance and correction-inbox screens are the

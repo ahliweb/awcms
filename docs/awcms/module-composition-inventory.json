@@ -281,7 +281,7 @@
     {
       "key": "hr_commission",
       "name": "HR Commission",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "status": "active",
       "type": "domain",
       "dependencies": [
@@ -303,7 +303,7 @@
         }
       ],
       "permissionCount": 14,
-      "navigationCount": 1,
+      "navigationCount": 2,
       "jobCount": 2,
       "hasHealthCheck": false,
       "hasReadinessCheck": false,

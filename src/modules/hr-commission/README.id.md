@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:16bbaa5bc2feed0171073ed510d8080d0b5241d5c2b850f010725292d49381c9 -->
+<!-- i18n-source-hash: sha256:21e911e5ef9366a7efd064578d303bf3840b0b0af7ddb1515cd8636849f75719 -->
 
 # `hr_commission`
 
@@ -23,9 +23,10 @@ Ini **bukan komisi afiliasi** (hr-payroll.md 6.4: penerimanya di sini selalu seb
 employment) dan **tidak membawa aturan negara atau yurisdiksi mana pun**: tenant
 menyusun aturannya sendiri.
 
-Status `active` sejak Issue #952: modul mendeklarasikan satu layar admin,
+Status `active` sejak Issue #952: modul mendeklarasikan dua layar admin,
 `/admin/hr/my-commission`, tempat karyawan membaca akrual MILIKNYA sendiri (hanya
 baca; `GET /api/v1/hr-commission/my-accruals`, `docs/awcms/workforce-self-service.md`).
+`/admin/hr/commission-holds` untuk penyetuju (#2494, di bawah).
 Layar aturan dan pengelolaan buku besar masih hanya lewat API.
 
 ## Aturan yang membuatnya aman
@@ -320,7 +321,15 @@ LOCKED`, PS-19), dan `paid` berarti pembayaran tercatat. Belum ada mekanisme
   yang menunggu ikut dihitung dalam batas 10.000 baris hidup per tenant, sehingga intake tenant
   bisa menjawab `full`; alarm umur antrean tidak menghitung baris yang menunggu. Lihat angka
   `waiting` di ringkasan intake.
-- **Karyawan** melihat pemberitahuan di "Komisi saya", dan tanda "Pemrosesan dibatasi" pada setiap komisi yang belum dibayar. Belum ada layar untuk penyetuju (#2494).
+- **Karyawan** melihat pemberitahuan di "Komisi saya", dan tanda "Pemrosesan dibatasi" pada setiap komisi yang belum dibayar.
+- **Layar penyetuju** `/admin/hr/commission-holds` (#2494) mendaftar langkah yang menunggu dan
+  menerima keputusannya, dengan izin dan aturan kantor kedua rute itu. Formulir tampil untuk
+  `accruals.approve`, pada langkah menunggu di salah satu kantor tersebut yang bukan milik
+  pembacanya sendiri. Dengan `intake.read` ia juga menampilkan jumlah permintaan antre yang
+  menunggu dan dua peringatan: permintaan menunggu yang tidak dicakup versi aturan terbit mana
+  pun (berakhir `refused`), dan antrean dengan 8.000 atau lebih dari 10.000 baris hidupnya
+  terpakai sementara ada permintaan menunggu. `POST .../rules/{id}/retire` menjawab dengan
+  `waitingRequestsWithoutRule`. Layar tidak memuat jumlah uang maupun teks alasan.
 
 ## Peta
 

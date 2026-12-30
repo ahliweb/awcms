@@ -4,6 +4,7 @@ import {
   commissionCaller,
   refuseUnlessTenantWide
 } from "../../../../../../modules/hr-commission/application/commission-scope";
+import { countWaitingWithoutRule } from "../../../../../../modules/hr-commission/application/hr-commission-restriction-screen";
 import { retireRule } from "../../../../../../modules/hr-commission/application/hr-commission-rule-directory";
 import {
   asUuid,
@@ -22,7 +23,8 @@ const SCOPE = "hr_commission_rule_retire";
 /**
  * `POST /api/v1/hr-commission/rules/{id}/retire` — withdraw a draft (abandon it)
  * or a published version (it no longer applies to new events). Terminal: a
- * retired version never changes again. High-risk, audited, idempotent.
+ * retired version never changes again. High-risk, audited, idempotent. The
+ * answer says how many waiting requests of the rule would now be refused.
  */
 export const POST = defineTenantRoute<Prepared>({
   workClass: "interactive",
@@ -68,7 +70,21 @@ export const POST = defineTenantRoute<Prepared>({
 
         switch (result.outcome) {
           case "ok":
-            return { status: 200, body: result.rule };
+            return {
+              status: 200,
+              body: {
+                ...result.rule,
+                // A warning, not a refusal (Issue #2494): queued requests that
+                // wait for a restricted person and that no published version
+                // covers any more.
+                waitingRequestsWithoutRule: await countWaitingWithoutRule(
+                  tx,
+                  tenantId,
+                  null,
+                  result.rule.ruleKey
+                )
+              }
+            };
           case "not_found":
             return fail(
               404,

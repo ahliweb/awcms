@@ -15555,6 +15555,105 @@ msgstr ""
 msgid "Deletion of old email, Telegram, push and WhatsApp messages"
 msgstr ""
 
+msgid "Waiting commission"
+msgstr "Waiting commission"
+
+msgid "Commission steps that wait because the processing of a person's data is restricted."
+msgstr "Commission steps that wait because the processing of a person's data is restricted."
+
+msgid "The waiting steps could not be loaded right now. Please try again later."
+msgstr "The waiting steps could not be loaded right now. Please try again later."
+
+msgid "A decision takes no step by itself and does not lift the restriction. A queued request is recorded by the next run; an approval, release or payment has to be repeated."
+msgstr "A decision takes no step by itself and does not lift the restriction. A queued request is recorded by the next run; an approval, release or payment has to be repeated."
+
+msgid "The intake queue is close to its limit. Waiting requests count toward it, and at the limit new requests are turned away."
+msgstr "The intake queue is close to its limit. Waiting requests count toward it, and at the limit new requests are turned away."
+
+msgid "Places taken: {live} of {cap}. Waiting requests among them: {waiting}."
+msgstr "Places taken: {live} of {cap}. Waiting requests among them: {waiting}."
+
+msgid "Waiting since"
+msgstr "Waiting since"
+
+msgid "Nothing is waiting"
+msgstr "Nothing is waiting"
+
+msgid "A step appears here when the processing of the person is restricted."
+msgstr "A step appears here when the processing of the person is restricted."
+
+msgid "Record the commission"
+msgstr "Record the commission"
+
+msgid "Approve the commission"
+msgstr "Approve the commission"
+
+msgid "Release to payroll"
+msgstr "Release to payroll"
+
+msgid "Record the payment"
+msgstr "Record the payment"
+
+msgid "Left until the restriction ends"
+msgstr "Left until the restriction ends"
+
+msgid "Allowed to go on, not yet taken"
+msgstr "Allowed to go on, not yet taken"
+
+msgid "Restriction ended, no longer waits"
+msgstr "Restriction ended, no longer waits"
+
+msgid "Let this step go on"
+msgstr "Let this step go on"
+
+msgid "Leave it until the restriction ends"
+msgstr "Leave it until the restriction ends"
+
+msgid "No published rule for its date"
+msgstr "No published rule for its date"
+
+msgid "Nobody decides a step of their own commission. Another approver has to do it."
+msgstr "Nobody decides a step of their own commission. Another approver has to do it."
+
+msgid "Decide for {person}"
+msgstr "Decide for {person}"
+
+msgid "Let this step go on although the processing of this person's data is restricted? The restriction stays."
+msgstr "Let this step go on although the processing of this person's data is restricted? The restriction stays."
+
+msgid "An export of the person's data shows the decision and the legal ground, not this text."
+msgstr "An export of the person's data shows the decision and the legal ground, not this text."
+
+msgid "This step was already decided. Reload the page and look again."
+msgstr "This step was already decided. Reload the page and look again."
+
+msgid "Nothing waits here any more. Reload the page and look again."
+msgstr "Nothing waits here any more. Reload the page and look again."
+
+msgid "This waiting step was not found."
+msgstr "This waiting step was not found."
+
+msgid "It could not be checked whether processing is restricted. Nothing was changed. Try again."
+msgstr "It could not be checked whether processing is restricted. Nothing was changed. Try again."
+
+msgid "Choose a decision and a legal ground, and give a reason of 8 to 2000 characters."
+msgstr "Choose a decision and a legal ground, and give a reason of 8 to 2000 characters."
+
+msgid "{count} queued request waits for a restricted person."
+msgid_plural "{count} queued requests wait for a restricted person."
+msgstr[0] "{count} queued request waits for a restricted person."
+msgstr[1] "{count} queued requests wait for a restricted person."
+
+msgid "{count} waiting request has no published rule for its date. It will be refused when it is processed, unless a rule that covers the date is published first."
+msgid_plural "{count} waiting requests have no published rule for their date. They will be refused when they are processed, unless a rule that covers the date is published first."
+msgstr[0] "{count} waiting request has no published rule for its date. It will be refused when it is processed, unless a rule that covers the date is published first."
+msgstr[1] "{count} waiting requests have no published rule for their date. They will be refused when they are processed, unless a rule that covers the date is published first."
+
+msgid "{count} step not yet taken"
+msgid_plural "{count} steps not yet taken"
+msgstr[0] "{count} step not yet taken"
+msgstr[1] "{count} steps not yet taken"
+
 #. Operations and platform screens: text written by browser scripts (Issue #2232)
 msgid "A reason is required — it is recorded in the audit trail."
 msgstr ""
@@ -15831,3 +15930,6 @@ msgstr ""
 
 msgid "Resuming…"
 msgstr ""
+
+msgid "A legal ground is required for both decisions, also when the step is left."
+msgstr "A legal ground is required for both decisions, also when the step is left."

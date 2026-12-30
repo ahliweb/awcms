@@ -21,9 +21,10 @@ other `awcms.hr.commission.*` events (only `voided` exists), and the payroll cla
 beneficiary here is always an employment) and carries **no country's or
 jurisdiction's rules**: a tenant authors its own.
 
-Status is `active` since Issue #952: the module declares one admin screen,
+Status is `active` since Issue #952: the module declares two admin screens,
 `/admin/hr/my-commission`, where an employee reads their OWN accruals (read-only;
 `GET /api/v1/hr-commission/my-accruals`, `docs/awcms/workforce-self-service.md`).
+`/admin/hr/commission-holds` is for approvers (#2494, below).
 The rule and ledger-management screens are still API-only.
 
 ## The rules that make it safe
@@ -303,7 +304,14 @@ employmentId, reason, correlationId? })` is keyed by the SAME source identity
   towards the cap of 10,000 live rows per tenant, so the intake of the tenant can answer `full`;
   the queue-age alarm leaves waiting rows out. Look at the `waiting` number of the intake
   summary.
-- **The employee** sees a notice on "My commission", and the mark "Processing restricted" on each commission that is not paid. There is no screen for the approver yet (#2494).
+- **The employee** sees a notice on "My commission", and the mark "Processing restricted" on each commission that is not paid.
+- **The approver screen** `/admin/hr/commission-holds` (#2494) lists the waiting steps and takes
+  the decision, with the permissions and office rule of the two routes. The form is shown for
+  `accruals.approve`, for a waiting step in one of those offices that is not the viewer's own.
+  With `intake.read` it also shows the number of queued requests that wait and two warnings:
+  waiting requests that no published rule version covers (they end as `refused`), and a queue
+  with 8,000 or more of its 10,000 live rows taken while requests wait. `POST .../rules/{id}/retire`
+  answers with `waitingRequestsWithoutRule`. No amount and no reason text is on the screen.
 
 ## Map
 

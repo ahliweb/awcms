@@ -139,8 +139,10 @@ changes and the caller retries.
 - When the question fails, the step does not go on (`503`, or the queued request is looked at
   again).
 - Payroll cannot be switched on while the coverage list says that commission does not ask.
-- There is no screen for the approver yet; the two API routes are used. The screen is the
-  follow-up issue #2494.
+- The approver screen is `/admin/hr/commission-holds` (#2494). It uses the same permissions and
+  office rule as the two API routes, and warns about waiting requests that no published rule
+  covers any more and about an intake queue close to its cap. Retiring a rule answers with the
+  number of such requests.
 - Decided by the owner (choice dialog, 30 December 2026):
   - Who decides stays as above: a holder of `hr_commission.accruals.approve`, and only the
     person the commission belongs to is barred. The person who asked for a step may decide it
