@@ -18,14 +18,14 @@
 > the controller has adopted this DPIA and its addendum. Issue #976 stays open until
 > then.
 
-| Field               | Entry                                                                                                                                                                       |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Document            | Platform-level DPIA, **document A**, of the phase 3 design (Issue #976)                                                                                                     |
-| Version             | **2.2**, 30 December 2026 (2.1 was of 28 December 2026, 2.0 of 27 December 2026, 1.0 the draft of 22 November 2026). Changed: commission asks for a restriction (2.4, R-16) |
-| Method              | UU PDP Pasal 34; from 16 January 2027 also PP 33/2026 Pasal 121. Structure after ISO/IEC 29134                                                                              |
-| Document B          | The [addendum per deployment](dpia-addendum-hr-payroll-template.md). The two together form the assessment; the controller adopts **both**                                   |
-| Scope               | Compensation, payout accounts, payslips, withholding and contribution data, read paths, retention                                                                           |
-| What exists in code | **`hr_payroll` has no table, route or migration yet.** A control is marked _in code_ only when it is on `main`                                                              |
+| Field               | Entry                                                                                                                                            |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Document            | Platform-level DPIA, **document A**, of the phase 3 design (Issue #976)                                                                          |
+| Version             | **2.1**, 28 December 2026 (2.0 was of 27 December 2026, 1.0 the draft of 22 November 2026). Changed: requests to restrict processing (2.4, R-16) |
+| Method              | UU PDP Pasal 34; from 16 January 2027 also PP 33/2026 Pasal 121. Structure after ISO/IEC 29134                                                   |
+| Document B          | The [addendum per deployment](dpia-addendum-hr-payroll-template.md). The two together form the assessment; the controller adopts **both**        |
+| Scope               | Compensation, payout accounts, payslips, withholding and contribution data, read paths, retention                                                |
+| What exists in code | **`hr_payroll` has no table, route or migration yet.** A control is marked _in code_ only when it is on `main`                                   |
 
 **The four parts the law asks for** (PP 33/2026 Pasal 121(2)). Every rule of PP 33/2026
 in this document binds from 16 January 2027; the design already follows it.

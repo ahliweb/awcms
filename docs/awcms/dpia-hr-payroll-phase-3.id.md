@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](dpia-hr-payroll-phase-3.md)
 
-<!-- i18n-source-hash: sha256:78242774af361d79b5d82c9e5db392b2dd69a10c1153725288bd1adf04f1936a -->
+<!-- i18n-source-hash: sha256:4d9636d7092374339426c2641cb61191e50f0e2d2b02c71fc246b7a6a8a630ac -->
 
 # DPIA (DRAF) — payroll HR fase 3 (`hr_payroll`)
 
@@ -20,14 +20,14 @@
 > pengendali mengadopsi DPIA ini dan adendumnya. Issue #976 tetap terbuka sampai saat
 > itu.
 
-| Bidang           | Isi                                                                                                                                                                        |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Dokumen          | DPIA tingkat platform, **dokumen A**, atas rancangan fase 3 (Issue #976)                                                                                                   |
-| Versi            | **2.2**, 30 Desember 2026 (2.1 dari 28 Desember 2026, 2.0 dari 27 Desember 2026, 1.0 adalah draf 22 November 2026). Yang berubah: komisi menanyakan pembatasan (2.4, R-16) |
-| Metode           | UU PDP Pasal 34; mulai 16 Januari 2027 juga PP 33/2026 Pasal 121. Struktur mengikuti ISO/IEC 29134                                                                         |
-| Dokumen B        | [Adendum per deployment](dpia-addendum-hr-payroll-template.id.md). Keduanya bersama-sama membentuk penilaian; pengendali mengadopsi **keduanya**                           |
-| Cakupan          | Kompensasi, rekening pembayaran, slip gaji, data pemotongan dan iuran, jalur baca, retensi                                                                                 |
-| Yang ada di kode | **`hr_payroll` belum punya tabel, route, atau migrasi.** Kontrol ditandai _di kode_ hanya bila sudah ada di `main`                                                         |
+| Bidang           | Isi                                                                                                                                                 |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dokumen          | DPIA tingkat platform, **dokumen A**, atas rancangan fase 3 (Issue #976)                                                                            |
+| Versi            | **2.1**, 28 Desember 2026 (2.0 dari 27 Desember 2026, 1.0 adalah draf 22 November 2026). Yang berubah: permintaan pembatasan pemrosesan (2.4, R-16) |
+| Metode           | UU PDP Pasal 34; mulai 16 Januari 2027 juga PP 33/2026 Pasal 121. Struktur mengikuti ISO/IEC 29134                                                  |
+| Dokumen B        | [Adendum per deployment](dpia-addendum-hr-payroll-template.id.md). Keduanya bersama-sama membentuk penilaian; pengendali mengadopsi **keduanya**    |
+| Cakupan          | Kompensasi, rekening pembayaran, slip gaji, data pemotongan dan iuran, jalur baca, retensi                                                          |
+| Yang ada di kode | **`hr_payroll` belum punya tabel, route, atau migrasi.** Kontrol ditandai _di kode_ hanya bila sudah ada di `main`                                  |
 
 **Empat bagian yang diminta hukum** (PP 33/2026 Pasal 121(2)). Setiap aturan PP 33/2026
 di dokumen ini mengikat mulai 16 Januari 2027; rancangannya sudah mengikutinya.

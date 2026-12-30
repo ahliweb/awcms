@@ -2155,6 +2155,6 @@ It records where each blocking finding is now stated **as design** (Issue #956, 
 | PS-01   | §7.5 ("The payee is never the actor"), §9 (trigger row), §12 S10a, SOD23 and SOD24                                  | Database half built in #957; routes and their tests in #960                                                             |
 | PS-02   | §7.4 (paid-run reversal), §7.5 (R × C, R × A, reversal chain), §9 (columns, `recovery`), §12 S10b, SOD25 to SOD27   | Database half built in #957 under ADR-0136 Amendment A1; routes and their tests in #960; the commission accrual in #962 |
 | PS-03   | §7.5 ("Approval is bound to the calculation"), §9 (`calculation_revision`, `totals_digest`), §12 S10c, SOD28, SOD29 | Database half built in #957; routes and their tests in #960                                                             |
-| PS-04   | [DPIA draft 2.2](dpia-hr-payroll-phase-3.md)                                                                        | Adoption by the controller (#976), before a tenant enables payroll                                                      |
+| PS-04   | [DPIA draft 2.1](dpia-hr-payroll-phase-3.md)                                                                        | Adoption by the controller (#976), before a tenant enables payroll                                                      |
 
 Amendment A1 is accepted, so #957 may fix its reversal columns. What remains before go-live: §17.4.
