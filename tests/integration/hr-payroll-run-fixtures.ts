@@ -210,6 +210,7 @@ export type Line = {
   compensationId?: string | null;
   units?: string | null;
   workedMinutes?: number | null;
+  ruleVersionId?: string | null;
 };
 
 export function insertLine(
@@ -222,12 +223,14 @@ export function insertLine(
   return firstId(tx`
     INSERT INTO awcms_hr_payroll_run_lines
       (tenant_id, run_id, employment_id, element_kind, element_code, amount, basis,
-       deduction_type_id, evidence_ref, compensation_id, units, worked_minutes)
+       deduction_type_id, evidence_ref, compensation_id, units, worked_minutes,
+       rule_version_id)
     VALUES (${tenantId}, ${runId}, ${employmentId}, ${line.kind ?? "earning"},
             ${line.element ?? "base_pay"}, ${line.amount ?? "1000.0000"}::numeric,
             ${line.basis ?? "fixed"}, ${line.deductionTypeId ?? null},
             ${line.evidenceRef ?? null}, ${line.compensationId ?? null},
-            ${line.units ?? null}::numeric, ${line.workedMinutes ?? null})
+            ${line.units ?? null}::numeric, ${line.workedMinutes ?? null},
+            ${line.ruleVersionId ?? null})
     RETURNING id
   `);
 }
