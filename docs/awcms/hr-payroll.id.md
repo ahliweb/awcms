@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:0fa2e42adf9038c107ef271922a131bffdf12fcd991f23efba18698be95fda1a -->
+<!-- i18n-source-hash: sha256:baa39b5b3c9d3e5d2640a651259f931f5b8e6255b3020244825fa04cf4a3e7e3 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -754,9 +754,10 @@ sekali lagi saat penerbitan.
   terbit, dan keputusan ditulis, hanya dari dalam sebuah trigger. Jadi pernyataan yang dikirim
   pemanggil ke tabel itu ditolak, juga dari pemiliknya. SQL yang dikirim seseorang
   dengan login aplikasi itu sendiri tidak terhenti olehnya: trigger pada tabel sementara
-  juga sebuah trigger, dan ia menerbitkan versi tanpa keputusan. Tidak ada route yang mengirim
-  SQL seperti itu. Di setiap jalur, database tetap menolak penulis, penyunting terakhir, dan
-  sesi dukungan.
+  juga sebuah trigger. Ia dapat menerbitkan versi tanpa keputusan, dan menulis keputusan tanpa
+  penerbitan. Database menolak penulis, penyunting terakhir, dan sesi dukungan sebagai **pelaku
+  yang disebut**, dan sesi yang mengirim SQL sendiri juga memilih nama itu. Tidak ada route yang
+  mengirim SQL seperti itu.
 - **Tepat satu keputusan per run terdampak yang sudah final saat itu.** Yang terdampak adalah
   run final atau sudah dibayar, yang belum dibalik, yang hari terakhir periodenya yang
   dihitung jatuh pada atau sesudah awal versi. Hari itu mengikuti `selection_basis` set-nya:
@@ -796,10 +797,15 @@ sekali lagi saat penerbitan.
   berlaku.
 - **Untuk #960:** bulan iuran sebuah run. Sampai itu dicatat, yang dihitung adalah bulan
   paling akhir yang mungkin, jadi daftarnya dapat memuat run yang tidak terdampak.
+- **Untuk #960:** tanggal jatuh tempo sebuah run. Sampai itu dicatat, yang dihitung adalah
+  tanggal bayar yang direncanakan, jadi run yang dibayar lebih lambat dari rencana, sesudah
+  awal versi, tidak ada di daftar.
 - **Pilihan yang belum dibangun:** fungsi dengan hak pemiliknya (`SECURITY DEFINER`) yang
-  menerbitkan, dan UPDATE status dicabut dari login aplikasi. Itu menutup jalan lewat tabel
-  sementara di atas. Fungsi itu juga butuh entri di daftar fungsi serupa yang ditinjau pada
-  batas payroll, jadi ia keputusan tersendiri.
+  menerbitkan, dan UPDATE status serta INSERT keputusan dicabut dari login aplikasi. Itu menutup
+  jalan lewat tabel sementara di atas. Fungsi itu juga butuh entri di daftar fungsi serupa yang
+  ditinjau pada batas payroll, jadi ia keputusan tersendiri. Mencabut hak membuat tabel
+  sementara dari login itu menutup jalan yang sama. Keduanya tidak menghentikan sesi yang
+  memilih sendiri pelakunya.
 - Batas 200, 500, dan 200, panjang alasan 250 karakter (200 keputusan sepanjang itu muat dalam
   batas badan 128 KiB pada aksara dua byte per karakter), serta siapa yang boleh membaca run terdampak (kini: siapa yang
   boleh menerbitkan), adalah pilihan perubahan ini.
@@ -1155,7 +1161,7 @@ awcms_hr_pay_rule_versions 1--0..1 awcms_hr_payroll_rule_publications
 | `awcms_hr_pay_rule_sets`              | identitas set aturan                                      | SELECT, INSERT                                                                                                  | internal     |
 | `awcms_hr_pay_rule_versions`          | aturan immutable berlaku-efektif + kutipan                | SELECT, INSERT, UPDATE (hanya draft)                                                                            | internal     |
 | `awcms_hr_payroll_rule_publications`  | revisi versi mana yang diterbitkan                        | SELECT, INSERT                                                                                                  | internal     |
-| `awcms_hr_payroll_rule_run_decisions` | keputusan atas tiap run terdampak yang sudah final        | SELECT, INSERT (hanya trigger penerbitan)                                                                       | internal     |
+| `awcms_hr_payroll_rule_run_decisions` | keputusan atas tiap run terdampak yang sudah final        | SELECT, INSERT (hanya dari trigger, bagian 7.3)                                                                 | internal     |
 
 Uang dan kuantitas adalah `numeric`, **string** desimal di wire, tidak pernah
 float. Setiap referensi lintas tabel, termasuk ke `awcms_profiles`,

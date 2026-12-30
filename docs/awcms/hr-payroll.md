@@ -719,8 +719,10 @@ draft and again on the publication.
   and a decision is written, only from inside a trigger. So a statement that a caller sends to
   those tables is refused, also one of their owner. SQL that somebody sends with the login
   of the application itself is not stopped by that: a trigger on a temporary table is a
-  trigger too, and it publishes a version without decisions. No route sends such SQL. On
-  every path the database still refuses the author, the last editor and a support session.
+  trigger too. It can publish a version without decisions, and write a decision without a
+  publication. The database refuses the author, the last editor and a support session as the
+  **named actor**, and a session that sends its own SQL also chooses that name. No route
+  sends such SQL.
 - **Exactly one decision per affected run that is finalized by then.** Affected are the
   finalized or paid runs, not reversed, whose period has its last day that counts on or
   after the start of the version. That day follows the `selection_basis` of the set:
@@ -758,10 +760,14 @@ draft and again on the publication.
   are still in force.
 - **For #960:** which contribution month a run belongs to. Until it is recorded, the latest
   month it can be counts, so the list can hold a run that is not affected.
+- **For #960:** which due date a run has. Until it is recorded, the planned pay date counts, so
+  a run that is paid later than planned, after the start of a version, is not in the list.
 - **An option, not built:** a function with the rights of its owner (`SECURITY DEFINER`) that
-  publishes, with the UPDATE of the state taken from the login of the application. It closes
-  the way through a temporary table named above. It also needs an entry in the reviewed list of
-  such functions of the payroll boundary, so it is a decision of its own.
+  publishes, with the UPDATE of the state and the INSERT of a decision taken from the login of
+  the application. It closes the way through a temporary table named above. It also needs an
+  entry in the reviewed list of such functions of the payroll boundary, so it is a decision of
+  its own. Taking the right to create temporary tables from that login closes the same way.
+  Neither stops a session from choosing the actor.
 - The limits of 200, 500 and 200, the 250 characters of a reason (200 decisions of that length
   fit the body limit of 128 KiB in a script of two bytes per character), and who may read the affected runs (now: whoever may
   publish), are choices of this change.
@@ -1112,7 +1118,7 @@ awcms_hr_pay_rule_versions 1--0..1 awcms_hr_payroll_rule_publications
 | `awcms_hr_pay_rule_sets`              | rule set identity                                    | SELECT, INSERT                                                                                   | internal       |
 | `awcms_hr_pay_rule_versions`          | immutable effective-dated rules + citation           | SELECT, INSERT, UPDATE (draft only)                                                              | internal       |
 | `awcms_hr_payroll_rule_publications`  | which revision of a version was published            | SELECT, INSERT                                                                                   | internal       |
-| `awcms_hr_payroll_rule_run_decisions` | the decision on each affected run finalized by then  | SELECT, INSERT (only the trigger of a publication)                                               | internal       |
+| `awcms_hr_payroll_rule_run_decisions` | the decision on each affected run finalized by then  | SELECT, INSERT (only from a trigger, section 7.3)                                                | internal       |
 
 Money and quantity are `numeric`, decimal **strings** on the wire, never floats.
 Every cross-table reference, including to `awcms_profiles`, `awcms_offices`,

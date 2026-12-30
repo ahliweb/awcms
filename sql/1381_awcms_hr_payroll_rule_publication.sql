@@ -14,9 +14,10 @@
 --     comparison or finalized after the publication.
 --   * A decision is `no_correction` or `correct_by_reversal`, with a reason. It is
 --     a record: it does not start a reversal. It is never changed or deleted.
---   * On every path: the author and the last editor do not publish, and neither does
---     a membership that support redeemed (`principal_kind = 'delegated'`,
---     `sql/117`). The guard of the version holds both, below. An operator who holds an
+--   * The actor of the session is not the author, not the last editor and not a
+--     membership that support redeemed (`principal_kind = 'delegated'`, `sql/117`).
+--     The guard of the version checks it, below. The application names the actor; a
+--     session that sends SQL of its own names whom it likes. An operator who holds an
 --     ordinary login of the tenant cannot be told apart: nothing in the schema marks
 --     one.
 --   * At most 200 rule sets per tenant and 500 versions per set.
@@ -25,10 +26,10 @@
 --
 -- A version is published, and a decision written, only from inside a trigger. That
 -- stops every statement a caller sends to those two tables, also one of their owner. It
--- does not stop a session that sends SQL of its own as the runtime role: a trigger on a
--- temporary table reaches the same depth, and publishes a version without decisions.
--- No route sends such SQL. Closing it needs a function with the rights of its
--- owner, and the rights on the version taken from the runtime role: see section 7.3.
+-- does not stop a session that sends SQL of its own as the runtime role. Such a session
+-- chooses the actor. A trigger on a temporary table also gives it the same depth: it
+-- can publish a version without decisions, and write a decision without a publication.
+-- No route sends such SQL. Ways to close the second part: see section 7.3.
 --
 -- ## Why the publication is a table of its own
 --
@@ -472,7 +473,7 @@ BEGIN
     NEW.updated_by := v_actor;
     NEW.updated_at := NEW.created_at;
   ELSIF NEW.status = 'published' THEN
-    -- Here and not at the publication record, so that it holds on every path.
+    -- Here and not at the publication record, so that every publication is checked.
     IF EXISTS (
       SELECT 1 FROM awcms_tenant_users u
        WHERE u.tenant_id = NEW.tenant_id AND u.id = v_actor

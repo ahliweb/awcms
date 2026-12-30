@@ -118,9 +118,9 @@ refusal into the right status.
   version not withdrawn.
 - **A run finalized after a publication has no decision.** Checking its rules again is part of
   finalizing a run (#960).
-- **The decisions are enforced for what the application sends.** Whoever sends SQL of their own
-  with its database login can publish a version without them (section 7.3), but not as its
-  author, its last editor or a support session.
+- **The decisions and the second person are enforced for what the application sends.** Whoever
+  sends SQL of their own with its database login also chooses the name they act under, and can
+  publish a version without decisions (section 7.3).
 - **An operator with an ordinary login of the tenant cannot be told apart.** Only a support
   session is refused. Do not give an operator `rules.publish`.
 - **One calendar per tenant.** A tenant with both weekly and monthly staff is not

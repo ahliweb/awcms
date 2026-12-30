@@ -1279,7 +1279,7 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
       {
         signature: "public.awcms_hr_pay_rule_versions_guard()",
         functionSha256:
-          "32f939e4834e033d26436ccdf2b072cabc4f27362bcdc57e2d17479187d8efda"
+          "95cb6afb86e5d10c370bcebe6a778a724ea0312f1c4ab1d9a0a9e81b6887fad2"
       },
       {
         signature:

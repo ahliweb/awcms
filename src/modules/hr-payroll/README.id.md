@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:9e4dcac3862a83c053e0894ca353ebdd882fbe808e5a49c9eedf6559da55d55f -->
+<!-- i18n-source-hash: sha256:b996166581660ed67cb5b21a890456bc7842a90284eb9d0e830b26163cf3ca05 -->
 
 # `hr_payroll`
 
@@ -123,9 +123,9 @@ mengubah penolakan menjadi status yang tepat.
   ditarik.
 - **Run yang difinalkan setelah penerbitan tidak punya keputusan.** Memeriksa ulang aturannya
   adalah bagian dari finalisasi run (#960).
-- **Keputusan ditegakkan untuk apa yang dikirim aplikasi.** Siapa pun yang mengirim SQL sendiri
-  dengan login databasenya dapat menerbitkan versi tanpa keputusan (bagian 7.3), tetapi tidak
-  sebagai penulisnya, penyunting terakhirnya, atau sesi dukungan.
+- **Keputusan dan orang kedua ditegakkan untuk apa yang dikirim aplikasi.** Siapa pun yang
+  mengirim SQL sendiri dengan login databasenya juga memilih nama pelakunya, dan dapat
+  menerbitkan versi tanpa keputusan (bagian 7.3).
 - **Operator dengan login biasa milik tenant tidak dapat dibedakan.** Hanya sesi dukungan
   yang ditolak. Jangan memberi operator `rules.publish`.
 - **Satu kalender per tenant.** Tenant yang punya staf mingguan sekaligus bulanan belum
