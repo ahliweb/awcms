@@ -15277,6 +15277,9 @@ msgstr "Penghapusan kunjungan dan komentar lama milik akun yang masuk"
 msgid "Deletion of old form drafts, invitations and registration requests of a person"
 msgstr "Penghapusan draf formulir, undangan, dan permintaan pendaftaran lama milik seseorang"
 
+msgid "Deletion of old subscriptions, erasure notices, commission requests and leads of a person"
+msgstr "Penghapusan langganan, pemberitahuan penghapusan, permintaan komisi, dan prospek lama milik orang ini"
+
 msgid "Other deletion by age"
 msgstr "Penghapusan lain berdasarkan umur data"
 

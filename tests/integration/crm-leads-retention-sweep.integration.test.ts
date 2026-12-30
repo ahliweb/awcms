@@ -577,6 +577,62 @@ suite("crm_leads autonomous retention sweep (#1682)", () => {
     await seedTenants();
   });
 
+  describe("a restriction of processing (#2463)", () => {
+    test("a lead linked to a restricted person, and a lead merged into it, stay; the others go; all go after", async () => {
+      if (!workerReady()) return;
+
+      const admin = getAdminSql();
+      const held = await lead({
+        category: "working",
+        age: ago("12 months", "3 days")
+      });
+      const absorbed = await lead({
+        category: "working",
+        age: ago("12 months", "2 days"),
+        status: "merged",
+        mergedInto: held.id,
+        updatedDaysAgo: 400
+      });
+      const other = await lead({
+        category: "working",
+        age: ago("12 months", "1 day")
+      });
+      const [profile] = (await admin`
+        INSERT INTO awcms_profiles (tenant_id, profile_type, display_name)
+        VALUES (${T1}, 'person', 'Held') RETURNING id
+      `) as { id: string }[];
+
+      await admin`
+        INSERT INTO awcms_profile_entity_links
+          (tenant_id, profile_id, module_key, entity_type, entity_id,
+           method, provenance_ref, linked_by)
+        VALUES (${T1}, ${profile!.id}, 'crm_leads', 'lead', ${held.id},
+                'first_party_form', 'prov-1', ${users[T1]!})
+      `;
+      await admin`
+        INSERT INTO awcms_processing_restrictions
+          (tenant_id, profile_id, received_at, request_note, recorded_by)
+        VALUES (${T1}, ${profile!.id}, now(), 'Asked by letter.', ${users[T1]!})
+      `;
+
+      expect((await dueAsWorker(T1)).leadsAnonymized).toBe(1);
+      // A batch of one: the older held leads take no place in it.
+      expect(await runAsWorker(T1, 1)).toEqual({ leads: 1, texts: 0 });
+      expectAnonymised(await remains(other));
+      expectUntouched(await remains(held));
+      expect((await leadRow(absorbed.id)).status).toBe("merged");
+      expect(await runAsWorker(T1)).toEqual({ leads: 0, texts: 0 });
+
+      await admin.begin(async (tx) => {
+        await tx.unsafe("SET LOCAL session_replication_role = replica");
+        await tx`DELETE FROM awcms_processing_restrictions WHERE tenant_id = ${T1}`;
+      });
+
+      expect((await runAsWorker(T1)).leads).toBe(2);
+      expectAnonymised(await remains(held));
+    });
+  });
+
   describe("the windows, on the database clock, one day either side", () => {
     test("an unconverted lead 11 months and 29 days old is not due, 12 months and 1 day is", async () => {
       if (!workerReady()) return;

@@ -312,6 +312,8 @@ employmentId, reason, correlationId? })` is keyed by the SAME source identity
   waiting requests that no published rule version covers (they end as `refused`), and a queue
   with 8,000 or more of its 10,000 live rows taken while requests wait. `POST .../rules/{id}/retire`
   answers with `waitingRequestsWithoutRule`. No amount and no reason text is on the screen.
+- **Retention (#2463).** The poster's purge keeps the settled intake requests of an employee
+  whose restriction is `requested` or `applied`, until it ends.
 
 ## Map
 

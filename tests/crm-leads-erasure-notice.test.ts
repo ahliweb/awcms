@@ -202,12 +202,15 @@ describe("the sweep's own condition, 7 days ahead", () => {
   });
 });
 
-for (const [file, pin] of [
+// sql/1311 replaced the body of the first function; its grants stay in sql/1080.
+for (const [file, bodyFile, pin] of [
   [
     "sql/1080_awcms_crm_leads_erasure_notice_due.sql",
+    "sql/1311_awcms_lead_retention_waits_for_a_processing_restriction.sql",
     CRM_LEAD_ERASURE_NOTICE_FUNCTION
   ],
   [
+    "sql/1081_awcms_crm_leads_identity_erased.sql",
     "sql/1081_awcms_crm_leads_identity_erased.sql",
     CRM_LEAD_IDENTITY_ERASED_FUNCTION
   ]
@@ -219,9 +222,11 @@ for (const [file, pin] of [
       ...migration.matchAll(/GRANT EXECUTE ON FUNCTION[^;]*TO ([^;]+);/g)
     ].map((match) => match[1]!.trim());
 
-    expect(flat(migration)).toContain(flat(pin.body));
+    expect(flat(readFileSync(bodyFile, "utf8"))).toContain(flat(pin.body));
     expect(executors).toEqual(["awcms_worker"]);
     // The owner role reads. No other verb is granted anywhere in the file.
-    expect(migration.match(/^GRANT (?!SELECT|USAGE|EXECUTE)/gm)).toBeNull();
+    for (const text of [migration, readFileSync(bodyFile, "utf8")]) {
+      expect(text.match(/^GRANT (?!SELECT|USAGE|EXECUTE)/gm)).toBeNull();
+    }
   });
 }

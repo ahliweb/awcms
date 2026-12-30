@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:8001785d92b7b107c9fdcf91df26b5b2b17586a44b6220a2f9bf50390b9b912f -->
+<!-- i18n-source-hash: sha256:b6ee6a910aa24091167c3b5faaef30666cc84c747ea78f3619c4e412eeebbfd2 -->
 
 # Data Lifecycle
 
@@ -391,6 +391,9 @@ satu baris terbuka per orang. Langkah untuk operator ada di
   meloloskan barisnya. `sql/1290` membolehkan `awcms_worker` membaca akun yang menerima
   undangan. Undangan atau permintaan tanpa akun dicocokkan lewat alamatnya
   (`personByAddress`, `sql/1300`), seperti antrean surel.
+- **Ikatan sisanya (#2463, langkah 5):** pelanggan buletin lewat alamat, catatan pemberitahuan penghapusan lewat `profile_id` atau
+  `tenant_user_id` (modul ini), permintaan intake komisi lewat hubungan kerja, serta prospek
+  dan tugas tindak lanjut lewat tautan ke profil (`sql/1310`, `sql/1311`).
 - **Modul yang mulai bertanya** mengubah barisnya di `_shared/processing-coverage.ts` dalam
   pull request yang sama. Bila tidak, `tests/processing-coverage.test.ts` gagal.
 - **Izin** (`sql/1234`): `data_lifecycle.processing_restriction.read`, `.create`,

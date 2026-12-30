@@ -1745,6 +1745,54 @@ suite("hr_commission intake queue and poster (Issue #1189)", () => {
     });
   });
 
+  describe("the purge and a restriction of processing (#2463)", () => {
+    test("settled requests of a restricted employee stay, take no place in a batch, and go after", async () => {
+      if (!workerRoleActivated) return;
+
+      const other = await seedEmployment(TENANT_A, manager);
+
+      await submitAsWorker(TENANT_A, sale(employment, "ORD-HELD"));
+      await submitAsWorker(TENANT_A, sale(other, "ORD-OTHER"));
+      await post(TENANT_A);
+
+      const [restriction] = (await getAdminSql()`
+        INSERT INTO awcms_processing_restrictions
+          (tenant_id, profile_id, received_at, request_note, recorded_by)
+        SELECT tenant_id, profile_id, now(), 'Asked by letter.', ${owner}
+        FROM awcms_hr_employments WHERE id = ${employment}
+        RETURNING id
+      `) as { id: string }[];
+
+      expect(
+        await purgeTerminalIntents(getRuntimeSql(), TENANT_A, LONG_AFTER)
+      ).toBe(1);
+      expect(await intents(TENANT_A)).toHaveLength(1);
+
+      await getAdminSql()`
+        UPDATE awcms_processing_restrictions
+        SET status = 'applied', decided_by = recorded_by, decided_at = now(),
+            decision_reason = 'The request is complete.'
+        WHERE id = ${restriction!.id}
+      `;
+
+      expect(
+        await purgeTerminalIntents(getRuntimeSql(), TENANT_A, LONG_AFTER)
+      ).toBe(0);
+
+      await getAdminSql()`
+        UPDATE awcms_processing_restrictions
+        SET status = 'lifted', lifted_by = recorded_by, lifted_at = now(),
+            lift_cause = 'person_ended', lift_reason = 'Ended by letter.'
+        WHERE id = ${restriction!.id}
+      `;
+
+      expect(
+        await purgeTerminalIntents(getRuntimeSql(), TENANT_A, LONG_AFTER)
+      ).toBe(1);
+      expect(await intents(TENANT_A)).toHaveLength(0);
+    });
+  });
+
   describe("the system actor is re-validated every tick (L-A)", () => {
     test("a deactivated actor stops the queue and the settings say so; reactivating drains it", async () => {
       if (!workerRoleActivated) return;

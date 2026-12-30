@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:21e911e5ef9366a7efd064578d303bf3840b0b0af7ddb1515cd8636849f75719 -->
+<!-- i18n-source-hash: sha256:00f72b75dc7b3d31238c029b1c21af402a91bed030338098eb9e4324b48581c3 -->
 
 # `hr_commission`
 
@@ -330,6 +330,8 @@ LOCKED`, PS-19), dan `paid` berarti pembayaran tercatat. Belum ada mekanisme
   pun (berakhir `refused`), dan antrean dengan 8.000 atau lebih dari 10.000 baris hidupnya
   terpakai sementara ada permintaan menunggu. `POST .../rules/{id}/retire` menjawab dengan
   `waitingRequestsWithoutRule`. Layar tidak memuat jumlah uang maupun teks alasan.
+- **Retensi (#2463).** Purge milik poster menyimpan permintaan intake yang sudah selesai milik
+  karyawan yang pembatasannya `requested` atau `applied`, sampai pembatasannya berakhir.
 
 ## Peta
 

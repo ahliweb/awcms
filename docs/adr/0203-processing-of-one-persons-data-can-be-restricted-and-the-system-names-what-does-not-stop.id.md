@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:b1314505e4888930f2508c4056c2c7168686da302dc9915afd31ce6ec5f334f8 -->
+<!-- i18n-source-hash: sha256:6109723797eb00a88062bcad9498a9c0d55f423813b0f5c0345ef7fd2ad8ffea -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -79,7 +79,10 @@ permintaan:
 | Purge pesan surel dan percobaan kirimnya      | `email`                                  | **Bertanya**, dicocokkan lewat alamat (bagian 7)    |
 | Purge kunjungan dan komentar lama             | `visitor_analytics`, `comments`          | **Bertanya** bila barisnya menyebut akun (bagian 6) |
 | Purge draf, undangan, dan pendaftaran         | `form_drafts`, `identity_access`         | **Bertanya**, lewat akun atau alamat (bagian 6, 7)  |
-| Purge retensi lainnya                         | setiap modul                             | Belum bertanya: #2463 (bagian 7)                    |
+| Purge langganan dan pemberitahuan penghapusan | `newsletter`, `data_lifecycle`           | **Bertanya**, lewat alamat atau akun (bagian 6)     |
+| Purge permintaan komisi                       | `hr_commission`                          | **Bertanya**, lewat hubungan kerja (bagian 6)       |
+| Purge prospek dan tugas tindak lanjut         | `crm_leads`, `crm_follow_up`             | **Bertanya** bila prospeknya tertaut (bagian 6)     |
+| Purge retensi lainnya                         | setiap modul                             | Tidak bertanya (bagian 6): #2463                    |
 | Login, sesi, audit                            | `identity_access`, `logging`             | Tidak pernah bertanya: keamanan                     |
 
 Yang juga tidak tercakup: rekan kerja tetap bisa membuka dan mengekspor datanya; cadangan;
@@ -217,6 +220,32 @@ lama tidak ada yang berubah dan pemanggilnya mencoba lagi.
     Yang menjawabnya buku catatan permintaan, bukan kolom yang sudah dihapus isinya.
   - Tidak ada lantai basis data untuk tabel-tabel ini: syaratnya hanya ada di pernyataan
     job.
+- **Catatan, permintaan komisi, dan prospek (#2463, langkah 5):** tiap penghapusan bertanya
+  lewat ikatan yang sudah ada pada barisnya.
+  - Pelanggan buletin (belum dikonfirmasi, atau berhenti setahun lalu): lewat alamat, seperti
+    bagian 7 butir 6.
+  - Catatan pemberitahuan penghapusan: lewat profil atau akun yang disebutnya. Penghapusan
+    akun itu yang sudah selesai meloloskan barisnya.
+  - Catatan permintaan subjek data tidak bertanya. Catatan itu diarsipkan sebelum dihapus,
+    urut umur, jadi satu catatan yang ditahan akan menahan semua catatan yang lebih muda,
+    milik siapa pun.
+  - Permintaan intake komisi yang sudah selesai: lewat profil pada hubungan kerjanya.
+  - Retensi prospek (`sql/1311`: sapuan dan pemberitahuan sebelumnya) dan tugas tindak lanjut
+    yang tertutup: lewat profil yang ditautkan ke prospeknya (ADR-0188). Penggabungan
+    membiarkan tautan pada prospek tempat ia dibuat, jadi:
+    - tugas tindak lanjut ditahan ke dua arah, satu langkah tiap arah;
+    - sapuan dan pemberitahuan menahan prospek yang digabungkan ke prospek tertaut, **tetapi
+      tidak menahan prospek tujuan bila hanya prospek yang diserap yang tertaut**. Prospek itu
+      jatuh tempo dan dihapus seperti biasa; tautkan juga prospek tujuannya. Menutup celah ini
+      memerlukan fungsi pemberitahuan membaca catatan penggabungan.
+  - Prospek yang ditahan tidak diberi pemberitahuan. Setelah pembatasannya ditolak, ditutup,
+    atau dicabut, prospek yang sudah lewat masa bisa dihapus sapuan berikutnya sebelum ada
+    pemberitahuan. Melepas tautan sebuah prospek juga melepas penahanannya.
+  - Tiap pertanyaan bagian dari pernyataan yang memilih barisnya, sebelum `LIMIT`-nya. Bila
+    tidak bisa dijawab, tidak ada yang dihapus. Tidak ada lantai basis data untuk semua ini.
+  - Tidak dicakup: prospek tanpa tautan; baris yang hanya memuat nomor atau hash (WhatsApp,
+    kiriman situs, langganan balasan, laporan penyalahgunaan, event provider surel); kontak
+    kanal obrolan; hibah akses delegasi dan riwayat workflow.
 - **Ekspor:** tetap berjalan, dan memuat pembatasannya beserta alasannya.
 - **Penahanan hukum:** menyimpan baris; pembatasan menghentikan pemakaiannya. Keduanya bisa
   berlaku bersamaan.

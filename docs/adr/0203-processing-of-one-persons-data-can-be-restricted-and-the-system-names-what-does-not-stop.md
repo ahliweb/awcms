@@ -74,7 +74,10 @@ per request:
 | Purge of email messages and attempts         | `email`                                  | **Asks**, matched by address (section 7)            |
 | Purge of visits and aged comments            | `visitor_analytics`, `comments`          | **Asks** where the row names an account (section 6) |
 | Purge of drafts, invitations and sign-ups    | `form_drafts`, `identity_access`         | **Asks**, by account or address (sections 6, 7)     |
-| Other retention purges                       | every module                             | Do not ask yet: #2463 (section 7)                   |
+| Purge of subscriptions, erasure notices      | `newsletter`, `data_lifecycle`           | **Asks**, by address or account (section 6)         |
+| Purge of commission requests                 | `hr_commission`                          | **Asks**, by employment (section 6)                 |
+| Purge of leads and follow-up tasks           | `crm_leads`, `crm_follow_up`             | **Asks** where the lead is linked (section 6)       |
+| Other retention purges                       | every module                             | Do not ask (section 6): #2463                       |
 | Login, sessions, audit                       | `identity_access`, `logging`             | Never ask: security                                 |
 
 Also not covered: colleagues can still open and export the data; backups; data already
@@ -205,6 +208,31 @@ changes and the caller retries.
     request ledger answers this, not the erased columns.
   - There is no database floor for these tables: the condition is in the job's statements
     only.
+- **Records, commission requests and leads (#2463, step 5):** each deletion asks by the tie the
+  row already has.
+  - Newsletter subscribers (unconfirmed, or unsubscribed for a year): by address, as in
+    section 7 point 6.
+  - Erasure notices: by the profile or the account they name. A completed erasure of that
+    account lets the row go.
+  - Data-subject request records do not ask. They are archived before they are deleted, in
+    order of age, so one held record would hold back every younger one, of everybody.
+  - Settled commission intake requests: by the profile of the employment.
+  - Lead retention (`sql/1311`: the sweep and the notice before it) and closed follow-up tasks:
+    by the profile the lead is linked to (ADR-0188). A merge keeps the link on the lead it was
+    made for, so:
+    - follow-up tasks are held in both directions, one step each way;
+    - the sweep and the notice hold a lead that was merged into a linked one, **but not the
+      surviving lead when only the absorbed one is linked**. That lead is due and erased as
+      usual; link the survivor too. Closing this needs the notice function to read the merge
+      records.
+  - A held lead gets no notice. Once the restriction is refused, closed or lifted, an overdue
+    lead can be erased by the next sweep before any notice goes out. Removing the link of a
+    lead releases the hold too.
+  - Each question is part of the statement that picks the rows, before its `LIMIT`. When it
+    cannot be answered, nothing is deleted. There is no database floor for these.
+  - Not covered: a lead without a link; rows that hold only a number or a hash (WhatsApp,
+    website submissions, reply subscriptions, abuse reports, email provider events); contacts
+    of a chat channel; delegated access grants and workflow history.
 - **Export:** goes on, and contains the restriction with its reason.
 - **Legal hold:** keeps rows; a restriction stops their use. Both can apply.
 - **Restore:** a restriction made after the backup is lost and processing would resume

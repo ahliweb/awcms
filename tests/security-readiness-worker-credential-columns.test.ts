@@ -259,7 +259,7 @@ describe("sql/304 (static)", () => {
     }
   });
 
-  test("every column list in the migration, with what sql/1210, sql/1230, sql/1290 and sql/1300 add, equals the pinned WORKER_COLUMN_GRANTS list", () => {
+  test("every column list in the migration, with what sql/1210, sql/1230, sql/1290, sql/1300 and sql/1310 add, equals the pinned WORKER_COLUMN_GRANTS list", () => {
     // Issue #2434: the columns that say whether an old row is still in force.
     const added = [
       "1210_awcms_age_purge_spares_live_rows.sql",
@@ -267,7 +267,9 @@ describe("sql/304 (static)", () => {
       // Issue #2463: the account that accepted an invitation.
       "1290_awcms_invitation_purge_reads_the_accepting_account.sql",
       // Issue #2463: the invited address of an invitation nobody accepted.
-      "1300_awcms_invitation_purge_reads_the_invited_address.sql"
+      "1300_awcms_invitation_purge_reads_the_invited_address.sql",
+      // Issue #2463: the address of a newsletter subscriber.
+      "1310_awcms_record_purges_read_who_a_row_is_about.sql"
     ]
       .map((file) => readFileSync(path.join(repoRoot, "sql", file), "utf8"))
       .join("\n");
