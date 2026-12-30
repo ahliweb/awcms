@@ -61,6 +61,7 @@ refusal into the right status.
 - **The database writes who acted.** A stamp sent by a client is refused. The trigger
   reads a transaction-local setting that the handler fills from the session.
 - **Two people per pay change.** Whoever proposes a version cannot approve it.
+  Approving needs a recent step-up.
 - **Nobody decides their own pay.** This includes another login of the same person, found
   by login, profile or principal.
 - **A decided version never changes.** A correction is a new version. If several approved
