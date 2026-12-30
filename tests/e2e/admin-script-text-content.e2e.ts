@@ -119,6 +119,8 @@ for (const locale of LOCALES) {
     test("/admin/data-lifecycle: busy label and a refused plan", async ({
       page
     }) => {
+      const pageErrors: string[] = [];
+      page.on("pageerror", (error) => pageErrors.push(error.message));
       await page.goto("/admin/data-lifecycle");
 
       const first = heldAnswer();
@@ -133,8 +135,34 @@ for (const locale of LOCALES) {
         }
       );
 
+      // The table is a picker, or free text without `registry.read`. Either
+      // way it must hold a value, or the browser refuses the submit.
+      const table = page.locator("#plan-descriptor-key");
+      if (await table.evaluate((element) => element.tagName === "INPUT")) {
+        await table.fill("not_a_module.not_a_table");
+      }
+      const invalid = await page
+        .locator("#data-lifecycle-plan-form")
+        .evaluate((form) =>
+          Array.from((form as HTMLFormElement).elements)
+            .filter((element) => {
+              const control = element as HTMLInputElement;
+              return control.willValidate && !control.validity.valid;
+            })
+            .map((element) => element.id)
+        );
+      expect(invalid).toEqual([]);
+      expect(pageErrors).toEqual([]);
+
       const submit = page.locator("#data-lifecycle-plan-submit");
+      const sent: string[] = [];
+      page.on("request", (request) => {
+        if (request.method() === "POST") {
+          sent.push(new URL(request.url()).pathname);
+        }
+      });
       await submit.click();
+      await expect.poll(() => sent).toEqual(["/api/v1/data-lifecycle/dry-run"]);
       await expect(submit).toHaveText(say(locale, "Planning…"));
       first.answer();
       await expect(page.locator("#data-lifecycle-plan-error")).toHaveText(
