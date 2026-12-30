@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](privacy-analysis.md)
 
-<!-- i18n-source-hash: sha256:ac8a37724a8bfe3b09485d906848c856d31574e75e0798ce20b292e401cee65c -->
+<!-- i18n-source-hash: sha256:d75e6c05954e373745fdc18b4005bdceff05fb1c02e151b43fd7ae39b86ece34 -->
 
 # Analisis privasi (langkah 3 alur pengembangan)
 
@@ -179,7 +179,7 @@ pengendali data yang terpisah, dan FORCE RLS memodelkan hal yang benar.
   lama untuk semua pemakainya. Catatan kunjungan dan
   isian penulis komentar yang menyebut akunnya juga tetap ada (#2463); kunjungan dan
   komentar anonim tidak. Draf formulir yang dibuat akunnya, undangan yang diterimanya, dan
-  permintaan pendaftaran yang menjadi asal akunnya juga tetap ada; Undangan yang tidak pernah
+  permintaan pendaftaran yang menjadi asal akunnya juga tetap ada; undangan yang tidak pernah
   diterima dan permintaan tanpa akun tetap ada bila alamatnya identitas login atau identifier
   email orang itu; yang memakai alamat yang tidak lagi dimilikinya terlewat, dan yang memakai
   alamat bersama disimpan lebih lama.
@@ -187,8 +187,10 @@ pengendali data yang terpisah, dan FORCE RLS memodelkan hal yang benar.
   menyebutkannya, misalnya: "Bila Anda meminta kami membatasi pemrosesan data Anda, hasil
   cek lokasi absensi, akun, profil, dan catatan pesan yang dikirim kepada Anda (bukan catatan
   WhatsApp yang hanya memuat nomor Anda, dan bukan surel ke alamat yang tidak lagi Anda pakai
-  pada kami), serta catatan kunjungan dan komentar yang menyebut akun Anda, kami simpan sampai pembatasannya berakhir, juga
-  setelah masa simpan normalnya. Kunjungan yang dikumpulkan saat ini tidak menyebut akun
+  pada kami), catatan kunjungan dan komentar yang menyebut akun Anda, draf formulir yang dibuat
+  akun Anda, serta undangan dan permintaan pendaftaran (kecuali yang memakai alamat yang tidak
+  lagi Anda pakai pada kami), kami simpan sampai pembatasannya berakhir, juga setelah masa simpan
+  normalnya. Kunjungan yang dikumpulkan saat ini tidak menyebut akun
   Anda, jadi tetap dihapus setelah masa simpan normalnya."
 - **Alamat buletin yang berhenti.** Disimpan satu tahun setelah hari orangnya berhenti,
   karena catatan itu menjawab keluhan di kemudian hari. Diputuskan pemilik pada

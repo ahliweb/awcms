@@ -1493,7 +1493,8 @@ export type LifecycleRowCondition =
    * For a row that names no account: the address in this column of the row is
    * no login or email identifier of a person with such a request. Trimmed and
    * in lower case; `[erased]` never matches. A changed address is missed and a
-   * shared address keeps the row (ADR-0203).
+   * shared address keeps the row (ADR-0203). A NULL address counts as not
+   * restricted, so the column must be NOT NULL.
    */
   | { personByAddress: string };
 
