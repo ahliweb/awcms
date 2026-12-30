@@ -37,7 +37,6 @@ import {
   expect,
   test
 } from "bun:test";
-import net from "node:net";
 
 import {
   appRoleActivated,
@@ -54,6 +53,7 @@ import {
   captureStderr,
   WORKER_READY_DEADLINE_MS
 } from "../fixtures/app-coherence/worker-ready";
+import { isPortTakenMessage, pickPorts } from "../fixtures/app-coherence/ports";
 import { OWNER_GRANT_EXCLUDED_PERMISSION_KEYS } from "../../src/modules/_shared/owner-grant-exclusions";
 import {
   generateSessionToken,
@@ -134,28 +134,6 @@ async function seed(): Promise<void> {
   `;
 }
 
-async function portFree(port: number): Promise<boolean> {
-  return await new Promise((resolve) => {
-    const s = net
-      .createServer()
-      .once("error", () => resolve(false))
-      .listen(port, "127.0.0.1", () => s.close(() => resolve(true)));
-  });
-}
-
-async function pickPorts(): Promise<{ shared: number; base: number }> {
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    const base = 41000 + Math.floor(Math.random() * 8000);
-    const ports = [base, base + 1, base + 2, base + 3];
-
-    if ((await Promise.all(ports.map(portFree))).every(Boolean)) {
-      return { shared: base + 3, base };
-    }
-  }
-
-  throw new Error("no free port range");
-}
-
 type Fixture = {
   stop(): Promise<void>;
   at(worker: 1 | 2, route: string): Promise<Record<string, unknown>>;
@@ -169,8 +147,7 @@ const PORT_RACE_MAX_ATTEMPTS = 5;
 /**
  * `pickPorts` can only probe: another process may take a port between the probe
  * closing its listener and a worker binding it. That surfaces as a worker that
- * exits with "Failed to start server. Is port N in use?". The probe cannot be
- * made atomic, so on exactly that failure the whole fixture is started again
+ * exits and names the taken port. The probe cannot be made atomic, so on exactly that failure the whole fixture is started again
  * on a freshly probed range. Any other failure is thrown unchanged.
  */
 async function startFixture(): Promise<Fixture> {
@@ -178,8 +155,7 @@ async function startFixture(): Promise<Fixture> {
     try {
       return await startFixtureOnce();
     } catch (err) {
-      const portTaken =
-        err instanceof Error && /Is port \d+ in use/i.test(err.message);
+      const portTaken = err instanceof Error && isPortTakenMessage(err.message);
 
       if (!portTaken || attempt >= PORT_RACE_MAX_ATTEMPTS) throw err;
       console.warn(
