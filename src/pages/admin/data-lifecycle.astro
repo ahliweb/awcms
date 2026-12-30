@@ -419,7 +419,7 @@ const hasTenantWideHold = holds.some(
           {t("Table")}
           {canReadRegistry ? (
             <select id="plan-descriptor-key" name="descriptorKey" required>
-              {tenantDescriptors.map((descriptor) => (
+              {tenantDescriptors.map(({ descriptor }) => (
                 <option value={descriptor.key}>{descriptor.key}</option>
               ))}
             </select>
