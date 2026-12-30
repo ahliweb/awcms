@@ -223,6 +223,32 @@ const hasTenantWideHold = holds.some(
 ---
 
 <AdminLayout title={t("Data lifecycle")}>
+  <span
+    id="data-lifecycle-script-text"
+    data-msg-planning={t("Planning…")}
+    data-msg-not-registered={t(
+      "That table is not a registered lifecycle descriptor."
+    )}
+    data-msg-plan-check={t(
+      "Check the table key and the retention override, then try again."
+    )}
+    data-msg-plan-failed={t("Could not run the plan. Please try again.")}
+    data-msg-hold-check={t(
+      "Check the scope, reason and authority reference, then try again."
+    )}
+    data-msg-hold-failed={t("Could not place the hold. Please try again.")}
+    data-msg-placing={t("Placing…")}
+    data-msg-release-question={t(
+      "Release this legal hold? Ordinary retention and purge resume for what it covered."
+    )}
+    data-msg-release-reason-short={t(
+      "The release reason must be at least ten characters."
+    )}
+    data-msg-already-released={t("That hold has already been released.")}
+    data-msg-release-failed={t("Could not release the hold. Please try again.")}
+    data-msg-releasing={t("Releasing…")}
+    hidden
+  ></span>
   <Fragment slot="page-description">
     {t(
       "Retention, archive and purge for the high-volume tables each module declares \u2014 plus the legal holds that override them. Real archive and purge run only as the scheduled"
@@ -752,7 +778,11 @@ const hasTenantWideHold = holds.some(
     sendJson,
     sendJsonForData
   } from "../../lib/ui/admin-form-client";
+
   import { confirmAction } from "../../lib/ui/confirm-dialog-client";
+
+  const text: DOMStringMap =
+    document.getElementById("data-lifecycle-script-text")?.dataset ?? {};
 
   const actionError = messageBox("data-lifecycle-action-error");
   const planError = messageBox("data-lifecycle-plan-error");
@@ -780,7 +810,7 @@ const hasTenantWideHold = holds.some(
   onSubmit("data-lifecycle-plan-form", async ({ data, submit }) => {
     if (!submit) return;
     planError.clear();
-    const unlock = lockElement(submit, "Planning…");
+    const unlock = lockElement(submit, text.msgPlanning ?? "");
 
     const override = field(data, "retentionDaysOverride");
 
@@ -817,10 +847,10 @@ const hasTenantWideHold = holds.some(
     if (planResult) planResult.hidden = true;
     planError.show(
       result.errorCode === "NOT_FOUND"
-        ? "That table is not a registered lifecycle descriptor."
+        ? (text.msgNotRegistered ?? "")
         : result.errorCode === "VALIDATION_ERROR"
-          ? "Check the table key and the retention override, then try again."
-          : "Could not run the plan. Please try again."
+          ? (text.msgPlanCheck ?? "")
+          : (text.msgPlanFailed ?? "")
     );
     unlock();
   });
@@ -848,9 +878,9 @@ const hasTenantWideHold = holds.some(
         ),
       (errorCode) =>
         errorCode === "VALIDATION_ERROR"
-          ? "Check the scope, reason and authority reference, then try again."
-          : "Could not place the hold. Please try again.",
-      "Placing…"
+          ? (text.msgHoldCheck ?? "")
+          : (text.msgHoldFailed ?? ""),
+      text.msgPlacing ?? ""
     );
   });
 
@@ -861,13 +891,8 @@ const hasTenantWideHold = holds.some(
 
     // Releasing ends the protection a hold exists to provide, and the action is
     // audited `critical` — confirm before it goes out.
-    if (
-      !(await confirmAction(
-        "Release this legal hold? Ordinary retention and purge resume for what it covered."
-      ))
-    ) {
-      return;
-    }
+    const question = text.msgReleaseQuestion ?? "";
+    if (!question || !(await confirmAction(question))) return;
 
     await mutateAndReload(
       submit,
@@ -881,11 +906,11 @@ const hasTenantWideHold = holds.some(
         ),
       (errorCode) =>
         errorCode === "VALIDATION_ERROR"
-          ? "The release reason must be at least ten characters."
+          ? (text.msgReleaseReasonShort ?? "")
           : errorCode === "ALREADY_RELEASED"
-            ? "That hold has already been released."
-            : "Could not release the hold. Please try again.",
-      "Releasing…"
+            ? (text.msgAlreadyReleased ?? "")
+            : (text.msgReleaseFailed ?? ""),
+      text.msgReleasing ?? ""
     );
   });
 </script>

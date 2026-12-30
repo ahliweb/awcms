@@ -529,6 +529,33 @@ describe("onSubmit: single flight", () => {
     expect(submit.textContent).toBe("Save");
   });
 
+  test("mutateAndReload takes the default busy label from the body", async () => {
+    const page = g.document as { body?: unknown };
+    const labelFor = async (): Promise<string | null> => {
+      const submit = new FakeButton("Save");
+      let seen: string | null = null;
+      await mutateAndReload(
+        submit as unknown as HTMLButtonElement,
+        { show: () => {}, clear: () => {} },
+        async () => {
+          seen = submit.textContent;
+          return { ok: false, errorCode: "X" };
+        },
+        "failed"
+      );
+      return seen;
+    };
+
+    expect(await labelFor()).toBe("Please wait…");
+
+    page.body = { dataset: { msgBusy: "Mohon tunggu…" } };
+    try {
+      expect(await labelFor()).toBe("Mohon tunggu…");
+    } finally {
+      delete page.body;
+    }
+  });
+
   test("mutateAndReload on failure unlocks, so the retry is accepted", async () => {
     const { form, submit } = makeForm("f");
     onSubmit("f", async ({ submit: button }) => {

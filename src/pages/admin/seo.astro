@@ -304,6 +304,68 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
     "This tenant's public metadata defaults, discovery surfaces (robots.txt, sitemap, feeds), redirect rules, and the privacy-minimized 404 log. Bulk import and automatic URL-change capture are API-only; the redirect policy below governs the latter."
   )}
 >
+  <span
+    id="seo-script-text"
+    data-msg-config-failed={t(
+      "Could not save the SEO defaults. Check the values and try again."
+    )}
+    data-msg-saving={t("Saving…")}
+    data-msg-policy-failed={t(
+      "Could not save the redirect policy. Please try again."
+    )}
+    data-msg-checking={t("Checking…")}
+    data-msg-check-failed={t(
+      "Could not check the rule right now. Please try again."
+    )}
+    data-msg-looks-good={t("Looks good. Normalized source: {source}.")}
+    data-msg-conflicts={t("This rule conflicts with an existing one.")}
+    data-msg-not-valid={t("Not valid — {detail}")}
+    data-msg-source-conflict={t(
+      "Another live rule already governs this source path and scope."
+    )}
+    data-msg-create-failed={t(
+      "Could not create the rule. Use Dry run to see what is wrong."
+    )}
+    data-msg-creating={t("Creating…")}
+    data-msg-save-failed={t(
+      "Could not save the rule. Check the target and try again."
+    )}
+    data-msg-state-failed={t(
+      "Could not change the rule's state. Please try again."
+    )}
+    data-msg-working={t("Working…")}
+    data-msg-this-rule={t("this rule")}
+    data-msg-delete-prompt={t(
+      "Delete the rule for {source}? Enter a reason (it can be restored):"
+    )}
+    data-msg-deleting={t("Deleting…")}
+    data-msg-delete-failed={t("Could not delete the rule. Please try again.")}
+    data-msg-enter-id={t("Enter the deleted rule's id first.")}
+    data-msg-restoring={t("Restoring…")}
+    data-msg-restore-failed={t(
+      "Could not restore that rule. Check the id and try again."
+    )}
+    data-msg-purge-question={t(
+      "Purge this rule permanently? A purged rule cannot be restored."
+    )}
+    data-msg-purging={t("Purging…")}
+    data-msg-purge-failed={t(
+      "Could not purge that rule. Only an already-deleted rule can be purged."
+    )}
+    data-msg-resolve-failed={t(
+      "Could not resolve the observation. Check the rule id and try again."
+    )}
+    data-msg-resolving={t("Resolving…")}
+    data-msg-this-observation={t("this observation")}
+    data-msg-dismiss-question={t(
+      "Dismiss {path}? The record is deleted and will only return if the 404 recurs."
+    )}
+    data-msg-dismiss-failed={t(
+      "Could not dismiss the observation. Please try again."
+    )}
+    data-msg-dismissing={t("Dismissing…")}
+    hidden
+  ></span>
   <!-- ================= Tenant SEO defaults ================= -->
   <section class="admin-section fade-in-up" aria-labelledby="seo-config-title">
     <h2 class="admin-section-title" id="seo-config-title">
@@ -1051,7 +1113,12 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
                             class="module-toggle redirect-lifecycle-btn"
                             data-redirect-id={rule.id}
                             data-lifecycle-action="archive"
-                            data-lifecycle-confirm={`Archive ${rule.normalizedSourcePath}? It stops redirecting immediately.`}
+                            data-lifecycle-confirm={t(
+                              "Archive {path}? It stops redirecting immediately.",
+                              {
+                                path: rule.normalizedSourcePath
+                              }
+                            )}
                           >
                             {t("Archive")}
                           </button>
@@ -1366,6 +1433,9 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
   import { confirmAction } from "../../lib/ui/confirm-dialog-client";
   import { initRowActions } from "../../lib/ui/row-actions-client";
 
+  const text: DOMStringMap =
+    document.getElementById("seo-script-text")?.dataset ?? {};
+
   initRowActions();
 
   const configError = messageBox("seo-config-form-error");
@@ -1415,8 +1485,8 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
           // colliding with a genuinely different later save.
           { "Idempotency-Key": crypto.randomUUID() }
         ),
-      "Could not save the SEO defaults. Check the values and try again.",
-      "Saving…"
+      text.msgConfigFailed ?? "",
+      text.msgSaving ?? ""
     );
   });
 
@@ -1436,8 +1506,8 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
           },
           { "Idempotency-Key": crypto.randomUUID() }
         ),
-      "Could not save the redirect policy. Please try again.",
-      "Saving…"
+      text.msgPolicyFailed ?? "",
+      text.msgSaving ?? ""
     );
   });
 
@@ -1463,7 +1533,7 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
   onAction("#redirect-validate-btn", async (button) => {
     createError.clear();
     validateResult.clear();
-    const unlock = lockElement(button, "Checking…");
+    const unlock = lockElement(button, text.msgChecking ?? "");
 
     try {
       const response = await fetch("/api/v1/seo/redirects/validate", {
@@ -1483,17 +1553,16 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
       } | null;
 
       if (!response.ok || payload?.success !== true || !payload.data) {
-        validateResult.show(
-          "Could not check the rule right now. Please try again."
-        );
+        validateResult.show(text.msgCheckFailed ?? "");
         unlock();
         return;
       }
 
       const data = payload.data;
       if (data.valid === true) {
+        const source = data.normalizedSourcePath ?? "—";
         validateResult.show(
-          `Looks good. Normalized source: ${data.normalizedSourcePath ?? "—"}.`
+          (text.msgLooksGood ?? "").replace("{source}", () => source)
         );
       } else {
         // These messages describe the operator's OWN submitted values (the same
@@ -1503,14 +1572,13 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
             ? data.errors
                 .map((e) => `${e.field ?? "field"}: ${e.message ?? ""}`)
                 .join(" · ")
-            : (data.issue?.message ??
-              "This rule conflicts with an existing one.");
-        validateResult.show(`Not valid — ${detail}`);
+            : (data.issue?.message ?? text.msgConflicts ?? "");
+        validateResult.show(
+          (text.msgNotValid ?? "").replace("{detail}", () => detail)
+        );
       }
     } catch {
-      validateResult.show(
-        "Could not check the rule right now. Please try again."
-      );
+      validateResult.show(text.msgCheckFailed ?? "");
     }
     unlock();
   });
@@ -1531,9 +1599,9 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
         ),
       (errorCode) =>
         errorCode === "SOURCE_CONFLICT"
-          ? "Another live rule already governs this source path and scope."
-          : "Could not create the rule. Use Dry run to see what is wrong.",
-      "Creating…"
+          ? (text.msgSourceConflict ?? "")
+          : (text.msgCreateFailed ?? ""),
+      text.msgCreating ?? ""
     );
   });
 
@@ -1576,8 +1644,8 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
           preserveQuery: query?.value === "true",
           reason: orNull(row.dataset.redirectReason ?? "")
         }),
-      "Could not save the rule. Check the target and try again.",
-      "Saving…"
+      text.msgSaveFailed ?? "",
+      text.msgSaving ?? ""
     );
   });
 
@@ -1599,8 +1667,8 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
           { action },
           { "Idempotency-Key": crypto.randomUUID() }
         ),
-      "Could not change the rule's state. Please try again.",
-      "Working…"
+      text.msgStateFailed ?? "",
+      text.msgWorking ?? ""
     );
   });
 
@@ -1611,13 +1679,16 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
   onAction(".redirect-delete-btn", async (button) => {
     const id = button.dataset.redirectId;
     if (!id) return;
-    const source = button.dataset.redirectSource ?? "this rule";
-    const reason = window.prompt(
-      `Delete the rule for ${source}? Enter a reason (it can be restored):`
+    const source = button.dataset.redirectSource ?? text.msgThisRule ?? "";
+    const question = (text.msgDeletePrompt ?? "").replace(
+      "{source}",
+      () => source
     );
+    if (!question) return;
+    const reason = window.prompt(question);
     if (reason === null || reason.trim().length === 0) return;
     actionError.clear();
-    const unlock = lockElement(button, "Deleting…");
+    const unlock = lockElement(button, text.msgDeleting ?? "");
 
     const result = await sendJson("DELETE", `/api/v1/seo/redirects/${id}`, {
       reason: reason.trim()
@@ -1629,7 +1700,7 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
       window.location.assign(url.toString());
       return;
     }
-    actionError.show("Could not delete the rule. Please try again.");
+    actionError.show(text.msgDeleteFailed ?? "");
     unlock();
   });
 
@@ -1644,7 +1715,7 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
   ): Promise<void> {
     const id = fieldValue("redirect-recover-id");
     if (!id) {
-      recoverError.show("Enter the deleted rule's id first.");
+      recoverError.show(text.msgEnterId ?? "");
       return;
     }
     recoverError.clear();
@@ -1669,24 +1740,19 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
     await runRecovery(
       button,
       "restore",
-      "Restoring…",
-      "Could not restore that rule. Check the id and try again."
+      text.msgRestoring ?? "",
+      text.msgRestoreFailed ?? ""
     );
   });
 
   onAction("#redirect-purge-btn", async (button) => {
-    if (
-      !(await confirmAction(
-        "Purge this rule permanently? A purged rule cannot be restored."
-      ))
-    ) {
-      return;
-    }
+    const question = text.msgPurgeQuestion ?? "";
+    if (!question || !(await confirmAction(question))) return;
     await runRecovery(
       button,
       "purge",
-      "Purging…",
-      "Could not purge that rule. Only an already-deleted rule can be purged."
+      text.msgPurging ?? "",
+      text.msgPurgeFailed ?? ""
     );
   });
 
@@ -1709,29 +1775,28 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
           `/api/v1/seo/not-found/${id}`,
           suggestedId ? { suggestedRedirectId: suggestedId } : {}
         ),
-      "Could not resolve the observation. Check the rule id and try again.",
-      "Resolving…"
+      text.msgResolveFailed ?? "",
+      text.msgResolving ?? ""
     );
   });
 
   onAction(".observation-dismiss-btn", async (button) => {
     const id = button.dataset.observationId;
     if (!id) return;
-    const path = button.dataset.observationPath ?? "this observation";
-    if (
-      !(await confirmAction(
-        `Dismiss ${path}? The record is deleted and will only return if the 404 recurs.`
-      ))
-    ) {
-      return;
-    }
+    const path =
+      button.dataset.observationPath ?? text.msgThisObservation ?? "";
+    const question = (text.msgDismissQuestion ?? "").replace(
+      "{path}",
+      () => path
+    );
+    if (!question || !(await confirmAction(question))) return;
 
     await mutateAndReload(
       button,
       notFoundError,
       () => sendJson("DELETE", `/api/v1/seo/not-found/${id}`),
-      "Could not dismiss the observation. Please try again.",
-      "Dismissing…"
+      text.msgDismissFailed ?? "",
+      text.msgDismissing ?? ""
     );
   });
 </script>

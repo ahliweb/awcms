@@ -15933,3 +15933,333 @@ msgstr ""
 
 msgid "A legal ground is required for both decisions, also when the step is left."
 msgstr "A legal ground is required for both decisions, also when the step is left."
+
+msgid "Could not save the SEO defaults. Check the values and try again."
+msgstr ""
+
+msgid "Could not save the redirect policy. Please try again."
+msgstr ""
+
+msgid "Checking…"
+msgstr ""
+
+msgid "Could not check the rule right now. Please try again."
+msgstr ""
+
+msgid "Looks good. Normalized source: {source}."
+msgstr ""
+
+msgid "This rule conflicts with an existing one."
+msgstr ""
+
+msgid "Not valid — {detail}"
+msgstr ""
+
+msgid "Another live rule already governs this source path and scope."
+msgstr ""
+
+msgid "Could not create the rule. Use Dry run to see what is wrong."
+msgstr ""
+
+msgid "Could not save the rule. Check the target and try again."
+msgstr ""
+
+msgid "Could not change the rule's state. Please try again."
+msgstr ""
+
+msgid "Working…"
+msgstr ""
+
+msgid "this rule"
+msgstr ""
+
+msgid "Delete the rule for {source}? Enter a reason (it can be restored):"
+msgstr ""
+
+msgid "Could not delete the rule. Please try again."
+msgstr ""
+
+msgid "Enter the deleted rule's id first."
+msgstr ""
+
+msgid "Could not restore that rule. Check the id and try again."
+msgstr ""
+
+msgid "Purge this rule permanently? A purged rule cannot be restored."
+msgstr ""
+
+msgid "Purging…"
+msgstr ""
+
+msgid "Could not purge that rule. Only an already-deleted rule can be purged."
+msgstr ""
+
+msgid "Could not resolve the observation. Check the rule id and try again."
+msgstr ""
+
+msgid "this observation"
+msgstr ""
+
+msgid "Dismiss {path}? The record is deleted and will only return if the 404 recurs."
+msgstr ""
+
+msgid "Could not dismiss the observation. Please try again."
+msgstr ""
+
+msgid "Dismissing…"
+msgstr ""
+
+msgid "Archive {path}? It stops redirecting immediately."
+msgstr ""
+
+msgid "Validating…"
+msgstr ""
+
+msgid "Some values are not accepted by this theme. Use Validate to see which."
+msgstr ""
+
+msgid "Could not save the draft. Please try again."
+msgstr ""
+
+msgid "(expires {time} UTC)"
+msgstr ""
+
+msgid "There is no saved draft to preview. Save the draft first."
+msgstr ""
+
+msgid "Could not create a preview link. Please try again."
+msgstr ""
+
+msgid "Publish the saved draft? It becomes the live look immediately, and the published version is immutable."
+msgstr ""
+
+msgid "Publishing…"
+msgstr ""
+
+msgid "Could not publish the draft. Please try again."
+msgstr ""
+
+msgid "Retire the live theme? The site falls back to the default theme until you publish or roll back."
+msgstr ""
+
+msgid "Retiring…"
+msgstr ""
+
+msgid "Could not retire the live theme. Please try again."
+msgstr ""
+
+msgid "Roll the live theme back to version {number}? It becomes the live look immediately."
+msgstr ""
+
+msgid "Roll the live theme back to this version? It becomes the live look immediately."
+msgstr ""
+
+msgid "Rolling back…"
+msgstr ""
+
+msgid "Could not roll back to that version. Please try again."
+msgstr ""
+
+msgid "{table} ({count} row(s))"
+msgstr ""
+
+msgid "{key} (withheld) — {reason}"
+msgstr ""
+
+msgid "{key} (row cap) — incomplete"
+msgstr ""
+
+msgid "Exporting…"
+msgstr ""
+
+msgid "Disclosure recorded and audited."
+msgstr ""
+
+msgid "No such tenant user in this tenant."
+msgstr ""
+
+msgid "Could not export that subject's data. Please try again."
+msgstr ""
+
+msgid "Recording…"
+msgstr ""
+
+msgid "Could not record that erasure request. Please try again."
+msgstr ""
+
+msgid "State the ground for approving this erasure (at least 8 characters). This cannot be undone."
+msgstr ""
+
+msgid "State the ground for rejecting this erasure (at least 8 characters)."
+msgstr ""
+
+msgid "Erasing…"
+msgstr ""
+
+msgid "An erasure must be decided by somebody other than the person who requested it."
+msgstr ""
+
+msgid "That request has already been decided."
+msgstr ""
+
+msgid "The reason must be at least 8 characters."
+msgstr ""
+
+msgid "Could not record that decision. Please try again."
+msgstr ""
+
+msgid "A rebuild needs a reason — it is recorded in the audit trail."
+msgstr ""
+
+msgid "Could not start the rebuild. Please try again."
+msgstr ""
+
+msgid "Starting…"
+msgstr ""
+
+msgid "Cancel the running rebuild of {key}? Its progress so far is kept, but the read model stays partial until a rebuild completes."
+msgstr ""
+
+msgid "Could not cancel the rebuild. Please try again."
+msgstr ""
+
+msgid "Could not reconcile the projection. Please try again."
+msgstr ""
+
+msgid "Reconciling…"
+msgstr ""
+
+msgid "this schedule"
+msgstr ""
+
+msgid "Disable the {label} export schedule? It is retired, not paused — re-enabling means creating a new schedule."
+msgstr ""
+
+msgid "Could not disable the schedule. Please try again."
+msgstr ""
+
+msgid "Disabling…"
+msgstr ""
+
+msgid "Interval must be a whole number of minutes."
+msgstr ""
+
+msgid "Could not create the schedule. Please try again."
+msgstr ""
+
+msgid "Could not generate the export. Please try again."
+msgstr ""
+
+msgid "Generating…"
+msgstr ""
+
+msgid "Choose a file to upload."
+msgstr ""
+
+msgid "Reading the file…"
+msgstr ""
+
+msgid "Uploading… {progress}"
+msgstr ""
+
+msgid "Uploaded. Reloading…"
+msgstr ""
+
+msgid "The file could not be read from disk. Nothing was uploaded."
+msgstr ""
+
+msgid "Could not restore the media object. Please try again."
+msgstr ""
+
+msgid "this object"
+msgstr ""
+
+msgid "Purge {label}? This removes its registry row permanently and cannot be undone. The stored file is removed later by the reconciliation job."
+msgstr ""
+
+msgid "This object is still referenced by another resource. Remove that reference first."
+msgstr ""
+
+msgid "Could not purge the media object. Please try again."
+msgstr ""
+
+msgid "Could not save the usage rights. Please try again."
+msgstr ""
+
+msgid "Push is not configured on this deployment, so this browser cannot subscribe."
+msgstr ""
+
+msgid "This browser is subscribed, but the server has no active record of it. Enable again to repair."
+msgstr ""
+
+msgid "Notifications are off on this device."
+msgstr ""
+
+msgid "Notifications are on for this device ({endpoint})."
+msgstr ""
+
+msgid "No VAPID public key is configured on this deployment."
+msgstr ""
+
+msgid "Asking this browser for permission…"
+msgstr ""
+
+msgid "The device could not be revoked."
+msgstr ""
+
+msgid "You have no active device. Enable notifications above first."
+msgstr ""
+
+msgid "Push delivery is switched off on this deployment."
+msgstr ""
+
+msgid "The test notification could not be queued."
+msgstr ""
+
+msgid "Test notification queued. It arrives on the next push:dispatch pass."
+msgstr ""
+
+msgid "That message is no longer waiting in the queue — it was already sent, failed, or is being sent right now."
+msgstr ""
+
+msgid "The message could not be cancelled."
+msgstr ""
+
+msgid "Your access to the push console was revoked. Reload the page to see what you can still view."
+msgstr ""
+
+msgid "Planning…"
+msgstr ""
+
+msgid "That table is not a registered lifecycle descriptor."
+msgstr ""
+
+msgid "Check the table key and the retention override, then try again."
+msgstr ""
+
+msgid "Could not run the plan. Please try again."
+msgstr ""
+
+msgid "Check the scope, reason and authority reference, then try again."
+msgstr ""
+
+msgid "Could not place the hold. Please try again."
+msgstr ""
+
+msgid "Placing…"
+msgstr ""
+
+msgid "Release this legal hold? Ordinary retention and purge resume for what it covered."
+msgstr ""
+
+msgid "The release reason must be at least ten characters."
+msgstr ""
+
+msgid "That hold has already been released."
+msgstr ""
+
+msgid "Could not release the hold. Please try again."
+msgstr ""
+
+msgid "Releasing…"
+msgstr ""
