@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:441c364ecab4cc6aa2f075bd1563f6dc33c06eb953633135c4132284178bc035 -->
+<!-- i18n-source-hash: sha256:1be492cf042499eabdb9f60ab5390df9fddcd7ad60685afa9a3c2b8cd015f8ad -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -220,7 +220,9 @@ backup, enkripsi atau penyiapan role). Gladi tidak pernah menargetkan produksi.
    dengan sengaja (#2417): tinggalkan baris itu.
 4. **Migrasi maju:** `bun run db:migrate` pada database hasil restore untuk
    membuktikan rilis saat ini berlaku di atas data hasil restore
-   ([`production-preflight-runbook.md`](production-preflight-runbook.md)).
+   ([`production-preflight-runbook.md`](production-preflight-runbook.md)). Bila
+   `sql/1372` berhenti pada akun yang memakai alamat yang sama, `bun run
+identity:principals:preflight` menyebutkannya; putuskan seperti di produksi.
 5. **Bandingkan** dengan isi produksi pada saat backup bila bisa: jumlah baris
    tabel domain (`awcms_booking_reservations`,
    `awcms_booking_resource_allocations`, `awcms_hr_attendance_events`, tabel
@@ -338,7 +340,8 @@ WHERE relrowsecurity` untuk FORCE.
      pemulihan dengan id itu. Orang itu ditambahkan sesudah backup, atau backup-nya lebih
      tua daripada `sql/1372`. Pada kasus kedua akunnya mungkin masih memakai kata sandi
      lama. Daftar akun yang ditautkan sesudah
-     backup, dengan koneksi langkah 8:
+     backup, dengan peran yang tidak disaring
+     row-level security (peran yang dipakai backup):
 
      ```sql
      SELECT i.tenant_id, u.id AS tenant_user_id

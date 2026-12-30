@@ -216,7 +216,9 @@ backup, encryption or role set-up). The drill never targets production itself.
    purpose (#2417): leave those rows out.
 4. **Migrate forward:** `bun run db:migrate` against the restored database to
    prove the current release applies on the restored data
-   ([`production-preflight-runbook.md`](production-preflight-runbook.md)).
+   ([`production-preflight-runbook.md`](production-preflight-runbook.md)). When
+   `sql/1372` stops on accounts that share an address, `bun run
+identity:principals:preflight` names them; decide as was done in production.
 5. **Compare** with what production holds at the backup's instant, where you
    can: row counts for the domain tables (`awcms_booking_reservations`,
    `awcms_booking_resource_allocations`, `awcms_hr_attendance_events`, the
@@ -328,7 +330,8 @@ pg_class WHERE relrowsecurity` for FORCE.
      `password_changed` or `mfa_changed` entry whose person the restored database does not
      have under that id. That person was added after the backup, or the backup is older than
      `sql/1372`. In the second case the account may still have the old password. List the
-     accounts linked after the backup, with the connection of step 8:
+     accounts linked after the backup, with a role that row-level
+     security does not filter (the role the backup uses):
 
      ```sql
      SELECT i.tenant_id, u.id AS tenant_user_id
