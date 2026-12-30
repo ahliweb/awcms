@@ -253,6 +253,16 @@ function statusVariant(status: string): string {
       <form method="post" id="tenants-create-form" class="admin-create-form">
         <p
           id="tenants-create-error"
+          data-msg-code-taken={t(
+            "That tenant code is already taken. Choose another."
+          )}
+          data-msg-invalid={t(
+            "Check the fields and try again — the owner password must be at least 12 characters and not a commonly used password."
+          )}
+          data-msg-create-failed={t(
+            "Could not provision the tenant. Please try again."
+          )}
+          data-msg-provisioning={t("Provisioning…")}
           class="admin-create-error"
           role="alert"
           hidden
@@ -411,6 +421,8 @@ function statusVariant(status: string): string {
   } from "../../lib/ui/admin-form-client";
 
   const formError = messageBox("tenants-create-error");
+  const text: DOMStringMap =
+    document.getElementById("tenants-create-error")?.dataset ?? {};
 
   onSubmit("tenants-create-form", async ({ data, submit }) => {
     await mutateAndReload(
@@ -435,11 +447,11 @@ function statusVariant(status: string): string {
         ),
       (errorCode) =>
         errorCode === "TENANT_CODE_TAKEN"
-          ? "That tenant code is already taken. Choose another."
+          ? (text.msgCodeTaken ?? "")
           : errorCode === "VALIDATION_ERROR"
-            ? "Check the fields and try again — the owner password must be at least 12 characters and not a commonly used password."
-            : "Could not provision the tenant. Please try again.",
-      "Provisioning…"
+            ? (text.msgInvalid ?? "")
+            : (text.msgCreateFailed ?? ""),
+      text.msgProvisioning ?? ""
     );
   });
 </script>

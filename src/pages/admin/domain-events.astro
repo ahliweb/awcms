@@ -399,6 +399,10 @@ const deliveryColumns = canReplay ? 7 : 6;
   {canSeeAnything && !loadError && (
     <p
       id="domain-events-action-error"
+      data-msg-resume-failed={t(
+        "Could not resume the consumer. Please try again."
+      )}
+      data-msg-resuming={t("Resuming…")}
       class="admin-create-error"
       role="alert"
       hidden
@@ -886,6 +890,8 @@ const deliveryColumns = canReplay ? 7 : 6;
   import { initReasonPanel } from "../../lib/ui/reason-panel-client";
 
   const actionError = messageBox("domain-events-action-error");
+  const text: DOMStringMap =
+    document.getElementById("domain-events-action-error")?.dataset ?? {};
 
   // Pause and replay are entirely handled by `ReasonPanel` above (Issue #854
   // part 3) — their `data-reason-*` attributes carry the target URL, the
@@ -907,8 +913,8 @@ const deliveryColumns = canReplay ? 7 : 6;
           "POST",
           `/api/v1/domain-events/consumers/${encodeURIComponent(name)}/resume`
         ),
-      "Could not resume the consumer. Please try again.",
-      "Resuming…"
+      text.msgResumeFailed ?? "",
+      text.msgResuming ?? ""
     );
   });
 </script>

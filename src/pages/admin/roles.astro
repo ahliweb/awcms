@@ -681,8 +681,9 @@ const colCount = canConfigure ? 5 : 4;
     const code = button.dataset.roleCode ?? roleId;
 
     if (button.dataset.roleAction === "rename") {
+      if (!text.msgRenamePrompt) return;
       const next = window.prompt(
-        text.msgRenamePrompt ?? "",
+        text.msgRenamePrompt,
         button.dataset.roleName ?? ""
       );
       if (next === null || next.trim().length === 0) return;
@@ -699,12 +700,11 @@ const colCount = canConfigure ? 5 : 4;
     }
 
     if (button.dataset.roleAction === "delete") {
-      if (
-        !(await confirmAction(
-          (text.msgDeleteQuestion ?? "").replace("{code}", () => code)
-        ))
-      )
-        return;
+      const question = (text.msgDeleteQuestion ?? "").replace(
+        "{code}",
+        () => code
+      );
+      if (!question || !(await confirmAction(question))) return;
       const reason = (
         window.prompt(text.msgDeleteReasonPrompt ?? "") ?? ""
       ).trim();
@@ -725,12 +725,11 @@ const colCount = canConfigure ? 5 : 4;
     }
 
     if (button.dataset.roleAction === "restore") {
-      if (
-        !(await confirmAction(
-          (text.msgRestoreQuestion ?? "").replace("{code}", () => code)
-        ))
-      )
-        return;
+      const question = (text.msgRestoreQuestion ?? "").replace(
+        "{code}",
+        () => code
+      );
+      if (!question || !(await confirmAction(question))) return;
 
       await mutateAndReload(
         button,
@@ -745,7 +744,8 @@ const colCount = canConfigure ? 5 : 4;
     if (button.dataset.roleAction === "revoke") {
       const permissionId = button.dataset.permissionId;
       if (!permissionId) return;
-      if (!(await confirmAction(text.msgRevokeQuestion ?? ""))) return;
+      const question = text.msgRevokeQuestion;
+      if (!question || !(await confirmAction(question))) return;
 
       await mutateAndReload(
         button,

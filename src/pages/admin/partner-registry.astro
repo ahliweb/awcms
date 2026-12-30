@@ -148,6 +148,36 @@ const canReinstate = screen.state === "allowed" && screen.data.canReinstate;
     <>
       <p
         id="partner-registry-action-error"
+        data-msg-tenant-not-found={t(
+          "No tenant on this deployment has that id. It must already exist — this screen does not create one."
+        )}
+        data-msg-conflict={t(
+          "That tenant is already a partner, that code is taken, or you named the platform tenant itself."
+        )}
+        data-msg-invalid={t(
+          "Check the id, the code and the name. The code is lower-case letters, digits and hyphens."
+        )}
+        data-msg-register-failed={t(
+          "Could not register that partner. Please try again."
+        )}
+        data-msg-this-partner={t("this partner")}
+        data-msg-not-registered={t(
+          "That partner is no longer registered. Reload the page."
+        )}
+        data-msg-suspend-question={t(
+          "Suspend {code}? Every delegated actor it placed stops being served at their next request, in every customer tenant. No grant is deleted — reinstating restores all of it."
+        )}
+        data-msg-suspending={t("Suspending…")}
+        data-msg-suspend-failed={t(
+          "Could not suspend that partner. Please try again."
+        )}
+        data-msg-reinstate-question={t(
+          "Reinstate {code}? Its surviving grants start applying again."
+        )}
+        data-msg-reinstating={t("Reinstating…")}
+        data-msg-reinstate-failed={t(
+          "Could not reinstate that partner. Please try again."
+        )}
         class="state-notice"
         role="alert"
         hidden
@@ -342,6 +372,8 @@ const canReinstate = screen.state === "allowed" && screen.data.canReinstate;
   import { confirmAction } from "../../lib/ui/confirm-dialog-client";
 
   const errorBox = messageBox("partner-registry-action-error");
+  const text: DOMStringMap =
+    document.getElementById("partner-registry-action-error")?.dataset ?? {};
 
   onSubmit("register-partner-form", async ({ data, submit }) => {
     await mutateAndReload(
@@ -355,12 +387,12 @@ const canReinstate = screen.state === "allowed" && screen.data.canReinstate;
         }),
       (errorCode) =>
         errorCode === "TENANT_NOT_FOUND"
-          ? "No tenant on this deployment has that id. It must already exist — this screen does not create one."
+          ? (text.msgTenantNotFound ?? "")
           : errorCode === "CONFLICT"
-            ? "That tenant is already a partner, that code is taken, or you named the platform tenant itself."
+            ? (text.msgConflict ?? "")
             : errorCode === "VALIDATION_FAILED"
-              ? "Check the id, the code and the name. The code is lower-case letters, digits and hyphens."
-              : "Could not register that partner. Please try again."
+              ? (text.msgInvalid ?? "")
+              : (text.msgRegisterFailed ?? "")
     );
   });
 
@@ -368,7 +400,7 @@ const canReinstate = screen.state === "allowed" && screen.data.canReinstate;
   function wireStatus(
     action: "suspend" | "reinstate",
     status: "suspended" | "active",
-    confirmFor: (code: string) => string,
+    questionTemplate: string,
     busyLabel: string,
     failure: string
   ): void {
@@ -376,12 +408,9 @@ const canReinstate = screen.state === "allowed" && screen.data.canReinstate;
       const partnerTenantId = button.dataset.partnerTenantId;
       if (!partnerTenantId) return;
 
-      if (
-        !(await confirmAction(
-          confirmFor(button.dataset.partnerCode ?? "this partner")
-        ))
-      )
-        return;
+      const code = button.dataset.partnerCode ?? text.msgThisPartner ?? "";
+      const question = questionTemplate.replace("{code}", () => code);
+      if (!question || !(await confirmAction(question))) return;
 
       await mutateAndReload(
         button,
@@ -393,9 +422,7 @@ const canReinstate = screen.state === "allowed" && screen.data.canReinstate;
             { status }
           ),
         (errorCode) =>
-          errorCode === "NOT_FOUND"
-            ? "That partner is no longer registered. Reload the page."
-            : failure,
+          errorCode === "NOT_FOUND" ? (text.msgNotRegistered ?? "") : failure,
         busyLabel
       );
     });
@@ -404,17 +431,16 @@ const canReinstate = screen.state === "allowed" && screen.data.canReinstate;
   wireStatus(
     "suspend",
     "suspended",
-    (code) =>
-      `Suspend ${code}? Every delegated actor it placed stops being served at their next request, in every customer tenant. No grant is deleted — reinstating restores all of it.`,
-    "Suspending…",
-    "Could not suspend that partner. Please try again."
+    text.msgSuspendQuestion ?? "",
+    text.msgSuspending ?? "",
+    text.msgSuspendFailed ?? ""
   );
 
   wireStatus(
     "reinstate",
     "active",
-    (code) => `Reinstate ${code}? Its surviving grants start applying again.`,
-    "Reinstating…",
-    "Could not reinstate that partner. Please try again."
+    text.msgReinstateQuestion ?? "",
+    text.msgReinstating ?? "",
+    text.msgReinstateFailed ?? ""
   );
 </script>
