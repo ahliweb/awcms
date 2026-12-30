@@ -116,7 +116,8 @@ engine be driven from a fixture registry in tests.
   legal hold on `comments.comments`. Also ages abuse reports, see below.
   The comments of a registered author whose processing is restricted (a `requested` or
   `applied` request, ADR-0203, Issue #2463) keep their author fields; anonymous comments,
-  subscriptions and reports name no account and are not held.
+  subscriptions and reports name no account and are not held, and neither is a comment already
+  marked `[erased]` by the person's own erasure.
 
 ## Retention of abuse reports (enforced, Issue #1933)
 

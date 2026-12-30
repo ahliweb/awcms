@@ -176,7 +176,13 @@ changes and the caller retries.
   - `comments:retention` keeps the author fields of the aged comments of a restricted
     registered author.
   - The question is part of each statement, before its `LIMIT`. When it cannot be answered,
-    the pass of that tenant deletes and changes nothing.
+    the visit pass of that tenant deletes and changes nothing, and no comment is anonymized.
+    The abuse-report passes of `comments:retention` run first, in their own transactions,
+    and stay done.
+  - A row the erasure the person asked for has already marked `[erased]` is not held: the
+    session, the event or the comment follows the normal age passes.
+  - There is no database floor for these tables: the condition is in the job's statements
+    only.
   - Not covered: anonymous visits and comments, the daily visit totals, reply subscriptions
     (they hold a keyed hash and an encrypted address), abuse reports and abuse telemetry.
     The public visit beacon records no account today, so the visits it collects are tied to

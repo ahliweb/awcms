@@ -10,6 +10,8 @@
  * - Drop the question about the session of an event, or about the events of a
  *   session -> "a session and its events are tied both ways" goes RED.
  * - Move a clause after the LIMIT -> "takes no place in a batch" goes RED.
+ * - Drop the clause of the session DELETE -> "without events" goes RED.
+ * - Drop an `[erased]` pass-through -> "already erased" goes RED.
  * - Drop `requested` from the status list -> the request tests go RED.
  * - Ask in a separate step that reads a failure as "nobody" -> "nothing is
  *   touched when the question cannot be answered" goes RED.
@@ -41,6 +43,7 @@ import {
   previewCommentsRetention
 } from "../../src/modules/comments/application/comment-retention";
 import { legalHoldGuardPortAdapter } from "../../src/modules/data-lifecycle/application/legal-hold-guard-port-adapter";
+import { ANONYMIZED_TEXT } from "../../src/modules/data-lifecycle/application/subject-data-executor";
 import { purgeVisitorAnalyticsData } from "../../src/modules/visitor-analytics/application/retention-purge";
 import { VISITOR_ANALYTICS_SETTINGS_DEFAULTS } from "../../src/modules/visitor-analytics/domain/visitor-analytics-settings";
 
@@ -383,6 +386,73 @@ suite("visits, comments and a processing restriction", () => {
     expect(await eventExists(byEvent)).toBe(true);
     expect(await sessionState(bySession)).toBe("untouched");
     expect(await sessionState(unnamedSession)).toBe("untouched");
+  });
+
+  test("an old session of a restricted person without events is not deleted", async () => {
+    if (!workerReady()) return;
+
+    const restricted = await person(T1);
+    const empty = await session(T1, restricted.identityId, OLD_DAYS);
+
+    await restrict(T1, restricted.profileId);
+    await purgeVisits(T1);
+
+    expect(await sessionState(empty)).toBe("untouched");
+  });
+
+  test("rows already erased at the person's request are not held", async () => {
+    if (!workerReady()) return;
+
+    const restricted = await person(T1);
+    const erased = await oldVisits(T1, restricted);
+    // An event without an account, in a session that will be marked.
+    const unnamed = await visit(T1, erased.session, null, OLD_DAYS);
+    const written = await comment(T1, restricted);
+    const admin = getAdminSql();
+
+    // What the subject erasure writes into these columns.
+    await admin`
+      UPDATE awcms_visitor_sessions
+      SET visitor_key_hash = ${ANONYMIZED_TEXT}, ip_hash = ${ANONYMIZED_TEXT},
+          user_agent_hash = ${ANONYMIZED_TEXT},
+          login_identifier_snapshot = ${ANONYMIZED_TEXT}, ip_address = NULL
+      WHERE identity_id = ${restricted.identityId}
+    `;
+    await admin`
+      UPDATE awcms_visit_events
+      SET ip_hash = ${ANONYMIZED_TEXT}, user_agent_hash = ${ANONYMIZED_TEXT},
+          geo = '{}'::jsonb
+      WHERE identity_id = ${restricted.identityId}
+    `;
+    await admin`
+      UPDATE awcms_comments_comments
+      SET author_ip_hash = ${ANONYMIZED_TEXT},
+          author_display_name = ${ANONYMIZED_TEXT}
+      WHERE id = ${written}
+    `;
+
+    await restrict(T1, restricted.profileId);
+    await purgeVisits(T1);
+
+    expect(await eventExists(erased.event)).toBe(false);
+    expect(await eventExists(unnamed)).toBe(false);
+    expect(await sessionState(erased.session)).toBe("absent");
+
+    const [idle] = (await admin`
+      SELECT visitor_key_hash, identity_id, login_identifier_snapshot
+      FROM awcms_visitor_sessions WHERE id = ${erased.idle}
+    `) as {
+      visitor_key_hash: string;
+      identity_id: string | null;
+      login_identifier_snapshot: string | null;
+    }[];
+
+    expect(idle!.visitor_key_hash).toStartWith("anonymized:");
+    expect(idle!.identity_id).toBeNull();
+    expect(idle!.login_identifier_snapshot).toBeNull();
+
+    expect(await anonymizeComments(T1)).toBe(1);
+    expect(await named(written)).toBe(false);
   });
 
   test("a restricted person takes no place in a batch of visits", async () => {

@@ -181,7 +181,8 @@ separate data controller, and FORCE RLS models the correct thing.
   location results, your account, your profile and records of messages sent to you (not WhatsApp
   records that hold only your number, and not email sent to an address you no longer use
   with us), and the visit and comment records that name your account, until the restriction ends, also after
-  their normal period."
+  their normal period. Visits collected today are not linked to your account, so they are
+  still deleted after their normal period."
 - **Newsletter addresses that left.** Kept for one year after the day the person left,
   because that record answers a later complaint. Decided by the owner on 27 December 2026.
   The permanent privacy notice names the period

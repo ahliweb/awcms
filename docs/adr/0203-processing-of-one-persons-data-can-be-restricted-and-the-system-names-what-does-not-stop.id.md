@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:076c40a0bc5e3be8b131a7a066f7761cea99245c98f12f767b3eb756c9968d10 -->
+<!-- i18n-source-hash: sha256:9e3d6033517ca459cfc61e26d96114d4e7f5bcfd3696c413b50eddd685b557f6 -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -188,7 +188,13 @@ lama tidak ada yang berubah dan pemanggilnya mencoba lagi.
   - `comments:retention` menahan isian penulis pada komentar lama milik penulis terdaftar
     yang dibatasi.
   - Pertanyaannya bagian dari tiap pernyataan, sebelum `LIMIT`-nya. Bila tidak bisa dijawab,
-    putaran tenant itu tidak menghapus atau mengubah apa pun.
+    putaran kunjungan tenant itu tidak menghapus atau mengubah apa pun, dan tidak ada
+    komentar yang dianonimkan. Lintasan laporan penyalahgunaan pada `comments:retention`
+    berjalan lebih dulu, dalam transaksinya sendiri, dan tetap terlaksana.
+  - Baris yang sudah ditandai `[erased]` oleh penghapusan yang diminta orangnya tidak
+    ditahan: sesi, event, atau komentarnya mengikuti lintasan umur biasa.
+  - Tidak ada lantai basis data untuk tabel-tabel ini: syaratnya hanya ada di pernyataan
+    job.
   - Tidak dicakup: kunjungan dan komentar anonim, total kunjungan harian, langganan balasan
     (isinya hash berkunci dan alamat terenkripsi), laporan penyalahgunaan, dan telemetri
     penyalahgunaan. Beacon kunjungan publik saat ini tidak mencatat akun, jadi kunjungan

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:4c09e49f0404df6dbf867ee6dfcee6fece3d6baede97fe07eb36e52781f69b82 -->
+<!-- i18n-source-hash: sha256:b41b2543da691a89e73dc2afb45ec65879a85b1d12aa0e7bde0d87c6b4b551d6 -->
 
 # visitor_analytics
 
@@ -59,7 +59,8 @@ justru itulah sebabnya ia menjadi modul tersendiri.
 - **Orang yang dibatasi dilewati** (ADR-0203, Isu #2463). Selama sebuah pembatasan
   `requested` atau `applied`, event dan sesi yang menyebut akunnya tidak dihapus,
   dikosongkan, atau dianonimkan. Baris tanpa akun dihapus menurut umur, dan beacon publik
-  saat ini tidak mencatat akun.
+  saat ini tidak mencatat akun. Baris yang sudah ditandai `[erased]` oleh penghapusan atas
+  permintaan orangnya tidak ditahan. Tidak ada lantai basis data untuk tabel-tabel ini.
 
 ## Retensi sesi (Issue #1686, keputusan pemilik K19, 6 Des 2026)
 

@@ -54,7 +54,8 @@ needs than `reporting`/`logging` are exactly why it is its own module.
 - **A restricted person is skipped** (ADR-0203, Issue #2463). While a restriction is
   `requested` or `applied`, the events and sessions that name the account are not deleted,
   cleared or anonymized. Rows without an account are purged by age, and the public beacon
-  records none today.
+  records none today. A row already marked `[erased]` by the person's own erasure is not held.
+  There is no database floor for these tables.
 
 ## Session retention (Issue #1686, owner decision K19, 6 Dec 2026)
 

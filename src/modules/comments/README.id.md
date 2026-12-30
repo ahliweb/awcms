@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:179292b6941c0008aeaaee61c266a60edae07b18b3c493d9c26ccf2d5c068f15 -->
+<!-- i18n-source-hash: sha256:aacb0c6539c4205f7a0cf4ae0eb99a7b5ec4d3ccb5180f134f7592a82d944243 -->
 
 # comments
 
@@ -125,7 +125,8 @@ memungkinkan mesinnya digerakkan dari registry fixture di dalam pengujian.
   aktif pada `comments.comments`.
   Komentar penulis terdaftar yang pemrosesan datanya dibatasi (permintaan `requested` atau
   `applied`, ADR-0203, Isu #2463) tetap memuat isian penulisnya; komentar anonim, langganan,
-  dan laporan tidak menyebut akun dan tidak ditahan.
+  dan laporan tidak menyebut akun dan tidak ditahan, begitu juga komentar yang sudah ditandai
+  `[erased]` oleh penghapusan atas permintaan orangnya.
 
 ## Retensi laporan penyalahgunaan (ditegakkan, Isu #1933)
 

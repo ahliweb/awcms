@@ -69,6 +69,12 @@
  * takes no place in a batch, and when the question cannot be answered the
  * statement fails and the whole pass of that tenant rolls back.
  *
+ * A restriction never delays an erasure the person asked for (ADR-0203 section
+ * 6). A row the subject erasure already marked (`[erased]` in the server-computed
+ * `visitor_key_hash` of a session or `ip_hash` of an event, which neither the
+ * collector nor a visitor can write) passes these conditions and follows the
+ * normal age passes.
+ *
  * A row is tied to a person by `identity_id` only. A row without one (an
  * anonymous visit, and every row the public beacon writes today) is purged by
  * age, even if the same browser belongs to a restricted person: the keyed
@@ -207,8 +213,9 @@ export async function purgeVisitorAnalyticsData(
     WHERE id IN (
       SELECT e.id FROM awcms_visit_events e
       WHERE e.tenant_id = ${tenantId} AND e.occurred_at < ${eventCutoff}
-        -- Issue #2463: the account of the event is restricted ...
-        AND NOT EXISTS (
+        -- Issue #2463: an erased event goes by age whoever it named. Otherwise it
+        -- stays while the account of the event is restricted ...
+        AND (e.ip_hash = '[erased]' OR (NOT EXISTS (
           SELECT 1 FROM awcms_processing_restrictions pr
           JOIN awcms_identities i
             ON i.tenant_id = pr.tenant_id AND i.profile_id = pr.profile_id
@@ -226,7 +233,8 @@ export async function purgeVisitorAnalyticsData(
           WHERE pr.tenant_id = ${tenantId}
             AND pr.status IN ('requested', 'applied')
             AND s.id = e.visitor_session_id
-        )
+            AND s.visitor_key_hash <> '[erased]'
+        )))
       ORDER BY e.occurred_at ASC
       LIMIT ${batchLimit}
     )
@@ -246,8 +254,8 @@ export async function purgeVisitorAnalyticsData(
       WHERE s.tenant_id = ${tenantId}
         AND s.last_seen_at < now() - make_interval(days => ${rawDetailRetentionDays})
         AND (s.ip_address IS NOT NULL OR s.login_identifier_snapshot IS NOT NULL)
-        -- Issue #2463
-        AND NOT EXISTS (
+        -- Issue #2463: an erased session goes by age whoever it named.
+        AND (s.visitor_key_hash = '[erased]' OR (NOT EXISTS (
           SELECT 1 FROM awcms_processing_restrictions pr
           JOIN awcms_identities i
             ON i.tenant_id = pr.tenant_id AND i.profile_id = pr.profile_id
@@ -264,7 +272,8 @@ export async function purgeVisitorAnalyticsData(
           WHERE pr.tenant_id = ${tenantId}
             AND pr.status IN ('requested', 'applied')
             AND e.visitor_session_id = s.id
-        )
+            AND e.ip_hash IS DISTINCT FROM '[erased]'
+        )))
       ORDER BY s.last_seen_at ASC
       LIMIT ${batchLimit}
     )
@@ -286,14 +295,14 @@ export async function purgeVisitorAnalyticsData(
           WHERE e.visitor_session_id = s.id
         )
         -- Issue #2463
-        AND NOT EXISTS (
+        AND (s.visitor_key_hash = '[erased]' OR NOT EXISTS (
           SELECT 1 FROM awcms_processing_restrictions pr
           JOIN awcms_identities i
             ON i.tenant_id = pr.tenant_id AND i.profile_id = pr.profile_id
           WHERE pr.tenant_id = ${tenantId}
             AND pr.status IN ('requested', 'applied')
             AND i.id = s.identity_id
-        )
+        ))
       ORDER BY s.last_seen_at ASC
       LIMIT ${batchLimit}
     )
@@ -331,8 +340,8 @@ export async function purgeVisitorAnalyticsData(
       WHERE s.tenant_id = ${tenantId}
         AND s.last_seen_at < now() - make_interval(days => ${anonymizeAfterDays})
         AND s.visitor_key_hash NOT LIKE 'anonymized:%'
-        -- Issue #2463
-        AND NOT EXISTS (
+        -- Issue #2463: an erased session goes by age whoever it named.
+        AND (s.visitor_key_hash = '[erased]' OR (NOT EXISTS (
           SELECT 1 FROM awcms_processing_restrictions pr
           JOIN awcms_identities i
             ON i.tenant_id = pr.tenant_id AND i.profile_id = pr.profile_id
@@ -349,7 +358,8 @@ export async function purgeVisitorAnalyticsData(
           WHERE pr.tenant_id = ${tenantId}
             AND pr.status IN ('requested', 'applied')
             AND e.visitor_session_id = s.id
-        )
+            AND e.ip_hash IS DISTINCT FROM '[erased]'
+        )))
       ORDER BY s.last_seen_at ASC
       LIMIT ${batchLimit}
     )

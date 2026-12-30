@@ -22,7 +22,9 @@
  * part of the statement that picks the batch, so when it cannot be answered
  * nothing is anonymized. An anonymous comment names no account and is
  * anonymized by age, whoever wrote it. Subscriptions and reports name no
- * account either.
+ * account either. A comment the subject erasure already marked (`[erased]` in
+ * the server-computed `author_ip_hash`) is not held: a restriction never delays
+ * an erasure the person asked for (ADR-0203 section 6).
  *
  * Two more passes own the abuse-report ledger (`awcms_comments_reports`, Issue
  * #1933, sql/985): `anonymizeResolvedReports` (90 days after the report was
@@ -95,8 +97,9 @@ export async function anonymizeAgedComments(
         AND (c.author_email_hash IS NOT NULL
              OR c.author_ip_hash IS NOT NULL
              OR c.author_display_name IS NOT NULL)
-        -- Issue #2463: the registered author is restricted.
-        AND NOT EXISTS (
+        -- Issue #2463: the registered author is restricted, and the comment was
+        -- not erased at their request.
+        AND (c.author_ip_hash = '[erased]' OR NOT EXISTS (
           SELECT 1 FROM awcms_processing_restrictions pr
           JOIN awcms_identities i
             ON i.tenant_id = pr.tenant_id AND i.profile_id = pr.profile_id
@@ -105,7 +108,7 @@ export async function anonymizeAgedComments(
           WHERE pr.tenant_id = ${tenantId}
             AND pr.status IN ('requested', 'applied')
             AND tu.id = c.author_user_id
-        )
+        ))
       ORDER BY c.created_at
       LIMIT ${batchLimit}
     )
@@ -225,7 +228,7 @@ export async function previewCommentsRetention(
           AND (c.author_email_hash IS NOT NULL
                OR c.author_ip_hash IS NOT NULL
                OR c.author_display_name IS NOT NULL)
-          AND NOT EXISTS (
+          AND (c.author_ip_hash = '[erased]' OR NOT EXISTS (
             SELECT 1 FROM awcms_processing_restrictions pr
             JOIN awcms_identities i
               ON i.tenant_id = pr.tenant_id AND i.profile_id = pr.profile_id
@@ -234,7 +237,7 @@ export async function previewCommentsRetention(
             WHERE pr.tenant_id = ${tenantId}
               AND pr.status IN ('requested', 'applied')
               AND tu.id = c.author_user_id
-          )
+          ))
       `) as { count: number }[]);
 
   const subscriptionRows = (await tx`

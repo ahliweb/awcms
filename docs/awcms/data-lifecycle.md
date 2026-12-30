@@ -385,7 +385,9 @@ A person may ask that their data is only stored and no longer used. The rules ar
   events and sessions that name the account, and `comments:retention` keeps the author fields
   of the registered author's comments. Anonymous visits and comments, reply subscriptions,
   abuse reports and the daily totals name no account and are not covered. The public visit
-  beacon records no account today, so the visits it collects are purged by age. When the
+  beacon records no account today, so the visits it collects are purged by age. Rows the
+  person's own erasure already marked `[erased]` are not held. There is no database floor
+  for these tables. When the
   question fails, the visit purge rolls back that tenant and goes on with the others; the
   comment job stops.
 - **When the restriction question fails** in one of these three jobs (for example a missing

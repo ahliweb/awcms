@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:95e30eeef954c10e809a9ed1cd913920bad3c3341fbf7c745e9b9cc87e04f4e1 -->
+<!-- i18n-source-hash: sha256:0c0f34a19d2f55dc61c01dff347343dc73f63bb346e2f8f0346366921e8e16f4 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -395,7 +395,9 @@ Seseorang boleh meminta agar datanya hanya disimpan dan tidak dipakai lagi. Atur
   menahan isian penulis pada komentar penulis terdaftar itu. Kunjungan dan komentar anonim,
   langganan balasan, laporan penyalahgunaan, dan total harian tidak menyebut akun dan tidak
   dicakup. Beacon kunjungan publik saat ini tidak mencatat akun, jadi kunjungan yang
-  dikumpulkannya dihapus menurut umur. Bila pertanyaannya gagal, purge kunjungan membatalkan
+  dikumpulkannya dihapus menurut umur. Baris yang sudah ditandai `[erased]` oleh penghapusan
+  atas permintaan orangnya tidak ditahan. Tidak ada lantai basis data untuk tabel-tabel ini.
+  Bila pertanyaannya gagal, purge kunjungan membatalkan
   putaran tenant itu dan lanjut ke tenant lain; job komentar berhenti.
 - **Bila pertanyaan pembatasan gagal** di salah satu dari ketiga job ini (misalnya grant
   hilang), seluruh putaran tenant itu dibatalkan: tidak ada yang dihapus, dan untuk Telegram
