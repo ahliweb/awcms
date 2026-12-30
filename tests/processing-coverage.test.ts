@@ -95,16 +95,7 @@ function asking(): string[] {
         purgeableRows.anyOf.every((group) =>
           group.some(
             (condition) =>
-              "personVia" in condition ||
-              // A row that names no account at all.
-              ("isNull" in condition &&
-                purgeableRows.anyOf
-                  .flat()
-                  .some(
-                    (other) =>
-                      "personVia" in other &&
-                      Object.values(other.match).includes(condition.column)
-                  ))
+              "personVia" in condition || "personByAddress" in condition
           )
         )
     );

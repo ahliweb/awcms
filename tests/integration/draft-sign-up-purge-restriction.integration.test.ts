@@ -16,6 +16,10 @@
  * - Count without the clause in the dry run -> "the dry-run plan" goes RED.
  * - Ask in a separate step that reads a failure as "nobody" -> "nothing is
  *   deleted when the question cannot be answered" goes RED.
+ * - Drop `personByAddress` from a descriptor, or one of its two matches, or its
+ *   normalization -> "a row without an account stays" goes RED.
+ * - Drop the tenant or the status from the address question -> "only an open
+ *   request of the same tenant" goes RED.
  *
  * Gated on `DATABASE_URL` (harness §Gating).
  */
@@ -136,7 +140,9 @@ async function draft(
 async function invitation(
   tenant: string,
   accepted: Person | null,
-  days: number = OLD_DAYS
+  days: number = OLD_DAYS,
+  address?: string,
+  status: "pending" | "expired" | "revoked" = "expired"
 ): Promise<string> {
   counter += 1;
 
@@ -147,11 +153,12 @@ async function invitation(
       INSERT INTO awcms_invitations
         (tenant_id, login_identifier, display_name, token_hash, status,
          invited_by_tenant_user_id, issued_at, expires_at, accepted_at,
-         accepted_tenant_user_id, created_at)
-      VALUES (${tenant}, ${`i-${counter}@example.test`}, 'Guest',
-              ${`hash-${counter}`}, ${accepted ? "accepted" : "expired"},
+         accepted_tenant_user_id, revoked_at, created_at)
+      VALUES (${tenant}, ${address ?? `i-${counter}@example.test`}, 'Guest',
+              ${`hash-${counter}`}, ${accepted ? "accepted" : status},
               ${staff.get(tenant)![0]}, ${daysAgo(days + 7)}, ${at},
-              ${accepted ? at : null}, ${accepted?.userId ?? null}, ${at})
+              ${accepted ? at : null}, ${accepted?.userId ?? null},
+              ${!accepted && status === "revoked" ? at : null}, ${at})
       RETURNING id
     `
   );
@@ -161,7 +168,9 @@ async function invitation(
 async function registration(
   tenant: string,
   created: Person | null,
-  days: number = OLD_DAYS
+  days: number = OLD_DAYS,
+  address?: string,
+  status: "pending" | "rejected" = "rejected"
 ): Promise<string> {
   counter += 1;
 
@@ -170,12 +179,66 @@ async function registration(
       INSERT INTO awcms_registration_requests
         (tenant_id, login_identifier, display_name, status,
          created_identity_id, created_at)
-      VALUES (${tenant}, ${`r-${counter}@example.test`}, 'Applicant',
-              ${created ? "approved" : "rejected"},
+      VALUES (${tenant}, ${address ?? `r-${counter}@example.test`}, 'Applicant',
+              ${created ? "approved" : status},
               ${created?.identityId ?? null}, ${daysAgo(days)})
       RETURNING id
     `
   );
+}
+
+async function identifier(
+  tenant: string,
+  who: Person,
+  type: "email" | "other",
+  value: string
+): Promise<void> {
+  counter += 1;
+
+  await getAdminSql()`
+    INSERT INTO awcms_profile_identifiers
+      (tenant_id, profile_id, identifier_type, normalized_value, value_hash,
+       masked_value)
+    VALUES (${tenant}, ${who.profileId}, ${type}, ${value},
+            ${`h-${counter}`}, '***')
+  `;
+}
+
+async function loginOf(who: Person): Promise<string> {
+  const rows = (await getAdminSql()`
+    SELECT login_identifier FROM awcms_identities WHERE id = ${who.identityId}
+  `) as { login_identifier: string }[];
+
+  return rows[0]!.login_identifier;
+}
+
+/** One row of every kind that names no account, for one address. */
+async function addressRows(tenant: string, address: string) {
+  return {
+    invitations: [
+      await invitation(tenant, null, OLD_DAYS, address, "pending"),
+      await invitation(tenant, null, OLD_DAYS, address, "expired"),
+      await invitation(tenant, null, OLD_DAYS, address, "revoked")
+    ],
+    registrations: [
+      await registration(tenant, null, OLD_DAYS, address, "pending"),
+      await registration(tenant, null, OLD_DAYS, address, "rejected")
+    ]
+  };
+}
+
+/** How many of them are left: invitations, then registration requests. */
+async function left(
+  rows: Awaited<ReturnType<typeof addressRows>>
+): Promise<[number, number]> {
+  const count = async (kind: keyof Rows, ids: string[]) =>
+    (await Promise.all(ids.map((id) => exists(kind, id)))).filter(Boolean)
+      .length;
+
+  return [
+    await count("invitation", rows.invitations),
+    await count("registration", rows.registrations)
+  ];
 }
 
 async function rowsOf(tenant: string, who: Person): Promise<Rows> {
@@ -357,7 +420,7 @@ suite("drafts, invitations, registrations and a restriction", () => {
     const kept = await rowsOf(T1, restricted);
     const others = await rowsOf(T1, await person(T1));
     const elsewhere = await rowsOf(T2, await person(T2));
-    // No account on the row: purged by age, as before.
+    // No account and an address of nobody: purged by age.
     const open = await invitation(T1, null);
     const refused = await registration(T1, null);
     const request = await restrict(T1, restricted.profileId);
@@ -467,6 +530,100 @@ suite("drafts, invitations, registrations and a restriction", () => {
     ).toBe(1);
     expect(await state(others)).toEqual(GONE);
     expect(await state(kept)).toEqual(KEPT);
+  });
+
+  test("a row without an account stays while its address is a restricted person's", async () => {
+    if (!workerReady()) return;
+
+    const restricted = await person(T1);
+    // Stored mixed case and padded on the row: both sides are normalized.
+    const byLogin = await addressRows(
+      T1,
+      `  ${(await loginOf(restricted)).toUpperCase()} `
+    );
+    await identifier(T1, restricted, "email", "second@example.test");
+    const byEmail = await addressRows(T1, "Second@Example.test");
+    // Only email identifiers match; a removed one still counts.
+    await identifier(T1, restricted, "other", "handle@example.test");
+    const otherType = await addressRows(T1, "handle@example.test");
+    await identifier(T1, restricted, "email", "former@example.test");
+    await getAdminSql()`
+      UPDATE awcms_profile_identifiers SET deleted_at = now()
+      WHERE tenant_id = ${T1} AND normalized_value = 'former@example.test'
+    `;
+    const removed = await addressRows(T1, "former@example.test");
+    const nobody = await addressRows(T1, "nobody@example.test");
+    const request = await restrict(T1, restricted.profileId);
+
+    await apply(request);
+    await purgeAll(T1);
+
+    expect(await left(byLogin)).toEqual([3, 2]);
+    expect(await left(byEmail)).toEqual([3, 2]);
+    expect(await left(removed)).toEqual([3, 2]);
+    expect(await left(otherType)).toEqual([0, 0]);
+    expect(await left(nobody)).toEqual([0, 0]);
+
+    await lift(request);
+    await purgeAll(T1);
+
+    expect(await left(byLogin)).toEqual([0, 0]);
+    expect(await left(byEmail)).toEqual([0, 0]);
+    expect(await left(removed)).toEqual([0, 0]);
+  });
+
+  test("only an open request of the same tenant holds an address", async () => {
+    if (!workerReady()) return;
+
+    const restricted = await person(T1);
+    const unrestricted = await person(T1);
+    const elsewhere = await addressRows(T2, await loginOf(restricted));
+    const others = await addressRows(T1, await loginOf(unrestricted));
+    // The marker of an erased row, held by nobody whatever an identifier says.
+    await identifier(T1, restricted, "email", "[erased]");
+    const erased = [
+      await invitation(T1, null, OLD_DAYS, "[erased]"),
+      await registration(T1, null, OLD_DAYS, "[erased]")
+    ] as const;
+
+    await restrict(T1, restricted.profileId);
+    await purgeAll(T1);
+    await purgeAll(T2);
+
+    expect(await left(elsewhere)).toEqual([0, 0]);
+    expect(await left(others)).toEqual([0, 0]);
+    expect(await exists("invitation", erased[0])).toBe(false);
+    expect(await exists("registration", erased[1])).toBe(false);
+  });
+
+  test("a row matched by address takes no place in a batch or a count", async () => {
+    if (!workerReady()) return;
+
+    const restricted = await person(T1);
+    const address = await loginOf(restricted);
+    const keptInvitation = await invitation(T1, null, OLD_DAYS + 10, address);
+    const keptRequest = await registration(T1, null, OLD_DAYS + 10, address);
+    const openInvitation = await invitation(T1, null);
+    const openRequest = await registration(T1, null);
+
+    await restrict(T1, restricted.profileId);
+
+    for (const key of [
+      "identity_access.invitations",
+      "identity_access.registration_requests"
+    ] as const) {
+      expect({ key, ...(await planned(key, T1)) }).toEqual({
+        key,
+        eligibleCount: 1,
+        purgeableCount: 1
+      });
+      expect(await purgeGeneric(key, T1, 1)).toBe(1);
+    }
+
+    expect(await exists("invitation", openInvitation)).toBe(false);
+    expect(await exists("registration", openRequest)).toBe(false);
+    expect(await exists("invitation", keptInvitation)).toBe(true);
+    expect(await exists("registration", keptRequest)).toBe(true);
   });
 
   test("the dry-run count of drafts leaves a restricted person out", async () => {

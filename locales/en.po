@@ -15350,7 +15350,7 @@ msgstr ""
 msgid "Deletion of old visits and comments of a signed-in account"
 msgstr ""
 
-msgid "Deletion of old form drafts, accepted invitations and approved registrations of an account"
+msgid "Deletion of old form drafts, invitations and registration requests of a person"
 msgstr ""
 
 msgid "Other deletion by age"

@@ -403,7 +403,9 @@ A person may ask that their data is only stored and no longer used. The rules ar
   (they are still marked `expired` when due), and `data-lifecycle:archive-purge` keeps the
   invitation the account accepted and the approved request it was created from. An
   invitation nobody accepted and a request without an account hold only an address. They
-  are not matched and are still purged by age; place a legal hold when you need them.
+  stay when it is a login or email identifier of the restricted person. A row for an address
+  the person no longer has is purged by age, and a row for a shared address is kept longer;
+  place a legal hold when you need one that is missed.
   Invitations and requests of an account whose erasure has run are not held. There is no
   database floor for these three tables. When the question fails, `form-drafts:purge`
   deletes nothing for that tenant and stops with an error, so later tenants are not

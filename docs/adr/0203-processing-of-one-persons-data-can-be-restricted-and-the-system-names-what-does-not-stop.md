@@ -10,8 +10,8 @@
 **Built so far:** the table, the steps, the API, the location verdict and its purge
 (slice 2 of #2403), and the automatic erasure of accounts and profiles (#2463, step 1,
 `sql/1250`), the purge of Telegram, push, WhatsApp and email rows (#2463, step 2;
-`sql/1280`), form drafts, accepted invitations and approved registration requests (#2463,
-step 4; `sql/1290`), commission (#2462, section 5a, `sql/1260`), and the screen with the marks on the
+`sql/1280`), form drafts, invitations and registration requests (#2463,
+step 4; `sql/1290` and `sql/1300`), commission (#2462, section 5a, `sql/1260`), and the screen with the marks on the
 user list and the workforce list (slice 3 of #2403; reading the requests is recorded as a
 sensitive read). **Not built:** payroll (section 5), the other purges
 (#2463), and the repeat after a restore (#2437). None of these is a safeguard until it is
@@ -73,7 +73,7 @@ per request:
 | Purge of Telegram, push and WhatsApp rows    | the delivery modules                     | **Asks**: a restricted person is skipped            |
 | Purge of email messages and attempts         | `email`                                  | **Asks**, matched by address (section 7)            |
 | Purge of visits and aged comments            | `visitor_analytics`, `comments`          | **Asks** where the row names an account (section 6) |
-| Purge of drafts, invitations and sign-ups    | `form_drafts`, `identity_access`         | **Asks** where the row names an account (section 6) |
+| Purge of drafts, invitations and sign-ups    | `form_drafts`, `identity_access`         | **Asks**, by account or address (sections 6, 7)     |
 | Other retention purges                       | every module                             | Do not ask yet: #2463 (section 7)                   |
 | Login, sessions, audit                       | `identity_access`, `logging`             | Never ask: security                                 |
 
@@ -190,20 +190,19 @@ changes and the caller retries.
     The public visit beacon records no account today, so the visits it collects are tied to
     nobody and are purged by age.
 - **Form drafts, invitations and registration requests (#2463, step 4):** a row is tied to a
-  person only through the account it names: the account that created a draft, the account
-  that accepted an invitation, the account created from a registration request. The account
-  that only reviewed or sent one is not a tie.
+  person through the account it names: the account that created a draft, the account that
+  accepted an invitation, the account created from a registration request. The account that
+  only reviewed or sent one is not a tie. An invitation or a request without an account is
+  tied by its address (section 7 point 7).
   - `form-drafts:purge` keeps the old drafts of a restricted account. They are still marked
     `expired` when due, which deletes nothing.
   - `data-lifecycle:archive-purge` keeps the accepted invitation and the approved
-    registration request of a restricted account.
+    registration request of a restricted account, and the invitations and requests without
+    an account that are matched by address.
   - The question is part of each statement, before its `LIMIT`. When it cannot be answered,
     nothing is deleted.
   - An invitation or a request of an account whose erasure has completed is not held. The
     request ledger answers this, not the erased columns.
-  - Not covered: an invitation nobody accepted and a registration request without an account
-    (pending or rejected). They hold only an address, and no row is matched by an address
-    here. They are purged by age.
   - There is no database floor for these tables: the condition is in the job's statements
     only.
 - **Export:** goes on, and contains the restriction with its reason.
@@ -256,6 +255,21 @@ The owner chose one more answer on 30 December 2026, in a choice dialogue, for e
      needs that evidence places a legal hold.
    - The worker role gets four columns of the profile identifiers, and a RESTRICTIVE policy
      shows it email rows only (`sql/1280`).
+
+The owner chose one more answer on 30 December 2026, in a choice dialogue, for invitations
+and registration requests without an account (#2463):
+
+7. **They are matched by address too.** An invitation nobody accepted (pending, expired or
+   revoked) and a registration request without an account (pending or rejected) stay when
+   `login_identifier` equals a login identifier or an email identifier of a person whose
+   restriction is `requested` or `applied`. The comparison, the soft-deleted identifiers and
+   `[erased]` are as in point 6. The condition is part of the `DELETE`, before its `LIMIT`,
+   and of the dry-run count; when it cannot be answered, nothing is deleted.
+   - Limit: a row for an address the person no longer has is not found and is purged by age.
+   - Limit: a row for a shared address is kept longer, whoever else uses it.
+   - Rows of an account are not matched by address: the account on the row decides, and a
+     completed erasure still lets them go.
+   - The worker role gets one more column, the invited address (`sql/1300`).
 
 ## Consequences
 

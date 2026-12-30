@@ -46,6 +46,21 @@ const personNotRestricted = (alias: "o" | "i"): string =>
   `NOT EXISTS (SELECT 1 FROM awcms_processing_restrictions AS p WHERE p.tenant_id = o.tenant_id AND p.profile_id = ${alias}.profile_id AND p.status IN ('requested', 'applied'))`;
 
 /**
+ * For a row that names no account, only an address (Issue #2463, ADR-0203): the
+ * address is no login identifier and no email identifier of a person with an
+ * open request. Matched as `email:queue:purge` matches it: trimmed and in lower
+ * case. An erased row (`[erased]`) never matches.
+ */
+const addressNotRestricted = (tenant: string, address: string): string => {
+  const open = `p.tenant_id = ${tenant} AND p.status IN ('requested', 'applied') AND ${address} <> '[erased]'`;
+
+  return [
+    `NOT EXISTS (SELECT 1 FROM awcms_processing_restrictions AS p JOIN awcms_identities AS i ON i.tenant_id = p.tenant_id AND i.profile_id = p.profile_id WHERE ${open} AND lower(btrim(i.login_identifier)) = lower(btrim(${address})))`,
+    `NOT EXISTS (SELECT 1 FROM awcms_processing_restrictions AS p JOIN awcms_profile_identifiers AS pi ON pi.tenant_id = p.tenant_id AND pi.profile_id = p.profile_id WHERE ${open} AND pi.identifier_type = 'email' AND pi.normalized_value = lower(btrim(${address})))`
+  ].join(" AND ");
+};
+
+/**
  * An account whose erasure has run (Issue #2463, ADR-0203 section 6): the
  * person asked for it, or the retention sweep erased the account, so a row
  * about that account is not held any more. Read from the request ledger, which
@@ -171,6 +186,12 @@ export function purgeCandidates(
     ].join(" AND ")})`;
   };
   const toSql = (condition: LifecycleRowCondition): string => {
+    if ("personByAddress" in condition) {
+      return addressNotRestricted(
+        `r.${tenantColumn}`,
+        `r.${assertSafeIdentifier(condition.personByAddress, "column")}`
+      );
+    }
     if ("noRowIn" in condition) {
       return `NOT ${inOtherTable(condition.noRowIn, condition.match, [])}`;
     }

@@ -15274,8 +15274,8 @@ msgstr "Penghapusan otomatis akun dan profil"
 msgid "Deletion of old visits and comments of a signed-in account"
 msgstr "Penghapusan kunjungan dan komentar lama milik akun yang masuk"
 
-msgid "Deletion of old form drafts, accepted invitations and approved registrations of an account"
-msgstr "Penghapusan draf formulir lama serta undangan yang diterima dan pendaftaran yang disetujui milik akun"
+msgid "Deletion of old form drafts, invitations and registration requests of a person"
+msgstr "Penghapusan draf formulir, undangan, dan permintaan pendaftaran lama milik seseorang"
 
 msgid "Other deletion by age"
 msgstr "Penghapusan lain berdasarkan umur data"

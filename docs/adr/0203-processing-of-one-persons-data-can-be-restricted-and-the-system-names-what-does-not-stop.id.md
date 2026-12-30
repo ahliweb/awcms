@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:146ae90ed73b46881dce3f7a9b7d9c49db7cf0b7bcb8af3b3c7ff9933cc04f56 -->
+<!-- i18n-source-hash: sha256:b1314505e4888930f2508c4056c2c7168686da302dc9915afd31ce6ec5f334f8 -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -12,8 +12,8 @@
 **Yang sudah dibangun:** tabelnya, langkah-langkahnya, API-nya, putusan lokasi dan
 purge-nya (potongan 2 dari #2403), serta penghapusan otomatis akun dan profil (#2463,
 langkah 1, `sql/1250`), purge baris Telegram, push, WhatsApp, dan surel (#2463, langkah 2;
-`sql/1280`), draf formulir, undangan yang diterima, dan permintaan pendaftaran yang disetujui
-(#2463, langkah 4; `sql/1290`), komisi (#2462, bagian 5a, `sql/1260`), serta layarnya dengan tanda di daftar
+`sql/1280`), draf formulir, undangan, dan permintaan pendaftaran
+(#2463, langkah 4; `sql/1290` dan `sql/1300`), komisi (#2462, bagian 5a, `sql/1260`), serta layarnya dengan tanda di daftar
 pengguna dan daftar tenaga kerja (potongan 3 dari #2403; pembacaan permintaan dicatat sebagai
 pembacaan sensitif). **Belum dibangun:** penggajian (bagian 5), purge
 lainnya (#2463), dan pengulangan setelah pemulihan (#2437). Semua itu bukan pengaman sebelum
@@ -78,7 +78,7 @@ permintaan:
 | Purge baris Telegram, push, dan WhatsApp      | modul pengiriman                         | **Bertanya**: orang yang dibatasi dilewati          |
 | Purge pesan surel dan percobaan kirimnya      | `email`                                  | **Bertanya**, dicocokkan lewat alamat (bagian 7)    |
 | Purge kunjungan dan komentar lama             | `visitor_analytics`, `comments`          | **Bertanya** bila barisnya menyebut akun (bagian 6) |
-| Purge draf, undangan, dan pendaftaran         | `form_drafts`, `identity_access`         | **Bertanya** bila barisnya menyebut akun (bagian 6) |
+| Purge draf, undangan, dan pendaftaran         | `form_drafts`, `identity_access`         | **Bertanya**, lewat akun atau alamat (bagian 6, 7)  |
 | Purge retensi lainnya                         | setiap modul                             | Belum bertanya: #2463 (bagian 7)                    |
 | Login, sesi, audit                            | `identity_access`, `logging`             | Tidak pernah bertanya: keamanan                     |
 
@@ -202,20 +202,19 @@ lama tidak ada yang berubah dan pemanggilnya mencoba lagi.
     penyalahgunaan. Beacon kunjungan publik saat ini tidak mencatat akun, jadi kunjungan
     yang dikumpulkannya tidak terikat ke siapa pun dan dihapus menurut umur.
 - **Draf formulir, undangan, dan permintaan pendaftaran (#2463, langkah 4):** sebuah baris
-  terikat ke orang hanya lewat akun yang disebutnya: akun yang membuat draf, akun yang
-  menerima undangan, akun yang dibuat dari permintaan pendaftaran. Akun yang hanya meninjau
-  atau mengirimnya bukan ikatan.
+  terikat ke orang lewat akun yang disebutnya: akun yang membuat draf, akun yang menerima
+  undangan, akun yang dibuat dari permintaan pendaftaran. Akun yang hanya meninjau atau
+  mengirimnya bukan ikatan. Undangan atau permintaan tanpa akun terikat lewat alamatnya
+  (bagian 7 butir 7).
   - `form-drafts:purge` menyimpan draf lama milik akun yang dibatasi. Draf itu tetap
     ditandai `expired` bila sudah waktunya, yang tidak menghapus apa pun.
   - `data-lifecycle:archive-purge` menyimpan undangan yang diterima dan permintaan
-    pendaftaran yang disetujui milik akun yang dibatasi.
+    pendaftaran yang disetujui milik akun yang dibatasi, serta undangan dan permintaan tanpa
+    akun yang cocok alamatnya.
   - Pertanyaannya bagian dari tiap pernyataan, sebelum `LIMIT`. Bila tidak bisa dijawab,
     tidak ada yang dihapus.
   - Undangan atau permintaan milik akun yang penghapusannya sudah selesai tidak ditahan.
     Yang menjawabnya buku catatan permintaan, bukan kolom yang sudah dihapus isinya.
-  - Tidak dicakup: undangan yang tidak pernah diterima dan permintaan pendaftaran tanpa akun
-    (menunggu atau ditolak). Keduanya hanya memuat alamat, dan di sini tidak ada baris yang
-    dicocokkan lewat alamat. Keduanya dihapus menurut umur.
   - Tidak ada lantai basis data untuk tabel-tabel ini: syaratnya hanya ada di pernyataan
     job.
 - **Ekspor:** tetap berjalan, dan memuat pembatasannya beserta alasannya.
@@ -272,6 +271,23 @@ Pemilik memilih satu jawaban lagi pada 30 Desember 2026, lewat dialog pilihan, u
      memerlukan bukti itu memasang legal hold.
    - Role worker mendapat empat kolom identifier profil, dan kebijakan RESTRICTIVE hanya
      memperlihatkan baris email kepadanya (`sql/1280`).
+
+Pemilik memilih satu jawaban lagi pada 30 Desember 2026, lewat dialog pilihan, untuk undangan
+dan permintaan pendaftaran tanpa akun (#2463):
+
+7. **Keduanya juga dicocokkan lewat alamat.** Undangan yang tidak pernah diterima (menunggu,
+   kedaluwarsa, atau dicabut) dan permintaan pendaftaran tanpa akun (menunggu atau ditolak)
+   tetap ada bila `login_identifier` sama dengan identitas login atau identifier email milik
+   orang yang pembatasannya `requested` atau `applied`. Cara membandingkan, identifier yang
+   dihapus lunak, dan `[erased]` sama seperti butir 6. Syaratnya bagian dari `DELETE`,
+   sebelum `LIMIT`, dan dari hitungan dry run; bila tidak bisa dijawab, tidak ada yang
+   dihapus.
+   - Batas: baris untuk alamat yang tidak lagi dimiliki orangnya tidak ditemukan dan dihapus
+     menurut umur.
+   - Batas: baris untuk alamat bersama disimpan lebih lama, siapa pun lagi pemakainya.
+   - Baris milik akun tidak dicocokkan lewat alamat: akun pada baris yang menentukan, dan
+     penghapusan yang sudah selesai tetap meloloskannya.
+   - Role worker mendapat satu kolom lagi, alamat yang diundang (`sql/1300`).
 
 ## Konsekuensi
 
