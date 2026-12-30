@@ -171,6 +171,25 @@ const assigneeText =
     "State, history and actions of one inbox conversation. Message text and customer identifiers are never shown."
   )}
 >
+  <span
+    id="omnichannel-conversation-script-text"
+    data-msg-version-conflict={t(
+      "Someone else changed this conversation. Reload the page and try again."
+    )}
+    data-msg-unreachable={t(
+      "This customer opted out or withdrew, so nothing can be changed."
+    )}
+    data-msg-not-eligible={t("You cannot be assigned this conversation.")}
+    data-msg-tag-unknown={t(
+      "One of the tags no longer exists. Reload the page and try again."
+    )}
+    data-msg-note-limit={t(
+      "This conversation has reached its limit of internal notes."
+    )}
+    data-msg-gone={t("That conversation is no longer available.")}
+    data-msg-save-failed={t("Could not save the change. Please try again.")}
+    hidden
+  ></span>
   <p class="admin-card-hint">
     <a href={LIST_PATH}>{t("Back to the inbox")}</a>
   </p>
@@ -609,6 +628,11 @@ const assigneeText =
   import { createIdempotencyKeySource } from "../../../lib/ui/admin-idempotency-key";
 
   const actionError = messageBox("omnichannel-conversation-error-box");
+
+  // The server translated these: a client script cannot.
+  const text: DOMStringMap =
+    document.getElementById("omnichannel-conversation-script-text")?.dataset ??
+    {};
   const root = document.getElementById("omnichannel-conversation");
   const conversationId = root?.dataset.conversationId ?? "";
   const version = Number(root?.dataset.version ?? "0");
@@ -621,19 +645,19 @@ const assigneeText =
   function failure(errorCode: string | null): string {
     switch (errorCode) {
       case "VERSION_CONFLICT":
-        return "Someone else changed this conversation. Reload the page and try again.";
+        return text.msgVersionConflict ?? "";
       case "CUSTOMER_UNREACHABLE":
-        return "This customer opted out or withdrew, so nothing can be changed.";
+        return text.msgUnreachable ?? "";
       case "ASSIGNEE_NOT_ELIGIBLE":
-        return "You cannot be assigned this conversation.";
+        return text.msgNotEligible ?? "";
       case "TAG_UNKNOWN":
-        return "One of the tags no longer exists. Reload the page and try again.";
+        return text.msgTagUnknown ?? "";
       case "NOTE_LIMIT_REACHED":
-        return "This conversation has reached its limit of internal notes.";
+        return text.msgNoteLimit ?? "";
       case "RESOURCE_NOT_FOUND":
-        return "That conversation is no longer available.";
+        return text.msgGone ?? "";
       default:
-        return "Could not save the change. Please try again.";
+        return text.msgSaveFailed ?? "";
     }
   }
 

@@ -401,7 +401,10 @@ const messages = {
       notBefore: localDateTimeToInstant("social-publishing-notbefore-input")
     });
     const unlock = submit
-      ? lockElement(submit, text("busy") || "Please wait…")
+      ? lockElement(
+          submit,
+          text("busy") || document.body.dataset.msgBusy || "…"
+        )
       : () => {};
     const result = await sendJsonRequest("POST", url, body, {
       "Idempotency-Key": keyFor({ url, body })

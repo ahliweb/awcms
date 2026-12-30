@@ -96,7 +96,7 @@ import {
 } from "../../modules/reporting/domain/operator-input-bounds";
 
 const ssr = Astro.locals.ssrContext!;
-const { t } = getTranslatorFor(Astro.locals.locale);
+const { t, tx } = getTranslatorFor(Astro.locals.locale);
 
 // Issue #450 — the entry decision and the reads share ONE transaction, and the
 // decision is the chokepoint's.
@@ -318,7 +318,7 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
       "Could not reconcile the projection. Please try again."
     )}
     data-msg-reconciling={t("Reconciling…")}
-    data-msg-this-schedule={t("this schedule")}
+    data-msg-this-schedule={tx("export-schedule", "this schedule")}
     data-msg-disable-question={t(
       "Disable the {label} export schedule? It is retired, not paused — re-enabling means creating a new schedule."
     )}
@@ -334,7 +334,7 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
     data-msg-generate-failed={t(
       "Could not generate the export. Please try again."
     )}
-    data-msg-generating={t("Generating…")}
+    data-msg-generating={tx("report-export", "Generating…")}
     hidden
   ></span>
   <Fragment slot="page-description">

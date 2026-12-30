@@ -239,6 +239,40 @@ const deployment = describeTelegramDeployment();
     "Operational alerts for staff on Telegram: link your own chat, see whose chats are linked, and check the queue. Chat ids are never shown."
   )}
 >
+  <span
+    id="telegram-script-text"
+    data-msg-switched-off={t(
+      "Telegram is switched off, so no chat can be linked."
+    )}
+    data-msg-misconfigured={t(
+      "Telegram is not fully configured on this deployment."
+    )}
+    data-msg-rate-limited={t("Too many link requests. Try again later.")}
+    data-msg-link-failed={t("Could not create a link. Please try again.")}
+    data-msg-pin-format={t("Enter the 6-digit PIN the bot sent to that chat.")}
+    data-msg-request-expired={t("That request expired. Request a new link.")}
+    data-msg-newer-chat={t(
+      "A newer chat is waiting. Reload the page and check it again."
+    )}
+    data-msg-pin-wrong={t(
+      "That PIN is not right. Check the PIN the bot sent to your chat."
+    )}
+    data-msg-pin-locked={t(
+      "Too many wrong PINs. The chat was unlinked; request a new link."
+    )}
+    data-msg-confirm-failed={t("Could not confirm. Please try again.")}
+    data-msg-reject-failed={t("Could not reject that chat. Please try again.")}
+    data-msg-unlink-failed={t("Could not unlink. Please try again.")}
+    data-msg-already-unlinked={t("That chat was already unlinked.")}
+    data-msg-revoke-failed={t("Could not revoke that chat. Please try again.")}
+    data-msg-disable-question={t(
+      "Turn Telegram off? Every staff member's chat will be unlinked."
+    )}
+    data-msg-setting-failed={t(
+      "Could not change the setting. Please try again."
+    )}
+    hidden
+  ></span>
   {!canRead && (
     <p class="state-notice fade-in-up" id="telegram-denied">
       {t("You do not have permission to view Telegram delivery.")}
@@ -802,13 +836,17 @@ const deployment = describeTelegramDeployment();
   }
   const noticeBox = messageBox("telegram-notice");
 
+  // The server translated these: a client script cannot.
+  const text: DOMStringMap =
+    document.getElementById("telegram-script-text")?.dataset ?? {};
+
   // The link code is returned once, in the response to this click, and is put
   // straight into the anchor. It is never rendered by the server.
   onAction(".js-telegram-link", async (button) => {
     actionError.clear();
     noticeBox.clear();
 
-    const unlock = lockElement(button, "Please wait…");
+    const unlock = lockElement(button, document.body.dataset.msgBusy ?? "…");
     const result = await sendJsonForData<{ link: string; expiresAt: string }>(
       "POST",
       "/api/v1/telegram/links"
@@ -832,12 +870,12 @@ const deployment = describeTelegramDeployment();
 
     actionError.show(
       result.errorCode === "TELEGRAM_DISABLED"
-        ? "Telegram is switched off, so no chat can be linked."
+        ? (text.msgSwitchedOff ?? "")
         : result.errorCode === "TELEGRAM_MISCONFIGURED"
-          ? "Telegram is not fully configured on this deployment."
+          ? (text.msgMisconfigured ?? "")
           : result.errorCode === "RATE_LIMITED"
-            ? "Too many link requests. Try again later."
-            : "Could not create a link. Please try again."
+            ? (text.msgRateLimited ?? "")
+            : (text.msgLinkFailed ?? "")
     );
     unlock();
   });
@@ -853,7 +891,7 @@ const deployment = describeTelegramDeployment();
       pinInput instanceof HTMLInputElement ? pinInput.value.trim() : "";
 
     if (!/^[0-9]{6}$/.test(pin)) {
-      actionError.show("Enter the 6-digit PIN the bot sent to that chat.");
+      actionError.show(text.msgPinFormat ?? "");
       return;
     }
 
@@ -867,14 +905,14 @@ const deployment = describeTelegramDeployment();
         }),
       (errorCode) =>
         errorCode === "RESOURCE_NOT_FOUND"
-          ? "That request expired. Request a new link."
+          ? (text.msgRequestExpired ?? "")
           : errorCode === "TELEGRAM_BINDING_MISMATCH"
-            ? "A newer chat is waiting. Reload the page and check it again."
+            ? (text.msgNewerChat ?? "")
             : errorCode === "TELEGRAM_PIN_INVALID"
-              ? "That PIN is not right. Check the PIN the bot sent to your chat."
+              ? (text.msgPinWrong ?? "")
               : errorCode === "TELEGRAM_PIN_LOCKED"
-                ? "Too many wrong PINs. The chat was unlinked; request a new link."
-                : "Could not confirm. Please try again."
+                ? (text.msgPinLocked ?? "")
+                : (text.msgConfirmFailed ?? "")
     );
   });
 
@@ -889,8 +927,8 @@ const deployment = describeTelegramDeployment();
         sendJson("POST", "/api/v1/telegram/bindings/me/reject", { bindingId }),
       (errorCode) =>
         errorCode === "TELEGRAM_BINDING_MISMATCH"
-          ? "A newer chat is waiting. Reload the page and check it again."
-          : "Could not reject that chat. Please try again."
+          ? (text.msgNewerChat ?? "")
+          : (text.msgRejectFailed ?? "")
     );
   });
 
@@ -899,7 +937,7 @@ const deployment = describeTelegramDeployment();
       button,
       actionError,
       () => sendJson("POST", "/api/v1/telegram/bindings/me/revoke"),
-      "Could not unlink. Please try again."
+      text.msgUnlinkFailed ?? ""
     );
   });
 
@@ -919,8 +957,8 @@ const deployment = describeTelegramDeployment();
         ),
       (errorCode) =>
         errorCode === "RESOURCE_NOT_FOUND"
-          ? "That chat was already unlinked."
-          : "Could not revoke that chat. Please try again."
+          ? (text.msgAlreadyUnlinked ?? "")
+          : (text.msgRevokeFailed ?? "")
     );
   });
 
@@ -929,9 +967,8 @@ const deployment = describeTelegramDeployment();
 
     if (
       !enabled &&
-      !(await confirmAction(
-        "Turn Telegram off? Every staff member's chat will be unlinked."
-      ))
+      (!text.msgDisableQuestion ||
+        !(await confirmAction(text.msgDisableQuestion)))
     ) {
       return;
     }
@@ -946,7 +983,7 @@ const deployment = describeTelegramDeployment();
           { enabled },
           idempotency("PUT", "/api/v1/telegram/settings", { enabled })
         ),
-      "Could not change the setting. Please try again."
+      text.msgSettingFailed ?? ""
     );
   });
 </script>

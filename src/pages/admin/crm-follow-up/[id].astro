@@ -164,6 +164,21 @@ const assigneeText =
   title={t("Follow-up task")}
   description={t("State, history and actions of one follow-up task.")}
 >
+  <span
+    id="crm-follow-up-task-script-text"
+    data-msg-version-conflict={t(
+      "Someone else changed this task. Reload the page and try again."
+    )}
+    data-msg-task-closed={t("This task is already closed.")}
+    data-msg-tenant-off={t("Follow-up is switched off for this organisation.")}
+    data-msg-gone={t("That task or lead is no longer available.")}
+    data-msg-signed-in-needed={t("This needs a signed-in person.")}
+    data-msg-save-failed={t("Could not save the change. Please try again.")}
+    data-msg-cancel-question={t(
+      "Cancel this task? It is closed for good and its waiting notices are cancelled."
+    )}
+    hidden
+  ></span>
   <p class="admin-card-hint">
     <a href={LIST_PATH}>{t("Back to the worklist")}</a>
   </p>
@@ -726,6 +741,10 @@ const assigneeText =
   import { confirmAction } from "../../../lib/ui/confirm-dialog-client";
 
   const actionError = messageBox("crm-follow-up-task-error-box");
+
+  // The server translated these: a client script cannot.
+  const text: DOMStringMap =
+    document.getElementById("crm-follow-up-task-script-text")?.dataset ?? {};
   const root = document.getElementById("crm-follow-up-task");
   const taskId = root?.dataset.taskId ?? "";
   const leadId = root?.dataset.leadId ?? "";
@@ -739,17 +758,17 @@ const assigneeText =
   function failure(errorCode: string | null): string {
     switch (errorCode) {
       case "VERSION_CONFLICT":
-        return "Someone else changed this task. Reload the page and try again.";
+        return text.msgVersionConflict ?? "";
       case "TASK_CLOSED":
-        return "This task is already closed.";
+        return text.msgTaskClosed ?? "";
       case "CRM_FOLLOW_UP_TENANT_DISABLED":
-        return "Follow-up is switched off for this organisation.";
+        return text.msgTenantOff ?? "";
       case "RESOURCE_NOT_FOUND":
-        return "That task or lead is no longer available.";
+        return text.msgGone ?? "";
       case "INTERACTIVE_SESSION_REQUIRED":
-        return "This needs a signed-in person.";
+        return text.msgSignedInNeeded ?? "";
       default:
-        return "Could not save the change. Please try again.";
+        return text.msgSaveFailed ?? "";
     }
   }
 
@@ -778,9 +797,8 @@ const assigneeText =
     const url = `${BASE}/tasks/${taskId}/cancel`;
 
     if (
-      !(await confirmAction(
-        "Cancel this task? It is closed for good and its waiting notices are cancelled."
-      ))
+      !text.msgCancelQuestion ||
+      !(await confirmAction(text.msgCancelQuestion))
     ) {
       return;
     }

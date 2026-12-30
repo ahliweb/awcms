@@ -79,6 +79,27 @@ const profile: SiteProfileView | null =
     "Who this site is, as a reader sees it: masthead, footer, editorial address and contact details."
   )}
 >
+  <span
+    id="site-profile-script-text"
+    data-msg-nothing-attached={t("Nothing attached.")}
+    data-msg-tagline={t("Tagline")}
+    data-msg-copyright-notice={t("Copyright notice")}
+    data-msg-logo={t("Logo")}
+    data-msg-favicon={t("Favicon")}
+    data-msg-editorial-address={t("Editorial address")}
+    data-msg-contact-email={t("Contact email")}
+    data-msg-contact-phone={t("Contact phone")}
+    data-msg-whatsapp-number={t("WhatsApp number")}
+    data-msg-social-profiles={t("Social profiles")}
+    data-msg-saving={t("Saving…")}
+    data-msg-save-conflict={t(
+      "This save was already submitted with different values. Reload and try again."
+    )}
+    data-msg-save-failed={t(
+      "Could not save the site profile. Please try again."
+    )}
+    hidden
+  ></span>
   {!canRead && (
     <p class="admin-empty" id="site-profile-denied">
       {t("You do not have permission to view the site profile.")}
@@ -306,7 +327,11 @@ const profile: SiteProfileView | null =
 
   const formError = messageBox("site-profile-error");
 
-  wireMediaPickers("Nothing attached.");
+  // The server translated these: a client script cannot.
+  const text: DOMStringMap =
+    document.getElementById("site-profile-script-text")?.dataset ?? {};
+
+  wireMediaPickers(text.msgNothingAttached ?? "");
   initSettingsSaveBars();
 
   /**
@@ -431,15 +456,15 @@ const profile: SiteProfileView | null =
   }
 
   const FIELD_LABELS: Record<string, string> = {
-    tagline: "Tagline",
-    copyrightNotice: "Copyright notice",
-    logoMediaId: "Logo",
-    faviconMediaId: "Favicon",
-    editorialAddress: "Editorial address",
-    contactEmail: "Contact email",
-    contactPhone: "Contact phone",
-    whatsappNumber: "WhatsApp number",
-    socialLinks: "Social profiles"
+    tagline: text.msgTagline ?? "",
+    copyrightNotice: text.msgCopyrightNotice ?? "",
+    logoMediaId: text.msgLogo ?? "",
+    faviconMediaId: text.msgFavicon ?? "",
+    editorialAddress: text.msgEditorialAddress ?? "",
+    contactEmail: text.msgContactEmail ?? "",
+    contactPhone: text.msgContactPhone ?? "",
+    whatsappNumber: text.msgWhatsappNumber ?? "",
+    socialLinks: text.msgSocialProfiles ?? ""
   };
 
   onSubmit("site-profile-form", async ({ data, submit }) => {
@@ -467,14 +492,13 @@ const profile: SiteProfileView | null =
       body,
       {
         labels: FIELD_LABELS,
-        busyLabel: "Saving…",
+        busyLabel: text.msgSaving ?? "",
         idempotent: true,
         // `PUT` on one row per tenant: there is no slug and no unique index to
         // collide with, so a conflict here can only be an idempotency-key
         // replay with a different body.
-        conflict:
-          "This save was already submitted with different values. Reload and try again.",
-        failure: "Could not save the site profile. Please try again."
+        conflict: text.msgSaveConflict ?? "",
+        failure: text.msgSaveFailed ?? ""
       }
     );
   });

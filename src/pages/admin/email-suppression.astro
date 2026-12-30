@@ -109,6 +109,19 @@ const reasons = [...SUPPRESSION_REASONS];
     "Addresses this tenant will not send to. A suppressed address receives nothing \u2014 including password resets \u2014 so an account can look broken when it is only unreachable. This is where to check, and where to undo it."
   )}
 >
+  <span
+    id="email-suppression-script-text"
+    data-msg-already-suppressed={t(
+      "That address is already suppressed — nothing was changed. It is in the list below, masked."
+    )}
+    data-msg-check-input={t("Check the address and the reason.")}
+    data-msg-add-failed={t(
+      "Could not suppress that address. Please try again."
+    )}
+    data-msg-already-removed={t("That entry was already removed.")}
+    data-msg-remove-failed={t("Could not remove that entry. Please try again.")}
+    hidden
+  ></span>
   {!canRead && (
     <p class="state-notice fade-in-up" id="email-suppression-denied">
       {t("You do not have permission to view the suppression list.")}
@@ -277,6 +290,10 @@ const reasons = [...SUPPRESSION_REASONS];
   const actionError = messageBox("email-suppression-action-error");
   const noticeBox = messageBox("email-suppression-notice");
 
+  // The server translated these: a client script cannot.
+  const text: DOMStringMap =
+    document.getElementById("email-suppression-script-text")?.dataset ?? {};
+
   function clearBoxes(): void {
     actionError.clear();
     noticeBox.clear();
@@ -291,7 +308,7 @@ const reasons = [...SUPPRESSION_REASONS];
     if (!submit) return;
     clearBoxes();
 
-    const unlock = lockElement(submit, "Please wait…");
+    const unlock = lockElement(submit, document.body.dataset.msgBusy ?? "…");
     const result = await sendJsonForData<{ alreadySuppressed?: boolean }>(
       "POST",
       "/api/v1/email/suppressions",
@@ -302,9 +319,7 @@ const reasons = [...SUPPRESSION_REASONS];
     );
 
     if (result.ok && result.data?.alreadySuppressed) {
-      noticeBox.show(
-        "That address is already suppressed — nothing was changed. It is in the list below, masked."
-      );
+      noticeBox.show(text.msgAlreadySuppressed ?? "");
       unlock();
       return;
     }
@@ -316,8 +331,8 @@ const reasons = [...SUPPRESSION_REASONS];
 
     actionError.show(
       result.errorCode === "VALIDATION_ERROR"
-        ? "Check the address and the reason."
-        : "Could not suppress that address. Please try again."
+        ? (text.msgCheckInput ?? "")
+        : (text.msgAddFailed ?? "")
     );
     unlock();
   });
@@ -334,8 +349,8 @@ const reasons = [...SUPPRESSION_REASONS];
       () => sendJson("DELETE", `/api/v1/email/suppressions/${suppressionId}`),
       (errorCode) =>
         errorCode === "RESOURCE_NOT_FOUND"
-          ? "That entry was already removed."
-          : "Could not remove that entry. Please try again."
+          ? (text.msgAlreadyRemoved ?? "")
+          : (text.msgRemoveFailed ?? "")
     );
   });
 </script>

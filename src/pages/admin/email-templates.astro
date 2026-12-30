@@ -67,6 +67,13 @@ const canCreate = screen.state === "allowed" && screen.data.canCreate;
 ---
 
 <AdminLayout title={t("Email templates")}>
+  <span
+    id="email-templates-script-text"
+    data-msg-create-failed={t(
+      "Could not create the template. Check the key is not already in use and try again."
+    )}
+    hidden
+  ></span>
   <Fragment slot="page-description">
     {t(
       "Transactional email templates for this tenant, including inactive ones. Subject and body are captured for the"
@@ -216,6 +223,10 @@ const canCreate = screen.state === "allowed" && screen.data.canCreate;
 
   const errorBox = messageBox("email-template-create-error");
 
+  // The server translated these: a client script cannot.
+  const text: DOMStringMap =
+    document.getElementById("email-templates-script-text")?.dataset ?? {};
+
   onSubmit("email-template-create-form", async ({ data, submit }) => {
     await mutateAndReload(
       submit,
@@ -231,7 +242,7 @@ const canCreate = screen.state === "allowed" && screen.data.canCreate;
           textBodyTemplate: { en: field(data, "body") }
         }),
       // Generic message only — never surface internal detail (Issue #540).
-      "Could not create the template. Check the key is not already in use and try again."
+      text.msgCreateFailed ?? ""
     );
   });
 </script>

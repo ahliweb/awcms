@@ -147,6 +147,17 @@ const canBulkModerate = canApprove || canReject;
 ---
 
 <AdminLayout title={t("Moderation queue")}>
+  <span
+    id="comments-script-text"
+    data-msg-reason-prompt={t("Reason code for this decision:")}
+    data-msg-reason-required={t(
+      "A reason code is required to reject or mark spam."
+    )}
+    data-msg-applied={t("Decision applied.")}
+    data-msg-failed-code={t("The action failed ({code}).")}
+    data-msg-failed={t("The action failed.")}
+    hidden
+  ></span>
   <h1>{t("Comment moderation")}</h1>
   <p class="admin-card-hint">
     {t(
@@ -416,6 +427,10 @@ const canBulkModerate = canApprove || canReject;
 
   const banner = document.querySelector<HTMLElement>("[data-queue-banner]");
 
+  // The server translated these: a client script cannot.
+  const text: DOMStringMap =
+    document.getElementById("comments-script-text")?.dataset ?? {};
+
   function showBanner(message: string, isError: boolean): void {
     if (!banner) return;
     banner.textContent = message;
@@ -431,7 +446,8 @@ const canBulkModerate = canApprove || canReject;
    */
   function reasonFor(action: string): string | null {
     if (action !== "reject" && action !== "spam") return null;
-    const entered = window.prompt("Reason code for this decision:");
+    if (!text.msgReasonPrompt) return null;
+    const entered = window.prompt(text.msgReasonPrompt);
     return entered && entered.trim() ? entered.trim() : null;
   }
 
@@ -446,7 +462,7 @@ const canBulkModerate = canApprove || canReject;
 
     const reasonCode = reasonFor(action);
     if ((action === "reject" || action === "spam") && !reasonCode) {
-      showBanner("A reason code is required to reject or mark spam.", true);
+      showBanner(text.msgReasonRequired ?? "", true);
       return;
     }
 
@@ -478,14 +494,17 @@ const canBulkModerate = canApprove || canReject;
 
     if (result.ok) {
       row?.remove();
-      showBanner("Decision applied.", false);
+      showBanner(text.msgApplied ?? "", false);
       return;
     }
 
     showBanner(
       result.errorCode
-        ? `The action failed (${result.errorCode}).`
-        : "The action failed.",
+        ? (text.msgFailedCode ?? "").replace(
+            "{code}",
+            () => result.errorCode ?? ""
+          )
+        : (text.msgFailed ?? ""),
       true
     );
   });
@@ -559,26 +578,18 @@ const canBulkModerate = canApprove || canReject;
 
     let reasonCode: string | null = null;
     if (action === "reject" || action === "spam") {
-      const entered = window.prompt(
-        bulkBar.dataset.promptReason ?? "Reason code for this decision:"
-      );
+      const question = bulkBar.dataset.promptReason;
+      if (!question) return;
+      const entered = window.prompt(question);
       reasonCode = entered && entered.trim() ? entered.trim() : null;
       if (!reasonCode) {
-        showBanner(
-          bulkBar.dataset.reasonRequired ??
-            "A reason code is required to reject or mark spam.",
-          true
-        );
+        showBanner(bulkBar.dataset.reasonRequired ?? "", true);
         return;
       }
     } else {
-      const confirmed = await confirmAction(
-        fillCount(
-          bulkBar.dataset.confirmApprove ??
-            "Approve {count} selected comments?",
-          ids.length
-        )
-      );
+      const question = bulkBar.dataset.confirmApprove;
+      if (!question) return;
+      const confirmed = await confirmAction(fillCount(question, ids.length));
       if (!confirmed) return;
     }
 
@@ -599,7 +610,7 @@ const canBulkModerate = canApprove || canReject;
     unlock();
 
     if (!result.ok || !result.data) {
-      showBanner(bulkBar.dataset.failure ?? "The bulk action failed.", true);
+      showBanner(bulkBar.dataset.failure ?? "", true);
       return;
     }
 
@@ -609,7 +620,7 @@ const canBulkModerate = canApprove || canReject;
         ?.remove();
     }
 
-    showBanner(bulkBar.dataset.applied ?? "Bulk decision applied.", false);
+    showBanner(bulkBar.dataset.applied ?? "", false);
     updateBulkBar();
   });
 </script>

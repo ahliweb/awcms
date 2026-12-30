@@ -140,6 +140,38 @@ function weekText(policy: SlaPolicyView): string {
     "Response policies, the tag catalogue and the conversation projection of the omnichannel inbox."
   )}
 >
+  <span
+    id="omnichannel-settings-script-text"
+    data-msg-tenant-wide={t(
+      "You may not do that for the whole tenant. Ask a tenant-wide administrator."
+    )}
+    data-msg-tag-taken={t("A tag with that code already exists.")}
+    data-msg-fields={t(
+      "Check the fields: the timezone must be an IANA name and the hours must make sense."
+    )}
+    data-msg-gone={t("That item no longer exists. Reload the page.")}
+    data-msg-conflict={t(
+      "That request conflicts with an earlier one. Reload the page and try again."
+    )}
+    data-msg-save-failed={t("Could not save the change. Please try again.")}
+    data-msg-open-days={t(
+      "Pick at least one open day, and make the closing time later than the opening time."
+    )}
+    data-msg-retire-question={t(
+      "Retire this policy? Conversations will use the next policy that applies, or have no deadline."
+    )}
+    data-msg-delete-tag-question={t(
+      "Delete this tag? It is removed from every conversation that carries it."
+    )}
+    data-msg-rebuilding={t("Rebuilding…")}
+    data-msg-rebuild-finished={t(
+      "Rebuild finished: {events} events replayed, {conversations} conversations created."
+    )}
+    data-msg-rebuild-paused={t(
+      "Rebuild paused after {events} events ({conversations} conversations created). Run it again to continue."
+    )}
+    hidden
+  ></span>
   <p class="admin-card-hint">
     <a href={LIST_PATH}>{t("Back to the inbox")}</a>
   </p>
@@ -648,6 +680,10 @@ function weekText(policy: SlaPolicyView): string {
   } from "../../../lib/ui/omnichannel-inbox-screen";
 
   const actionError = messageBox("omnichannel-settings-error-box");
+
+  // The server translated these: a client script cannot.
+  const text: DOMStringMap =
+    document.getElementById("omnichannel-settings-script-text")?.dataset ?? {};
   const BASE = "/api/v1/omnichannel-inbox";
 
   // Every mutation here is high-risk and requires the header. One key per
@@ -665,17 +701,17 @@ function weekText(policy: SlaPolicyView): string {
   function failure(errorCode: string | null): string {
     switch (errorCode) {
       case "ACCESS_DENIED":
-        return "You may not do that for the whole tenant. Ask a tenant-wide administrator.";
+        return text.msgTenantWide ?? "";
       case "TAG_CODE_TAKEN":
-        return "A tag with that code already exists.";
+        return text.msgTagTaken ?? "";
       case "VALIDATION_ERROR":
-        return "Check the fields: the timezone must be an IANA name and the hours must make sense.";
+        return text.msgFields ?? "";
       case "RESOURCE_NOT_FOUND":
-        return "That item no longer exists. Reload the page.";
+        return text.msgGone ?? "";
       case "IDEMPOTENCY_CONFLICT":
-        return "That request conflicts with an earlier one. Reload the page and try again.";
+        return text.msgConflict ?? "";
       default:
-        return "Could not save the change. Please try again.";
+        return text.msgSaveFailed ?? "";
     }
   }
 
@@ -693,9 +729,7 @@ function weekText(policy: SlaPolicyView): string {
     });
 
     if (body === null) {
-      actionError.show(
-        "Pick at least one open day, and make the closing time later than the opening time."
-      );
+      actionError.show(text.msgOpenDays ?? "");
       return;
     }
 
@@ -719,9 +753,8 @@ function weekText(policy: SlaPolicyView): string {
     if (!id) return;
 
     if (
-      !(await confirmAction(
-        "Retire this policy? Conversations will use the next policy that applies, or have no deadline."
-      ))
+      !text.msgRetireQuestion ||
+      !(await confirmAction(text.msgRetireQuestion))
     ) {
       return;
     }
@@ -762,9 +795,8 @@ function weekText(policy: SlaPolicyView): string {
     if (!id) return;
 
     if (
-      !(await confirmAction(
-        "Delete this tag? It is removed from every conversation that carries it."
-      ))
+      !text.msgDeleteTagQuestion ||
+      !(await confirmAction(text.msgDeleteTagQuestion))
     ) {
       return;
     }
@@ -790,7 +822,7 @@ function weekText(policy: SlaPolicyView): string {
   onAction(".js-inbox-rebuild", async (button) => {
     actionError.clear();
     const result = document.getElementById("omnichannel-rebuild-result");
-    const unlock = lockElement(button, "Rebuilding…");
+    const unlock = lockElement(button, text.msgRebuilding ?? "");
     let after = rebuildAfter;
     let processed = 0;
     let created = 0;
@@ -824,9 +856,13 @@ function weekText(policy: SlaPolicyView): string {
     }
 
     if (result) {
-      result.textContent = complete
-        ? `Rebuild finished: ${processed} events replayed, ${created} conversations created.`
-        : `Rebuild paused after ${processed} events (${created} conversations created). Run it again to continue.`;
+      const sentence = complete
+        ? (text.msgRebuildFinished ?? "")
+        : (text.msgRebuildPaused ?? "");
+
+      result.textContent = sentence
+        .replace("{events}", () => String(processed))
+        .replace("{conversations}", () => String(created));
       result.hidden = false;
     }
 
