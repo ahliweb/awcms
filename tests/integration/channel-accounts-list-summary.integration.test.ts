@@ -1232,6 +1232,30 @@ suite(
         ).toMatchObject({ access: "wrong_scope" });
       });
 
+      test("an account outside the office a person is confined to is not named", async () => {
+        if (!handlerReady) return;
+
+        const inside = await seedOffice("cs-inside");
+        const outside = await seedOffice("cs-outside");
+        const confined = await seedUser(env.tenantId, "cs-confined", WRITE);
+
+        await holdScope(confined.tenantUserId, inside);
+
+        const near = await seedHolder({ officeId: inside });
+        const far = await seedHolder({ officeId: outside });
+        const grants = [
+          await seedGrant(near.subject),
+          await seedGrant(far.subject)
+        ];
+        const { subjects } = await load(confined.sessionHash, grants);
+
+        // The covered account shows that the scope decides, not the fixture.
+        expect(subjects[grants[0]!]!.account).toMatchObject({
+          access: "visible"
+        });
+        expect(subjects[grants[1]!]!.account).toEqual({ access: "hidden" });
+      });
+
       test("another tenant's connection is not read", async () => {
         if (!handlerReady) return;
 

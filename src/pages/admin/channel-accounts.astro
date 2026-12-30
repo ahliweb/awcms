@@ -1342,7 +1342,7 @@ function scopeText(scope: { type: string; id: string } | null): string {
                                 )
                               : action.kind === "wrong_scope"
                                 ? t(
-                                    "Registered already as {name}. This authorisation is for another business scope, so it cannot be used for that account. A new authorisation for the account's business scope is needed.",
+                                    "Registered already as {name}. This authorisation is limited to a business scope that does not cover that account. A new authorisation that covers the account is needed.",
                                     { name: action.name }
                                   )
                                 : t(

@@ -3075,7 +3075,7 @@ export const ID_CATALOG: CompiledCatalog = {
   "Register the account": ["Daftarkan akunnya"],
   "Registered": ["Terdaftar"],
   "Registered already as {name}. An administrator can move it to this authorisation, or an owner of that account who may connect and disconnect accounts can authorise the provider and move it there.": ["Sudah terdaftar sebagai {name}. Administrator dapat memindahkannya ke otorisasi ini, atau pemilik akun itu yang boleh menghubungkan dan memutus akun dapat mengotorisasi penyedia lalu memindahkannya ke sana."],
-  "Registered already as {name}. This authorisation is for another business scope, so it cannot be used for that account. A new authorisation for the account's business scope is needed.": ["Sudah terdaftar sebagai {name}. Otorisasi ini untuk cakupan bisnis lain, sehingga tidak dapat dipakai untuk akun tersebut. Diperlukan otorisasi baru untuk cakupan bisnis akun itu."],
+  "Registered already as {name}. This authorisation is limited to a business scope that does not cover that account. A new authorisation that covers the account is needed.": ["Sudah terdaftar sebagai {name}. Otorisasi ini terbatas pada cakupan bisnis yang tidak mencakup akun tersebut. Diperlukan otorisasi baru yang mencakup akun itu."],
   "Registered devices": ["Perangkat terdaftar"],
   "Registered domain event consumers and their backlog.": ["Konsumen event domain yang terdaftar dan backlog-nya."],
   "Registered in error": ["Terdaftar karena kekeliruan"],

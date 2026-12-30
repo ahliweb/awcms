@@ -39,7 +39,7 @@ export const EN_CATALOG: CompiledCatalog = {
   "Record the commission": ["Record the commission"],
   "Record the payment": ["Record the payment"],
   "Registered already as {name}. An administrator can move it to this authorisation, or an owner of that account who may connect and disconnect accounts can authorise the provider and move it there.": ["Registered already as {name}. An administrator can move it to this authorisation, or an owner of that account who may connect and disconnect accounts can authorise the provider and move it there."],
-  "Registered already as {name}. This authorisation is for another business scope, so it cannot be used for that account. A new authorisation for the account's business scope is needed.": ["Registered already as {name}. This authorisation is for another business scope, so it cannot be used for that account. A new authorisation for the account's business scope is needed."],
+  "Registered already as {name}. This authorisation is limited to a business scope that does not cover that account. A new authorisation that covers the account is needed.": ["Registered already as {name}. This authorisation is limited to a business scope that does not cover that account. A new authorisation that covers the account is needed."],
   "Release to payroll": ["Release to payroll"],
   "Restriction ended, no longer waits": ["Restriction ended, no longer waits"],
   "That code is not valid. Try again.": ["That code is not valid. Try again."],
