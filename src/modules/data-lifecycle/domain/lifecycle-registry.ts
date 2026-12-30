@@ -101,7 +101,7 @@ function describePurgeableRowsProblems(
       .flatMap((condition) =>
         "where" in condition
           ? [...condition.where]
-          : "match" in condition
+          : "match" in condition || "personByAddress" in condition
             ? []
             : [condition]
       ) as readonly Record<string, unknown>[];

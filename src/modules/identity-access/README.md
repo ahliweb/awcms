@@ -33,7 +33,8 @@ While a request to restrict the processing of a person's data is `requested` or 
 (ADR-0203, #2463), the purge by age keeps the invitation that account accepted and the
 approved registration request it was created from. A completed erasure of the account lets
 both go. An invitation nobody accepted and a request without an account hold only an
-address: they are not matched to anybody and are purged by age.
+address: they stay while it is a login or email identifier of a restricted person (trimmed,
+lower case, `sql/1300`). A changed address is missed, and a shared address is kept longer.
 
 ## Retention of the tenant authentication policy (Issue #1687, epic #1397)
 

@@ -290,6 +290,35 @@ describe("the clause", () => {
     );
   });
 
+  test("a row without an account asks by its address, in its tenant", () => {
+    for (const key of [
+      "identity_access.invitations",
+      "identity_access.registration_requests"
+    ]) {
+      const descriptor = generic.find((d) => d.key === key)!;
+      const { where } = purgeCandidates(descriptor, TENANT, CUTOFF);
+
+      expect(where).toContain(
+        "p.tenant_id = r.tenant_id AND p.status IN ('requested', 'applied') AND r.login_identifier <> '[erased]' AND lower(btrim(i.login_identifier)) = lower(btrim(r.login_identifier))"
+      );
+      expect(where).toContain(
+        "pi.identifier_type = 'email' AND pi.normalized_value = lower(btrim(r.login_identifier))"
+      );
+    }
+
+    expect(() =>
+      purgeCandidates(
+        withStatement({
+          rows: "only",
+          anyOf: [[{ personByAddress: "a) OR (true" }]],
+          reason: "x"
+        }),
+        TENANT,
+        CUTOFF
+      )
+    ).toThrow("unsafe");
+  });
+
   test("an account names its person, and a completed erasure lets the row go", () => {
     const invitations = generic.find(
       (d) => d.key === "identity_access.invitations"

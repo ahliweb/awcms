@@ -364,7 +364,9 @@ per person. The steps for an operator are in
   (#2463, step 4): `created_by` of a draft, `accepted_tenant_user_id` of an invitation,
   `created_identity_id` of a registration request. The last two are `personVia` conditions
   of the generic engine, where a completed erasure of the account lets the row go.
-  `sql/1290` lets `awcms_worker` read the accepting account of an invitation.
+  `sql/1290` lets `awcms_worker` read the accepting account of an invitation. An invitation
+  or request without an account is matched by its address (`personByAddress`, `sql/1300`),
+  like the email queue.
 - **A module that starts to ask** changes its line in `_shared/processing-coverage.ts` in the
   same pull request. `tests/processing-coverage.test.ts` fails otherwise.
 - **Permissions** (`sql/1234`): `data_lifecycle.processing_restriction.read`, `.create`,

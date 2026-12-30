@@ -93,6 +93,11 @@ export function findPurgeableRowsProblems(
           continue;
         }
 
+        if ("personByAddress" in condition) {
+          need(tableName, [condition.personByAddress]);
+          continue;
+        }
+
         need(tableName, Object.values(condition.match));
         if ("personVia" in condition) {
           need(condition.personVia, [

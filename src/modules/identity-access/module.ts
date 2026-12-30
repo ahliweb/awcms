@@ -1832,7 +1832,10 @@ export const identityAccessModule = defineModule({
       purgeableRows: {
         rows: "only",
         anyOf: [
-          [{ column: "created_identity_id", isNull: true }],
+          [
+            { column: "created_identity_id", isNull: true },
+            { personByAddress: "login_identifier" }
+          ],
           [
             {
               personVia: "awcms_identities",
@@ -1841,7 +1844,7 @@ export const identityAccessModule = defineModule({
           ]
         ],
         reason:
-          "A request nobody answered in the retention period goes like an answered one: it holds the address of an applicant who was never admitted, and the applicant can ask again. The request an account was created from stays while the processing of that person's data is restricted (ADR-0203)."
+          "A request nobody answered in the retention period goes like an answered one: it holds the address of an applicant who was never admitted, and the applicant can ask again. The request an account was created from, and a request without an account whose address is a login or email identifier of a restricted person, stay while that person's processing is restricted (ADR-0203)."
       }
     },
     /**
@@ -1915,7 +1918,8 @@ export const identityAccessModule = defineModule({
         anyOf: [
           [
             { column: "expires_at", before: "cutoff" },
-            { column: "accepted_tenant_user_id", isNull: true }
+            { column: "accepted_tenant_user_id", isNull: true },
+            { personByAddress: "login_identifier" }
           ],
           [
             { column: "expires_at", before: "cutoff" },
@@ -1926,7 +1930,7 @@ export const identityAccessModule = defineModule({
           ]
         ],
         reason:
-          "Sending an invitation again gives an old row a new link. The days count from the end of the last link. An accepted invitation stays while the processing of that person's data is restricted (ADR-0203)."
+          "Sending an invitation again gives an old row a new link. The days count from the end of the last link. An accepted invitation, and an unaccepted one whose address is a login or email identifier of a restricted person, stay while that person's processing is restricted (ADR-0203)."
       }
     },
     /**

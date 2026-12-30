@@ -8,7 +8,7 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 492   |
+| Migrations                          | 493   |
 | `awcms_*` tables                    | 318   |
 | Tables with `FORCE` RLS             | 296   |
 | RLS-free tables (global, by design) | 22    |
@@ -558,6 +558,7 @@
 | 490 | `sql/1271_awcms_hr_correction_reason_release_permission.sql`              |
 | 491 | `sql/1280_awcms_email_purge_reads_email_identifiers.sql`                  |
 | 492 | `sql/1290_awcms_invitation_purge_reads_the_accepting_account.sql`         |
+| 493 | `sql/1300_awcms_invitation_purge_reads_the_invited_address.sql`           |
 
 ### Tables & Row-Level Security
 

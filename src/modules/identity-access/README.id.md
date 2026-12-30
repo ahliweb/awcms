@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:bf0dc46a1c17bed21923698c70c88028a123acfd748e0dfef3b5ebccec370da7 -->
+<!-- i18n-source-hash: sha256:3b7a141f06b6b5f27a8d90b49dcb355adf82563e8bc9c6ae46f246fe6b6711f2 -->
 
 # Identity & Access
 
@@ -35,7 +35,9 @@ Selama permintaan pembatasan pemrosesan data seseorang berstatus `requested` ata
 (ADR-0203, #2463), purge menurut umur menyimpan undangan yang diterima akun itu dan
 permintaan pendaftaran disetujui yang menjadi asal akunnya. Penghapusan akun yang sudah
 selesai meloloskan keduanya. Undangan yang tidak pernah diterima dan permintaan tanpa akun
-hanya memuat alamat: tidak dicocokkan dengan siapa pun dan dihapus menurut umur.
+hanya memuat alamat: keduanya tetap ada selama alamat itu identitas login atau identifier
+email milik orang yang dibatasi (tanpa spasi tepi, huruf kecil, `sql/1300`). Alamat yang
+sudah diganti terlewat, dan alamat bersama disimpan lebih lama.
 
 ## Retensi kebijakan autentikasi tenant (Issue #1687, epik #1397)
 

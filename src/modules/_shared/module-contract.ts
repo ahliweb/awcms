@@ -1488,7 +1488,14 @@ export type LifecycleRowCondition =
    * may be empty needs an `isNull` group beside it. With `awcms_identities` or
    * `awcms_tenant_users`, a row of an account whose erasure has run may go.
    */
-  | { personVia: string; match: Readonly<Record<string, string>> };
+  | { personVia: string; match: Readonly<Record<string, string>> }
+  /**
+   * For a row that names no account: the address in this column of the row is
+   * no login or email identifier of a person with such a request. Trimmed and
+   * in lower case; `[erased]` never matches. A changed address is missed and a
+   * shared address keeps the row (ADR-0203).
+   */
+  | { personByAddress: string };
 
 /**
  * Which rows of a `generic` table may be purged once they are old enough
@@ -2226,6 +2233,9 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  *
+ * `4.38.0` (Issue #2463, ADR-0203): `purgeableRows` accepts the condition
+ * `personByAddress`. MINOR: every existing condition means what it meant.
+ *
  * `4.37.0` (Issue #2463, ADR-0203): `personVia` accepts `awcms_tenant_users`,
  * and with it or `awcms_identities` a completed erasure lets the row go. MINOR:
  * no existing descriptor names either table.
@@ -2234,7 +2244,7 @@ export type SubjectDataDescriptor = {
  * `SubjectDataDescriptor.releasableColumns`. MINOR: additive, and omitting it
  * keeps a redacted column withheld from every export.
  */
-export const MODULE_CONTRACT_VERSION = "4.37.0";
+export const MODULE_CONTRACT_VERSION = "4.38.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

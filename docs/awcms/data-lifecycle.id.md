@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:f7d3226601a47bccbfd87196740904021aad2a8bed0273cfa10ed0f69223f2c1 -->
+<!-- i18n-source-hash: sha256:8c1acbec366c694e3f64b13bf46feb4172b867f98804ed573d4e022e6f8f54a2 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -412,8 +412,10 @@ Seseorang boleh meminta agar datanya hanya disimpan dan tidak dipakai lagi. Atur
   ditandai `expired` bila sudah waktunya), dan `data-lifecycle:archive-purge` menyimpan
   undangan yang diterima akun itu serta permintaan yang disetujui yang menjadi asal akunnya.
   Undangan yang tidak pernah diterima dan permintaan tanpa akun hanya memuat alamat.
-  Keduanya tidak dicocokkan dan tetap dihapus menurut umur; pasang legal hold bila Anda
-  memerlukannya. Undangan dan permintaan milik akun yang penghapusannya sudah dijalankan
+  Keduanya tetap ada bila alamat itu identitas login atau identifier email milik orang yang
+  dibatasi. Baris untuk alamat yang tidak lagi dimiliki orangnya dihapus menurut umur, dan
+  baris untuk alamat bersama disimpan lebih lama; pasang legal hold bila Anda memerlukan
+  baris yang terlewat. Undangan dan permintaan milik akun yang penghapusannya sudah dijalankan
   tidak ditahan. Tidak ada lantai basis data untuk ketiga tabel ini. Bila pertanyaannya
   gagal, `form-drafts:purge` tidak menghapus apa pun untuk tenant itu dan berhenti dengan
   galat, jadi tenant berikutnya tidak diproses pada run itu, dan
