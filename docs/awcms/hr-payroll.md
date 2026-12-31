@@ -585,24 +585,19 @@ screen, and no run, payslip or payment reads an account yet.
   employment was linked to its proposer later: withdraw it, and somebody else adds it again.
   The mode of §7.5 does not relax this. One person can retire an
   account alone: no money goes anywhere, but the employment is left without an account.
-- **What an approval proves.** The approver sees the bank, the holder and at most the last
-  four characters. So it does not prove that the number is the one on the paper form. That
-  the account is already on this or on another employment stands in the audit trail only;
-  the approver is not told. Whether an approval should ask for the number again is an open
-  question for the owner.
+- **The approver types the number again** from the source document (owner decision, 31 December 2026). The server compares its keyed hash with the stored one; the answer and the audit rows never carry a number, typed or stored. A number that does not match is `409 PAYOUT_ACCOUNT_NUMBER_MISMATCH` and writes an `approve_mismatch` row. One login gets `PAYOUT_APPROVAL_MISMATCH_LIMIT = 5` of them per rolling hour; after that every approval of that login is `429` and nothing is compared. The limit is per login, not per account. A match does not prove that the document is right.
+- **Whoever has revealed the number may not approve it** (owner decision, 1 January 2027), under any login of the same person: `403 PAYOUT_ACCOUNT_REVEALED_BY_APPROVER`, audit row `approve_after_reveal`. A reveal of this proposal is answered before the number is compared. A reveal of the same number on another row, retired ones too (adding a number again can make a new row), is answered after the number matched, so it does not say which proposals share a number; bank and wallet rows both count. Reveals and approvals of one tenant do not run at the same time (an advisory lock), so a reveal sent together with the approval counts. "Ever" lasts as long as the audit rows of the reveals are kept (`AUDIT_LOG_RETENTION_DAYS`). Somebody who typed the number when adding it, and did not reveal it, is not covered.
+- **The proposer and the approver are not paid to it for somebody else** (owner decision, 1 January 2027). The approval is `403 PAYOUT_ACCOUNT_NOT_INDEPENDENT` when the proposer or the approver has a payout account with the same number on an employment of theirs, live (proposed or approved) or retired after it was in force (a withdrawn proposal does not count), and the account being approved is for a different profile. "Theirs" is an employment that pays them, or whose linked login, now or last, is the same person. `acknowledgeSharedAccount` does not lift it. It is asked only after the number matched. The answer does not say which of the two, or who else has the number; an approver who is not paid to it can still infer that it is the proposer. The `approve_not_independent` audit row records which (`proposerHasIt`, `approverHasIt`). The way out is another approver, or, if the proposer has it, withdrawing the proposal so that another person adds it. Only accounts the system holds are seen: one that was never entered is not found. An open proposal with that number on an employment of the approver is enough to block that approver until it is withdrawn; the refusal is audited. The shared account warning of the next item counts the same rows.
+- **The same account for two employees is allowed** (owner decision, same day). An approval of such an account is first answered `409 PAYOUT_ACCOUNT_SHARED_UNCONFIRMED`, and goes through with `acknowledgeSharedAccount: true`. The answer does not say who the other employee is. A second employment of the same profile does not count. It is asked only after the number matched. The unconfirmed answer writes an `approve_shared_unconfirmed` row, and the `approved` row says with `sharedWarningGiven` whether this login had got it for this account before it acknowledged.
 - **"The same person"** means a login that shares the login, the profile or the principal
   directly, over one step. For the person who is paid it also covers the one login that was
   linked last before. An earlier one, or a login that shares none of these, counts as
   somebody else.
 - **A bank code is readable**, so one with more than four digits is refused, except a BIC of
   eight or eleven characters. That keeps most account numbers and every IBAN out of it.
-- **Removal is `retired_at` with a reason code.** No row is deleted. How long a retired row
-  is kept is **not decided** (ADR-0201 §3): the controller sets it in the addendum, and
-  until then nothing removes one.
+- **Removal is `retired_at` with a reason code.** No row is deleted. The owner decided on 31 December 2026 how long a retired row is kept: as long as the payroll records that used it, and 180 days for one that never paid anybody. **Neither is built**, and nothing removes a row: no run line or payslip names the account it used (#960, #961), so "used" cannot be answered, and no job or route may delete from a payroll table.
 - **Adding always answers the same `202`** with the same body, without an id, also when the
-  account is already known. The time to answer is not made equal. The audit row says whether this or another employment has it. An account on two
-  employments is recorded and not refused; whether it should be refused is an open question
-  for the owner. Whoever holds `read` as well can still see in the list whether a row
+  account is already known. The time to answer is not made equal. The audit row says whether this or another employment has it. An account on two employments is recorded and not refused; the approver is warned, as above. Whoever holds `read` as well can still see in the list whether a row
   appeared.
 - **Reveal** opens one number per call. It needs `payout_accounts.reveal`, an enrolled
   factor, a fresh step-up and a reason code. One login gets `PAYOUT_REVEAL_LIMIT = 10` per

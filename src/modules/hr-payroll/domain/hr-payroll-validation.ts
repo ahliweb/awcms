@@ -506,6 +506,44 @@ export function validatePayoutAccount(
   });
 }
 
+export type PayoutApprovalInput = {
+  /** The number typed again, normalized like the one that was added. */
+  accountNumber: string;
+  acknowledgeSharedAccount: boolean;
+};
+
+export function validatePayoutApproval(
+  raw: unknown
+): Validated<PayoutApprovalInput> {
+  const errors: ValidationError[] = [];
+  const body = asBody(
+    raw,
+    ["accountNumber", "acknowledgeSharedAccount"],
+    errors
+  );
+  const acknowledge = body.acknowledgeSharedAccount ?? false;
+
+  if (typeof acknowledge !== "boolean") {
+    errors.push({
+      field: "acknowledgeSharedAccount",
+      message: "must be true or false."
+    });
+  }
+
+  return finish(errors, {
+    accountNumber: normalizeAccountNumber(
+      text(
+        body,
+        "accountNumber",
+        (value) => ACCOUNT_NUMBER_PATTERN.test(normalizeAccountNumber(value)),
+        "must be a string of 5 to 34 letters and digits; spaces and hyphens are ignored. A JSON number is not accepted.",
+        errors
+      )
+    ),
+    acknowledgeSharedAccount: acknowledge === true
+  });
+}
+
 /** Why an account is retired or shown in clear: the same body as a void. */
 export const validateReason = validatePeriodVoid;
 

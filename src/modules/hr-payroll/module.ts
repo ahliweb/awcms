@@ -491,7 +491,7 @@ export const hrPayrollModule = defineModule({
       personal: true,
       why: "A few accounts per employment; low volume.",
       deletionWhy:
-        "NOT DECIDED: how long an account is kept after it was retired (ADR-0201 section 3) is set by the controller in the DPIA addendum. Until then nothing deletes a row, and the figures of this descriptor are the class of the module and not a period anybody chose for this table.",
+        "DECIDED (owner, 31 December 2026), NOT BUILT: a retired account is kept as long as the payroll records that used it, one that never paid anybody for 180 days. No record names the account it used yet, so nothing deletes a row, and the figures of this descriptor are the class of the module and not that period.",
       indexColumns: ["tenant_id", "proposed_at", "id"],
       cursorColumn: "proposed_at"
     }),
@@ -683,7 +683,7 @@ export const hrPayrollModule = defineModule({
         "bank_code"
       ],
       rationale:
-        "The bank or wallet account a person is paid to. The subject export does not hand it out: it registers no permission for this table, so it names the table as withheld, and whoever answers the person takes the account from the payout account routes. The redacted columns are the ones ADR-0137 keeps out of every export. The person is reached through the employment (`profile_id` only); the actor stamps are not subject columns. `holder_name` is the name on the account and may name somebody else. An erasure does not rewrite a row: while the employment is paid the account is needed, and how long a retired one is kept is not decided (ADR-0201 section 3)."
+        "The bank or wallet account a person is paid to. The subject export does not hand it out: it registers no permission for this table, so it names the table as withheld, and whoever answers the person takes the account from the payout account routes. The redacted columns are the ones ADR-0137 keeps out of every export. The person is reached through the employment (`profile_id` only); the actor stamps are not subject columns. `holder_name` is the name on the account and may name somebody else. An erasure does not rewrite a row: while the employment is paid the account is needed, and the period of a retired one is decided but not built (`dataLifecycle` above)."
     },
     {
       key: "hr_payroll.periods",

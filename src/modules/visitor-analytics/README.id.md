@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:b41b2543da691a89e73dc2afb45ec65879a85b1d12aa0e7bde0d87c6b4b551d6 -->
+<!-- i18n-source-hash: sha256:914294c2cc39c89dfa8a788ec72d1fd547f4a6931fc5f5775182a48a77c4a38a -->
 
 # visitor_analytics
 
@@ -55,7 +55,8 @@ justru itulah sebabnya ia menjadi modul tersendiri.
   menghapus event yang melewati `eventRetentionDays`, membersihkan detail mentah
   sesi yang melewati `rawDetailRetentionDays`, **menghapus sesi yang menganggur
   13 bulan, menganonimkan sesi yang menganggur 90 hari** (di bawah), dan menghapus
-  rollup yang melewati `rollupRetentionDays`.
+  rollup yang melewati `rollupRetentionDays` (bawaan 730, deskriptor
+  `visitor_analytics.visitor_daily_rollups`, Isu #1397).
 - **Orang yang dibatasi dilewati** (ADR-0203, Isu #2463). Selama sebuah pembatasan
   `requested` atau `applied`, event dan sesi yang menyebut akunnya tidak dihapus,
   dikosongkan, atau dianonimkan. Baris tanpa akun dihapus menurut umur, dan beacon publik
@@ -220,6 +221,8 @@ tanpa permukaan CSP.
   (IP/snapshot login, agregat), jadi terlalu-mempertahankan di bawah sebuah hold
   adalah default yang aman. Adapter konkretnya disuntikkan di dua composition root
   (`POST /api/v1/analytics/retention/purge` dan `scripts/visitor-analytics-purge.ts`).
+  Sejak Isu #1397 hold atas `visitor_analytics.visitor_daily_rollups` juga
+  berakibat sama.
 - **Perangkaian preset news_portal DITUNDA.** Preset
   `news_portal_full_online_r2` milik awcms-micro mengaktifkan modul ini.
   `news_portal` di base ini diport tanpa perangkaian itu dan **tidak dimodifikasi**

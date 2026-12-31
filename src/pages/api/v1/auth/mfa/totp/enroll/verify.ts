@@ -270,9 +270,9 @@ export const POST: APIRoute = async ({
         ttlMin: policy.sessionTtlMin,
         now,
         issue: {
-          // A single sign-on stays an `sso` session, which cannot switch
-          // tenants (ADR-0209).
-          originAuth: auth.grantOrigin === "sso" ? "sso" : "password",
+          // Of the sign-in that was given the grant: a single sign-on stays an
+          // `sso` session, which cannot switch tenants (ADR-0088, ADR-0209).
+          originAuth: auth.grantSessionOriginAuth!,
           clientIpHash: persistableClientIpHash(
             resolveClientIp(request, clientAddress)
           ),

@@ -115,7 +115,7 @@ export const syncStorageModule = defineModule({
           "Both clocks describe facts already in the past (received_at, resolved_at), so every inbox row received more than 90 days ago and every conflict resolved more than 90 days ago is due on the first pass and is deleted at once and irreversibly. Owner decision of 2026-12-10 (Issue #1695): the operator reviews `--dry-run` per production tenant first, then enables the crontab line."
       },
       purpose:
-        "Deletes sync inbox rows 90 days after received_at (whatever their status, processed or not) and RESOLVED sync conflicts 90 days after resolved_at; an open conflict is never deleted (Issue #1695, class Antrean/arsip). Visits EVERY tenant, whatever its status: an inactive or suspended tenant's expired rows are purged like any other's. A legal hold on the tenant or on a sync_storage descriptor skips that table for the tenant.",
+        "Deletes sync inbox rows 90 days after received_at (whatever their status, processed or not) and RESOLVED sync conflicts 90 days after resolved_at; an open conflict is never deleted (Issue #1695, class Antrean/arsip). Visits EVERY tenant, whatever its status: an inactive or suspended tenant's expired rows are purged like any other's. A legal hold on the tenant or on a sync_storage descriptor skips that table for the tenant. The push batches are not part of this job (data-lifecycle:archive-purge deletes them after 90 days): to keep what a node sent, hold sync_storage.sync_push_batches together with sync_storage.sync_inbox and sync_storage.sync_conflicts.",
       recommendedSchedule:
         "Daily, off-peak. Run with --dry-run first to see how many rows are due per tenant.",
       environmentNotes:
@@ -385,6 +385,47 @@ export const syncStorageModule = defineModule({
           "src/modules/sync-storage/application/sync-retention-purge.ts#purgeSyncConflicts",
         description:
           "Deletes RESOLVED conflicts resolved more than 90 days ago in bounded batches, for every tenant whatever its status (no active-tenant filter); an open conflict is never selected. Skips the table for a tenant when a legal hold covers sync_storage.sync_conflicts or the whole tenant (LegalHoldGuardPort). awcms_worker is additionally bound by sql/990 (column-only SELECT, no INSERT or UPDATE, a RESTRICTIVE DELETE floor on status and resolved_at), pinned by security:readiness. The runtime role cannot back-date the clock the floor rests on: sql/997 revokes its UPDATE on the inbox and sql/998 guards its UPDATE of a conflict (a resolved row is final, a row is resolved only at the database clock)."
+      }
+    },
+    {
+      key: "sync_storage.sync_push_batches",
+      tableName: "awcms_sync_push_batches",
+      ownerModuleKey: "sync_storage",
+      scope: "tenant",
+      cursorColumn: "created_at",
+      retentionClass: "operational_queue",
+      retentionMinDays: 90,
+      retentionMaxDays: 90,
+      defaultRetentionDays: 90,
+      partition: {
+        eligible: false,
+        rationale:
+          "One row per push batch of a sync node; the 90-day window bounds it without partitioning."
+      },
+      archive: {
+        archivable: false,
+        rationale: "Transport bookkeeping: counts per batch, no payload."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "Owner decision of 31 December 2026 (Issue #1397): kept 90 days. A node that resends a batch older than that is processed as a new one, as with its inbox rows, which sync:retention:purge also deletes at 90 days."
+      },
+      legalHold: { applicable: true, precedence: "overrides_retention" },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "created_at"],
+          purpose:
+            "awcms_sync_push_batches_tenant_created_idx (sql/1430), the age purge."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup and restore; no archive artifact exists.",
+      executionMode: "generic",
+      purgeableRows: {
+        rows: "all",
+        reason: "A row records a finished push; it has no state."
       }
     }
   ]
