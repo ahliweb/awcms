@@ -49,6 +49,7 @@ A **kind** can be refused a capability that its provider's cell allows (`denied`
 | `GET providers`                                                   | `accounts.read`                                          | The matrix                                                                                                                                                     |
 | `GET/POST accounts`, `GET/PATCH/DELETE accounts/{id}`             | `accounts.read` / `create` / `revoke`                    | Keyset list; PATCH renames or `disabled` / re-enable (`pending`); DELETE is a terminal soft delete                                                             |
 | `PUT accounts/{id}/credential`                                    | `credentials.manage`                                     | **Write-only.** MFA enrolment required, conditional step-up, `Idempotency-Key`, audited `warning`                                                              |
+| `GET provider-apps`                                               | `provider_apps.configure`                                | Metadata only: provider, app id, when and by whom changed. No step-up; answers while switched off                                                              |
 | `PUT/DELETE provider-apps/{provider}`                             | `provider_apps.configure`                                | The tenant's own provider app (Issue #2358). **Write-only.** MFA enrolment, conditional step-up, tenant-wide caller, `Idempotency-Key`, `warning`              |
 | `POST accounts/{id}/disconnect`                                   | `accounts.revoke`                                        | `revoked`, own credential hard-deleted, webhooks revoked; the last live account on an OAuth connection revokes the connection too. `warning`                   |
 | `PUT accounts/{id}/connection`                                    | `accounts.create` (+ `revoke` to end another connection) | Point an account at an authorization of the same external account and purpose, and connect it (Issue #2358). Conditional step-up, `Idempotency-Key`, `warning` |
@@ -104,7 +105,8 @@ For Instagram, Facebook and TikTok the conversation permission is held by the ap
 - **Who reads it.** `awcms_social_token` only, through `resolveProviderApp` (`application/provider-app-credential.ts`) and the row that references the secret. It cannot write the table or change or delete the secret. The web login stores and erases it and cannot select it. The key rotation re-encrypts it with every other secret.
 - **Who may not.** A support session (`403 SUPPORT_SESSION_FORBIDDEN`) and a machine credential: the app is entered by the tenant's own people.
 - **While switched off.** With `CHANNEL_ACCOUNTS_ENABLED` not `true`, `PUT` answers `503 CHANNEL_ACCOUNTS_DISABLED` and `DELETE` still works, so a tenant can always take its secret back.
-- **Not yet.** No connector calls `resolveProviderApp`, there is no screen and no `GET`, and every provider stays switched off.
+- **Metadata and screen.** `GET provider-apps` and `/admin/channel-provider-apps` show which providers have a stored app, the app id, and when and by whom it changed; the screen saves, replaces and removes it. Same guard as the write; neither returns the secret.
+- **Not yet.** No connector calls `resolveProviderApp`, and every provider stays switched off.
 
 ## The reply role `awcms_channel_reply` (Issue #2333)
 

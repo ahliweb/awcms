@@ -52,6 +52,7 @@ import {
   DELETE as removeRoute,
   PUT as writeRoute
 } from "../../src/pages/api/v1/channel-accounts/provider-apps/[provider]";
+import { GET as listRoute } from "../../src/pages/api/v1/channel-accounts/provider-apps";
 import { seedLiveSupportGrant } from "./support-grant-fixture";
 
 // Built at runtime: secret scanners read every committed literal.
@@ -266,6 +267,14 @@ function remove(token: string, options: { key?: string } = {}) {
   });
 }
 
+function list(token: string | null) {
+  return invoke<Envelope>(listRoute, {
+    method: "GET",
+    path: BASE,
+    headers: headers(token, null)
+  });
+}
+
 const appBody = (value: string, appId = APP_ID) => ({
   appId,
   appSecret: value
@@ -398,7 +407,64 @@ suite("the provider app of a tenant (Issue #2358, sql/1410)", () => {
       }
     }
 
+    // The read applies the same tenant-wide rule as the writes.
+    const confinedList = await list(confined.token);
+
+    expect(confinedList.status).toBe(403);
+    expect(confinedList.body.error?.code).toBe("ACCESS_DENIED");
     expect(await storedRows()).toHaveLength(0);
+  });
+
+  test("the list is metadata only, with the write's guard and no step-up", async () => {
+    if (!handlerReady) return;
+
+    const person = await operator();
+    const stale = await seedUser("stalelist", [PERMISSION], { enrolled: true });
+    const noFactor = await seedUser("nofactorlist", [PERMISSION]);
+    const reader = await seedUser(
+      "reader",
+      ["channel_accounts.accounts.read"],
+      {
+        enrolled: true,
+        steppedUp: true
+      }
+    );
+
+    expect((await list(person.token)).body.data).toEqual({ items: [] });
+    expect((await write(person.token, appBody(FIRST))).status).toBe(200);
+
+    // Nothing changes and nothing secret is returned, so no step-up is asked.
+    const listed = await list(stale.token);
+
+    expect(listed.status).toBe(200);
+    expect(listed.body.data).toEqual({
+      items: [
+        {
+          provider: "instagram",
+          appId: APP_ID,
+          createdAt: expect.any(String),
+          createdByTenantUserId: person.tenantUserId,
+          updatedAt: expect.any(String),
+          updatedByTenantUserId: person.tenantUserId
+        }
+      ]
+    });
+    expect(JSON.stringify(listed.body)).not.toContain(FIRST);
+    expect((await list(null)).status).toBe(401);
+
+    for (const [token, code] of [
+      [reader.token, "ACCESS_DENIED"],
+      [noFactor.token, "MFA_ENROLMENT_REQUIRED"]
+    ] as const) {
+      const refused = await list(token);
+
+      expect(refused.status).toBe(403);
+      expect(refused.body.error?.code).toBe(code);
+    }
+
+    // Like the removal, it answers while channel accounts are off.
+    process.env.CHANNEL_ACCOUNTS_ENABLED = "false";
+    expect((await list(person.token)).status).toBe(200);
   });
 
   test("write, replay, conflict, replace and remove; the value is returned and recorded nowhere", async () => {
@@ -555,7 +621,8 @@ suite("the provider app of a tenant (Issue #2358, sql/1410)", () => {
 
     for (const response of [
       await write(support.token, appBody(SECOND)),
-      await remove(support.token)
+      await remove(support.token),
+      await list(support.token)
     ]) {
       expect(response.status).toBe(403);
       expect(response.body.error?.code).toBe("SUPPORT_SESSION_FORBIDDEN");
@@ -580,7 +647,8 @@ suite("the provider app of a tenant (Issue #2358, sql/1410)", () => {
 
     for (const response of [
       await write(machineValue, appBody(SECOND)),
-      await remove(machineValue)
+      await remove(machineValue),
+      await list(machineValue)
     ]) {
       expect(response.status).toBe(403);
       expect(response.body.error?.code).toBe("ACCESS_DENIED");

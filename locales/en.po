@@ -16593,3 +16593,108 @@ msgstr "{name} has this identity and is disabled. It cannot be moved until an ad
 
 msgid "The account is disabled and cannot be moved. An administrator can enable it through the API."
 msgstr "The account is disabled and cannot be moved. An administrator can enable it through the API."
+
+msgid "The provider app was saved. No provider was switched on."
+msgstr ""
+
+msgid "The provider app was removed and its stored secret erased."
+msgstr ""
+
+msgid "Provider apps"
+msgstr ""
+
+msgid "The app your organization registered with Instagram, Facebook or TikTok. The app secret is write-only: it is stored encrypted and never shown again."
+msgstr ""
+
+msgid "Managing provider apps needs two-factor authentication. Turn it on under your account first."
+msgstr ""
+
+msgid "You do not have permission to manage provider apps. It needs a permission for the whole tenant, not limited to a business scope."
+msgstr ""
+
+msgid "A support session cannot see or change provider apps. The tenant's own people enter them."
+msgstr ""
+
+msgid "Saving an app does not switch a provider on. No connector uses a stored app yet."
+msgstr ""
+
+msgid "Stored apps"
+msgstr ""
+
+msgid "No provider app is stored yet."
+msgstr ""
+
+msgid "Provider apps by provider"
+msgstr ""
+
+msgid "App ID"
+msgstr ""
+
+msgid "Last changed"
+msgstr ""
+
+msgid "Changed by"
+msgstr ""
+
+msgid "Not stored"
+msgstr ""
+
+msgid "Unknown person"
+msgstr ""
+
+msgid "Remove the {provider} app"
+msgstr ""
+
+msgid "Remove the {provider} app? Its stored secret is erased and cannot be recovered. To use it again you must enter it again."
+msgstr ""
+
+msgid "Enter the current six-digit code, then remove the {provider} app again."
+msgstr ""
+
+msgid "Save or replace an app"
+msgstr ""
+
+msgid "Saving for a provider that has an app replaces it."
+msgstr ""
+
+msgid "Replace the {provider} app? The stored secret is overwritten and cannot be recovered."
+msgstr ""
+
+msgid "Digits only for Instagram and Facebook; letters and digits for TikTok (the client key)."
+msgstr ""
+
+msgid "App secret"
+msgstr ""
+
+msgid "Write-only. Enter it again to replace an app, even when only the app ID changes."
+msgstr ""
+
+msgid "Enter the current six-digit code, then save the app again."
+msgstr ""
+
+msgid "Save app"
+msgstr ""
+
+msgid "Channel accounts are switched off on this deployment, so no app can be saved. A stored app can still be removed."
+msgstr ""
+
+msgid "Choose a provider and enter the app ID and secret."
+msgstr ""
+
+msgid "The app ID or the app secret is not in the form this provider uses. Nothing was changed."
+msgstr ""
+
+msgid "Enter the authenticator code to continue."
+msgstr ""
+
+msgid "No app is stored for that provider any more. Reload the page."
+msgstr ""
+
+msgid "Secrets cannot be stored on this deployment right now. Ask an administrator."
+msgstr ""
+
+msgid "Could not save the app. Please try again."
+msgstr ""
+
+msgid "Could not remove the app. Please try again."
+msgstr ""

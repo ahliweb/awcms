@@ -268,9 +268,6 @@ export const NOT_YET_SCREENED: readonly string[] = [
   // bot's status and the channels that borrow its token; until then it is
   // reachable only through the API (the operator runbook names it).
   "channel_accounts.publish_authorizations.configure",
-  // Issue #2358 (sql/1410): the tenant's own provider app. API only in this
-  // slice; its form belongs on /admin/channel-accounts and is a follow-up.
-  "channel_accounts.provider_apps.configure",
   "whatsapp_delivery.meta_signals.configure",
   "whatsapp_delivery.meta_templates.configure",
   "whatsapp_delivery.meta_templates.read",
