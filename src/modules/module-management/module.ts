@@ -242,5 +242,50 @@ export const moduleManagementModule = defineModule({
       environmentNotes: "No database connection required.",
       safeInOfflineLan: true
     }
-  ]
+  ],
+  // Issue #1397: legacy tables whose row count does not follow time or traffic.
+  exemptions: {
+    boundedByDesign: [
+      {
+        table: "awcms_tenant_modules",
+        reason:
+          "sql/008: unique on (tenant_id, module_key), with a foreign key to the module catalog. Enable and disable upsert the same row. Grows only with tenants times modules."
+      },
+      {
+        table: "awcms_module_settings",
+        reason:
+          "sql/008: unique on (tenant_id, module_key), with a foreign key to the module catalog. A settings change upserts the same row. Grows only with tenants times modules."
+      },
+      {
+        table: "awcms_modules",
+        reason:
+          "sql/001: the primary key is module_key, upserted by the descriptor sync from the modules in code. Grows only when a release adds a module; the row of a removed module stays."
+      },
+      {
+        table: "awcms_module_dependencies",
+        reason:
+          "sql/008: the primary key is (module_key, depends_on_module_key). The descriptor sync replaces the rows of each module from code. Grows only with releases; rows of a removed module stay."
+      },
+      {
+        table: "awcms_module_navigation",
+        reason:
+          "sql/008: path is unique. The descriptor sync replaces the rows of each module from code. Grows only with releases that add screens; rows of a removed module stay."
+      },
+      {
+        table: "awcms_module_jobs",
+        reason:
+          "sql/008: unique on (module_key, command). The descriptor sync replaces the rows of each module from code. Grows only with releases that add jobs; rows of a removed module stay."
+      },
+      {
+        table: "awcms_sidebar_menu_types",
+        reason:
+          "sql/071: unique on (tenant_id, type_key). A save deletes and rewrites the rows of the tenant, and validateSidebarArrangement allows at most 500 type and item rows in one save (MAX_SIDEBAR_ROWS). Grows only with the number of tenants."
+      },
+      {
+        table: "awcms_sidebar_menu_items",
+        reason:
+          "sql/071: unique on (tenant_id, entry_key). A save deletes and rewrites the rows of the tenant, and validateSidebarArrangement allows at most 500 type and item rows in one save (MAX_SIDEBAR_ROWS). Grows only with the number of tenants."
+      }
+    ]
+  }
 });
