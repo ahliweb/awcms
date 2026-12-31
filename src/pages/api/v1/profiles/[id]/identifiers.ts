@@ -1,17 +1,9 @@
-import type { APIRoute } from "astro";
-
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
 import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../../lib/security/request-body-limit";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
 import {
   addIdentifierToProfile,
   DuplicateIdentifierError,
@@ -25,34 +17,31 @@ const CREATE_GUARD = {
   action: "create" as const
 };
 
-export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const profileId = params.id;
+type Prepared = {
+  profileId: string;
+  validation: ReturnType<typeof validateAddIdentifierInput>;
+};
 
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!profileId)
-    return fail(400, "VALIDATION_ERROR", "Profile id is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+export const POST = defineTenantRoute<Prepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  authorize: CREATE_GUARD,
+  prepare: async ({ request, params }) => {
+    const profileId = params.id;
+    if (!profileId)
+      return fail(400, "VALIDATION_ERROR", "Profile id is required.");
 
-  const bodyRead = await readJsonBody(request);
-  if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
+    const bodyRead = await readJsonBody(request);
+    if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
 
-  const validation = validateAddIdentifierInput(bodyRead.value);
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CREATE_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
+    return {
+      profileId,
+      validation: validateAddIdentifierInput(bodyRead.value)
+    };
+  },
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const { profileId, validation } = prepared;
+    const correlationId = locals.correlationId;
 
     if (!validation.valid) {
       return fail(
@@ -77,11 +66,11 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
 
       return ok(record);
     } catch (error) {
-      // Caught inside `withTenant`, deliberately: a `DuplicateIdentifierError`
-      // escaping the callback is not a `Bun.SQL.PostgresError`, so
-      // `tenant-context.ts`'s client-input carve-out would not recognise it and
-      // a burst of duplicate submits would count against the shared database
-      // circuit breaker. tx-swallow-ok: `addIdentifierToProfile` runs its INSERT
+      // Caught inside the tenant transaction, deliberately: a
+      // `DuplicateIdentifierError` escaping the callback is not a
+      // `Bun.SQL.PostgresError`, so `tenant-context.ts`'s client-input
+      // carve-out would not recognize it and a burst of duplicate submits would
+      // count against the shared database circuit breaker. tx-swallow-ok: `addIdentifierToProfile` runs its INSERT
       // in a savepoint, so the unique violation was rolled back to it and this
       // transaction is still valid (Issue #1099); we only translate and return.
       if (error instanceof DuplicateIdentifierError) {
@@ -97,5 +86,5 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
 
       throw error;
     }
-  });
-};
+  }
+});
