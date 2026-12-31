@@ -410,6 +410,39 @@ suite("the optional fields of the blog routes", () => {
       }
     );
 
+    test("are refused in both formats when a gallery caption is not a string", async () => {
+      const { id } = (await create(name)).body.data;
+      const before = await rows(name);
+
+      for (const caption of [7, true, ["A"], { a: "b" }]) {
+        const items = [
+          { mediaType: "image", mediaObjectId: MEDIA_ID, caption }
+        ];
+
+        for (const [field, body] of [
+          [
+            "contentJson.blocks[0].items[0].caption",
+            { contentJson: { blocks: [{ type: "gallery", items }] } }
+          ],
+          [
+            "bodyPortableText[0].items[0].caption",
+            { bodyPortableText: [{ _type: "gallery", _key: "g", items }] }
+          ]
+        ] as const) {
+          for (const response of [
+            await create(name, body),
+            await change(name, id, body)
+          ]) {
+            expect(response.status).toBe(400);
+            expect(JSON.stringify(response.body)).toContain(
+              `"field":"${field}"`
+            );
+          }
+        }
+      }
+      expect(await rows(name)).toEqual(before);
+    });
+
     test("keep the optional fields of a video", async () => {
       const video = {
         _type: "videoNews",
