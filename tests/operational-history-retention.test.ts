@@ -5,9 +5,11 @@
  * `tests/integration/operational-history-retention.integration.test.ts`.
  */
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 
 import { TABLES_PREDATING_THE_RULE } from "../scripts/data-lifecycle-table-coverage-check";
 import {
+  OPERATIONAL_HISTORY_RETENTION_FLOOR_POLICIES,
   WORKER_COLUMN_GRANTS,
   WORKER_ROLE_GRANTS
 } from "../scripts/security-readiness";
@@ -147,4 +149,83 @@ describe("the worker's privileges", () => {
       SELECT: ["id", "tenant_id", "expires_at"]
     });
   });
+});
+
+/** SQL or source with comments blanked and whitespace collapsed. */
+function flat(path: string): string {
+  return readFileSync(path, "utf8")
+    .replace(/(--|\/\/)[^\n]*/g, "")
+    .replace(/\s+/g, " ");
+}
+
+describe("the database floors under the worker's DELETE", () => {
+  const sql = flat("sql/1430_awcms_operational_history_retention.sql");
+
+  test("push batches: never younger than 90 days", () => {
+    expect(sql).toContain(
+      "CREATE POLICY awcms_sync_push_batches_worker_retention_floor ON awcms_sync_push_batches AS RESTRICTIVE FOR DELETE TO awcms_worker USING (created_at < now() - interval '90 days');"
+    );
+  });
+
+  test("effect markers: never younger than 180 days, never with a delivery", () => {
+    expect(sql).toContain(
+      "CREATE POLICY awcms_domain_event_consumer_effects_worker_retention_floor ON awcms_domain_event_consumer_effects AS RESTRICTIVE FOR DELETE TO awcms_worker USING ( applied_at < now() - interval '180 days' AND NOT EXISTS ( SELECT 1 FROM awcms_domain_event_deliveries d WHERE d.tenant_id = awcms_domain_event_consumer_effects.tenant_id AND d.consumer_name = awcms_domain_event_consumer_effects.consumer_name AND d.event_id = awcms_domain_event_consumer_effects.event_id ) );"
+    );
+  });
+
+  test("security:readiness pins both, with the descriptors' own periods", () => {
+    expect(
+      OPERATIONAL_HISTORY_RETENTION_FLOOR_POLICIES.map((pin) => [
+        pin.table,
+        pin.policy,
+        pin.role,
+        pin.command
+      ])
+    ).toEqual(
+      ["awcms_sync_push_batches", "awcms_domain_event_consumer_effects"].map(
+        (table) => [
+          table,
+          `${table}_worker_retention_floor`,
+          "awcms_worker",
+          "d"
+        ]
+      )
+    );
+
+    for (const pin of OPERATIONAL_HISTORY_RETENTION_FLOOR_POLICIES) {
+      expect(pin.expression).toContain(
+        `'${descriptorOf(pin.table).retentionMinDays} days'::interval`
+      );
+    }
+
+    expect(flat("scripts/security-readiness.ts")).toContain(
+      "for (const pin of OPERATIONAL_HISTORY_RETENTION_FLOOR_POLICIES) { const finding = await pinPolicyExpression(sql, pin);"
+    );
+  });
+});
+
+describe("the operator guidance", () => {
+  test.each([
+    "docs/awcms/data-lifecycle.md",
+    "docs/awcms/data-lifecycle.id.md"
+  ])(
+    "%s: the purge is paused around the deploy, and all three sync holds are named",
+    (file) => {
+      const text = readFileSync(file, "utf8").replace(/\s+/g, " ");
+      const section = text.slice(text.indexOf("sql/1430"));
+
+      for (const needed of [
+        "deploy/cron/awcms.crontab",
+        "data-lifecycle:archive-purge --dry-run",
+        "`sync_storage.sync_inbox`",
+        "`sync_storage.sync_conflicts`",
+        "`sync_storage.sync_push_batches`"
+      ]) {
+        expect({ needed, found: section.includes(needed) }).toEqual({
+          needed,
+          found: true
+        });
+      }
+    }
+  );
 });

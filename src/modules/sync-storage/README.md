@@ -243,7 +243,10 @@ have a `delegated` `dataLifecycle` descriptor (`sync_storage.sync_inbox`,
 
 `awcms_sync_push_batches` (counts per batch, no payload) is deleted 90 days after
 `created_at` by the generic `data-lifecycle:archive-purge` job
-(`sync_storage.sync_push_batches`, Issue #1397).
+(`sync_storage.sync_push_batches`, Issue #1397). To keep what a node sent, a legal
+hold has to name it together with `sync_storage.sync_inbox` and
+`sync_storage.sync_conflicts`; a hold on those two does not keep the push batches.
+The database refuses the worker's delete of a batch younger than 90 days.
 
 - **Delegated, not generic.** A purge by age alone would delete OPEN
   conflicts. The purge function names `status = 'resolved'`.

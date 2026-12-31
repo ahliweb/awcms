@@ -27,6 +27,10 @@ import {
   teardownIntegrationDatabase,
   workerRoleActivated
 } from "./harness";
+import {
+  OPERATIONAL_HISTORY_RETENTION_FLOOR_POLICIES,
+  pinPolicyExpression
+} from "../../scripts/security-readiness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import type { ArchivePort } from "../../src/modules/data-lifecycle/domain/archive-port";
 import { runDataLifecycleArchivePurge } from "../../src/modules/data-lifecycle/application/archive-purge-job";
@@ -314,6 +318,64 @@ suite("retention of operational history (#1397)", () => {
     expect(await present("awcms_site_search_index_runs", [theirRun])).toEqual([
       theirRun
     ]);
+  });
+
+  /** What an unconditional DELETE by the worker leaves, the floors alone. */
+  async function deleteAsWorker(table: string): Promise<void> {
+    await withTenantOrThrow(getWorkerRoleSql(), TENANT, async (tx) => {
+      await tx.unsafe(`DELETE FROM ${table}`);
+    });
+  }
+
+  workerTest("the floor keeps a young push batch from the worker", async () => {
+    const old = await pushBatch(91);
+    const young = await pushBatch(89);
+
+    await deleteAsWorker("awcms_sync_push_batches");
+
+    expect(await present("awcms_sync_push_batches", [old, young])).toEqual([
+      young
+    ]);
+  });
+
+  workerTest(
+    "the floor keeps a young or still needed effect marker from the worker",
+    async () => {
+      const old = await effect(181);
+      const young = await effect(179);
+      const needed = await effect(181, true);
+
+      await deleteAsWorker("awcms_domain_event_consumer_effects");
+
+      expect(
+        await present("awcms_domain_event_consumer_effects", [
+          old,
+          young,
+          needed
+        ])
+      ).toEqual([young, needed]);
+    }
+  );
+
+  test("the floors are the reviewed ones, and a loosened one is noticed", async () => {
+    const admin = getAdminSql();
+
+    for (const pin of OPERATIONAL_HISTORY_RETENTION_FLOOR_POLICIES) {
+      expect(await pinPolicyExpression(admin, pin)).toBeNull();
+      const rolledBack = new Error("roll back");
+      // tx-swallow-ok: the throw is the rollback; `begin` owns the transaction.
+      await admin
+        .begin(async (tx) => {
+          await tx.unsafe(
+            `ALTER POLICY ${pin.policy} ON ${pin.table} USING (true)`
+          );
+          expect(await pinPolicyExpression(tx, pin)).not.toBeNull();
+          throw rolledBack;
+        })
+        .catch((error: unknown) => {
+          if (error !== rolledBack) throw error;
+        });
+    }
   });
 
   workerTest("the worker cannot read a preview token hash", async () => {

@@ -115,7 +115,7 @@ export const syncStorageModule = defineModule({
           "Both clocks describe facts already in the past (received_at, resolved_at), so every inbox row received more than 90 days ago and every conflict resolved more than 90 days ago is due on the first pass and is deleted at once and irreversibly. Owner decision of 2026-12-10 (Issue #1695): the operator reviews `--dry-run` per production tenant first, then enables the crontab line."
       },
       purpose:
-        "Deletes sync inbox rows 90 days after received_at (whatever their status, processed or not) and RESOLVED sync conflicts 90 days after resolved_at; an open conflict is never deleted (Issue #1695, class Antrean/arsip). Visits EVERY tenant, whatever its status: an inactive or suspended tenant's expired rows are purged like any other's. A legal hold on the tenant or on a sync_storage descriptor skips that table for the tenant.",
+        "Deletes sync inbox rows 90 days after received_at (whatever their status, processed or not) and RESOLVED sync conflicts 90 days after resolved_at; an open conflict is never deleted (Issue #1695, class Antrean/arsip). Visits EVERY tenant, whatever its status: an inactive or suspended tenant's expired rows are purged like any other's. A legal hold on the tenant or on a sync_storage descriptor skips that table for the tenant. The push batches are not part of this job (data-lifecycle:archive-purge deletes them after 90 days): to keep what a node sent, hold sync_storage.sync_push_batches together with sync_storage.sync_inbox and sync_storage.sync_conflicts.",
       recommendedSchedule:
         "Daily, off-peak. Run with --dry-run first to see how many rows are due per tenant.",
       environmentNotes:

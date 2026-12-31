@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:1301f6d4216caa9414769e5a146ed6596f5e70268bf4bda248a4df2a00db59f7 -->
+<!-- i18n-source-hash: sha256:0980c68c0c84241a2cbcba94e7fadf5af5a4d2239a121ed2f874bb04c837ad8e -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -149,13 +149,40 @@ menghentikan purge.
 | `theming.preview_sessions`                | 7 hari   | `expires_at`                    |                                                     |
 | `visitor_analytics.visitor_daily_rollups` | 730 hari | `date` (oleh `analytics:purge`) |                                                     |
 
-- **Run pertama setelah `sql/1430` menghapus semua yang lebih tua dari masanya.**
-  Jalankan `data-lifecycle:archive-purge --dry-run` lebih dulu, dan pasang legal
-  hold atas yang harus tetap ada. Tidak ada yang diarsipkan.
 - Node sync yang mengirim ulang batch push setelah 90 hari diproses sebagai batch
   baru. Baris inbox-nya juga dihapus pada hari ke-90.
 - `VISITOR_ANALYTICS_ROLLUP_RETENTION_DAYS` tetap menentukan jendela total
   harian; bawaannya 730.
+
+**Langkah deploy untuk `sql/1430`: tahan purge sampai Anda melihat hasilnya.**
+Run pertama rilis baru menghapus semua yang lebih tua dari masanya, dan tidak ada
+yang diarsipkan. Lakukan berurutan:
+
+1. Jeda baris cron yang menjalankan `data-lifecycle:archive-purge`
+   (`deploy/cron/awcms.crontab` atau `ops/awcms-jobs.crontab`), atau timer systemd
+   atau task platform yang Anda pasang untuknya, dan biarkan yang sedang berjalan
+   selesai.
+2. Deploy rilisnya dan jalankan migrasi.
+3. Jalankan `bun run data-lifecycle:archive-purge --dry-run`, lalu baca hitungannya
+   untuk setiap tenant, dengan tenant diatur (`app.current_tenant_id`):
+
+   ```sql
+   SELECT DISTINCT ON (descriptor_key) descriptor_key, eligible_count, held_count
+   FROM awcms_data_lifecycle_runs
+   WHERE run_type = 'dry_run'
+   ORDER BY descriptor_key, created_at DESC;
+   ```
+
+4. Pasang legal hold atas yang harus tetap ada; sebuah hold milik satu tenant.
+   Untuk menyimpan apa yang dikirim node sync, tahan ketiganya:
+   `sync_storage.sync_inbox`, `sync_storage.sync_conflicts`, dan
+   `sync_storage.sync_push_batches`, atau seluruh tenant. Hold atas dua yang
+   pertama tidak menyimpan batch push.
+5. Kembalikan baris cron.
+
+Database juga menolak penghapusan oleh worker atas batch push yang lebih muda dari
+90 hari, dan atas penanda efek yang lebih muda dari 180 hari atau masih punya
+delivery (`sql/1430`, di-pin oleh `security:readiness`).
 
 ### Catatan keuangan: 4018 hari (Issue #1447)
 

@@ -4721,6 +4721,31 @@ export const AGE_PURGE_FLOOR_POLICIES: readonly PinnedPolicy[] = [
 }));
 
 /**
+ * sql/1430 (Issue #1397): the floors under the age purge of the two tables where
+ * a row gone too early does harm. A push batch is what makes a resent batch a
+ * duplicate; an effect marker is what stops a second delivery from applying an
+ * effect twice. Each uses the shortest period its descriptor allows.
+ */
+export const OPERATIONAL_HISTORY_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] =
+  [
+    {
+      table: "awcms_sync_push_batches",
+      expression: "(created_at < (now() - '90 days'::interval))"
+    },
+    {
+      table: "awcms_domain_event_consumer_effects",
+      expression:
+        "((applied_at < (now() - '180 days'::interval)) AND (NOT (EXISTS ( SELECT 1 FROM awcms_domain_event_deliveries d WHERE ((d.tenant_id = awcms_domain_event_consumer_effects.tenant_id) AND (d.consumer_name = awcms_domain_event_consumer_effects.consumer_name) AND (d.event_id = awcms_domain_event_consumer_effects.event_id))))))"
+    }
+  ].map(({ table, expression }) => ({
+    table,
+    policy: `${table}_worker_retention_floor`,
+    role: WORKER_ROLE,
+    command: "d" as const,
+    expression
+  }));
+
+/**
  * sql/880 (Issue #1834): the BEFORE INSERT OR UPDATE trigger that is the ONLY
  * writer of `awcms_tenant_users.deactivated_at`, the clock of the 90-day
  * anonymisation sweep. It derives the stamp from `status` and ignores whatever
@@ -12767,6 +12792,13 @@ export async function checkWorkerSetupRoleGrants(
       );
 
       if (subjectRequestMark) findings.push(subjectRequestMark);
+
+      // sql/1430 (Issue #1397): push batches and effect markers never go early.
+      for (const pin of OPERATIONAL_HISTORY_RETENTION_FLOOR_POLICIES) {
+        const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
 
       // sql/1210 (Issue #2434): the age purge never deletes a row in force.
       for (const pin of AGE_PURGE_FLOOR_POLICIES) {

@@ -149,13 +149,38 @@ purge.
 | `theming.preview_sessions`                | 7 days   | `expires_at`                  |                                             |
 | `visitor_analytics.visitor_daily_rollups` | 730 days | `date` (by `analytics:purge`) |                                             |
 
-- **The first run after `sql/1430` deletes everything older than the period.**
-  Run `data-lifecycle:archive-purge --dry-run` first, and place a legal hold on
-  what has to stay. Nothing is archived.
 - A sync node that sends a push batch again after 90 days is processed as new.
   Its inbox rows are deleted at 90 days too.
 - `VISITOR_ANALYTICS_ROLLUP_RETENTION_DAYS` still sets the window of the daily
   totals; the default is 730.
+
+**Deploy step for `sql/1430`: hold the purge until you have looked.** The first
+run of the new release deletes everything older than the period, and nothing is
+archived. Do this in order:
+
+1. Pause the cron line that runs `data-lifecycle:archive-purge`
+   (`deploy/cron/awcms.crontab` or `ops/awcms-jobs.crontab`), or the systemd timer
+   or platform task that you set up for it, and let a running one finish.
+2. Deploy the release and apply the migrations.
+3. Run `bun run data-lifecycle:archive-purge --dry-run`, then read the counts for
+   each tenant, with the tenant set (`app.current_tenant_id`):
+
+   ```sql
+   SELECT DISTINCT ON (descriptor_key) descriptor_key, eligible_count, held_count
+   FROM awcms_data_lifecycle_runs
+   WHERE run_type = 'dry_run'
+   ORDER BY descriptor_key, created_at DESC;
+   ```
+
+4. Place a legal hold on what has to stay; a hold belongs to one tenant. To keep
+   what a sync node sent, hold all three of `sync_storage.sync_inbox`,
+   `sync_storage.sync_conflicts` and `sync_storage.sync_push_batches`, or the whole
+   tenant. A hold on the first two does not keep the push batches.
+5. Put the cron line back.
+
+The database also refuses the worker's delete of a push batch younger than 90
+days, and of an effect marker that is younger than 180 days or still has a
+delivery (`sql/1430`, pinned by `security:readiness`).
 
 ### Financial records: 4018 days (Issue #1447)
 
