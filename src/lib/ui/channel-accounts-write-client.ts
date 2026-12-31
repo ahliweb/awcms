@@ -1,6 +1,6 @@
 /**
  * Browser side of the channel-account WRITE forms (Issue #1154, ADR-0148 UP-08):
- * register a token or device account, set who may operate an account, and
+ * start a provider authorization, register a token or device account, set who may operate an account, and
  * record capability evidence with a review step.
  *
  * ## What it never does
@@ -30,6 +30,7 @@ import {
   lockElement
 } from "./admin-form-client";
 import { createIdempotencyKeySource } from "./admin-idempotency-key";
+import { authorizationTarget } from "./channel-accounts-connect";
 import { confirmationMatches } from "./channel-accounts-screen";
 
 const ACCOUNTS_URL = "/api/v1/channel-accounts/accounts";
@@ -91,6 +92,258 @@ function commonMessage(
     default:
       return null;
   }
+}
+
+// ---- Connect a provider (list page) ----------------------------------------
+const START_URL = "/api/v1/channel-accounts/connections/oauth/start";
+
+export function mountConnect(): void {
+  const say = sayFrom("channel-connect-i18n");
+  const error = errorBox("channel-connect-error");
+
+  function message(code: string | null): string {
+    switch (code) {
+      case "PROVIDER_ADAPTER_UNAVAILABLE":
+      case "SECRET_STORE_UNAVAILABLE":
+      case "CHANNEL_ACCOUNTS_DISABLED":
+        return say("notConfigured");
+      case "SCOPES_NOT_PERMITTED":
+        return say("scopesRefused");
+      case "TOO_MANY_PENDING":
+        return say("tooMany");
+      case "SCOPE_UNRESOLVED":
+        return say("scopeRefused");
+      default:
+        return commonMessage(say, code) ?? say("failed");
+    }
+  }
+
+  // The list the last refusal was about is marked and focused; the mark goes
+  // with the next attempt.
+  function markScope(id: string, invalid: boolean): void {
+    const select = document.getElementById(id);
+
+    if (!select) return;
+
+    if (invalid) {
+      select.setAttribute("aria-invalid", "true");
+      select.setAttribute("aria-describedby", "channel-connect-error");
+      select.focus();
+    } else {
+      select.removeAttribute("aria-invalid");
+      select.removeAttribute("aria-describedby");
+    }
+  }
+
+  onAction(".js-channel-connect", async (button) => {
+    error.clear();
+
+    const { provider, scopes, scopeSelectId } = button.dataset;
+
+    if (!provider) return;
+    if (scopeSelectId) markScope(scopeSelectId, false);
+
+    const body: Record<string, unknown> = {
+      provider,
+      purpose: "publishing",
+      scopes: (scopes ?? "").split(" ").filter(Boolean)
+    };
+
+    // Only a person limited to business scopes gets the list, and must choose.
+    if (scopeSelectId) {
+      const chosen = value(scopeSelectId);
+      const at = chosen.indexOf(":");
+
+      if (at < 0) {
+        error.show(say("chooseScope"));
+        markScope(scopeSelectId, true);
+        return;
+      }
+
+      body.businessScope = {
+        type: chosen.slice(0, at),
+        id: chosen.slice(at + 1)
+      };
+    }
+
+    const unlock = lockElement(button, say("busy"));
+    const result = await sendJsonForData<{ authorizationUrl?: unknown }>(
+      "POST",
+      START_URL,
+      body,
+      { "Idempotency-Key": keyFor({ method: "POST", url: START_URL, body }) }
+    );
+    const target = result.ok
+      ? authorizationTarget(result.data?.authorizationUrl)
+      : null;
+
+    if (target) {
+      holdForNavigation();
+      window.location.assign(target);
+      return;
+    }
+
+    error.show(message(result.errorCode));
+    unlock();
+    if (scopeSelectId && result.errorCode === "SCOPE_UNRESOLVED") {
+      markScope(scopeSelectId, true);
+    }
+  });
+}
+
+/**
+ * The notice the callback's redirect produced: focused, so it is announced,
+ * and `?connect=` taken off the address so a reload does not repeat it.
+ */
+export function announceConnectResult(): void {
+  const notice = document.getElementById("channel-connect-result");
+
+  if (!notice) return;
+
+  notice.focus();
+
+  const url = new URL(window.location.href);
+
+  url.searchParams.delete("connect");
+  window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+}
+
+// ---- Move an account to a new authorization (list page) --------------------
+/**
+ * "Use for <account>": `PUT accounts/{id}/connection`, confirmed first. When
+ * the endpoint asks for a step-up, the code is asked for under the table and
+ * the same button is pressed again. The box closes on every other outcome.
+ */
+export function mountUseConnection(
+  /** Only a test answers without the dialog. */
+  ask?: (message: string) => Promise<boolean>
+): void {
+  const say = sayFrom("channel-use-i18n");
+  const error = errorBox("channel-use-error");
+
+  function message(code: string | null): string {
+    switch (code) {
+      case "CONNECTION_NOT_FOUND":
+      case "CONNECTION_NOT_ACTIVE":
+      case "CONNECTION_MISMATCH":
+      case "CONNECTION_PURPOSE_MISMATCH":
+      case "AUTH_MODE_INVALID":
+        return say("cannotUse");
+      case "ACCOUNT_STATE_INVALID":
+        return say("accountState");
+      case "ACCOUNT_CONNECTION_CHANGED":
+        return say("changed");
+      case "ACCOUNT_ALREADY_REGISTERED":
+        return say("alreadyRegistered");
+      case "MFA_INVALID_CODE":
+        return say("codeInvalid");
+      case "MFA_LOCKED":
+        return say("codeLocked");
+      default:
+        return commonMessage(say, code) ?? say("failed");
+    }
+  }
+
+  // Which row the code box is asking for. A code, and the confirmation given
+  // before it, belong to that account and authorization only.
+  let pending: string | null = null;
+
+  function closeStepUp(): void {
+    pending = null;
+
+    const box = document.getElementById("channel-use-stepup");
+    const input = document.getElementById("channel-use-stepup-code");
+
+    if (box) box.hidden = true;
+    if (input instanceof HTMLInputElement) input.value = "";
+  }
+
+  onAction(".js-channel-use-connection", async (button) => {
+    error.clear();
+
+    const { accountId, connectionId } = button.dataset;
+
+    if (
+      !accountId ||
+      !connectionId ||
+      !UUID.test(accountId) ||
+      !UUID.test(connectionId)
+    ) {
+      return;
+    }
+
+    const row = `${accountId}:${connectionId}`;
+    const answering = pending === row;
+    const prompt = button.dataset.stepUpPrompt ?? "";
+    let code = "";
+
+    if (answering) {
+      code = value("channel-use-stepup-code").trim();
+
+      if (code === "") {
+        error.show(prompt);
+        document.getElementById("channel-use-stepup-code")?.focus();
+        return;
+      }
+    } else {
+      closeStepUp();
+
+      if (!(await confirmButtonAction(button, ask))) return;
+    }
+
+    const url = `${ACCOUNTS_URL}/${accountId}/connection`;
+    const body = { connectionId };
+    const unlock = lockElement(button, say("busy"));
+    let result: { ok: boolean; errorCode: string | null } = {
+      ok: true,
+      errorCode: null
+    };
+
+    if (code !== "") {
+      result = await sendJson("POST", "/api/v1/auth/mfa/step-up", { code });
+    }
+
+    if (result.ok) {
+      result = await sendJson("PUT", url, body, {
+        "Idempotency-Key": keyFor({ method: "PUT", url, body })
+      });
+    }
+
+    if (result.ok) {
+      closeStepUp();
+      holdForNavigation();
+      window.location.assign(
+        `/admin/channel-accounts/${accountId}?notice=connection-set`
+      );
+      return;
+    }
+
+    closeStepUp();
+    unlock();
+
+    if (
+      result.errorCode !== "STEP_UP_REQUIRED" &&
+      result.errorCode !== "MFA_INVALID_CODE" &&
+      result.errorCode !== "MFA_LOCKED"
+    ) {
+      error.show(message(result.errorCode));
+      return;
+    }
+
+    pending = row;
+
+    const box = document.getElementById("channel-use-stepup");
+    const named = document.getElementById("channel-use-stepup-for");
+
+    if (box) box.hidden = false;
+    if (named) named.textContent = prompt;
+    error.show(
+      result.errorCode === "STEP_UP_REQUIRED"
+        ? prompt
+        : message(result.errorCode)
+    );
+    document.getElementById("channel-use-stepup-code")?.focus();
+  });
 }
 
 // ---- Register an account (list page) ---------------------------------------
@@ -155,8 +408,29 @@ export function mountRegistration(): void {
     });
   }
 
-  combo?.addEventListener("change", showRelated);
+  // An authorization that names its own subject supplies the identity: the
+  // field is hidden, and nothing is sent.
+  const identity = document.getElementById("channel-register-external-field");
+
+  function syncIdentity(): void {
+    if (!identity) return;
+
+    const chosen = form?.querySelector<HTMLSelectElement>(
+      'select[data-k="connectionId"]:not(:disabled)'
+    );
+
+    identity.hidden = chosen?.selectedOptions[0]?.dataset.subject === "true";
+  }
+
+  combo?.addEventListener("change", () => {
+    showRelated();
+    syncIdentity();
+  });
+  form
+    ?.querySelectorAll('select[data-k="connectionId"]')
+    .forEach((select) => select.addEventListener("change", syncIdentity));
   showRelated();
+  syncIdentity();
 
   onSubmit("channel-register-form", async ({ submit }) => {
     error.clear();
@@ -164,7 +438,10 @@ export function mountRegistration(): void {
     const [provider, accountKind, authMode] = value(
       "channel-register-combo"
     ).split("|");
-    const externalId = value("channel-register-external").trim();
+    const fromConnection = identity?.hidden === true;
+    const externalId = fromConnection
+      ? ""
+      : value("channel-register-external").trim();
     const displayName = value("channel-register-name").trim();
 
     if (!provider || !accountKind || !authMode) {
@@ -172,7 +449,7 @@ export function mountRegistration(): void {
       return;
     }
 
-    if (externalId === "" || displayName === "") {
+    if ((!fromConnection && externalId === "") || displayName === "") {
       error.show(say("fieldsRequired"));
       return;
     }
@@ -181,7 +458,7 @@ export function mountRegistration(): void {
       provider,
       accountKind,
       authMode,
-      externalId,
+      ...(fromConnection ? {} : { externalId }),
       displayName
     };
     let missing = false;

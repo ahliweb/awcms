@@ -36,7 +36,7 @@ import {
 } from "./lib/security/idempotency-key-bound";
 import { requiresAuthenticatedCallerBeforeBody } from "./lib/security/api-body-auth-boundary";
 import {
-  buildSecurityHeaders,
+  applySecurityHeaders,
   documentKindForContentType
 } from "./lib/security/security-headers";
 import { resolvePublicFormChallengeCspOrigins } from "./lib/security/public-form-challenge";
@@ -104,7 +104,7 @@ function applyResponseHeaders(
   response.headers.set(CORRELATION_ID_HEADER, correlationId);
   applyAuthPageCacheHeaders(pathname, response);
 
-  for (const [name, value] of buildSecurityHeaders({
+  applySecurityHeaders(response.headers, {
     isProduction: process.env.APP_ENV === "production",
     pathname,
     // Issue #1798 — an XML document (sitemap, feed) gets the XML policy so the
@@ -123,9 +123,7 @@ function applyResponseHeaders(
     // Issue #1353 — the origins the enabled challenge provider's widget
     // declared; none when no provider is on (and on any error).
     challengeWidgetOrigins: resolvePublicFormChallengeCspOrigins()
-  })) {
-    response.headers.set(name, value);
-  }
+  });
 
   return response;
 }

@@ -17745,6 +17745,8 @@ A top-level browser navigation that carries the signed-in session; it is authori
 
 It does NOT exchange the code: that is provider I/O and must not run inside this transaction. It leaves a durable hand-off (a `pending` connection holding the authorisation code as ciphertext) for the connector's job. Neither the code nor the state is echoed in the response, the audit row or any log. A provider-side denial answers `403 AUTHORIZATION_DENIED`.
 
+A browser page load (`Sec-Fetch-Mode: navigate` with `Sec-Fetch-Dest: document`) gets `303` to `/admin/channel-accounts?connect=` with `pending`, `denied`, `invalid` or `unavailable` instead of any of the JSON answers. Nothing else is in the address. Every other caller gets JSON.
+
 **Parameters**
 
 | Name    | In    | Required | Type   | Description |
@@ -17755,13 +17757,14 @@ It does NOT exchange the code: that is provider I/O and must not run inside this
 
 **Responses**
 
-| Status | Description                                                | Schema                                 |
-| ------ | ---------------------------------------------------------- | -------------------------------------- |
-| 200    | The hand-off was recorded.                                 | object                                 |
-| 400    | `STATE_INVALID`.                                           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                | [`ApiError`](#standard-error-envelope) |
-| 503    | `CHANNEL_ACCOUNTS_DISABLED` or `SECRET_STORE_UNAVAILABLE`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                | Schema                                 |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The hand-off was recorded.                                                                                                                                 | object                                 |
+| 303    | A browser page load: redirect to the channel accounts screen with one result code. Sent with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. |                                        |
+| 400    | `STATE_INVALID`.                                                                                                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 503    | `CHANNEL_ACCOUNTS_DISABLED` or `SECRET_STORE_UNAVAILABLE`.                                                                                                 | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/channel-accounts/connections/oauth/start` — Begin an OAuth 2.0 authorisation for a provider.
 
@@ -22380,16 +22383,16 @@ Per-tenant comment configuration. Every numeric bound mirrors a CHECK constraint
 
 ### Schema: CreateChannelAccountRequest
 
-| Field             | Type                                                   | Required | Nullable | Description                                                                |
-| ----------------- | ------------------------------------------------------ | -------- | -------- | -------------------------------------------------------------------------- |
-| `provider`        | string                                                 | yes      | no       |                                                                            |
-| `accountKind`     | string                                                 | yes      | no       |                                                                            |
-| `authMode`        | [`ChannelAuthMode`](#schema-channelauthmode)           | yes      | no       |                                                                            |
-| `externalId`      | string                                                 | yes      | no       |                                                                            |
-| `displayName`     | string                                                 | yes      | no       |                                                                            |
-| `businessScope`   | [`ChannelBusinessScope`](#schema-channelbusinessscope) | no       | no       |                                                                            |
-| `connectionId`    | string (uuid)                                          | no       | no       | Required for `oauth2` accounts, refused for the other modes.               |
-| `parentAccountId` | string (uuid)                                          | no       | no       | Required for a child kind (a phone number's WABA, a sender's ESP account). |
+| Field             | Type                                                   | Required | Nullable | Description                                                                                                                                                                                                                                                              |
+| ----------------- | ------------------------------------------------------ | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `provider`        | string                                                 | yes      | no       |                                                                                                                                                                                                                                                                          |
+| `accountKind`     | string                                                 | yes      | no       |                                                                                                                                                                                                                                                                          |
+| `authMode`        | [`ChannelAuthMode`](#schema-channelauthmode)           | yes      | no       |                                                                                                                                                                                                                                                                          |
+| `externalId`      | string                                                 | no       | no       | Required, except for an `oauth2` registration whose `connectionId` holds a grant that names a subject: left out, the subject is used. Sent, it must match. Leave it out entirely; `null` is refused. Left out on a connection without a subject: `400 VALIDATION_ERROR`. |
+| `displayName`     | string                                                 | yes      | no       |                                                                                                                                                                                                                                                                          |
+| `businessScope`   | [`ChannelBusinessScope`](#schema-channelbusinessscope) | no       | no       |                                                                                                                                                                                                                                                                          |
+| `connectionId`    | string (uuid)                                          | no       | no       | Required for `oauth2` accounts, refused for the other modes.                                                                                                                                                                                                             |
+| `parentAccountId` | string (uuid)                                          | no       | no       | Required for a child kind (a phone number's WABA, a sender's ESP account).                                                                                                                                                                                               |
 
 **Example**
 
