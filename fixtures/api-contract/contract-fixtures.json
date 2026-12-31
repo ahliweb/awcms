@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "96721c1332d642c30e4d5490780bc868604db8e4bf81d86e64afcb0c94308a11",
-  "contentSha256": "ccb4bdd1cacc128469ec8a23e219ff981b154c30204ae836407917e3f81981f8",
+  "contractSha256": "2a04b9c23b8698444e4718087a4d0caf86d8e7d87b9a160c747316cfd87c0b4a",
+  "contentSha256": "ac40db49ef86fb0bca2528519682dc27f262d749c52175b7bf160146222f23a1",
   "summary": {
     "operations": 848,
-    "fixtures": 2205,
+    "fixtures": 2208,
     "declared": 142,
-    "generated": 2063,
+    "generated": 2066,
     "skipped": 9
   },
   "sharedResponses": {
@@ -27278,9 +27278,47 @@
         },
         "429": {
           "$ref": "#/sharedResponses/RateLimited"
+        },
+        "500": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         }
       },
-      "operationId": "hrPayrollPayoutAccountApprove"
+      "operationId": "hrPayrollPayoutAccountApprove",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "accountNumber": "example",
+          "acknowledgeSharedAccount": true
+        }
+      }
     },
     "POST /api/v1/hr-payroll/payout-accounts/{id}/retire": {
       "responses": {

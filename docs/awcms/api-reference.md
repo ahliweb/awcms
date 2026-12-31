@@ -16921,7 +16921,7 @@ Gated by `hr_payroll.payout_accounts.update`. Nobody is paid to the account unti
 - **operationId**: `hrPayrollPayoutAccountApprove`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_payroll.payout_accounts.approve` (high-risk, needs an enrolled second factor). Puts a proposed account in force; the account it replaces is retired in the same transaction. Needs a recent step-up (403 `STEP_UP_REQUIRED`). Refused for the person who added it and for the person it pays, and for everybody when the person who added it is the one it pays (the employment was linked later). Another login of the same person counts when it shares the login, profile or principal directly, and for the person it pays also the one login that was linked last before. The approver sees bank, holder and at most the last four characters, so an approval does not prove that the number is the one on the paper form. Requires an Idempotency-Key. Audited without the number. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
+Gated by `hr_payroll.payout_accounts.approve` (high-risk, needs an enrolled second factor). Puts a proposed account in force; the account it replaces is retired in the same transaction. Needs a recent step-up (403 `STEP_UP_REQUIRED`). Refused for the person who added it and for the person it pays, and for everybody when the person who added it is the one it pays (the employment was linked later). Another login of the same person counts when it shares the login, profile or principal directly, and for the person it pays also the one login that was linked last before. The approver sees bank, holder and at most the last four characters, and sends the account number again from the source document. It is compared as a keyed hash; a number that does not match is 409 `PAYOUT_ACCOUNT_NUMBER_MISMATCH`, audited without the number. One login gets 5 wrong numbers in 60 minutes; after that every approval of that login is 429 with `Retry-After` and nothing is compared. A person who has revealed the number, under any login of theirs, may not approve it: 403 `PAYOUT_ACCOUNT_REVEALED_BY_APPROVER`. It is also refused when the proposer or the approver is paid, or was paid, to the number through an account of another employee: 403 `PAYOUT_ACCOUNT_NOT_INDEPENDENT`, which does not say which of the two, and no acknowledgement lifts it. A reveal of this proposal is answered before the number is compared; a reveal of the same number on another row, and the account of the proposer or approver, only after it matched. Each refusal is audited without the number. An account that another employee has, or had in force, is 409 `PAYOUT_ACCOUNT_SHARED_UNCONFIRMED` until the request says `acknowledgeSharedAccount: true`; the answer does not say who the other employee is. Requires an Idempotency-Key. Audited without the number. The answer is a masked receipt. A caller confined to a business scope is refused with 403 `SCOPE_CONFINED`: no payroll route filters by office yet. Refused with 403 `PAYROLL_DPIA_ADDENDUM_REQUIRED` while payroll is switched off in the deployment, and with 403 `SUPPORT_SESSION_FORBIDDEN` for a support session, whatever role it holds. A machine credential is refused.
 
 **Parameters**
 
@@ -16931,17 +16931,21 @@ Gated by `hr_payroll.payout_accounts.approve` (high-risk, needs an enrolled seco
 | `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
 | `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
 
+**Request body** (required): [`HrPayrollPayoutAccountApprovalInput`](#schema-hrpayrollpayoutaccountapprovalinput)
+
 **Responses**
 
-| Status | Description                                                                                                                                                                                     | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The masked receipt.                                                                                                                                                                             | object                                 |
-| 400    | Validation error.                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
-| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED, STEP_UP_REQUIRED, APPROVE_OWN_PROPOSAL_FORBIDDEN or OWN_PAYOUT_ACCOUNT_FORBIDDEN. | [`ApiError`](#standard-error-envelope) |
-| 404    | RESOURCE_NOT_FOUND.                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
-| 409    | IDEMPOTENCY_CONFLICT, PAYOUT_ACCOUNT_INVALID_STATE or EMPLOYMENT_NOT_ELIGIBLE.                                                                                                                  | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                  | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                                          | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The masked receipt.                                                                                                                                                                                                                                                  | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 403    | Forbidden, PAYROLL_DPIA_ADDENDUM_REQUIRED, SUPPORT_SESSION_FORBIDDEN, SCOPE_CONFINED, MFA_ENROLMENT_REQUIRED, STEP_UP_REQUIRED, APPROVE_OWN_PROPOSAL_FORBIDDEN, OWN_PAYOUT_ACCOUNT_FORBIDDEN, PAYOUT_ACCOUNT_REVEALED_BY_APPROVER or PAYOUT_ACCOUNT_NOT_INDEPENDENT. | [`ApiError`](#standard-error-envelope) |
+| 404    | RESOURCE_NOT_FOUND.                                                                                                                                                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 409    | IDEMPOTENCY_CONFLICT, PAYOUT_ACCOUNT_INVALID_STATE, EMPLOYMENT_NOT_ELIGIBLE, PAYOUT_ACCOUNT_NUMBER_MISMATCH or PAYOUT_ACCOUNT_SHARED_UNCONFIRMED.                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 500    | DECRYPTION_FAILED. The key of the stored hash is not in the ring, so nothing could be compared. Audited.                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 503    | PAYOUT_ENCRYPTION_UNAVAILABLE. The deployment has no usable payout account keys; nothing was changed.                                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/hr-payroll/payout-accounts/{id}/retire` — Retire a payout account
 
@@ -25144,6 +25148,22 @@ _No properties declared._
   "legalGround": "string",
   "evidenceScope": "type",
   "evidenceRef": "string"
+}
+```
+
+### Schema: HrPayrollPayoutAccountApprovalInput
+
+| Field                      | Type    | Required | Nullable | Description                                                                                                          |
+| -------------------------- | ------- | -------- | -------- | -------------------------------------------------------------------------------------------------------------------- |
+| `accountNumber`            | string  | yes      | no       | The number typed again from the source document. 5 to 34 letters and digits after spaces and hyphens are removed.    |
+| `acknowledgeSharedAccount` | boolean | no       | no       | Send true after `PAYOUT_ACCOUNT_SHARED_UNCONFIRMED`: the approver saw that another employee has or had this account. |
+
+**Example**
+
+```json
+{
+  "accountNumber": "string",
+  "acknowledgeSharedAccount": false
 }
 ```
 

@@ -146,11 +146,10 @@ refusal into the right status.
   mode the person took no step in its runs.
 - **SQL as `awcms_app` chooses the actor.** The triggers stop a handler mistake, not a
   compromised application role. That session can also overwrite a stored account ciphertext.
-- **An approver of a payout account sees only its last four characters.** The approval does not
-  prove that the number is the one on the paper form.
+- **An approver of a payout account types its number again** and sees only the last four characters. Whoever has revealed the number, under any login, may not approve it, and an account the proposer or the approver is paid to is not approved for another employee (`docs/awcms/hr-payroll.md` section 7.1). Wrong numbers are limited per login, not per account. An account another employee has is allowed after `acknowledgeSharedAccount`.
 - **No run uses a payout account yet.** #960 has to refuse or flag a run whose employment
   changed its account after the approval.
-- **How long a retired account is kept is not decided.** Nothing deletes one.
+- **Retention of a retired account is decided and not built.** As long as the payroll records that used it, else 180 days (owner, 31 December 2026). Nothing deletes one: no line or payslip names the account it used.
 - **Pay rules have limits.** 200 sets per tenant, 500 versions per set, 200 affected runs
   per publication, 250 characters per reason. A draft cannot be discarded and a published
   version not withdrawn.

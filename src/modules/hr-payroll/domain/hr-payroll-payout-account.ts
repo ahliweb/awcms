@@ -78,6 +78,49 @@ export function accountHashCandidates(
 }
 
 /**
+ * Whether the number typed again is the one of the row (Issue #959). Keyed hashes
+ * are compared, so the stored number is not decrypted. `null` when the key of the
+ * row's hash is not in the ring: that says nothing about the number.
+ */
+export function matchesStoredAccount(
+  row: Pick<StoredAccount, "account_hash" | "hash_key_id"> & {
+    payout_scheme: PayoutScheme;
+  },
+  accountNumber: string,
+  tenantId: string,
+  rings: IdentifierRings
+): boolean | null {
+  const key = rings.hash.keys.find((entry) => entry.id === row.hash_key_id);
+
+  if (!key) return null;
+
+  return hashesEqual(
+    keyedHash(
+      accountNumber,
+      { purpose: payoutAccountPurpose(row.payout_scheme), tenantId },
+      key
+    ),
+    row.account_hash
+  );
+}
+
+/**
+ * The number of an approval as an `Idempotency-Key` compares it: under the hash
+ * key, and under a purpose of its own, so it matches no stored hash.
+ */
+export function payoutApprovalFingerprint(
+  accountNumber: string,
+  tenantId: string,
+  rings: IdentifierRings
+): string {
+  return keyedHashPrimary(
+    accountNumber,
+    { purpose: "hr_payout_account_approval:v1", tenantId },
+    rings.hash
+  );
+}
+
+/**
  * What a repeated `Idempotency-Key` is compared with. The table keeps a hash of it,
  * and an account number is short enough to guess behind a hash. That hash has a key
  * of its own (ADR-0145), but the key serves every route and may leak alone, so the
