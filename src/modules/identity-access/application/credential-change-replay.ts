@@ -1,0 +1,36 @@
+/**
+ * Repeats a change of a password or second factor against a restored database
+ * (ADR-0209, Issue #2437), inside the caller's transaction. The new value is not
+ * known, so the old one is taken away and the person sets it up again.
+ *
+ * `principalId` is global: the person loses the old password in every tenant.
+ */
+import { generateUnusablePasswordHash } from "../../../lib/auth/password";
+import type { CredentialChangeKind } from "../../../lib/retention/erasure-list";
+import {
+  deleteRecoveryCodesForPrincipal,
+  disableLiveFactors
+} from "./principal-mfa-store";
+import { lockPrincipalById, setPrincipalCredential } from "./principal-store";
+
+export async function replayCredentialChange(
+  tx: Bun.SQL,
+  tenantId: string,
+  kind: CredentialChangeKind,
+  principalId: string,
+  now: Date
+): Promise<"revoked" | "missing"> {
+  if (!(await lockPrincipalById(tx, principalId))) return "missing";
+
+  if (kind === "mfa_changed") {
+    await disableLiveFactors(tx, principalId, now, tenantId);
+    await deleteRecoveryCodesForPrincipal(tx, principalId);
+  }
+
+  // Never NULL: sign-in would then accept the restored hash of the identity. It
+  // also ends the sessions of the person. After an MFA change too, because the
+  // password alone would otherwise be enough (owner decision, #2437).
+  await setPrincipalCredential(tx, principalId, generateUnusablePasswordHash());
+
+  return "revoked";
+}

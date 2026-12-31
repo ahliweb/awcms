@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:a32be2bed87d274eda850af04e3df753d3813ac5913fcaea2ac7038013b901bd -->
+<!-- i18n-source-hash: sha256:0285a4e4c4076af8842b89cef0d4e34810cae91bd7c80e5fb960a14d4b822efa -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -220,7 +220,9 @@ backup, enkripsi atau penyiapan role). Gladi tidak pernah menargetkan produksi.
    dengan sengaja (#2417): tinggalkan baris itu.
 4. **Migrasi maju:** `bun run db:migrate` pada database hasil restore untuk
    membuktikan rilis saat ini berlaku di atas data hasil restore
-   ([`production-preflight-runbook.md`](production-preflight-runbook.md)).
+   ([`production-preflight-runbook.md`](production-preflight-runbook.md)). Bila
+   `sql/1372` berhenti pada akun yang memakai alamat yang sama, `bun run
+identity:principals:preflight` menyebutkannya; putuskan seperti di produksi.
 5. **Bandingkan** dengan isi produksi pada saat backup bila bisa: jumlah baris
    tabel domain (`awcms_booking_reservations`,
    `awcms_booking_resource_allocations`, `awcms_hr_attendance_events`, tabel
@@ -236,7 +238,7 @@ WHERE relrowsecurity` untuk FORCE.
    lokal).
 7. **Putar ulang penghapusan dan pencabutan.** Backup masih memuat orang yang dihapus
    setelah backup itu dibuat, dan akses yang sudah dicabut. Sebelum basis data hasil
-   pemulihan melayani siapa pun, hapus dan cabut lagi (ADR-0202, ADR-0208):
+   pemulihan melayani siapa pun, hapus dan cabut lagi (ADR-0202, ADR-0208, ADR-0209):
    - hentikan `export-erasures.sh` terjadwal sampai langkah ini berakhir dengan kode keluar
      `0`, atau dengan kode `2` dan salinan yang dijelaskan di bawah: buku catatan hasil
      pemulihan hanya memuat isi cadangan;
@@ -317,15 +319,53 @@ WHERE relrowsecurity` untuk FORCE.
      COMMIT;
      ```
 
-   - ulangi manual yang dihitung `manual` (penghapusan WhatsApp tanpa hash). Pertahankan
+   - kata sandi atau faktor kedua yang berubah sesudah backup juga ada di daftar
+     (`password_changed`, `mfa_changed`, ADR-0209). Replay mengambil kata sandi lama di
+     semua tenant, dan setelah perubahan MFA juga faktornya dan kode pemulihannya. Orangnya
+     memakai "lupa kata sandi", lalu mendaftarkan MFA lagi. Pesannya baru terkirim bila
+     `email:dispatch` berjalan, jadi terapkan supresi di langkah 8 lebih dulu. Untuk akun
+     tanpa kotak surat yang berfungsi, cetak tautan sekali pakai di server dan serahkan
+     langsung atau lewat saluran lain yang Anda percaya. Jangan simpan keluarannya:
+
+     ```bash
+     bun run identity:reset-link --tenant=<tenant_code> --user=<tenant_user_id>
+     ```
+
+     Jalankan dengan environment aplikasi. Log audit mencatatnya
+     (`password_reset_link_issued`). Tidak bisa untuk akun yang tidak aktif atau yang oleh
+     tenant hanya boleh masuk lewat single sign-on;
+
+   - ulangi manual yang dihitung `manual`: penghapusan WhatsApp tanpa hash, atau entri
+     `password_changed` atau `mfa_changed` yang orangnya tidak ada di basis data hasil
+     pemulihan dengan id itu. Orang itu ditambahkan sesudah backup, atau backup-nya lebih
+     tua daripada `sql/1372`. Pada kasus kedua akunnya mungkin masih memakai kata sandi
+     lama. Daftar akun yang ditautkan sesudah
+     backup, dengan peran yang tidak disaring
+     row-level security (peran yang dipakai backup):
+
+     ```sql
+     SELECT i.tenant_id, u.id AS tenant_user_id
+     FROM awcms_principals p
+     JOIN awcms_identities i ON i.principal_id = p.id
+     JOIN awcms_tenant_users u
+       ON u.tenant_id = i.tenant_id AND u.identity_id = i.id
+     WHERE p.created_at > '<waktu backup>' AND p.password_hash IS NULL;
+     ```
+
+     Tidak ada baris: tidak ada yang perlu dilakukan. Untuk setiap baris, pakai cara manual
+     di langkah 8. Untuk WhatsApp, pertahankan
      kunci lama di `WHATSAPP_RECIPIENT_HASH_KEYS` (ADR-0202 menjelaskan kunci yang dirotasi);
+
    - periksa setiap baris `unknown_tenant` dan `unconfirmed`. Menurut sifatnya keduanya
      tetap terbuka pada setiap run, jadi yang menutupnya adalah pemeriksaan, bukan kode
      keluar; tulis hasilnya di drill log (nomor baris dan temuan, tanpa nomor telepon atau id
      orang). Nomor baris itu baris daftar yang sudah didekripsi:
      - `unknown_tenant`: tenant yang dibuat sesudah backup tidak ada di hasil pemulihan,
-       jadi tidak ada miliknya yang perlu dihapus. Pastikan dari catatan operator. Tenant
-       tak dikenal yang lain berarti daftar atau backup-nya bukan yang Anda maksud;
+       jadi tidak ada miliknya yang perlu dihapus. Pastikan dari catatan operator. Untuk
+       jenis `password_changed` dan `mfa_changed`, orangnya bisa juga ada di tenant yang
+       dimuat hasil pemulihan, dengan kata sandi lama: cari `id` entri itu di
+       `awcms_principals`, dan bila ada pakai cara manual di langkah 8. Tenant tak dikenal
+       yang lain berarti daftar atau backup-nya bukan yang Anda maksud;
      - `unconfirmed`: penghapusan WhatsApp bertanggal sebelum backup yang tidak dimuat buku
        catatan hasil pemulihan. Hitung baris `awcms_whatsapp_messages` tenant itu yang
        `recipient_hash`-nya salah satu `recipient_hashes` entri dan dibuat sebelum
@@ -349,7 +389,7 @@ WHERE relrowsecurity` untuk FORCE.
 
    Pemulihan juga mengembalikan persetujuan yang sudah ditarik, supresi, berhenti
    berlangganan newsletter, penonaktifan, keanggotaan grup dan permission peran yang
-   dihapus, akses lain yang dicabut, serta kata sandi dan faktor kedua yang diganti. Daftar
+   dihapus, akses lain yang dicabut, serta kode pemulihan MFA yang sudah dipakai. Daftar
    di langkah 7 tidak memuatnya. Bila basis data yang akan ditimpa masih bisa
    dibaca, jalankan kueri baca-saja ini padanya SEBELUM pemulihan, dengan role yang dipakai
    cadangan, lalu terapkan perubahan yang sama sesudahnya:
@@ -369,11 +409,6 @@ WHERE relrowsecurity` untuk FORCE.
     WHERE unsubscribed_at > :since OR suppressed_at > :since;
    SELECT tenant_id, id, status FROM awcms_tenant_users WHERE updated_at > :since;
    SELECT tenant_id, id, status FROM awcms_identities WHERE updated_at > :since;
-   SELECT id FROM awcms_principals WHERE updated_at > :since;
-   SELECT tenant_id, identity_id FROM awcms_identity_mfa_factors
-    WHERE disabled_at > :since;
-   SELECT principal_id, id FROM awcms_principal_mfa_factors
-    WHERE updated_at > :since;
    SELECT principal_id, id FROM awcms_principal_passkeys
     WHERE updated_at > :since;
    SELECT tenant_id, id FROM awcms_email_suppression_list
@@ -393,6 +428,13 @@ WHERE relrowsecurity` untuk FORCE.
    SELECT tenant_id, id FROM awcms_access_policies WHERE revoked_at > :since;
    SELECT tenant_id, id FROM awcms_business_scope_assignments
     WHERE revoked_at > :since;
+   -- Untuk backup atau daftar dari sebelum sql/1370 (replay memperingatkannya).
+   SELECT id FROM awcms_principals WHERE updated_at > :since;
+   SELECT tenant_id, identity_id FROM awcms_identity_mfa_factors
+    WHERE disabled_at > :since;
+   SELECT principal_id, id FROM awcms_principal_mfa_factors
+    WHERE updated_at > :since;
+   -- Untuk setiap daftar.
    SELECT tenant_id, id FROM awcms_channel_provider_connections
     WHERE updated_at > :since;
    SELECT tenant_id, id FROM awcms_channel_accounts WHERE updated_at > :since;
@@ -407,10 +449,11 @@ WHERE relrowsecurity` untuk FORCE.
    Kueri itu tidak mencakup langganan push yang dihapus, berhenti berlangganan balasan
    komentar, pemutusan akun channel, atau apa pun yang dihapus alih-alih ditandai.
 
-   Akun yang kata sandi, MFA, atau passkey-nya berubah sesudah backup harus mengaturnya
-   lagi (keputusan pemilik; fungsinya direncanakan di #2437). Cara manual hari ini:
+   Langkah 7 mengambil kata sandi dan faktor kedua yang berubah. Cara manual, untuk daftar
+   atau backup dari sebelum `sql/1370` (replay memperingatkan dan menghitungnya terbuka)
+   atau akun yang tidak terjangkau replay:
 
-   - **Kata sandi.** Tidak ada fungsi yang memaksa pengaturan ulang. Ubah pengguna tenant
+   - **Kata sandi.** Ubah pengguna tenant
      menjadi `inactive` (`PATCH /api/v1/users/{id}`) dan akhiri sesinya
      (`POST /api/v1/users/{id}/sessions/revoke-all`). Saat orangnya siap, ubah menjadi
      `active` dan minta ia langsung memakai "lupa kata sandi": sampai kata sandi baru
@@ -418,8 +461,7 @@ WHERE relrowsecurity` untuk FORCE.
      mengirim reset kata sandi, dan baru setelah langkah 7 selesai. Terapkan supresi lebih
      dulu.
      Bila kata sandi itu diganti karena mungkin sudah diketahui orang lain, biarkan akun
-     `inactive` sampai orangnya hadir untuk memasang yang baru, atau sampai fungsi #2437
-     ada. Sesudah diaktifkan, baca audit masuk akun itu (`awcms_audit_events`, action
+     `inactive` sampai orangnya hadir untuk memasang yang baru. Sesudah diaktifkan, baca audit masuk akun itu (`awcms_audit_events`, action
      `login_succeeded` dan `login_failed`).
    - **MFA.** `POST /api/v1/auth/mfa/admin/reset` menghapus faktornya (permission
      `identity_access.mfa_admin.reset`, tidak untuk akun sendiri); orangnya mendaftar lagi.

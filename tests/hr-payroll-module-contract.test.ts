@@ -100,6 +100,7 @@ describe("permissions", () => {
     const sql = [
       "1150_awcms_hr_payroll_permissions.sql",
       "1152_awcms_hr_payroll_run_permissions.sql",
+      "1380_awcms_hr_pay_rule_permissions.sql",
       "1390_awcms_hr_payout_account_permissions.sql"
     ]
       .map((file) => readFileSync(`${REPO_ROOT}/sql/${file}`, "utf8"))
@@ -124,6 +125,7 @@ describe("permissions", () => {
       "payout_accounts.approve",
       "payout_accounts.reveal",
       "deduction_types.publish",
+      "rules.publish",
       "sod_policy.configure"
     ]);
   });
@@ -296,6 +298,7 @@ describe("retention", () => {
       "awcms_hr_payroll_deduction_types",
       "awcms_hr_payroll_periods",
       "awcms_hr_payroll_recovery_approvals",
+      "awcms_hr_payroll_rule_run_decisions",
       "awcms_hr_payroll_run_events",
       "awcms_hr_payroll_run_lines",
       "awcms_hr_payroll_runs",
@@ -304,6 +307,30 @@ describe("retention", () => {
     expect(new Set(entries.map((entry) => entry.executionMode))).toEqual(
       new Set(["delegated"])
     );
+  });
+
+  test("a pay rule table is bounded by a limit of the database, and says what is not decided", () => {
+    const entries = hrPayrollModule.exemptions?.boundedByDesign ?? [];
+    const sql = readFileSync(
+      `${REPO_ROOT}/sql/1381_awcms_hr_payroll_rule_publication.sql`,
+      "utf8"
+    );
+
+    expect(entries.map((entry) => entry.table)).toEqual([
+      "awcms_hr_pay_rule_sets",
+      "awcms_hr_pay_rule_versions",
+      "awcms_hr_payroll_rule_publications"
+    ]);
+    expect(entries[0]!.reason).toContain("at most 200 per tenant");
+    expect(sql).toContain("s.tenant_id = NEW.tenant_id) >= 200 THEN");
+    expect(entries[1]!.reason).toContain("at most 500 per set");
+    expect(sql).toContain("NEW.version > 500 THEN");
+    expect(entries[2]!.reason).toContain("At most one row per version");
+    expect(sql).toContain("UNIQUE (tenant_id, rule_version_id)");
+
+    for (const entry of entries) {
+      expect(entry.reason).toContain("NOT DECIDED");
+    }
   });
 
   test("the period of a retired payout account is named as not decided", () => {

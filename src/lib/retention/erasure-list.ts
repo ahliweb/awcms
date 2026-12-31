@@ -4,8 +4,22 @@
  * form refuses the whole list, so nothing is ever replayed from a guess.
  *
  * It also lists final revocations of access (ADR-0208, Issue #2437), so that the
- * same replay repeats them.
+ * same replay repeats them, and changes of a password or second factor (ADR-0209),
+ * so that the old one does not work again.
  */
+export const CREDENTIAL_CHANGE_KINDS = [
+  "password_changed",
+  "mfa_changed"
+] as const;
+
+export type CredentialChangeKind = (typeof CREDENTIAL_CHANGE_KINDS)[number];
+
+/** Such a change happens more than once to one person: its time is part of it. */
+export const isCredentialChangeKind = (
+  kind: string
+): kind is CredentialChangeKind =>
+  (CREDENTIAL_CHANGE_KINDS as readonly string[]).includes(kind);
+
 export const REVOCATION_KINDS = [
   "access_policy_revoked",
   "scope_assignment_revoked",
@@ -22,7 +36,8 @@ export const ERASURE_KINDS = [
   "telegram_contact",
   "crm_lead_note",
   "whatsapp_recipient",
-  ...REVOCATION_KINDS
+  ...REVOCATION_KINDS,
+  ...CREDENTIAL_CHANGE_KINDS
 ] as const;
 
 export const isRevocationKind = (kind: string): kind is RevocationKind =>

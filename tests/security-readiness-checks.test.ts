@@ -13,6 +13,10 @@
  * semantics anyway.
  */
 import { describe, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { setEnforceFenceGapForTests } from "../src/modules/_shared/route-rate-limit-contract-gap";
 
 import {
@@ -26,7 +30,9 @@ import {
   checkSyncHmacSecretNotDefault,
   checkSyncLegacySignaturesRefused,
   printReport,
+  checkNoHardcodedSecret,
   scanLineForHardcodedSecret,
+  scanSourceForHardcodedSecrets,
   type SecurityCheckResult
 } from "../scripts/security-readiness";
 
@@ -271,5 +277,259 @@ describe("checkRouteRateLimitMode (ADR-0193)", () => {
     expect(
       checkRouteRateLimitMode({ APP_ENV: "production" }, now).severity
     ).toBe("warning");
+  });
+});
+
+describe("scanLineForHardcodedSecret exclusions for names and labels", () => {
+  const notSecrets = [
+    '  const tokensPath = "/src/styles/tokens.css";',
+    'export const SOCIAL_TOKEN_ROLE_NAME = "awcms_social_token";',
+    '  job: SocialTokenJob = "social-publishing:token-exchange"',
+    '  secretId: "account-mfa-secret"',
+    '  passwordReset: "password_reset",',
+    '  api_token: "api_token",',
+    '  bot_token: "bot_token",',
+    'export const CHANNEL_SECRET_AAD_PURPOSE_PREFIX = "channel_secret:v1:";',
+    '  legacyTokenField: "turnstileToken",',
+    ' * Composed only when `SOCIAL_TOKEN_FACEBOOK_EXCHANGE_ENABLED="true"` (default',
+    'export const REDACTED_TOKEN = "[redacted-token]";',
+    "/** A source's token: `wes1.<tenantId>.<sourceId>.<secret>`. */",
+    'export const SOURCE_TOKEN_VERSION = "wes1";',
+    '      const enrolTargets = { qrId: "enrol-qr", secretId: "enrol-secret" };'
+  ];
+
+  test.each(notSecrets)("does not flag %s", (line) => {
+    expect(scanLineForHardcodedSecret(line)).toBeNull();
+  });
+
+  // Each line has the look of one exclusion and must still fire.
+  const secrets: [string, string][] = [
+    ['secretId: "00000000-0000-1000-a000-000000000000",', "secretId"],
+    ['secretId: "correct-horse-battery-staple",', "secretId"],
+    ['DB_PASSWORD_VERSION = "abc1";', "DB_PASSWORD_VERSION"],
+    ['SOURCE_TOKEN_VERSION = "hunter2";', "SOURCE_TOKEN_VERSION"],
+    ['adminPassword: "admin_password",', "adminPassword"],
+    ['adminPassword1: "admin_password1",', "adminPassword1"],
+    ['password123: "password123",', "password123"],
+    ['apiKeys: "api_keys",', "apiKeys"],
+    ['const clientSecret = "client_secret";', "clientSecret"],
+    ['const api_token = "api_token";', "api_token"],
+    ['apiTokenField: "xYzAbCdEfGhIjKlMnOp",', "apiTokenField"],
+    [
+      'const tokenPath = "/calendar/ical/private-9f3c2ab1/basic.ics";',
+      "tokenPath"
+    ],
+    ['const SMTP_PASSWORD = "k9<Tz>4!xQw";', "SMTP_PASSWORD"],
+    ['token: "sk_live_51H8x<tenantId>",', "token"],
+    ['const apiKey: ApiKey = "prod:hunter";', "ApiKey"],
+    ['const apiSecret: TokenJob = "prod:hunter";', "TokenJob"],
+    [
+      'DB_PASSWORD_ROLE_NAME = "drill_app_role_password";',
+      "DB_PASSWORD_ROLE_NAME"
+    ],
+    [
+      'CHANNEL_SECRET_PREFIX = "channel_secret:v1:9f3c2ab1";',
+      "CHANNEL_SECRET_PREFIX"
+    ],
+    ['const password = "[redactedhunter]";', "password"],
+    ['password: "true\'Xy9$kq",', "password"]
+  ];
+
+  test.each(secrets)("still flags %s", (line, name) => {
+    expect(scanLineForHardcodedSecret(line)).toBe(name);
+  });
+
+  test("an excluded first entry does not hide a second one", () => {
+    expect(
+      scanLineForHardcodedSecret(
+        '{ secretId: "enrol-secret", apiKey: "aaaa-1111" }'
+      )
+    ).toBe("apiKey");
+  });
+
+  test("the scanned files of this repository have no finding", async () => {
+    const result = await checkNoHardcodedSecret();
+
+    expect(result.evidence).not.toContain("Suspicious literal");
+    expect(result.status).toBe("pass");
+    // It reads every tracked source file, which is slow on a busy server.
+  }, 300_000);
+});
+
+// Every fixture is assembled from parts, so that no line of this file looks like
+// a credential to the history scanner.
+const FAKE = ["hunter2", "real", "value"].join("-");
+const quoted = (text: string) => `"${text}"`;
+
+/** Runs the check over a throwaway repository holding exactly `files`. */
+async function scanRepository(files: Record<string, string>) {
+  const root = await mkdtemp(path.join(tmpdir(), "secret-scan-"));
+
+  try {
+    for (const [file, content] of Object.entries(files)) {
+      await mkdir(path.dirname(path.join(root, file)), { recursive: true });
+      await writeFile(path.join(root, file), content);
+    }
+
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    execFileSync("git", ["add", "-A"], { cwd: root });
+
+    return await checkNoHardcodedSecret(root);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+describe("the files the hardcoded secret check reads", () => {
+  test.each([
+    "src/top.ts",
+    "src/top.astro",
+    "src/top.mjs",
+    "scripts/top.ts",
+    "scripts/top.mjs",
+    "src/a/b/deep.ts",
+    "scripts/lib/deep.ts"
+  ])("reads %s", async (file) => {
+    const result = await scanRepository({
+      [file]: `const apiKey = ${quoted(FAKE)};\n`
+    });
+
+    expect(result.status).toBe("fail");
+    expect(result.evidence).toContain(`${file}:1`);
+    expect(result.evidence).not.toContain(FAKE);
+  });
+
+  test("reads a quoted key of package.json", async () => {
+    const result = await scanRepository({
+      "package.json": `{\n  ${quoted("password")}: ${quoted(FAKE)}\n}\n`
+    });
+
+    expect(result.evidence).toContain("package.json:2");
+  });
+
+  test("a reviewed fixture is accepted only in its own file", async () => {
+    const line = `const APP_PASSWORD = ${quoted("drill_app_role_password")};\n`;
+
+    expect(
+      (await scanRepository({ "scripts/restore-drill.ts": line })).status
+    ).toBe("pass");
+    expect((await scanRepository({ "scripts/other.ts": line })).status).toBe(
+      "fail"
+    );
+  });
+});
+
+describe("hardcoded secret shapes beyond a plain assignment", () => {
+  const flagged: [string, string][] = [
+    [`const apiKey: string = ${quoted(FAKE)};`, "apiKey"],
+    [`  clientSecret?: string | null = ${quoted(FAKE)};`, "clientSecret"],
+    [`  ${quoted("password")}: ${quoted(FAKE)},`, "password"],
+    [`  ${quoted("x-api-key")}: ${quoted(FAKE)},`, "x-api-key"],
+    [`headers[${quoted("x-auth-token")}] = ${quoted(FAKE)};`, "x-auth-token"]
+  ];
+
+  test.each(flagged)("flags %s", (line, name) => {
+    expect(scanLineForHardcodedSecret(line)).toBe(name);
+  });
+
+  const notSecrets = [
+    `  const field = visible ? ${quoted("password")} : ${quoted("text-input")};`,
+    `export const TOKEN_SWEEP_LOCK_NAME = ${quoted("social-publishing:token-refresh")};`,
+    `const TOKENS_FILE = ${quoted("src/styles/tokens.css")};`,
+    `export const RUNNER_SECRET_FILE_END = ${quoted("# END GENERATED: job-only secret files")};`,
+    "      `    JOB_SECRET_REQUIRED=" + quoted("${names.join(' ')}") + "`,"
+  ];
+
+  const more = [
+    `export const CHANNEL_SECRET_READER_ROLE = ${quoted("awcms_channel_secret_reader")};`,
+    `const GENERIC_TOKEN_MESSAGE = ${quoted("This link is invalid or has expired.")};`,
+    `const DUMMY_PASSWORD_HASH = ${quoted("$argon2id$v=19$" + "abc")};`,
+    ` * (\`buildTokenHttp\`: \`safeFetch\`, no redirects)`
+  ];
+
+  test.each([...notSecrets, ...more])("does not flag %s", (line) => {
+    expect(scanLineForHardcodedSecret(line)).toBeNull();
+  });
+
+  test.each([
+    [`const SMTP_PASSWORD_MESSAGE = ${quoted(FAKE)};`, "SMTP_PASSWORD_MESSAGE"],
+    [`const DB_PASSWORD_ROLE = ${quoted(FAKE)};`, "DB_PASSWORD_ROLE"],
+    [`TOKEN_LOCK_NAME = ${quoted(FAKE)};`, "TOKEN_LOCK_NAME"],
+    [`const TOKENS_FILE = ${quoted(FAKE)};`, "TOKENS_FILE"],
+    [`SECRET_FILE_END = ${quoted(FAKE)};`, "SECRET_FILE_END"],
+    [`const apiSecret = ${quoted("${" + FAKE)};`, "apiSecret"]
+  ])("still flags %s", (line, name) => {
+    expect(scanLineForHardcodedSecret(line)).toBe(name);
+  });
+
+  test("flags a literal wrapped to the next line", () => {
+    for (const head of [
+      "const apiKey =",
+      "  clientSecret:",
+      `  ${quoted("password")}:`,
+      "const authToken: string ="
+    ]) {
+      const source = `// intro\n${head}\n    ${quoted(FAKE)};\n`;
+
+      expect(
+        scanSourceForHardcodedSecrets(source).map((hit) => hit.line)
+      ).toEqual([2]);
+    }
+  });
+
+  test("ignores a wrapped value that is read from the environment", () => {
+    const source = `const apiKey =\n  ${quoted("a")} + process.env.KEY;\n`;
+
+    expect(scanSourceForHardcodedSecrets(source)).toEqual([]);
+  });
+});
+
+describe("hardcoded secret exclusions do not hide a literal", () => {
+  const shell = (value: string) =>
+    "const run = `JOB_PASSWORD=" + quoted(value) + "`;";
+
+  test.each([
+    ["a literal suffix", "${p}-" + FAKE],
+    ["a literal fallback", "${x ?? '" + FAKE + "'}"],
+    ["an unclosed interpolation", "${" + "hunter2"]
+  ])("flags an interpolation with %s", (_label, value) => {
+    const source = shell(value);
+
+    expect(scanSourceForHardcodedSecrets(source)).toHaveLength(1);
+  });
+
+  test("a stray backtick in a comment exempts nothing", () => {
+    const line = `// a \` mark, password: ${quoted("${p} " + FAKE)}`;
+
+    expect(scanLineForHardcodedSecret(line)).toBe("password");
+  });
+
+  test("reads a literal nested in an excluded quoted-key value", () => {
+    const line =
+      `  ${quoted("x-auth-token")}: \`\${sign({ secret: ` +
+      `${quoted(FAKE)} })}\``;
+
+    expect(scanLineForHardcodedSecret(line)).toBe("secret");
+  });
+
+  test("keeps a first-line finding when the next line reads the environment", () => {
+    const source =
+      `const apiKey = ${quoted(FAKE)}, authToken =\n` +
+      `  ${quoted("a")} + process.env.KEY;\n`;
+
+    expect(scanSourceForHardcodedSecrets(source)).toEqual([
+      { line: 1, name: "apiKey" }
+    ]);
+  });
+
+  test("a reviewed fixture must end at its own closing quote", () => {
+    const value = "drill_app_role_password" + "'" + FAKE;
+
+    expect(
+      scanLineForHardcodedSecret(
+        `const APP_PASSWORD = ${quoted(value)};`,
+        "scripts/restore-drill.ts"
+      )
+    ).toBe("APP_PASSWORD");
   });
 });

@@ -1443,6 +1443,12 @@ export const OPERATOR_ONLY_TARGETS: readonly {
       "Run by hand after a restore (ADR-0202), with the backup keys and the owner connection, which no job container gets."
   },
   {
+    target: "identity:reset-link",
+    kind: "needs-web-only",
+    reason:
+      "Run by hand for an account without a working mailbox (ADR-0209); it seals the link with the web-only AUTH_URL_PARAM_ENCRYPTION_KEY and prints it, so it must not end in a job log."
+  },
+  {
     target: "ops:restore-drill",
     kind: "tooling",
     reason:
@@ -1690,6 +1696,11 @@ export const UNTRACEABLE_EXECUTION_SITES: readonly {
     reason:
       "developer or CI gate that shells out to a tool in the repository checkout (`restore-drill` runs `pg_dump`/`pg_restore` and `db:migrate` against throwaway loopback clusters, Issue #968); it is not a job and nothing a job imports reaches it"
   })),
+  {
+    file: "scripts/ci-evidence-verify.ts",
+    reason:
+      "developer command that runs `git rev-parse` and `gh` to read the CI evidence of a commit (Issue #2056); it is not a job and nothing a job imports reaches it"
+  },
   {
     file: "scripts/edge-cache-vcl-smoke.ts",
     reason:

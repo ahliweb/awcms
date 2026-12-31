@@ -569,5 +569,25 @@ export const reportingModule = defineModule({
         "Not separately registered with data_lifecycle in this issue — see access_audit_summary's own retentionClass note above.",
       batchLimit: 2000
     }
-  ]
+  ],
+  // Issue #1397: legacy tables whose row count does not follow time or traffic.
+  exemptions: {
+    boundedByDesign: [
+      {
+        table: "awcms_reporting_projection_state",
+        reason:
+          "sql/015: the primary key is (tenant_id, projection_key), and the key comes from a projection descriptor in code. Each run upserts the same row. Grows only with tenants times projections; rows of a removed projection stay."
+      },
+      {
+        table: "awcms_reporting_projection_cursors",
+        reason:
+          "sql/015: the primary key is (tenant_id, projection_key, stream_key), and both keys come from a projection descriptor in code. Each run upserts the same row. Grows only with tenants times declared streams; rows of a removed stream stay."
+      },
+      {
+        table: "awcms_reporting_projection_metrics",
+        reason:
+          "sql/015: the primary key is (tenant_id, projection_key, metric_key), and both keys come from a projection descriptor in code. Counters are updated in place. Grows only with tenants times declared metrics; rows of a removed metric stay."
+      }
+    ]
+  }
 });

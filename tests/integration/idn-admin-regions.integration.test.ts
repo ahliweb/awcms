@@ -32,14 +32,23 @@ import {
 } from "bun:test";
 
 import {
+  appRoleUrlForDatabase,
+  EPHEMERAL_DATABASE_NAME,
   getAdminSql,
   integrationEnabled,
   setupIntegrationDatabase,
-  teardownIntegrationDatabase
+  teardownIntegrationDatabase,
+  workerRoleActivated,
+  workerRoleUrlForDatabase
 } from "./harness";
+import {
+  runImportCommand,
+  writeImportFixture
+} from "../support/idn-regions-import-fixture";
 import {
   commitDatasetImport,
   deriveDatasetCode,
+  deriveRejectedDatasetCode,
   planDatasetImport,
   recordRejectedImport,
   type DatasetImportPlan
@@ -617,9 +626,56 @@ suite("idn_admin_regions (real PostgreSQL)", () => {
 
       const rows = (await sql.unsafe(
         `SELECT count(*)::int AS count FROM awcms_idn_region_datasets WHERE dataset_code = $1`,
-        [plan.datasetCode]
+        [deriveRejectedDatasetCode(plan.datasetCode)]
       )) as { count: number }[];
       expect(rows[0]?.count).toBe(1);
+    });
+
+    test("an attempt that fails after the same bytes were imported leaves the imported dataset alone", async () => {
+      const sql = getAdminSql();
+      const good = planFor("same");
+
+      const imported = await asTx(sql, (tx) => commitDatasetImport(tx, good));
+      const rejected = await recordRejectedImport(sql, {
+        ...good,
+        errors: ["Checksum mismatch"]
+      });
+
+      expect(rejected.inserted).toBe(true);
+      expect(rejected.datasetId).not.toBe(imported.datasetId);
+      expect((await listDatasets(sql)).map((row) => row.status).sort()).toEqual(
+        ["rejected", "validated"]
+      );
+    });
+
+    test("the command records a rejection as awcms_worker, and imports the same dump once the manifest is right", async () => {
+      expect(workerRoleActivated).toBe(true);
+
+      const sql = getAdminSql();
+      rootDir = await mkdtemp(path.join(tmpdir(), "idn-regions-command-"));
+      const run = () =>
+        runImportCommand(rootDir!, ["--commit"], {
+          DATABASE_URL: appRoleUrlForDatabase(EPHEMERAL_DATABASE_NAME),
+          WORKER_DATABASE_URL: workerRoleUrlForDatabase(EPHEMERAL_DATABASE_NAME)
+        });
+
+      await writeImportFixture(rootDir, { manifestSha256: "wrong" });
+      const rejected = run();
+
+      expect(rejected.exitCode, rejected.output).toBe(1);
+      expect(rejected.output).toContain("recorded as rejected dataset");
+      expect((await listDatasets(sql)).map((row) => row.status)).toEqual([
+        "rejected"
+      ]);
+
+      await writeImportFixture(rootDir);
+      const imported = run();
+
+      expect(imported.exitCode, imported.output).toBe(0);
+      expect(imported.output).toContain("imported dataset");
+      expect((await listDatasets(sql)).map((row) => row.status).sort()).toEqual(
+        ["rejected", "validated"]
+      );
     });
   });
 });

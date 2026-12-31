@@ -830,6 +830,13 @@ suite("hr_workforce database invariants (Issue #945, ADR-0132)", () => {
             c !== "awcms_hr_commission_restriction_holds.reason" &&
             c !== "awcms_hr_commission_intents.waiting_reason"
         )
+        // Issue #958 (ADR-0201): the MANDATORY reason of the decision on a
+        // payroll run that a new pay rule affects. Free text by requirement; the
+        // docs say it must not name a person. Kept in this one column, shown only
+        // to a holder of `rules.publish`, in no audit row or log.
+        .filter(
+          (c) => c !== "awcms_hr_payroll_rule_run_decisions.correction_reason"
+        )
         // Issue #959 (ADR-0137 section 1): the name on a bank account. A payment
         // needs it, and it can differ from the name of the employee. Readable by
         // decision, `confidential`, in this ONE column; it is in no audit row, log

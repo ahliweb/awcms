@@ -22,8 +22,10 @@
  *   - a real focus trap (Tab cannot leave the dialog while it is open)
  *   - Escape closes it, handled by this component's own `cancel` listener so
  *     Escape reliably means "cancel", not "confirm"
- *   - focus returns to the button that opened it once the dialog closes —
- *     native behaviour of `close()`, not something this component tracks
+ *   - focus returns to the button that opened it once the dialog closes:
+ *     native behaviour of `close()`, except for a button that the in-flight
+ *     guard of `admin-form-client.ts` disabled first, which cannot take focus
+ *     yet. That guard gives the focus back when it releases the button
  *   - `::backdrop` and page inertness behind it, both platform-provided
  *   - it is themed by the same tokens (`tokens.css`) as the rest of the
  *     admin shell, so it follows light/dark like everything else

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0207-a-restore-ends-sessions-links-and-short-lived-codes.md)
 
-<!-- i18n-source-hash: sha256:8ef3db1d1784864d908812e719b378bb2762b5a40354556f22d25698eb796678 -->
+<!-- i18n-source-hash: sha256:9d306e44fba7a63dae226de0051ab9832bfd041de7d9e55d69c77166af45d8eb -->
 
 # ADR-0207 — Pemulihan mengakhiri sesi, tautan, dan kode berumur pendek
 
@@ -54,7 +54,9 @@ pemulihan yang menyebut yang mana.
 - Sesudah pemulihan semua orang masuk lagi, undangan yang masih terbuka harus
   diterbitkan lagi, dan reset kata sandi harus diminta lagi.
 - Kata sandi, faktor MFA, atau passkey yang diganti sesudah cadangan masih yang
-  lama (pemilik memutuskan akun seperti itu mengaturnya lagi; belum dibangun).
+  lama sesudah
+  langkah ini. Replay mengambil kata sandi atau faktor MFA yang berubah
+  ([ADR-0209](0209-a-restore-makes-a-changed-password-or-second-factor-be-set-up-again.id.md)).
 - Tidak diakhiri, walaupun berumur pendek (pemulihan dalam umurnya membuatnya
   bisa dipakai lagi): token pemilihan tenant (120 detik), tantangan passkey
   (paling lama 15 menit), permintaan single sign-on (10 menit), state OAuth

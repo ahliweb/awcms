@@ -1147,7 +1147,9 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
         "runs",
         "run_events",
         "recovery_approvals",
-        "deduction_types"
+        "deduction_types",
+        "rule_publications",
+        "rule_run_decisions"
       ]) {
         expect(names).not.toContain(`awcms_hr_payroll_${table}`);
       }

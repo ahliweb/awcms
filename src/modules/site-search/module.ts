@@ -212,6 +212,11 @@ export const siteSearchModule = defineModule({
   exemptions: {
     boundedByDesign: [
       {
+        table: "awcms_site_search_settings",
+        reason:
+          "sql/064: the primary key is tenant_id, so at most one row per tenant, updated in place. Written only by the administrator settings save in application/search-settings-directory.ts. Grows only with the number of tenants."
+      },
+      {
         table: "awcms_site_search_documents",
         reason:
           "ADR-0040 / Issue #1697. A DERIVED copy of published content that FOLLOWS ITS SOURCE and has no clock of its own (owner decision of 6 Dec 2026): it can be rebuilt from the source at any time. The ceiling is the source: the unique index (tenant_id, source_key, resource_id, locale) allows one document per resource per locale, and a document leaves with its source row, through `removeSearchResource` when content is archived, deleted or unpublished and through the 15-minute `site-search:reconcile` sweep, which deletes every document whose source row is gone or no longer public. Only public content is ever admitted (a CHECK pins `privacy_classification = 'public'`). An age-based `generic` descriptor would be actively wrong: it deletes by age with no status predicate, so it would empty the search of live pages until the next rebuild. Not decided here, and not guessed: whether any registered source indexes text about a named person that is not already public (the PII verdict of title, summary, body_text and tags stays `unknown`), and documents of a source key that is no longer registered, which no sweep reaches and are kept."

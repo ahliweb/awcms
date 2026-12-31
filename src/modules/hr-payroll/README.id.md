@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:9addb91b97ce4e17f642819584280380de697fbf8fb1b1dbcd4f54149ee4ddda -->
+<!-- i18n-source-hash: sha256:8eb141db91cad839acd07c0b41211277c80cc48086896572f7e7ce1b42248295 -->
 
 # `hr_payroll`
 
@@ -30,39 +30,53 @@ yang berjalan di belakang saklar; sebuah uji menjaganya tetap begitu.
 | `awcms_hr_payroll_run_lines`          | yang dibayarkan atau dipotong untuk tiap pegawai dalam sebuah run                       |
 | `awcms_hr_payroll_run_events`         | setiap langkah run, ditulis trigger, tanpa jumlah                                       |
 | `awcms_hr_payroll_recovery_approvals` | siapa yang membolehkan kelebihan bayar dinetto, dengan klausul mana                     |
+| `awcms_hr_pay_rule_sets`              | aturan gaji tenant: kode dan tanggal yang memilih versinya                              |
+| `awcms_hr_pay_rule_versions`          | ketentuan sebuah aturan, tiap versi bertanggal mulai sendiri                            |
+| `awcms_hr_payroll_rule_publications`  | revisi mana dari sebuah versi yang diterbitkan                                          |
+| `awcms_hr_payroll_rule_run_decisions` | keputusan atas tiap run terdampak yang sudah final saat itu                             |
 
-| Route (di bawah `/api/v1/hr-payroll`)                         | Izin                                                        |
-| ------------------------------------------------------------- | ----------------------------------------------------------- |
-| `GET`, `POST /compensation`                                   | `compensation.read`, `compensation.create`                  |
-| `GET /compensation/{id}`                                      | `compensation.read` (dengan jumlah yang disepakati)         |
-| `POST /compensation/{id}/approve`, `/reject`                  | `compensation.approve`                                      |
-| `GET`, `POST /payout-accounts`                                | `payout_accounts.read` (ber-mask), `payout_accounts.update` |
-| `POST /payout-accounts/{id}/approve`                          | `payout_accounts.approve`                                   |
-| `POST /payout-accounts/{id}/retire`, `/payout-accounts/rekey` | `payout_accounts.update`                                    |
-| `POST /payout-accounts/{id}/reveal`                           | `payout_accounts.reveal` (satu nomor polos)                 |
-| `GET`, `POST /periods`                                        | `periods.read`, `periods.create`                            |
-| `POST /periods/{id}/void`                                     | `periods.create`                                            |
-| `GET`, `PUT /sod-policy`                                      | `sod_policy.read`, `sod_policy.configure`                   |
-| `GET`, `POST /deduction-types`                                | `deduction_types.read`, `deduction_types.create`            |
-| `POST /deduction-types/{id}/publish`, `/retire`               | `deduction_types.publish`                                   |
-| `GET /runs`, `/runs/{id}`                                     | `runs.read` (total, tanpa orang)                            |
-| `GET /runs/{id}/lines`                                        | `run_lines.read` (gaji tiap pegawai)                        |
+| Route (di bawah `/api/v1/hr-payroll`)                            | Izin                                                        |
+| ---------------------------------------------------------------- | ----------------------------------------------------------- |
+| `GET`, `POST /compensation`                                      | `compensation.read`, `compensation.create`                  |
+| `GET /compensation/{id}`                                         | `compensation.read` (dengan jumlah yang disepakati)         |
+| `POST /compensation/{id}/approve`, `/reject`                     | `compensation.approve`                                      |
+| `GET`, `POST /payout-accounts`                                   | `payout_accounts.read` (ber-mask), `payout_accounts.update` |
+| `POST /payout-accounts/{id}/approve`                             | `payout_accounts.approve`                                   |
+| `POST /payout-accounts/{id}/retire`, `/payout-accounts/rekey`    | `payout_accounts.update`                                    |
+| `POST /payout-accounts/{id}/reveal`                              | `payout_accounts.reveal` (satu nomor polos)                 |
+| `GET`, `POST /periods`                                           | `periods.read`, `periods.create`                            |
+| `POST /periods/{id}/void`                                        | `periods.create`                                            |
+| `GET`, `PUT /sod-policy`                                         | `sod_policy.read`, `sod_policy.configure`                   |
+| `GET`, `POST /deduction-types`                                   | `deduction_types.read`, `deduction_types.create`            |
+| `POST /deduction-types/{id}/publish`, `/retire`                  | `deduction_types.publish`                                   |
+| `GET`, `POST /pay-rule-sets`                                     | `rules.read`, `rules.create`                                |
+| `GET`, `POST /pay-rule-sets/{id}/versions`                       | `rules.read`, `rules.create`                                |
+| `GET`, `PUT /pay-rule-sets/{id}/versions/{versionId}`            | `rules.read`, `rules.create` (hanya penulisnya)             |
+| `GET .../versions/{versionId}/affected-runs`, `POST .../publish` | `rules.publish`                                             |
+| `GET /runs`, `/runs/{id}`                                        | `runs.read` (total, tanpa orang)                            |
+| `GET /runs/{id}/lines`                                           | `run_lines.read` (gaji tiap pegawai)                        |
 
-**Aturan gaji (#958, bagian pertama).** `awcms_hr_pay_rule_sets` dan `awcms_hr_pay_rule_versions`
+**Aturan gaji (#958, tanpa perhitungan run).** `awcms_hr_pay_rule_sets` dan `awcms_hr_pay_rule_versions`
 menyimpan ketentuan berlaku-efektif yang ditulis tenant: dirancang satu orang, diterbitkan
 orang lain, tidak pernah diubah. `domain/hr-payroll-pay-rules.ts` memilih versi dan
 menghitung satu jumlah, dan berhenti bila tidak dapat memastikan (bagian 7.3 desain). Baris
 run dapat menyebut versi terbit yang dipakainya (`sql/1350`); penerbitan menulis digest
-ketentuannya, yang diperiksa saat sebuah baris menyebut versi itu. Belum
-ada route yang menulisnya. Platform tidak membawa tarif: pemberi kerja memeriksa dan
+ketentuannya, yang diperiksa saat sebuah baris menyebut versi itu.
+
+Penerbit menyebut revisi yang sudah dibaca dan memutuskan, dengan alasan, atas setiap run
+terdampak yang sudah final saat itu: `no_correction` atau `correct_by_reversal`. Run mana
+saja, ada di bagian 7.3 desain; akhir sebuah versi tidak memperpendek daftarnya. Database membandingkan keputusannya dengan run-nya (`sql/1381`). Keputusan adalah catatan;
+ia tidak memulai pembalikan. **Jangan menyebut orang di alasan atau kutipan.**
+
+Platform tidak membawa tarif: pemberi kerja memeriksa dan
 menerbitkan setiap aturan dan tetap bertanggung jawab.
 
-**Belum ada:** route apa pun yang menulis run atau aturan. Menghitung, menyetujui, dan
-membayar run adalah #960, slip gaji #961. Belum ada layar admin. Modul ini tidak memuat tarif pajak maupun aturan negara mana pun.
+**Belum ada:** route apa pun yang menulis run. Menghitung, menyetujui, dan
 
 ## Aturan yang membuatnya aman
 
 Database memegang aturan ini di trigger dan constraint (`sql/1151`, `sql/1153`, `sql/1154`, `sql/1391`); handler hanya
+Database memegang aturan ini di trigger dan constraint (`sql/1151`, `sql/1153`, `sql/1154`, `sql/1240`, `sql/1381`); handler hanya
 mengubah penolakan menjadi status yang tepat.
 
 - **Database yang mencatat siapa pelakunya.** Cap yang dikirim klien ditolak. Trigger
@@ -96,6 +110,8 @@ mengubah penolakan menjadi status yang tepat.
   digabung. Sisanya menunggu.
 - **Potongan butuh dasar hukum.** Ia menyebut jenis yang disusun satu orang dan diterbitkan
   orang lain. Produk tidak membawa jenis apa pun.
+- **Aturan gaji diterbitkan orang kedua**, bukan penulis dan bukan penyunting terakhirnya.
+  Setiap run terdampak yang sudah final saat itu mendapat keputusan tercatat.
 - **Hanya pemegang izin seluruh tenant.** Pemanggil yang dibatasi ke satu kantor atau lingkup
   bisnis lain ditolak pada setiap route, termasuk yang menulis, dan ekspor data subjek menahan
   gaji darinya.
@@ -121,6 +137,16 @@ mengubah penolakan menjadi status yang tepat.
   yang kepegawaiannya mengganti rekening setelah persetujuan.
 - **Berapa lama rekening yang dipensiunkan disimpan belum diputuskan.** Tidak ada yang
   menghapusnya.
+- **Aturan gaji punya batas.** 200 set per tenant, 500 versi per set, 200 run terdampak per
+  penerbitan, 250 karakter per alasan. Draf tidak dapat dibuang dan versi terbit tidak dapat
+  ditarik.
+- **Run yang difinalkan setelah penerbitan tidak punya keputusan.** Memeriksa ulang aturannya
+  adalah bagian dari finalisasi run (#960).
+- **Keputusan dan orang kedua ditegakkan untuk apa yang dikirim aplikasi.** Siapa pun yang
+  mengirim SQL sendiri dengan login databasenya juga memilih nama pelakunya, dan dapat
+  menerbitkan versi tanpa keputusan (bagian 7.3).
+- **Operator dengan login biasa milik tenant tidak dapat dibedakan.** Hanya sesi dukungan
+  yang ditolak. Jangan memberi operator `rules.publish`.
 - **Satu kalender per tenant.** Tenant yang punya staf mingguan sekaligus bulanan belum
   didukung: satu kunci bulan dipakai sekali dan periode tidak pernah tumpang tindih.
 - **Periode tidak dapat disunting atau dihapus.** Batalkan yang salah ketik selama masih

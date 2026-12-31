@@ -8,13 +8,13 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 505   |
-| `awcms_*` tables                    | 319   |
-| Tables with `FORCE` RLS             | 297   |
+| Migrations                          | 510   |
+| `awcms_*` tables                    | 321   |
+| Tables with `FORCE` RLS             | 299   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1546  |
-| Route files                         | 784   |
-| ADR                                 | 418   |
+| Test files                          | 1554  |
+| Route files                         | 789   |
+| ADR                                 | 420   |
 
 ### Modules
 
@@ -569,8 +569,13 @@
 | 501 | `sql/1350_awcms_hr_payroll_line_rule_version.sql`                         |
 | 502 | `sql/1351_awcms_hr_payroll_run_figures_rule_version.sql`                  |
 | 503 | `sql/1360_awcms_inbox_source_projection_grants.sql`                       |
-| 504 | `sql/1390_awcms_hr_payout_account_permissions.sql`                        |
-| 505 | `sql/1391_awcms_hr_payout_accounts_schema.sql`                            |
+| 504 | `sql/1370_awcms_executed_erasures_credential_changes.sql`                 |
+| 505 | `sql/1371_awcms_inbox_source_module.sql`                                  |
+| 506 | `sql/1372_awcms_identities_link_remaining_principals.sql`                 |
+| 507 | `sql/1380_awcms_hr_pay_rule_permissions.sql`                              |
+| 508 | `sql/1381_awcms_hr_payroll_rule_publication.sql`                          |
+| 509 | `sql/1390_awcms_hr_payout_account_permissions.sql`                        |
+| 510 | `sql/1391_awcms_hr_payout_accounts_schema.sql`                            |
 
 ### Tables & Row-Level Security
 
@@ -715,6 +720,8 @@
 | `awcms_hr_payroll_deduction_types`             | `sql/1153_awcms_hr_payroll_runs_schema.sql`                | yes | yes   |
 | `awcms_hr_payroll_periods`                     | `sql/1151_awcms_hr_payroll_foundation_schema.sql`          | yes | yes   |
 | `awcms_hr_payroll_recovery_approvals`          | `sql/1154_awcms_hr_payroll_reversal_schema.sql`            | yes | yes   |
+| `awcms_hr_payroll_rule_publications`           | `sql/1381_awcms_hr_payroll_rule_publication.sql`           | yes | yes   |
+| `awcms_hr_payroll_rule_run_decisions`          | `sql/1381_awcms_hr_payroll_rule_publication.sql`           | yes | yes   |
 | `awcms_hr_payroll_run_events`                  | `sql/1153_awcms_hr_payroll_runs_schema.sql`                | yes | yes   |
 | `awcms_hr_payroll_run_lines`                   | `sql/1153_awcms_hr_payroll_runs_schema.sql`                | yes | yes   |
 | `awcms_hr_payroll_runs`                        | `sql/1153_awcms_hr_payroll_runs_schema.sql`                | yes | yes   |
@@ -900,16 +907,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 1016       |
+| `(root)`      | 1023       |
 | `e2e`         | 65         |
-| `integration` | 463        |
+| `integration` | 464        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 640   |
+| `/api/v1/**`    | 645   |
 | `/admin/**`     | 112   |
 | publik / anonim | 32    |
 
