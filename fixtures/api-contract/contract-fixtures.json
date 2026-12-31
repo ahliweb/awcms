@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "efb7f13762dec75281dca2dcaf3831f88487f3c1916a2bb57c621ef8eacbaf9e",
-  "contentSha256": "bb346af1dc5fe67765a9a4487aff50b74cd71345739d989c0b81e009b1d95884",
+  "contractSha256": "1c7439f8fbc19d4630b382718751668ed63207cde1f65d086a8d561176d328d8",
+  "contentSha256": "90799a661a866e95f350162b64ae56c9330693b61f56fa3d36a69c0c95b26291",
   "summary": {
-    "operations": 824,
-    "fixtures": 2104,
-    "declared": 118,
-    "generated": 1986,
+    "operations": 846,
+    "fixtures": 2199,
+    "declared": 140,
+    "generated": 2059,
     "skipped": 9
   },
   "sharedResponses": {
@@ -26178,6 +26178,1172 @@
       },
       "operationId": "hrPayrollDeductionTypeRetire"
     },
+    "GET /api/v1/hr-payroll/pay-rule-sets": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "ruleSets": [
+                {
+                  "id": "3b8e0f54-6c1d-4a72-9f05-7d2c4b9e1a60",
+                  "code": "sample-levy",
+                  "selectionBasis": "work_period",
+                  "createdAt": "2027-01-10T02:00:00.000Z",
+                  "createdBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                }
+              ],
+              "nextCursor": null
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "hrPayrollPayRuleSetsList"
+    },
+    "POST /api/v1/hr-payroll/pay-rule-sets": {
+      "responses": {
+        "201": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "3b8e0f54-6c1d-4a72-9f05-7d2c4b9e1a60",
+              "code": "sample-levy",
+              "selectionBasis": "work_period",
+              "createdAt": "2027-01-10T02:00:00.000Z",
+              "createdBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "hrPayrollPayRuleSetCreate",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "code": "example",
+          "selectionBasis": "due_date"
+        }
+      }
+    },
+    "GET /api/v1/hr-payroll/pay-rule-sets/{id}/versions": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "versions": [
+                {
+                  "id": "a4d19c70-2e8b-4f36-8b17-5c0e9d3f6a21",
+                  "ruleSetId": "3b8e0f54-6c1d-4a72-9f05-7d2c4b9e1a60",
+                  "version": 1,
+                  "revision": 2,
+                  "calculationKind": "percent",
+                  "baseRounding": null,
+                  "resultRounding": {
+                    "mode": "down",
+                    "unit": "0.01"
+                  },
+                  "effectiveFrom": "2099-01-01",
+                  "effectiveTo": null,
+                  "transitionNote": null,
+                  "citation": "Invented clause 1",
+                  "status": "published",
+                  "contentDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+                  "createdAt": "2027-01-10T02:00:00.000Z",
+                  "createdBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14",
+                  "updatedAt": "2027-01-10T04:00:00.000Z",
+                  "updatedBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14",
+                  "publishedAt": "2027-01-11T03:00:00.000Z",
+                  "publishedBy": "d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57"
+                }
+              ],
+              "nextCursor": null
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "hrPayrollPayRuleVersionsList"
+    },
+    "POST /api/v1/hr-payroll/pay-rule-sets/{id}/versions": {
+      "responses": {
+        "201": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "a4d19c70-2e8b-4f36-8b17-5c0e9d3f6a21",
+              "ruleSetId": "3b8e0f54-6c1d-4a72-9f05-7d2c4b9e1a60",
+              "version": 1,
+              "revision": 1,
+              "calculationKind": "percent",
+              "parameters": {
+                "rate": "0.5",
+                "baseFloor": null,
+                "baseCap": null,
+                "resultFloor": null,
+                "resultCap": null
+              },
+              "baseRounding": null,
+              "resultRounding": {
+                "mode": "down",
+                "unit": "0.01"
+              },
+              "effectiveFrom": "2099-01-01",
+              "effectiveTo": null,
+              "transitionNote": null,
+              "citation": "Invented clause 1",
+              "status": "draft",
+              "contentDigest": null,
+              "createdAt": "2027-01-10T02:00:00.000Z",
+              "createdBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14",
+              "updatedAt": "2027-01-10T04:00:00.000Z",
+              "updatedBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14",
+              "publishedAt": null,
+              "publishedBy": null
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "hrPayrollPayRuleVersionCreate",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "calculationKind": "fixed",
+          "parameters": {},
+          "baseRounding": {
+            "mode": "half_up",
+            "unit": "1"
+          },
+          "resultRounding": {
+            "mode": "half_up",
+            "unit": "1"
+          },
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": "2026-01-01",
+          "transitionNote": "example",
+          "citation": "example"
+        }
+      }
+    },
+    "GET /api/v1/hr-payroll/pay-rule-sets/{id}/versions/{versionId}": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "a4d19c70-2e8b-4f36-8b17-5c0e9d3f6a21",
+              "ruleSetId": "3b8e0f54-6c1d-4a72-9f05-7d2c4b9e1a60",
+              "version": 1,
+              "revision": 2,
+              "calculationKind": "percent",
+              "parameters": {
+                "rate": "0.5",
+                "baseFloor": null,
+                "baseCap": null,
+                "resultFloor": null,
+                "resultCap": null
+              },
+              "baseRounding": null,
+              "resultRounding": {
+                "mode": "down",
+                "unit": "0.01"
+              },
+              "effectiveFrom": "2099-01-01",
+              "effectiveTo": null,
+              "transitionNote": null,
+              "citation": "Invented clause 1",
+              "status": "published",
+              "contentDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+              "createdAt": "2027-01-10T02:00:00.000Z",
+              "createdBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14",
+              "updatedAt": "2027-01-10T04:00:00.000Z",
+              "updatedBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14",
+              "publishedAt": "2027-01-11T03:00:00.000Z",
+              "publishedBy": "d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57"
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "hrPayrollPayRuleVersionGet"
+    },
+    "PUT /api/v1/hr-payroll/pay-rule-sets/{id}/versions/{versionId}": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "a4d19c70-2e8b-4f36-8b17-5c0e9d3f6a21",
+              "ruleSetId": "3b8e0f54-6c1d-4a72-9f05-7d2c4b9e1a60",
+              "version": 1,
+              "revision": 2,
+              "calculationKind": "percent",
+              "parameters": {
+                "rate": "0.5",
+                "baseFloor": null,
+                "baseCap": null,
+                "resultFloor": null,
+                "resultCap": null
+              },
+              "baseRounding": null,
+              "resultRounding": {
+                "mode": "down",
+                "unit": "0.01"
+              },
+              "effectiveFrom": "2099-01-01",
+              "effectiveTo": null,
+              "transitionNote": null,
+              "citation": "Invented clause 1",
+              "status": "draft",
+              "contentDigest": null,
+              "createdAt": "2027-01-10T02:00:00.000Z",
+              "createdBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14",
+              "updatedAt": "2027-01-10T04:00:00.000Z",
+              "updatedBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14",
+              "publishedAt": null,
+              "publishedBy": null
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "hrPayrollPayRuleVersionUpdate",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "revision": 1,
+          "calculationKind": "fixed",
+          "parameters": {},
+          "baseRounding": {
+            "mode": "half_up",
+            "unit": "1"
+          },
+          "resultRounding": {
+            "mode": "half_up",
+            "unit": "1"
+          },
+          "effectiveFrom": "2026-01-01",
+          "effectiveTo": "2026-01-01",
+          "transitionNote": "example",
+          "citation": "example"
+        }
+      }
+    },
+    "GET /api/v1/hr-payroll/pay-rule-sets/{id}/versions/{versionId}/affected-runs": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "versionId": "a4d19c70-2e8b-4f36-8b17-5c0e9d3f6a21",
+              "status": "draft",
+              "revision": 2,
+              "affectedRuns": [
+                {
+                  "runId": "5e7a9b13-4d2c-4860-b1f7-0c8d6e3a2f95",
+                  "periodId": "81c5d2e6-9f04-4b3a-a7d8-6e1b0f7c4a39",
+                  "periodKey": "2099-01",
+                  "status": "finalized"
+                }
+              ],
+              "affectedRunCount": 1,
+              "decisions": []
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "hrPayrollPayRuleVersionAffectedRuns"
+    },
+    "POST /api/v1/hr-payroll/pay-rule-sets/{id}/versions/{versionId}/publish": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "a4d19c70-2e8b-4f36-8b17-5c0e9d3f6a21",
+              "ruleSetId": "3b8e0f54-6c1d-4a72-9f05-7d2c4b9e1a60",
+              "version": 1,
+              "revision": 2,
+              "calculationKind": "percent",
+              "parameters": {
+                "rate": "0.5",
+                "baseFloor": null,
+                "baseCap": null,
+                "resultFloor": null,
+                "resultCap": null
+              },
+              "baseRounding": null,
+              "resultRounding": {
+                "mode": "down",
+                "unit": "0.01"
+              },
+              "effectiveFrom": "2099-01-01",
+              "effectiveTo": null,
+              "transitionNote": null,
+              "citation": "Invented clause 1",
+              "status": "published",
+              "contentDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+              "createdAt": "2027-01-10T02:00:00.000Z",
+              "createdBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14",
+              "updatedAt": "2027-01-10T04:00:00.000Z",
+              "updatedBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14",
+              "publishedAt": "2027-01-11T03:00:00.000Z",
+              "publishedBy": "d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57"
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "hrPayrollPayRuleVersionPublish",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "revision": 1,
+          "decisions": [
+            {
+              "runId": "00000000-0000-4000-8000-000000000000",
+              "decision": "no_correction",
+              "reason": "example"
+            }
+          ]
+        }
+      }
+    },
+    "GET /api/v1/hr-payroll/payout-accounts": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "payoutAccounts": [
+                {
+                  "id": "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21",
+                  "employmentId": "2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35",
+                  "payoutScheme": "bank",
+                  "bankCode": "014",
+                  "holderName": "Example Holder",
+                  "accountMask": "****6789",
+                  "status": "approved",
+                  "proposedAt": "2027-01-10T02:00:00.000Z",
+                  "proposedBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14",
+                  "approvedAt": "2027-01-11T03:00:00.000Z",
+                  "approvedBy": "d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57",
+                  "retiredAt": null,
+                  "retiredBy": null,
+                  "retiredReasonCode": null
+                }
+              ],
+              "nextCursor": null
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "hrPayrollPayoutAccountList"
+    },
+    "POST /api/v1/hr-payroll/payout-accounts": {
+      "responses": {
+        "202": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "masked": true,
+              "received": true
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "hrPayrollPayoutAccountAdd",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "employmentId": "00000000-0000-4000-8000-000000000000",
+          "payoutScheme": "bank",
+          "bankCode": "USD",
+          "holderName": "example",
+          "accountNumber": "example"
+        }
+      }
+    },
+    "POST /api/v1/hr-payroll/payout-accounts/rekey": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "rekeyed": 12,
+              "unreadable": 0,
+              "duplicate": 0,
+              "remaining": 0,
+              "next": null
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "hrPayrollPayoutAccountRekey",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "after": "00000000-0000-4000-8000-000000000000"
+        }
+      }
+    },
+    "POST /api/v1/hr-payroll/payout-accounts/{id}/approve": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "masked": true,
+              "id": "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21",
+              "status": "approved",
+              "proposedAt": "2027-01-10T02:00:00.000Z",
+              "approvedAt": "2027-01-11T03:00:00.000Z",
+              "retiredAt": null
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "hrPayrollPayoutAccountApprove"
+    },
+    "POST /api/v1/hr-payroll/payout-accounts/{id}/retire": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "masked": true,
+              "id": "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21",
+              "status": "retired",
+              "proposedAt": "2027-01-10T02:00:00.000Z",
+              "approvedAt": "2027-01-11T03:00:00.000Z",
+              "retiredAt": "2027-06-01T03:00:00.000Z"
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "hrPayrollPayoutAccountRetire",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "reasonCode": "example"
+        }
+      }
+    },
+    "POST /api/v1/hr-payroll/payout-accounts/{id}/reveal": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21",
+              "payoutScheme": "bank",
+              "bankCode": "014",
+              "accountNumber": "0000006789"
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "500": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "hrPayrollPayoutAccountReveal",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "reasonCode": "example"
+        }
+      }
+    },
     "GET /api/v1/hr-payroll/periods": {
       "responses": {
         "200": {
@@ -26292,6 +27458,85 @@
         }
       },
       "operationId": "hrPayrollPeriodCreate"
+    },
+    "POST /api/v1/hr-payroll/periods/{id}/lock": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21",
+              "periodKey": "2027-02",
+              "startsOn": "2027-02-01",
+              "endsOn": "2027-02-28",
+              "payDate": "2027-02-26",
+              "status": "locked",
+              "createdAt": "2027-01-10T02:00:00.000Z",
+              "lockedAt": "2027-03-02T02:00:00.000Z",
+              "voidedAt": null,
+              "voidReasonCode": null
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "hrPayrollPeriodLock"
     },
     "POST /api/v1/hr-payroll/periods/{id}/void": {
       "responses": {
@@ -26456,6 +27701,102 @@
       },
       "operationId": "hrPayrollRunsList"
     },
+    "POST /api/v1/hr-payroll/runs": {
+      "responses": {
+        "201": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "masked": true,
+              "warnings": [
+                "OTHER_RUN_IN_PERIOD"
+              ],
+              "id": "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21",
+              "periodId": "2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35",
+              "runNo": 1,
+              "kind": "off_cycle",
+              "currencyCode": "IDR",
+              "status": "draft",
+              "sodMode": null,
+              "calculationRevision": 0,
+              "reversesRunId": null,
+              "createdAt": "2027-02-20T02:00:00.000Z",
+              "approvedAt": null,
+              "finalizedAt": null,
+              "paidAt": null,
+              "cancelledAt": null
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "hrPayrollRunCreate",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "periodId": "00000000-0000-4000-8000-000000000000",
+          "kind": "regular",
+          "currencyCode": "USD"
+        }
+      }
+    },
     "GET /api/v1/hr-payroll/runs/{id}": {
       "responses": {
         "200": {
@@ -26543,6 +27884,347 @@
       },
       "operationId": "hrPayrollRunGet"
     },
+    "POST /api/v1/hr-payroll/runs/{id}/approve": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "masked": true,
+              "warnings": [],
+              "id": "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21",
+              "periodId": "2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35",
+              "runNo": 1,
+              "kind": "regular",
+              "currencyCode": "IDR",
+              "status": "approved",
+              "sodMode": "strict",
+              "calculationRevision": 2,
+              "reversesRunId": null,
+              "createdAt": "2027-02-20T02:00:00.000Z",
+              "approvedAt": "2027-02-22T03:00:00.000Z",
+              "finalizedAt": null,
+              "paidAt": null,
+              "cancelledAt": null
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "hrPayrollRunApprove",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "calculationRevision": 1
+        }
+      }
+    },
+    "POST /api/v1/hr-payroll/runs/{id}/cancel": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "masked": true,
+              "warnings": [],
+              "id": "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21",
+              "periodId": "2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35",
+              "runNo": 1,
+              "kind": "regular",
+              "currencyCode": "IDR",
+              "status": "cancelled",
+              "sodMode": null,
+              "calculationRevision": 0,
+              "reversesRunId": null,
+              "createdAt": "2027-02-20T02:00:00.000Z",
+              "approvedAt": null,
+              "finalizedAt": null,
+              "paidAt": null,
+              "cancelledAt": "2027-02-22T03:00:00.000Z"
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "hrPayrollRunCancel",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "reasonCode": "example"
+        }
+      }
+    },
+    "GET /api/v1/hr-payroll/runs/{id}/events": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "events": [
+                {
+                  "id": "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21",
+                  "seq": 1,
+                  "fromStatus": null,
+                  "toStatus": "draft",
+                  "calculationRevision": 0,
+                  "sodMode": null,
+                  "reasonCode": null,
+                  "occurredAt": "2027-02-20T02:00:00.000Z",
+                  "actedBy": "9c3e5f72-1a6b-4d84-b0f9-3e2d7c8a6b14"
+                }
+              ],
+              "nextCursor": null
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "hrPayrollRunEventsList"
+    },
+    "POST /api/v1/hr-payroll/runs/{id}/finalize": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "masked": true,
+              "warnings": [],
+              "id": "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21",
+              "periodId": "2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35",
+              "runNo": 1,
+              "kind": "regular",
+              "currencyCode": "IDR",
+              "status": "finalized",
+              "sodMode": "strict",
+              "calculationRevision": 2,
+              "reversesRunId": null,
+              "createdAt": "2027-02-20T02:00:00.000Z",
+              "approvedAt": "2027-02-22T03:00:00.000Z",
+              "finalizedAt": "2027-02-23T03:00:00.000Z",
+              "paidAt": null,
+              "cancelledAt": null
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "hrPayrollRunFinalize",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "calculationRevision": 1
+        }
+      }
+    },
     "GET /api/v1/hr-payroll/runs/{id}/lines": {
       "responses": {
         "200": {
@@ -26614,6 +28296,191 @@
         }
       },
       "operationId": "hrPayrollRunLinesList"
+    },
+    "POST /api/v1/hr-payroll/runs/{id}/pay": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "masked": true,
+              "warnings": [],
+              "id": "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21",
+              "periodId": "2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35",
+              "runNo": 1,
+              "kind": "regular",
+              "currencyCode": "IDR",
+              "status": "paid",
+              "sodMode": "strict",
+              "calculationRevision": 2,
+              "reversesRunId": null,
+              "createdAt": "2027-02-20T02:00:00.000Z",
+              "approvedAt": "2027-02-22T03:00:00.000Z",
+              "finalizedAt": "2027-02-23T03:00:00.000Z",
+              "paidAt": "2027-02-26T03:00:00.000Z",
+              "cancelledAt": null
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "hrPayrollRunPay",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "calculationRevision": 1
+        }
+      }
+    },
+    "POST /api/v1/hr-payroll/runs/{id}/reversal": {
+      "responses": {
+        "201": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "masked": true,
+              "warnings": [],
+              "id": "6f1d7c1e-0b57-4c8e-9a53-0d6a3c1f7b21",
+              "periodId": "2b8a4e90-5d3c-4f17-8e62-7c9b1a0d4e35",
+              "runNo": 1,
+              "kind": "reversal",
+              "currencyCode": "IDR",
+              "status": "draft",
+              "sodMode": null,
+              "calculationRevision": 0,
+              "reversesRunId": "d47a2b68-7e9f-4c03-a5d1-8b6f0e3c9a57",
+              "createdAt": "2027-02-20T02:00:00.000Z",
+              "approvedAt": null,
+              "finalizedAt": null,
+              "paidAt": null,
+              "cancelledAt": null
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "404": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "hrPayrollRunReversalRequest",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "periodId": "00000000-0000-4000-8000-000000000000",
+          "reasonCode": "example"
+        }
+      }
     },
     "GET /api/v1/hr-payroll/sod-policy": {
       "responses": {

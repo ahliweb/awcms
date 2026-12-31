@@ -1317,7 +1317,62 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/hr-payroll/pay-rule-sets/[id]/versions/[versionId].ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/pay-rule-sets/[id]/versions/[versionId]/affected-runs.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/pay-rule-sets/[id]/versions/[versionId]/publish.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/pay-rule-sets/[id]/versions/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/pay-rule-sets/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/payout-accounts/[id]/approve.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/payout-accounts/[id]/retire.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/payout-accounts/[id]/reveal.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/payout-accounts/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/payout-accounts/rekey.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/hr-payroll/periods.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/periods/[id]/lock.ts",
       "workClass": "interactive",
       "source": "factory"
     },
@@ -1332,7 +1387,37 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/hr-payroll/runs/[id]/approve.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/runs/[id]/cancel.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/runs/[id]/events.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/runs/[id]/finalize.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/hr-payroll/runs/[id]/lines.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/runs/[id]/pay.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/hr-payroll/runs/[id]/reversal.ts",
       "workClass": "interactive",
       "source": "factory"
     },

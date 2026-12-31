@@ -490,5 +490,15 @@ export const domainEventRuntimeModule = defineModule({
           "Deletes events recorded more than 120 days ago that no delivery row names, in bounded batches, for every tenant that has rows (no tenant-status filter), after `domain-events:deliveries:purge`. Never touches an event with a pending, dead-lettered or replayed delivery; keeps events of replicable types until every active sync node has pulled them. Skips a tenant whose legal hold covers domain_event_runtime.events. The database bounds the worker's DELETE to the same rule (`sql/993`)."
       }
     }
-  ]
+  ],
+  // Issue #1397: legacy tables whose row count does not follow time or traffic.
+  exemptions: {
+    boundedByDesign: [
+      {
+        table: "awcms_domain_event_consumer_state",
+        reason:
+          "sql/009: the primary key is (tenant_id, consumer_name), and application/consumer-state-directory.ts refuses a name that is not a registered consumer. An operator pause or resume upserts the row. Grows only with tenants and with consumers added in code; rows of a removed consumer stay."
+      }
+    ]
+  }
 });

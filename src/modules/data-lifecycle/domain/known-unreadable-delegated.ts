@@ -41,6 +41,10 @@ export const PAYROLL_NOT_COUNTED_DELEGATED_TABLES: Readonly<
     issue: "#957",
     reason: "salaries: no worker path, not even a count"
   },
+  awcms_hr_payout_accounts: {
+    issue: "#959",
+    reason: "where each person is paid: no worker path, not even a count"
+  },
   awcms_hr_payroll_deduction_types: {
     issue: "#957",
     reason: "payroll family: the worker holds no privilege on it"
@@ -52,6 +56,10 @@ export const PAYROLL_NOT_COUNTED_DELEGATED_TABLES: Readonly<
   awcms_hr_payroll_recovery_approvals: {
     issue: "#957",
     reason: "payroll family: a row says that a person was overpaid"
+  },
+  awcms_hr_payroll_rule_run_decisions: {
+    issue: "#958",
+    reason: "payroll family: the worker holds no privilege on it"
   },
   awcms_hr_payroll_run_events: {
     issue: "#957",

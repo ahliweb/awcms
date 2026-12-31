@@ -262,5 +262,20 @@ export const tenantAdminModule = defineModule({
       reason:
         "/admin/tenants has no lifecycle control yet (suspend and restore neither)"
     }
-  ]
+  ],
+  // Issue #1397: legacy tables whose row count does not follow time or traffic.
+  exemptions: {
+    boundedByDesign: [
+      {
+        table: "awcms_setup_state",
+        reason:
+          "sql/006: the primary key is a boolean with a CHECK that it is true, so the table can hold one row in the whole installation. Written only by platform bootstrap in application/platform-bootstrap.ts."
+      },
+      {
+        table: "awcms_tenant_settings",
+        reason:
+          "sql/002: the primary key is tenant_id, so at most one row per tenant, updated in place. Created by tenant bootstrap. Grows only with the number of tenants."
+      }
+    ]
+  }
 });
