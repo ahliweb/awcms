@@ -100,6 +100,8 @@ describeOrSkip("MFA (real PostgreSQL)", () => {
       await sql`DELETE FROM awcms_identities WHERE tenant_id = ${tenantId}`;
       await sql`DELETE FROM awcms_profiles WHERE tenant_id = ${tenantId}`;
       await sql`DELETE FROM awcms_tenant_mfa_policies WHERE tenant_id = ${tenantId}`;
+      // A changed password or factor is in the ledger (ADR-0209).
+      await sql`DELETE FROM awcms_executed_erasures WHERE tenant_id = ${tenantId}`;
       await sql`DELETE FROM awcms_tenants WHERE id = ${tenantId}`;
     }
 

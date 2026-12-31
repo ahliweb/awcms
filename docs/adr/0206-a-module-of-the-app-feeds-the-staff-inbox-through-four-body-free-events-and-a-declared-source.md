@@ -66,16 +66,17 @@ taken; each is part of what the owner accepts or changes with this ADR.
   and believes it only through `readInboxSourceEvent`, except in the SLA
   sweep (next point).
 - **The SLA sweep does not read the registry.** The job runs as `awcms_app`,
-  and a registry import would give it the worker login too. It applies a
-  consent change or erasure only when the module that published it also
-  published the interactions of that conversation, after the same shape check.
-  It does not apply the declaration check of point 6.
+  and a registry import would give it the worker login too. The
+  projector therefore stores the declaring module on the conversation
+  (`source_module`, `sql/1371`), and the sweep applies a consent change or
+  erasure only of that module, after the same shape check.
 - **A reply** moves the response stamps, ends a wait that began at or before it,
   and starts the next wait from the first message received after it. A reply
   dated before the conversation's first message, or more than 5 minutes past
   its own recording, is ignored. It writes no history entry.
 - **Meaning.** `opt_out` sets the contact's conversations to `opted_out`,
-  `opt_in` back to `active`, erasure to `withdrawn` (terminal).
+  `opt_in` back to `active`, erasure to `withdrawn` (terminal,
+  also when a newer consent change was applied first).
 - **History on insert.** A new conversation reads the contact's consent changes
   and erasure (the erasure first) and its own replies from the log.
 - **Grants and guards (`sql/1360`).** `awcms_worker` gets `contact_ref` and the

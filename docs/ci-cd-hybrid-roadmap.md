@@ -4,9 +4,9 @@
 
 ## Metadata
 
-- Version: `v1.4.0`
-- Last updated: `2026-12-16`
-- Changeset: `Records the owner decision (2026-12-16) that per-SHA CI evidence is a JSON artifact of the hosted run, and the evidence job and script that produce it.`
+- Version: `v1.5.0`
+- Last updated: `2026-12-31`
+- Changeset: `Describes the command that fetches the per-SHA evidence and judges it.`
 - Type: `reference`
 
 Status: implementation proposal; nothing in this document changes a workflow, host or secret. Tracking issue: https://github.com/ahliweb/awcms/issues/2056.
@@ -41,7 +41,10 @@ Evidence per commit SHA is a JSON artifact uploaded by the GitHub-hosted run. No
 - Verdicts: only a job result of `success` is `verified`; `failure` is `failed`; `skipped`, `cancelled` or anything unknown is `not_run`, never `verified`. The run is `failed` if any job failed, `incomplete` if any job did not run, `verified` otherwise.
 - The output is deterministic (no wall-clock time) and the script makes no network call and reads no secret.
 - Stale detection: `verifyEvidenceForSha` returns `STALE` when the document names a different commit than the one being judged, and `INVALID` when it does not match the schema.
-- Remaining, not covered here: an SBOM or artifact digest in this record (the published image's SBOM and provenance stay in `release.yml`), and a consumer that fetches the artifact and calls `verifyEvidenceForSha`.
+- Reading it back: `bun run ci:evidence:verify [--sha <full sha>]` finds the newest CI run of that commit, downloads its artifact and judges it. The document must name that run, its verdicts must follow from its job results, and GitHub must report the run as successful. Exit codes: 0 `verified`, 1 `failed` or `INVALID`, 2 `incomplete`, `NOT_RUN` or unreadable (an artifact expires after 90 days), 3 `STALE`, 64 a usage error. With `--file` it judges a file that is already here and asks for no run, so a file written by hand passes. It needs the `gh` CLI, signed in, and only reads.
+- The run of a pull request tests the merge of the commit with `main` as it was then. A later change of `main` does not make the evidence `STALE`. Only the CI run with the highest id counts, not an older one that ran again.
+- It is no merge gate. The document is written by the code of the commit it describes, so a pull request that changes the evidence script can write anything. The required checks and the ruleset decide.
+- Remaining, not covered here: an SBOM or artifact digest in this record (the published image's SBOM and provenance stay in `release.yml`).
 
 ## References
 
@@ -64,6 +67,10 @@ If a downstream uses Ansible, the operator uses a reviewed role and inventory an
 References: [Ansible check mode](https://docs.ansible.com/projects/ansible/latest/playbook_guide/playbooks_checkmode.html), [SSDF](https://csrc.nist.gov/pubs/sp/800/218/final), [SLSA](https://slsa.dev/).
 
 ## Changelog
+
+### 2026-12-31 - v1.5.0
+
+- `bun run ci:evidence:verify` added: it fetches the evidence of a commit and judges it.
 
 ### 2026-12-16 - v1.4.0
 

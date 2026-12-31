@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:f5235742821769ea1fbe50057f2abf79d6f08ed3ca822138944b60e43ceb4028 -->
+<!-- i18n-source-hash: sha256:e43de9fb6e102a21270a3790c07dcb12da0689e608a8bf3d23f9fcb656f3e97d -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -699,7 +699,7 @@ WCAG 2.2 menghapus kriteria 4.1.1 Parsing, sehingga bukan lagi target. Hanya `ta
 - Semua kontrol dapat difokus & dioperasikan keyboard; urutan tab logis.
 - Cincin fokus terlihat (`--color-focus`), jangan `outline:none` tanpa pengganti.
 - Label eksplisit untuk setiap input; error diumumkan (`aria-live`).
-- Dialog memerangkap fokus; `Esc` menutup; fokus kembali ke pemicu. Utamakan `<dialog>` native + `showModal()`, yang memberi ketiganya plus inert-nya halaman dan backdrop tanpa script.
+- Dialog memerangkap fokus; `Esc` menutup; fokus kembali ke pemicu. Utamakan `<dialog>` native + `showModal()`, yang memberi ketiganya plus inert-nya halaman dan backdrop tanpa script. Satu pengecualian: tombol yang dinonaktifkan `onAction`/`onSubmit` sebelum dialog terbuka tidak bisa menerima kembali fokus dari browser, jadi penjaga aksi berjalan di `src/lib/ui/admin-form-client.ts` mengembalikannya saat tombol itu dilepas.
 - **Ukuran target.** Target sentuh ≥ 44px di portal mobile dan pada kontrol yang memang touch-first (toggle nav, tautan drawer), yang menyatakannya di tempat mereka didefinisikan. Kontrol form admin **38px** sejak ADR-0120: WCAG 2.2 AA (2.5.8) minta 24px, ini back-office pointer-first, dan input 44px di samping tombol 36px membuat setiap filter bar tampak tak sejajar. Itu pertukaran yang disengaja, bukan kelalaian — jangan "mengembalikannya" ke 44 tanpa mengubah tombolnya juga. Baris buka-tutup (`<summary>`) pada item timeline bisa bersusun langsung ke bawah, dan di sana pengecualian jarak dari 2.5.8 tidak membantu; karena itu padding membuat tingginya 25px (Issue #2262).
 - Jangan mengandalkan warna saja untuk status (tambah ikon/teks).
 - Toggle show/hide password: `aria-pressed` + `aria-label` yang mengikuti state, di-wire via `addEventListener` (bukan `onclick` inline — CSP `default-src 'self'`). Contoh: `login.astro` `#password-toggle`.

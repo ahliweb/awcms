@@ -82,6 +82,37 @@ describe("ci-evidence", () => {
     expect(verifyEvidenceForSha(evidence, SHA_B)).toBe("STALE");
   });
 
+  test("a verdict that does not follow from the job results is INVALID", () => {
+    const evidence = buildEvidence(
+      input({ needs: { quality: { result: "failure" } } })
+    );
+
+    for (const forged of [
+      { ...evidence, verdict: "verified" },
+      { ...evidence, jobs: [], verdict: "verified" },
+      {
+        ...evidence,
+        jobs: [{ id: "quality", result: "failure", verdict: "verified" }],
+        verdict: "verified"
+      }
+    ]) {
+      expect(validateEvidence(forged)).toEqual([]);
+      expect(verifyEvidenceForSha(forged, SHA_A)).toBe("INVALID");
+    }
+  });
+
+  test("the evidence job waits for every other job of the workflow", () => {
+    const { jobs } = Bun.YAML.parse(
+      readFileSync(".github/workflows/ci.yml", "utf8")
+    ) as { jobs: Record<string, { needs?: string[] }> };
+
+    expect([...jobs.evidence!.needs!].sort()).toEqual(
+      Object.keys(jobs)
+        .filter((id) => id !== "evidence")
+        .sort()
+    );
+  });
+
   test("a malformed document is INVALID, not trusted", () => {
     const evidence = buildEvidence(input());
     expect(

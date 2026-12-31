@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:4983a1d3152265af797bba87dbfef3a3a4a6b59b1f49492be88ad17596c49741 -->
+<!-- i18n-source-hash: sha256:bf83ece3ef4d289383c980bc52e8367a9203463904d4f63d51f63885e2bfca9f -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-211 target menjalankan berkas di `scripts/`; 81 di antaranya
+213 target menjalankan berkas di `scripts/`; 81 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -85,6 +85,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `check:astro-scripts:check`                         | `astro-script-typecheck.ts`                         | ✅   |
 | `check:docs`                                        | `check-docs.mjs`                                    | ✅   |
 | `check:docs:translation`                            | `check-docs-translation.mjs`                        | ✅   |
+| `ci:evidence:verify`                                | `ci-evidence-verify.ts`                             | —    |
 | `ci:local`                                          | `ci-local.ts`                                       | —    |
 | `comments:resources:check`                          | `comments-resources-check.ts`                       | ✅   |
 | `comments:retention`                                | `comments-retention.ts`                             | —    |
@@ -165,6 +166,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `identity:mfa-collisions:preflight`                 | `identity-mfa-collisions-preflight.ts`              | —    |
 | `identity:principal-access:check`                   | `identity-principal-access-check.ts`                | ✅   |
 | `identity:principals:preflight`                     | `identity-access-principal-preflight.ts`            | —    |
+| `identity:reset-link`                               | `identity-reset-link.ts`                            | —    |
 | `identity:session-readers:check`                    | `session-readers-check.ts`                          | ✅   |
 | `idn-regions:activate`                              | `idn-regions-activate.ts`                           | —    |
 | `idn-regions:import`                                | `idn-regions-import.ts`                             | —    |

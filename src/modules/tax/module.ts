@@ -155,8 +155,7 @@ export const taxModule = defineModule({
       // floor `sql/1130`'s immutability trigger enforces: a younger row cannot be
       // deleted by anyone. The two numbers are the same on purpose, so editing
       // one without the other is visible. The purge takes the default. The trigger also counts
-      // from `tax_date`, which the generic purge does not filter on: see the
-      // module README.
+      // from `tax_date`, and so does `purgeableRows` below.
       retentionMinDays: FINANCIAL_RECORD_RETENTION_DAYS,
       retentionMaxDays: 4383,
       // Two days past the floor: the job takes its cutoff from the application
@@ -194,9 +193,10 @@ export const taxModule = defineModule({
         "A restore that omits this table loses the tenant's tax ledger and every reversal's evidence. Back it up with the database, and verify with GET /api/v1/tax/reports/reconciliation (integrity block) after a restore.",
       executionMode: "generic",
       purgeableRows: {
-        rows: "all",
+        rows: "only",
+        anyOf: [[{ column: "tax_date", before: "cutoff" }]],
         reason:
-          "A frozen calculation of a document. The archive runs first and the period is the legal one."
+          "A frozen calculation of a document. The archive runs first and the period is the legal one. The period also runs from the tax date: `sql/1130` refuses a younger one, and one refused row would roll back its whole batch."
       }
     }
   ],

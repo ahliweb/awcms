@@ -189,10 +189,16 @@ async function replaceCredentialKeepingSessions(
 ): Promise<string> {
   const hash = await fixtureHash(password);
 
-  await getHandlerAdminSql()`
-    UPDATE awcms_principals SET password_hash = ${hash}
-    WHERE email_normalized = ${EMAIL}
-  `;
+  await getHandlerAdminSql().begin(async (tx) => {
+    await tx`
+      SELECT set_config('app.current_tenant_id', tenant_id::text, true)
+      FROM awcms_identities WHERE lower(login_identifier) = ${EMAIL} LIMIT 1
+    `;
+    await tx`
+      UPDATE awcms_principals SET password_hash = ${hash}
+      WHERE email_normalized = ${EMAIL}
+    `;
+  });
   await getHandlerAdminSql()`
     UPDATE awcms_identities SET password_hash = ${hash}
     WHERE lower(login_identifier) = ${EMAIL}

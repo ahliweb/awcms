@@ -1443,6 +1443,12 @@ export const OPERATOR_ONLY_TARGETS: readonly {
       "Run by hand after a restore (ADR-0202), with the backup keys and the owner connection, which no job container gets."
   },
   {
+    target: "identity:reset-link",
+    kind: "needs-web-only",
+    reason:
+      "Run by hand for an account without a working mailbox (ADR-0209); it seals the link with the web-only AUTH_URL_PARAM_ENCRYPTION_KEY and prints it, so it must not end in a job log."
+  },
+  {
     target: "ops:restore-drill",
     kind: "tooling",
     reason:
@@ -1691,6 +1697,11 @@ export const UNTRACEABLE_EXECUTION_SITES: readonly {
       "developer or CI gate that shells out to a tool in the repository checkout (`restore-drill` runs `pg_dump`/`pg_restore` and `db:migrate` against throwaway loopback clusters, Issue #968); it is not a job and nothing a job imports reaches it"
   })),
   {
+    file: "scripts/ci-evidence-verify.ts",
+    reason:
+      "developer command that runs `git rev-parse` and `gh` to read the CI evidence of a commit (Issue #2056); it is not a job and nothing a job imports reaches it"
+  },
+  {
     file: "scripts/edge-cache-vcl-smoke.ts",
     reason:
       "CI gate that runs `docker` and `curl` against a throwaway Varnish container (Issue #2220); it is not a job and nothing a job imports reaches it"
@@ -1819,6 +1830,16 @@ export const WEB_ONLY: readonly { name: string; reason: string }[] = [
     name: "PROCUREMENT_IDENTIFIER_HASH_KEYS",
     reason:
       "a secret: the HMAC ring that keys the supplier identifier hash (ADR-0182, ADR-0137 section 3); read only by the supplier identifier add route in release N. No job holds it; awcms_worker holds no grant on the table"
+  },
+  {
+    name: "HR_PAYOUT_ENCRYPTION_KEYS",
+    reason:
+      "a secret: the ring that encrypts the account number of a payout account (ADR-0137, Issue #959); read only by the /api/v1/hr-payroll/payout-accounts routes, the key rotation included. No job may hold it: awcms_worker has no privilege on a payroll table"
+  },
+  {
+    name: "HR_PAYOUT_HASH_KEYS",
+    reason:
+      "a secret: the HMAC ring of the payout account hash (ADR-0137 section 3, Issue #959); read only by the /api/v1/hr-payroll/payout-accounts routes. No job holds it"
   },
   {
     name: "SETUP_DATABASE_URL",

@@ -341,7 +341,7 @@ export const dataLifecycleModule = defineModule({
       exportable: true,
       erasure: "retain_under_obligation",
       rationale:
-        "What was erased or finally revoked and when: a record id and kind, the tenant user a data subject request was about, and for a WhatsApp recipient the keyed hashes of the number (not reachable through this column). It is what an operator repeats after restoring a backup, so erasing it would let erased data or revoked access come back."
+        "What was erased, finally revoked or changed (a password or second factor) and when: a record id and kind, the tenant user a data subject request was about, and for a WhatsApp recipient the keyed hashes of the number (not reachable through this column). It is what an operator repeats after restoring a backup, so erasing it would let erased data, revoked access or an old password come back."
     },
     {
       key: "data_lifecycle.processing_restrictions",
@@ -393,6 +393,11 @@ export const dataLifecycleModule = defineModule({
   exemptions: {
     boundedByDesign: [
       {
+        table: "awcms_data_lifecycle_cursors",
+        reason:
+          "sql/055: unique on (tenant_id, descriptor_key, phase), where phase is archive or purge and the key comes from the descriptor registry in code. Each job pass upserts the same row. Grows only with tenants times descriptors; the row of a removed descriptor stays."
+      },
+      {
         table: "awcms_data_lifecycle_legal_holds",
         reason:
           "Issue #1696, class 'Bukti tata kelola' (owner decision 2026-12-06): governance evidence, retained as audit evidence with NO age-based purge, and no code deletes a row. A row is one HUMAN-AUTHORED hold, created only through createLegalHold by a holder of `legal_hold.create` (a descriptor key or the whole tenant, the authority reference, the reason) and ended only by releaseLegalHold, which flips status to released and stamps released_by, released_at and release_reason while the row stays. Growth follows administrator actions on a legal or regulatory matter, never traffic or a job, and has NO time ceiling by decision, deliberately. Basis: a hold is the record that a retention rule was suspended and on whose authority; deleting it by age could erase the evidence that data was kept (or purged) lawfully, and an age-based `generic` descriptor would also delete a still-active hold. The three actor stamps (requested_by, approved_by, released_by) are retained under the obligation the hold represents (the subjectData entry, ADR-0037, retain_under_obligation). OPEN, recorded not decided: scope_description and reason are free text an operator writes and may name the data subject; their PII status is `unknown` in the inventory and is HELD until sampling, as the owner decided for every unknown column, so no column decision is taken here. If volume ever proves the no-ceiling choice wrong, the fix is a reviewed retention descriptor for RELEASED holds only, never an age cut on active ones."
@@ -420,7 +425,8 @@ export const dataLifecycleModule = defineModule({
       defaultRetentionDays: 400,
       partition: {
         eligible: false,
-        rationale: "One short row per executed erasure or final revocation."
+        rationale:
+          "One short row per executed erasure, final revocation, or change of a password or second factor."
       },
       archive: {
         archivable: false,
@@ -447,7 +453,7 @@ export const dataLifecycleModule = defineModule({
       purgeableRows: {
         rows: "all",
         reason:
-          "The cursor is the time of the erasure or revocation, so an old entry is over. It is needed only while a backup from before that time exists."
+          "The cursor is the time of the erasure, revocation or change, so an old entry is over. It is needed only while a backup from before that time exists."
       }
     },
     // Issue #2405: the proof that people were told.
