@@ -17,6 +17,10 @@
  * `--commit` runs the same plan the dry run printed, then writes it. There is no
  * faster, looser validation path that could disagree with the real one.
  *
+ * A dump that fails validation writes no region. With `--commit` it leaves a
+ * `rejected` dataset row with the reasons, so the console can show the attempt
+ * (Issue #768). That row does not block a later import of the same bytes.
+ *
  * ## The import never activates what it imports
  *
  * A new dataset lands `validated`. Deciding which version the platform SERVES is
@@ -34,7 +38,8 @@ import { getWorkerDatabaseClient } from "../src/lib/database/client";
 import { logScriptFailure } from "../src/lib/logging/error-log";
 import {
   commitDatasetImport,
-  planDatasetImport
+  planDatasetImport,
+  recordRejectedImport
 } from "../src/modules/idn-admin-regions/application/dataset-import";
 
 function formatCounts(counts: Record<string, number>): string {
@@ -64,6 +69,23 @@ async function main(): Promise<void> {
     );
     for (const problem of plan.errors) console.error(`  - ${problem}`);
     process.exitCode = 1;
+
+    if (commit) {
+      try {
+        // Its own statement, outside any transaction (see the function).
+        const rejected = await recordRejectedImport(
+          getWorkerDatabaseClient(),
+          plan
+        );
+
+        console.error(
+          `recorded as rejected dataset ${rejected.datasetCode} (${rejected.datasetId}); no region was written.`
+        );
+      } catch (error) {
+        logScriptFailure("idn-regions:import", error);
+      }
+    }
+
     return;
   }
 
