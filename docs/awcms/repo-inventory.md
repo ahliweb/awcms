@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 503   |
+| Migrations                          | 504   |
 | `awcms_*` tables                    | 318   |
 | Tables with `FORCE` RLS             | 296   |
 | RLS-free tables (global, by design) | 22    |
 | Test files                          | 1544  |
-| Route files                         | 779   |
+| Route files                         | 786   |
 | ADR                                 | 418   |
 
 ### Modules
@@ -52,7 +52,7 @@
 | `whatsapp_delivery`    | 0.1.0   | active       | system | no   | `tenant_admin`, `profile_identity`, `logging`, `domain_event_runtime`                                                          |
 | `booking`              | 0.3.0   | active       | —      | no   | `tenant_admin`, `identity_access`, `logging`, `domain_event_runtime`                                                           |
 | `hr_commission`        | 0.7.0   | active       | domain | no   | `tenant_admin`, `identity_access`, `hr_workforce`, `domain_event_runtime`                                                      |
-| `hr_payroll`           | 0.4.0   | experimental | domain | no   | `tenant_admin`, `identity_access`, `hr_workforce`                                                                              |
+| `hr_payroll`           | 0.5.0   | experimental | domain | no   | `tenant_admin`, `identity_access`, `hr_workforce`                                                                              |
 | `telegram_delivery`    | 0.1.0   | active       | system | no   | `tenant_admin`, `identity_access`, `logging`                                                                                   |
 | `channel_accounts`     | 0.1.0   | active       | system | no   | `tenant_admin`, `identity_access`, `logging`                                                                                   |
 | `website_engagement`   | 0.1.0   | active       | system | no   | `tenant_admin`, `identity_access`, `logging`, `module_management`, `tenant_domain`, `domain_event_runtime`, `profile_identity` |
@@ -569,6 +569,7 @@
 | 501 | `sql/1350_awcms_hr_payroll_line_rule_version.sql`                         |
 | 502 | `sql/1351_awcms_hr_payroll_run_figures_rule_version.sql`                  |
 | 503 | `sql/1360_awcms_inbox_source_projection_grants.sql`                       |
+| 504 | `sql/1400_awcms_hr_payroll_run_lifecycle.sql`                             |
 
 ### Tables & Row-Level Security
 
@@ -906,7 +907,7 @@
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 635   |
+| `/api/v1/**`    | 642   |
 | `/admin/**`     | 112   |
 | publik / anonim | 32    |
 

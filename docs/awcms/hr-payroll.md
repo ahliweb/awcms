@@ -583,13 +583,17 @@ period per month key, at most 62 days long, never overlapping. **A tenant with b
 weekly and monthly staff is not supported yet.** A period cannot be edited or deleted. A
 mistyped one is **voided** while it is still open, with a reason code
 (`POST /periods/{id}/void`, permission `periods.create`): its month and its days are free
-again, the row stays in the list, and it closes no date. Voiding is final. **For #960:** a
-period may be locked only when its last day is today or earlier and every earlier period
-that is not voided is locked. A lock closes every date before the end of the period, so a
-lock on a mistyped far period would close them all. A period may be voided only while no
+again, the row stays in the list, and it closes no date. Voiding is final. A
+period is locked (`POST /periods/{id}/lock`, permission `periods.lock`) only when its last
+day is today or earlier and every earlier period that is not voided is locked. A lock closes
+every date before the end of the period, so a lock on a mistyped far period would close them
+all. Every run in it is paid, reversed or cancelled, or is a finalized reversal; a finalized
+run that was not paid still counts as open. In strict mode the person who locks did not
+prepare, approve, finalize or pay a run of the period. The database refuses a lock with a
+draft, calculated or approved run; the route checks the other conditions, under the lock
+that every new run and period waits for. A period may be voided only while no
 run refers to it, in any state, a cancelled run included: a run must not lose the month it
-was made for. The database refuses it, and also a lock while a run of the period is still
-open.
+was made for. The database refuses it.
 **There is no unlock**; a
 mistake in a locked period is corrected by reversal, with the correction flowing as
 adjustment lines into the next open period. `awcms_hr_payroll_runs`: `period_id`,
@@ -607,9 +611,9 @@ unique per `(tenant, period, employment)` while not reversed: an employee is pai
 once per period per regular run.
 
 **Built (#957, second slice, `sql/1153`): runs, lines, deduction types and the event log.**
-The tables hold the rules of §7.4, §7.5 and §8 as triggers and constraints. **No route
-writes a run yet**; the calculation is #958 and the lifecycle #960. A line can name the rule
-version it used (§7.3). The reversal (`sql/1154`) is in §7.4.
+The tables hold the rules of §7.4, §7.5 and §8 as triggers and constraints. The
+routes of the lifecycle are below. A line can name the rule version it used (§7.3). The
+reversal (`sql/1154`) is in §7.4.
 
 - A run is born an empty draft of an open period. A line is added or removed while the run
   is draft or calculated and is never edited. An update that leaves a calculated run
@@ -626,10 +630,33 @@ version it used (§7.3). The reversal (`sql/1154`) is in §7.4.
 - Every step of a run writes one row in `awcms_hr_payroll_run_events` from a trigger,
   without an amount. The database refuses an event that does not repeat the run it belongs
   to, wherever it comes from.
-- **The application may only read runs, lines and events for now.** #960 grants what its
-  routes write.
+- **The application writes runs and events, and only reads lines and netting approvals**
+  (`sql/1400`). The right on a run is for the whole row; the trigger refuses every step
+  that is not in §8 and every figure or stamp that was sent.
 - **No purge can pass these triggers yet.** The ten-year removal needs its own way through
   them (#1447).
+
+**Built (#960, first slice, `sql/1400`): the steps of a run as API routes.** Create an
+empty draft, cancel, approve, finalize, record the payment, request a reversal, lock a
+period, list the events of a run.
+
+- **Nothing calculates a run yet.** No route writes a line or moves a run to `calculated`,
+  so today a run or a reversal that a route created can only be cancelled. The steps after
+  the calculation are proved with runs the tests write.
+- Approve, finalize and pay name the `calculationRevision` that was read. Another one is
+  `409`. The database asks this for the approval and the finalization; for the payment only
+  the route does.
+- A step waits for the row of the run, so of two people who take the same step one succeeds
+  and the other gets `409`.
+- Approve, finalize, pay and reverse need an enrolled factor and a recent step-up. The other
+  steps and the lock of a period do not (ADR-0141 §6 does not list them).
+- A mutation answers with a masked receipt: no total, no count, no person. The events show
+  who took each step and need `runs.read`; each read is recorded.
+- A payment is a recorded fact. The route calls no bank.
+- **Later slices of #960:** calculation, lines, payslips, the netting of claims and its
+  approval, the replacement run, reconciliation, the attendance and commission ports, the
+  check of a payout account that changed (needs #959), late payment, and the question
+  whether a person's data is restricted (ADR-0203).
 
 **Calculation reads attendance and commission as snapshots**: attendance summary
 (worked and overtime minutes) and payable commission accruals are read **through
@@ -750,7 +777,8 @@ payment**. The rest is carried forward as `recovery_remaining`. The approval of 
 names the clause of the contract or company rules. Every other deduction needs a
 legal-ground field and a reference to its evidence.
 
-**Built in the database (#957, third slice, `sql/1154`); the routes are #960.**
+**Built in the database (#957, third slice, `sql/1154`). A route asks for a reversal and
+finalizes it (#960); writing its lines, the replacement and the netting have no route yet.**
 
 - **The reversal** names the original in `reverses_run_id` and holds the exact negation of
   every line. For each employee who was paid it also holds one **claim**: a `recovery` line
@@ -758,7 +786,9 @@ legal-ground field and a reference to its evidence.
   `claim_total` and are not part of the net total. A reversal moves no money, so it ends at
   `finalized`, and that step turns the original into `reversed`. The person who asked for
   it may take that step; somebody else calculates and somebody else approves (owner,
-  28 December 2026). While a reversal is open the original cannot be paid.
+  28 December 2026). While a reversal is open the original cannot be paid. It needs an open
+  period, the one of the original or a later one; without it the request is refused. The
+  reason code of the request is kept in its audit row, because a run has no column for it.
 - **The replacement** names the first original in `corrects_run_id`. It sets the claims of
   that chain off in full and is refused while it would still pay money the employee already
   has. This is no deduction from pay, so the limit does not count it. It has the kind of the
@@ -781,15 +811,16 @@ legal-ground field and a reference to its evidence.
   open today is the answer of `awcms_hr_payroll_claim_rest`, and that is what a payslip
   prints (#961).
 - **An `off_cycle` run can pay the same person for the same period again**, also while a
-  claim on them is open. The database refuses this for regular runs only; the route has to
-  warn (#960).
+  claim on them is open. The database refuses this for regular runs only. Creating a run
+  answers with the warning `OTHER_RUN_IN_PERIOD` when an `off_cycle` run is involved; it
+  knows the runs of the period, not yet the people in them.
 - **Not covered:** closing a claim that is settled outside payroll, for example when the
   employee has left. The claim stays open. That belongs to #960.
 
 ### 7.5 Segregation of duties (owner decision O7 — answered: configurable per tenant)
 
 Duties are separate permissions: **C**alculate (`runs.calculate`), **A**pprove
-(`runs.approve`), **F**inalize (`runs.finalize`), **P**ay (`runs.pay`), **R**everse
+(`runs.approve`), **F**inalize (`runs.finalise`), **P**ay (`runs.pay`), **R**everse
 (`runs.reverse`), plus **K** compensation write (`compensation.create`, `compensation.approve`) and
 **U** rule publish (`rules.publish`).
 
@@ -818,7 +849,7 @@ handlers, the permission S, and every role-level rule below. The second slice ad
 checks on a run in the database. They compare persons, not only logins, and count whoever
 wrote or removed a line of the run as a preparer too, for the life of the run: removing the
 line does not undo it. If nobody is left to approve, cancel the run and make a new one. The
-routes that use these checks are #958 and #960.
+routes of #960 ask the same questions first, so that a refusal is a `403` with its own code.
 
 - **Modes.** A per-tenant setting `payroll_sod_mode` ∈ {`strict` (default),
   `relaxed`} in the module's settings. In `relaxed` mode the _preparer_ duties —
@@ -964,9 +995,8 @@ unless stated.
 | SOD28 | revision  | an approver reads revision N, the preparer recalculates (revision N+1), the approver approves with N                      | `409`; no state change; approving with N+1 succeeds                                                                                                                     | database + handler       |
 | SOD29 | revision  | a replayed `approve` (same key) after a recalculation; a body that names `calculation_revision` or a total on `calculate` | the replay returns the first result; the body naming a revision or total on `calculate` is `400` naming the field                                                       | idempotency + validation |
 
-Finalize, pay and reverse should require the principal's step-up where enrolled,
-applied **conditionally** as ADR-0141 §4 prescribes (an unconditional step-up is
-the trap); the exact rule is decided in the phase 3 PR.
+Approve, finalize, pay and reverse require an enrolled factor and a recent step-up
+(ADR-0141 §6), also for a replay of the same `Idempotency-Key`.
 
 ## 8. State machines
 
@@ -1039,20 +1069,20 @@ awcms_hr_pay_rule_sets 1--n awcms_hr_pay_rule_versions   (runs snapshot the vers
 
 ### Phase 3 (`hr_payroll`)
 
-| Table                                 | Holds                                                | `awcms_app` privileges                                                                           | Classification |
-| ------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------ | -------------- |
-| `awcms_hr_compensation`               | effective-dated salary versions                      | SELECT, INSERT, UPDATE (status only)                                                             | **sensitive**  |
-| `awcms_hr_payout_accounts`            | bank or wallet reference, mask, hash                 | SELECT, INSERT, DELETE (audited)                                                                 | **sensitive**  |
-| `awcms_hr_payroll_settings`           | segregation mode of the tenant                       | SELECT, INSERT, UPDATE                                                                           | internal       |
-| `awcms_hr_payroll_periods`            | period and lock                                      | SELECT, INSERT, UPDATE (lock or void)                                                            | confidential   |
-| `awcms_hr_payroll_runs`               | run header, snapshot ids, totals, actor stamps       | SELECT; #960 adds INSERT, UPDATE (trigger-limited)                                               | **sensitive**  |
-| `awcms_hr_payroll_run_lines`          | per employee per element amounts                     | SELECT; #960 adds INSERT and UPDATE (`removed_at` only, while draft or calculated); never DELETE | **sensitive**  |
-| `awcms_hr_payroll_deduction_types`    | kinds of deduction with their legal ground           | SELECT, INSERT, UPDATE (publish or withdraw)                                                     | internal       |
-| `awcms_hr_payslips`                   | derived immutable payslip                            | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)                                        | **sensitive**  |
-| `awcms_hr_payroll_run_events`         | append-only run event log                            | SELECT; #960 adds INSERT                                                                         | confidential   |
-| `awcms_hr_payroll_recovery_approvals` | who allowed a claim to be netted, under which clause | SELECT; #960 adds INSERT                                                                         | **sensitive**  |
-| `awcms_hr_pay_rule_sets`              | rule set identity                                    | SELECT, INSERT, UPDATE                                                                           | internal       |
-| `awcms_hr_pay_rule_versions`          | immutable effective-dated rules + citation           | SELECT, INSERT, UPDATE (draft only)                                                              | internal       |
+| Table                                 | Holds                                                | `awcms_app` privileges                                                                                            | Classification |
+| ------------------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | -------------- |
+| `awcms_hr_compensation`               | effective-dated salary versions                      | SELECT, INSERT, UPDATE (status only)                                                                              | **sensitive**  |
+| `awcms_hr_payout_accounts`            | bank or wallet reference, mask, hash                 | SELECT, INSERT, DELETE (audited)                                                                                  | **sensitive**  |
+| `awcms_hr_payroll_settings`           | segregation mode of the tenant                       | SELECT, INSERT, UPDATE                                                                                            | internal       |
+| `awcms_hr_payroll_periods`            | period and lock                                      | SELECT, INSERT, UPDATE (lock or void)                                                                             | confidential   |
+| `awcms_hr_payroll_runs`               | run header, snapshot ids, totals, actor stamps       | SELECT, INSERT, UPDATE (trigger-limited)                                                                          | **sensitive**  |
+| `awcms_hr_payroll_run_lines`          | per employee per element amounts                     | SELECT; a later slice of #960 adds INSERT and UPDATE (`removed_at` only, while draft or calculated); never DELETE | **sensitive**  |
+| `awcms_hr_payroll_deduction_types`    | kinds of deduction with their legal ground           | SELECT, INSERT, UPDATE (publish or withdraw)                                                                      | internal       |
+| `awcms_hr_payslips`                   | derived immutable payslip                            | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)                                                         | **sensitive**  |
+| `awcms_hr_payroll_run_events`         | append-only run event log                            | SELECT, INSERT (by the trigger of a run)                                                                          | confidential   |
+| `awcms_hr_payroll_recovery_approvals` | who allowed a claim to be netted, under which clause | SELECT; a later slice of #960 adds INSERT                                                                         | **sensitive**  |
+| `awcms_hr_pay_rule_sets`              | rule set identity                                    | SELECT, INSERT, UPDATE                                                                                            | internal       |
+| `awcms_hr_pay_rule_versions`          | immutable effective-dated rules + citation           | SELECT, INSERT, UPDATE (draft only)                                                                               | internal       |
 
 Money and quantity are `numeric`, decimal **strings** on the wire, never floats.
 Every cross-table reference, including to `awcms_profiles`, `awcms_offices`,
@@ -1163,29 +1193,30 @@ absent.
 
 ### 11.3 Audit and idempotency
 
-| Action                                    | `Idempotency-Key`        | Audit level                                                                      | Replay                                                           |
-| ----------------------------------------- | ------------------------ | -------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| employment create / terms change          | yes                      | info                                                                             | unique `employee_no`                                             |
-| link or change `tenant_user_id`           | yes                      | warning                                                                          | state check                                                      |
-| attendance event                          | yes + `client_event_key` | none (high volume; the event IS the record)                                      | returns the original                                             |
-| correction request / decision             | yes                      | info                                                                             | state check; workflow decision is audited by `workflow_approval` |
-| shift publish / cancel                    | yes                      | info                                                                             | state check                                                      |
-| commission accrue (adapter)               | yes                      | info                                                                             | source identity returns the original                             |
-| accrual approve / release / pay / reverse | yes                      | warning (reverse: critical)                                                      | state check + unique reversal                                    |
-| compensation propose / approve            | yes                      | warning                                                                          | state check                                                      |
-| payout account add / remove               | yes                      | warning                                                                          | uniform acknowledgement (no oracle)                              |
-| payout account **reveal**                 | no (a read)              | warning, records THAT a disclosure happened, never what                          | —                                                                |
-| sensitive **read** (§13.3)                | no (a read)              | info once per actor, kind and window; warning at each decade of reads or records | —                                                                |
-| **export** and export download (§13.3)    | no (a read)              | warning, every time, never coalesced                                             | —                                                                |
-| period add / void                         | yes                      | info / warning                                                                   | state check                                                      |
-| period lock                               | yes                      | critical                                                                         | state check                                                      |
-| run create / **calculate**                | yes                      | info / warning                                                                   | unique `(period, run_no)`; state check                           |
-| run **approve**                           | yes                      | warning                                                                          | state check                                                      |
-| run **finalize**                          | yes                      | warning                                                                          | state check; second finalize returns the first                   |
-| run **pay**                               | yes                      | warning                                                                          | state check; unique payment per run                              |
-| run **reverse**                           | yes                      | critical                                                                         | once per run (partial unique index)                              |
-| rule publish / retire                     | yes                      | warning                                                                          | state check                                                      |
-| deduction type draft / publish / withdraw | yes                      | info / warning / warning                                                         | state check                                                      |
+| Action                                    | `Idempotency-Key`        | Audit level                                                                      | Replay                                                                     |
+| ----------------------------------------- | ------------------------ | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| employment create / terms change          | yes                      | info                                                                             | unique `employee_no`                                                       |
+| link or change `tenant_user_id`           | yes                      | warning                                                                          | state check                                                                |
+| attendance event                          | yes + `client_event_key` | none (high volume; the event IS the record)                                      | returns the original                                                       |
+| correction request / decision             | yes                      | info                                                                             | state check; workflow decision is audited by `workflow_approval`           |
+| shift publish / cancel                    | yes                      | info                                                                             | state check                                                                |
+| commission accrue (adapter)               | yes                      | info                                                                             | source identity returns the original                                       |
+| accrual approve / release / pay / reverse | yes                      | warning (reverse: critical)                                                      | state check + unique reversal                                              |
+| compensation propose / approve            | yes                      | warning                                                                          | state check                                                                |
+| payout account add / remove               | yes                      | warning                                                                          | uniform acknowledgement (no oracle)                                        |
+| payout account **reveal**                 | no (a read)              | warning, records THAT a disclosure happened, never what                          | —                                                                          |
+| sensitive **read** (§13.3)                | no (a read)              | info once per actor, kind and window; warning at each decade of reads or records | —                                                                          |
+| **export** and export download (§13.3)    | no (a read)              | warning, every time, never coalesced                                             | —                                                                          |
+| period add / void                         | yes                      | info / warning                                                                   | state check                                                                |
+| period lock                               | yes                      | critical                                                                         | state check                                                                |
+| run create / **calculate**                | yes                      | info / warning                                                                   | unique `(period, run_no)`; state check                                     |
+| run cancel                                | yes                      | warning                                                                          | state check                                                                |
+| run **approve**                           | yes                      | warning                                                                          | state check                                                                |
+| run **finalize**                          | yes                      | warning                                                                          | state check; the same key returns the first answer, another one gets `409` |
+| run **pay**                               | yes                      | warning                                                                          | state check; unique payment per run                                        |
+| run **reverse**                           | yes                      | critical for the request, and for the original when the reversal is finalized    | once per run (partial unique index)                                        |
+| rule publish / retire                     | yes                      | warning                                                                          | state check                                                                |
+| deduction type draft / publish / withdraw | yes                      | info / warning / warning                                                         | state check                                                                |
 
 No audit row carries an amount, a name, an identifier, a note or a reason text; the
 correlation id joins the audit row, the outbox event and any ledger row. Replays
@@ -1989,7 +2020,7 @@ _Columns:_ Id — Severity — Finding — Required control — Implemented by
   - Severity: **Blocking**
   - Finding: **Approval is not bound to what the approver saw.** `calculated` can recalculate; an approver who opened a screen can approve numbers the preparer has since changed (a time-of-check/time-of-use hole), or a replayed approve can land on a recomputed run.
   - Required control: The run carries a monotonically increasing `calculation_revision` and a totals digest, both written by the database on every calculate; `approve` and `finalize` must carry the revision they read and are refused (`409`) when it differs; the run row is locked (`FOR UPDATE`) during any transition.
-  - Implemented by: #957 (columns), #960
+  - Implemented by: #957 (columns), #960 (routes)
 - **PS-04**
   - Severity: **Blocking**
   - Finding: **The documented impact assessment does not exist.** §13.2 says phase 3 requires a documented impact assessment before implementation. No issue tracked it.
@@ -2049,7 +2080,7 @@ _Columns:_ Id — Severity — Finding — Required control — Implemented by
   - Severity: Required
   - Finding: **Period lock preconditions are unspecified.** What happens to a locked period with a `draft`/`calculated` run; and where a reversal's adjustment lines go when no next open period exists; who may lock.
   - Required control: Lock refused while any run in the period is non-terminal; a defined behaviour when no open period exists (the next period must be created first, else the reversal is refused); `lock` stays `critical`, idempotent and never combined with C, A, F or P in one actor under strict mode.
-  - Implemented by: #960
+  - Implemented by: #960 (built; the strict-mode rule is checked by the route, not by the database)
 - **PS-16**
   - Severity: Required
   - Finding: **Large runs are unbounded.** Calculate over every employee and finalize creating one payslip per employee inside one request transaction hold locks and memory proportionally to headcount; list reads are not stated as paginated.
@@ -2115,7 +2146,7 @@ rate and no ceiling (O4).
 | L-B4  | Rule and citation on the payslip?                  | The breakdown of the wage is mandatory at payment time; the citation is optional                                                                                                                                      | Decided, not built                                                | #961                                              |
 | L-C1  | Is "never edit a published version" enough?        | Yes. Keep the wrong version, publish a new one, correct the runs                                                                                                                                                      | Answered                                                          | §7.3                                              |
 | L-C2  | Unchangeable payslip and the right to correction?  | Consistent. The correction is made within 72 hours; an additional note on the payslip is that correction                                                                                                              | Decided, not built                                                | #961                                              |
-| L-C3  | May an overpayment be netted against later pay?    | Yes, without consent, but all such deductions together take at most 50 percent of each payment; the rest is carried forward                                                                                           | Built in the database (#957); routes in #960                      | #957, #960                                        |
+| L-C3  | May an overpayment be netted against later pay?    | Yes, without consent, but all such deductions together take at most 50 percent of each payment; the rest is carried forward                                                                                           | Built in the database (#957); no route for the netting yet (#960) | #957, #960                                        |
 | L-C4  | Other deductions and late payment?                 | Each deduction needs a legal ground and evidence. A calculation for late payment is missing                                                                                                                           | Ground and evidence built (#957); late payment decided, not built | #957, #960                                        |
 | L-D1  | Is two-person publication enough?                  | Yes, as an internal control                                                                                                                                                                                           | Answered                                                          | §7.3                                              |
 | L-D2  | May the operator publish a rule for a tenant?      | Only users of the tenant publish. The operator may prepare a draft                                                                                                                                                    | Decided by the owner                                              | #958                                              |
@@ -2150,11 +2181,11 @@ A lawyer's review is optional (ADR-0201). These points are not:
 It records where each blocking finding is now stated **as design** (Issue #956, decision-support comment of
 24 October 2026).
 
-| Finding | Written into the design                                                                                             | Still open                                                                                                              |
-| ------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| PS-01   | §7.5 ("The payee is never the actor"), §9 (trigger row), §12 S10a, SOD23 and SOD24                                  | Database half built in #957; routes and their tests in #960                                                             |
-| PS-02   | §7.4 (paid-run reversal), §7.5 (R × C, R × A, reversal chain), §9 (columns, `recovery`), §12 S10b, SOD25 to SOD27   | Database half built in #957 under ADR-0136 Amendment A1; routes and their tests in #960; the commission accrual in #962 |
-| PS-03   | §7.5 ("Approval is bound to the calculation"), §9 (`calculation_revision`, `totals_digest`), §12 S10c, SOD28, SOD29 | Database half built in #957; routes and their tests in #960                                                             |
-| PS-04   | [DPIA draft 2.1](dpia-hr-payroll-phase-3.md)                                                                        | Adoption by the controller (#976), before a tenant enables payroll                                                      |
+| Finding | Written into the design                                                                                             | Still open                                                                                                                                                                   |
+| ------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PS-01   | §7.5 ("The payee is never the actor"), §9 (trigger row), §12 S10a, SOD23 and SOD24                                  | Built for approve, finalize, pay and reverse (#957, #960); the calculation route is a later slice of #960                                                                    |
+| PS-02   | §7.4 (paid-run reversal), §7.5 (R × C, R × A, reversal chain), §9 (columns, `recovery`), §12 S10b, SOD25 to SOD27   | Database half built in #957 under ADR-0136 Amendment A1; request and finalization built in #960, its lines and the netting are a later slice; the commission accrual in #962 |
+| PS-03   | §7.5 ("Approval is bound to the calculation"), §9 (`calculation_revision`, `totals_digest`), §12 S10c, SOD28, SOD29 | Built (#957, #960); the calculation route is a later slice of #960                                                                                                           |
+| PS-04   | [DPIA draft 2.1](dpia-hr-payroll-phase-3.md)                                                                        | Adoption by the controller (#976), before a tenant enables payroll                                                                                                           |
 
 Amendment A1 is accepted, so #957 may fix its reversal columns. What remains before go-live: §17.4.

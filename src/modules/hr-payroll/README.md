@@ -35,11 +35,16 @@ consumer, so nothing runs behind the switch; a test keeps it that way.
 | `POST /compensation/{id}/approve`, `/reject`    | `compensation.approve`                           |
 | `GET`, `POST /periods`                          | `periods.read`, `periods.create`                 |
 | `POST /periods/{id}/void`                       | `periods.create`                                 |
+| `POST /periods/{id}/lock`                       | `periods.lock`                                   |
 | `GET`, `PUT /sod-policy`                        | `sod_policy.read`, `sod_policy.configure`        |
 | `GET`, `POST /deduction-types`                  | `deduction_types.read`, `deduction_types.create` |
 | `POST /deduction-types/{id}/publish`, `/retire` | `deduction_types.publish`                        |
 | `GET /runs`, `/runs/{id}`                       | `runs.read` (totals, no person)                  |
 | `GET /runs/{id}/lines`                          | `run_lines.read` (the pay of each employee)      |
+| `GET /runs/{id}/events`                         | `runs.read` (who took which step)                |
+| `POST /runs`, `/runs/{id}/cancel`               | `runs.create`, `runs.cancel`                     |
+| `POST /runs/{id}/approve`, `/finalize`, `/pay`  | `runs.approve`, `runs.finalise`, `runs.pay`      |
+| `POST /runs/{id}/reversal`                      | `runs.reverse`                                   |
 
 **Pay rules (#958, first part).** `awcms_hr_pay_rule_sets` and `awcms_hr_pay_rule_versions`
 hold effective-dated terms a tenant wrote: drafted by one person, published by another,
@@ -50,8 +55,14 @@ when a line names the version. No route writes them yet.
 The platform ships no rates: the employer checks and publishes every rule and stays
 responsible for it.
 
-**Not here yet:** any route that writes a run or a rule. Calculating, approving and paying a
-run is #960, payout accounts #959, payslips #961. There is no admin screen. The module contains no tax rate and no rule of any country.
+**The steps of a run (#960, first slice, `sql/1400`).** The routes create a draft, cancel,
+approve, finalize, record a payment, ask for a reversal and lock a period.
+`application/hr-payroll-run-lifecycle-store.ts` asks the functions of the triggers first, so
+that a refusal has its own status and code; the trigger decides.
+
+**Not here yet:** a route that calculates a run, writes a line or a rule. So today a run made
+by a route can only be cancelled. The calculation, the lines, the netting of claims and the
+replacement of a reversed run are later slices of #960, payout accounts #959, payslips #961. There is no admin screen. The module contains no tax rate and no rule of any country.
 
 ## The rules that make it safe
 
@@ -90,16 +101,23 @@ refusal into the right status.
   the trigger as well as the handler. Relaxing needs a fresh step-up; tightening does not.
 - **Reads leave a trace.** A read of compensation is recorded in the same transaction. If
   that fails, nothing is returned.
+- **Approving, finalizing, paying and reversing a run need a recent step-up**, and an enrolled
+  factor.
 - **Changes return a receipt.** It names no amount and no employee, also on a replayed
   `Idempotency-Key`. Audit rows carry no amount either.
 - **The worker has no access.** The retention job reports these tables as not counted.
 
 ## Limits to know before you use it
 
+- **Two conditions are held by a route only, not by the database.** That a payment names the
+  calculation that was read, and most of what a lock of a period needs: that it is over, that
+  the earlier ones are closed, that no finalized run waits for its payment, and that in strict
+  mode the person took no step in its runs.
 - **One calendar per tenant.** A tenant with both weekly and monthly staff is not
   supported yet: a month key is used once and periods never overlap.
 - **A period cannot be edited or deleted.** Void a mistyped one while it is still open and
-  add it again. A locked period, or one that any run refers to, cannot be voided.
+  add it again. A locked period, or one that any run refers to, cannot be voided. There is no
+  unlock.
 - **Whoever approves pay needs `compensation.read` too.** With `compensation.approve` alone
   they decide without seeing the amount.
 - **In `strict` mode a person who holds two of the duties is refused at the second step**,

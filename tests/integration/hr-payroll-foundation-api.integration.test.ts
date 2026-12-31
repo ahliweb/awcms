@@ -1,6 +1,6 @@
 /**
  * `/api/v1/hr-payroll/*` through the real route handlers against a real
- * PostgreSQL (Issue #957, ADR-0132, ADR-0136).
+ * PostgreSQL (Issue #957, Issue #960, ADR-0132, ADR-0136).
  *
  * What this proves that the database test and the unit tests cannot:
  *
@@ -23,8 +23,14 @@
  *   * privacy acceptance (Issue #1450), for the routes that exist: the masked
  *     receipts match the published contract, every stored idempotency row is read
  *     back, and a canary salary is searched for in every table, log line and
- *     refusal. Routes that calculate, approve or pay a run, payout accounts and
- *     payslips are not built (#958 to #961), so nothing here covers them.
+ *     refusal;
+ *   * the steps of a run (Issue #960): who may take which in each mode, the binding to
+ *     one calculation, the reversal, the lock of a period, and what is left when two
+ *     requests meet.
+ *
+ * No route calculates a run yet. A run that has to be calculated is written by the
+ * fixtures below, through the same triggers and as another person. Payout accounts and
+ * payslips are not built (#959, #961), so nothing here covers them.
  *
  * Every person, amount and addendum is invented. Gated on `DATABASE_URL`.
  */
@@ -64,6 +70,7 @@ import { sanitizeErrorForLog } from "../../src/lib/logging/error-sanitizer";
 import { log } from "../../src/lib/logging/logger";
 import * as addendumGate from "../../src/modules/_shared/payroll-dpia-addendum-gate";
 import { COMPENSATION_RECEIPT_KEYS } from "../../src/modules/hr-payroll/application/hr-payroll-compensation-receipt";
+import { RUN_RECEIPT_KEYS } from "../../src/modules/hr-payroll/application/hr-payroll-run-receipt";
 import { hrPayrollModule } from "../../src/modules/hr-payroll/module";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
 import { issueMachineCredential } from "../../src/modules/identity-access/application/machine-credential-directory";
@@ -80,6 +87,7 @@ import {
   GET as listPeriods,
   POST as createPeriod
 } from "../../src/pages/api/v1/hr-payroll/periods";
+import { POST as lockPeriodRoute } from "../../src/pages/api/v1/hr-payroll/periods/[id]/lock";
 import { POST as voidPeriodRoute } from "../../src/pages/api/v1/hr-payroll/periods/[id]/void";
 import {
   GET as readPolicy,
@@ -92,8 +100,17 @@ import {
   POST as draftTypeRoute
 } from "../../src/pages/api/v1/hr-payroll/deduction-types/index";
 import { GET as readRun } from "../../src/pages/api/v1/hr-payroll/runs/[id]";
+import { POST as approveRunRoute } from "../../src/pages/api/v1/hr-payroll/runs/[id]/approve";
+import { POST as cancelRunRoute } from "../../src/pages/api/v1/hr-payroll/runs/[id]/cancel";
+import { GET as readRunEvents } from "../../src/pages/api/v1/hr-payroll/runs/[id]/events";
+import { POST as finalizeRunRoute } from "../../src/pages/api/v1/hr-payroll/runs/[id]/finalize";
 import { GET as readRunLines } from "../../src/pages/api/v1/hr-payroll/runs/[id]/lines";
-import { GET as listRuns } from "../../src/pages/api/v1/hr-payroll/runs/index";
+import { POST as payRunRoute } from "../../src/pages/api/v1/hr-payroll/runs/[id]/pay";
+import { POST as reverseRunRoute } from "../../src/pages/api/v1/hr-payroll/runs/[id]/reversal";
+import {
+  GET as listRuns,
+  POST as createRunRoute
+} from "../../src/pages/api/v1/hr-payroll/runs/index";
 import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize";
 
 const OWNER_PASSWORD = randomBytes(12).toString("hex") + "-Aa1!";
@@ -109,9 +126,41 @@ const CANARY = "918273645.5173";
 const CANARY_DIGITS = "918273645";
 const FUTURE = "2099-01-01";
 
-const ALL = (hrPayrollModule.permissions ?? []).map(
+const CATALOGUE = (hrPayrollModule.permissions ?? []).map(
   (permission) => `hr_payroll.${permission.activityCode}.${permission.action}`
 );
+
+/**
+ * `first`, and every other permission that no separation-of-duties rule forbids beside
+ * them. A person who holds both sides of a rule is refused before the handler, so nobody
+ * in these tests can hold the whole catalogue.
+ */
+function holdable(...first: string[]): string[] {
+  const held = new Set(first);
+
+  for (const key of CATALOGUE) {
+    const clash = (hrPayrollModule.sodRules ?? []).some(
+      ({ conflictingPermissionKeys: pair }) =>
+        pair.includes(key) &&
+        pair.some((other) => other !== key && held.has(other))
+    );
+
+    if (!clash) held.add(key);
+  }
+
+  return [...held];
+}
+
+/** Everything except approving, finalizing and paying a run. */
+const ALL = holdable(
+  "hr_payroll.compensation.approve",
+  "hr_payroll.sod_policy.configure"
+);
+const RUN_APPROVER = holdable(
+  "hr_payroll.runs.approve",
+  "hr_payroll.runs.finalise"
+);
+const RUN_PAYER = holdable("hr_payroll.runs.pay");
 
 const ADDENDUM_ENV: Record<string, string> = {
   HR_PAYROLL_DPIA_ADDENDUM_REF: "invented-test-deployment",
@@ -130,6 +179,7 @@ type Answer = { status: number; body: Envelope };
 
 let tenantId = "";
 let counter = 0;
+let endedPeriods = 0;
 let handlerReady = false;
 let priorEnv: Record<string, string | undefined> = {};
 
@@ -255,6 +305,22 @@ async function seedPerson(
   return { token, userId, profileId };
 }
 
+/** Three people who between them hold the whole catalogue. */
+async function seedCrew(
+  options: Parameters<typeof seedPerson>[1] = {}
+): Promise<{ people: Person[]; holderOf: (permission: string) => Person }> {
+  const sets = [ALL, RUN_APPROVER, RUN_PAYER];
+  const people: Person[] = [];
+
+  for (const set of sets) people.push(await seedPerson(set, options));
+
+  return {
+    people,
+    holderOf: (permission) =>
+      people[sets.findIndex((set) => set.includes(permission))]!
+  };
+}
+
 async function seedEmployment(
   values: { profileId?: string; terminatedOn?: string } = {}
 ): Promise<string> {
@@ -296,15 +362,77 @@ async function seedPeriod(): Promise<string> {
   });
 }
 
+/** A period that ended long ago, each one before the one seeded last. */
+async function seedEndedPeriod(): Promise<string> {
+  const actor = await seedPerson([]);
+  const month = `${1800 - (endedPeriods += 1)}-01`;
+
+  return await asPayrollActor(actor.userId, async (tx) => {
+    const rows = (await tx`
+      INSERT INTO awcms_hr_payroll_periods
+        (tenant_id, period_key, starts_on, ends_on, pay_date)
+      VALUES (${tenantId}, ${month}, ${`${month}-01`}::date,
+              ${`${month}-28`}::date, ${`${month}-28`}::date)
+      RETURNING id`) as { id: string }[];
+
+    return rows[0]!.id;
+  });
+}
+
+function asPayrollActor<T>(
+  actor: string,
+  write: (tx: Bun.TransactionSQL) => Promise<T>
+): Promise<T> {
+  return admin().begin(async (tx) => {
+    await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${actor}, true)`;
+
+    return await write(tx);
+  }) as Promise<T>;
+}
+
+/** Takes a seeded run further, every step by somebody else. */
+async function advanceRun(
+  runId: string,
+  to: "approved" | "finalized" | "paid",
+  actors: Partial<Record<"approved" | "finalized" | "paid", string>> = {}
+): Promise<void> {
+  for (const [status, column] of [
+    ["approved", "approved_revision = calculation_revision,"],
+    ["finalized", "finalized_revision = calculation_revision,"],
+    ["paid", ""]
+  ] as const) {
+    const actor = actors[status] ?? (await seedPerson([])).userId;
+
+    await asPayrollActor(actor, async (tx) => {
+      await tx.unsafe(
+        `UPDATE awcms_hr_payroll_runs SET ${column} status = '${status}'
+         WHERE id = '${runId}'`
+      );
+    });
+
+    if (status === to) return;
+  }
+}
+
+async function seedRunAt(
+  to: "approved" | "finalized" | "paid"
+): Promise<string> {
+  const { runId } = await seedRun();
+  await advanceRun(runId, to);
+
+  return runId;
+}
+
 /** A calculated run that pays `employmentId`, prepared by somebody else. */
 async function seedRun(
   employmentId?: string,
   periodId?: string,
-  amount = AMOUNT
+  amount = AMOUNT,
+  preparer?: string
 ): Promise<{ runId: string; lineId: string; actor: string }> {
   const payee = employmentId ?? (await seedEmployment());
   const period = periodId ?? (await seedPeriod());
-  const actor = (await seedPerson([])).userId;
+  const actor = preparer ?? (await seedPerson([])).userId;
 
   return await admin().begin(async (tx) => {
     await tx`SELECT set_config('awcms.hr_payroll.actor_user_id', ${actor}, true)`;
@@ -367,7 +495,7 @@ async function scopeGrantsToOffice(userId: string): Promise<void> {
   });
 }
 
-/** A real credential of a service account that holds every payroll permission. */
+/** A real credential of a service account with as many permissions as one may hold. */
 async function seedMachineCredential(): Promise<string> {
   const account = await seedPerson(ALL);
   const issuer = await seedPerson([]);
@@ -491,6 +619,50 @@ const oneRun = (token: string | null, id: string) =>
   call(readRun, "GET", `runs/${id}`, token, { id });
 const runLines = (token: string | null, id: string, query?: string) =>
   call(readRunLines, "GET", `runs/${id}/lines`, token, { id, query });
+const runEvents = (token: string | null, id: string, query?: string) =>
+  call(readRunEvents, "GET", `runs/${id}/events`, token, { id, query });
+const newRun = (
+  token: string | null,
+  periodId: string,
+  extra: Record<string, unknown> = {},
+  key?: string | null
+) =>
+  call(createRunRoute, "POST", "runs", token, {
+    key,
+    body: { periodId, kind: "regular", currencyCode: "XTS", ...extra }
+  });
+const runStep =
+  (name: string, handler: Parameters<typeof invoke>[0]) =>
+  (
+    token: string | null,
+    id: string,
+    body: unknown = { calculationRevision: 1 },
+    key?: string | null
+  ) =>
+    call(handler, "POST", `runs/${id}/${name}`, token, { id, key, body });
+const approveRun = runStep("approve", approveRunRoute);
+const finalizeRun = runStep("finalize", finalizeRunRoute);
+const payRun = runStep("pay", payRunRoute);
+const cancelRun = (
+  token: string | null,
+  id: string,
+  body: unknown = { reasonCode: "wrong_input" },
+  key?: string | null
+) =>
+  call(cancelRunRoute, "POST", `runs/${id}/cancel`, token, { id, key, body });
+const askReversal = (
+  token: string | null,
+  id: string,
+  periodId: string,
+  key?: string | null
+) =>
+  call(reverseRunRoute, "POST", `runs/${id}/reversal`, token, {
+    id,
+    key,
+    body: { periodId, reasonCode: "wrong_hours" }
+  });
+const closePeriod = (token: string | null, id: string, key?: string | null) =>
+  call(lockPeriodRoute, "POST", `periods/${id}/lock`, token, { id, key });
 const types = (token: string | null, query?: string) =>
   call(listTypes, "GET", "deduction-types", token, { query });
 const draftType = (
@@ -586,6 +758,12 @@ const SURFACE: {
     run: async (token) => voidPeriod(token, await seedPeriod())
   },
   {
+    route: "periods/[id]/lock POST",
+    permission: "hr_payroll.periods.lock",
+    success: 200,
+    run: async (token) => closePeriod(token, await seedEndedPeriod())
+  },
+  {
     route: "sod-policy GET",
     permission: "hr_payroll.sod_policy.read",
     success: 200,
@@ -614,6 +792,49 @@ const SURFACE: {
     permission: "hr_payroll.run_lines.read",
     success: 200,
     run: async (token) => runLines(token, (await seedRun()).runId)
+  },
+  {
+    route: "runs/[id]/events GET",
+    permission: "hr_payroll.runs.read",
+    success: 200,
+    run: async (token) => runEvents(token, (await seedRun()).runId)
+  },
+  {
+    route: "runs/index POST",
+    permission: "hr_payroll.runs.create",
+    success: 201,
+    run: async (token) => newRun(token, await seedPeriod())
+  },
+  {
+    route: "runs/[id]/cancel POST",
+    permission: "hr_payroll.runs.cancel",
+    success: 200,
+    run: async (token) => cancelRun(token, (await seedRun()).runId)
+  },
+  {
+    route: "runs/[id]/approve POST",
+    permission: "hr_payroll.runs.approve",
+    success: 200,
+    run: async (token) => approveRun(token, (await seedRun()).runId)
+  },
+  {
+    route: "runs/[id]/finalize POST",
+    permission: "hr_payroll.runs.finalise",
+    success: 200,
+    run: async (token) => finalizeRun(token, await seedRunAt("approved"))
+  },
+  {
+    route: "runs/[id]/pay POST",
+    permission: "hr_payroll.runs.pay",
+    success: 200,
+    run: async (token) => payRun(token, await seedRunAt("finalized"))
+  },
+  {
+    route: "runs/[id]/reversal POST",
+    permission: "hr_payroll.runs.reverse",
+    success: 201,
+    run: async (token) =>
+      askReversal(token, await seedRunAt("finalized"), await seedPeriod())
   },
   {
     route: "deduction-types/index GET",
@@ -648,7 +869,10 @@ async function rowCounts(): Promise<unknown> {
              (SELECT count(*)::int FROM awcms_hr_compensation
               WHERE status <> 'proposed') AS decided,
              (SELECT count(*)::int FROM awcms_hr_payroll_periods
-              WHERE period_key < '2200' OR status <> 'open') AS periods,
+              WHERE period_key BETWEEN '1800' AND '2200'
+                 OR status <> 'open') AS periods,
+             (SELECT count(*)::int FROM awcms_audit_events
+              WHERE action LIKE 'hr_payroll.run.%') AS run_steps,
              (SELECT count(*)::int FROM awcms_hr_payroll_settings) AS settings,
              (SELECT count(*)::int FROM awcms_hr_payroll_deduction_types
               WHERE code NOT LIKE 'seeded%' OR status <> 'draft') AS types
@@ -769,7 +993,7 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
   test("switched off: without an approved addendum every handler refuses a caller who holds everything", async () => {
     if (!handlerReady) return;
     const hr = await seedPerson(ALL);
-    const other = await seedPerson(ALL);
+    const crew = await seedCrew();
     const proposal = (await propose(hr.token, await seedEmployment())).body
       .data!.id as string;
     const before = await rowCounts();
@@ -783,7 +1007,10 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
     setAddendum(false);
 
     for (const entry of SURFACE) {
-      const answer = await entry.run(other.token, proposal);
+      const answer = await entry.run(
+        crew.holderOf(entry.permission).token,
+        proposal
+      );
 
       expect([entry.route, answer.status, answer.body.error?.code]).toEqual([
         entry.route,
@@ -815,17 +1042,22 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
   test("a caller confined to an office, or holding the permission for one office only, is refused on every route", async () => {
     if (!handlerReady) return;
     const maker = await seedPerson(ALL);
-    const assigned = await seedPerson(ALL);
-    await confineToOffice(assigned.userId);
-    const scoped = await seedPerson(ALL);
-    await scopeGrantsToOffice(scoped.userId);
+    const assigned = await seedCrew();
+    const scoped = await seedCrew();
+
+    for (const { userId } of assigned.people) await confineToOffice(userId);
+    for (const { userId } of scoped.people) await scopeGrantsToOffice(userId);
+
     const proposal = (await propose(maker.token, await seedEmployment())).body
       .data!.id as string;
     const before = await rowCounts();
 
     for (const caller of [assigned, scoped]) {
       for (const entry of SURFACE) {
-        const answer = await entry.run(caller.token, proposal);
+        const answer = await entry.run(
+          caller.holderOf(entry.permission).token,
+          proposal
+        );
 
         expect({
           route: entry.route,
@@ -868,17 +1100,24 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
   test("a support session with a live grant and every permission gets nothing, from any handler", async () => {
     if (!handlerReady) return;
     const hr = await seedPerson(ALL);
-    const support = await seedPerson(ALL, { delegated: true });
-    await seedLiveSupportGrant(admin(), tenantId, {
-      support: support.userId,
-      approver: hr.userId
-    });
+    const support = await seedCrew({ delegated: true });
+
+    for (const { userId } of support.people) {
+      await seedLiveSupportGrant(admin(), tenantId, {
+        support: userId,
+        approver: hr.userId
+      });
+    }
+
     const proposal = (await propose(hr.token, await seedEmployment())).body
       .data!.id as string;
     const before = await rowCounts();
 
     for (const entry of SURFACE) {
-      const answer = await entry.run(support.token, proposal);
+      const answer = await entry.run(
+        support.holderOf(entry.permission).token,
+        proposal
+      );
 
       expect([entry.route, answer.status, answer.body.error?.code]).toEqual([
         entry.route,
@@ -889,16 +1128,19 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
     }
 
     expect(await rowCounts()).toEqual(before);
-    const logged = (await admin()`
-      SELECT DISTINCT decision, matched_policy FROM awcms_abac_decision_logs
-      WHERE tenant_id = ${tenantId} AND tenant_user_id = ${support.userId}
-    `) as unknown[];
-    expect(logged).toEqual([
-      { decision: "deny", matched_policy: "delegated_payroll_forbidden" }
-    ]);
+
+    for (const { userId } of support.people) {
+      const logged = (await admin()`
+        SELECT DISTINCT decision, matched_policy FROM awcms_abac_decision_logs
+        WHERE tenant_id = ${tenantId} AND tenant_user_id = ${userId}
+      `) as unknown[];
+      expect(logged).toEqual([
+        { decision: "deny", matched_policy: "delegated_payroll_forbidden" }
+      ]);
+    }
   });
 
-  test("a machine credential that names every permission gets nothing, from any handler", async () => {
+  test("a machine credential with as many permissions as one may hold gets nothing, from any handler", async () => {
     if (!handlerReady) return;
     const hr = await seedPerson(ALL);
     const machine = await seedMachineCredential();
@@ -1533,10 +1775,32 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
         await publishType(boss.token, typeId),
         await retireType(boss.token, typeId),
         await voidPeriod(hr.token, periodId),
+        await closePeriod(hr.token, await seedEndedPeriod()),
         await setPolicy(hr.token, "relaxed")
       ]) {
         expect(answer.status).toBe(200);
       }
+
+      const approver = await seedPerson(RUN_APPROVER);
+      const payer = await seedPerson(RUN_PAYER);
+      const { runId } = await seedRun(first, undefined, CANARY);
+      const draft = await newRun(hr.token, await seedPeriod());
+
+      expect(draft.status).toBe(201);
+
+      for (const [status, answer] of [
+        [200, await cancelRun(hr.token, draft.body.data!.id as string)],
+        [200, await approveRun(approver.token, runId)],
+        [200, await finalizeRun(approver.token, runId)],
+        [409, await payRun(payer.token, runId, { calculationRevision: 2 })],
+        [201, await askReversal(hr.token, runId, await seedPeriod())]
+      ] as const) {
+        expect(answer.status).toBe(status);
+      }
+
+      const paid = (await seedRun(second, undefined, CANARY)).runId;
+      await advanceRun(paid, "finalized");
+      expect((await payRun(payer.token, paid)).status).toBe(200);
 
       const rows = (await admin()`
         SELECT request_scope, response_body, row_to_json(k)::text AS text
@@ -1586,6 +1850,14 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
           expect(row.text).not.toContain(first);
           expect(row.text).not.toContain(second);
         }
+
+        if (row.request_scope.startsWith("hr_payroll_run_")) {
+          const { data } = row.response_body as { data: object };
+
+          expect(["masked", "warnings", ...RUN_RECEIPT_KEYS]).toEqual(
+            expect.arrayContaining(Object.keys(data))
+          );
+        }
       }
     });
 
@@ -1594,6 +1866,7 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       const priorLevel = process.env.LOG_LEVEL;
       const { lines, restore } = captureConsole();
       const refusals: Answer[] = [];
+      const steps: Answer[] = [];
 
       process.env.LOG_LEVEL = "debug";
 
@@ -1643,6 +1916,27 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
         );
 
         const { runId } = await seedRun(employmentId, undefined, CANARY);
+        const approver = await seedPerson(RUN_APPROVER);
+        const payer = await seedPerson(RUN_PAYER);
+        const later = { calculationRevision: 2 };
+
+        refusals.push(
+          await approveRun(approver.token, runId, later),
+          await finalizeRun(approver.token, runId)
+        );
+        steps.push(await approveRun(approver.token, runId));
+        steps.push(await finalizeRun(approver.token, runId));
+        refusals.push(await payRun(payer.token, runId, later));
+        steps.push(await payRun(payer.token, runId));
+        refusals.push(await cancelRun(hr.token, runId));
+        steps.push(await runEvents(hr.token, runId));
+        steps.push(
+          await askReversal(hr.token, runId, await seedPeriod()),
+          await cancelRun(
+            hr.token,
+            (await seedRun(undefined, undefined, CANARY)).runId
+          )
+        );
 
         await list(hr.token);
         await readOne(hr.token, id);
@@ -1656,9 +1950,12 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       }
 
       expect(refusals.map((answer) => answer.status)).toEqual([
-        409, 409, 400, 400, 403, 403, 409, 409
+        409, 409, 400, 400, 403, 403, 409, 409, 409, 409, 409, 409
       ]);
-      expect(JSON.stringify(refusals)).not.toContain(CANARY_DIGITS);
+      expect(steps.map((answer) => answer.status)).toEqual([
+        200, 200, 200, 200, 201, 200
+      ]);
+      expect(JSON.stringify([refusals, steps])).not.toContain(CANARY_DIGITS);
       expect(lines.join("\n")).toContain("payroll_canary_capture_probe");
       expect(lines.join("\n")).not.toContain(CANARY_DIGITS);
 
@@ -2000,6 +2297,8 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
         () => oneRun(token, crypto.randomUUID()),
         () => runLines(token, runId),
         () => runLines(token, crypto.randomUUID()),
+        () => runEvents(token, runId),
+        () => runEvents(token, crypto.randomUUID()),
         () => list(token),
         () => readOne(token, version),
         () => readOne(token, crypto.randomUUID())
@@ -2098,6 +2397,843 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
           WHERE id = ${runId}`;
       });
       await refused();
+    });
+  });
+
+  describe("the steps of a run (Issue #960)", () => {
+    const refusalOf = (answer: Answer) => [
+      answer.status,
+      answer.body.error?.code
+    ];
+    const idOf = (answer: Answer) => answer.body.data!.id as string;
+    const stateOf = async (id: string) =>
+      (
+        (await admin()`
+          SELECT status FROM awcms_hr_payroll_runs WHERE id = ${id}`) as {
+          status: string;
+        }[]
+      )[0]!.status;
+
+    /** What a calculation of a reversal would write: negations, then the claim. */
+    async function calculateReversal(
+      reversalId: string,
+      originalId: string,
+      preparer: string
+    ): Promise<void> {
+      await asPayrollActor(preparer, async (tx) => {
+        await tx`
+          INSERT INTO awcms_hr_payroll_run_lines
+            (tenant_id, run_id, employment_id, element_kind, element_code, amount,
+             basis, reverses_line_id)
+          SELECT tenant_id, ${reversalId}::uuid, employment_id, element_kind,
+                 element_code, -amount, basis, id
+          FROM awcms_hr_payroll_run_lines
+          WHERE tenant_id = ${tenantId} AND run_id = ${originalId}`;
+        await tx`
+          INSERT INTO awcms_hr_payroll_run_lines
+            (tenant_id, run_id, employment_id, element_kind, element_code, amount,
+             basis)
+          SELECT tenant_id, ${reversalId}::uuid, employment_id, 'recovery',
+                 'overpayment', -amount, 'original_net'
+          FROM awcms_hr_payroll_run_lines
+          WHERE tenant_id = ${tenantId} AND run_id = ${originalId}`;
+        await tx`
+          UPDATE awcms_hr_payroll_runs SET status = 'calculated'
+          WHERE id = ${reversalId}`;
+      });
+    }
+
+    test("a draft is created in an open period, with a warning when an off-cycle run is beside it", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const periodId = await seedPeriod();
+      const first = await newRun(hr.token, periodId);
+
+      expect(first.status).toBe(201);
+      expect(first.body.data).toEqual({
+        masked: true,
+        warnings: [],
+        id: idOf(first),
+        periodId,
+        runNo: 1,
+        kind: "regular",
+        currencyCode: "XTS",
+        status: "draft",
+        sodMode: null,
+        calculationRevision: 0,
+        reversesRunId: null,
+        createdAt: first.body.data!.createdAt,
+        approvedAt: null,
+        finalizedAt: null,
+        paidAt: null,
+        cancelledAt: null
+      });
+      expect((await newRun(hr.token, periodId)).body.data!.warnings).toEqual(
+        []
+      );
+
+      const extra = await newRun(hr.token, periodId, { kind: "off_cycle" });
+
+      expect(extra.body.data!.warnings).toEqual(["OTHER_RUN_IN_PERIOD"]);
+      expect((await newRun(hr.token, periodId)).body.data!.warnings).toEqual([
+        "OTHER_RUN_IN_PERIOD"
+      ]);
+      expect((await cancelRun(hr.token, idOf(extra))).status).toBe(200);
+      expect((await newRun(hr.token, periodId)).body.data!.warnings).toEqual(
+        []
+      );
+
+      const created = await audits("hr_payroll.run.created");
+
+      expect(created).toHaveLength(5);
+      expect(created[0]!.severity).toBe("info");
+      expect(created[0]!.attributes).toEqual({
+        periodId,
+        kind: "regular",
+        calculationRevision: 0,
+        sodMode: null
+      });
+    });
+
+    test("a draft is refused outside an open period, and for input that is not on the list", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const boss = await seedPerson(ALL);
+      const locked = await seedPeriod();
+      const voided = await seedPeriod();
+
+      await lockPeriod(locked, boss.userId);
+      expect((await voidPeriod(hr.token, voided)).status).toBe(200);
+
+      expect(refusalOf(await newRun(hr.token, crypto.randomUUID()))).toEqual([
+        404,
+        "PERIOD_NOT_FOUND"
+      ]);
+
+      for (const periodId of [locked, voided]) {
+        expect(refusalOf(await newRun(hr.token, periodId))).toEqual([
+          409,
+          "PERIOD_NOT_OPEN"
+        ]);
+      }
+
+      const open = await seedPeriod();
+
+      for (const wrong of [
+        { kind: "reversal" },
+        { currencyCode: "xts" },
+        { periodId: "not-a-uuid" },
+        { status: "approved" },
+        { correctsRunId: crypto.randomUUID() }
+      ]) {
+        expect(refusalOf(await newRun(hr.token, open, wrong))).toEqual([
+          400,
+          "VALIDATION_ERROR"
+        ]);
+      }
+
+      expect(await rowCounts()).toMatchObject({ run_steps: 0 });
+    });
+
+    test("approve, finalize and pay: one calculation, one order, receipts without a figure, an event for each", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const approver = await seedPerson(["hr_payroll.runs.approve"]);
+      const finalizer = await seedPerson(["hr_payroll.runs.finalise"]);
+      const payer = await seedPerson(["hr_payroll.runs.pay"]);
+      const receipt = createContractValidator(
+        await loadBundledContract(),
+        "/components/schemas/HrPayrollRunReceipt"
+      );
+      const { runId, actor } = await seedRun();
+      const steps = [
+        ["approved", approveRun, approver],
+        ["finalized", finalizeRun, finalizer],
+        ["paid", payRun, payer]
+      ] as const;
+
+      expect(refusalOf(await finalizeRun(finalizer.token, runId))).toEqual([
+        409,
+        "RUN_INVALID_STATE"
+      ]);
+
+      for (const [status, step, person] of steps) {
+        expect(
+          refusalOf(await step(person.token, runId, { calculationRevision: 2 }))
+        ).toEqual([409, "RUN_REVISION_STALE"]);
+        expect(refusalOf(await step(person.token, runId, {}))).toEqual([
+          400,
+          "VALIDATION_ERROR"
+        ]);
+
+        const key = nextKey();
+        const answer = await step(person.token, runId, undefined, key);
+
+        expect(answer.status).toBe(200);
+        expect(answer.body.data!.status).toBe(status);
+        expect(answer.body.data!.sodMode).toBe("strict");
+        expect(receipt(answer.body.data)).toEqual({ valid: true, errors: "" });
+
+        // A replay says the same and takes no second step.
+        expect((await step(person.token, runId, undefined, key)).body).toEqual(
+          answer.body
+        );
+        expect(
+          refusalOf(
+            await step(person.token, runId, { calculationRevision: 2 }, key)
+          )
+        ).toEqual([409, "IDEMPOTENCY_CONFLICT"]);
+        expect(refusalOf(await step(person.token, runId))).toEqual([
+          409,
+          "RUN_INVALID_STATE"
+        ]);
+
+        const recorded = await audits(`hr_payroll.run.${status}`);
+
+        expect(recorded).toHaveLength(1);
+        expect(recorded[0]!.severity).toBe("warning");
+        expect(Object.keys(recorded[0]!.attributes).sort()).toEqual([
+          "calculationRevision",
+          "kind",
+          "periodId",
+          "sodMode",
+          ...(status === "approved" ? ["totalsDigest"] : [])
+        ]);
+        expect(recorded[0]!.text).not.toContain(AMOUNT);
+      }
+
+      // The schema is closed, so the check above means something.
+      expect(
+        receipt({
+          ...(await cancelRun(hr.token, (await seedRun()).runId)).body.data,
+          netTotal: AMOUNT
+        }).valid
+      ).toBe(false);
+
+      const listed = await runEvents(hr.token, runId);
+
+      expect(listed.status).toBe(200);
+      expect(listed.body.data!.nextCursor).toBeNull();
+      expect(
+        (listed.body.data!.events as Record<string, unknown>[]).map((event) => [
+          event.seq,
+          event.fromStatus,
+          event.toStatus,
+          event.calculationRevision,
+          event.actedBy
+        ])
+      ).toEqual([
+        [1, null, "draft", 0, actor],
+        [2, "draft", "calculated", 1, actor],
+        [3, "calculated", "approved", 1, approver.userId],
+        [4, "approved", "finalized", 1, finalizer.userId],
+        [5, "finalized", "paid", 1, payer.userId]
+      ]);
+      expect(JSON.stringify(listed.body)).not.toContain(AMOUNT);
+      expect(await audits("sensitive_read.payroll_run")).toHaveLength(1);
+      expect(refusalOf(await runEvents(hr.token, crypto.randomUUID()))).toEqual(
+        [404, "RESOURCE_NOT_FOUND"]
+      );
+      expect(
+        refusalOf(await runEvents(hr.token, runId, "cursor=nonsense"))[0]
+      ).toBe(400);
+    });
+
+    test("strict: who prepared, approved or finalized a run does not go on with it, also under another login", async () => {
+      if (!handlerReady) return;
+      const approve = ["hr_payroll.runs.approve"];
+      const finish = ["hr_payroll.runs.finalise", "hr_payroll.runs.pay"];
+      const preparer = await seedPerson(approve);
+      const preparerAgain = await seedPerson(finish, {
+        profileId: preparer.profileId
+      });
+      const approver = await seedPerson(approve);
+      const approverAgain = await seedPerson(finish, {
+        profileId: approver.profileId
+      });
+      const finisher = await seedPerson(finish);
+      const { runId } = await seedRun(
+        undefined,
+        undefined,
+        AMOUNT,
+        preparer.userId
+      );
+      const draft = async (answer: Promise<Answer>) => refusalOf(await answer);
+
+      expect(await draft(approveRun(preparer.token, runId))).toEqual([
+        403,
+        "RUN_PREPARER_FORBIDDEN"
+      ]);
+      expect((await approveRun(approver.token, runId)).status).toBe(200);
+      expect(await draft(finalizeRun(preparerAgain.token, runId))).toEqual([
+        403,
+        "RUN_PREPARER_FORBIDDEN"
+      ]);
+      expect((await finalizeRun(finisher.token, runId)).status).toBe(200);
+      expect(await draft(payRun(preparerAgain.token, runId))).toEqual([
+        403,
+        "RUN_PREPARER_FORBIDDEN"
+      ]);
+      expect(await draft(payRun(approverAgain.token, runId))).toEqual([
+        403,
+        "RUN_APPROVER_FORBIDDEN"
+      ]);
+      expect(await draft(payRun(finisher.token, runId))).toEqual([
+        403,
+        "RUN_FINALIZER_FORBIDDEN"
+      ]);
+      expect(await stateOf(runId)).toBe("finalized");
+      expect(await audits("hr_payroll.run.paid")).toHaveLength(0);
+    });
+
+    test("relaxed: the preparer may finalize and pay, but nobody approves their own work or pays what they approved", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const preparer = await seedPerson(["hr_payroll.runs.approve"]);
+      const preparerAgain = await seedPerson(
+        ["hr_payroll.runs.finalise", "hr_payroll.runs.pay"],
+        { profileId: preparer.profileId }
+      );
+      const approver = await seedPerson(["hr_payroll.runs.approve"]);
+      const approverAgain = await seedPerson(["hr_payroll.runs.pay"], {
+        profileId: approver.profileId
+      });
+
+      expect((await setPolicy(hr.token, "relaxed")).status).toBe(200);
+
+      const { runId } = await seedRun(
+        undefined,
+        undefined,
+        AMOUNT,
+        preparer.userId
+      );
+
+      // The run keeps the mode it was calculated in.
+      expect((await setPolicy(hr.token, "strict")).status).toBe(200);
+      expect(refusalOf(await approveRun(preparer.token, runId))).toEqual([
+        403,
+        "RUN_PREPARER_FORBIDDEN"
+      ]);
+
+      const approved = await approveRun(approver.token, runId);
+
+      expect(approved.body.data!.sodMode).toBe("relaxed");
+      expect((await finalizeRun(preparerAgain.token, runId)).status).toBe(200);
+      expect(refusalOf(await payRun(approverAgain.token, runId))).toEqual([
+        403,
+        "RUN_APPROVER_FORBIDDEN"
+      ]);
+      expect((await payRun(preparerAgain.token, runId)).status).toBe(200);
+    });
+
+    test("a person the run pays takes no step of it except cancelling", async () => {
+      if (!handlerReady) return;
+      const employee = await seedPerson(RUN_APPROVER);
+      const asPayer = await seedPerson(RUN_PAYER, {
+        profileId: employee.profileId
+      });
+      const asHr = await seedPerson(ALL, { profileId: employee.profileId });
+      const employmentId = await seedEmployment({
+        profileId: employee.profileId
+      });
+      const { runId } = await seedRun(employmentId);
+      const own = [403, "OWN_PAY_FORBIDDEN"];
+
+      expect(refusalOf(await approveRun(employee.token, runId))).toEqual(own);
+      await advanceRun(runId, "approved");
+      expect(refusalOf(await finalizeRun(employee.token, runId))).toEqual(own);
+
+      const other = (await seedRun(employmentId)).runId;
+
+      await advanceRun(other, "finalized");
+      expect(refusalOf(await payRun(asPayer.token, other))).toEqual(own);
+      expect(
+        refusalOf(await askReversal(asHr.token, other, await seedPeriod()))
+      ).toEqual(own);
+      expect((await cancelRun(asHr.token, runId)).status).toBe(200);
+    });
+
+    test("a person who holds both sides of a rule is refused before the run is read", async () => {
+      if (!handlerReady) return;
+      const both = await seedPerson([
+        "hr_payroll.runs.approve",
+        "hr_payroll.runs.pay"
+      ]);
+      const unknown = crypto.randomUUID();
+
+      for (const step of [approveRun, payRun]) {
+        expect(refusalOf(await step(both.token, unknown))).toEqual([
+          403,
+          "SOD_CONFLICT"
+        ]);
+      }
+    });
+
+    test("approve, finalize, pay and reverse need an enrolled factor and a recent step-up", async () => {
+      if (!handlerReady) return;
+      const reached = {
+        approve: (await seedRun()).runId,
+        finalize: await seedRunAt("approved"),
+        pay: await seedRunAt("finalized")
+      };
+      const periodId = await seedPeriod();
+
+      for (const [permission, step] of [
+        [
+          "hr_payroll.runs.approve",
+          (token: string) => approveRun(token, reached.approve)
+        ],
+        [
+          "hr_payroll.runs.finalise",
+          (token: string) => finalizeRun(token, reached.finalize)
+        ],
+        ["hr_payroll.runs.pay", (token: string) => payRun(token, reached.pay)],
+        [
+          "hr_payroll.runs.reverse",
+          (token: string) => askReversal(token, reached.pay, periodId)
+        ]
+      ] as const) {
+        const plain = await seedPerson([permission], {
+          enrolled: false,
+          steppedUp: false
+        });
+        const stale = await seedPerson([permission], { steppedUp: false });
+
+        expect(refusalOf(await step(plain.token))).toEqual([
+          403,
+          "MFA_ENROLMENT_REQUIRED"
+        ]);
+        expect(refusalOf(await step(stale.token))).toEqual([
+          403,
+          "STEP_UP_REQUIRED"
+        ]);
+      }
+
+      expect(await rowCounts()).toMatchObject({ run_steps: 0 });
+    });
+
+    test("a line written after the calculation blocks the approval", async () => {
+      if (!handlerReady) return;
+      const approver = await seedPerson(["hr_payroll.runs.approve"]);
+      const { runId, actor } = await seedRun();
+      const employmentId = await seedEmployment();
+
+      await asPayrollActor(actor, async (tx) => {
+        await tx`
+          INSERT INTO awcms_hr_payroll_run_lines
+            (tenant_id, run_id, employment_id, element_kind, element_code, amount,
+             basis)
+          VALUES (${tenantId}, ${runId}, ${employmentId}, 'earning', 'bonus', 1,
+                  'fixed')`;
+      });
+
+      expect(refusalOf(await approveRun(approver.token, runId))).toEqual([
+        409,
+        "RUN_CHANGED_AFTER_CALCULATION"
+      ]);
+      expect(await stateOf(runId)).toBe("calculated");
+    });
+
+    test("a deduction type that was withdrawn since blocks the approval", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const boss = await seedPerson(ALL);
+      const approver = await seedPerson(["hr_payroll.runs.approve"]);
+      const typeId = idOf(await draftType(hr.token));
+
+      expect((await publishType(boss.token, typeId)).status).toBe(200);
+
+      const { runId, actor } = await seedRun();
+
+      await asPayrollActor(actor, async (tx) => {
+        await tx`
+          INSERT INTO awcms_hr_payroll_run_lines
+            (tenant_id, run_id, employment_id, element_kind, element_code, amount,
+             basis, deduction_type_id, evidence_ref)
+          SELECT tenant_id, run_id, employment_id, 'deduction', 'staff_loan', 1,
+                 'fixed', ${typeId}::uuid, 'doc:invented-7'
+          FROM awcms_hr_payroll_run_lines WHERE run_id = ${runId}`;
+        await tx`
+          UPDATE awcms_hr_payroll_runs SET status = 'calculated'
+          WHERE id = ${runId}`;
+      });
+      expect((await retireType(boss.token, typeId)).status).toBe(200);
+      expect(
+        refusalOf(
+          await approveRun(approver.token, runId, { calculationRevision: 2 })
+        )
+      ).toEqual([409, "DEDUCTION_TYPE_WITHDRAWN"]);
+    });
+
+    test("a run is cancelled until it is finalized, with a reason, and only once", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const { runId } = await seedRun();
+      const approved = await seedRunAt("approved");
+      const finalized = await seedRunAt("finalized");
+
+      for (const body of [{}, { reasonCode: "Free text" }]) {
+        expect(refusalOf(await cancelRun(hr.token, runId, body))).toEqual([
+          400,
+          "VALIDATION_ERROR"
+        ]);
+      }
+
+      for (const id of [runId, approved]) {
+        const answer = await cancelRun(hr.token, id);
+
+        expect(answer.status).toBe(200);
+        expect(answer.body.data!.status).toBe("cancelled");
+      }
+
+      for (const id of [runId, finalized]) {
+        expect(refusalOf(await cancelRun(hr.token, id))).toEqual([
+          409,
+          "RUN_INVALID_STATE"
+        ]);
+      }
+
+      expect(refusalOf(await cancelRun(hr.token, crypto.randomUUID()))).toEqual(
+        [404, "RESOURCE_NOT_FOUND"]
+      );
+
+      const events = (await runEvents(hr.token, runId)).body.data!
+        .events as Record<string, unknown>[];
+
+      expect(events.at(-1)).toMatchObject({
+        fromStatus: "calculated",
+        toStatus: "cancelled",
+        reasonCode: "wrong_input",
+        actedBy: hr.userId
+      });
+
+      const recorded = await audits("hr_payroll.run.cancelled");
+
+      expect(recorded).toHaveLength(2);
+      expect(recorded[0]!.severity).toBe("warning");
+      expect(recorded[0]!.attributes.reasonCode).toBe("wrong_input");
+    });
+
+    test("a reversal is asked for by one person, approved by another, and undoes the run when it is finalized", async () => {
+      if (!handlerReady) return;
+      const asker = await seedPerson([
+        "hr_payroll.runs.reverse",
+        "hr_payroll.runs.approve",
+        "hr_payroll.runs.finalise"
+      ]);
+      const hr = await seedPerson(ALL);
+      const approver = await seedPerson(["hr_payroll.runs.approve"]);
+      const originalPayer = await seedPerson(["hr_payroll.runs.pay"]);
+      const payerAgain = await seedPerson(
+        ["hr_payroll.runs.reverse", "hr_payroll.runs.approve"],
+        { profileId: originalPayer.profileId }
+      );
+      const before = await seedPeriod();
+      const { runId } = await seedRun();
+
+      await advanceRun(runId, "paid", { paid: originalPayer.userId });
+
+      const periodId = await seedPeriod();
+      const locked = await seedPeriod();
+
+      await lockPeriod(locked, hr.userId);
+
+      for (const [person, target, status, code] of [
+        [payerAgain, periodId, 403, "ORIGINAL_PAYER_FORBIDDEN"],
+        [asker, before, 409, "PERIOD_BEFORE_ORIGINAL"],
+        [asker, locked, 409, "PERIOD_NOT_OPEN"],
+        [asker, crypto.randomUUID(), 404, "PERIOD_NOT_FOUND"]
+      ] as const) {
+        expect(
+          refusalOf(await askReversal(person.token, runId, target))
+        ).toEqual([status, code]);
+      }
+
+      const asked = await askReversal(asker.token, runId, periodId);
+      const reversalId = idOf(asked);
+
+      expect(asked.status).toBe(201);
+      expect(asked.body.data).toMatchObject({
+        kind: "reversal",
+        status: "draft",
+        currencyCode: "XTS",
+        reversesRunId: runId,
+        periodId
+      });
+      expect(await stateOf(runId)).toBe("paid");
+      expect(refusalOf(await askReversal(hr.token, runId, periodId))).toEqual([
+        409,
+        "RUN_REVERSAL_OPEN"
+      ]);
+
+      // Nothing calculates it yet, so here its request ends in production.
+      expect(refusalOf(await approveRun(approver.token, reversalId))).toEqual([
+        409,
+        "RUN_INVALID_STATE"
+      ]);
+
+      await calculateReversal(reversalId, runId, (await seedPerson([])).userId);
+
+      expect(refusalOf(await approveRun(asker.token, reversalId))).toEqual([
+        403,
+        "REVERSAL_REQUESTER_FORBIDDEN"
+      ]);
+      expect(refusalOf(await approveRun(payerAgain.token, reversalId))).toEqual(
+        [403, "ORIGINAL_PAYER_FORBIDDEN"]
+      );
+      expect((await approveRun(approver.token, reversalId)).status).toBe(200);
+      expect(await stateOf(runId)).toBe("paid");
+
+      const finalized = await finalizeRun(asker.token, reversalId);
+
+      expect(finalized.status).toBe(200);
+      expect(finalized.body.data!.status).toBe("finalized");
+      expect(JSON.stringify(finalized.body)).not.toContain("98765");
+      expect(await stateOf(runId)).toBe("reversed");
+
+      // It ends there: it is not paid, and a reversal is not reversed.
+      const payer = await seedPerson(["hr_payroll.runs.pay"]);
+
+      for (const answer of [
+        await payRun(payer.token, reversalId),
+        await askReversal(asker.token, reversalId, periodId),
+        await askReversal(asker.token, runId, periodId)
+      ]) {
+        expect(refusalOf(answer)).toEqual([409, "RUN_INVALID_STATE"]);
+      }
+
+      const [requested] = await audits("hr_payroll.run.reversal_requested");
+      const [reversed] = await audits("hr_payroll.run.reversed");
+
+      expect(requested!.severity).toBe("critical");
+      expect(requested!.attributes).toMatchObject({
+        reversesRunId: runId,
+        reasonCode: "wrong_hours"
+      });
+      expect(reversed!.severity).toBe("critical");
+      expect(reversed!.attributes).toMatchObject({ reversalRunId: reversalId });
+      expect(reversed!.text).toContain(runId);
+
+      const events = (await runEvents(hr.token, runId)).body.data!
+        .events as Record<string, unknown>[];
+
+      expect(events.at(-1)).toMatchObject({
+        fromStatus: "paid",
+        toStatus: "reversed",
+        actedBy: asker.userId
+      });
+    });
+
+    test("an open reversal blocks the payment until it is cancelled", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const payer = await seedPerson(["hr_payroll.runs.pay"]);
+      const runId = await seedRunAt("finalized");
+      const asked = await askReversal(hr.token, runId, await seedPeriod());
+
+      expect(asked.status).toBe(201);
+      expect(refusalOf(await payRun(payer.token, runId))).toEqual([
+        409,
+        "RUN_REVERSAL_OPEN"
+      ]);
+      expect((await cancelRun(hr.token, idOf(asked))).status).toBe(200);
+      expect((await payRun(payer.token, runId)).status).toBe(200);
+    });
+
+    test("a period is locked for good when it is over, the earlier ones are closed and no run is open", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const approver = await seedPerson(RUN_APPROVER);
+      const approverAgain = await seedPerson(ALL, {
+        profileId: approver.profileId
+      });
+      const february = idOf(await addPeriod(hr.token, "2025-02"));
+      const march = idOf(await addPeriod(hr.token, "2025-03"));
+
+      expect(
+        refusalOf(await closePeriod(hr.token, await seedPeriod()))
+      ).toEqual([409, "PERIOD_NOT_ENDED"]);
+      expect(refusalOf(await closePeriod(hr.token, march))).toEqual([
+        409,
+        "EARLIER_PERIOD_OPEN"
+      ]);
+      expect(
+        refusalOf(await closePeriod(hr.token, crypto.randomUUID()))
+      ).toEqual([404, "RESOURCE_NOT_FOUND"]);
+
+      const { runId } = await seedRun(undefined, february);
+      const open = [409, "PERIOD_HAS_OPEN_RUNS"];
+
+      expect(refusalOf(await closePeriod(hr.token, february))).toEqual(open);
+      expect((await approveRun(approver.token, runId)).status).toBe(200);
+      expect((await finalizeRun(approver.token, runId)).status).toBe(200);
+      // Finalized and not paid yet: still open for this purpose.
+      expect(refusalOf(await closePeriod(hr.token, february))).toEqual(open);
+      expect(
+        (await payRun((await seedPerson(["hr_payroll.runs.pay"])).token, runId))
+          .status
+      ).toBe(200);
+      expect(
+        refusalOf(await closePeriod(approverAgain.token, february))
+      ).toEqual([403, "PERIOD_LOCK_FORBIDDEN"]);
+
+      const locked = await closePeriod(hr.token, february);
+
+      expect(locked.status).toBe(200);
+      expect(locked.body.data).toMatchObject({
+        id: february,
+        status: "locked",
+        voidedAt: null
+      });
+      expect(locked.body.data!.lockedAt).toBeString();
+      expect(refusalOf(await closePeriod(hr.token, february))).toEqual([
+        409,
+        "PERIOD_INVALID_STATE"
+      ]);
+      expect(refusalOf(await newRun(hr.token, february))).toEqual([
+        409,
+        "PERIOD_NOT_OPEN"
+      ]);
+      expect((await closePeriod(hr.token, march)).status).toBe(200);
+
+      const recorded = await audits("hr_payroll.period.locked");
+
+      expect(recorded.map((event) => event.attributes)).toEqual([
+        { periodKey: "2025-02" },
+        { periodKey: "2025-03" }
+      ]);
+      expect(recorded[0]!.severity).toBe("critical");
+    });
+
+    test("the person who took a step in a run may lock its period in relaxed mode only when the run was relaxed too", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const person = await seedPerson(ALL);
+      const february = idOf(await addPeriod(hr.token, "2025-02"));
+      const march = idOf(await addPeriod(hr.token, "2025-03"));
+      const paidRun = async (periodId: string) => {
+        const { runId } = await seedRun(
+          undefined,
+          periodId,
+          AMOUNT,
+          person.userId
+        );
+        await advanceRun(runId, "paid");
+      };
+
+      await paidRun(march);
+      expect((await setPolicy(hr.token, "relaxed")).status).toBe(200);
+      await paidRun(february);
+      expect((await closePeriod(person.token, february)).status).toBe(200);
+      // This run was calculated in strict mode.
+      expect(refusalOf(await closePeriod(person.token, march))).toEqual([
+        403,
+        "PERIOD_LOCK_FORBIDDEN"
+      ]);
+      expect((await closePeriod(hr.token, march)).status).toBe(200);
+    });
+
+    test("two people take the same step at once: one succeeds, the other is told the state", async () => {
+      if (!handlerReady) return;
+      const twoWith = async (permission: string) => [
+        await seedPerson([permission]),
+        await seedPerson([permission])
+      ];
+
+      for (const [status, permission, step, id] of [
+        [
+          "approved",
+          "hr_payroll.runs.approve",
+          approveRun,
+          (await seedRun()).runId
+        ],
+        [
+          "finalized",
+          "hr_payroll.runs.finalise",
+          finalizeRun,
+          await seedRunAt("approved")
+        ],
+        ["paid", "hr_payroll.runs.pay", payRun, await seedRunAt("finalized")]
+      ] as const) {
+        const answers = await Promise.all(
+          (await twoWith(permission)).map((person) => step(person.token, id))
+        );
+
+        expect(answers.map((answer) => answer.status).sort()).toEqual([
+          200, 409
+        ]);
+        expect(
+          answers.find((answer) => answer.status === 409)!.body.error?.code
+        ).toBe("RUN_INVALID_STATE");
+        expect(await stateOf(id)).toBe(status);
+        expect(await audits(`hr_payroll.run.${status}`)).toHaveLength(1);
+      }
+    });
+
+    test("a cancellation against an approval, and a lock against a new run, leave one consistent state", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const other = await seedPerson(ALL);
+      const approver = await seedPerson(["hr_payroll.runs.approve"]);
+      const { runId } = await seedRun();
+      const [cancelled, approved] = await Promise.all([
+        cancelRun(hr.token, runId),
+        approveRun(approver.token, runId)
+      ]);
+
+      // An approved run can be cancelled too, so the cancellation wins either way.
+      expect(cancelled.status).toBe(200);
+      expect([200, 409]).toContain(approved.status);
+      expect(await stateOf(runId)).toBe("cancelled");
+
+      const periodId = await seedEndedPeriod();
+      const [locked, created] = await Promise.all([
+        closePeriod(hr.token, periodId),
+        newRun(other.token, periodId)
+      ]);
+      const outcome = [locked, created].map(
+        (answer) => answer.body.error?.code ?? "done"
+      );
+
+      expect([
+        ["done", "PERIOD_NOT_OPEN"],
+        ["PERIOD_HAS_OPEN_RUNS", "done"]
+      ]).toContainEqual(outcome);
+    });
+
+    test("every step needs a key, and a replay stays masked whatever the stored row holds", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const approver = await seedPerson(RUN_APPROVER);
+      const payer = await seedPerson(RUN_PAYER);
+      const id = crypto.randomUUID();
+      const revision = { calculationRevision: 1 };
+
+      for (const answer of [
+        await newRun(hr.token, id, {}, null),
+        await cancelRun(hr.token, id, undefined, null),
+        await approveRun(approver.token, id, revision, null),
+        await finalizeRun(approver.token, id, revision, null),
+        await payRun(payer.token, id, revision, null),
+        await askReversal(hr.token, id, id, null),
+        await closePeriod(hr.token, id, null)
+      ]) {
+        expect(refusalOf(answer)).toEqual([400, "IDEMPOTENCY_REQUIRED"]);
+      }
+
+      const { runId } = await seedRun();
+      const key = nextKey();
+      const first = await approveRun(approver.token, runId, revision, key);
+
+      expect(first.status).toBe(200);
+      await admin()`
+        UPDATE awcms_idempotency_keys
+        SET response_body = jsonb_set(response_body::jsonb, '{data,netTotal}',
+                                      to_jsonb(${AMOUNT}::text))
+        WHERE tenant_id = ${tenantId} AND idempotency_key = ${key}`;
+      expect(
+        (await approveRun(approver.token, runId, revision, key)).body
+      ).toEqual(first.body);
     });
   });
 

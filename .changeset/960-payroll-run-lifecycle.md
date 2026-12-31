@@ -1,0 +1,7 @@
+---
+"awcms": minor
+---
+
+Payroll runs, first slice of the lifecycle (Issue #960), as API routes behind the switch that keeps payroll off. A draft is created and cancelled, a calculated run is approved, finalized and recorded as paid by the people the segregation mode allows, a finalized or paid run is reversed, and a period is locked for good. Approving, finalizing, paying and reversing need an enrolled factor and a recent step-up. Answers, audit rows and events carry no amount. Nothing calculates a run yet, so outside the tests a run ends as a draft or is cancelled.
+
+`sql/1400` adds seven permissions, granted to no role, and lets the application write runs and their events. The declared separation rule for the segregation mode named `runs.finalize`, a permission that never existed; it now names `runs.finalise`.

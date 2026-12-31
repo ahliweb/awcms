@@ -3,8 +3,8 @@
  * PostgreSQL as the least-privilege runtime role (Issue #957, ADR-0136 Amendment A1;
  * docs/awcms/hr-payroll.md section 7.4).
  *
- * No route does any of this yet (Issue #960), so the tests write the SQL a handler
- * would. They prove SOD25 to SOD27 and the one thing that matters to the employee:
+ * A route asks for a reversal and finalizes it (Issue #960). None writes its lines,
+ * calculates it or sets a claim off yet, so the tests write the SQL a handler would. They prove SOD25 to SOD27 and the one thing that matters to the employee:
  * the same money is paid once, and at most half of a payment is taken back.
  *
  * Every person, amount and clause is invented. Gated on `DATABASE_URL`.
@@ -87,7 +87,7 @@ suite("hr_payroll reversal and recovery (Issue #957, Amendment A1)", () => {
   let february: string;
   let employee: string;
 
-  /** What the migrations grant, before the tests add the rights of Issue #960. */
+  /** What the migrations grant, before the tests add the rights of later slices. */
   let shipped: Row[] = [];
 
   beforeAll(async () => {

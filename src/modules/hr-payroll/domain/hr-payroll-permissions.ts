@@ -39,6 +39,11 @@ export const HR_PAYROLL_GUARDS = {
       moduleKey: "hr_payroll",
       activityCode: "periods",
       action: "create" as const
+    },
+    lock: {
+      moduleKey: "hr_payroll",
+      activityCode: "periods",
+      action: "lock" as const
     }
   },
   runs: {
@@ -46,6 +51,36 @@ export const HR_PAYROLL_GUARDS = {
       moduleKey: "hr_payroll",
       activityCode: "runs",
       action: "read" as const
+    },
+    create: {
+      moduleKey: "hr_payroll",
+      activityCode: "runs",
+      action: "create" as const
+    },
+    cancel: {
+      moduleKey: "hr_payroll",
+      activityCode: "runs",
+      action: "cancel" as const
+    },
+    approve: {
+      moduleKey: "hr_payroll",
+      activityCode: "runs",
+      action: "approve" as const
+    },
+    finalise: {
+      moduleKey: "hr_payroll",
+      activityCode: "runs",
+      action: "finalise" as const
+    },
+    pay: {
+      moduleKey: "hr_payroll",
+      activityCode: "runs",
+      action: "pay" as const
+    },
+    reverse: {
+      moduleKey: "hr_payroll",
+      activityCode: "runs",
+      action: "reverse" as const
     }
   },
   runLines: {

@@ -965,12 +965,14 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // second layer (they bind every role): no DELETE, born active, UPDATE only
   // to release.
   awcms_data_lifecycle_legal_holds: ["SELECT", "INSERT", "UPDATE"],
-  // Issue #957 / `sql/1153`. NOT retired -- payroll runs. Nothing writes them yet, so the
-  // runtime only reads them. Issue #960 brings the routes, grants what they need and moves
-  // these entries to the descriptor of `hr_payroll`.
-  awcms_hr_payroll_runs: ["SELECT"],
+  // Issue #957 / `sql/1153`. NOT retired -- the lines of a payroll run. Nothing writes them
+  // yet, so the runtime only reads them. The calculation, a later slice of Issue #960, grants
+  // what it needs and moves this entry to the descriptor of `hr_payroll`.
   awcms_hr_payroll_run_lines: ["SELECT"],
-  awcms_hr_payroll_run_events: ["SELECT"],
+  // Issue #960 / `sql/1400`. NOT retired -- the event log of a run, append-only. Only the
+  // trigger of a run writes it, with the rights of the runtime, so no code of the module
+  // does and the entry is here and not in its descriptor.
+  awcms_hr_payroll_run_events: ["SELECT", "INSERT"],
   // Issue #2352 / `sql/1340`. NOT retired -- channel credentials, still stored,
   // replaced and erased by the runtime. Its SELECT is COLUMN-level, every column
   // but `ciphertext`; the exact columns are pinned by

@@ -1,12 +1,6 @@
 /**
- * The payroll calendar (Issue #957; `docs/awcms/hr-payroll.md` section 7.2):
- * dates and a status, no person and no amount. Locking a period has its own
- * permission and comes with the run lifecycle (Issue #960); the column, the
- * trigger and the rule that a locked period is closed are already in `sql/1151`.
- *
- * Issue #960 locks a period only when `ends_on` is today or earlier and every
- * earlier period that is not voided is locked. A locked period closes every date
- * before its end, so a lock on a far or mistyped period would close them all.
+ * The payroll calendar (Issue #957, Issue #960; `docs/awcms/hr-payroll.md` section 7.2):
+ * dates and a status, no person and no amount.
  */
 import {
   encodeKeysetCursor,
@@ -192,6 +186,105 @@ export async function voidPeriod(
     severity: "warning",
     message: "Payroll period voided.",
     attributes: { periodKey: period.periodKey, reasonCode },
+    correlationId: actor.correlationId
+  });
+
+  return { outcome: "ok", period };
+}
+
+export type LockPeriodResult =
+  | { outcome: "ok"; period: PayrollPeriod }
+  | { outcome: "not_found" }
+  | { outcome: "invalid_state"; status: PeriodStatus }
+  | { outcome: "not_ended" }
+  | { outcome: "earlier_open" }
+  | { outcome: "open_runs" }
+  | { outcome: "worked_on_a_run" };
+
+/**
+ * Closes a period for good. A locked period closes every date before its end, so it must
+ * have ended, in the time zone of the tenant, and every earlier period must be locked or
+ * voided. Every run in it has to be finished: a finalized run that was not paid counts as
+ * open, a finalized reversal does not. In strict mode the person who locks took no step in
+ * a run of the period (finding PS-15).
+ *
+ * The database itself refuses only a lock with a draft, calculated or approved run and a
+ * lock of a period that is not open. The other conditions are checked here, under the lock
+ * that every new run and every new period waits for.
+ */
+export async function lockPeriod(
+  tx: Bun.SQL,
+  tenantId: string,
+  actor: PayrollActor,
+  id: string
+): Promise<LockPeriodResult> {
+  await setPayrollActor(tx, actor.actorTenantUserId);
+  await lockPayrollTenant(tx, tenantId, "exclusive");
+
+  const found = (await tx`
+    SELECT p.status,
+           p.ends_on > awcms_hr_payroll_today(p.tenant_id) AS not_ended,
+           EXISTS (
+             SELECT 1 FROM awcms_hr_payroll_periods o
+             WHERE o.tenant_id = p.tenant_id AND o.status = 'open'
+               AND o.starts_on < p.starts_on
+           ) AS earlier_open,
+           EXISTS (
+             SELECT 1 FROM awcms_hr_payroll_runs r
+             WHERE r.tenant_id = p.tenant_id AND r.period_id = p.id
+               AND (r.status IN ('draft', 'calculated', 'approved')
+                    OR (r.status = 'finalized' AND r.kind <> 'reversal'))
+           ) AS open_runs,
+           EXISTS (
+             SELECT 1 FROM awcms_hr_payroll_runs r
+             CROSS JOIN (SELECT ${actor.actorTenantUserId}::uuid AS id) a
+             WHERE r.tenant_id = p.tenant_id AND r.period_id = p.id
+               AND (awcms_hr_payroll_sod_mode(p.tenant_id) <> 'relaxed'
+                    OR r.sod_mode = 'strict')
+               AND (awcms_hr_payroll_run_prepared_by(
+                      r.tenant_id, r.id, r.calculated_by, a.id)
+                    OR awcms_hr_payroll_same_person(r.tenant_id, a.id, r.approved_by)
+                    OR awcms_hr_payroll_same_person(r.tenant_id, a.id, r.finalized_by)
+                    OR awcms_hr_payroll_same_person(r.tenant_id, a.id, r.paid_by))
+           ) AS worked_on_a_run
+    FROM awcms_hr_payroll_periods p
+    WHERE p.tenant_id = ${tenantId} AND p.id = ${id}
+    FOR UPDATE OF p
+  `) as {
+    status: PeriodStatus;
+    not_ended: boolean;
+    earlier_open: boolean;
+    open_runs: boolean;
+    worked_on_a_run: boolean;
+  }[];
+  const current = found[0];
+
+  if (!current) return { outcome: "not_found" };
+  if (current.status !== "open") {
+    return { outcome: "invalid_state", status: current.status };
+  }
+  if (current.worked_on_a_run) return { outcome: "worked_on_a_run" };
+  if (current.not_ended) return { outcome: "not_ended" };
+  if (current.earlier_open) return { outcome: "earlier_open" };
+  if (current.open_runs) return { outcome: "open_runs" };
+
+  const rows = (await tx`
+    UPDATE awcms_hr_payroll_periods SET status = 'locked'
+    WHERE tenant_id = ${tenantId} AND id = ${id}
+    RETURNING ${tx.unsafe(COLUMNS)}
+  `) as Row[];
+  const period = toPeriod(rows[0]!);
+
+  await recordAuditEvent(tx, {
+    tenantId,
+    actorTenantUserId: actor.actorTenantUserId,
+    moduleKey: HR_PAYROLL_MODULE_KEY,
+    action: "hr_payroll.period.locked",
+    resourceType: "payroll_period",
+    resourceId: period.id,
+    severity: "critical",
+    message: "Payroll period locked.",
+    attributes: { periodKey: period.periodKey },
     correlationId: actor.correlationId
   });
 

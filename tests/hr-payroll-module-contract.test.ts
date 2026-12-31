@@ -17,6 +17,11 @@ import {
   projectStoredCompensationBody,
   toCompensationReceipt
 } from "../src/modules/hr-payroll/application/hr-payroll-compensation-receipt";
+import {
+  RUN_RECEIPT_KEYS,
+  projectStoredRunBody,
+  toRunReceipt
+} from "../src/modules/hr-payroll/application/hr-payroll-run-receipt";
 import { HR_PAYROLL_GUARDS } from "../src/modules/hr-payroll/domain/hr-payroll-permissions";
 import { hrPayrollModule } from "../src/modules/hr-payroll/module";
 import { isDelegatedPayrollForbidden } from "../src/modules/identity-access/domain/delegated-access";
@@ -99,7 +104,8 @@ describe("permissions", () => {
   test("the seed migrations carry the same keys and texts", () => {
     const sql = [
       "1150_awcms_hr_payroll_permissions.sql",
-      "1152_awcms_hr_payroll_run_permissions.sql"
+      "1152_awcms_hr_payroll_run_permissions.sql",
+      "1400_awcms_hr_payroll_run_lifecycle.sql"
     ]
       .map((file) => readFileSync(`${REPO_ROOT}/sql/${file}`, "utf8"))
       .join("\n");
@@ -120,9 +126,46 @@ describe("permissions", () => {
         .map((permission) => `${permission.activityCode}.${permission.action}`)
     ).toEqual([
       "compensation.approve",
+      "runs.approve",
+      "runs.finalise",
+      "runs.pay",
+      "runs.reverse",
       "deduction_types.publish",
       "sod_policy.configure"
     ]);
+  });
+
+  test("every step of a run that needs an enrolled factor asks for a recent step-up, before a replay too", () => {
+    const steps = {
+      approve: "runs.approve",
+      finalize: "runs.finalise",
+      pay: "runs.pay",
+      reversal: "runs.reverse"
+    };
+    const flagged = (hrPayrollModule.permissions ?? []).filter(
+      (permission) =>
+        permission.activityCode === "runs" && permission.requiresMfaEnrolment
+    );
+
+    expect(Object.values(steps).sort()).toEqual(
+      flagged.map((permission) => `runs.${permission.action}`).sort()
+    );
+
+    for (const [route, guard] of Object.entries(steps)) {
+      const source = readFileSync(
+        `${REPO_ROOT}/src/pages/api/v1/hr-payroll/runs/[id]/${route}.ts`,
+        "utf8"
+      ).replace(/\s+/g, " ");
+      const stepUp = source.indexOf(
+        "const stepUp = await requireStepUp(tx, tenantId, tokenHash, now); if (!stepUp.ok) return stepUp.denied;"
+      );
+
+      expect(source, route).toContain(`authorize: HR_PAYROLL_GUARDS.${guard},`);
+      expect(stepUp, route).toBeGreaterThan(0);
+      expect(stepUp, route).toBeLessThan(
+        source.indexOf("return runIdempotent(")
+      );
+    }
   });
 
   test("every route of the module refuses a machine credential, reads included", () => {
@@ -184,7 +227,7 @@ describe("permissions", () => {
       }
     }
 
-    expect(handlers).toBeGreaterThanOrEqual(17);
+    expect(handlers).toBeGreaterThanOrEqual(25);
   });
 
   test("every guard of the module refuses a support session", () => {
@@ -219,12 +262,62 @@ describe("permissions", () => {
         "critical compensation.approve x runs.approve",
         "critical runs.calculate x sod_policy.configure",
         "critical runs.approve x sod_policy.configure",
-        "critical runs.finalize x sod_policy.configure",
+        "critical runs.finalise x sod_policy.configure",
         "critical runs.pay x sod_policy.configure",
         "high rules.publish x runs.approve",
         "high runs.pay x runs.reverse"
       ].sort()
     );
+  });
+});
+
+describe("the run receipt", () => {
+  const full = {
+    id: "r1",
+    periodId: "p1",
+    runNo: 1,
+    kind: "regular",
+    currencyCode: "XTS",
+    status: "approved",
+    sodMode: "strict",
+    calculationRevision: 2,
+    reversesRunId: null,
+    createdAt: "2099-01-01T00:00:00.000Z",
+    approvedAt: "2099-01-02T00:00:00.000Z",
+    finalizedAt: null,
+    paidAt: null,
+    cancelledAt: null,
+    lineCount: 1,
+    totals: { net: "98765.4321" },
+    approvedBy: "u1",
+    cancelReasonCode: "wrong_input"
+  };
+
+  test("names no figure and no person, also from a stored body", () => {
+    const receipt = toRunReceipt(full, ["OTHER_RUN_IN_PERIOD"]);
+
+    expect(Object.keys(receipt).sort()).toEqual(
+      ["masked", "warnings", ...RUN_RECEIPT_KEYS].sort()
+    );
+    expect(receipt.warnings).toEqual(["OTHER_RUN_IN_PERIOD"]);
+    expect(JSON.stringify(receipt)).not.toContain("98765");
+    expect(
+      projectStoredRunBody({
+        success: true,
+        data: { ...full, warnings: ["OTHER_RUN_IN_PERIOD", "98765.4321"] },
+        meta: { net: "98765.4321" }
+      })
+    ).toEqual({ success: true, data: receipt, meta: {} });
+  });
+
+  test("a stored body of another shape gives an empty receipt", () => {
+    for (const body of [null, "text", {}, { data: null }, { data: 5 }]) {
+      expect(projectStoredRunBody(body)).toEqual({
+        success: true,
+        data: { masked: true, warnings: [] },
+        meta: {}
+      });
+    }
   });
 });
 

@@ -2,9 +2,10 @@
  * HR Payroll module descriptor (Issue #957, ADR-0132 phase 3).
  *
  * The segregation-of-duties mode of a tenant, compensation versions, the payroll
- * calendar, deduction types, and runs with their lines. A run can be read here;
- * nothing writes one yet: the calculation is #958, payout accounts #959 and the run
- * lifecycle #960. `README.md` is the map of the code.
+ * calendar, deduction types, and runs with their lines. A run is created, cancelled,
+ * approved, finalized, paid and reversed here (Issue #960, first slice). Nothing calculates
+ * one yet, so outside a test no run gets past `draft`: that is a later slice of #960, with
+ * the engine of #958 and the payout accounts of #959. `README.md` is the map of the code.
  *
  * ## It is switched off
  *
@@ -45,8 +46,11 @@ const PRIVILEGE_REASON =
 const DEDUCTION_TYPE_PRIVILEGE_REASON =
   "sql/1153: a deduction type moves forward by its triggers and is never deleted; awcms_app holds no DELETE and awcms_worker holds nothing.";
 
+const RUN_PRIVILEGE_REASON =
+  "sql/1153, sql/1400: a run is born a draft and moves forward by its triggers, which also hold the columns; it is never deleted, and awcms_worker holds nothing.";
+
 const SCREEN_REASON =
-  "API only (Issue #957): payroll is switched off until the DPIA addendum is approved, and its screens come with the run lifecycle (Issue #960)";
+  "API only (Issue #957): payroll is switched off until the DPIA addendum is approved, and its screens come with a later slice of Issue #960";
 
 /** A `delegated` descriptor for a table nothing purges. */
 function retained(input: {
@@ -139,14 +143,14 @@ const SALARY_CONFLICT =
 export const hrPayrollModule = defineModule({
   key: HR_PAYROLL_MODULE_KEY,
   name: "HR Payroll",
-  version: "0.4.0",
+  version: "0.5.0",
   // `experimental` while it has no admin screen (ADR-0021 criterion 1).
   status: "experimental",
   // Follows the hr_* modules it builds on (Issue #1465).
   registerAfter: "hr_commission",
   handlesPayrollData: true,
   description:
-    "Payroll foundation (Issue #957, ADR-0132 phase 3): the segregation-of-duties mode of a tenant (strict unless the tenant relaxed it, ADR-0136), compensation versions (who proposes never approves, and nobody proposes or decides their own pay, also under another login) and the payroll calendar (monthly keys, no overlap, a locked period is closed, a mistyped open one can be voided). A support session and a machine credential are refused on every route. The database holds these rules in triggers and constraints; the handlers only answer with the right status. Amounts are decimal strings, appear in one route only and never in an audit row, and every read of compensation is audited. Deduction types carry the legal ground the tenant wrote; one person drafts and another publishes. Runs and their lines can be read, not written: the database already holds the segregation of duties, the binding of an approval to one calculation, the freeze after it, and the reversal of a run with the recovery of what was overpaid, for the issues that write runs. A caller confined to a business scope reads no pay. Refused for every caller until the deployment records an approved DPIA addendum (Issue #1449). Pay rule sets and versions are in the database, effective-dated, published by a second person and immutable from then on, with an engine that selects a version and computes one amount; no route writes them yet. A run line can record the published version it used, and publishing writes a digest of the terms that is checked then. Calculation of a run, the run lifecycle, payslips and payments are later. The platform ships no rates: the employer checks and publishes every rule and stays responsible for it.",
+    "Payroll foundation (Issue #957, ADR-0132 phase 3): the segregation-of-duties mode of a tenant (strict unless the tenant relaxed it, ADR-0136), compensation versions (who proposes never approves, and nobody proposes or decides their own pay, also under another login) and the payroll calendar (monthly keys, no overlap, a locked period is closed, a mistyped open one can be voided). A support session and a machine credential are refused on every route. The database holds these rules in triggers and constraints; the handlers only answer with the right status. Amounts are decimal strings, appear in one route only and never in an audit row, and every read of compensation is audited. Deduction types carry the legal ground the tenant wrote; one person drafts and another publishes. A run is created as an empty draft, cancelled, approved, finalized and recorded as paid, a reversal is requested and finalized, and a period is locked (Issue #960, first slice); each step names the calculation it read where one exists, and paying records a fact and moves no money. Nothing calculates a run or writes its lines yet, so a run does not get past draft. The database holds the segregation of duties, the binding of an approval to one calculation, the freeze after it, and the reversal of a run with the recovery of what was overpaid. A caller confined to a business scope reads no pay. Refused for every caller until the deployment records an approved DPIA addendum (Issue #1449). Pay rule sets and versions are in the database, effective-dated, published by a second person and immutable from then on, with an engine that selects a version and computes one amount; no route writes them yet. A run line can record the published version it used, and publishing writes a digest of the terms that is checked then. Calculation of a run, its lines, payslips and payout accounts are later. The platform ships no rates: the employer checks and publishes every rule and stays responsible for it.",
   dependencies: ["tenant_admin", "identity_access", "hr_workforce"],
   type: "domain",
   api: {
@@ -185,10 +189,55 @@ export const hrPayrollModule = defineModule({
         "Create a payroll period, or void a mistyped one while it is open"
     },
     {
+      activityCode: "periods",
+      action: "lock",
+      description:
+        "Lock a payroll period for good once it has ended and its runs are closed — audited as critical, high-risk"
+    },
+    {
       activityCode: "runs",
       action: "read",
       description:
         "Read payroll runs: state, counts and totals, no person (audited)"
+    },
+    {
+      activityCode: "runs",
+      action: "create",
+      description: "Create an empty draft payroll run in an open period"
+    },
+    {
+      activityCode: "runs",
+      action: "cancel",
+      description:
+        "Cancel a payroll run that is not finalized, with a reason code — audited, high-risk"
+    },
+    {
+      activityCode: "runs",
+      action: "approve",
+      requiresMfaEnrolment: true,
+      description:
+        "Approve a calculated payroll run that somebody else prepared — audited, high-risk"
+    },
+    {
+      activityCode: "runs",
+      action: "finalise",
+      requiresMfaEnrolment: true,
+      description:
+        "Finalize an approved payroll run or reversal — audited, high-risk"
+    },
+    {
+      activityCode: "runs",
+      action: "pay",
+      requiresMfaEnrolment: true,
+      description:
+        "Record that a finalized payroll run was paid; no money is moved — audited, high-risk"
+    },
+    {
+      activityCode: "runs",
+      action: "reverse",
+      requiresMfaEnrolment: true,
+      description:
+        "Request the reversal of a finalized or paid payroll run — audited as critical, high-risk"
     },
     {
       activityCode: "run_lines",
@@ -232,7 +281,14 @@ export const hrPayrollModule = defineModule({
     { permission: "hr_payroll.compensation.approve", reason: SCREEN_REASON },
     { permission: "hr_payroll.periods.read", reason: SCREEN_REASON },
     { permission: "hr_payroll.periods.create", reason: SCREEN_REASON },
+    { permission: "hr_payroll.periods.lock", reason: SCREEN_REASON },
     { permission: "hr_payroll.runs.read", reason: SCREEN_REASON },
+    { permission: "hr_payroll.runs.create", reason: SCREEN_REASON },
+    { permission: "hr_payroll.runs.cancel", reason: SCREEN_REASON },
+    { permission: "hr_payroll.runs.approve", reason: SCREEN_REASON },
+    { permission: "hr_payroll.runs.finalise", reason: SCREEN_REASON },
+    { permission: "hr_payroll.runs.pay", reason: SCREEN_REASON },
+    { permission: "hr_payroll.runs.reverse", reason: SCREEN_REASON },
     { permission: "hr_payroll.run_lines.read", reason: SCREEN_REASON },
     { permission: "hr_payroll.deduction_types.read", reason: SCREEN_REASON },
     { permission: "hr_payroll.deduction_types.create", reason: SCREEN_REASON },
@@ -247,7 +303,8 @@ export const hrPayrollModule = defineModule({
         "sql/1151, sql/1153, sql/1154, sql/1240: names the person who acts, so that the triggers write the actor stamps and compare persons; set transaction-local by hr-payroll-actor.ts and refused when it is missing."
     }
   ],
-  // The three run tables are in RETIRED_TENANT_TABLE_PRIVILEGES until Issue #960 writes
+  // Lines and netting approvals are in RETIRED_TENANT_TABLE_PRIVILEGES until a later slice
+  // of Issue #960 writes them, and the events of a run too, because only its trigger writes
   // them: a descriptor may only name a table that code of its module writes.
   expectedPrivileges: [
     {
@@ -269,11 +326,16 @@ export const hrPayrollModule = defineModule({
       table: DEDUCTION_TYPES,
       appMay: ["SELECT", "INSERT", "UPDATE"],
       reason: DEDUCTION_TYPE_PRIVILEGE_REASON
+    },
+    {
+      table: RUNS,
+      appMay: ["SELECT", "INSERT", "UPDATE"],
+      reason: RUN_PRIVILEGE_REASON
     }
   ],
-  // docs/awcms/hr-payroll.md section 7.5. The permissions named here that write a
-  // run or a rule arrive with Issues #958 and #960; the rules are declared first, so that nobody
-  // can be given a conflicting pair on the day they do.
+  // docs/awcms/hr-payroll.md section 7.5. `runs.calculate` and
+  // `rules.publish` do not exist yet (Issues #958 and #960); their rules are declared first,
+  // so that nobody can be given a conflicting pair on the day they do.
   sodRules: [
     conflict(
       "calculate_approve",
@@ -317,7 +379,7 @@ export const hrPayrollModule = defineModule({
     ]),
     conflict("configure_mode_finalize", "critical", POLICY_CONFLICT, [
       "hr_payroll.sod_policy.configure",
-      "hr_payroll.runs.finalize"
+      "hr_payroll.runs.finalise"
     ]),
     conflict("configure_mode_pay", "critical", POLICY_CONFLICT, [
       "hr_payroll.sod_policy.configure",

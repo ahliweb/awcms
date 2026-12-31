@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:f4c4a4c18ff3b08ab2b42856588f41412956d644649e1c5c15f932a483dd9ec9 -->
+<!-- i18n-source-hash: sha256:da064ded4a024966de5a9c96d31889c08473740bb15b52aebd2f8459d6f1256b -->
 
 # `hr_payroll`
 
@@ -37,11 +37,16 @@ yang berjalan di belakang saklar; sebuah uji menjaganya tetap begitu.
 | `POST /compensation/{id}/approve`, `/reject`    | `compensation.approve`                              |
 | `GET`, `POST /periods`                          | `periods.read`, `periods.create`                    |
 | `POST /periods/{id}/void`                       | `periods.create`                                    |
+| `POST /periods/{id}/lock`                       | `periods.lock`                                      |
 | `GET`, `PUT /sod-policy`                        | `sod_policy.read`, `sod_policy.configure`           |
 | `GET`, `POST /deduction-types`                  | `deduction_types.read`, `deduction_types.create`    |
 | `POST /deduction-types/{id}/publish`, `/retire` | `deduction_types.publish`                           |
 | `GET /runs`, `/runs/{id}`                       | `runs.read` (total, tanpa orang)                    |
 | `GET /runs/{id}/lines`                          | `run_lines.read` (gaji tiap pegawai)                |
+| `GET /runs/{id}/events`                         | `runs.read` (siapa mengambil langkah apa)           |
+| `POST /runs`, `/runs/{id}/cancel`               | `runs.create`, `runs.cancel`                        |
+| `POST /runs/{id}/approve`, `/finalize`, `/pay`  | `runs.approve`, `runs.finalise`, `runs.pay`         |
+| `POST /runs/{id}/reversal`                      | `runs.reverse`                                      |
 
 **Aturan gaji (#958, bagian pertama).** `awcms_hr_pay_rule_sets` dan `awcms_hr_pay_rule_versions`
 menyimpan ketentuan berlaku-efektif yang ditulis tenant: dirancang satu orang, diterbitkan
@@ -52,8 +57,16 @@ ketentuannya, yang diperiksa saat sebuah baris menyebut versi itu. Belum
 ada route yang menulisnya. Platform tidak membawa tarif: pemberi kerja memeriksa dan
 menerbitkan setiap aturan dan tetap bertanggung jawab.
 
-**Belum ada:** route apa pun yang menulis run atau aturan. Menghitung, menyetujui, dan
-membayar run adalah #960, rekening pembayaran #959, slip gaji #961. Belum ada layar admin. Modul ini tidak memuat tarif pajak maupun aturan negara mana pun.
+**Langkah-langkah run (#960, irisan pertama, `sql/1400`).** Route-nya membuat draft,
+membatalkan, menyetujui, memfinalkan, mencatat pembayaran, meminta pembalikan, dan mengunci
+periode. `application/hr-payroll-run-lifecycle-store.ts` bertanya lebih dulu kepada fungsi
+yang dipakai trigger, supaya penolakan punya status dan kodenya sendiri; trigger yang
+memutuskan.
+
+**Belum ada:** route yang menghitung run, menulis baris, atau menulis aturan. Jadi hari ini
+run yang dibuat lewat route hanya dapat dibatalkan. Perhitungan, baris, netting klaim, dan
+pengganti run yang dibalik adalah irisan #960 berikutnya, rekening pembayaran #959, slip gaji
+#961. Belum ada layar admin. Modul ini tidak memuat tarif pajak maupun aturan negara mana pun.
 
 ## Aturan yang membuatnya aman
 
@@ -96,17 +109,23 @@ mengubah penolakan menjadi status yang tepat.
   trigger maupun handler. Melonggarkan butuh step-up baru; mengetatkan tidak.
 - **Pembacaan meninggalkan jejak.** Pembacaan kompensasi dicatat di transaksi yang sama.
   Bila pencatatan gagal, tidak ada yang dikembalikan.
+- **Menyetujui, memfinalkan, membayar, dan membalik run butuh step-up baru**, dan faktor yang
+  terdaftar.
 - **Perubahan mengembalikan tanda terima.** Isinya tanpa jumlah dan tanpa pegawai, juga
   pada `Idempotency-Key` yang diputar ulang. Baris audit pun tidak memuat jumlah.
 - **Worker tidak punya akses.** Job retensi melaporkan tabel ini sebagai tidak dihitung.
 
 ## Batas yang perlu diketahui sebelum memakainya
 
+- **Dua syarat hanya dipegang route, bukan database.** Bahwa pembayaran menyebut perhitungan
+  yang dibaca, dan sebagian besar syarat penguncian periode: periodenya sudah lewat, periode
+  sebelumnya sudah ditutup, tidak ada run final yang menunggu pembayaran, dan pada mode ketat
+  orangnya tidak mengambil langkah apa pun di run-nya.
 - **Satu kalender per tenant.** Tenant yang punya staf mingguan sekaligus bulanan belum
   didukung: satu kunci bulan dipakai sekali dan periode tidak pernah tumpang tindih.
 - **Periode tidak dapat disunting atau dihapus.** Batalkan yang salah ketik selama masih
   terbuka, lalu tambahkan lagi. Periode yang terkunci, atau yang dirujuk sebuah run, tidak
-  dapat dibatalkan.
+  dapat dibatalkan. Kunci tidak dapat dibuka lagi.
 - **Penyetuju gaji juga butuh `compensation.read`.** Dengan `compensation.approve` saja ia
   memutuskan tanpa melihat jumlahnya.
 - **Pada mode `strict`, orang yang memegang dua tugas ditolak pada langkah kedua**, bukan saat
