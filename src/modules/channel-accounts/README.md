@@ -47,6 +47,7 @@ A **kind** can be refused a capability that its provider's cell allows (`denied`
 | `GET providers`                                                   | `accounts.read`                                          | The matrix                                                                                                                                                     |
 | `GET/POST accounts`, `GET/PATCH/DELETE accounts/{id}`             | `accounts.read` / `create` / `revoke`                    | Keyset list; PATCH renames or `disabled` / re-enable (`pending`); DELETE is a terminal soft delete                                                             |
 | `PUT accounts/{id}/credential`                                    | `credentials.manage`                                     | **Write-only.** MFA enrolment required, conditional step-up, `Idempotency-Key`, audited `warning`                                                              |
+| `PUT/DELETE provider-apps/{provider}`                             | `provider_apps.configure`                                | The tenant's own provider app (Issue #2358). **Write-only.** MFA enrolment, conditional step-up, tenant-wide caller, `Idempotency-Key`, `warning`              |
 | `POST accounts/{id}/disconnect`                                   | `accounts.revoke`                                        | `revoked`, own credential hard-deleted, webhooks revoked; the last live account on an OAuth connection revokes the connection too. `warning`                   |
 | `PUT accounts/{id}/connection`                                    | `accounts.create` (+ `revoke` to end another connection) | Point an account at an authorization of the same external account and purpose, and connect it (Issue #2358). Conditional step-up, `Idempotency-Key`, `warning` |
 | `GET accounts/{id}/health`                                        | `accounts.read`                                          | Reported by connectors, never asserted by a person                                                                                                             |
@@ -93,6 +94,13 @@ Refresh is guarded by a **lease** (`acquireRefreshLease`, a compare-and-set on t
 - **Erasure.** The token-exchange job erases the tokens within a minute or two.
 - **The email.** `channel-accounts:authorization-notice` (every 5 minutes, as `awcms_worker`) queues one email per grant to the owners of the account, or to the person who connected it. Category `channel.authorization_ended`. A tenant that exists already gets the template with `bun run email:templates:seed-defaults`; without it the job reports `undelivered` and tries again for seven days.
 - **At the provider.** Nothing is withdrawn there. The person removes the app in the provider's settings.
+
+### The provider app of a tenant (Issue #2358, ADR-0205, `sql/1410`)
+
+For Instagram, Facebook and TikTok the conversation permission is held by the app of the tenant; YouTube uses the app of the deployment. `PUT provider-apps/{provider}` takes `appId` and `appSecret`; `DELETE` removes both. `awcms_channel_provider_apps` holds the public app id and a reference; the secret is in the vault under the purpose `provider_app_secret` (see "Secrets").
+
+- **Who reads it.** `awcms_social_token` only, through `resolveProviderApp` (`application/provider-app-credential.ts`) and the row that references the secret. It cannot write the table or change or delete the secret. The web login stores and erases it and cannot select it. The key rotation re-encrypts it with every other secret.
+- **Not yet.** No connector calls `resolveProviderApp`, there is no screen and no `GET`, and every provider stays switched off.
 
 ## The reply role `awcms_channel_reply` (Issue #2333)
 
@@ -160,7 +168,7 @@ ADR-0174 (owner decision Q1 (a)): the jobs that will exchange an authorisation c
 
 ## Secrets
 
-`SecretStorePort` (`application/secret-store.ts`) has one adapter, the application key ring: `CHANNEL_SECRETS_ENCRYPTION_KEYS` (`keyId:base64` pairs, the first key writes, all read, 32 bytes each, no default, no plaintext fallback, outside the database and its backups). A KMS or vault adapter can replace it without changing a caller. The only method that returns plaintext, `resolve`, is for connectors and dispatchers of later issues; `tests/channel-accounts-secret-handling.test.ts` holds that no route imports it. Each resolution is counted per tenant and purpose (`snapshotSecretDecryptCounts`) for the dispatcher's alerting. A restore without the ring fails closed.
+`SecretStorePort` (`application/secret-store.ts`) has one adapter, the application key ring: `CHANNEL_SECRETS_ENCRYPTION_KEYS` (`keyId:base64` pairs, the first key writes, all read, 32 bytes each, no default, no plaintext fallback, outside the database and its backups). A KMS or vault adapter can replace it without changing a caller. The only method that returns plaintext, `resolve`, is for connectors and dispatchers; `tests/channel-accounts-secret-handling.test.ts` holds that no route imports it. Each resolution is counted per tenant and purpose (`snapshotSecretDecryptCounts`) for the dispatcher's alerting. A restore without the ring fails closed.
 
 **Rotation:** prepend a key, deploy, run `ops/run-job.sh channel-accounts:secrets:rekey` on the host (idempotent, resumable, batched, race-safe), and remove the old key only after a run that exits 0. The last line counts every secret of every tenant once: `total = rekeyed + alreadyActive + undecryptable + remaining`. The job exits 1 when it refuses to start or fails, 2 when a tenant still has readable rows on an old key (run it again), 3 when rows cannot be decrypted. Each tenant that had something due gets one audit row (`secrets_rekey`) with those five counts, also when an error ends the run after some rows moved. A killed job (the time limit of the runner, a `docker kill`, a lost host) writes no row for the tenant it was working on; the next run counts what that job moved as `alreadyActive`.
 

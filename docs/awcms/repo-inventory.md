@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 503   |
-| `awcms_*` tables                    | 318   |
-| Tables with `FORCE` RLS             | 296   |
+| Migrations                          | 504   |
+| `awcms_*` tables                    | 319   |
+| Tables with `FORCE` RLS             | 297   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1544  |
-| Route files                         | 779   |
+| Test files                          | 1546  |
+| Route files                         | 780   |
 | ADR                                 | 418   |
 
 ### Modules
@@ -569,6 +569,7 @@
 | 501 | `sql/1350_awcms_hr_payroll_line_rule_version.sql`                         |
 | 502 | `sql/1351_awcms_hr_payroll_run_figures_rule_version.sql`                  |
 | 503 | `sql/1360_awcms_inbox_source_projection_grants.sql`                       |
+| 504 | `sql/1410_awcms_channel_provider_apps.sql`                                |
 
 ### Tables & Row-Level Security
 
@@ -621,6 +622,7 @@
 | `awcms_channel_account_health`                 | `sql/318_awcms_channel_accounts_schema.sql`                | yes | yes   |
 | `awcms_channel_accounts`                       | `sql/318_awcms_channel_accounts_schema.sql`                | yes | yes   |
 | `awcms_channel_oauth_states`                   | `sql/318_awcms_channel_accounts_schema.sql`                | yes | yes   |
+| `awcms_channel_provider_apps`                  | `sql/1410_awcms_channel_provider_apps.sql`                 | yes | yes   |
 | `awcms_channel_provider_connections`           | `sql/318_awcms_channel_accounts_schema.sql`                | yes | yes   |
 | `awcms_channel_provider_risk_acknowledgements` | `sql/340_awcms_channel_provider_risk_acknowledgements.sql` | yes | yes   |
 | `awcms_channel_secrets`                        | `sql/318_awcms_channel_accounts_schema.sql`                | yes | yes   |
@@ -897,16 +899,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 1015       |
+| `(root)`      | 1016       |
 | `e2e`         | 65         |
-| `integration` | 462        |
+| `integration` | 463        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 635   |
+| `/api/v1/**`    | 636   |
 | `/admin/**`     | 112   |
 | publik / anonim | 32    |
 

@@ -1984,6 +1984,191 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /api/v1/channel-accounts/provider-apps/{provider}:
+    parameters:
+      - name: provider
+        in: path
+        required: true
+        schema:
+          type: string
+          enum:
+            - facebook
+            - instagram
+            - tiktok
+    put:
+      operationId: writeChannelProviderApp
+      tags:
+        - Channel Accounts
+      summary: Store or replace the tenant's own provider app (WRITE-ONLY).
+      description: >-
+        Stores the public app id and, as envelope-encrypted ciphertext in the
+        channel secret vault (purpose `provider_app_secret`), the app secret of
+        the tenant's own app for Instagram, Facebook or TikTok (Issue #2358,
+        ADR-0205). YouTube uses the app of the deployment and has no entry here.
+        There is no GET: the secret is read by the token jobs only, and neither
+        the response, the audit row, the stored idempotency response nor any log
+        carries it. Storing an app switches no provider on, and no connector
+        uses it yet.
+
+
+        HIGH-RISK: `channel_accounts.provider_apps.configure` declares
+        `requiresMfaEnrolment` (`403 MFA_ENROLMENT_REQUIRED` without a factor);
+        a person with a factor must also present a fresh step-up
+        (`403 STEP_UP_REQUIRED`); the app is tenant-wide, so the permission must
+        come from a tenant-wide grant and the caller must not be confined to
+        business scopes (`403 ACCESS_DENIED`); `Idempotency-Key` is required;
+        the audit row is `warning`. `503 SECRET_STORE_UNAVAILABLE` when
+        CHANNEL_SECRETS_ENCRYPTION_KEYS is not a valid key ring.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - appId
+                - appSecret
+              additionalProperties: false
+              properties:
+                appId:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  description: >-
+                    The public app id. Digits only (at most 32) for Facebook and
+                    Instagram; letters and digits for TikTok.
+                appSecret:
+                  type: string
+                  minLength: 16
+                  maxLength: 128
+                  writeOnly: true
+                  description: >-
+                    The app secret. Letters and digits for Facebook and
+                    Instagram; printable ASCII without a space for TikTok. Never
+                    echoed, in a response or in an error message.
+      responses:
+        "200":
+          description: Stored.
+          content:
+            application/json:
+              example:
+                {
+                  "success": true,
+                  "data":
+                    {
+                      "provider": "instagram",
+                      "replaced": false,
+                      "cipherVersion": 1
+                    },
+                  "meta": {}
+                }
+              schema:
+                type: object
+                required: [success, data, meta]
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required: [provider, replaced, cipherVersion]
+                    properties:
+                      provider:
+                        type: string
+                      replaced:
+                        type: boolean
+                      cipherVersion:
+                        type: integer
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: "`IDEMPOTENCY_CONFLICT`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: >-
+            `CHANNEL_ACCOUNTS_DISABLED` or `SECRET_STORE_UNAVAILABLE`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    delete:
+      operationId: removeChannelProviderApp
+      tags:
+        - Channel Accounts
+      summary: Remove the tenant's own provider app and erase its secret.
+      description: >-
+        Deletes the app of this provider and hard-deletes the ciphertext of its
+        secret. It needs no key ring. Guarded like the write:
+        `channel_accounts.provider_apps.configure` with MFA enrolment, a
+        tenant-wide caller, a conditional step-up, `Idempotency-Key` and a
+        `warning` audit row. `404` when the tenant has no app for the provider.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: Removed.
+          content:
+            application/json:
+              example:
+                {
+                  "success": true,
+                  "data": { "provider": "instagram", "removed": true },
+                  "meta": {}
+                }
+              schema:
+                type: object
+                required: [success, data, meta]
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required: [provider, removed]
+                    properties:
+                      provider:
+                        type: string
+                      removed:
+                        type: boolean
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: "`IDEMPOTENCY_CONFLICT`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: "`CHANNEL_ACCOUNTS_DISABLED`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/channel-accounts/connections:
     get:
       operationId: listChannelConnections
