@@ -337,8 +337,14 @@ pg_class WHERE relrowsecurity` for FORCE.
      - **Single sign-on:** the callback answers 401 `MFA_ENROLLMENT_REQUIRED` with
        `mfaEnrollmentToken`. An API client finishes with
        `POST /api/v1/auth/mfa/totp/enroll/start` and `.../enroll/verify`, header
-       `X-AWCMS-MFA-Enrollment-Token`, without a password. There is no browser page for this
-       step today: the browser shows the JSON.
+       `X-AWCMS-MFA-Enrollment-Token`. There is no browser page for this step today: the
+       browser shows the JSON.
+     - **Single sign-on, and also in another tenant:** one tenant's identity provider is
+       not enough. `enroll/start` answers `PASSWORD_REQUIRED` without `currentPassword`, so
+       the person resets the password first ("forgot password" or `identity:reset-link`)
+       and sends the new one. Where this tenant has password sign-in turned off (403
+       `REAUTHENTICATION_REQUIRED`), they sign in by password in a tenant that allows it and
+       enroll there, or an administrator puts the identity on the break-glass list.
      - **Single sign-on only, in a browser:** let a tenant administrator add the identity to
        the break-glass list (`PATCH /api/v1/auth/sso-policy`, `breakGlassIdentityIds`; send
        the whole list), then "forgot password" and the password sign-in above, then take the
@@ -477,9 +483,15 @@ pg_class WHERE relrowsecurity` for FORCE.
      as the database owner, after the reset:
 
      ```sql
-     UPDATE awcms_principals SET mfa_reenrollment_required_at = now()
+     UPDATE awcms_principals
+        SET mfa_reenrollment_required_at = now(),
+            credential_epoch = credential_epoch + 1,
+            selection_token_hash = NULL,
+            selection_token_expires_at = NULL
       WHERE id = '<principal id>';
      ```
+
+     The new `credential_epoch` ends the person's sessions in every tenant.
 
    - **MFA recovery codes.** A code used after the backup works again. The queries above
      name the accounts where the database about to be overwritten can be read. Reset the

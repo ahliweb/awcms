@@ -40,9 +40,12 @@ import { buildOAuthStateParam } from "../src/lib/auth/oauth-state-token";
 import { POST as enrollStartPOST } from "../src/pages/api/v1/auth/mfa/totp/enroll/start";
 import { POST as enrollVerifyPOST } from "../src/pages/api/v1/auth/mfa/totp/enroll/verify";
 import { base32Decode, generateTotpCode } from "../src/lib/auth/totp";
+import { hashPassword } from "../src/lib/auth/password";
 import {
+  isPrincipalMfaReenrollmentRequired,
   linkIdentityToPrincipal,
-  requirePrincipalMfaReenrollment
+  requirePrincipalMfaReenrollment,
+  setPrincipalCredential
 } from "../src/modules/identity-access/application/principal-store";
 import {
   discoverOidcConfiguration,
@@ -406,7 +409,7 @@ describeOrSkip("tenant SSO (real PostgreSQL + fake OIDC provider)", () => {
     }
 
     expect((await ssoCallback("link")).outcome).toBe("linked");
-    await requirePrincipalMfaReenrollment(sql, principalId!, new Date());
+    await requirePrincipalMfaReenrollment(sql, principalId!);
 
     const login = await ssoCallback("login");
 
@@ -478,6 +481,110 @@ describeOrSkip("tenant SSO (real PostgreSQL + fake OIDC provider)", () => {
     ]);
     // The new factor meets the mark: the next callback is a challenge.
     expect((await ssoCallback("login")).outcome).toBe("mfa_required");
+  });
+
+  test("after a restore, one tenant's single sign-on enrolls no factor for a person who is in two (#2437)", async () => {
+    resetGenericOidcCachesForTests();
+    const email = `two-${randomBytes(4).toString("hex")}@corp.example`;
+    const home = await createTenant();
+    const resident = await createIdentity(home, email);
+    const principalId = await linkIdentityToPrincipal(
+      sql,
+      resident.identityId,
+      email
+    );
+    createdPrincipalIds.push(principalId!);
+
+    const tenantId = await createTenant();
+    const { identityId, tenantUserId } = await createIdentity(tenantId, email);
+    await linkIdentityToPrincipal(sql, identityId, email);
+    const providerId = await createProvider(tenantId, tenantUserId, "okta");
+    const subject = "sub-" + randomBytes(6).toString("hex");
+
+    async function ssoCallback(purpose: "login" | "link") {
+      const request = await startRequest(
+        tenantId,
+        providerId,
+        purpose,
+        purpose === "link" ? identityId : null
+      );
+      currentIdToken = await signer1.sign(
+        idTokenClaims(subject, request.nonce, email)
+      );
+
+      return completeTenantSsoCallback(
+        sql,
+        "okta",
+        request.stateParam,
+        "auth-code",
+        env({ AUTH_MFA_ENABLED: "true" }),
+        new Date(),
+        request.browserBinding
+      );
+    }
+
+    expect((await ssoCallback("link")).outcome).toBe("linked");
+    await requirePrincipalMfaReenrollment(sql, principalId!);
+
+    const login = await ssoCallback("login");
+
+    expect(login.outcome).toBe("mfa_enrollment_required");
+    if (login.outcome !== "mfa_enrollment_required") return;
+
+    const saved: Record<string, string | undefined> = {};
+    const mfaEnv = {
+      AUTH_MFA_ENABLED: "true",
+      AUTH_MFA_SECRET_ENCRYPTION_KEY: randomBytes(32).toString("base64")
+    };
+
+    for (const [name, value] of Object.entries(mfaEnv)) {
+      saved[name] = process.env[name];
+      process.env[name] = value;
+    }
+
+    try {
+      const start = async (body: unknown) => {
+        const response = (await enrollStartPOST({
+          request: new Request("http://localhost/api/v1/route", {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "x-awcms-tenant-id": tenantId,
+              "x-awcms-mfa-enrollment-token": login.enrollmentToken
+            },
+            body: JSON.stringify(body)
+          }),
+          cookies: { get: () => undefined, set: () => {} },
+          clientAddress: "198.51.100.38",
+          locals: {}
+        } as never)) as Response;
+
+        return {
+          status: response.status,
+          body: (await response.json()) as any
+        };
+      };
+      const refused = await start({});
+
+      expect(refused.status).toBe(400);
+      expect(refused.body.error.code).toBe("PASSWORD_REQUIRED");
+      expect(await isPrincipalMfaReenrollmentRequired(sql, principalId!)).toBe(
+        true
+      );
+
+      // What a password reset gives the person, and only the person.
+      const chosen = randomBytes(18).toString("base64url");
+      const hash = await hashPassword(chosen);
+
+      await tx(tenantId, (t) => setPrincipalCredential(t, principalId!, hash));
+
+      expect((await start({ currentPassword: chosen })).status).toBe(200);
+    } finally {
+      for (const [name, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
   });
 
   test("JIT provisioning names the profile from the verified token's name claims, never the email (Issue #1901)", async () => {

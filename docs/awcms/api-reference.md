@@ -2077,7 +2077,7 @@ A field with a wrong value is refused with 400 and named in the answer. A field 
 - **operationId**: `getAuthSsoCallback`
 - **Security**: none (public endpoint)
 
-An account with an active factor gets 401 `MFA_REQUIRED`. After a restore from backup, an account whose second factor changed after the backup (ADR-0209) gets 401 `MFA_ENROLLMENT_REQUIRED` with `mfaEnrollmentToken`: enroll with `enroll/start` and `enroll/verify` (no password needed), which answers with an `sso` session. Where enrollment is not enabled, 403 `MFA_DISABLED`.
+An account with an active factor gets 401 `MFA_REQUIRED`. After a restore from backup, an account whose second factor changed after the backup (ADR-0209) gets 401 `MFA_ENROLLMENT_REQUIRED` with `mfaEnrollmentToken`: enroll with `enroll/start` and `enroll/verify`, which answers with an `sso` session. No password is needed, except where the person also has an identity in another tenant: then `enroll/start` asks for `currentPassword`, which needs a password reset first. Where enrollment is not enabled, 403 `MFA_DISABLED`.
 
 **Parameters**
 

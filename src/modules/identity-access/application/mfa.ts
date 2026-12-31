@@ -49,8 +49,11 @@ import {
 import { resolveActiveSession } from "./session-lookup";
 import {
   clearPrincipalMfaReenrollment,
-  linkIdentityToPrincipal
+  isIssuedBeforeMfaReenrollment,
+  linkIdentityToPrincipal,
+  lockAndCheckMfaReenrollmentForIdentity
 } from "./principal-store";
+import { principalHasOtherTenantIdentity } from "./principal-tenant-reach";
 import * as factorStore from "./principal-mfa-store";
 
 const RECOVERY_CODE_COUNT = 10;
@@ -533,8 +536,8 @@ export async function createEnrollmentGrant(
    * Who is minting it (#1004, H-A). `login` ONLY for a flow that just verified
    * the password; `sso` ONLY for a callback that just verified the identity
    * provider's token (ADR-0209); `switch` for anything reached with a bearer
-   * session alone. `enroll/start` waives re-authentication for `login` and
-   * `sso` and for nothing else.
+   * session alone. `enroll/start` waives re-authentication for `login`, for
+   * `sso` of a person who is in no other tenant, and for nothing else.
    */
   origin: EnrollmentGrantOrigin
 ): Promise<{ token: string; expiresAt: Date }> {
@@ -570,7 +573,9 @@ export type EnrollmentGrant = {
  * Resolves an unconsumed, unexpired enrollment grant to its identity WITHOUT
  * consuming it (both `enroll/start` and `enroll/verify` need it; only
  * `enroll/verify` consumes it via `consumeEnrollmentGrant`). Returns null for
- * any invalid/expired/consumed/non-enrollment token.
+ * any invalid/expired/consumed/non-enrollment token, and for a grant issued
+ * before the person was marked after a restore (ADR-0209): it rests on a
+ * credential from the backup.
  */
 export async function resolveEnrollmentGrant(
   tx: Bun.SQL,
@@ -580,7 +585,8 @@ export async function resolveEnrollmentGrant(
 ): Promise<EnrollmentGrant | null> {
   const tokenHash = hashChallengeToken(token);
   const rows = (await tx`
-    SELECT id, identity_id, expires_at, consumed_at, enrollment_origin
+    SELECT id, identity_id, expires_at, consumed_at, enrollment_origin,
+      created_at::text AS issued_at
     FROM awcms_mfa_challenges
     WHERE tenant_id = ${tenantId} AND challenge_token_hash = ${tokenHash}
       AND purpose = 'enrollment'
@@ -590,12 +596,16 @@ export async function resolveEnrollmentGrant(
     expires_at: Date;
     consumed_at: Date | null;
     enrollment_origin: EnrollmentGrantOrigin | null;
+    issued_at: string;
   }[];
   const row = rows[0];
 
   if (!row) return null;
   if (row.consumed_at !== null) return null;
   if (new Date(row.expires_at).getTime() <= now.getTime()) return null;
+  if (await isIssuedBeforeMfaReenrollment(tx, row.identity_id, row.issued_at)) {
+    return null;
+  }
 
   return {
     challengeId: row.id,
@@ -630,8 +640,10 @@ export type EnrollAuth = {
   bindingHash: string;
   /**
    * Whether `enroll/start` must re-authenticate this caller (#1004): true for a
-   * session and for a `switch`-minted grant; false only for a grant minted right
-   * after a password or a single sign-on was verified.
+   * session, for a `switch`-minted grant, and for an `sso` grant of a person who
+   * also has an identity in another tenant; false only for a grant minted right
+   * after a password was verified, or after the single sign-on of a person of
+   * one tenant.
    */
   requiresReauthentication: boolean;
 };
@@ -677,13 +689,25 @@ export async function resolveEnrollAuth(
       now
     );
     if (grant) {
+      // The factor belongs to the person in every tenant, so one tenant's
+      // identity provider does not vouch for it (ADR-0088, ADR-0209): the same
+      // rule as the fresh-SSO exemption in `mfa-enrollment-reauth.ts`.
+      const requiresReauthentication =
+        grant.origin === "switch" ||
+        (grant.origin === "sso" &&
+          (await principalHasOtherTenantIdentity(
+            tx,
+            tenantId,
+            grant.identityId
+          )));
+
       return {
         identityId: grant.identityId,
         viaEnrollment: true,
         enrollmentChallengeId: grant.challengeId,
         grantOrigin: grant.origin,
         bindingHash: enrollmentBindingHash(`grant:${grant.challengeId}`),
-        requiresReauthentication: grant.origin === "switch"
+        requiresReauthentication
       };
     }
   }
@@ -951,6 +975,17 @@ export async function verifyMfaChallenge(
   );
 
   if (evaluation.outcome === "invalid") {
+    return { ok: false, code: "MFA_CHALLENGE_INVALID" };
+  }
+
+  // ADR-0209: while a new factor is owed, no challenge makes a session,
+  // whatever factor would answer it. Enrollment is the only way on.
+  if (
+    await lockAndCheckMfaReenrollmentForIdentity(tx, challenge!.identity_id)
+  ) {
+    await tx`
+      UPDATE awcms_mfa_challenges SET consumed_at = ${now} WHERE id = ${challenge!.id}
+    `;
     return { ok: false, code: "MFA_CHALLENGE_INVALID" };
   }
 

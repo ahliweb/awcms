@@ -45,9 +45,20 @@ can sign in again. The owner decided:
    `MFA_ENROLLMENT_REQUIRED` with an enrollment grant, whatever the tenant's MFA
    policy says. Only the activation of a new factor clears the mark. Where
    enrollment is turned off (`AUTH_MFA_ENABLED`), the sign-in is refused with
-   `MFA_DISABLED`. The grant of the callback has the origin `sso`: it needs no
-   password, and the session after the enrollment is an `sso` session, so it
-   cannot switch tenants.
+   `MFA_DISABLED`. The grant of the callback has the origin `sso`, and the
+   session after the enrollment is an `sso` session, so it cannot switch tenants.
+6. The factor and the mark belong to the person in every tenant, so one tenant's
+   identity provider does not vouch for the others (ADR-0088). An `sso` grant
+   needs no password only when the person has no identity in another tenant.
+   Otherwise `enroll/start` asks for the current password, which the replay has
+   made void: such a person resets the password first. Where this tenant has
+   password sign-in turned off, they sign in by password in another tenant and
+   enroll there, or an administrator puts the identity on the break-glass list.
+7. What was issued before the replay does not count after it. The replay drops a
+   pending tenant selection; an enrollment grant issued before the mark is
+   refused; no MFA challenge is accepted while the mark is set; and the callback
+   reads the mark again, under the person's row lock, where it writes the
+   session.
 
 ## Alternatives
 
@@ -87,7 +98,10 @@ can sign in again. The owner decided:
   identity sign in by password for that step (runbook, step 7).
 - The enrollment grant of a password sign-in or of a callback is as good as that
   sign-in: whoever holds the credential first sets up the new factor. The password
-  is new by then; a single sign-on account rests on the identity provider.
+  is new by then; a single sign-on account of one tenant rests on that tenant's
+  identity provider.
+- A person of several tenants who has only single sign-on cannot enroll without a
+  password, which costs an administrator step.
 - With a backup or a list from before `sql/1370` nothing is marked. The runbook
   gives the statement that sets the mark by hand.
 - Used MFA recovery codes are not recorded and work again. The runbook reviews them.

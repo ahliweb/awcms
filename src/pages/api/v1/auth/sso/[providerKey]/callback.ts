@@ -1,6 +1,9 @@
 import type { APIRoute } from "astro";
 
-import { clearPrincipalLockoutForIdentity } from "../../../../../../modules/identity-access/application/principal-store";
+import {
+  clearPrincipalLockoutForIdentity,
+  lockAndCheckMfaReenrollmentForIdentity
+} from "../../../../../../modules/identity-access/application/principal-store";
 import { fail } from "../../../../../../modules/_shared/api-response";
 import { getDatabaseClient } from "../../../../../../lib/database/client";
 import {
@@ -225,6 +228,12 @@ export const GET: APIRoute = async ({
   const policy = resolveLoginPolicyConfig();
 
   const mintResult = await withTenant(sql, result.tenantId, async (tx) => {
+    // ADR-0209 — judged again where the session is written: the callback was
+    // judged in an earlier transaction, and a replay may have run since.
+    if (await lockAndCheckMfaReenrollmentForIdentity(tx, result.identityId)) {
+      return null;
+    }
+
     await tx`
       UPDATE awcms_identities
       SET last_login_at = ${now}
@@ -283,6 +292,15 @@ export const GET: APIRoute = async ({
 
   if (mintResult instanceof Response) {
     return mintResult;
+  }
+
+  // The next sign-in attempt is answered with the enrollment grant.
+  if (mintResult === null) {
+    return fail(
+      403,
+      "ACCESS_DENIED",
+      "SSO sign-in could not be completed. Please try again."
+    );
   }
 
   setSessionCookies(

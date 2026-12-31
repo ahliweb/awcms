@@ -173,15 +173,18 @@ export async function findPrincipalById(
  * The mark of ADR-0209: this person's second factor changed after a restored
  * backup, so no session is issued until a new one is active. Set only by the
  * replay after a restore. Keyed on `id =`.
+ *
+ * The time is the statement's (`clock_timestamp()`), not the transaction's: a
+ * sign-in that held the person's row first is then older than the mark, and
+ * what it issued is refused.
  */
 export async function requirePrincipalMfaReenrollment(
   tx: Bun.SQL,
-  principalId: string,
-  now: Date
+  principalId: string
 ): Promise<void> {
   await tx`
     UPDATE awcms_principals
-    SET mfa_reenrollment_required_at = ${now}
+    SET mfa_reenrollment_required_at = clock_timestamp()
     WHERE id = ${principalId}
   `;
 }
@@ -212,29 +215,79 @@ export async function isPrincipalMfaReenrollmentRequired(
 }
 
 /**
- * The same question for whoever an IDENTITY belongs to (single sign-on). An
- * identity that was never linked is resolved by its address, as password
- * sign-in does, so a missed link does not skip the mark.
+ * Whoever an IDENTITY belongs to. An identity that was never linked is resolved
+ * by its address, as password sign-in does, so a missed link does not skip the
+ * mark.
  */
-export async function isMfaReenrollmentRequiredForIdentity(
+async function findPrincipalIdByIdentityOrAddress(
   tx: Bun.SQL,
   identityId: string
-): Promise<boolean> {
+): Promise<string | null> {
   const rows = (await tx`
     SELECT principal_id, login_identifier FROM awcms_identities
     WHERE id = ${identityId}
   `) as { principal_id: string | null; login_identifier: string }[];
   const identity = rows[0];
 
-  if (!identity) return false;
+  if (!identity) return null;
 
-  const principalId =
+  return (
     identity.principal_id ??
-    (await findPrincipalByEmail(tx, identity.login_identifier))?.id;
+    (await findPrincipalByEmail(tx, identity.login_identifier))?.id ??
+    null
+  );
+}
+
+/** Whether the mark is set for an identity's person (single sign-on). */
+export async function isMfaReenrollmentRequiredForIdentity(
+  tx: Bun.SQL,
+  identityId: string
+): Promise<boolean> {
+  const principalId = await findPrincipalIdByIdentityOrAddress(tx, identityId);
 
   return principalId
     ? isPrincipalMfaReenrollmentRequired(tx, principalId)
     : false;
+}
+
+/**
+ * The same question in a transaction that is about to issue a session: the
+ * person's row is locked first, the lock the replay takes, so the replay is
+ * either seen here or comes after the session and ends it.
+ */
+export async function lockAndCheckMfaReenrollmentForIdentity(
+  tx: Bun.SQL,
+  identityId: string
+): Promise<boolean> {
+  const principalId = await findPrincipalIdByIdentityOrAddress(tx, identityId);
+
+  if (!principalId) return false;
+
+  await lockPrincipalById(tx, principalId);
+
+  return isPrincipalMfaReenrollmentRequired(tx, principalId);
+}
+
+/**
+ * Whether something issued to an identity at `issuedAt` (a database timestamp
+ * as text, so no precision is lost) is older than the person's mark.
+ */
+export async function isIssuedBeforeMfaReenrollment(
+  tx: Bun.SQL,
+  identityId: string,
+  issuedAt: string
+): Promise<boolean> {
+  const principalId = await findPrincipalIdByIdentityOrAddress(tx, identityId);
+
+  if (!principalId) return false;
+
+  const rows = (await tx`
+    SELECT true AS required FROM awcms_principals
+    WHERE id = ${principalId}
+      AND mfa_reenrollment_required_at > ${issuedAt}::timestamptz
+  `) as { required: boolean }[];
+
+  return rows.length > 0;
 }
 
 /**
@@ -458,6 +511,22 @@ export async function advancePrincipalCredentialEpoch(
         selection_token_hash = NULL,
         selection_token_expires_at = NULL,
         updated_at = now()
+    WHERE id = ${principalId}
+  `;
+}
+
+/**
+ * Drops a pending tenant-selection token (ADR-0088): it stands for a password
+ * check that a restore has since made void (ADR-0209). Keyed on `id =`.
+ */
+export async function clearPrincipalSelectionToken(
+  tx: Bun.SQL,
+  principalId: string
+): Promise<void> {
+  await tx`
+    UPDATE awcms_principals
+    SET selection_token_hash = NULL,
+        selection_token_expires_at = NULL
     WHERE id = ${principalId}
   `;
 }

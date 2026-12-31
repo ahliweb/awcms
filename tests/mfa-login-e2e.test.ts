@@ -58,7 +58,10 @@ import {
 } from "../src/lib/auth/reset-token";
 import { restampOwnSessionAfterCredentialChange } from "../src/modules/identity-access/application/session-directory";
 import { resolveActiveSession } from "../src/modules/identity-access/application/session-lookup";
-import { PENDING_ENROLLMENT_MAX_FAILURES } from "../src/modules/identity-access/application/mfa";
+import {
+  createEnrollmentGrant,
+  PENDING_ENROLLMENT_MAX_FAILURES
+} from "../src/modules/identity-access/application/mfa";
 
 const DATABASE_URL =
   process.env.MFA_TEST_DATABASE_URL ?? process.env.DATABASE_URL;
@@ -1691,6 +1694,75 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
 
     expect(selected.status).toBe(401);
     expect(selected.body.error.code).toBe("MFA_ENROLLMENT_REQUIRED");
+  });
+
+  test("#2437: nothing issued before the replay is honored after it", async () => {
+    const tenantId = await createTenant();
+    const user = await seedUser(tenantId);
+    const oldSecret = generateTotpSecret();
+    await seedActiveFactor(user.identityId, oldSecret);
+    const principalId = await principalOf(user.identityId);
+    const hash = await hashPassword(PASSWORD);
+
+    await inTenant(tenantId, (tx) =>
+      setPrincipalCredential(tx, principalId, hash)
+    );
+
+    const challenged = await signIn(tenantId, user.loginIdentifier);
+    const tenantless = await signIn("", user.loginIdentifier);
+    const granted = await inTenant(tenantId, (tx) =>
+      createEnrollmentGrant(
+        tx,
+        tenantId,
+        user.identityId,
+        300,
+        new Date(),
+        "login"
+      )
+    );
+
+    expect(challenged.body.error.code).toBe("MFA_REQUIRED");
+    expect(tenantless.status).toBe(409);
+
+    await inTenant(tenantId, (tx) =>
+      replayCredentialChange(
+        tx,
+        tenantId,
+        "mfa_changed",
+        principalId,
+        new Date()
+      )
+    );
+
+    const challenge = await callRoute(challengeVerifyPOST, {
+      tenantId,
+      ip: nextIp(),
+      body: {
+        mfaChallengeToken: challenged.body.error.details.mfaChallengeToken,
+        code: generateTotpCode(oldSecret, Date.now(), CODE_OPTS)
+      }
+    });
+
+    expect(challenge.status).toBe(401);
+
+    const selected = await callRoute(selectTenantPOST, {
+      tenantId,
+      ip: nextIp(),
+      body: {
+        principalToken: tenantless.body.error.details.principalToken,
+        tenantId
+      }
+    });
+
+    expect(selected.body.error.code).toBe("INVALID_CREDENTIALS");
+
+    const start = await callRoute(enrollStartPOST, {
+      tenantId,
+      ip: nextIp(),
+      headers: { "x-awcms-mfa-enrollment-token": granted.token }
+    });
+
+    expect(start.status).toBe(401);
   });
 
   test("#2437: with enrollment turned off the sign-in is refused, not let through", async () => {

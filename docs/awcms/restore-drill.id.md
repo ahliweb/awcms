@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:ff7228d5a03aeb5ae2519ab2de1640a36a8aafe1e11683b9bd4b1ad924eae4cc -->
+<!-- i18n-source-hash: sha256:94ec35de72c9fdc72278973e152ee459282e10f54d800879b491c242defad862 -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -346,8 +346,15 @@ WHERE relrowsecurity` untuk FORCE.
      - **Single sign-on:** callback menjawab 401 `MFA_ENROLLMENT_REQUIRED` dengan
        `mfaEnrollmentToken`. Klien API menyelesaikannya dengan
        `POST /api/v1/auth/mfa/totp/enroll/start` dan `.../enroll/verify`, header
-       `X-AWCMS-MFA-Enrollment-Token`, tanpa kata sandi. Hari ini belum ada halaman browser
-       untuk langkah ini: browser menampilkan JSON-nya.
+       `X-AWCMS-MFA-Enrollment-Token`. Hari ini belum ada halaman browser untuk langkah
+       ini: browser menampilkan JSON-nya.
+     - **Single sign-on, dan juga ada di tenant lain:** penyedia identitas satu tenant
+       tidak cukup. Tanpa `currentPassword`, `enroll/start` menjawab `PASSWORD_REQUIRED`,
+       jadi orang itu lebih dulu mengatur ulang kata sandinya ("lupa kata sandi" atau
+       `identity:reset-link`) lalu mengirim yang baru. Bila tenant ini mematikan login
+       kata sandi (403 `REAUTHENTICATION_REQUIRED`), ia masuk dengan kata sandi di tenant
+       yang mengizinkannya dan mendaftar di sana, atau administrator memasukkan
+       identitasnya ke daftar break-glass.
      - **Hanya single sign-on, lewat browser:** minta administrator tenant menambahkan
        identitas itu ke daftar break-glass (`PATCH /api/v1/auth/sso-policy`,
        `breakGlassIdentityIds`; kirim daftar lengkapnya), lalu "lupa kata sandi" dan login
@@ -492,9 +499,15 @@ WHERE relrowsecurity` untuk FORCE.
      mewajibkannya, sebagai pemilik basis data, sesudah reset:
 
      ```sql
-     UPDATE awcms_principals SET mfa_reenrollment_required_at = now()
+     UPDATE awcms_principals
+        SET mfa_reenrollment_required_at = now(),
+            credential_epoch = credential_epoch + 1,
+            selection_token_hash = NULL,
+            selection_token_expires_at = NULL
       WHERE id = '<principal id>';
      ```
+
+     `credential_epoch` yang baru mengakhiri sesi orang itu di semua tenant.
 
    - **Kode pemulihan MFA.** Kode yang dipakai sesudah backup berlaku lagi. Kueri di atas
      menyebut akunnya bila basis data yang akan ditimpa masih bisa dibaca. Reset MFA tiap

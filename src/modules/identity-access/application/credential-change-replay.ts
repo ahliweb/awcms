@@ -3,7 +3,8 @@
  * (ADR-0209, Issue #2437), inside the caller's transaction. The new value is not
  * known, so the old one is taken away and the person sets it up again. After a
  * change of the second factor the person is also marked: no session is issued
- * until a new factor is active.
+ * until a new factor is active, and grants issued before the mark are refused.
+ * A pending tenant selection is dropped for either change.
  *
  * `principalId` is global: the person loses the old password in every tenant.
  */
@@ -14,6 +15,7 @@ import {
   disableLiveFactors
 } from "./principal-mfa-store";
 import {
+  clearPrincipalSelectionToken,
   lockPrincipalById,
   requirePrincipalMfaReenrollment,
   setPrincipalCredential
@@ -31,8 +33,10 @@ export async function replayCredentialChange(
   if (kind === "mfa_changed") {
     await disableLiveFactors(tx, principalId, now, tenantId);
     await deleteRecoveryCodesForPrincipal(tx, principalId);
-    await requirePrincipalMfaReenrollment(tx, principalId, now);
+    await requirePrincipalMfaReenrollment(tx, principalId);
   }
+
+  await clearPrincipalSelectionToken(tx, principalId);
 
   // Never NULL: sign-in would then accept the restored hash of the identity. It
   // also ends the sessions of the person. After an MFA change too, because the

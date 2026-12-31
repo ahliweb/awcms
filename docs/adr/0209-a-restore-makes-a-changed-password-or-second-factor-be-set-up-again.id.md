@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0209-a-restore-makes-a-changed-password-or-second-factor-be-set-up-again.md)
 
-<!-- i18n-source-hash: sha256:a2c732461474434f5ecdaaed3c472db6fc48a0c3d1242afc744c4cb7b134fbf5 -->
+<!-- i18n-source-hash: sha256:eaca33c928ad2b8ce1b5024ad5054190ca54c3ded5938dd518488ad50116c05c -->
 
 # ADR-0209 — Pemulihan membuat kata sandi atau faktor kedua yang berubah diatur ulang
 
@@ -49,8 +49,19 @@ masuk lagi. Pemilik memutuskan:
    `MFA_ENROLLMENT_REQUIRED` dengan grant pendaftaran, apa pun kebijakan MFA
    tenantnya. Hanya aktivasi faktor baru yang menghapus tandanya. Bila pendaftaran
    dimatikan (`AUTH_MFA_ENABLED`), login ditolak dengan `MFA_DISABLED`. Grant dari
-   callback berasal `sso`: tidak memerlukan kata sandi, dan sesi sesudah pendaftaran
-   adalah sesi `sso`, sehingga tidak bisa pindah tenant.
+   callback berasal `sso`, dan sesi sesudah pendaftaran adalah sesi `sso`, sehingga
+   tidak bisa pindah tenant.
+6. Faktor dan tanda itu milik orangnya di semua tenant, jadi penyedia identitas satu
+   tenant tidak menjamin tenant lain (ADR-0088). Grant `sso` tidak memerlukan kata
+   sandi hanya bila orangnya tidak punya identitas di tenant lain. Selain itu
+   `enroll/start` meminta kata sandi saat ini, yang sudah dibatalkan replay: orang itu
+   mengatur ulang kata sandinya lebih dulu. Bila tenant ini mematikan login kata
+   sandi, ia masuk dengan kata sandi di tenant lain dan mendaftar di sana, atau
+   administrator memasukkan identitasnya ke daftar break-glass.
+7. Yang diterbitkan sebelum replay tidak berlaku sesudahnya. Replay membuang
+   pemilihan tenant yang tertunda; grant pendaftaran yang terbit sebelum tanda
+   ditolak; tidak ada tantangan MFA yang diterima selama tanda terpasang; dan callback
+   membaca tanda itu lagi, di bawah kunci baris orangnya, di tempat sesinya ditulis.
 
 ## Alternatif
 
@@ -91,7 +102,10 @@ masuk lagi. Pemilik memutuskan:
   langkah 7).
 - Grant pendaftaran dari login kata sandi atau callback sekuat login itu sendiri:
   siapa pun yang lebih dulu memegang kredensialnya memasang faktor baru. Kata
-  sandinya saat itu sudah baru; akun single sign-on bersandar pada penyedia identitas.
+  sandinya saat itu sudah baru; akun single sign-on satu tenant bersandar pada
+  penyedia identitas tenant itu.
+- Orang di beberapa tenant yang hanya punya single sign-on tidak bisa mendaftar tanpa
+  kata sandi, dan itu memerlukan satu langkah administrator.
 - Dengan cadangan atau daftar dari sebelum `sql/1370`, tidak ada yang ditandai.
   Runbook memberi pernyataan untuk memasang tandanya secara manual.
 - Kode pemulihan MFA yang sudah dipakai tidak dicatat dan berlaku lagi. Runbook
