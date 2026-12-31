@@ -187,7 +187,8 @@ export const POST: APIRoute = async ({
       ttlMin: policy.sessionTtlMin,
       now,
       issue: {
-        originAuth: "password",
+        // Of the sign-in that stopped at this challenge (ADR-0088).
+        originAuth: result.originAuth,
         clientIpHash: persistableClientIpHash(
           resolveClientIp(request, clientAddress)
         ),

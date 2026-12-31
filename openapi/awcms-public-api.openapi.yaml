@@ -62191,6 +62191,7 @@ components:
             - password
             - sso
             - handoff
+            - switch
           description: How the session was issued. A step-up rotation carries the original value forward.
         clientIpHash:
           type:
@@ -66673,6 +66674,7 @@ components:
             - password
             - sso
             - handoff
+            - switch
         clientIpHash:
           type:
             - string

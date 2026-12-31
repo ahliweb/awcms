@@ -60,6 +60,7 @@ import { restampOwnSessionAfterCredentialChange } from "../src/modules/identity-
 import { resolveActiveSession } from "../src/modules/identity-access/application/session-lookup";
 import {
   createEnrollmentGrant,
+  createMfaChallenge,
   PENDING_ENROLLMENT_MAX_FAILURES
 } from "../src/modules/identity-access/application/mfa";
 
@@ -867,6 +868,70 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
     }
     expect(last).toBe(429);
   });
+
+  // ---- ADR-0088: the challenge carries the sign-in origin ----
+
+  for (const [recorded, expected] of [
+    ["password", "password"],
+    ["sso", "sso"],
+    ["switch", "switch"],
+    [null, "handoff"]
+  ] as const) {
+    test(`ADR-0088: a challenge recorded as ${recorded ?? "nothing"} ends in a ${expected} session`, async () => {
+      const tenantId = await createTenant();
+      const user = await seedUser(tenantId);
+      const secret = generateTotpSecret();
+      await seedActiveFactor(user.identityId, secret);
+      const challenge = await sql.begin(async (tx) => {
+        await tx`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`;
+        return createMfaChallenge(
+          tx,
+          tenantId,
+          user.identityId,
+          300,
+          new Date(),
+          recorded ?? "password"
+        );
+      });
+
+      await sql`SELECT set_config('app.current_tenant_id', ${tenantId}, false)`;
+      if (recorded === null) {
+        await sql`UPDATE awcms_mfa_challenges SET origin_auth = NULL WHERE tenant_id = ${tenantId}`;
+      }
+
+      const verified = await callRoute(challengeVerifyPOST, {
+        tenantId,
+        ip: nextIp(),
+        body: {
+          mfaChallengeToken: challenge.token,
+          code: generateTotpCode(secret, Date.now(), CODE_OPTS)
+        }
+      });
+      expect(verified.status).toBe(200);
+      const token = verified.body.data.token as string;
+
+      await sql`SELECT set_config('app.current_tenant_id', ${tenantId}, false)`;
+      const rows = (await sql`
+        SELECT origin_auth FROM awcms_sessions
+        WHERE tenant_id = ${tenantId} AND token_hash = ${hashSessionToken(token)}
+      `) as { origin_auth: string }[];
+      expect(rows[0]!.origin_auth).toBe(expected);
+
+      // The target has no membership, so a switchable origin answers 404.
+      const targetTenantId = await createTenant();
+      const switched = await callRoute(switchPOST, {
+        tenantId,
+        ip: nextIp(),
+        headers: { authorization: `Bearer ${token}` },
+        body: { tenantId: targetTenantId }
+      });
+      const refused = expected === "sso" || expected === "handoff";
+      expect(switched.status).toBe(refused ? 403 : 404);
+      expect(switched.body.error.code).toBe(
+        refused ? "SESSION_NOT_SWITCHABLE" : "MEMBERSHIP_NOT_FOUND"
+      );
+    });
+  }
 
   // ---- #1004 re-audit: H-A (switch-minted grant), M-A (raceable cap) ----
 

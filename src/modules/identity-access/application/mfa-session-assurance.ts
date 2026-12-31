@@ -275,7 +275,7 @@ export async function stepUpSession(
       ttlMin: input.ttlMin,
       now: input.now,
       issue: {
-        originAuth: origin[0]?.origin_auth ?? "password",
+        originAuth: origin[0]?.origin_auth ?? "handoff",
         clientIpHash: origin[0]?.client_ip_hash ?? null,
         userAgentSummary: origin[0]?.user_agent_summary ?? null
       }
