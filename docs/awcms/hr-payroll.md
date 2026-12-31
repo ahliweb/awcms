@@ -718,7 +718,7 @@ period, list the events of a run.
 - A payment is a recorded fact. The route calls no bank.
 - **Later slices of #960:** the calculation of a regular or off-cycle run and its lines, payslips, the netting of claims and its
   approval, the replacement run, reconciliation, the attendance and commission ports, the
-  check of a payout account that changed (needs #959), late payment, and the question
+  late payment, and the question
   whether a person's data is restricted (ADR-0203).
 
 **Built (#960, second slice, `sql/1460`): the calculation of a reversal**
@@ -737,6 +737,29 @@ period, list the events of a run.
 - **Not covered:** a rate limit or a cap on the lines of one calculation (finding PS-16).
   The size is that of the original run, and a calculation that outlasts the statement
   timeout writes nothing.
+
+**Built (#960, third slice, `sql/1470`): a payout account that changed after the approval
+(PS-12; owner decision, 1 January 2027).** `finalize` and `pay` answer
+`409 RUN_PAYOUT_ACCOUNT_CHANGED`.
+
+- **Changed** means: for an employment the run pays (its live lines net more than zero), an
+  account was put in force after `approved_at` of the run, or one that was in force was
+  retired after it. A first account and the same number added again count. A proposal that
+  was not approved and a key rotation do not. A change between the calculation and the
+  approval does not.
+- A reversal moves no money and is never refused.
+- **The way out is a new run.** No step leads from `approved` or `finalized` back to
+  `calculated`. An approved run is cancelled; a finalized one is reversed (it was not paid,
+  so the reversal holds no claim). The new run is calculated and approved. Calculating a
+  regular or off-cycle run has no route yet (below).
+- The answer and the audit row (`hr_payroll.run.payout_account_changed`, `critical`, with
+  the run, its period and the step) name no account and no employee. Who changed which
+  account is in the audit rows of the accounts.
+- **Concurrency.** Approve, finalize and pay take a share lock on the employments of the
+  run, which every writer of a payout account locks first. A step waits for a change that is
+  being written; a later change is stamped later. A change after the payment is not covered
+  by anything here.
+- **Not built:** the account a line or payslip was calculated against (#961).
 
 **Calculation reads attendance and commission as snapshots**: attendance summary
 (worked and overtime minutes) and payable commission accruals are read **through
@@ -2214,7 +2237,7 @@ _Columns:_ Id — Severity — Finding — Required control — Implemented by
   - Severity: Required
   - Finding: **Account removal and swap.** The privilege table gives `awcms_app` DELETE on payout accounts: an insider adds an account, gets paid, deletes it, and only an audit row remains. Changing an account just before payment is the standard payroll fraud and has no control beyond a `warning` row.
   - Required control: Removal is a `retired_at` stamp (soft retire), physical removal only through `data_lifecycle`; a payslip/line stores the `payout_account_id` it was calculated against; `pay` and finalize refuse (or flag for review) a run whose employment changed its account after the approved calculation; changing another person's account is proposed/confirmed by two actors or notifies the employee out of band (no account details in the notice).
-  - Implemented by: #959, **built**: no DELETE, `retired_at`, two actors. **#960 and #961, open**: the `payout_account_id` on a line or payslip, and the run whose employment changed its account
+  - Implemented by: #959, **built**: no DELETE, `retired_at`, two actors. #960, **built** (`sql/1470`): finalize and pay refuse a run whose employment changed its account after the approval (§7.2). **#961, open**: the `payout_account_id` on a line or payslip
 - **PS-13**
   - Severity: Required
   - Finding: **Conditional step-up has no teeth without enrolment.** A holder with no MFA factor performs reveal, relax-SoD, approve, finalize, pay, reverse with no second factor; "enforceable through the tenant MFA policy" is unbuilt.

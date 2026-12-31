@@ -3539,6 +3539,96 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       });
     });
 
+    test("a payout account that changed after the approval stops finalize and pay, and a reversal is the way out (PS-12)", async () => {
+      if (!handlerReady) return;
+      const hr = await seedPerson(ALL);
+      const approver = await seedPerson(RUN_APPROVER);
+      const payer = await seedPerson(RUN_PAYER);
+      const putInForce = async (employmentId: string, number: string) => {
+        const { id } = await seedAccount(number, employmentId);
+        expect((await approveAccount(hr.token, id)).status).toBe(200);
+
+        return id;
+      };
+
+      // In force before the approval: nothing changed, the run is paid.
+      const steady = await seedEmployment();
+      await putInForce(steady, "20000000001");
+      const unchanged = (await seedRun(steady)).runId;
+
+      for (const answer of [
+        await approveRun(approver.token, unchanged),
+        await finalizeRun(approver.token, unchanged),
+        await payRun(payer.token, unchanged)
+      ]) {
+        expect(answer.status).toBe(200);
+      }
+
+      // Put in force after the approval: finalize is refused, cancel stays open.
+      const approvedOnly = await seedEmployment();
+      const first = (await seedRun(approvedOnly)).runId;
+
+      expect((await approveRun(approver.token, first)).status).toBe(200);
+      await putInForce(approvedOnly, ACCOUNT);
+
+      const refused = await finalizeRun(approver.token, first);
+
+      expect(refusalOf(refused)).toEqual([409, "RUN_PAYOUT_ACCOUNT_CHANGED"]);
+      expect(JSON.stringify(refused.body)).not.toContain(ACCOUNT_DIGITS);
+      expect(JSON.stringify(refused.body)).not.toContain(approvedOnly);
+      expect(await stateOf(first)).toBe("approved");
+      expect((await cancelRun(hr.token, first)).status).toBe(200);
+
+      // Retired after finalize: pay is refused, and the reversal goes through.
+      const finalizedOnly = await seedEmployment();
+      const account = await putInForce(finalizedOnly, "20000000002");
+      const second = (await seedRun(finalizedOnly)).runId;
+
+      await advanceRun(second, "finalized");
+      expect((await retireAccount(hr.token, account)).status).toBe(200);
+
+      const unpaid = await payRun(payer.token, second);
+
+      expect(refusalOf(unpaid)).toEqual([409, "RUN_PAYOUT_ACCOUNT_CHANGED"]);
+      expect(JSON.stringify(unpaid.body)).not.toContain(finalizedOnly);
+      expect(await stateOf(second)).toBe("finalized");
+
+      const recorded = await audits("hr_payroll.run.payout_account_changed");
+
+      expect(recorded.map((row) => row.attributes.step)).toEqual([
+        "finalized",
+        "paid"
+      ]);
+      for (const row of recorded) {
+        expect(row.severity).toBe("critical");
+        for (const secret of [
+          ACCOUNT_DIGITS,
+          "20000000002",
+          HOLDER,
+          account,
+          approvedOnly,
+          finalizedOnly
+        ]) {
+          expect(row.text).not.toContain(secret);
+        }
+      }
+
+      const asker = await seedPerson(["hr_payroll.runs.reverse"]);
+      const calculator = await seedPerson(["hr_payroll.runs.calculate"]);
+      const reversalId = idOf(
+        await askReversal(asker.token, second, await seedPeriod())
+      );
+
+      for (const answer of [
+        await calculateRun(calculator.token, reversalId),
+        await approveRun(approver.token, reversalId),
+        await finalizeRun(approver.token, reversalId)
+      ]) {
+        expect(answer.status).toBe(200);
+      }
+      expect(await stateOf(second)).toBe("reversed");
+    });
+
     test("only a reversal is calculated, and not by who asked for it or whom it takes money from", async () => {
       if (!handlerReady) return;
       const asker = await seedPerson([

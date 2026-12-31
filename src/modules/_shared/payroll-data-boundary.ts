@@ -931,6 +931,13 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
     ],
     triggers: [
       {
+        name: "awcms_hr_payroll_runs_account_guard",
+        function: "awcms_hr_payroll_runs_account_guard",
+        type: 19,
+        functionSha256:
+          "190a3d234fff145e364b60c0c9296a4615e2dced6b86b37d51172dbd273ab7db"
+      },
+      {
         name: "awcms_hr_payroll_runs_guard",
         function: "awcms_hr_payroll_runs_guard",
         type: 31,
@@ -996,6 +1003,18 @@ export const PAYROLL_REQUIRED_TABLE_FINGERPRINTS: Readonly<
           "public.awcms_hr_payroll_recovery_problem(p_tenant uuid, p_run uuid)",
         functionSha256:
           "e850cc90f5c6107795141ffa887eb8d03b839b281eeb50e1fe391a5abfc383bf"
+      },
+      {
+        signature:
+          "public.awcms_hr_payroll_lock_run_payees(p_tenant uuid, p_run uuid)",
+        functionSha256:
+          "bca4240197c908d611403b1c511ded598fb3709f4129d3338585b8e71e3135e6"
+      },
+      {
+        signature:
+          "public.awcms_hr_payroll_run_payout_changed(p_tenant uuid, p_run uuid)",
+        functionSha256:
+          "f09fdb665916bda538c86e1c27515cc66964fea7b87563e79a80a5292121373d"
       }
     ],
     foreignKeys: [

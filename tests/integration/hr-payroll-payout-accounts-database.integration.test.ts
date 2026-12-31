@@ -30,8 +30,17 @@ import {
   teardownIntegrationDatabase
 } from "./harness";
 import {
+  addLine,
+  approve as approveRun,
   asActor,
   assertRejected,
+  CALCULATE,
+  cancel,
+  createPeriod,
+  createRun,
+  finalize,
+  move,
+  PAY,
   seedEmployment,
   seedLogin,
   shareAPrincipal,
@@ -583,5 +592,112 @@ suite("payout account database invariants (Issue #959)", () => {
     });
 
     expect(rows[0].approved_by).toBe(checker.userId);
+  });
+
+  describe("a change after the approval of a run (Issue #960, sql/1470)", () => {
+    const CHANGED = /a payout account changed after the approval/;
+    let payer: Login;
+    let run: string;
+
+    beforeEach(async () => {
+      payer = await seedLogin(TENANT);
+      const period = await createPeriod(TENANT, maker.userId, "2099-01");
+      run = await createRun(TENANT, maker.userId, period);
+      await addLine(TENANT, maker.userId, run, employment);
+      await move(TENANT, maker.userId, run, CALCULATE);
+    });
+
+    const step = (who: Login, change: string) =>
+      move(TENANT, who.userId, run, change);
+
+    async function inForce(number = NUMBER, of = employment): Promise<string> {
+      const id = await add(maker.userId, of, { number });
+      await approve(checker.userId, id);
+
+      return id;
+    }
+
+    test("what was settled before the approval, or never in force, changes nothing", async () => {
+      await retire(maker.userId, await inForce("20000000001"));
+      await inForce();
+      await step(checker, approveRun(1));
+      await retire(
+        maker.userId,
+        await add(maker.userId, employment, {
+          number: "20000000002"
+        })
+      );
+      await add(maker.userId, employment, { number: "20000000003" });
+      // Another employment, which this run does not pay.
+      await inForce("20000000004", await seedEmployment(TENANT));
+
+      await step(checker, finalize(1));
+      await step(payer, PAY);
+    });
+
+    test("an account put in force after the approval refuses finalize; cancel stays open", async () => {
+      await step(checker, approveRun(1));
+      await inForce();
+
+      await assertRejected(step(checker, finalize(1)), CHANGED);
+      await step(maker, cancel());
+    });
+
+    test("an account retired after the approval refuses finalize", async () => {
+      const account = await inForce();
+      await step(checker, approveRun(1));
+      await retire(maker.userId, account);
+
+      await assertRejected(step(checker, finalize(1)), CHANGED);
+    });
+
+    test("an account replaced after finalize refuses the payment", async () => {
+      const account = await inForce();
+      await step(checker, approveRun(1));
+      await step(checker, finalize(1));
+      await retire(maker.userId, account);
+      await inForce("20000000001");
+
+      await assertRejected(step(payer, PAY), CHANGED);
+    });
+
+    /** Holds an approval of an account open while `change` is tried on the run. */
+    async function duringAnApproval(who: Login, change: string) {
+      const account = await add(maker.userId, employment);
+      const written = Promise.withResolvers<void>();
+      const gate = Promise.withResolvers<void>();
+      const writing = asActor(TENANT, checker.userId, async (tx) => {
+        await tx`UPDATE awcms_hr_payout_accounts SET status = 'approved'
+                 WHERE id = ${account}`;
+        written.resolve();
+        await gate.promise;
+      });
+      await written.promise;
+      let settled = false;
+      const stepping = step(who, change).then(
+        () => "done",
+        (error: Error) => error.message
+      );
+      void stepping.then(() => {
+        settled = true;
+      });
+      await Bun.sleep(300);
+      expect(settled).toBe(false);
+      gate.resolve();
+      await writing;
+
+      return await stepping;
+    }
+
+    test("a finalization waits for an account that is being approved, and is refused", async () => {
+      await step(checker, approveRun(1));
+
+      expect(await duringAnApproval(checker, finalize(1))).toMatch(CHANGED);
+    });
+
+    test("an approval of the run waits for it too, and then covers it", async () => {
+      expect(await duringAnApproval(checker, approveRun(1))).toBe("done");
+      await step(checker, finalize(1));
+    });
   });
 });

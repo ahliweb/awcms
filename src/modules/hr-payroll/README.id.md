@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:4a4aa27d71c1685ce7199d796cfe753357d81e35557ad3766d841e51564a5308 -->
+<!-- i18n-source-hash: sha256:765b41e14f063c7f95512fdaaeb4cad1d7572695ba54cace95584f0367352086 -->
 
 # `hr_payroll`
 
@@ -163,8 +163,9 @@ mengubah penolakan menjadi status yang tepat.
 - **Penyetuju rekening pembayaran mengetik ulang nomornya** dan hanya melihat empat karakter
   terakhirnya. Siapa pun yang pernah membuka (reveal) nomor itu, lewat login mana pun, tidak boleh menyetujuinya, dan rekening yang juga membayar pengusul atau penyetuju tidak disetujui untuk karyawan lain (`docs/awcms/hr-payroll.id.md` bagian 7.1). Nomor yang salah dibatasi per login, bukan per rekening. Rekening yang
   dimiliki karyawan lain diperbolehkan setelah `acknowledgeSharedAccount`.
-- **Belum ada run yang memakai rekening pembayaran.** #960 harus menolak atau menandai run
-  yang kepegawaiannya mengganti rekening setelah persetujuan.
+- **Belum ada run yang mencatat rekening pembayaran** (#961). Finalize dan pay ditolak bila
+  rekening pegawai yang dibayar run itu berubah setelah persetujuan (`sql/1470`,
+  `docs/awcms/hr-payroll.id.md` bagian 7.2); jalan keluarnya run baru.
 - **Masa simpan rekening yang dipensiunkan sudah diputuskan dan belum dibangun.** Selama
   catatan penggajian yang memakainya, selain itu 180 hari (pemilik, 31 Desember 2026). Tidak
   ada yang menghapusnya: belum ada baris atau slip gaji yang menyebut rekening yang dipakai.

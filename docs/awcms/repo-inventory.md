@@ -8,7 +8,7 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 41    |
-| Migrations                          | 516   |
+| Migrations                          | 517   |
 | `awcms_*` tables                    | 322   |
 | Tables with `FORCE` RLS             | 300   |
 | RLS-free tables (global, by design) | 22    |
@@ -582,6 +582,7 @@
 | 514 | `sql/1430_awcms_operational_history_retention.sql`                        |
 | 515 | `sql/1440_awcms_mfa_challenge_origin_auth.sql`                            |
 | 516 | `sql/1460_awcms_hr_payroll_reversal_calculation.sql`                      |
+| 517 | `sql/1470_awcms_hr_payroll_payout_account_change.sql`                     |
 
 ### Tables & Row-Level Security
 
