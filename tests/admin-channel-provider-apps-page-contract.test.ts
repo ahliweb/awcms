@@ -49,10 +49,9 @@ describe("the provider app screen and its routes share one rule", () => {
 
 describe("no app secret is read, rendered or kept", () => {
   test("the metadata read selects no secret reference", () => {
-    const list = directory.slice(
-      directory.indexOf("export async function listProviderApps"),
-      directory.indexOf("export async function writeProviderApp")
-    );
+    // Only the body of the list: the writers below it name the secret row.
+    const start = directory.indexOf("export async function listProviderApps");
+    const list = directory.slice(start, directory.indexOf("\n}\n", start));
 
     expect(list).toContain("a.app_id");
     expect(list).not.toContain("secret");
