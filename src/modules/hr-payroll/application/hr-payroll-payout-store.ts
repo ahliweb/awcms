@@ -22,10 +22,11 @@ import {
   type StoredAccount
 } from "../domain/hr-payroll-payout-account";
 import { HR_PAYROLL_MODULE_KEY } from "../domain/hr-payroll-permissions";
-import type {
-  PayoutAccountInput,
-  PayoutApprovalInput,
-  PayoutScheme
+import {
+  PAYOUT_SCHEMES,
+  type PayoutAccountInput,
+  type PayoutApprovalInput,
+  type PayoutScheme
 } from "../domain/hr-payroll-validation";
 import { setPayrollActor, type PayrollActor } from "./hr-payroll-actor";
 import {
@@ -177,7 +178,7 @@ export type PayoutAccountRefusal =
   | { outcome: "number_mismatch" }
   /** The hash of the row is under a key that is gone, so nothing can be compared. */
   | { outcome: "unreadable" }
-  /** Another employee has the account and the approver has not said they saw it. */
+  /** Another employee has or had the account and the approver has not said they saw it. */
   | { outcome: "shared_account" }
   | { outcome: "invalid_state"; status: PayoutAccountStatus };
 
@@ -408,8 +409,10 @@ export type PayoutAccountDecision =
   { outcome: "ok"; account: MaskedPayoutAccount } | PayoutAccountRefusal;
 
 /**
- * Whether a live account of another PERSON has this number. A second employment of
- * the same profile is not another employee. Only a boolean leaves this query.
+ * Whether another PERSON has, or had in force, an account with this number: a
+ * retired row counts when it was approved, a withdrawn proposal does not. A second
+ * employment of the same profile is not another employee. Only a boolean leaves
+ * this query.
  */
 async function anotherEmployeeHasIt(
   tx: Bun.SQL,
@@ -423,7 +426,8 @@ async function anotherEmployeeHasIt(
       FROM awcms_hr_payout_accounts a
       JOIN awcms_hr_employments e
         ON e.tenant_id = a.tenant_id AND e.id = a.employment_id
-      WHERE a.tenant_id = ${tenantId} AND a.status <> 'retired'
+      WHERE a.tenant_id = ${tenantId}
+        AND (a.status <> 'retired' OR a.approved_at IS NOT NULL)
         AND a.account_hash = ANY(${tx.array(candidates, "text")})
         AND e.profile_id <> (
           SELECT profile_id FROM awcms_hr_employments
@@ -516,8 +520,8 @@ async function approverRevealedNumber(
 }
 
 /**
- * Whether the proposer or the approver is paid to this number through a live
- * account of a DIFFERENT employee. An employment is theirs when it pays them
+ * Whether the proposer or the approver is, or was, paid to this number through an
+ * account of a DIFFERENT employee (live, or retired after it was in force). An employment is theirs when it pays them
  * (`awcms_hr_payroll_is_payee`) or when its linked login, now or last, is the same
  * person as theirs, so another login of theirs counts. Only booleans leave.
  */
@@ -544,7 +548,8 @@ async function decidersWithTheAccount(
     FROM awcms_hr_payout_accounts a
     JOIN awcms_hr_employments e
       ON e.tenant_id = a.tenant_id AND e.id = a.employment_id
-    WHERE a.tenant_id = ${tenantId} AND a.status <> 'retired'
+    WHERE a.tenant_id = ${tenantId}
+        AND (a.status <> 'retired' OR a.approved_at IS NOT NULL)
       AND a.account_hash = ANY(${tx.array(candidates, "text")})
       AND e.profile_id <> (
         SELECT profile_id FROM awcms_hr_employments
@@ -667,12 +672,19 @@ export async function approvePayoutAccount(
     rings
   );
 
+  // A reveal shows the digits whatever the scheme of the row, so both are asked.
   if (
     await approverRevealedNumber(
       tx,
       tenantId,
       actor.actorTenantUserId,
-      candidates
+      PAYOUT_SCHEMES.flatMap((scheme) =>
+        accountHashCandidates(
+          confirmation.accountNumber,
+          { tenantId, scheme },
+          rings
+        )
+      )
     )
   ) {
     return refuseRevealed();
@@ -723,7 +735,7 @@ export async function approvePayoutAccount(
       resourceType: "payout_account",
       resourceId: id,
       severity: "warning",
-      message: "An approval waits: another employee has the account.",
+      message: "An approval waits: another employee has or had the account.",
       attributes: { employmentId: current.employmentId },
       correlationId: actor.correlationId
     });

@@ -92,7 +92,7 @@ export function payoutAccountRefusal(refusal: PayoutAccountRefusal): Response {
       return fail(
         409,
         "PAYOUT_ACCOUNT_SHARED_UNCONFIRMED",
-        "Another employee has this account. Check that this is intended, then approve again with acknowledgeSharedAccount set to true.",
+        "Another employee has or had this account. Check that this is intended, then approve again with acknowledgeSharedAccount set to true.",
         {},
         undefined,
         { "cache-control": "no-store" }

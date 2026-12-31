@@ -4959,20 +4959,27 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       ]);
     });
 
-    test("a retired account of the approver does not refuse the approval", async () => {
+    test("a former account of the approver refuses the approval, a withdrawn proposal does not", async () => {
       if (!handlerReady) return;
       const boss = await seedPerson(ALL);
       const hr = await seedPerson(ALL);
-      const mine = await seedAccount(
-        ACCOUNT,
-        await seedEmployment({ profileId: boss.profileId })
-      );
+      const mine = await seedEmployment({ profileId: boss.profileId });
+      const withdrawn = await seedAccount(ACCOUNT, mine);
 
-      expect((await retireAccount(hr.token, mine.id)).status).toBe(200);
+      expect((await retireAccount(hr.token, withdrawn.id)).status).toBe(200);
       expect(
         (await approveAccount(boss.token, (await seedAccount(ACCOUNT)).id))
           .status
       ).toBe(200);
+
+      const former = await seedAccount(ACCOUNT, mine);
+
+      expect((await approveAccount(hr.token, former.id)).status).toBe(200);
+      expect((await retireAccount(hr.token, former.id)).status).toBe(200);
+      expect(
+        (await approveAccount(boss.token, (await seedAccount(ACCOUNT)).id)).body
+          .error?.code
+      ).toBe("PAYOUT_ACCOUNT_NOT_INDEPENDENT");
     });
 
     test("wrong numbers sent at once are counted one by one", async () => {

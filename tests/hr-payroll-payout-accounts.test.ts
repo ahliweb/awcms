@@ -392,6 +392,7 @@ describe("the store decides before the trigger does", () => {
       inserted: 0,
       approved: 0,
       statements: [] as string[],
+      revealHashes: [] as string[],
       audits: [] as {
         action: string;
         resource_id: string;
@@ -410,6 +411,7 @@ describe("the store decides before the trigger does", () => {
         return [{ revealed_this_row: answers.revealedRow ?? false }];
       }
       if (text.includes("AS revealed_this_number")) {
+        seen.revealHashes = values.find(Array.isArray) as string[];
         return [{ revealed_this_number: answers.revealedNumber ?? false }];
       }
       if (text.includes("AS proposer_has_it")) {
@@ -707,6 +709,23 @@ describe("the store decides before the trigger does", () => {
     expect((await answer.json()).error.code).toBe(
       "PAYOUT_ACCOUNT_NOT_INDEPENDENT"
     );
+  });
+
+  test("accounts once in force count, and a reveal counts for either scheme", async () => {
+    const { tx, seen } = fakeTx({ account: eligible() });
+
+    expect((await approve(tx)).outcome).toBe("ok");
+
+    for (const marker of ["AS proposer_has_it", "AS shared"]) {
+      expect(seen.statements.find((text) => text.includes(marker))).toContain(
+        "(a.status <> 'retired' OR a.approved_at IS NOT NULL)"
+      );
+    }
+    for (const scheme of ["bank", "wallet"] as const) {
+      expect(seen.revealHashes).toContain(
+        accountHashCandidates(NUMBER, { tenantId: TENANT, scheme }, OLD)[0]!
+      );
+    }
   });
 
   test("an approval locks out reveals before it reads anything", async () => {
