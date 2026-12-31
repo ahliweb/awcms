@@ -251,7 +251,7 @@ describeOrSkip("MFA (real PostgreSQL)", () => {
     const code = generateTotpCode(secret, verifyAt.getTime(), CODE_OPTS);
 
     const c1 = await tx(tenantId, (t) =>
-      createMfaChallenge(t, tenantId, identityId, 300, verifyAt)
+      createMfaChallenge(t, tenantId, identityId, 300, verifyAt, "password")
     );
     const first = await tx(tenantId, (t) =>
       verifyMfaChallenge(t, tenantId, c1.token, { code }, MFA_ENV, 5, verifyAt)
@@ -259,7 +259,7 @@ describeOrSkip("MFA (real PostgreSQL)", () => {
     expect(first.ok).toBe(true);
 
     const c2 = await tx(tenantId, (t) =>
-      createMfaChallenge(t, tenantId, identityId, 300, verifyAt)
+      createMfaChallenge(t, tenantId, identityId, 300, verifyAt, "password")
     );
     const replay = await tx(tenantId, (t) =>
       verifyMfaChallenge(t, tenantId, c2.token, { code }, MFA_ENV, 5, verifyAt)
@@ -277,10 +277,10 @@ describeOrSkip("MFA (real PostgreSQL)", () => {
     const code = generateTotpCode(secret, verifyAt.getTime(), CODE_OPTS);
 
     const c1 = await tx(tenantId, (t) =>
-      createMfaChallenge(t, tenantId, identityId, 300, verifyAt)
+      createMfaChallenge(t, tenantId, identityId, 300, verifyAt, "password")
     );
     const c2 = await tx(tenantId, (t) =>
-      createMfaChallenge(t, tenantId, identityId, 300, verifyAt)
+      createMfaChallenge(t, tenantId, identityId, 300, verifyAt, "password")
     );
 
     const [r1, r2] = await Promise.all([
@@ -348,10 +348,10 @@ describeOrSkip("MFA (real PostgreSQL)", () => {
 
     const at = new Date(enrollAt.getTime() + 120_000);
     const c1 = await tx(tenantId, (t) =>
-      createMfaChallenge(t, tenantId, identityId, 300, at)
+      createMfaChallenge(t, tenantId, identityId, 300, at, "password")
     );
     const c2 = await tx(tenantId, (t) =>
-      createMfaChallenge(t, tenantId, identityId, 300, at)
+      createMfaChallenge(t, tenantId, identityId, 300, at, "password")
     );
 
     const [r1, r2] = await Promise.all([
@@ -470,7 +470,7 @@ describeOrSkip("MFA (real PostgreSQL)", () => {
       )
     );
     const c = await tx(tenantId, (t) =>
-      createMfaChallenge(t, tenantId, identityId, 300, at)
+      createMfaChallenge(t, tenantId, identityId, 300, at, "password")
     );
     const wrongCode = await tx(tenantId, (t) =>
       verifyMfaChallenge(
@@ -693,7 +693,7 @@ describeOrSkip("MFA (real PostgreSQL)", () => {
       // that way: a challenge issued by tenant A becoming visible to tenant B is
       // a challenge tenant B could exchange for a session.
       await tx(tenantA, (t) =>
-        createMfaChallenge(t, tenantA, identityA, 300, at)
+        createMfaChallenge(t, tenantA, identityA, 300, at, "password")
       );
 
       // Control on the control: as awcms_app scoped to tenant A, the row IS
@@ -869,7 +869,7 @@ describeOrSkip("MFA (real PostgreSQL)", () => {
     `;
 
     const c = await tx(tenantId, (t) =>
-      createMfaChallenge(t, tenantId, identityId, 300, at)
+      createMfaChallenge(t, tenantId, identityId, 300, at, "password")
     );
     const r = await tx(tenantId, (t) =>
       verifyMfaChallenge(
