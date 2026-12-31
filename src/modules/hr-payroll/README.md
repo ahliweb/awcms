@@ -146,7 +146,7 @@ refusal into the right status.
   mode the person took no step in its runs.
 - **SQL as `awcms_app` chooses the actor.** The triggers stop a handler mistake, not a
   compromised application role. That session can also overwrite a stored account ciphertext.
-- **An approver of a payout account types its number again** and sees only the last four characters. A match proves that two people typed the same number, not that the paper form is right. Wrong numbers are limited per login, not per account. An account another employee has is allowed after `acknowledgeSharedAccount`.
+- **An approver of a payout account types its number again** and sees only the last four characters. A match does not prove that two people read it from the paper form: an approver with `reveal` can read it first, and the `approved` audit row then says `approverRevealedIt`. Wrong numbers are limited per login, not per account. An account another employee has is allowed after `acknowledgeSharedAccount`.
 - **No run uses a payout account yet.** #960 has to refuse or flag a run whose employment
   changed its account after the approval.
 - **Retention of a retired account is decided and not built.** As long as the payroll records that used it, else 180 days (owner, 31 December 2026). Nothing deletes one: no line or payslip names the account it used.

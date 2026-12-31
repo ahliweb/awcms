@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:62fafdcd59e1e26cd297992d1be0845b3dae38f3dd5af933c96bc7f575634c37 -->
+<!-- i18n-source-hash: sha256:8bbddf3edfdd52d554974c8ad3768b3744a28b6b191049728ccb9b32e5405d02 -->
 
 # `hr_payroll`
 
@@ -158,8 +158,7 @@ mengubah penolakan menjadi status yang tepat.
   role aplikasi yang sudah dikuasai orang lain. Sesi itu juga dapat menimpa ciphertext
   rekening yang tersimpan.
 - **Penyetuju rekening pembayaran mengetik ulang nomornya** dan hanya melihat empat karakter
-  terakhirnya. Kecocokan membuktikan dua orang mengetik nomor yang sama, bukan bahwa formulir
-  kertasnya benar. Nomor yang salah dibatasi per login, bukan per rekening. Rekening yang
+  terakhirnya. Kecocokan tidak membuktikan bahwa dua orang membacanya dari formulir kertas: penyetuju yang memegang `reveal` dapat membacanya lebih dulu, dan baris audit `approved` lalu memuat `approverRevealedIt`. Nomor yang salah dibatasi per login, bukan per rekening. Rekening yang
   dimiliki karyawan lain diperbolehkan setelah `acknowledgeSharedAccount`.
 - **Belum ada run yang memakai rekening pembayaran.** #960 harus menolak atau menandai run
   yang kepegawaiannya mengganti rekening setelah persetujuan.

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:5a91ac548d13d412967aee59b73b2606106fa786a58d778b590d05a1e5ee3fe0 -->
+<!-- i18n-source-hash: sha256:985ac6846197ed53337b793a0016880cacf1faf4fd1ee855a3457ed3021e5963 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -617,8 +617,8 @@ ada layar, dan belum ada run, slip gaji, atau pembayaran yang membaca rekening.
   persetujuan bila kepegawaian itu belakangan ditautkan ke pengusulnya: tarik usulannya, lalu
   orang lain menambahkannya lagi. Mode §7.5 tidak melonggarkannya. Satu orang dapat memensiunkan rekening sendirian: tidak ada uang yang
   berpindah, tetapi kepegawaian itu menjadi tanpa rekening.
-- **Penyetuju mengetik ulang nomornya** dari dokumen sumber (keputusan pemilik, 31 Desember 2026). Server membandingkan hash berkuncinya dengan yang tersimpan; jawaban dan baris audit tidak pernah memuat nomor, baik yang diketik maupun yang tersimpan. Nomor yang tidak cocok dijawab `409 PAYOUT_ACCOUNT_NUMBER_MISMATCH` dan menulis baris `approve_mismatch`. Satu login mendapat `PAYOUT_APPROVAL_MISMATCH_LIMIT = 5` kali per jam bergulir; setelah itu setiap persetujuan login itu dijawab `429` dan tidak ada yang dibandingkan. Batasnya per login, bukan per rekening. Pemeriksaan ini membuktikan dua orang mengetik nomor yang sama, bukan bahwa dokumennya benar.
-- **Rekening yang sama untuk dua karyawan diperbolehkan** (keputusan pemilik, hari yang sama). Persetujuan rekening seperti itu mula-mula dijawab `409 PAYOUT_ACCOUNT_SHARED_UNCONFIRMED`, dan diteruskan dengan `acknowledgeSharedAccount: true`. Jawabannya tidak menyebut siapa karyawan lainnya. Kepegawaian kedua dari profil yang sama tidak dihitung. Ini ditanyakan hanya setelah nomornya cocok.
+- **Penyetuju mengetik ulang nomornya** dari dokumen sumber (keputusan pemilik, 31 Desember 2026). Server membandingkan hash berkuncinya dengan yang tersimpan; jawaban dan baris audit tidak pernah memuat nomor, baik yang diketik maupun yang tersimpan. Nomor yang tidak cocok dijawab `409 PAYOUT_ACCOUNT_NUMBER_MISMATCH` dan menulis baris `approve_mismatch`. Satu login mendapat `PAYOUT_APPROVAL_MISMATCH_LIMIT = 5` kali per jam bergulir; setelah itu setiap persetujuan login itu dijawab `429` dan tidak ada yang dibandingkan. Batasnya per login, bukan per rekening. Kecocokan tidak membuktikan bahwa dua orang membaca nomornya dari dokumen: penyetuju yang juga memegang `reveal` dapat membacanya lebih dulu. Itu tidak ditolak; baris audit `approved` memuat `approverRevealedIt` (oleh login mana pun dari orang yang sama). Ia tidak melihat reveal nomor yang sama pada baris lain, dan tidak mengatakan apa pun tentang benar tidaknya dokumen.
+- **Rekening yang sama untuk dua karyawan diperbolehkan** (keputusan pemilik, hari yang sama). Persetujuan rekening seperti itu mula-mula dijawab `409 PAYOUT_ACCOUNT_SHARED_UNCONFIRMED`, dan diteruskan dengan `acknowledgeSharedAccount: true`. Jawabannya tidak menyebut siapa karyawan lainnya. Kepegawaian kedua dari profil yang sama tidak dihitung. Ini ditanyakan hanya setelah nomornya cocok. Jawaban yang belum diakui menulis baris `approve_shared_unconfirmed`, dan baris `approved` menyebut lewat `sharedWarningGiven` apakah login ini sudah menerimanya untuk rekening ini sebelum mengakuinya.
 - **"Orang yang sama"** berarti login yang berbagi login, profil, atau principal secara
   langsung, satu langkah. Untuk orang yang dibayar, ini juga mencakup satu login yang terakhir
   tertaut sebelumnya. Login yang lebih lama, atau yang tidak berbagi satu pun, dianggap orang

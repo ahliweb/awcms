@@ -4782,6 +4782,62 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
           (row) => row.attributes.onAnotherEmployee
         )
       ).toEqual([false, false, true]);
+
+      // The refusal left a row, and the approval says the warning was given.
+      const [unconfirmed, ...more] = await audits(
+        "hr_payroll.payout_account.approve_shared_unconfirmed"
+      );
+
+      expect(more).toEqual([]);
+      expect(unconfirmed!.attributes).toEqual({
+        employmentId: stranger.employmentId
+      });
+      expect(
+        (await audits("hr_payroll.payout_account.approved")).map((row) => [
+          row.attributes.sharedWarningGiven,
+          row.attributes.approverRevealedIt
+        ])
+      ).toEqual([
+        [false, false],
+        [false, false],
+        [true, false]
+      ]);
+    });
+
+    test("an approver who revealed the number is not refused, and the approved row says so", async () => {
+      if (!handlerReady) return;
+      const boss = await seedPerson(ALL);
+      const { id } = await seedAccount(ACCOUNT);
+
+      expect((await revealAccount(boss.token, id)).status).toBe(200);
+      expect((await approveAccount(boss.token, id)).status).toBe(200);
+      expect(
+        (await audits("hr_payroll.payout_account.approved")).map(
+          (row) => row.attributes.approverRevealedIt
+        )
+      ).toEqual([true]);
+    });
+
+    test("wrong numbers sent at once are counted one by one", async () => {
+      if (!handlerReady) return;
+      const boss = await seedPerson(ALL);
+      const { id } = await seedAccount(ACCOUNT);
+      const statuses = (
+        await Promise.all(
+          Array.from({ length: PAYOUT_APPROVAL_MISMATCH_LIMIT + 2 }, () =>
+            approveAccount(boss.token, id, { accountNumber: "573918260000" })
+          )
+        )
+      ).map((answer) => answer.status);
+
+      expect(statuses.sort()).toEqual([
+        ...Array.from({ length: PAYOUT_APPROVAL_MISMATCH_LIMIT }, () => 409),
+        429,
+        429
+      ]);
+      expect(
+        await audits("hr_payroll.payout_account.approve_mismatch")
+      ).toHaveLength(PAYOUT_APPROVAL_MISMATCH_LIMIT);
     });
 
     test("the list is paged without a gap and is private", async () => {

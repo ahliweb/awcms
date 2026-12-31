@@ -379,6 +379,7 @@ describe("the store decides before the trigger does", () => {
     openProposal?: string;
     account?: object;
     shared?: boolean;
+    earlier?: { revealed: boolean; warned: boolean };
   }) {
     const seen = {
       retired: [] as unknown[],
@@ -396,6 +397,9 @@ describe("the store decides before the trigger does", () => {
       if (text.includes("INSERT INTO awcms_audit_events")) {
         seen.audits.push(...(values[0] as typeof seen.audits));
         return [];
+      }
+      if (text.includes("AS revealed")) {
+        return [answers.earlier ?? { revealed: false, warned: false }];
       }
       if (text.includes("INSERT INTO awcms_hr_payout_accounts")) {
         seen.inserted += 1;
@@ -573,13 +577,42 @@ describe("the store decides before the trigger does", () => {
     const warned = fakeTx({ account: eligible(), shared: true });
 
     expect(await approve(warned.tx)).toEqual({ outcome: "shared_account" });
-    expect([warned.seen.approved, warned.seen.audits]).toEqual([0, []]);
+    expect(warned.seen.approved).toBe(0);
+    expect(
+      warned.seen.audits.map((entry) => [
+        entry.action,
+        entry.resource_id,
+        entry.attributes
+      ])
+    ).toEqual([
+      [
+        "hr_payroll.payout_account.approve_shared_unconfirmed",
+        PROPOSAL,
+        { employmentId: EMPLOYMENT }
+      ]
+    ]);
 
     const confirmed = fakeTx({ account: eligible(), shared: true });
 
     expect((await approve(confirmed.tx, NUMBER, true)).outcome).toBe("ok");
     expect(confirmed.seen.audits.at(-1)!.attributes).toMatchObject({
-      onAnotherEmployee: true
+      onAnotherEmployee: true,
+      sharedWarningGiven: false,
+      approverRevealedIt: false
+    });
+  });
+
+  test("the approved row says whether the approver had revealed the number or been warned", async () => {
+    const { tx, seen } = fakeTx({
+      account: eligible(),
+      shared: true,
+      earlier: { revealed: true, warned: true }
+    });
+
+    expect((await approve(tx, NUMBER, true)).outcome).toBe("ok");
+    expect(seen.audits.at(-1)!.attributes).toMatchObject({
+      sharedWarningGiven: true,
+      approverRevealedIt: true
     });
   });
 });
@@ -1074,6 +1107,9 @@ describe("the deployment", () => {
       employmentId: EMPLOYMENT,
       alreadyOnEmployment: false,
       onAnotherEmployment: true,
+      onAnotherEmployee: true,
+      sharedWarningGiven: true,
+      approverRevealedIt: true,
       replacedAccountId: ROW,
       reasonCode: "replaced",
       wasInForce: true,

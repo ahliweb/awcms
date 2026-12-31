@@ -28,7 +28,10 @@ import type {
   PayoutScheme
 } from "../domain/hr-payroll-validation";
 import { setPayrollActor, type PayrollActor } from "./hr-payroll-actor";
-import { PAYOUT_APPROVE_MISMATCH } from "./hr-payroll-payout-reveal-limit";
+import {
+  PAYOUT_APPROVE_MISMATCH,
+  PAYOUT_REVEALED
+} from "./hr-payroll-payout-reveal-limit";
 
 export const PAYOUT_ACCOUNT_PAGE_SIZE = 50;
 
@@ -424,6 +427,41 @@ async function anotherEmployeeHasIt(
   return rows[0]!.shared;
 }
 
+const APPROVE_SHARED_UNCONFIRMED =
+  "hr_payroll.payout_account.approve_shared_unconfirmed";
+
+/**
+ * What the trail already says about this approver and this account, for the
+ * approved row. Neither refuses anything. `revealed` counts every login of the
+ * same person; `warned` is this login, which got the warning about a shared
+ * account and then came back.
+ */
+async function earlierOfApprover(
+  tx: Bun.SQL,
+  tenantId: string,
+  actorTenantUserId: string,
+  id: string
+): Promise<{ revealed: boolean; warned: boolean }> {
+  const rows = (await tx`
+    SELECT
+      EXISTS (
+        SELECT 1 FROM awcms_audit_events
+        WHERE tenant_id = ${tenantId} AND resource_type = 'payout_account'
+          AND resource_id = ${id} AND action = ${PAYOUT_REVEALED}
+          AND awcms_hr_payroll_same_person(
+                tenant_id, ${actorTenantUserId}::uuid, actor_tenant_user_id)
+      ) AS revealed,
+      EXISTS (
+        SELECT 1 FROM awcms_audit_events
+        WHERE tenant_id = ${tenantId} AND resource_type = 'payout_account'
+          AND resource_id = ${id} AND action = ${APPROVE_SHARED_UNCONFIRMED}
+          AND actor_tenant_user_id = ${actorTenantUserId}
+      ) AS warned
+  `) as { revealed: boolean; warned: boolean }[];
+
+  return rows[0]!;
+}
+
 /**
  * Puts a proposal in force and retires the account it replaces, together. The
  * approver types the number again; its caller has counted the wrong ones already
@@ -495,9 +533,29 @@ export async function approvePayoutAccount(
   );
 
   if (onAnotherEmployee && !confirmation.acknowledgeSharedAccount) {
+    // Returned, not thrown, so this row stays: who was shown the warning.
+    await recordAuditEvent(tx, {
+      tenantId,
+      actorTenantUserId: actor.actorTenantUserId,
+      moduleKey: HR_PAYROLL_MODULE_KEY,
+      action: APPROVE_SHARED_UNCONFIRMED,
+      resourceType: "payout_account",
+      resourceId: id,
+      severity: "warning",
+      message: "An approval waits: another employee has the account.",
+      attributes: { employmentId: current.employmentId },
+      correlationId: actor.correlationId
+    });
+
     return { outcome: "shared_account" };
   }
 
+  const earlier = await earlierOfApprover(
+    tx,
+    tenantId,
+    actor.actorTenantUserId,
+    id
+  );
   const replaced = await retireLive(
     tx,
     tenantId,
@@ -523,7 +581,9 @@ export async function approvePayoutAccount(
     employmentId: current.employmentId,
     replacedAccountId: replaced,
     stepUp,
-    onAnotherEmployee
+    onAnotherEmployee,
+    sharedWarningGiven: earlier.warned,
+    approverRevealedIt: earlier.revealed
   });
 
   return { outcome: "ok", account: toMasked(rows[0]!) };

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0137-payout-account-encryption-at-rest-and-keyed-hashing.md)
 
-<!-- i18n-source-hash: sha256:ed359efc54ca8da344673622de0ab4a66d3160f1ff879bebaa63fdd0d6812437 -->
+<!-- i18n-source-hash: sha256:af89d710b279eee04df289470e41af1c7c10581446ad5c13ac96e13ddab202d6 -->
 
 # ADR-0137 — Enkripsi at-rest rekening pembayaran, hashing berkunci, dan reveal teraudit (diputuskan sebelum tabelnya ada)
 
@@ -105,7 +105,7 @@ Tabel, route, dan kedua ring kunci sudah dibangun (`sql/1390`, `sql/1391`, `docs
 - **Rekening yang sama pada kepegawaian lain** dicatat di baris audit dan tidak menolak penambahan. Menurut keputusan pemilik hari yang sama ia tetap diperbolehkan; persetujuan butuh pengakuan eksplisit bila karyawan lain memiliki rekening itu.
 - **Batas laju:** 10 reveal per login dalam satu jam bergulir, dihitung dari baris audit bagian 4.
 - **Kunci yang tidak ada** dilaporkan `config:validate` dan `security:readiness`. Kontrak modul tidak punya keadaan "degraded", jadi pemeriksaan kesehatan modul tidak menyebutnya.
-- **Setelah dipensiunkan** tidak ada yang menghapus baris. Jangka waktunya belum diputuskan (ADR-0201 bagian 3).
+- **Setelah dipensiunkan** tidak ada yang menghapus baris. Pemilik memutuskan jangka waktunya pada 31 Desember 2026: selama catatan penggajian yang memakai rekening itu, dan 180 hari untuk yang tidak pernah membayar siapa pun. Belum dibangun, karena belum ada baris run atau slip gaji yang menyebut rekening yang dipakainya (#960, #961). ADR-0201 bagian 3 belum menyebutnya.
 - **Ekspor data subjek:** ekspor menyebut tabel ini sebagai ditahan dan tidak menyerahkan rekening; siapa pun yang menjawab orang itu memakai route ini.
 
 ## Konsekuensi
