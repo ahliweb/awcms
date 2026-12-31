@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](podman-compatibility-plan.md)
 
-<!-- i18n-source-hash: sha256:dd935ba18f83f23836a3956d8082b29c00c7bf6d5db6d61a351a8bc47e097ca0 -->
+<!-- i18n-source-hash: sha256:2072aa9e9e0d3d2390e6933a890be328efa7a930751d773fad077a90141c45bd -->
 
 # AWCMS — Evaluasi kompatibilitas OCI dan Podman rootless
 
@@ -10,16 +10,17 @@
 
 Pertahankan Docker, job layanan PostgreSQL, Coolify, pemisahan rilis dan aktivasi, dan pemeriksaan kanonik Bun. Evaluasi kandidat di VM Linux disposable dengan data sintetis, volume terpisah, engine, provider Compose eksternal, platform/digest image, SHA sumber dan builder terpin. Tanpa alias global, raw socket, workaround privileged, DB hidup atau dua writer. Rootless bukan sandbox kode tak tepercaya.
 
-| Uji | Bukti teramati yang wajib | Status |
-| --- | --- | --- |
-| Build OCI | sumber/platform/digest, startup/health, tanpa rahasia image; jangan asumsi digest sama lintas builder | NOT_RUN |
-| Database/jaringan | DNS, port, readiness, migrasi/seed sintetis, uji negatif RLS/ABAC tenant | NOT_RUN |
-| Job | lock, timeout, exit code, retry, teardown dan tanpa job ganda | NOT_RUN |
-| Least privilege | UID/GID, limit, mount, capability dan penolakan socket/privilege berbahaya | NOT_RUN |
-| Recovery | restore backup independen, jumlah record/checksum, satu writer, restart/rollback | NOT_RUN |
-| Rilis | SBOM/provenance ditandatangani/diverifikasi, bukti sesuai SHA, tanpa aktivasi produksi | NOT_RUN |
+| Uji               | Bukti teramati yang wajib                                                                             | Status  |
+| ----------------- | ----------------------------------------------------------------------------------------------------- | ------- |
+| Build OCI         | sumber/platform/digest, startup/health, tanpa rahasia image; jangan asumsi digest sama lintas builder | NOT_RUN |
+| Database/jaringan | DNS, port, readiness, migrasi/seed sintetis, uji negatif RLS/ABAC tenant                              | NOT_RUN |
+| Job               | lock, timeout, exit code, retry, teardown dan tanpa job ganda                                         | NOT_RUN |
+| Least privilege   | UID/GID, limit, mount, capability dan penolakan socket/privilege berbahaya                            | NOT_RUN |
+| Recovery          | restore backup independen, jumlah record/checksum, satu writer, restart/rollback                      | NOT_RUN |
+| Rilis             | SBOM/provenance ditandatangani/diverifikasi, bukti sesuai SHA, tanpa aktivasi produksi                | NOT_RUN |
 
 Catat versi engine/provider, SHA persis, digest/platform OCI, log tersamar, exit, durasi dan cleanup. Benchmark terhadap baseline Docker, bukan klaim performa. Pertahankan Docker pada Coolify dan Actions bergantung Docker. Pemeriksaan wajib unknown/gagal memblokir promosi; rollback ke config/image asli yang didukung dan backup teruji, lalu verifikasi kesehatan/data. Issue implementasi terpisah hanya setelah review independen dan persetujuan pemilik.
+
 ## References / Referensi
 
 - [Podman CLI](https://docs.podman.io/en/latest/markdown/podman.1.html)
